@@ -1,6 +1,6 @@
 import { safeUrl } from "./render/blocks";
 import { dirname, join } from "./render/path";
-import { dropAnchors } from "./render/requests";
+import { dropMarks } from "./render/requests";
 import { SKIP, parsePage, text, walk, type MdNode } from "./render/tree";
 
 // NavItem is an entry of a book's nav: a link to a page (path, in the book),
@@ -13,10 +13,10 @@ export type NavItem = { title: string; path?: string; url?: string; items: NavIt
 // under it; an item that shows nothing is left out. file is its path in the
 // book, and pages the book's pages by path, with their titles. Its text may
 // be marked (render/apply.ts): an item a request adds, or removes, is marked
-// so; the anchors of a request not applied give way to the as-is text.
+// so; the marks of a request not applied give way to the as-is text.
 export function readNav(source: string, file: string, pages: Map<string, string>): NavItem[] {
   const tree = parsePage(source);
-  dropAnchors(tree);
+  dropMarks(tree);
   const items = (list: MdNode, inherited?: NavItem["mark"]): NavItem[] => (list.children ?? []).filter((li) => !blank(li)).map((li) => {
     const mark = inherited ?? markOf(li);
     const head = li.children!.find((c) => c.type === "paragraph");

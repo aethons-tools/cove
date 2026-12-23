@@ -381,11 +381,8 @@ func (h *handler) apiBookRequestMove(w http.ResponseWriter, r *http.Request) {
 func engineOps(ops []BookEditOp) []anchors.Op {
 	out := make([]anchors.Op, len(ops))
 	for i, op := range ops {
-		out[i] = anchors.Op{Op: op.Op, Page: op.Page, Path: op.Path, Find: op.Find, Before: op.Before, Text: op.Text, Slot: op.Slot,
+		out[i] = anchors.Op{Op: op.Op, Page: op.Page, Path: op.Path, Field: op.Field, Find: op.Find, Before: op.Before, In: op.In, Text: op.Text,
 			Data: op.Data, Title: op.Title, Changelog: op.Changelog, After: op.After}
-		if op.In != nil {
-			out[i].In = &anchors.SlotRef{Request: op.In.Request, Slot: op.In.Slot}
-		}
 	}
 	return out
 }

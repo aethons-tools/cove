@@ -17,7 +17,7 @@ manual-vale.md sha256:8b4fc0a49d26eec40ee06f36931b2c7e34bde21c14e889d3a94b110513
 manual.md sha256:6e1dd7046563a205ab649d9175cd29b324fc95d2dc119a7b79cae4a93559f804 3 COV-944
 nav.md sha256:011cd6cc8168638e17cf19698c0af443e7775ef245a07aa8d4abfcb88f4dea19 4 -
 protophor-plugin.md sha256:181ecbd09dff913846163c5b1b5f0f68d6b0bf9e28eae317033542c4f7699f90 3 -
-protophor.md sha256:cfa27a691ff62129d3361b050144a3f9939e735703780cd6420361e3093dca9c 5 COV-944
+protophor.md sha256:0d84af9282f1ac0bebd74dcfd95cb30364e59b0ffff7db79639f19a271f49581 6 COV-962
 usage/INDEX.md sha256:e728e37e97a2d3edd17f39d66c3ec1f6eb2132b2986e377f58432ac5ae12b22e 2 -
 usage/build-tools/INDEX.md sha256:4e539536160495976f4d4d7c32f0bdcd1083792a4b276f89757c1229e4eb4cf4 2 -
 usage/build-tools/tools.md sha256:69cebbbf66a9fd8b65139acc43fb1d8fcd3e1485cd21e948a7bea7812920bbd0 2 -
@@ -40,9 +40,9 @@ usage/jam/assistant-specs.md sha256:b33700229063f2cfc84dca8adab241344b7171c67f1f
 usage/jam/attachments.md sha256:cd732ea906692ff257c316d336b910cd76748760057caa8ad7622e07fbe5e040 2 -
 usage/jam/backup.md sha256:fe40372fa2d6639e8262788ee8620232c58acfcdcf5bb91a7db5e7309a994025 2 -
 usage/jam/books-copy.md sha256:ffbd529809c8fdf2b4a5175632b70c468d4d47924724686c9c916777ee82e1ac 2 -
-usage/jam/books-lifecycle.md sha256:3d739b8c74ac74e9c5ec50cee99436b57f84b7611ed6f53146eb0084dce56bc3 7 COV-981
+usage/jam/books-lifecycle.md sha256:4ba979e70d83ecfa6ae1e9eca97883150bfaa630587b62df99148adc7db3a558 8 COV-962
 usage/jam/books-map.md sha256:cfd2b3ac2146dae01437255fa65c2f0ab628b28351613bf06239810fb3ee4ce8 2 -
-usage/jam/books-requests.md sha256:fc42ef21d2fd69345e07eba8579a04aa7efa88f4684cd1b84d9e76542bd75ec3 3 COV-605
+usage/jam/books-requests.md sha256:83f57afe4c4ee923d19c042aa0bfa7dbb771b721fce4b9738e616a5a15109c63 4 COV-962
 usage/jam/books-view.md sha256:c7805237610ffcfb698a67dd9b91e6ed1120e8075b0a9c4508b63d351475f38c 6 -
 usage/jam/books.md sha256:ddfd9e4df6f18c9ee134cda80ef21b30b7f1bd2036b5408996b1bbc353a615d9 13 COV-982
 usage/jam/collaboration-sharing.md sha256:44faa3b61b8172a28c9dfece7c1acce6446c7ab6dc72d0cbde23bf154415c620 2 -
@@ -130,8 +130,8 @@ usage/jam/signal-index.md sha256:9b2d99bc52145a6b163d27a59c37e78069d39e8daf714f3
 usage/jam/standing-sessions.md sha256:0fba9a86e19d0f1d4a3b819198690ad61743d0c56c85390d38b166082d737830 2 -
 usage/jam/standing-state.md sha256:3412b521ae18a695c2da7cc3ff34c90167581274211c12eab15ce9dbb0d07d34 2 -
 usage/jam/standing-upgrade.md sha256:9ddad5a356fdd26577643dfa77c060b636a738e6de853597d97cfe9368407371 2 -
-usage/jam/status-page.md sha256:76c4a711ac7dfb657cbc171809faf5fb4e88133621d35306da88f04c06286b40 8 COV-983
-usage/jam/status-view.md sha256:3e6a218c01318f875a77bba7c9b3b37006b1471f04158d64a8eff408e0a6031a 6 COV-983
+usage/jam/status-page.md sha256:e285afc141780a9350268597fb6c1d527ef09a9490d3da62f34d9d4724881afb 9 COV-962
+usage/jam/status-view.md sha256:ee51842cd370eb1a5f126957749964d3dcb9448628bc6440e522d20fe1bb28b5 7 COV-962
 usage/jam/structured-turn-end.md sha256:5a2013bcd6e3cd2af4cb2fbc516e721d3cf59734f6d5183001756dc03f951695 2 -
 usage/jam/studio-kit-migration.md sha256:8d2218b877a9a9b8f33583a81c1dc200e462d0fa48c54169c7a13a088d564c6b 2 -
 usage/jam/studio-managers.md sha256:32ec600e063836e77e16de379ae1f9c78c5d067fef7e56f5a24e575a99fc9632 3 COV-945

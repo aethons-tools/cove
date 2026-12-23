@@ -386,7 +386,7 @@ func num(n *yaml.Node) (float64, bool) {
 
 // Check works out a project's whole set's findings and each open request's
 // Check state, by its id (books-requests.md, "Check in Go"): the requests'
-// and marks' findings, as anchors.AnalyzeMarks gives them, with the
+// and marks' findings, as anchors.Analyze gives them, with the
 // requests' own bad-request findings; dead-link; and the map's
 // (books-map.md, "The findings"). Findings come sorted by file and line.
 func Check(set Set) ([]Finding, map[string]status.Request) {
@@ -395,7 +395,7 @@ func Check(set Set) ([]Finding, map[string]status.Request) {
 	for _, r := range set.Requests {
 		configs[r.ID] = r.Config
 	}
-	analyzed, states := anchors.AnalyzeMarks(tree)
+	analyzed, states := anchors.Analyze(tree)
 	// The requests' own format errors count, as the marks' do.
 	for _, p := range problems {
 		if s := states[p.Req]; s != nil && p.Level == "error" {
@@ -433,12 +433,12 @@ func Check(set Set) ([]Finding, map[string]status.Request) {
 }
 
 // MarkTree is set's books and open requests as the marks model reads them
-// (anchors.MarkBooks): every file of every book by its path under
+// (anchors.Books): every file of every book by its path under
 // metafore/books/, and each request read from its request.yml, with its
 // new files; Broken when its request.yml can't be read. It returns the
 // requests' bad-request problems.
-func MarkTree(set Set) (anchors.MarkBooks, []anchors.Problem) {
-	tree := anchors.MarkBooks{Pages: map[string]string{}, Files: map[string]string{}, Requests: map[string]*anchors.MarkRequest{}, Broken: map[string]bool{}}
+func MarkTree(set Set) (anchors.Books, []anchors.Problem) {
+	tree := anchors.Books{Pages: map[string]string{}, Files: map[string]string{}, Requests: map[string]*anchors.MarkRequest{}, Broken: map[string]bool{}}
 	for _, b := range set.Books {
 		for _, f := range b.Files {
 			p := b.Folder + "/" + f.Path
@@ -546,7 +546,7 @@ func inFolders(p string, folders []string) bool {
 // the request applied. A link out of metafore/books/, or into the target
 // book's exclude folder, isn't one. A link out of the page's own book to a
 // missing page is one, though protophor's links.js only warns about it.
-func deadLinks(set Set, tree anchors.MarkBooks) ([]Finding, map[string][]string) {
+func deadLinks(set Set, tree anchors.Books) ([]Finding, map[string][]string) {
 	pages := map[string]bool{}
 	ex := map[string][]string{}
 	isPage := map[string]func(string) bool{}

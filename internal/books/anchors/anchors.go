@@ -1,24 +1,22 @@
-// Package anchors reads and writes metafore's requests as protophor's
-// request model does (bookbuild/requests/model.js, overlay.js, edit.js and
-// apply.js, after the Requests page of protophor's architecture book): the
-// anchors in a page or a slot's text, the text with them stripped, the hash
-// rule, a request's request.yml, and a page with requests applied in memory
-// (Overlay), marked as the book build's overlay plugin renders it; the
-// writer, which places, drops and re-hashes anchors and writes a
-// request.yml; Apply and Remove; and ApplyOps, the ops of Jam's request
-// editing tools. It works on text in memory; it stores nothing.
+// Package anchors reads and writes metafore's requests in Jam's format
+// (books-requests.md): the marks in a page that hold the text a request
+// removes and adds (FindMarks), a request's request.yml (MarkRequest),
+// Check (Analyze), the as-is text (StripMarks), the pages with requests
+// applied in memory (OverlayMarks), marked as the book build's overlay
+// plugin renders them, applying and removing a request (ApplyMarks,
+// RemoveMarks), and the editing engine (ApplyOps), which writes a
+// request's marks from request_edit's ops (books-lifecycle.md, "Editing a
+// request"). It works on text in memory; it stores nothing.
 //
-// Beside it is the marks model (books-requests.md, "Marks"), which Jam
-// reads and writes: FindMarks, MarkRequest with its request.yml, Check
-// (AnalyzeMarks), the as-is text (StripMarks), OverlayMarks, ApplyMarks and
-// RemoveMarks, and Convert, which turns books in protophor's format into it.
-// Of protophor's model, Jam keeps only what Convert reads, and the editing
-// engine (ApplyOps), until editing moves to marks (COV-971).
+// Of protophor's request model (bookbuild/requests/model.js), it keeps
+// only what Convert reads to turn books in protophor's format into Jam's
+// (protophor.go): Load, the anchors in a page or a slot's text
+// (FindAnchors), the text with them stripped, the hash rule, and
+// ParseRequest.
 //
 // Offsets are bytes in the UTF-8 text, where protophor's are UTF-16 code
 // units. A page may start with a byte-order mark, which its first line
-// starts after, and Overlay marks an inline slot whose text holds a blank
-// line in parts; everything else is protophor's.
+// starts after.
 package anchors
 
 import (
@@ -179,25 +177,11 @@ func Strip(text string) string {
 	return StripSpan(text, anchors, 0, len(text))
 }
 
-// StripPage is Strip for a page written out whole, as book_export writes
-// it: a line that stripping an anchor leaves blank goes, and so does a blank
-// line it would leave next to another blank line or at either end of the
-// page. Strip keeps those lines, so a page whose anchors stood between
-// blocks would come out with runs of blank lines. It hashes as Strip does.
-func StripPage(text string) string {
-	const mark = cutMark
-	if strings.Contains(text, mark) {
-		return Strip(text)
-	}
-	anchors, _ := FindAnchors(text)
-	return pageLines(stripSpan(text, anchors, 0, len(text), mark), mark)
-}
-
-// cutMark is what StripPage and StripMarksPage put where a cut was.
+// cutMark is what StripMarksPage puts where a cut was.
 const cutMark = "\x00"
 
 // pageLines returns stripped, a page's text with mark where each cut was,
-// as StripPage writes it out: a line that a cut leaves blank goes, and so
+// as a page is written out: a line that a cut leaves blank goes, and so
 // does a blank line it would leave next to another blank line or at either
 // end of the page.
 func pageLines(stripped, mark string) string {

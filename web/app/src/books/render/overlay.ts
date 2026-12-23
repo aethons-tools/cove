@@ -12,8 +12,8 @@
 //   - `:overlay[…]{req=…}`, the text it put in a line, is an
 //     <ins class="overlay-new"> (overlay-changed with kind=changed) with the
 //     request's name as its title.
-// Each has the request's id as data-req and its slot's as data-slot, and a
-// marked passage spans its markers' lines. context.overlay.titles (a Map of id
+// Each has the request's id as data-req, and a marked passage spans its
+// markers' lines. context.overlay.titles (a Map of id
 // to title) gives the names their titles. Without context.overlay, a marker
 // is blocks.ts's unknown directive.
 import { walk, type MdNode } from "./tree";
@@ -31,7 +31,7 @@ export default function overlay(context: { overlay?: OverlayOptions }) {
       if (node.type === "textDirective" && node.name === "overlay") {
         const req = node.attributes?.req ?? "";
         const cls = node.attributes?.kind === "changed" ? CLASSES.changed : CLASSES.new;
-        node.data = { ...node.data, hName: "ins", hProperties: { className: [cls], dataReq: req, dataSlot: node.attributes?.slot ?? "", title: name(req) } };
+        node.data = { ...node.data, hName: "ins", hProperties: { className: [cls], dataReq: req, title: name(req) } };
         return;
       }
       if (node.children) node.children = wrap(node.children, name);
@@ -80,7 +80,7 @@ function marker(node: MdNode, children: MdNode[], name: (req: string) => string,
   return {
     type: "overlayMarker",
     position: node.position && { start: node.position.start, end: (end ?? children.at(-1) ?? node).position?.end ?? node.position.end },
-    data: { hName: "div", hProperties: { className: [CLASSES[kind] ?? CLASSES.new], dataReq: req, dataSlot: node.attributes?.slot ?? "" } },
+    data: { hName: "div", hProperties: { className: [CLASSES[kind] ?? CLASSES.new], dataReq: req } },
     children: [label, body],
   };
 }

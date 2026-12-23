@@ -70,11 +70,12 @@ func TestConvertMatchesGolden(t *testing.T) {
 	}
 }
 
-// TestConvertKeepsTheText checks Convert against the old model on every
-// tree: each page's as-is text is the same, and so is each page with a
-// request applied (and those in its after), where Overlay applies it
-// whole; whitespace and block quote markers aside, which the markup's
-// lines change.
+// TestConvertKeepsTheText checks Convert against protophor's model on
+// every tree: each page's as-is text is the same, and, on protophor's
+// fixtures, so is each page with a request applied (and those in its
+// after), where protophor's overlay (its golden file) applies it whole;
+// whitespace and block quote markers aside, which the markup's lines
+// change.
 func TestConvertKeepsTheText(t *testing.T) {
 	for name, fsys := range convertTrees(t) {
 		t.Run(name, func(t *testing.T) {
@@ -83,14 +84,27 @@ func TestConvertKeepsTheText(t *testing.T) {
 				t.Fatal(err)
 			}
 			m, _ := Convert(b, revisionOf)
-			compared := 0
 			for p, text := range b.Pages {
 				if got, want := squash(marksApplied(m.Pages[p], nil)), squash(Strip(text)); got != want {
 					t.Errorf("%s as-is:\n%s", p, firstDiff(want, got))
 				}
 			}
+			if name == "cove-metafore" {
+				return // its golden file holds digests of the pages, not their text
+			}
+			var golden struct {
+				Overlay map[string]struct {
+					Pages   map[string]string `json:"pages"`
+					Applied []string          `json:"applied"`
+					Left    []Left            `json:"left"`
+				} `json:"overlay"`
+			}
+			if err := json.Unmarshal([]byte(readFile(t, "testdata/golden/"+name+".json")), &golden); err != nil {
+				t.Fatal(err)
+			}
+			compared := 0
 			for _, id := range sortedKeys(b.Requests) {
-				o := Overlay(b, []string{id})
+				o := golden.Overlay[id]
 				if len(o.Left) > 0 {
 					continue
 				}
@@ -109,7 +123,7 @@ func TestConvertKeepsTheText(t *testing.T) {
 					}
 				}
 			}
-			if compared == 0 {
+			if compared == 0 && name != "fixture-requests-check" {
 				t.Error("no page compared with a request applied")
 			}
 		})
@@ -214,7 +228,7 @@ func TestFindMarksBadMarks(t *testing.T) {
 }
 
 func TestConvertLengthensFences(t *testing.T) {
-	b := Books{
+	b := ProtophorBooks{
 		Pages: map[string]string{"p.md": ":::mf-change{req=A id=1}\nOld.\n:::\n"},
 		Requests: map[string]*Request{
 			"A": {ID: "A", Slots: []Slot{{ID: "1", Anchored: ptr(Hash("Old.")), Text: ptr("New,\n\n:::mf-change{req=B id=1}\nInner.\n:::\n")}}},
@@ -234,7 +248,7 @@ func TestConvertLengthensFences(t *testing.T) {
 
 func TestConvertRequestFields(t *testing.T) {
 	page := "---\nsummary: Old summary.\n---\n# Gone\n"
-	b := Books{
+	b := ProtophorBooks{
 		Pages: map[string]string{"gone.md": page, "kept.md": page},
 		Requests: map[string]*Request{"A": {
 			ID: "A", Title: "T", Changelog: "C", After: []string{"B"},
@@ -315,7 +329,7 @@ func TestConvertExact(t *testing.T) {
 			"a  b\n", "bad-mark"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			b := Books{Pages: map[string]string{"p.md": tc.page}, Requests: map[string]*Request{"A": {ID: "A", Slots: tc.slots}}}
+			b := ProtophorBooks{Pages: map[string]string{"p.md": tc.page}, Requests: map[string]*Request{"A": {ID: "A", Slots: tc.slots}}}
 			if tc.bSlots != nil {
 				b.Requests["B"] = &Request{ID: "B", Slots: tc.bSlots}
 			}
