@@ -11,6 +11,8 @@ export const when = (iso: string) =>
 const STATUS_COLOR: Record<CardState, string> = { thinking: "blue", working: "green", waiting: "yellow", idle: "gray", sleeping: "dark" };
 // PR_COLOR is a pull request state's chip colour.
 const PR_COLOR: Record<string, string> = { open: "green", merged: "violet", closed: "red" };
+// SPEC_COLOR is a spec state's chip colour.
+const SPEC_COLOR: Record<string, string> = { draft: "gray", proposed: "yellow", approved: "green", building: "blue", applied: "violet", removed: "red" };
 // CI_CHIP is a CI result's chip: its label and colour; none has no chip.
 const CI_CHIP: Record<string, { label: string; color: string }> = {
   passing: { label: "passing", color: "green" },
@@ -19,7 +21,9 @@ const CI_CHIP: Record<string, { label: string; color: string }> = {
   waiting: { label: "waiting", color: "yellow" },
 };
 
-// WorkPanel is a unit of work's Agents and Pull requests. Agents lists the
+// WorkPanel is a unit of work's Spec, Agents and Pull requests. Spec is its
+// spec, linked to it in the Books view, with the spec's state (specs.md).
+// Agents lists the
 // current worker first, with its status (status: the rail's, when the rail
 // has the unit), then the past workers, newest first; each links to its
 // session view when the viewer may open it.
@@ -27,6 +31,18 @@ export function WorkPanel({ unit: u, status }: { unit: WorkUnit; status?: WorkWo
   const workers = [...u.workers.filter((w) => w.current), ...u.workers.filter((w) => !w.current).reverse()];
   return (
     <>
+      <Heading>Spec</Heading>
+      {u.spec
+        ? (
+          <List label="Spec">
+            <Item side={<Badge size="xs" variant="outline" tt="none" color={SPEC_COLOR[u.spec.state] ?? "gray"} aria-label="Spec state">{u.spec.state}</Badge>}>
+              {u.spec.url
+                ? <Anchor component={Link} to={u.spec.url} size="sm" title="Open the spec in the Books view">{u.spec.title || u.spec.id}</Anchor>
+                : <Text span size="sm">{u.spec.title || u.spec.id}</Text>}
+            </Item>
+          </List>
+        )
+        : <Text size="sm" c="dimmed">No spec: it changes no books.</Text>}
       <Heading>Agents</Heading>
       {workers.length === 0
         ? <Text size="sm" c="dimmed">No agent has worked on it yet.</Text>

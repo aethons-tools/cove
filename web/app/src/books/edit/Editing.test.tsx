@@ -7,7 +7,7 @@ import { boot, renderApp } from "../../test/render";
 import type { BookEditOp, BookPage, BookRequest, BooksView, StatusView } from "../../api/types";
 
 // The Books view's editor (books-view.md, "Editing"), driving the real
-// MDXEditor in jsdom: New request, the request panel, edit and Save, a
+// MDXEditor in jsdom: New spec, the request panel, edit and Save, a
 // refusal, a 409 and Reload, Write after, Edit source, team-only content
 // edited in place, and the change marks with Undo.
 
@@ -86,12 +86,12 @@ function serve(opts: { edit?: (body: { version: number; ops: BookEditOp[] }) => 
 
 const tabs = [...boot.tabs, { key: "books", label: "Books", href: "/app/user/p/jam/books", badge: 0, badgeRed: false, badgeTitle: "" }];
 const open = (path: string) => renderApp({ ...boot, tabs, projects: ["jam"] }, path);
-const panel = () => screen.getByRole("complementary", { name: "Request" });
+const panel = () => screen.getByRole("complementary", { name: "Spec" });
 const editorRoot = () => document.querySelector(".book-editor [data-lexical-editor]") as HTMLElement;
 
 // startEditing opens COV-1 on the start page and turns on edit mode.
 async function startEditing(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await within(await screen.findByRole("complementary", { name: "Request" })).findByRole("button", { name: "Edit" }));
+  await user.click(await within(await screen.findByRole("complementary", { name: "Spec" })).findByRole("button", { name: "Edit" }));
   await waitFor(() => expect(editorRoot()).not.toBeNull(), { timeout: 10_000 });
   await within(editorRoot()).findByText("Plain words here.");
 }
@@ -120,14 +120,14 @@ const editsOf = (posted: Posted[]) => posted.filter((p) => p.path.endsWith("/edi
 
 // Each drives MDXEditor in jsdom: slower than a page render under a parallel run.
 describe("editing a request in the Books view", { timeout: 30_000 }, () => {
-  it("creates a request with New request, and shows it in the request panel", async () => {
+  it("creates a spec with New spec, and shows it in the spec panel", async () => {
     const posted = serve();
     const user = userEvent.setup();
     const { router } = open("/app/user/p/jam/books/help/start");
     await screen.findByText("Plain words here.");
-    await user.click(screen.getByRole("button", { name: "New request" }));
-    const dialog = await screen.findByRole("dialog", { name: "New request" });
-    await user.type(within(dialog).getByLabelText(/Ticket/, { selector: "input" }), "COV-77");
+    await user.click(screen.getByRole("button", { name: "New spec" }));
+    const dialog = await screen.findByRole("dialog", { name: "New spec" });
+    await user.type(within(dialog).getByLabelText(/Work item/, { selector: "input" }), "COV-77");
     await user.type(within(dialog).getByRole("textbox", { name: "Title" }), "Explain the stages");
     await user.type(within(dialog).getByRole("textbox", { name: /Changelog/ }), "The stages");
     await user.click(within(dialog).getByRole("button", { name: "Create" }));
@@ -139,13 +139,13 @@ describe("editing a request in the Books view", { timeout: 30_000 }, () => {
     const posted = serve();
     const user = userEvent.setup();
     open("/app/user/p/jam/books/help/start?v=COV-1");
-    const p = await screen.findByRole("complementary", { name: "Request" });
+    const p = await screen.findByRole("complementary", { name: "Spec" });
     expect(await within(p).findByText("draft")).toBeInTheDocument();
     expect(within(p).getByText("ready")).toBeInTheDocument();
     expect(within(p).getByText("Read this one")).toBeInTheDocument();
     expect(within(p).getByText("The start says more")).toBeInTheDocument();
     expect(within(p).getByRole("link", { name: "help/start.md" })).toHaveAttribute("href", "/app/user/p/jam/books/help/start?v=COV-1");
-    expect(within(p).getByRole("link", { name: "Conversation" })).toHaveAttribute("href", "/app/user/w/COV-1");
+    expect(within(p).getByRole("link", { name: "Work item" })).toHaveAttribute("href", "/app/user/w/COV-1");
     expect(within(p).getByRole("button", { name: "Edit" })).toBeInTheDocument();
     expect(within(p).getByRole("button", { name: "Propose" })).toBeInTheDocument();
     expect(within(p).queryByRole("button", { name: "Approve" })).toBeNull();
@@ -292,10 +292,10 @@ describe("editing a request in the Books view", { timeout: 30_000 }, () => {
     await waitFor(() => expect(save).toBeEnabled());
     version = 4;
     await user.click(save);
-    expect(await within(panel()).findByText("Someone else saved this request")).toBeInTheDocument();
+    expect(await within(panel()).findByText("Someone else saved this spec")).toBeInTheDocument();
     await user.click(within(panel()).getByRole("button", { name: "Reload" }));
     await waitFor(() => expect(within(editorRoot()).getByText("Plain words here.")).toBeInTheDocument());
-    expect(within(panel()).queryByText("Someone else saved this request")).toBeNull();
+    expect(within(panel()).queryByText("Someone else saved this spec")).toBeNull();
     expect(within(panel()).getByText(/version 4/)).toBeInTheDocument();
   });
 

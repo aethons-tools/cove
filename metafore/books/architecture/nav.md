@@ -23,6 +23,7 @@
     * [](usage/jam/attachments.md)
     * [](usage/jam/backup.md)
     * [](usage/jam/books.md)
+    * [](usage/jam/specs.md)
     * [](usage/jam/books-view.md)
     * [](usage/jam/books-requests.md)
     * [](usage/jam/books-lifecycle.md)

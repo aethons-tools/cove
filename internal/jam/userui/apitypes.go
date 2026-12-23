@@ -120,6 +120,20 @@ type WorkUnit struct {
 	// PullRequests is the pull requests reported for it, in the order first
 	// reported.
 	PullRequests []UnitPR `json:"pullRequests"`
+	// Spec is the unit's spec, its change to the project's books
+	// (metafore/books/architecture/usage/jam/specs.md); absent = none.
+	Spec *WorkSpec `json:"spec,omitempty"`
+}
+
+// WorkSpec is a unit's spec, as its page shows it.
+type WorkSpec struct {
+	ID    string `json:"id"`    // the spec's request id
+	Title string `json:"title"` // its title; "" = none
+	// State is the spec's state: draft, proposed, approved, building,
+	// applied or removed.
+	State   string `json:"state"`
+	Version int    `json:"version"`
+	URL     string `json:"url"` // the spec in the Books view
 }
 
 // UnitWorker is one session's turn as a unit's worker.

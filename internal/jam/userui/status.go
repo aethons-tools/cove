@@ -227,11 +227,15 @@ func statusView(proj jam.Project, m *status.Map, reqs, parents map[string]books.
 		v.Map = statusMap(*m)
 	}
 	outside := map[string]bool{}
+	board := make(map[string]tracker.BoardIssue, len(issues))
+	for _, i := range issues {
+		board[i.Identifier] = i
+	}
 	for _, i := range issues {
 		if i.Role == tracker.RoleCanceled || i.Role == tracker.RoleDone && i.DoneAt.Before(now.Add(-doneWindow)) {
 			continue
 		}
-		req := ticketRequest(proj, i, reqs, parents)
+		req := ticketRequest(proj, i, reqs, parents, board)
 		t := StatusTicket{Identifier: i.Identifier, Title: i.Title, URL: i.URL, State: i.State,
 			Status: string(status.Classify(i, req)), District: status.Place(placing, ownTeam, i),
 			Pages: []StatusPage{}, Labels: nonNil(i.Labels), WaitsOn: nonNil(status.WaitsOn(i, req)), Blockers: []StatusBlocker{}}
@@ -263,10 +267,9 @@ func statusView(proj jam.Project, m *status.Map, reqs, parents map[string]books.
 // ticketRequest is i's request as status.Classify takes it: its own Check
 // state when i is a request's parent unit, else its parent unit's request's,
 // from parents when the parent unit is in another project than proj;
-// marked Unapproved while its parent unit's request is draft or proposed,
-// even when i has its own request (books-lifecycle.md, "The states"); nil
-// when it has none, or one with no Check state that holds nothing up.
-func ticketRequest(proj jam.Project, i tracker.BoardIssue, reqs, parents map[string]books.Request) *status.Request {
+// marked Unapproved while a spec holds it (holdingSpec); nil when it has
+// none, or one with no Check state that holds nothing up.
+func ticketRequest(proj jam.Project, i tracker.BoardIssue, reqs, parents map[string]books.Request, board map[string]tracker.BoardIssue) *status.Request {
 	own, hasOwn := reqs[i.Identifier]
 	parent, hasParent := reqs[i.Parent]
 	if foreignParent(proj, i) {
@@ -282,13 +285,45 @@ func ticketRequest(proj jam.Project, i tracker.BoardIssue, reqs, parents map[str
 		c := *rq.Check
 		out = &c
 	}
-	if hasParent && jam.Unapproved(parent.State) {
+	if holdingSpec(proj, i, reqs, parents, board) {
 		if out == nil {
 			out = &status.Request{Ready: true}
 		}
 		out.Unapproved = true
 	}
 	return out
+}
+
+// maxSpecDepth bounds holdingSpec's walk up a ticket's parents, so a cycle
+// of parents ends.
+const maxSpecDepth = 64
+
+// holdingSpec reports whether a draft or proposed spec holds i: its own, or
+// that of a unit over it at any depth, as jam.HoldingSpec reads it (specs.md,
+// "The approval gate"). The walk goes up through the tickets on the board
+// (board, by identifier), and stops at a parent in another project, whose
+// spec is read from parents.
+func holdingSpec(proj jam.Project, i tracker.BoardIssue, reqs, parents map[string]books.Request, board map[string]tracker.BoardIssue) bool {
+	if rq, ok := reqs[i.Identifier]; ok && jam.Unapproved(rq.State) {
+		return true
+	}
+	seen := map[string]bool{i.Identifier: true}
+	for cur := i; cur.Parent != "" && !seen[cur.Parent] && len(seen) < maxSpecDepth; {
+		seen[cur.Parent] = true
+		if foreignParent(proj, cur) {
+			rq, ok := parents[cur.Parent]
+			return ok && jam.Unapproved(rq.State)
+		}
+		if rq, ok := reqs[cur.Parent]; ok && jam.Unapproved(rq.State) {
+			return true
+		}
+		next, ok := board[cur.Parent]
+		if !ok {
+			break
+		}
+		cur = next
+	}
+	return false
 }
 
 // statusMap is m as the API carries it.

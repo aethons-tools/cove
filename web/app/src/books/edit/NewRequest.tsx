@@ -4,15 +4,15 @@ import type { BookRequest } from "../../api/types";
 import { useStatus } from "../../status/StatusPage";
 import { createRequest } from "../api";
 
-// NewRequest is New request, in the version switch (books-view.md,
-// "Editing"): a parent unit, picked by its key or title from the project's
-// tickets, and the title and changelog; Create makes a draft, and onCreated
-// shows it.
+// NewRequest is New spec, in the version switch (books-view.md, "Editing";
+// specs.md): the work item the spec is for, picked by its key or title from
+// the project's tickets, and the title and changelog; Create makes the
+// item's draft spec, and onCreated shows it.
 export function NewRequest({ project, onCreated }: { project: string; onCreated: (r: BookRequest) => void }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button size="xs" variant="default" onClick={() => setOpen(true)}>New request</Button>
+      <Button size="xs" variant="default" onClick={() => setOpen(true)}>New spec</Button>
       {open && <NewRequestForm project={project} onClose={() => setOpen(false)} onCreated={onCreated} />}
     </>
   );
@@ -48,9 +48,9 @@ function NewRequestForm({ project, onClose, onCreated }: { project: string; onCl
     }
   };
   return (
-    <Modal opened onClose={onClose} title="New request">
+    <Modal opened onClose={onClose} title="New spec">
       <Stack gap="sm">
-        <Autocomplete label="Ticket" description="The ticket the change is for: its key, or pick it by its title" data={tickets.map((t) => t.value)}
+        <Autocomplete label="Work item" description="The work item the spec is for: its key, or pick it by its title" data={tickets.map((t) => t.value)}
           value={ticket} onChange={pick} error={failed?.field === "ticket" ? failed.message : undefined} data-autofocus />
         <TextInput label="Title" value={title} onChange={(e) => setTitle(e.currentTarget.value)} />
         <TextInput label="Changelog" description="The one line the books' changes list shows" value={changelog}

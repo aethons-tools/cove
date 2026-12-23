@@ -13,12 +13,13 @@ const MOVES: { move: Move; label: string }[] = [
   { move: "propose", label: "Propose" }, { move: "approve", label: "Approve" }, { move: "apply", label: "Apply" }, { move: "remove", label: "Remove" },
 ];
 
-// RequestPanel is the page panel's place while a request is shown
-// (books-view.md, "Editing"): its title, changelog, lifecycle state, Check
-// state and findings, the requests it's written after, the pages it
-// changes, a link to its conversation (its parent unit's work log), and the
-// buttons its state and the viewer's rights allow (BookRequest.moves). In
-// edit mode it has Save and Cancel instead, and says why Save is off.
+// RequestPanel is the page panel's place while a work item's spec is shown
+// (books-view.md, "Editing"; specs.md): its title, changelog, spec state,
+// Check state and findings, the specs it's written after, the pages it
+// changes, a link to its work item's page (whose log is its conversation),
+// and the buttons its state and the viewer's rights allow
+// (BookRequest.moves). In edit mode it has Save and Cancel instead, and says
+// why Save is off.
 export function RequestPanel({ project, request, entry, edit, pageHref, onMoved }: {
   project: string;
   request: BookRequest;
@@ -51,16 +52,16 @@ export function RequestPanel({ project, request, entry, edit, pageHref, onMoved 
     }
   };
   return (
-    <Stack gap="sm" className="book-panel" component="aside" aria-label="Request">
+    <Stack gap="sm" className="book-panel" component="aside" aria-label="Spec">
       <section>
         <Title order={5}>{request.title || request.id}</Title>
         <Text size="xs" c="dimmed">
-          {request.id} · <Anchor component={BooksLink} to={workPath(request.id)} size="xs">Conversation</Anchor> · version {request.version}
+          {request.id} · <Anchor component={BooksLink} to={workPath(request.id)} size="xs">Work item</Anchor> · version {request.version}
         </Text>
       </section>
       <section>
-        <Title order={6}>State</Title>
-        <Badge size="sm" variant="light" aria-label="Lifecycle state">{request.lifecycle}</Badge>
+        <Title order={6}>Spec state</Title>
+        <Badge size="sm" variant="light" aria-label="Spec state">{request.lifecycle}</Badge>
       </section>
       <section>
         <Title order={6}>Check</Title>
@@ -106,7 +107,7 @@ export function RequestPanel({ project, request, entry, edit, pageHref, onMoved 
         ? (
           <section>
             {edit.conflict && (
-              <Alert color="orange" p="xs" mb="xs" role="alert" title="Someone else saved this request">
+              <Alert color="orange" p="xs" mb="xs" role="alert" title="Someone else saved this spec">
                 <Text size="sm">{edit.conflict}</Text>
                 <Button size="compact-xs" mt={6} onClick={() => void edit.reload()}>Reload</Button>
               </Alert>
@@ -125,7 +126,7 @@ export function RequestPanel({ project, request, entry, edit, pageHref, onMoved 
               {request.moves.includes("edit") && <Button size="xs" variant="default" onClick={() => edit.start(request)}>Edit</Button>}
               {MOVES.filter(({ move: m }) => request.moves.includes(m)).map(({ move: m, label }) => (
                 <Button key={m} size="xs" variant={m === "approve" ? "filled" : "default"} loading={busy === m}
-                  disabled={!!busy || (m === "approve" && errors)} title={m === "approve" && errors ? "Fix the request's errors first" : undefined}
+                  disabled={!!busy || (m === "approve" && errors)} title={m === "approve" && errors ? "Fix the spec's errors first" : undefined}
                   onClick={() => void move(m)}>{label}</Button>
               ))}
             </Group>

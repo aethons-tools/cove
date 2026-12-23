@@ -108,6 +108,19 @@ describe("a unit of work's page", () => {
     expect(within(items[1]!).getByText("open")).toBeInTheDocument();
   });
 
+  it("shows its spec with its state, linked to it in the Books view, or says it has none", async () => {
+    serve(unit({ spec: { id: "ACME-42", title: "Say more", state: "proposed", version: 3, url: "/app/user/p/acme/books?v=ACME-42" } }));
+    const { unmount } = renderApp(boot, "/app/user/w/ACME-42");
+    const spec = await screen.findByRole("list", { name: "Spec" });
+    expect(within(spec).getByRole("link", { name: "Say more" })).toHaveAttribute("href", "/app/user/p/acme/books?v=ACME-42");
+    expect(within(spec).getByLabelText("Spec state")).toHaveTextContent("proposed");
+    unmount();
+    serve();
+    renderApp(boot, "/app/user/w/ACME-42");
+    expect(await screen.findByText("No spec: it changes no books.")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Spec" })).toBeNull();
+  });
+
   it("shows each pull request's CI as a chip linked to its checks, with a failing one's failed checks", async () => {
     const ci = (result: string, failed: string[] = []) => ({ result, sha: "abc123", failed, link: `https://ci.example/${result}`, changedAt: "2026-11-16T12:30:00Z" });
     const pr = (n: number, c?: ReturnType<typeof ci>) => ({ url: `https://github.com/acme/web/pull/${n}`, number: n, title: `PR ${n}`, state: "open", reportedAt: "2026-11-16T12:00:00Z", ...(c && { ci: c }) });

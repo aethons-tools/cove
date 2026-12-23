@@ -32,9 +32,9 @@ const Unplaced = "_unplaced"
 // Request is Check's state for one open request, as requests.json carries it
 // and books.Check works it out (books-requests.md, "A request's Check
 // state"). DeadLinks lists the links, as written, that name no page.
-// Unapproved isn't Check's: the status view sets it when the request is the
-// ticket's parent unit's and is draft or proposed (books-lifecycle.md, "The
-// states"), which holds the ticket up whatever Check says.
+// Unapproved isn't Check's: the status view sets it while the ticket's own
+// spec, or that of a unit over it, is draft or proposed (specs.md, "The
+// approval gate"), which holds the ticket up whatever Check says.
 type Request struct {
 	Ready      bool     `json:"ready"`
 	Conflicts  []string `json:"conflicts"`
@@ -112,7 +112,7 @@ func waiting(i tracker.BoardIssue, req *Request) bool {
 
 // WaitsOn lists, for people, what a blocked or waiting ticket waits on: each
 // unsatisfied blocker with its state, its owner's answer, its request's
-// approval, and its request's findings. It is nil for a ticket of any other
+// spec's approval, and its request's findings. It is nil for a ticket of any other
 // status.
 func WaitsOn(i tracker.BoardIssue, req *Request) []string {
 	if st := Classify(i, req); st != Blocked && st != Waiting {
@@ -128,7 +128,7 @@ func WaitsOn(i tracker.BoardIssue, req *Request) []string {
 		out = append(out, "an answer from its owner")
 	}
 	if req != nil && req.Unapproved {
-		out = append(out, "request: not approved")
+		out = append(out, "spec: not approved")
 	}
 	if req == nil || req.Ready {
 		return out

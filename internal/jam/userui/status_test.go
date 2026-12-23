@@ -399,8 +399,9 @@ func TestStatusAPIAgentsOfTheViewedProject(t *testing.T) {
 }
 
 // A ticket's request is its own when it is a request's parent unit, else its
-// parent unit's, in the parent's project; a ticket under a draft or proposed
-// request waits on its approval (status-view.md).
+// parent unit's, in the parent's project; a ticket whose own spec, or that of
+// a unit over it at any depth, is draft or proposed waits on its approval
+// (specs.md, "The approval gate").
 func TestStatusViewParentRequest(t *testing.T) {
 	reqs := map[string]books.Request{
 		"COV-10": {ID: "COV-10", State: books.Draft},
@@ -416,11 +417,15 @@ func TestStatusViewParentRequest(t *testing.T) {
 		{Identifier: "COV-21", Role: tracker.RoleInProgress, Parent: "COV-20"},
 		{Identifier: "COV-31", Role: tracker.RoleReady, Parent: "COV-30"},
 		{Identifier: "COV-41", Role: tracker.RoleReady, Parent: "COV-40"},
-		{Identifier: "COV-50", Role: tracker.RoleReady},                      // its own draft request holds nothing up
+		{Identifier: "COV-50", Role: tracker.RoleReady},                      // its own draft spec holds it
 		{Identifier: "COV-51", Role: tracker.RoleUnmapped, Parent: "COV-10"}, // in the backlog: needs planning
 		{Identifier: "COV-61", Role: tracker.RoleReady, Parent: "COV-60"},    // its parent has no request
 		{Identifier: "COV-22", Role: tracker.RoleReady, Parent: "COV-20"},    // its own request, under a proposed one
 		{Identifier: "COV-32", Role: tracker.RoleReady, Parent: "COV-30"},    // its own request, under an approved one
+		{Identifier: "COV-12", Role: tracker.RoleReady, Parent: "COV-11"},    // under COV-11, under a draft spec
+		{Identifier: "COV-33", Role: tracker.RoleReady, Parent: "COV-31"},    // under COV-31, under an approved spec
+		{Identifier: "COV-95", Role: tracker.RoleReady, Parent: "COV-96"},    // parents in a cycle
+		{Identifier: "COV-96", Role: tracker.RoleReady, Parent: "COV-95"},
 	}
 	parents := map[string]books.Request{"OTH-10": {ID: "OTH-10", State: books.Proposed}}
 	issues = append(issues,
@@ -434,18 +439,22 @@ func TestStatusViewParentRequest(t *testing.T) {
 		waitsOn []string
 	}
 	want := map[string]row{
-		"COV-11": {"waiting", []string{"request: not approved"}},
-		"COV-21": {"blocked", []string{"request: not approved", "request: stale"}},
+		"COV-11": {"waiting", []string{"spec: not approved"}},
+		"COV-21": {"blocked", []string{"spec: not approved", "request: stale"}},
 		"COV-31": {"ready", []string{}},
 		"COV-41": {"waiting", []string{"request: conflict"}},
-		"COV-50": {"ready", []string{}},
+		"COV-50": {"waiting", []string{"spec: not approved"}},
+		"COV-12": {"waiting", []string{"spec: not approved"}},
+		"COV-33": {"ready", []string{}},
+		"COV-95": {"ready", []string{}},
+		"COV-96": {"ready", []string{}},
 		"COV-51": {"plan", []string{}},
 		"COV-61": {"ready", []string{}},
-		"COV-22": {"waiting", []string{"request: not approved"}},
+		"COV-22": {"waiting", []string{"spec: not approved"}},
 		"COV-32": {"waiting", []string{"request: conflict"}},
-		"COV-71": {"waiting", []string{"request: not approved"}},
+		"COV-71": {"waiting", []string{"spec: not approved"}},
 		"COV-81": {"ready", []string{}},
-		"COV-91": {"waiting", []string{"request: not approved"}},
+		"COV-91": {"waiting", []string{"spec: not approved"}},
 	}
 	for _, tk := range v.Tickets {
 		if got := (row{tk.Status, tk.WaitsOn}); !reflect.DeepEqual(got, want[tk.Identifier]) {

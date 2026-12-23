@@ -64,7 +64,7 @@ async function write(p: string, path: string, body: unknown): Promise<BookReques
   }
 }
 
-// createRequest is New request: a draft on the parent unit unit.
+// createRequest is New spec: a draft spec on the work item unit.
 export const createRequest = (p: string, unit: string, title: string, changelog: string) =>
   write(p, "", { unit, title, changelog });
 

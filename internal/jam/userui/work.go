@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -183,7 +184,29 @@ func (h *handler) unitAnswer(r *http.Request, p jam.Participant, st jam.UnitStat
 		}
 	}
 	u.Workers, u.PullRequests = h.unitRows(r, p, st.Workers, st.PRs)
+	u.Spec = h.unitSpec(r.Context(), st)
 	return u
+}
+
+// unitSpec is st's spec as its page shows it: nil when it has none, or
+// when the books store can't be read (logged), so the page still shows.
+func (h *handler) unitSpec(ctx context.Context, st jam.UnitState) *WorkSpec {
+	if h.d.Books == nil {
+		return nil
+	}
+	rq, ok, err := jam.UnitSpec(ctx, h.d.Books, st)
+	if err != nil {
+		h.lg.Warn("work API: books store failed", "unit", st.ID, "err", err)
+		return nil
+	}
+	if !ok {
+		return nil
+	}
+	spec := &WorkSpec{ID: rq.ID, Title: requestEntry(rq).Title, State: string(rq.State), Version: rq.Version}
+	if proj, ok := h.d.Store.GetProject(string(st.Project)); ok {
+		spec.URL = "/app/user/p/" + url.PathEscape(proj.Name) + "/books?v=" + url.QueryEscape(rq.ID)
+	}
+	return spec
 }
 
 // unitRows are a unit's workers and pull requests as viewer p sees them:

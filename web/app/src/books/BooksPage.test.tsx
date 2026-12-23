@@ -168,7 +168,7 @@ describe("the Books view", () => {
     const user = userEvent.setup();
     const { router } = open("/app/user/p/jam/books/architecture/usage/books");
     await screen.findByText("Old words.");
-    await user.selectOptions(screen.getByRole("combobox", { name: "Request" }), "COV-9");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Spec" }), "COV-9");
     expect(await screen.findByText("New words.")).toBeInTheDocument();
     expect(router.state.location.search).toBe("?v=COV-9");
   });

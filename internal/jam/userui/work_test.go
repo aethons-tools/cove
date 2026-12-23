@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aethons-tools/cove/internal/books"
+	"github.com/aethons-tools/cove/internal/books/anchors"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 )
@@ -107,6 +109,36 @@ func TestWorkUnitAPINoLog(t *testing.T) {
 	carol := jam.Participant{UserID: ident.New(ident.User), Name: "carol", Projects: []string{"proj"}}
 	if rec := workAs(c, carol, false, "COV-2"); rec.Code != http.StatusNotFound {
 		t.Errorf("carol reads COV-2: status %d, want 404", rec.Code)
+	}
+}
+
+// A unit's page shows its spec: the request on it, or the one its key
+// names, with its state and its place in the Books view; a unit with no
+// spec has none.
+func TestWorkUnitAPISpec(t *testing.T) {
+	c, cov1, _ := unitsEnv(t)
+	proj, _ := c.st.GetProject("proj")
+	st := books.NewMem(anchors.StripMarks)
+	set := books.Set{Commit: "c1", Requests: []books.Request{
+		{ID: "COV-1", Config: []byte("title: \"Say more\"\nchangelog: \"More\"\n")},
+	}}
+	if _, err := st.Replace(t.Context(), string(proj.ID), set); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SetRequestState(t.Context(), string(proj.ID), "COV-1", books.Proposed); err != nil {
+		t.Fatal(err)
+	}
+	c.Deps.Books = st
+	got := decodeAs[WorkUnit](t, workAs(c, c.p, false, string(cov1.ID)))
+	if got.Spec == nil {
+		t.Fatal("COV-1 has no spec")
+	}
+	want := &WorkSpec{ID: "COV-1", Title: "Say more", State: "proposed", Version: got.Spec.Version, URL: "/app/user/p/proj/books?v=COV-1"}
+	if !reflect.DeepEqual(got.Spec, want) {
+		t.Errorf("spec = %+v, want %+v", got.Spec, want)
+	}
+	if got := decodeAs[WorkUnit](t, workAs(c, c.p, false, "COV-2")); got.Spec != nil {
+		t.Errorf("COV-2's spec = %+v, want none", got.Spec)
 	}
 }
 
