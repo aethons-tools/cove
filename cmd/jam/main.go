@@ -2303,11 +2303,14 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	trackerGates := &tracker.Gates{}
 	bookStore := jam.NewPgBookStore(pgPool, anchors.Strip)
 	ghCommits := &jam.GitHubCommits{Store: st, Creds: creds, Gates: trackerGates}
-	bookRequests := &jam.BookRequests{Store: st, Books: bookStore, Units: units, Talk: ic, Bus: signalBus, Repos: ghCommits, Log: log}
+	// One lock per project over its books' writes, which the import,
+	// map_edit, the requests' moves, and the request builds share.
+	booksLocks := &jam.BooksLocks{}
+	bookRequests := &jam.BookRequests{Store: st, Books: bookStore, Units: units, Talk: ic, Bus: signalBus, Repos: ghCommits, Locks: booksLocks, Log: log}
 	booksRoutes := &jam.BooksRoutes{
 		Read:     &jam.BookReader{Store: bookStore, Log: log},
-		Import:   jam.NewBooksImport(st, bookStore, ghCommits, signalBus, log),
-		Map:      jam.NewBooksMap(st, bookStore, signalBus, log),
+		Import:   jam.NewBooksImport(st, bookStore, ghCommits, signalBus, booksLocks, log),
+		Map:      jam.NewBooksMap(st, bookStore, signalBus, booksLocks, log),
 		Export:   jam.NewBooksExport(st, bookStore, log),
 		Requests: &jam.BookRequestWrites{Requests: bookRequests},
 	}
@@ -2453,7 +2456,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	reqs.signals, reqs.labels, reqs.requests = signalBus, labels, bookStore
 	// A request's build: its first unit to start moves it to building
 	// (usage/jam/books-lifecycle.md, "The states").
-	(&jam.RequestBuilds{Units: units, Books: bookStore, Log: log}).Follow(context.Background(), signalBus)
+	(&jam.RequestBuilds{Units: units, Books: bookStore, Locks: booksLocks, Log: log}).Follow(context.Background(), signalBus)
 	alloc := allocator.New(jam.InstanceCounter{Store: st}, newRosterPolicy(st, reqs), ledger)
 	reqs.admit = alloc
 	alloc.SetProjectKey(func(ref string) string {

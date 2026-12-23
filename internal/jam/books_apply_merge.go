@@ -336,12 +336,26 @@ func (s *BookRequests) prMergedIn(ctx context.Context, p Project, repo string, n
 
 // applyNamed applies each request in ids, which m's manifests name, under
 // project p's lock (applyMerged); what is what put them there, for the
-// conversation. It reports whether the check is settled.
+// conversation, which it posts to once the lock is let go. It reports
+// whether the check is settled.
 func (s *BookRequests) applyNamed(ctx context.Context, p Project, m *mergedCopies, what string, ids []string, onDefault bool) (bool, error) {
-	defer s.lock(p.ID)()
+	var posts []mergePost
+	defer func() {
+		for _, x := range posts {
+			s.postAs(p, x.id, x.msgID, m.repo.Connection, x.body)
+		}
+	}()
+	unlock, err := s.lock(ctx, p.ID)
+	if err != nil {
+		return false, err
+	}
+	defer unlock()
 	settled := true
 	for _, id := range ids {
-		again, err := s.applyMerged(ctx, p, m, what, id, onDefault)
+		again, post, err := s.applyMerged(ctx, p, m, what, id, onDefault)
+		if post != nil {
+			posts = append(posts, *post)
+		}
 		if err != nil {
 			return false, err
 		}
@@ -350,26 +364,32 @@ func (s *BookRequests) applyNamed(ctx context.Context, p Project, m *mergedCopie
 	return settled, nil
 }
 
+// mergePost is what applyMerged says in request id's conversation, as the
+// entry msgID.
+type mergePost struct {
+	id, msgID, body string
+}
+
 // applyMerged applies request id, which m's manifests name, or says in its
 // conversation why it doesn't, once for m's commit; what is what put it
 // there ("pull request #5 merged in owner/repo (commit)"). It reports
-// whether to check again: the request is still approved or building.
-func (s *BookRequests) applyMerged(ctx context.Context, p Project, m *mergedCopies, what string, id string, onDefault bool) (bool, error) {
+// whether to check again: the request is still approved or building, and
+// what to post, which applyNamed posts once the project's lock is let go.
+func (s *BookRequests) applyMerged(ctx context.Context, p Project, m *mergedCopies, what string, id string, onDefault bool) (bool, *mergePost, error) {
 	rq, err := s.Books.Request(ctx, string(p.ID), id)
 	if errors.Is(err, books.ErrNotFound) {
-		return false, nil
+		return false, nil, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("reading request %s: %w", id, err)
+		return false, nil, fmt.Errorf("reading request %s: %w", id, err)
 	}
 	if !rq.State.Open() {
-		return false, nil // applied, perhaps by an earlier build, or removed
+		return false, nil, nil // applied, perhaps by an earlier build, or removed
 	}
-	from := m.repo.Connection
 	again := rq.State == books.Approved || rq.State == books.Building
-	why := func(outcome, reason string) (bool, error) {
-		s.postAs(p, id, "books:"+id+":merge:"+m.commit+":"+outcome, from, fmt.Sprintf("Jam didn't apply request %s when %s: %s.", id, what, reason))
-		return again, nil
+	why := func(outcome, reason string) (bool, *mergePost, error) {
+		return again, &mergePost{id: id, msgID: "books:" + id + ":merge:" + m.commit + ":" + outcome,
+			body: fmt.Sprintf("Jam didn't apply request %s when %s: %s.", id, what, reason)}, nil
 	}
 	switch {
 	case !onDefault:
@@ -384,24 +404,24 @@ func (s *BookRequests) applyMerged(ctx context.Context, p Project, m *mergedCopi
 		return why("refused", x.msg)
 	}
 	if err != nil {
-		return false, fmt.Errorf("working out request %s's files: %w", id, err)
+		return false, nil, fmt.Errorf("working out request %s's files: %w", id, err)
 	}
 	if differ := m.differ(id, want); len(differ) > 0 {
 		return why("differs", "the copy isn't the request applied to the books now ("+strings.Join(differ, "; ")+"): export it again, or fix the request")
 	}
 	tree, _, err := s.tree(ctx, string(p.ID))
 	if err != nil {
-		return false, fmt.Errorf("reading the books: %w", err)
+		return false, nil, fmt.Errorf("reading the books: %w", err)
 	}
 	if err := s.applyTree(ctx, p, tree, id, m.commit); err != nil {
 		if _, refused := errors.AsType[*BookRequestError](err); !refused {
-			return false, fmt.Errorf("applying request %s: %w", id, err)
+			return false, nil, fmt.Errorf("applying request %s: %w", id, err)
 		}
 		return why("refused", err.Error())
 	}
 	s.recheck(ctx, p)
-	s.postAs(p, id, "books:"+id+":merge:"+m.commit+":applied", from, fmt.Sprintf("Jam applied request %s, as %s: its text is the books' now.", id, what))
-	return false, nil
+	return false, &mergePost{id: id, msgID: "books:" + id + ":merge:" + m.commit + ":applied",
+		body: fmt.Sprintf("Jam applied request %s, as %s: its text is the books' now.", id, what)}, nil
 }
 
 // copyFollow is where following a copy's manifest stands: the last commit

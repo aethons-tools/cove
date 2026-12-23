@@ -591,7 +591,10 @@ func TestBookRequestWatchUnitsAfterARestart(t *testing.T) {
 // them, so no other change lands in between.
 func TestBookRequestChangesHoldTheProjectLock(t *testing.T) {
 	f := newReqFixture(t)
-	unlock := f.rq.lock(f.project.ID)
+	unlock, err := f.rq.lock(context.Background(), f.project.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	ran := make(chan error, 1)
 	go func() {
 		_, err := f.rq.Remove(context.Background(), f.project, f.alicePerson(), "COV-1")

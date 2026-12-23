@@ -306,8 +306,8 @@ func TestSquawksRoutesBooks(t *testing.T) {
 	}
 	f.h.SetBooks(&BooksRoutes{
 		Read:     &BookReader{Store: store, Log: slog.New(slog.DiscardHandler)},
-		Import:   NewBooksImport(f.store, store, &fakeHistory{}, nil, nil),
-		Map:      NewBooksMap(f.store, store, nil, nil),
+		Import:   NewBooksImport(f.store, store, &fakeHistory{}, nil, nil, nil),
+		Map:      NewBooksMap(f.store, store, nil, nil, nil),
 		Export:   NewBooksExport(f.store, store, nil),
 		Requests: &BookRequestWrites{Requests: &BookRequests{Store: f.store, Books: store}},
 	})
