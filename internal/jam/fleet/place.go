@@ -114,7 +114,7 @@ func (r *Router) rank(names []string, strategy string) []string {
 // the placement timeout or ctx) and tries again, ranking afresh. An
 // unregistered named manager fails at once; an unregistered name in the role's
 // list is skipped. A manager needing its kit prepared fails with
-// KitNotReadyError.
+// KitNotReadyError. Each manager is sent spec as raised there (RaiseSpec.On).
 func (r *Router) RaiseOn(ctx context.Context, spec jam.RaiseSpec, creds jam.LaunchCreds) (jam.Placed, error) {
 	for _, name := range spec.Placement.Managers {
 		if !r.HasManager(name) {
@@ -140,7 +140,7 @@ func (r *Router) RaiseOn(ctx context.Context, spec jam.RaiseSpec, creds jam.Laun
 				reasons = append(reasons, name+": "+st.last+" (backing off)")
 				continue
 			}
-			loc, err := m.Raise(ctx, spec, creds)
+			loc, err := m.Raise(ctx, spec.On(name), creds)
 			switch {
 			case err == nil:
 				return jam.Placed{Manager: name, Location: loc}, nil

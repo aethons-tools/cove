@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -154,10 +155,13 @@ func TestRecoveryKeepsManagerTheRoleLists(t *testing.T) {
 	}
 }
 
-func TestRecoveryEndsSessionOnManagerTheRoleNoLongerLists(t *testing.T) {
+// A session whose studio dies on a manager its role no longer lists is
+// placed afresh on a listed one, told of the move; the prompt it keeps for a
+// later recovery is its own.
+func TestRecoveryMovesSessionOffManagerTheRoleNoLongerLists(t *testing.T) {
 	m0, m1 := newFake("m0"), newFake("m1")
 	sup, store, _, clk := placedSupervisor(t, jam.PlacementPolicy{}, m0, m1)
-	if _, _, _, err := sup.Raise(context.Background(), jam.RaiseSpec{ActorID: "w1", Role: "guest"}); err != nil {
+	if _, _, _, err := sup.Raise(context.Background(), jam.RaiseSpec{ActorID: "w1", Role: "guest", Prompt: "do COV-1"}); err != nil {
 		t.Fatal(err)
 	}
 	setRolePlacement(t, store, jam.PlacementPolicy{Managers: []string{"m1"}})
@@ -165,11 +169,14 @@ func TestRecoveryEndsSessionOnManagerTheRoleNoLongerLists(t *testing.T) {
 	if err := sup.Reconcile(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if got, ok := store.GetInstance("w1"); ok && got.Phase != jam.PhaseGone {
-		t.Fatalf("instance = %+v; want ended", got)
+	got, ok := store.GetInstance("w1")
+	if !ok || got.Phase != jam.PhaseLive || got.Manager != "m1" || got.RaisePrompt != "do COV-1" {
+		t.Fatalf("instance = %+v, %v; want live on m1, its prompt kept", got, ok)
 	}
-	if got := m1.get(&m1.raised); len(got) != 0 {
-		t.Fatalf("re-raised elsewhere with empty state: %v", got)
+	prompts := m1.get(&m1.prompts)
+	if len(prompts) != 1 || !strings.Contains(prompts[0], "from manager m0 to manager m1") ||
+		!strings.Contains(prompts[0], "stayed on m0") || !strings.HasSuffix(prompts[0], "do COV-1") {
+		t.Fatalf("prompts on m1 = %q; want the move, then the prompt", prompts)
 	}
 }
 

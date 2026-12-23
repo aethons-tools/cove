@@ -106,6 +106,24 @@ type RaiseSpec struct {
 	turnProtocol int
 	// Placement is where a raise may land: managers in preference order, and how long to look.
 	Placement Placement
+	// MovedFrom is the manager a recovery's re-raise moves the session off,
+	// because its role's placement no longer lists it; "" = no move. The
+	// launcher placing the raise tells the new studio (On).
+	MovedFrom string
+}
+
+// On is spec as raised on manager: a moved session's prompt opens with the
+// move, since its new studio starts with empty state.
+func (spec RaiseSpec) On(manager string) RaiseSpec {
+	if spec.MovedFrom == "" || spec.MovedFrom == manager {
+		return spec
+	}
+	note := fmt.Sprintf("Jam moved this session from manager %s to manager %s: its studio died, and role %s's placement no longer lists %s. "+
+		"Its earlier conversation and workspace stayed on %s; this studio starts with empty state. "+
+		"Read your inbox and your work log to pick up where the session left off.",
+		spec.MovedFrom, manager, spec.Role, spec.MovedFrom, spec.MovedFrom)
+	spec.Prompt = strings.TrimSpace(note + "\n\n" + spec.Prompt)
+	return spec
 }
 
 // LaunchCreds carries the per-instance credentials the supervisor mints and the

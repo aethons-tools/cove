@@ -464,9 +464,9 @@ func (s *Supervisor) imageReady(ctx context.Context, id string, u pendingUpgrade
 // is on its own manager, where recovery re-raises it.
 //
 //  1. A session that ended, or asked to, drops the upgrade.
-//  2. Its manager must still be configured; one that dropped out keeps the
-//     upgrade "waiting-for-manager", so a restart never lands it on a manager
-//     without its volumes.
+//  2. Its manager must still be configured and listed by its role's
+//     placement; otherwise the upgrade waits "waiting-for-manager", so a
+//     restart never lands it on a manager without its volumes.
 //  3. Prepare on that manager, as advanceUpgrade does.
 //  4. Wait until it is idle (UpgradeBusy) unless forced.
 //  5. Restart through recovery (Restart): its studio is torn down and the

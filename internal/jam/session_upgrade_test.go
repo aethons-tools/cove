@@ -270,7 +270,7 @@ func TestSessionUpgradeKeepsTicketWorker(t *testing.T) {
 
 // A session whose role's placement no longer lists its manager keeps its
 // upgrade pending as waiting-for-manager rather than restarting into a
-// recovery that would end it; once the role lists the manager again the
+// recovery that would move it off its state; once the role lists the manager again the
 // upgrade goes ahead.
 func TestSessionUpgradeWaitsWhileRoleDropsManager(t *testing.T) {
 	sup, store, p, id := sessionUpgradeKit(t, "")

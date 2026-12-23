@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -516,23 +517,26 @@ func TestRecoveringOnARemovedManagerGivesUp(t *testing.T) {
 	}
 }
 
-// Restart refuses a session whose role's placement no longer lists its
-// manager: recovery would end it, not restart it.
-func TestRestartRefusesSessionOffItsRolePlacement(t *testing.T) {
+// Restart moves a session whose role's placement no longer lists its
+// manager to one it lists, telling the new studio, as recovery does.
+func TestRestartMovesSessionOffItsRolePlacement(t *testing.T) {
 	p := newPlacingFake("a", "b")
 	sup, store, _ := supTestKit(t, p)
-	if _, _, _, err := sup.Raise(context.Background(), RaiseSpec{ActorID: "w1", Role: "guest", Placement: Placement{Managers: []string{"a"}}}); err != nil {
+	if _, _, _, err := sup.Raise(context.Background(), RaiseSpec{ActorID: "w1", Role: "guest", Prompt: "P", Placement: Placement{Managers: []string{"a"}}}); err != nil {
 		t.Fatal(err)
 	}
 	setPlacement(t, store, "default", "guest", PlacementPolicy{Managers: []string{"b"}})
-	if err := sup.Restart(context.Background(), "w1"); !errors.Is(err, ErrNotPlaced) {
-		t.Fatalf("restart = %v, want ErrNotPlaced", err)
-	}
-	if got, ok := store.GetInstance("w1"); !ok || got.Phase != PhaseLive || len(p.by["a"].tornDown) != 0 {
-		t.Fatalf("instance %+v, %v, torn %v; want untouched", got, ok, p.by["a"].tornDown)
-	}
-	setPlacement(t, store, "default", "guest", PlacementPolicy{Managers: []string{"b", "a"}})
 	if err := sup.Restart(context.Background(), "w1"); err != nil {
-		t.Fatalf("restart once listed = %v", err)
+		t.Fatal(err)
+	}
+	if err := sup.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	got, ok := store.GetInstance("w1")
+	if !ok || got.Phase != PhaseLive || got.Manager != "b" || got.RaisePrompt != "P" {
+		t.Fatalf("instance %+v, %v; want live on b, its prompt kept", got, ok)
+	}
+	if spec := p.by["b"].gotSpec; spec.MovedFrom != "a" || !strings.HasPrefix(spec.Prompt, "Jam moved this session from manager a to manager b") {
+		t.Fatalf("spec on b = %+v", spec)
 	}
 }

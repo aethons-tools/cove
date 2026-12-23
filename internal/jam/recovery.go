@@ -30,20 +30,20 @@ func recoverable(inst Instance) bool {
 	return inst.Recoverable && inst.EndRequested == nil
 }
 
-// recoverableHere is recoverable, and inst's manager still configured and
-// listed by its role's placement: a studio lost with its manager (removed, or
-// force-revoked) took its state with it, and one its role may no longer run
-// there can't take its state elsewhere, so the session is ended instead.
+// recoverableHere is recoverable, and inst's manager still configured: a
+// studio lost with its manager (removed, or force-revoked) took its state with
+// it, so the session is ended instead.
 func (s *Supervisor) recoverableHere(inst Instance) bool {
 	if !recoverable(inst) {
 		return false
 	}
 	pl, ok := s.launcher.(PlacingLauncher)
-	return !ok || pl.HasManager(cmp.Or(inst.Manager, LocalManager)) && s.roleLists(inst)
+	return !ok || pl.HasManager(cmp.Or(inst.Manager, LocalManager))
 }
 
 // unplaced reports whether inst runs on a configured manager that its role's
-// placement no longer lists: recovery would end it rather than re-raise it.
+// placement no longer lists: recovery moves it to a listed one, its state left
+// behind.
 func (s *Supervisor) unplaced(inst Instance) bool {
 	pl, ok := s.launcher.(PlacingLauncher)
 	return ok && inst.Manager != "" && pl.HasManager(inst.Manager) && !s.roleLists(inst)
@@ -161,9 +161,9 @@ func (s *Supervisor) recoverDue(ctx context.Context, inst Instance, now time.Tim
 
 // reraise raises inst again under its id, with the spec it was raised with,
 // on its manager while that is still configured and its role's placement lists
-// it, then restores what the
-// session had: its inbox cursor, focus, ticket report, alarms and escalation
-// category.
+// it, then restores what the session had: its inbox cursor, focus, ticket
+// report, alarms and escalation category. One its role's placement no longer
+// lists is placed afresh by the role's placement (MovedFrom), with empty state.
 func (s *Supervisor) reraise(ctx context.Context, inst Instance) error {
 	spec := RaiseSpec{
 		ActorID: inst.ActorID, Project: inst.Project, Role: inst.Role, Unit: inst.Unit, UnitID: inst.UnitID, UnitTitle: inst.UnitTitle, UnitURL: inst.UnitURL,
@@ -171,15 +171,23 @@ func (s *Supervisor) reraise(ctx context.Context, inst Instance) error {
 		Owner: inst.Owner, OwnerID: inst.OwnerID, Name: inst.Name, SessionKind: inst.SessionKind,
 		recovering: true,
 	}
-	if pl, ok := s.launcher.(PlacingLauncher); ok && inst.Manager != "" && pl.HasManager(inst.Manager) && s.roleLists(inst) {
+	if s.unplaced(inst) {
+		spec.MovedFrom = inst.Manager
+	} else if pl, ok := s.launcher.(PlacingLauncher); ok && inst.Manager != "" && pl.HasManager(inst.Manager) {
 		spec.Placement = Placement{Managers: []string{inst.Manager}}
 	}
-	if _, _, _, err := s.Raise(ctx, spec); err != nil {
+	raised, _, _, err := s.Raise(ctx, spec)
+	if err != nil {
 		return err
 	}
 	s.patchInstance(inst.ActorID, recordOf(inst).restore)
 	if s.log != nil {
-		s.log.Info("recovery: session re-raised", "id", inst.ActorID)
+		if spec.MovedFrom != "" {
+			s.log.Warn("recovery: session moved off a manager its role's placement no longer lists; its state stayed there",
+				"id", inst.ActorID, "from", spec.MovedFrom, "to", raised.Manager)
+		} else {
+			s.log.Info("recovery: session re-raised", "id", inst.ActorID)
+		}
 	}
 	return nil
 }
@@ -199,11 +207,6 @@ func (s *Supervisor) giveUpRecovery(ctx context.Context, inst Instance) {
 
 // ErrEnding is a Restart of a session that asked to end: it ends at its turn's end.
 var ErrEnding = errors.New("session asked to end; it ends at its turn's end")
-
-// ErrNotPlaced is a Restart of a session on a manager its role's placement no
-// longer lists: recovery could not re-raise it there, and its state can't
-// move, so ending it is the only way to replace its studio.
-var ErrNotPlaced = errors.New("session's manager is not in its role's placement; end it instead")
 
 // ErrNotRestartable is a Restart of a session raised before recovery existed:
 // ending it is the only way to replace its studio.
@@ -237,9 +240,6 @@ func (s *Supervisor) Restart(ctx context.Context, actorID string) error {
 	}
 	if !recoverable(inst) {
 		return ErrNotRestartable
-	}
-	if s.unplaced(inst) {
-		return fmt.Errorf("%w: %s", ErrNotPlaced, inst.Manager)
 	}
 	if err := s.markRecovering(ctx, inst, "restarted"); err != nil {
 		return err

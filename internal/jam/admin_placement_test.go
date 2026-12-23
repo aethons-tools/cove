@@ -131,7 +131,7 @@ func TestPostCovesFillsRolePlacement(t *testing.T) {
 		t.Fatalf("raise = %d %s", rec.Code, rec.Body.String())
 	}
 	want := Placement{Role: []string{"b", "a"}, Strategy: PlacementSpread}
-	if got := p.by["a"].gotSpec.Placement; !reflect.DeepEqual(got, want) {
+	if got := p.by["b"].gotSpec.Placement; !reflect.DeepEqual(got, want) {
 		t.Fatalf("placement = %+v, want %+v", got, want)
 	}
 }
