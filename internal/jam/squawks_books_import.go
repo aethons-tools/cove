@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -118,10 +119,21 @@ func (b *BooksImport) Handle(w http.ResponseWriter, r *http.Request, inst Instan
 
 	ctx := r.Context()
 	// checkFailed refuses an import whose commit couldn't be checked: 409
-	// when the repos: entry's connection can't be used, else 502.
+	// when the repos: entry's connection can't be used, 429 with
+	// Retry-After while its rate limit holds, else 502.
 	checkFailed := func(err error) {
 		if errors.Is(err, errRepoConnection) {
 			refuse(http.StatusConflict, nil, "%v", err)
+			return
+		}
+		if rl, ok := errors.AsType[*tracker.RateLimitError](err); ok {
+			wait := rl.RetryAfter.Round(time.Second)
+			if wait < rl.RetryAfter {
+				wait += time.Second
+			}
+			w.Header().Set("Retry-After", strconv.Itoa(int(wait/time.Second)))
+			refuse(http.StatusTooManyRequests, nil, "could not check commit %s against %s: %s's rate limit lifts in %s, at %s: try again then",
+				set.Commit, repo.Repo, rl.Service, wait, time.Now().Add(wait).UTC().Format(time.RFC3339))
 			return
 		}
 		b.log.Warn("books import: checking the commit failed", "project", p.Name, "repo", repo.Repo, "commit", set.Commit, "error", err.Error())
@@ -173,15 +185,18 @@ func (b *BooksImport) Handle(w http.ResponseWriter, r *http.Request, inst Instan
 			return
 		}
 		now, err := b.lastCommit(ctx, p)
-		if err == nil && now != last {
+		if err != nil { // lastCommit logged it
+			unlock()
+			refuse(http.StatusInternalServerError, nil, "could not read the last import")
+			return
+		}
+		if now != last {
 			unlock()
 			continue
 		}
-		if err == nil {
-			// One step, so a Check that fails to store leaves the import
-			// unstored too, and its retry is a change that signals.
-			changed, err = b.books.ReplaceChecked(ctx, string(p.ID), set, checked, states)
-		}
+		// One step, so a Check that fails to store leaves the import
+		// unstored too, and its retry is a change that signals.
+		changed, err = b.books.ReplaceChecked(ctx, string(p.ID), set, checked, states)
 		unlock()
 		if err != nil {
 			b.log.Error("books import: storing failed", "project", p.Name, "commit", set.Commit, "error", err.Error())

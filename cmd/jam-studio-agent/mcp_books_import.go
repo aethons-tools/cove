@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"net/http"
 	"os/exec"
@@ -45,12 +46,20 @@ type bookBundleDir struct {
 // protophor's catalog takes them.
 var bookFileRe = regexp.MustCompile(`(^|/)(images|attachments)/|\.md$`)
 
-// buildBookBundle reads metafore/ as dir's HEAD commit holds it, never the
-// working tree, so a file git ignores or that isn't committed is never
-// sent. It refuses a checkout whose metafore/ has changes HEAD doesn't
-// hold, since the bundle is imported as HEAD's.
+// buildBookBundle reads metafore/ as the HEAD commit of dir's checkout
+// (dir is its root or a folder in it) holds it, never the working tree,
+// so a file git ignores or that isn't committed is never sent. It refuses
+// a checkout whose metafore/ has changes HEAD doesn't hold, since the
+// bundle is imported as HEAD's.
 func buildBookBundle(ctx context.Context, dir string) (bookBundle, error) {
 	b := bookBundle{Books: map[string]bookBundleDir{}, Requests: map[string]bookBundleDir{}}
+	// The checkout's root, for a dir in a folder of it: git status reads
+	// metafore relative to the folder, ls-tree --full-tree from the root.
+	top, err := git(ctx, dir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return b, fmt.Errorf("finding %s's checkout: %w", dir, err)
+	}
+	dir = strings.TrimSpace(top)
 	head, err := git(ctx, dir, "rev-parse", "--verify", "HEAD^{commit}")
 	if err != nil {
 		return b, fmt.Errorf("reading %s's HEAD: %w", dir, err)
@@ -223,6 +232,12 @@ func convertBundle(b bookBundle, revision func(page string) string) (bookBundle,
 			fsys[path.Join(anchors.RequestsDir, id, rel)] = &fstest.MapFile{Data: data}
 		}
 	}
+	return convertTree(b, fsys, revision)
+}
+
+// convertTree is convertBundle with b's files as fsys holds them, under
+// metafore/: a MapFS's reads don't fail, but another fs.FS's may.
+func convertTree(b bookBundle, fsys fs.FS, revision func(page string) string) (bookBundle, []anchors.Problem, error) {
 	books, problems, err := anchors.Load(fsys)
 	if err != nil {
 		return b, problems, fmt.Errorf("reading the bundle: %w", err)

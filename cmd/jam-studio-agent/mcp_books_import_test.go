@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -104,6 +106,26 @@ func TestBuildBookBundle(t *testing.T) {
 	b, err = buildBookBundle(context.Background(), dir)
 	if err != nil || b.Map != "" || b.Commit == head {
 		t.Fatalf("bundle = %+v, %v", b, err)
+	}
+}
+
+// A dir in a folder of the checkout reads the checkout's root: its
+// metafore/, and its changes.
+func TestBuildBookBundleFromAFolder(t *testing.T) {
+	dir, head := bookCheckout(t)
+	sub := filepath.Join(dir, "metafore", "books")
+	want, err := buildBookBundle(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := buildBookBundle(context.Background(), sub); err != nil || b.Commit != head || !reflect.DeepEqual(b, want) {
+		t.Fatalf("bundle from a folder = %+v, %v; want the root's, %+v", b, err, want)
+	}
+	if err := os.WriteFile(filepath.Join(sub, "help", "start", "a.md"), []byte("# A, changed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := buildBookBundle(context.Background(), sub); err == nil || !strings.Contains(err.Error(), "commit or stash") {
+		t.Fatalf("a folder of a checkout whose metafore/ has changes: err = %v", err)
 	}
 }
 
@@ -264,6 +286,23 @@ func TestConvertBundle(t *testing.T) {
 	}
 	if !reflect.DeepEqual(codes, []string{"stale", "stale"}) {
 		t.Errorf("problems: %+v", problems)
+	}
+}
+
+// failingFS is a tree whose every read fails.
+type failingFS struct{}
+
+func (failingFS) Open(string) (fs.File, error) { return nil, errors.New("disk on fire") }
+
+// A tree that can't be read is refused, and the bundle left as it was.
+func TestConvertTreeReadFails(t *testing.T) {
+	b := bookBundle{Commit: "abc", Books: map[string]bookBundleDir{"help": {Files: map[string][]byte{"a.md": []byte("# A\n")}}}}
+	got, _, err := convertTree(b, failingFS{}, func(string) string { return "1" })
+	if err == nil || !strings.Contains(err.Error(), "reading the bundle: ") || !strings.Contains(err.Error(), "disk on fire") {
+		t.Fatalf("err = %v; want the read's", err)
+	}
+	if !reflect.DeepEqual(got, b) {
+		t.Errorf("the bundle changed: %+v", got)
 	}
 }
 

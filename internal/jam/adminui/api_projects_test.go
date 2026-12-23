@@ -390,6 +390,23 @@ func TestProjectBooksAPI(t *testing.T) {
 				{Field: "approvers", Message: "alice is not a member of project acme"},
 			},
 		},
+		{ // a syntax problem comes with the roles' and members'
+			edit: func(s *adminui.ProjectBooksSave) {
+				s.Approvers, s.Writers = []string{"alice"}, []string{"ghost"}
+				s.Copies = map[string]adminui.BookCopyRow{"help": {Repo: "aethons-tools/cove", Path: "../x"}}
+			},
+			want: []adminui.FieldError{
+				{Field: "copies.help.path", Message: `"../x" is not a clean relative path`},
+				{Field: "writers", Message: "ghost is not a role of project acme"},
+				{Field: "approvers", Message: "alice is not a member of project acme"},
+			},
+		},
+		{ // a copy's field faulted by the syntax check isn't faulted again
+			edit: func(s *adminui.ProjectBooksSave) {
+				s.Copies = map[string]adminui.BookCopyRow{"help": {Repo: "nope", Path: "help"}}
+			},
+			want: []adminui.FieldError{{Field: "copies.help.repo", Message: "github repo must be owner/name"}},
+		},
 	} {
 		bad := full
 		tc.edit(&bad)

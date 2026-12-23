@@ -828,7 +828,7 @@ func (p *planner) writeProject(f ProjectFile, create bool) error {
 		return err
 	}
 	proj.DocsSite = f.DocsSite
-	if proj.Books, err = p.resolveBooks(f.Books); err != nil {
+	if proj.Books, err = p.resolveBooks(f.Books, proj); err != nil {
 		return err
 	}
 	p.m.applyPutProject(proj)
@@ -840,13 +840,20 @@ func (p *planner) writeProject(f ProjectFile, create bool) error {
 }
 
 // resolveBooks turns a file's books block into the stored settings, each
-// approver by user id: a user in the repo or Jam. checkBooks checks the
+// approver by user id: a user in the repo or Jam, and each copy's repo
+// spelled as proj, its repos resolved, spells it. checkBooks checks the
 // rest once the roles, members and repos are planned.
-func (p *planner) resolveBooks(f *BooksFile) (ProjectBooks, error) {
+func (p *planner) resolveBooks(f *BooksFile, proj Project) (ProjectBooks, error) {
 	if f == nil {
 		return ProjectBooks{}, nil
 	}
 	b := ProjectBooks{Importers: slices.Clone(f.Importers), Writers: slices.Clone(f.Writers), Reviewer: f.Reviewer, Copies: maps.Clone(f.Copies)}
+	for book, c := range b.Copies {
+		if repo, ok := projectRepo(proj, c.Repo); ok {
+			c.Repo = repo
+			b.Copies[book] = c
+		}
+	}
 	for _, n := range f.Approvers {
 		u, ok := p.m.liveUserNamed(n)
 		if !ok {
