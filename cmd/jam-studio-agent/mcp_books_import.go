@@ -59,7 +59,7 @@ func buildBookBundle(ctx context.Context, dir string) (bookBundle, error) {
 	if err != nil {
 		return b, fmt.Errorf("finding %s's checkout: %w", dir, err)
 	}
-	dir = strings.TrimSpace(top)
+	dir = strings.TrimSuffix(top, "\n")
 	head, err := git(ctx, dir, "rev-parse", "--verify", "HEAD^{commit}")
 	if err != nil {
 		return b, fmt.Errorf("reading %s's HEAD: %w", dir, err)
@@ -279,7 +279,7 @@ func convertTree(b bookBundle, fsys fs.FS, revision func(page string) string) (b
 }
 
 type bookImportIn struct {
-	Dir   string `json:"dir" jsonschema:"the repository's root in your studio, or a folder in it, a checkout of the project's first repos: entry on its default branch"`
+	Dir   string `json:"dir" jsonschema:"the root of a checkout in your studio of the project's first repos: entry on its default branch, or a folder in it"`
 	Check string `json:"check,omitempty" jsonschema:"optional and ignored: Jam runs Check itself on every import"`
 }
 

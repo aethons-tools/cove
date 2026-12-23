@@ -1175,6 +1175,9 @@ func TestPlanProjectBooks(t *testing.T) {
 	if p, _ := st.GetProject("app"); p.Books.Copies["help"].Repo != "aethons-tools/cove" {
 		t.Fatalf("copy's repo = %q; want the project's spelling, aethons-tools/cove", p.Books.Copies["help"].Repo)
 	}
+	if again := planOn(t, st, treeOf(t, cased)); len(again.Refusals) > 0 || again.Counts()[ConfigUnchanged] != len(again.Ops) {
+		t.Fatalf("re-plan of the cased copy: %+v", again.Counts())
+	}
 	for _, tc := range []struct{ drop, replace, want string }{
 		{drop: "projects/app/roles/editor.yml", want: "projects/app/project.yml: books.importers: editor is not a role of project app"},
 		{drop: "projects/app/roles/editor.yml", want: "projects/app/project.yml: books.writers: editor is not a role of project app"},
