@@ -433,7 +433,7 @@ func TestStatusViewParentRequest(t *testing.T) {
 		tracker.BoardIssue{Identifier: "COV-81", Role: tracker.RoleReady, Parent: "COV-10", ParentProject: "prj_other"}, // its parent is in another project, which has no request for it
 		tracker.BoardIssue{Identifier: "COV-91", Role: tracker.RoleReady, Parent: "COV-10", ParentProject: "prj_proj"},  // its parent is in the project
 	)
-	v := statusView(jam.Project{ID: "prj_proj", Name: "proj"}, nil, reqs, parents, map[string]StatusPage{}, issues, "COV", time.Now())
+	v := statusView(jam.Project{ID: "prj_proj", Name: "proj"}, nil, reqs, parents, nil, map[string]StatusPage{}, issues, "COV", time.Now())
 	type row struct {
 		status  string
 		waitsOn []string
@@ -540,5 +540,60 @@ func TestStatusAPIParentInAnotherProject(t *testing.T) {
 	}
 	if want := map[string]string{"COV-1": "waiting", "COV-2": "ready"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("statuses = %v; want %v", got, want)
+	}
+}
+
+// heldBySpecs reads the approval gate as the Requisitioner does
+// (jam.HoldingSpec): up through every unit over a ticket, past a parent in
+// another project, so a proposed spec above that parent holds the ticket.
+func TestStatusHeldBySpecs(t *testing.T) {
+	ctx := t.Context()
+	units := jam.NewMemUnitStore(nil, nil)
+	st := books.NewMem(anchors.StripMarks)
+	unit := func(project ident.ID, key string, parent ident.ID) jam.UnitState {
+		t.Helper()
+		u, err := units.Create(ctx, project, &jam.UnitRef{Connection: "linear", Key: key}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if parent != "" {
+			if u, err = units.Append(ctx, u.ID, jam.NewUnitEvent("linear", time.Now(), jam.IssueObservedData{Updated: time.Now(), Parent: &parent})); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return u
+	}
+	spec := func(project ident.ID, id string, state books.State) {
+		t.Helper()
+		if _, err := st.Replace(ctx, string(project), books.Set{Commit: "c1", Requests: []books.Request{{ID: id, Config: []byte("title: x\nchangelog: x\n")}}}); err != nil {
+			t.Fatal(err)
+		}
+		if state == books.Approved { // as Replace imports it
+			return
+		}
+		if _, err := st.SetRequestState(ctx, string(project), id, state); err != nil {
+			t.Fatal(err)
+		}
+	}
+	proj := jam.Project{ID: "prj_proj", Name: "proj"}
+	g := unit("prj_other", "OTH-1", "")        // proposed
+	p := unit("prj_other", "OTH-2", g.ID)      // no spec of its own
+	unit(proj.ID, "COV-1", p.ID)               // under both
+	unit(proj.ID, "COV-2", "")                 // no spec over it
+	spec("prj_other", "OTH-1", books.Proposed) // Replace replaces the set:
+	spec("prj_proj", "COV-9", books.Approved)  // one request per project
+	h := &handler{d: Deps{Units: units, Books: st}, lg: slog.New(slog.DiscardHandler)}
+	held, err := h.heldBySpecs(ctx, proj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]bool{"COV-1": true, "COV-2": false}; !reflect.DeepEqual(held, want) {
+		t.Errorf("heldBySpecs = %v, want %v", held, want)
+	}
+	// So the view shows COV-1 waiting, whatever the board says of its parents.
+	v := statusView(proj, nil, map[string]books.Request{}, map[string]books.Request{}, held, map[string]StatusPage{},
+		[]tracker.BoardIssue{{Identifier: "COV-1", Role: tracker.RoleReady, Parent: "OTH-2", ParentProject: "prj_other"}}, "COV", time.Now())
+	if tk := v.Tickets[0]; tk.Status != "waiting" || !slices.Equal(tk.WaitsOn, []string{"spec: not approved"}) {
+		t.Errorf("COV-1 = %s %v, want waiting on spec: not approved", tk.Status, tk.WaitsOn)
 	}
 }

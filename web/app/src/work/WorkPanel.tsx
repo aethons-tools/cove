@@ -23,10 +23,9 @@ const CI_CHIP: Record<string, { label: string; color: string }> = {
 
 // WorkPanel is a unit of work's Spec, Agents and Pull requests. Spec is its
 // spec, linked to it in the Books view, with the spec's state (specs.md).
-// Agents lists the
-// current worker first, with its status (status: the rail's, when the rail
-// has the unit), then the past workers, newest first; each links to its
-// session view when the viewer may open it.
+// Agents lists the current worker first, with its status (status: the
+// rail's, when the rail has the unit), then the past workers, newest first;
+// each links to its session view when the viewer may open it.
 export function WorkPanel({ unit: u, status }: { unit: WorkUnit; status?: WorkWorker }) {
   const workers = [...u.workers.filter((w) => w.current), ...u.workers.filter((w) => !w.current).reverse()];
   return (
