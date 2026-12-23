@@ -417,8 +417,8 @@ func runWrites(t *testing.T, newStore func(t *testing.T) books.Store) {
 		page := []books.File{{Path: "help/start.md", Data: []byte("# Start\n" + Anchor + Anchor + "Hello.\n")}}
 		two := books.Request{ID: "COV-2", Config: []byte("title: Two, converted\n"), Files: []books.File{{Path: "help/new.md", Data: []byte("# New, converted\n")}}}
 		states := map[string]status.Request{"COV-1": {Ready: true}}
-		if err := s.Convert(ctx, prj, []books.File{{Path: "help/start.md", Data: []byte("# Gone\n")}}, nil, nil, nil); !errors.Is(err, books.ErrAsIs) {
-			t.Errorf("Convert with an as-is change = %v; want ErrAsIs", err)
+		if err := s.Convert(ctx, prj, []books.File{{Path: "help/gone.md", Data: []byte("# Gone\n")}}, nil, nil, nil); !errors.Is(err, books.ErrNotFound) {
+			t.Errorf("Convert of a page it doesn't have = %v; want ErrNotFound", err)
 		}
 		if err := s.Convert(ctx, prj, nil, []books.Request{{ID: "COV-9", Config: []byte("title: x\n")}}, nil, nil); !errors.Is(err, books.ErrNotFound) {
 			t.Errorf("Convert of a request it doesn't have = %v; want ErrNotFound", err)
@@ -439,6 +439,13 @@ func runWrites(t *testing.T, newStore func(t *testing.T) books.Store) {
 		}
 		if one := mustRequest(t)(s.Request(ctx, prj, "COV-1")); one.State != books.Proposed || one.Version != 1 || one.Check == nil || !one.Check.Ready {
 			t.Errorf("COV-1 = %+v; want proposed at version 1, ready", one)
+		}
+		// A page whose as-is text changes gets a revision, with no request.
+		if err := s.Convert(ctx, prj, []books.File{{Path: "help/start.md", Data: []byte("# Start\nHello, escaped.\n")}}, nil, nil, states); err != nil {
+			t.Fatal(err)
+		}
+		if revs := revisions(t, s, prj, "help", "start.md"); len(revs) != 2 || revs[1].Request != "" || string(revs[1].Data) != "# Start\nHello, escaped.\n" {
+			t.Errorf("revisions = %+v; want a second, with no request", revs)
 		}
 	})
 

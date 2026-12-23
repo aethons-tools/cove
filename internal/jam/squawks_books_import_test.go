@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -145,7 +146,7 @@ func (f *importFixture) expectRefusal(t *testing.T, w *httptest.ResponseRecorder
 func TestBooksImportStoresTheBundle(t *testing.T) {
 	f := newImportFixture(t)
 	res := importOK(t, f.postBundle(t, "editor", importBundle(c1)))
-	if res != (BooksImportResult{Commit: c1, Changed: true, Books: 1, Requests: 1, Map: true}) {
+	if !reflect.DeepEqual(res, BooksImportResult{Commit: c1, Changed: true, Books: 1, Requests: 1, Map: true}) {
 		t.Fatalf("result = %+v", res)
 	}
 	ctx, pid := context.Background(), string(f.app.ID)
@@ -195,11 +196,16 @@ func TestBooksImportStoresJamsCheck(t *testing.T) {
 func TestBooksImportConvertsToMarks(t *testing.T) {
 	f := newImportFixture(t)
 	b := importBundle(c1)
-	b.Requests["COV-1"].Files["request.yml"] = []byte("title: T\nchangelog: C\nslots:\n  1:\n    text: New.\n")
-	b.Books["help"].Files["a.md"] = []byte("# A\n\nOne.\n\n::mf-insert{req=COV-1 id=1}\n")
-	importOK(t, f.postBundle(t, "editor", b))
+	b.Requests["COV-1"].Files["request.yml"] = []byte("title: T\nchangelog: C\nslots:\n  1:\n    text: New.\n  2:\n    text: \"two\\n\\nparagraphs\"\n")
+	b.Books["help"].Files["a.md"] = []byte("# A\n\nOne :mf-insert{req=COV-1 id=2}.\n\n::mf-insert{req=COV-1 id=1}\n")
+	// The importer hears what didn't convert as written: slot 2's text is
+	// lost.
+	res := importOK(t, f.postBundle(t, "editor", b))
+	if len(res.Notes) != 1 || !strings.Contains(res.Notes[0], "the slot's text is lost") {
+		t.Errorf("notes = %q; want the lost slot", res.Notes)
+	}
 	ctx, pid := context.Background(), string(f.app.ID)
-	if a, _ := f.books.File(ctx, pid, "help", "a.md"); string(a.Data) != "# A\n\nOne.\n\n:::mf-ins{req=COV-1}\nNew.\n:::\n" {
+	if a, _ := f.books.File(ctx, pid, "help", "a.md"); string(a.Data) != "# A\n\nOne .\n\n:::mf-ins{req=COV-1}\nNew.\n:::\n" {
 		t.Errorf("a.md = %q; want COV-1's mark", a.Data)
 	}
 	if rq, _ := f.books.Request(ctx, pid, "COV-1"); string(rq.Config) != "title: T\nchangelog: C\n" || rq.Check == nil || !rq.Check.Ready {

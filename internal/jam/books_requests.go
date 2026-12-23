@@ -632,19 +632,22 @@ func (s *BookRequests) post(p Project, id string, from ident.ID, body string) {
 }
 
 // postAs is post with the entry's id, msgID: a second post with one id is
-// refused, and says nothing again.
-func (s *BookRequests) postAs(p Project, id, msgID string, from ident.ID, body string) {
+// refused, and says nothing again. It reports whether the conversation has
+// the entry.
+func (s *BookRequests) postAs(p Project, id, msgID string, from ident.ID, body string) bool {
 	if s.Talk == nil {
-		return
+		return false
 	}
 	u, ok := s.unit(p, id)
 	if !ok {
-		return
+		return false
 	}
 	m := intercom.Squawk{ID: msgID, From: from, Body: body, ContentType: intercom.ContentMarkdown}
 	if err := s.Talk.PostToUnit(u, m); err != nil && !errors.Is(err, intercom.ErrDuplicateID) {
 		s.log().Warn("books requests: posting to the conversation failed", "project", p.Name, "request", id, "error", err.Error())
+		return false
 	}
+	return true
 }
 
 // askReview calls the reviewer role's standing session into request id's

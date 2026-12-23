@@ -7,6 +7,7 @@ package books
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -90,31 +91,70 @@ func protophorRequest(config []byte) bool {
 // page's revision now (anchors.RevisionID). It returns Convert's problems,
 // each with its request: what didn't convert as written. A request whose
 // request.yml can't be read, or whose converted fields can't be written,
-// stays as it was, with a bad-request problem, for Check to report.
+// stays as it was, with a bad-request problem, for Check to report. A
+// request already on marks stays as it is, its marks with it. An mf-del or
+// mf-ins directive of any other request, already in the text, is escaped so
+// it stays the text it was, with a bad-mark problem: it isn't a mark.
 func ConvertSet(set Set) (Set, []anchors.Problem) {
+	onMarks := map[string]bool{}
+	for _, r := range set.Requests {
+		if protophorRequest(r.Config) {
+			continue
+		}
+		if parsed, problems := anchors.ParseMarkRequest(r.ID, string(r.Config)); parsed != nil && len(problems) == 0 {
+			onMarks[r.ID] = true
+		}
+	}
+	var problems []anchors.Problem
+	escape := func(text string, place anchors.Place) string {
+		text, escaped := escapeMarks(text, func(req string) bool { return !onMarks[req] })
+		for _, m := range escaped {
+			pl := place
+			problems = append(problems, anchors.Problem{Level: "decision", Code: "bad-mark", Req: m.Req, Place: &pl, Line: m.Line,
+				Message: "an mf-" + string(m.Kind) + " directive of " + m.Req + " was in the text before Jam moved to marks, where it was no anchor: " +
+					"it is escaped, so it reads as the text it was"})
+		}
+		return text
+	}
 	tree := anchors.Books{Pages: map[string]string{}, Files: map[string]string{}, Requests: map[string]*anchors.Request{}, Broken: map[string]bool{}}
+	asIs := map[string]string{}
 	for _, b := range set.Books {
 		for _, f := range b.Files {
 			p := b.Folder + "/" + f.Path
 			if IsPage(f.Path) {
-				tree.Pages[p] = string(f.Data)
+				asIs[p] = anchors.StripMarks(anchors.Strip(string(f.Data)))
+				tree.Pages[p] = escape(string(f.Data), anchors.Place{Page: p})
 			} else {
 				tree.Files[p] = string(f.Data)
 			}
 		}
 	}
 	for _, r := range set.Requests {
+		if onMarks[r.ID] {
+			continue
+		}
 		parsed, _ := anchors.ParseRequest(r.ID, string(r.Config))
 		if parsed == nil {
 			tree.Broken[r.ID] = true
 			continue
 		}
+		for i, sl := range parsed.Slots {
+			if sl.Text != nil {
+				text := escape(*sl.Text, anchors.Place{Req: r.ID, Slot: sl.ID})
+				parsed.Slots[i].Text = &text
+			}
+		}
 		for _, f := range r.Files {
-			parsed.Files[f.Path] = string(f.Data)
+			text := string(f.Data)
+			if IsPage(f.Path) {
+				text = escape(text, anchors.Place{Page: f.Path, Req: r.ID})
+			}
+			parsed.Files[f.Path] = text
 		}
 		tree.Requests[r.ID] = parsed
 	}
-	m, problems := anchors.Convert(tree, func(page string) string { return anchors.RevisionID(anchors.Strip(tree.Pages[page])) })
+	m, converted := anchors.Convert(tree, func(page string) string { return anchors.RevisionID(asIs[page]) })
+	problems = append(problems, converted...)
 
 	out := set
 	out.Books = make([]BookFiles, len(set.Books))
@@ -131,6 +171,9 @@ func ConvertSet(set Set) (Set, []anchors.Problem) {
 	out.Requests = make([]Request, len(set.Requests))
 	for i, r := range set.Requests {
 		out.Requests[i] = r
+		if onMarks[r.ID] {
+			continue
+		}
 		bad := func(why string) {
 			problems = append(problems, anchors.Problem{Level: "error", Code: "bad-request", Req: r.ID,
 				Message: r.ID + "'s " + anchors.RequestYML + " " + why + ": it stays as it was"})
@@ -152,4 +195,24 @@ func ConvertSet(set Set) (Set, []anchors.Problem) {
 		out.Requests[i].Config, out.Requests[i].Files = []byte(yml), files
 	}
 	return out, problems
+}
+
+// escapeMarks returns text with each mf-del and mf-ins directive of a
+// request take names escaped, a backslash before its first colon, so that
+// it is no directive, and the marks it escaped.
+func escapeMarks(text string, take func(req string) bool) (string, []anchors.Mark) {
+	var escaped []anchors.Mark
+	if !strings.Contains(text, ":mf-") {
+		return text, nil
+	}
+	for range 64 {
+		marks, _ := anchors.FindMarks(text)
+		i := slices.IndexFunc(marks, func(m anchors.Mark) bool { return take(m.Req) })
+		if i < 0 {
+			break
+		}
+		escaped = append(escaped, marks[i])
+		text = text[:marks[i].Start] + "\\" + text[marks[i].Start:]
+	}
+	return text, escaped
 }

@@ -2310,10 +2310,17 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// The one-time move of the store's books from protophor's format to
 	// self-contained marks (books-requests.md, "From protophor's format"),
 	// before anything reads them; a project already on marks is left alone.
-	bookRequests.ConvertBooks(context.Background())
+	// A project left on protophor's format would be read as marks, so a
+	// failure stops Jam, as a failed store migration does.
+	if err := bookRequests.ConvertBooks(context.Background()); err != nil {
+		fmt.Fprintln(stderr, "jam: moving the books' requests to marks:", err)
+		return 1
+	}
+	booksImport := jam.NewBooksImport(st, bookStore, ghCommits, signalBus, booksLocks, log)
+	booksImport.Requests = bookRequests
 	booksRoutes := &jam.BooksRoutes{
 		Read:     &jam.BookReader{Store: bookStore, Log: log},
-		Import:   jam.NewBooksImport(st, bookStore, ghCommits, signalBus, booksLocks, log),
+		Import:   booksImport,
 		Map:      jam.NewBooksMap(st, bookStore, signalBus, booksLocks, log),
 		Export:   jam.NewBooksExport(st, bookStore, log),
 		Requests: &jam.BookRequestWrites{Requests: bookRequests},

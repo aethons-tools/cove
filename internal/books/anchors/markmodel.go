@@ -212,11 +212,17 @@ func analyzeMarks(b MarkBooks) markAnalysis {
 				state.BlockedBy = append(state.BlockedBy, a)
 			}
 		}
+		// The cycle goes only through the requests in after that block: an
+		// emptied standing request doesn't.
 		if goesRound(id, func(x string) []string {
-			if r := b.Requests[x]; r != nil {
-				return r.After
+			r := b.Requests[x]
+			if r == nil {
+				return nil
 			}
-			return nil
+			return slices.DeleteFunc(slices.Clone(r.After), func(a string) bool {
+				q := b.Requests[a]
+				return q != nil && q.Standing && res.emptied(q)
+			})
 		}) {
 			res.problems = append(res.problems, Problem{Level: "decision", Code: "after-cycle", Req: id, Message: id + "'s after leads back to " + id + ", so it and the requests on the way block each other for good"})
 		}

@@ -274,6 +274,8 @@ func TestAnalyzeMarks(t *testing.T) {
 			}},
 		{"an after cycle",
 			map[string]string{}, []*MarkRequest{req("A", "B"), req("B", "A")}, []string{"after-cycle", "after-cycle"}, nil},
+		{"no after cycle through an emptied standing request",
+			map[string]string{}, []*MarkRequest{{ID: "fixes", Title: "T", Changelog: "C", Standing: true, After: []string{"A"}}, req("A", "fixes")}, nil, nil},
 		{"a standing request with no marks blocks none",
 			map[string]string{"p.md": "Text :mf-ins[x]{req=B}.\n"}, []*MarkRequest{{ID: "fixes", Title: "T", Changelog: "C", Standing: true}, req("B", "fixes")}, nil,
 			func(s map[string]*MarkState) bool { return s["B"].Ready }},

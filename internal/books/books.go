@@ -315,10 +315,12 @@ type Store interface {
 	SetCopyCursor(ctx context.Context, project, copy, commit string) error
 	// Convert writes the one-time conversion of the project's books from
 	// protophor's format to marks (books-requests.md, "From protophor's
-	// format"), then SetCheck with findings and states, in one step: pages,
-	// each keeping its as-is text (ErrAsIs), and each of requests' Config
-	// and Files, which replace the request's own, its state, version, and
-	// author kept (ErrNotFound for a request the project doesn't have).
+	// format"), then SetCheck with findings and states, in one step: pages
+	// (ErrNotFound for one the project doesn't have), a page whose as-is
+	// text changes getting a revision with no request or commit, and each of
+	// requests' Config and Files, which replace the request's own, its
+	// state, version, and author kept (ErrNotFound for a request the project
+	// doesn't have).
 	Convert(ctx context.Context, project string, pages []File, requests []Request, findings []Finding, states map[string]status.Request) error
 }
 

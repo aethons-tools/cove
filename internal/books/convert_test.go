@@ -75,3 +75,31 @@ func TestNeedsConversion(t *testing.T) {
 		}
 	}
 }
+
+// A directive that reads as a mark, already in protophor's text, is
+// escaped, and a request already on marks stays as it is, marks and all.
+func TestConvertSetMarksAlreadyThere(t *testing.T) {
+	page := "# Start\n\nA :mf-ins[stray]{req=X-1} word, :mf-del[kept]{req=COV-3}:mf-ins[new]{req=COV-3}.\n\n::mf-insert{req=COV-1 id=1}\n"
+	three := "title: Three\nchangelog: C\nremoves:\n  help/old.md: " + anchors.RevisionID("# Old\n") + "\n"
+	set := books.Set{Commit: "c1", Books: []books.BookFiles{{Book: books.Book{Name: "help", Folder: "help"}, Files: []books.File{
+		{Path: "start.md", Data: []byte(page)},
+		{Path: "old.md", Data: []byte("# Old\n")},
+	}}}, Requests: []books.Request{
+		{ID: "COV-1", Config: []byte("title: One\nchangelog: C\nslots:\n  1:\n    text: |\n      Hi.\n")},
+		{ID: "COV-3", Config: []byte(three)},
+	}}
+	out, problems := books.ConvertSet(set)
+	want := "# Start\n\nA \\:mf-ins[stray]{req=X-1} word, :mf-del[kept]{req=COV-3}:mf-ins[new]{req=COV-3}.\n\n:::mf-ins{req=COV-1}\nHi.\n:::\n"
+	if got := string(out.Books[0].Files[0].Data); got != want {
+		t.Errorf("start.md = %q, want %q", got, want)
+	}
+	if len(problems) != 1 || problems[0].Code != "bad-mark" || problems[0].Req != "X-1" {
+		t.Errorf("problems = %+v; want X-1's escaped directive alone", problems)
+	}
+	if string(out.Requests[1].Config) != three {
+		t.Errorf("COV-3 = %q; want it as it was", out.Requests[1].Config)
+	}
+	if _, states := books.Check(out); !states["COV-1"].Ready || !states["COV-3"].Ready {
+		t.Errorf("states = %+v; want both ready", states)
+	}
+}

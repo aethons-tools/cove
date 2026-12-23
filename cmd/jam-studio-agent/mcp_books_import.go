@@ -216,6 +216,9 @@ type bookImportOut struct {
 	Books    int    `json:"books"`
 	Requests int    `json:"requests"`
 	Map      bool   `json:"map"`
+	// Notes says what didn't convert as written, when the checkout was in
+	// protophor's format and Jam converted it to marks.
+	Notes []string `json:"notes,omitempty"`
 }
 
 // bookImport builds dir's bundle and posts it to Jam.

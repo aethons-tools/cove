@@ -42,6 +42,11 @@ type BooksImport struct {
 	bus     signal.Bus // nil: no books signal
 	locks   *BooksLocks
 	log     *slog.Logger
+
+	// Requests, when set, tells the conversation of each request an import
+	// converted from protophor's format what didn't convert as written
+	// (BookRequests.TellConverted).
+	Requests *BookRequests
 }
 
 // NewBooksImport returns the import route's handler. bus, when set, takes a
@@ -65,6 +70,9 @@ type BooksImportResult struct {
 	Books    int    `json:"books"`
 	Requests int    `json:"requests"`
 	Map      bool   `json:"map"`
+	// Notes says what didn't convert as written, when the import was in
+	// protophor's format and Jam converted it to marks.
+	Notes []string `json:"notes,omitempty"`
 }
 
 // booksImportRefusal is a refused import's answer, with the findings of a
@@ -120,18 +128,19 @@ func (b *BooksImport) Handle(w http.ResponseWriter, r *http.Request, inst Instan
 	// A checkout in protophor's format converts to marks
 	// (books-requests.md, "From protophor's format"); one whose request
 	// can't be converted is refused, so the books are never half in each.
+	var unconverted []anchors.Problem // what didn't convert as written
+	original := set
 	if books.NeedsConversion(set) {
 		converted, problems := books.ConvertSet(set)
-		var unconverted []books.Finding
+		unconverted = problems
+		var refused []books.Finding
 		for _, pr := range problems {
 			if pr.Code == "bad-request" {
-				unconverted = append(unconverted, books.Finding{Level: pr.Level, Code: pr.Code, Request: pr.Req, File: anchors.RequestsDir + "/" + pr.Req + "/" + anchors.RequestYML, Message: pr.Message})
-			} else {
-				b.log.Info("books import: converted with a problem", "project", p.Name, "request", pr.Req, "code", pr.Code, "message", pr.Message)
+				refused = append(refused, books.Finding{Level: pr.Level, Code: pr.Code, Request: pr.Req, File: anchors.RequestsDir + "/" + pr.Req + "/" + anchors.RequestYML, Message: pr.Message})
 			}
 		}
-		if len(unconverted) > 0 {
-			refuse(http.StatusUnprocessableEntity, unconverted, "requests in protophor's format that Jam can't convert to marks")
+		if len(refused) > 0 {
+			refuse(http.StatusUnprocessableEntity, refused, "requests in protophor's format that Jam can't convert to marks")
 			return
 		}
 		set = converted
@@ -235,7 +244,17 @@ func (b *BooksImport) Handle(w http.ResponseWriter, r *http.Request, inst Instan
 		b.bus.Publish(signal.Signal{V: signal.Version, ID: "books:" + string(p.ID) + ":" + set.Commit, At: time.Now(), Source: signal.SourceBooks,
 			Books: &signal.Books{Project: string(p.ID), Commit: set.Commit}})
 	}
-	writeJSON(w, http.StatusOK, BooksImportResult{Commit: set.Commit, Changed: changed, Books: len(set.Books), Requests: len(set.Requests), Map: set.Map != nil})
+	var notes []string
+	for _, pr := range unconverted {
+		notes = append(notes, pr.Message)
+	}
+	if len(unconverted) > 0 {
+		b.log.Warn("books import: converted to marks, not all as written", "project", p.Name, "commit", set.Commit, "notes", strings.Join(notes, "; "))
+		if b.Requests != nil {
+			b.Requests.TellConverted(p, original, unconverted)
+		}
+	}
+	writeJSON(w, http.StatusOK, BooksImportResult{Commit: set.Commit, Changed: changed, Books: len(set.Books), Requests: len(set.Requests), Map: set.Map != nil, Notes: notes})
 }
 
 // lastCommit is the commit of p's last import: "" for none yet, or when an

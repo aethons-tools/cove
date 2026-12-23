@@ -25,6 +25,9 @@ func TestConvertBooks(t *testing.T) {
 		Commit: c1,
 		Books: []books.BookFiles{{Book: books.Book{Name: "help", Folder: "help", Config: []byte("name: help\n")}, Files: []books.File{
 			{Path: "start.md", Data: []byte(page)},
+			// A directive that reads as a mark now, which protophor's
+			// format left as text.
+			{Path: "stray.md", Data: []byte("# Stray\n\nA :mf-ins[word]{req=X-1}.\n")},
 		}}},
 		Requests: []books.Request{{ID: "ACME-7", Config: []byte("title: Seven\nchangelog: Says hi\nslots:\n  1:\n    anchored: " + anchors.Hash("Hello.") +
 			"\n    text: |\n      Hi.\n  2:\n    text: \"two\\n\\nparagraphs\"\n")}},
@@ -35,7 +38,9 @@ func TestConvertBooks(t *testing.T) {
 	if _, err := f.books.SetRequestState(ctx, pid, "ACME-7", books.Proposed); err != nil {
 		t.Fatal(err)
 	}
-	f.rq.ConvertBooks(ctx)
+	if err := f.rq.ConvertBooks(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if got, want := f.page(), "# Start\n\n:::mf-del{req=ACME-7}\nHello, now.\n:::\n:::mf-ins{req=ACME-7}\nHi.\n:::\n\nSee  here.\n"; got != want {
 		t.Errorf("start.md = %q, want %q", got, want)
 	}
@@ -56,8 +61,16 @@ func TestConvertBooks(t *testing.T) {
 	if len(got) != 1 || !strings.Contains(got[0].Body, "slot 1: the text its anchor encloses has changed") || !strings.Contains(got[0].Body, "the slot's text is lost") {
 		t.Fatalf("work log = %+v; want one note naming the stale slot and the lost one", f.log())
 	}
+	// The stray directive is escaped, the text it was, with a revision.
+	stray, _ := f.books.File(ctx, pid, "help", "stray.md")
+	revs, _ := f.books.Revisions(ctx, pid, "help", "stray.md")
+	if string(stray.Data) != "# Stray\n\nA \\:mf-ins[word]{req=X-1}.\n" || len(revs) != 2 {
+		t.Errorf("stray.md = %q, %d revisions; want it escaped, with a second revision", stray.Data, len(revs))
+	}
 	// Once on marks, the books are left alone.
-	f.rq.ConvertBooks(ctx)
+	if err := f.rq.ConvertBooks(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if f.state("ACME-7").Version != 1 || len(notes()) != 1 {
 		t.Errorf("a second ConvertBooks changed something: %+v, %d notes", f.state("ACME-7"), len(notes()))
 	}

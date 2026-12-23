@@ -500,8 +500,22 @@ func (m *Mem) Convert(_ context.Context, project string, pages []File, requests 
 			return err
 		}
 	}
-	if err := m.writePages(p, pages); err != nil {
+	if err := CheckPages(pages); err != nil {
 		return err
+	}
+	for _, pg := range pages {
+		if p.file(pg.Path) == nil {
+			return fmt.Errorf("books: %s: %w", pg.Path, ErrNotFound)
+		}
+	}
+	at := m.now().UTC()
+	for _, pg := range pages {
+		f := p.file(pg.Path)
+		f.data = cloneBytes(pg.Data)
+		rev := RevisionData(m.asIs, pg.Path, pg.Data)
+		if n := len(f.revs); !SameAsIs(f.revs[n-1].Data, rev) {
+			f.revs = append(slices.Clip(f.revs), Revision{N: n + 1, At: at, Data: cloneBytes(rev)})
+		}
 	}
 	for _, rq := range requests {
 		r := p.requests[rq.ID]
