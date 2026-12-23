@@ -192,9 +192,16 @@ Jam reads the first 3000 files a pull request changes, as GitHub lists no more, 
 
 Jam lists the commits that change a copy's `.manifest` on the default branch
 (`RepoFiles.ManifestCommits`, `internal/jam/books_apply_merge.go`)
-every 10 minutes, with the merge sweep,
-and at once when the PR watcher gives Jam a merged pull request's merge commit
+at once on a `github` `push` signal for the repository's default branch
+([signal-format](signal-format.md)) whose `sha` isn't the last commit Jam read for the copy,
+and when the PR watcher gives Jam a merged pull request's merge commit
 ([pr-watcher](pr-watcher.md)): `pr.observed` gains `merge_commit`.
+A push whose `sha` is the last commit read costs no GitHub call.
+The merge sweep lists them too: every 10 minutes,
+or every `runtime.dispatch.backstop-interval` while the connection's signals are healthy
+([webhooks](requisitioner.md#webhooks-and-the-backstop-poll)).
+The repository's webhook must send `push` events for the signal to arrive;
+without them, the sweep still finds every commit.
 It lists from the last commit it read for that copy,
 which it keeps with the project's books, so a restart goes on from there.
 When Jam first follows a copy, it starts from the latest commit that changes the manifest.

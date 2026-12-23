@@ -33,13 +33,20 @@ type BookRequests struct {
 	Talk  BookTalk   // the conversation; nil: nothing is posted
 	Bus   signal.Bus // nil: no books signal
 	Repos RepoFiles  // reads the copies' manifests on the default branch (books_apply_merge.go); nil: no request applies on a merge
-	Log   *slog.Logger
+	// Health is the connections' signals' health, and Backstop
+	// runtime.dispatch.backstop-interval: the merge sweep runs every
+	// Backstop while the copies' connections' signals are healthy. Health
+	// nil or Backstop 0: every mergeRetry.
+	Health   *signal.Health
+	Backstop time.Duration
+	Log      *slog.Logger
 
 	mu       sync.Mutex
 	projects map[ident.ID]*sync.Mutex // one per project: a change reads, works out, and writes with no other between
 	done     map[ident.ID]bool        // the units WatchUnits has seen done
 	merges   map[string]*mergeCheck   // the merged PRs checked for requests to apply, by mergeKey
 	follows  map[string]*copyFollow   // each copy's manifest followed on the default branch, by copyKey
+	branches map[string]string        // each repo's default branch, by repoKey
 	started  time.Time                // when WatchUnits started
 }
 
@@ -767,30 +774,40 @@ func (s *BookRequests) unitDoneIn(ctx context.Context, p Project, u UnitState, t
 // WatchUnits applies the requests of units as they go done (UnitDone), and
 // those their merged pull requests built (books_apply_merge.go), from the
 // unit signals on bus, until ctx ends. A unit counts once each time it is
-// seen go done. It sweeps every unit's merged pull requests, and follows
-// every copy's manifest on the default branch, when it starts and every
-// mergeRetry, for a merge it missed or couldn't check.
+// seen go done. A github push signal has it follow at once the copies'
+// manifests in the repo pushed (pushed). It sweeps every unit's merged
+// pull requests, and follows every copy's manifest on the default branch,
+// when it starts and every sweepEvery, for a merge or a push it missed or
+// couldn't check.
 func (s *BookRequests) WatchUnits(ctx context.Context, bus signal.Bus) {
 	s.mu.Lock()
 	s.started = time.Now()
 	s.mu.Unlock()
-	ch, cancel := bus.Subscribe(signal.Filter{Sources: []signal.Source{signal.SourceUnit}})
+	ch, cancel := bus.Subscribe(signal.Filter{Sources: []signal.Source{signal.SourceUnit, signal.SourceGitHub}})
 	defer cancel()
 	s.sweepMerges(ctx)
-	sweep := time.NewTicker(mergeRetry)
+	last := time.Now()
+	sweep := time.NewTimer(s.sweepWait(last))
 	defer sweep.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-sweep.C:
-			s.sweepMerges(ctx)
+			if every, _ := s.sweepEvery(); !time.Now().Before(last.Add(every)) {
+				s.sweepMerges(ctx)
+				last = time.Now()
+			}
+			sweep.Reset(s.sweepWait(last))
 		case sig, ok := <-ch:
 			if !ok {
 				return
 			}
 			if sig.Unit != nil {
 				s.unitChanged(ctx, ident.ID(sig.Unit.Unit))
+			}
+			if sig.GitHub != nil {
+				s.pushed(ctx, sig)
 			}
 		}
 	}
