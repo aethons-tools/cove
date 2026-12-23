@@ -16,8 +16,6 @@ asks for a review and an approval,
 and applies the request to its store when the request is built.
 The design is `docs/superpowers/specs/2026-12-21-protophor-in-jam-design.md`, §3.
 
-
-
 ## The states
 
 | State | Means | Moves to it |
