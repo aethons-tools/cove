@@ -642,6 +642,12 @@ export interface RoleDetail {
    */
   placementStrategy: string;
   placementManagers: string[];
+  /**
+   * RegisteredManagers are the registered managers, in registration
+   * order: what the Placement section picks from, and flags a listed
+   * name outside of as not registered.
+   */
+  registeredManagers: string[];
   standing: StandingRow[];
   holders: HolderRow[];
   running: CoveRow[];

@@ -576,17 +576,21 @@ type RoleDetail struct {
 	// PlacementStrategy is the strategy the role's placement resolves to
 	// (ordered when unset); PlacementManagers its ordered manager list
 	// (empty = every manager, in order).
-	PlacementStrategy string        `json:"placementStrategy"`
-	PlacementManagers []string      `json:"placementManagers"`
-	Standing          []StandingRow `json:"standing"`
-	Holders           []HolderRow   `json:"holders"`
-	Running           []CoveRow     `json:"running"`
-	Form              RoleForm      `json:"form"`
-	Context           ContextPanel  `json:"context"`
-	CanRequest        bool          `json:"canRequest"`
-	SetupEnabled      bool          `json:"setupEnabled"`
-	Attn              *AttnFlag     `json:"attn" tstype:"AttnFlag | null"`
-	Notes             OperatorNotes `json:"notes"` // operators only
+	PlacementStrategy string   `json:"placementStrategy"`
+	PlacementManagers []string `json:"placementManagers"`
+	// RegisteredManagers are the registered managers, in registration
+	// order: what the Placement section picks from, and flags a listed
+	// name outside of as not registered.
+	RegisteredManagers []string      `json:"registeredManagers"`
+	Standing           []StandingRow `json:"standing"`
+	Holders            []HolderRow   `json:"holders"`
+	Running            []CoveRow     `json:"running"`
+	Form               RoleForm      `json:"form"`
+	Context            ContextPanel  `json:"context"`
+	CanRequest         bool          `json:"canRequest"`
+	SetupEnabled       bool          `json:"setupEnabled"`
+	Attn               *AttnFlag     `json:"attn" tstype:"AttnFlag | null"`
+	Notes              OperatorNotes `json:"notes"` // operators only
 }
 
 // PlacementSave is a role's placement write: the strategy ("" = ordered)

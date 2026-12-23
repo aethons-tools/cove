@@ -69,6 +69,7 @@ type options struct {
 	configFetcher   jam.KitFetcher // nil = kitFetcher (WithConfigFetcher)
 	configEnv       jam.ConfigEnv
 	setupManagers   func() []string            // nil: no manager selector on a role's Setup tab (WithSetupManagers)
+	registered      func() []string            // nil: no registered managers on a role's Placement section (WithRegisteredManagers)
 	setup           *jam.SetupDeps             // nil: no Setup tabs (WithSetupDeps)
 	managers        func() []jam.ManagerStatus // nil: no Managers panel (WithManagers)
 	appTokenRevoke  func(ident.ID)             // nil: revoking an app token ends no requests (WithAppTokenRevoke)
@@ -179,7 +180,7 @@ func newMux(store jam.Store, log *slog.Logger, sup *jam.Supervisor, alloc jam.Se
 	if cfgFetcher == nil {
 		cfgFetcher = o.kitFetcher
 	}
-	registerApp(mux, src, msgs, roleAPI{sup: sup, alloc: alloc, credExists: credExists, setup: o.setup, managers: o.setupManagers},
+	registerApp(mux, src, msgs, roleAPI{sup: sup, alloc: alloc, credExists: credExists, setup: o.setup, managers: o.setupManagers, registered: o.registered},
 		specUI{store: store, credExists: credExists, credNames: credNames, pool: o.poolConfigured, poolCred: cfgEnv.PoolCredName, subdomains: cfgEnv.SubdomainsConfigured},
 		agentAPI{sup: sup, alloc: alloc, msgs: msgs, sess: o.sessStore, hub: o.sessHub, acc: accessDeps{o.live, o.exposures, o.previewURL}, setup: o.setup, credExists: credExists},
 		dashAPI{managers: o.managers, sup: sup, amURL: o.alertmanagerURL},

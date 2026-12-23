@@ -134,9 +134,10 @@ func TestRoleAPIScopeEditKeepsAbsentKitAndSpec(t *testing.T) {
 // A placement edit sets the strategy and the ordered manager list, keeps the
 // rest of the role, and the role detail answers it; an unknown strategy or a
 // name listed twice is refused, and a name that isn't a registered manager is
-// accepted.
+// accepted. The role detail lists the registered managers to pick from.
 func TestRoleAPIPlacementEdit(t *testing.T) {
-	e := editOn(t, editSetup{seed: seedRichRole(t), cred: richRoleCred})
+	registered := func() []string { return []string{"mac-a", "mac-b"} }
+	e := editOn(t, editSetup{seed: seedRichRole(t), cred: richRoleCred, opts: []adminui.Option{adminui.WithRegisteredManagers(registered)}})
 	h := e.H
 	before, _ := e.Store().GetRole("acme", "review")
 	const path = "/app/admin/api/projects/acme/roles/review/placement"
@@ -144,6 +145,9 @@ func TestRoleAPIPlacementEdit(t *testing.T) {
 	apiDo(t, h, "GET", "/app/admin/api/projects/acme/roles/review", nil, &d)
 	if d.PlacementStrategy != jam.PlacementOrdered || len(d.PlacementManagers) != 0 {
 		t.Fatalf("unset placement = %q %v", d.PlacementStrategy, d.PlacementManagers)
+	}
+	if !reflect.DeepEqual(d.RegisteredManagers, registered()) {
+		t.Errorf("registered managers = %v, want %v", d.RegisteredManagers, registered())
 	}
 	var res adminui.RoleResult
 	if rec := apiDo(t, h, "POST", path, adminui.PlacementSave{PlacementStrategy: "spread", PlacementManagers: []string{" mac-b", "not-a-manager"}}, &res); rec.Code != 200 {
@@ -155,6 +159,9 @@ func TestRoleAPIPlacementEdit(t *testing.T) {
 	}
 	if res.Role.PlacementStrategy != "spread" || !reflect.DeepEqual(res.Role.PlacementManagers, []string{"mac-b", "not-a-manager"}) {
 		t.Errorf("answered placement = %q %v", res.Role.PlacementStrategy, res.Role.PlacementManagers)
+	}
+	if !reflect.DeepEqual(res.Role.RegisteredManagers, registered()) {
+		t.Errorf("answered registered managers = %v", res.Role.RegisteredManagers)
 	}
 	if !reflect.DeepEqual(r.Scope, before.Scope) || !reflect.DeepEqual(r.Allocation, before.Allocation) {
 		t.Errorf("a placement edit changed scope or allocation")
