@@ -10,11 +10,14 @@ import (
 	"io"
 	"net/http"
 	"os/exec"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"testing/fstest"
 
+	"github.com/aethons-tools/cove/internal/books/anchors"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -195,6 +198,65 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 		return "", fmt.Errorf("git %s: %v: %s", args[0], err, strings.TrimSpace(stderr.String()))
 	}
 	return out.String(), nil
+}
+
+// convertBundle returns b with its requests converted from protophor's
+// format to marks (anchors.Convert): its pages with the requests' marks,
+// and each request's request.yml and new pages, with revision giving the
+// id of the revision of a page a request removes. A request whose
+// request.yml can't be read, or whose converted fields can't be written,
+// stays as it was. It returns Convert's problems, and one for each request
+// left as it was.
+//
+// The import doesn't convert yet: Jam reads protophor's format until it
+// switches to marks (COV-970), which turns this on.
+func convertBundle(b bookBundle, revision func(page string) string) (bookBundle, []anchors.Problem) {
+	fsys := fstest.MapFS{}
+	for f, d := range b.Books {
+		for rel, data := range d.Files {
+			fsys[path.Join(anchors.BooksDir, f, rel)] = &fstest.MapFile{Data: data}
+		}
+	}
+	for id, d := range b.Requests {
+		for rel, data := range d.Files {
+			fsys[path.Join(anchors.RequestsDir, id, rel)] = &fstest.MapFile{Data: data}
+		}
+	}
+	books, _, err := anchors.Load(fsys)
+	if err != nil {
+		return b, []anchors.Problem{{Level: "error", Code: "bad-request", Message: "reading the bundle: " + err.Error()}}
+	}
+	m, problems := anchors.Convert(books, revision)
+	out := bookBundle{Commit: b.Commit, Map: b.Map, Books: map[string]bookBundleDir{}, Requests: map[string]bookBundleDir{}}
+	for f, d := range b.Books {
+		files := map[string][]byte{}
+		for rel, data := range d.Files {
+			if text, ok := m.Pages[f+"/"+rel]; ok {
+				data = []byte(text)
+			}
+			files[rel] = data
+		}
+		out.Books[f] = bookBundleDir{Files: files}
+	}
+	for id, d := range b.Requests {
+		r, ok := m.Requests[id]
+		if !ok {
+			out.Requests[id] = d
+			continue
+		}
+		yml, err := anchors.WriteMarkRequest(r)
+		if err != nil {
+			problems = append(problems, anchors.Problem{Level: "error", Code: "bad-request", Req: id, Message: err.Error() + ": the request stays as it was"})
+			out.Requests[id] = d
+			continue
+		}
+		files := map[string][]byte{anchors.RequestYML: []byte(yml)}
+		for rel, text := range r.Files {
+			files[rel] = []byte(text)
+		}
+		out.Requests[id] = bookBundleDir{Files: files}
+	}
+	return out, problems
 }
 
 type bookImportIn struct {

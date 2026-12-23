@@ -218,3 +218,52 @@ func TestMCPBookImportReadsHEAD(t *testing.T) {
 		t.Errorf("committed files = %v", files)
 	}
 }
+
+func TestConvertBundle(t *testing.T) {
+	b := bookBundle{
+		Commit: "abc",
+		Map:    "title: App\n",
+		Books: map[string]bookBundleDir{"help": {Files: map[string][]byte{
+			"book.yml":        []byte("name: help\n"),
+			"start/a.md":      []byte("# A\n\n:::mf-change{req=COV-1 id=1}\nOld.\n:::\n"),
+			"start/gone.md":   []byte("# Gone\n"),
+			"images/shot.png": []byte("PNG"),
+		}}},
+		Requests: map[string]bookBundleDir{
+			"COV-1": {Files: map[string][]byte{
+				"request.yml":     []byte("title: T\nchangelog: C\nremoves:\n  help/start/gone.md: sha256:0000000000000000000000000000000000000000000000000000000000000000\nslots:\n  1:\n    anchored: sha256:0000000000000000000000000000000000000000000000000000000000000000\n    text: New.\n"),
+				"help/start/b.md": []byte("# B\n"),
+			}},
+			"COV-2": {Files: map[string][]byte{"request.yml": []byte("- not a mapping\n")}},
+		},
+	}
+	got, problems := convertBundle(b, func(page string) string { return "7" })
+	if got.Commit != "abc" || got.Map != "title: App\n" {
+		t.Errorf("commit and map: %q %q", got.Commit, got.Map)
+	}
+	help := got.Books["help"].Files
+	if want := "# A\n\n:::mf-del{req=COV-1}\nOld.\n:::\n:::mf-ins{req=COV-1}\nNew.\n:::\n"; string(help["start/a.md"]) != want {
+		t.Errorf("a.md:\n%s\nwant:\n%s", help["start/a.md"], want)
+	}
+	if string(help["images/shot.png"]) != "PNG" || string(help["book.yml"]) != "name: help\n" {
+		t.Errorf("other files: %q", help)
+	}
+	r := got.Requests["COV-1"].Files
+	if want := "title: T\nchangelog: C\nremoves:\n  help/start/gone.md: \"7\"\n"; string(r["request.yml"]) != want {
+		t.Errorf("request.yml:\n%s\nwant:\n%s", r["request.yml"], want)
+	}
+	if string(r["help/start/b.md"]) != "# B\n" {
+		t.Errorf("new page: %q", r["help/start/b.md"])
+	}
+	if string(got.Requests["COV-2"].Files["request.yml"]) != "- not a mapping\n" {
+		t.Errorf("a broken request changed: %q", got.Requests["COV-2"].Files)
+	}
+	// Both hashes are stale.
+	var codes []string
+	for _, p := range problems {
+		codes = append(codes, p.Code)
+	}
+	if !reflect.DeepEqual(codes, []string{"stale", "stale"}) {
+		t.Errorf("problems: %+v", problems)
+	}
+}

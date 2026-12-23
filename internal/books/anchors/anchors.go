@@ -8,6 +8,10 @@
 // request.yml; Apply and Remove; and ApplyOps, the ops of Jam's request
 // editing tools. It works on text in memory; it stores nothing.
 //
+// Beside it is the marks model (books-requests.md, "Marks"), which Jam
+// moves to: FindMarks, MarkRequest with its request.yml, and Convert, which
+// turns books in protophor's format into it. Nothing in Jam reads it yet.
+//
 // Offsets are bytes in the UTF-8 text, where protophor's are UTF-16 code
 // units. A page may start with a byte-order mark, which its first line
 // starts after, and Overlay marks an inline slot whose text holds a blank
