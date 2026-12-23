@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/books"
+	"github.com/aethons-tools/cove/internal/metafore/status"
 )
 
 // lockWait is how long a test waits to see that a writer is still waiting.
@@ -90,22 +91,22 @@ func TestBooksLocks(t *testing.T) {
 	u()
 }
 
-// gatedBooks is a books store whose Replace waits for release, and which
-// records when SetMap runs.
+// gatedBooks is a books store whose ReplaceChecked waits for release, and
+// which records when SetMap runs.
 type gatedBooks struct {
 	books.Store
-	entered  chan struct{} // closed once Replace is waiting
+	entered  chan struct{} // closed once ReplaceChecked is waiting
 	release  chan struct{}
-	replaced atomic.Bool // Replace has returned
-	mapAfter atomic.Bool // SetMap ran after Replace returned
+	replaced atomic.Bool // ReplaceChecked has returned
+	mapAfter atomic.Bool // SetMap ran after ReplaceChecked returned
 	mapRan   atomic.Bool
 }
 
-func (g *gatedBooks) Replace(ctx context.Context, project string, set books.Set) (bool, error) {
+func (g *gatedBooks) ReplaceChecked(ctx context.Context, project string, set books.Set, findings []books.Finding, states map[string]status.Request) (bool, error) {
 	close(g.entered)
 	<-g.release
 	defer g.replaced.Store(true)
-	return g.Store.Replace(ctx, project, set)
+	return g.Store.ReplaceChecked(ctx, project, set, findings, states)
 }
 
 func (g *gatedBooks) SetMap(ctx context.Context, project string, yaml []byte, version int) (books.Map, error) {

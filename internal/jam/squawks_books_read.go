@@ -124,40 +124,50 @@ func (b *BookReader) failed(w http.ResponseWriter, err error, notFound string) {
 // pages lists each book's pages, or, with book (a folder or a name), one
 // book's.
 func (b *BookReader) pages(ctx context.Context, w http.ResponseWriter, project, book string) {
-	all, err := b.Store.Books(ctx, project)
+	out := BookPagesView{Books: []BookPagesBook{}}
+	err := b.Store.View(ctx, project, func(r books.Reader) error {
+		all, err := r.Books(ctx, project)
+		if err != nil {
+			return err
+		}
+		for _, bk := range all {
+			if book != "" && book != bk.Folder && book != bk.Name {
+				continue
+			}
+			files, err := r.Pages(ctx, project, bk.Folder)
+			if err != nil {
+				return err
+			}
+			out.Books = append(out.Books, bookPages(bk, files))
+		}
+		return nil
+	})
 	if err != nil {
 		b.failed(w, err, "no books")
 		return
-	}
-	out := BookPagesView{Books: []BookPagesBook{}}
-	for _, bk := range all {
-		if book != "" && book != bk.Folder && book != bk.Name {
-			continue
-		}
-		files, err := b.Store.Pages(ctx, project, bk.Folder)
-		if err != nil {
-			b.failed(w, err, "no book "+bk.Folder)
-			return
-		}
-		ob := BookPagesBook{Name: bk.Name, Folder: bk.Folder, Label: bk.Label, Pages: []BookPageRef{}}
-		for _, f := range files {
-			if !books.IsBookPage(bk, f.Path) {
-				continue
-			}
-			text := anchors.Strip(string(f.Data))
-			ob.Pages = append(ob.Pages, BookPageRef{
-				Path:  bk.Folder + "/" + f.Path,
-				Label: books.PageLabel(bk.Label, f.Path, text),
-				Title: books.PageTitle(text),
-			})
-		}
-		out.Books = append(out.Books, ob)
 	}
 	if book != "" && len(out.Books) == 0 {
 		http.Error(w, "unknown book "+book, http.StatusNotFound)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// bookPages is bk's pages, of its files.
+func bookPages(bk books.Book, files []books.File) BookPagesBook {
+	ob := BookPagesBook{Name: bk.Name, Folder: bk.Folder, Label: bk.Label, Pages: []BookPageRef{}}
+	for _, f := range files {
+		if !books.IsBookPage(bk, f.Path) {
+			continue
+		}
+		text := anchors.Strip(string(f.Data))
+		ob.Pages = append(ob.Pages, BookPageRef{
+			Path:  bk.Folder + "/" + f.Path,
+			Label: books.PageLabel(bk.Label, f.Path, text),
+			Title: books.PageTitle(text),
+		})
+	}
+	return ob
 }
 
 // page answers a page's as-is text, or, with requests (ids, comma-separated,
@@ -214,15 +224,27 @@ func (b *BookReader) page(ctx context.Context, w http.ResponseWriter, project, p
 // from its request.yml (Broken when it can't be). An applied or removed
 // request is history.
 func (b *BookReader) tree(ctx context.Context, project string) (anchors.Books, error) {
+	var t anchors.Books
+	err := b.Store.View(ctx, project, func(r books.Reader) error {
+		var err error
+		t, _, err = treeIn(ctx, r, project)
+		return err
+	})
+	return t, err
+}
+
+// treeIn is tree, read from r, and every request (open or not)
+// as r lists them.
+func treeIn(ctx context.Context, r books.Reader, project string) (anchors.Books, []books.Request, error) {
 	t := anchors.Books{Pages: map[string]string{}, Files: map[string]string{}, Requests: map[string]*anchors.Request{}, Broken: map[string]bool{}}
-	all, err := b.Store.Books(ctx, project)
+	all, err := r.Books(ctx, project)
 	if err != nil {
-		return t, err
+		return t, nil, err
 	}
 	for _, bk := range all {
-		files, err := b.Store.Pages(ctx, project, bk.Folder)
+		files, err := r.Pages(ctx, project, bk.Folder)
 		if err != nil {
-			return t, err
+			return t, nil, err
 		}
 		for _, f := range files {
 			if books.IsPage(f.Path) {
@@ -232,9 +254,9 @@ func (b *BookReader) tree(ctx context.Context, project string) (anchors.Books, e
 			}
 		}
 	}
-	reqs, err := b.Store.Requests(ctx, project)
+	reqs, err := r.Requests(ctx, project)
 	if err != nil {
-		return t, err
+		return t, nil, err
 	}
 	for _, rq := range reqs {
 		if !rq.State.Open() {
@@ -250,7 +272,7 @@ func (b *BookReader) tree(ctx context.Context, project string) (anchors.Books, e
 		}
 		t.Requests[rq.ID] = parsed
 	}
-	return t, nil
+	return t, reqs, nil
 }
 
 func (b *BookReader) request(ctx context.Context, w http.ResponseWriter, project, id string) {
@@ -265,12 +287,18 @@ func (b *BookReader) request(ctx context.Context, w http.ResponseWriter, project
 // readMap answers the map, its YAML as written, and its version. With no
 // map, its 404 names the version map_edit writes one against.
 func (b *BookReader) readMap(ctx context.Context, w http.ResponseWriter, project string) {
-	m, err := b.Store.Map(ctx, project)
-	if errors.Is(err, books.ErrNotFound) {
-		if v, verr := b.Store.MapVersion(ctx, project); verr == nil {
-			http.Error(w, fmt.Sprintf("the project has no map; map_edit writes one against version %d", v), http.StatusNotFound)
-			return
+	var m books.Map
+	v, verr := 0, books.ErrNotFound // the version with no map, when verr is nil
+	err := b.Store.View(ctx, project, func(r books.Reader) error {
+		var err error
+		if m, err = r.Map(ctx, project); errors.Is(err, books.ErrNotFound) {
+			v, verr = r.MapVersion(ctx, project)
 		}
+		return err
+	})
+	if errors.Is(err, books.ErrNotFound) && verr == nil {
+		http.Error(w, fmt.Sprintf("the project has no map; map_edit writes one against version %d", v), http.StatusNotFound)
+		return
 	}
 	if err != nil {
 		b.failed(w, err, "the project has no map")

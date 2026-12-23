@@ -451,11 +451,21 @@ func TestBookRequestUnitDone(t *testing.T) {
 	}
 }
 
-// requestsFail is a books store whose Requests fails, so reading the
-// books' tree fails.
+// requestsFail is a books store whose Requests fails, in a View too, so
+// reading the books' tree fails.
 type requestsFail struct{ books.Store }
 
 func (requestsFail) Requests(context.Context, string) ([]books.Request, error) {
+	return nil, errors.New("store down")
+}
+
+func (s requestsFail) View(ctx context.Context, project string, read func(books.Reader) error) error {
+	return s.Store.View(ctx, project, func(r books.Reader) error { return read(requestsFailReader{r}) })
+}
+
+type requestsFailReader struct{ books.Reader }
+
+func (requestsFailReader) Requests(context.Context, string) ([]books.Request, error) {
 	return nil, errors.New("store down")
 }
 

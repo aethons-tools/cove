@@ -673,11 +673,13 @@ func (s *BookRequests) recheck(ctx context.Context, p Project) {
 // tree is the project's books and open requests as the engine reads them,
 // and each open request's request.yml by id.
 func (s *BookRequests) tree(ctx context.Context, project string) (anchors.Books, map[string]string, error) {
-	t, err := (&BookReader{Store: s.Books, Log: s.Log}).tree(ctx, project)
-	if err != nil {
-		return t, nil, err
-	}
-	reqs, err := s.Books.Requests(ctx, project)
+	var t anchors.Books
+	var reqs []books.Request
+	err := s.Books.View(ctx, project, func(r books.Reader) error {
+		var err error
+		t, reqs, err = treeIn(ctx, r, project)
+		return err
+	})
 	if err != nil {
 		return t, nil, err
 	}

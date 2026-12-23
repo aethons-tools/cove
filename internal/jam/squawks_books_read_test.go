@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/aethons-tools/cove/internal/books"
@@ -362,12 +363,80 @@ func TestSquawksBooksOff(t *testing.T) {
 	}
 }
 
-// pagesOnly is a books store whose Files fails: a reading route that lists
-// or overlays pages reads them with Pages, never every file's bytes.
+// pagesOnly is a books store whose Files fails, in a View too: a reading
+// route that lists or overlays pages reads them with Pages, never every
+// file's bytes.
 type pagesOnly struct{ books.Store }
 
 func (pagesOnly) Files(context.Context, string, string) ([]books.File, error) {
 	return nil, errors.New("Files read every file's bytes")
+}
+
+func (p pagesOnly) View(ctx context.Context, project string, read func(books.Reader) error) error {
+	return p.Store.View(ctx, project, func(r books.Reader) error { return read(pagesOnlyReader{r}) })
+}
+
+type pagesOnlyReader struct{ books.Reader }
+
+func (pagesOnlyReader) Files(context.Context, string, string) ([]books.File, error) {
+	return nil, errors.New("Files read every file's bytes")
+}
+
+// importMidRead is a books store where next is imported just after the
+// first read of the books' list, on the store or in a View.
+type importMidRead struct {
+	books.Store
+	next books.Set
+	once sync.Once
+}
+
+func (s *importMidRead) Books(ctx context.Context, project string) ([]books.Book, error) {
+	bs, err := s.Store.Books(ctx, project)
+	s.importNext(ctx, project)
+	return bs, err
+}
+
+func (s *importMidRead) View(ctx context.Context, project string, read func(books.Reader) error) error {
+	return s.Store.View(ctx, project, func(r books.Reader) error { return read(importMidReadReader{r, s}) })
+}
+
+func (s *importMidRead) importNext(ctx context.Context, project string) {
+	s.once.Do(func() {
+		if _, err := s.Store.Replace(ctx, project, s.next); err != nil {
+			panic(err)
+		}
+	})
+}
+
+type importMidReadReader struct {
+	books.Reader
+	s *importMidRead
+}
+
+func (r importMidReadReader) Books(ctx context.Context, project string) ([]books.Book, error) {
+	bs, err := r.Reader.Books(ctx, project)
+	r.s.importNext(ctx, project)
+	return bs, err
+}
+
+// A read that an import lands in the middle of reads the books as they
+// were before it: an import that drops a book gives no 404.
+func TestBookReadSeesOneImport(t *testing.T) {
+	next := books.Set{Commit: "c2", Books: []books.BookFiles{{
+		Book:  books.Book{Name: "help", Folder: "help"},
+		Files: []books.File{{Path: "a.md", Data: []byte("# A\n")}},
+	}}}
+	for _, route := range []string{"/pages", "/pages/architecture/plan.md?requests=all"} {
+		f := newBooksReadFixture(t)
+		want := f.get(route).Body.String()
+		f.b.Store = &importMidRead{Store: f.store, next: next}
+		if rec := f.get(route); rec.Code != http.StatusOK || rec.Body.String() != want {
+			t.Errorf("GET %s with an import midway = %d %s; want the books before it, %s", route, rec.Code, rec.Body, want)
+		}
+		if c, _ := f.store.Commit(context.Background(), "prj_a"); c != "c2" {
+			t.Errorf("GET %s: commit = %q; want the import, c2, landed", route, c)
+		}
+	}
 }
 
 func TestBookReadReadsOnlyPages(t *testing.T) {

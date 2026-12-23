@@ -5,37 +5,47 @@ import (
 	"errors"
 )
 
-// StoredSet is the project's whole set as s holds it now, for Check to run
-// on after a change (books-requests.md, "Check in Go"): its commit, every
-// book with its files, its open requests, and its map. A project s holds
-// nothing for is ErrNotFound.
+// StoredSet is the project's whole set as s holds it now, read in one
+// View, for Check to run on after a change (books-requests.md, "Check in
+// Go"): its commit, every book with its files, its open requests, and its
+// map. A project s holds nothing for is ErrNotFound.
 func StoredSet(ctx context.Context, s Store, project string) (Set, error) {
 	var set Set
+	err := s.View(ctx, project, func(r Reader) error {
+		var err error
+		set, err = storedSet(ctx, r, project)
+		return err
+	})
+	return set, err
+}
+
+func storedSet(ctx context.Context, r Reader, project string) (Set, error) {
+	var set Set
 	var err error
-	if set.Commit, err = s.Commit(ctx, project); err != nil {
+	if set.Commit, err = r.Commit(ctx, project); err != nil {
 		return Set{}, err
 	}
-	all, err := s.Books(ctx, project)
+	all, err := r.Books(ctx, project)
 	if err != nil {
 		return Set{}, err
 	}
 	for _, b := range all {
-		files, err := s.Files(ctx, project, b.Folder)
+		files, err := r.Files(ctx, project, b.Folder)
 		if err != nil {
 			return Set{}, err
 		}
 		set.Books = append(set.Books, BookFiles{Book: b, Files: files})
 	}
-	reqs, err := s.Requests(ctx, project)
+	reqs, err := r.Requests(ctx, project)
 	if err != nil {
 		return Set{}, err
 	}
-	for _, r := range reqs {
-		if r.State.Open() {
-			set.Requests = append(set.Requests, r)
+	for _, rq := range reqs {
+		if rq.State.Open() {
+			set.Requests = append(set.Requests, rq)
 		}
 	}
-	m, err := s.Map(ctx, project)
+	m, err := r.Map(ctx, project)
 	switch {
 	case errors.Is(err, ErrNotFound):
 	case err != nil:
