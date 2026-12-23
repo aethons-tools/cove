@@ -1,6 +1,6 @@
 # The status map in 3D: design
 
-**Status:** draft, from a design conversation between the user and `coder-02` on 2026-12-23.
+**Status:** awaiting the user's approval, from a design conversation between the user and `coder-02` on 2026-12-23.
 Decisions the user made are marked *(user)*.
 Everything else is a proposal, marked *(proposal)*, that the user can correct.
 **Context:** this redraws the map of [the metafore status view](2026-12-11-metafore-status-view-design.md).
@@ -28,17 +28,17 @@ The look is an architect's white study model *(user)*:
 
 - The map renders as the white model above, with soft shadows and ambient occlusion.
 - Everything the map does today still works:
-  click a district to zoom onto it and open its window, click the ground to zoom out, wheel to zoom,
+  click a district to open its window, click the ground to close it, wheel to zoom,
   click a pin to open its card, hover a list row to highlight its pin,
   hide statuses from the meters, pulse in-progress pins, honour `prefers-reduced-motion`.
 - Every district and pin stays a keyboard-reachable button with its label, as today.
-- The view looks its best when still, and stays smooth while the camera moves *(proposal, see below)*.
+- The view looks its best when still: that is how it is mostly seen *(user)*.
 
 ## Non-goals
 
 - New map data. `map.yml` keeps its fields; nothing in the Go side changes.
 - Models or textures per district (buildings, terrain). The blocks stay blocks.
-- Free camera flight. The camera keeps today's moves: overview, zoom onto a district, wheel zoom.
+- Free camera flight. The camera stays on the overview; only the wheel moves it.
 - A path tracer. A later upgrade, if the rasterized look falls short (Approaches).
 
 ## Anti-goals
@@ -50,9 +50,10 @@ The look is an architect's white study model *(user)*:
 
 ## How the view is used
 
-The user hasn't said whether the view is glanced at or clicked through.
-`coder-02` assumed both *(proposal)*: mostly left open for a glance, sometimes drilled into.
-So the renderer spends its quality budget when the camera is still, and uses cheaper effects while it moves.
+The view is mostly glanced at *(user)*.
+Clicking focuses on a district or a ticket without necessarily changing the view *(user)*:
+the camera stays where it is, and the focus moves to what was clicked (Camera, Post-processing).
+So the renderer spends its quality budget on the still view.
 
 ## Approaches
 
@@ -108,21 +109,24 @@ So the renderer spends its quality budget when the camera is still, and uses che
 - A perspective camera, high and pitched about 55° down *(user: high perspective, not iso)*,
   turned 45° so the map reads the same way round as today's isometric view.
 - The overview frames the map's bounds in the stage.
-- Clicking a district eases the camera onto it, as `ZOOM` does today; clicking the ground eases back.
-  The wheel zooms between the same limits as today (0.6× to 3×).
+- Clicking a district selects it (outline, its window, the chats point at it) and doesn't move the camera *(user: click to focus, not necessarily change the view)*.
+  This replaces today's zoom onto a district (`ZOOM`). Clicking the ground clears the selection.
+  The wheel zooms between the same limits as today (0.6× to 3×), toward the pointer.
 - No orbit or pan by drag. Today's map has neither, and a fixed angle keeps the tilt-shift reading right.
-- Camera moves ease over about 350 ms, matching today's transition; instant under `prefers-reduced-motion`.
+- Wheel zoom eases over about 350 ms, matching today's transition; instant under `prefers-reduced-motion`.
 
 ### Post-processing *(user: AO and tilt-shift; the rest proposal)*
 
 - **Ambient occlusion:** N8AO.
 - **Tilt-shift:** a depth-of-field pass focused on the camera's target.
-  The focus band covers the selected district when zoomed in, and the map's middle in the overview.
+  The focus band lies on the map's middle; clicking a district or a pin pulls focus to it, easing over about 350 ms like a camera's focus pull,
+  and clicking the ground pulls it back to the middle *(proposal: the user's "click to focus", taken literally)*.
   The blur covers the whole scene, pins included, as a real miniature would *(user)*.
   If it isn't practical (pins too hard to read, or too costly), the depth of field is dropped entirely rather than worked around *(user)*.
 - **Antialiasing:** SMAA (or multisampling, if N8AO's settings allow).
-- **Moving versus still:** while the camera moves, AO runs at half resolution and the depth of field is off.
+- **Moving versus still:** the camera moves only on the wheel. While it moves, AO runs at half resolution and the depth of field is off.
   When it stops, full-quality AO and the depth of field come back, and the soft shadows accumulate over about a second.
+  A focus pull keeps full quality: only the focus distance changes.
 
 ### Rendering on demand *(proposal)*
 
