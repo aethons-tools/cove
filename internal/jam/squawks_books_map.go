@@ -1,6 +1,7 @@
 package jam
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,7 +9,6 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
-	"sync"
 	"time"
 
 	"github.com/aethons-tools/cove/internal/books"
@@ -28,20 +28,22 @@ type BooksMap struct {
 	store Store
 	books books.Store
 	bus   signal.Bus // nil: no books signal
+	locks *BooksLocks
 	log   *slog.Logger
-
-	// mu makes edits one at a time, so each one's Check sees the map it
-	// stored.
-	mu sync.Mutex
 }
 
 // NewBooksMap returns map_edit's handler. bus, when set, takes a `books`
-// signal for each edit that stands.
-func NewBooksMap(store Store, bs books.Store, bus signal.Bus, log *slog.Logger) *BooksMap {
+// signal for each edit that stands. locks is the projects' books locks,
+// shared with the other writers of the books (nil: map_edit's own), so
+// each edit's Check sees the set it stored.
+func NewBooksMap(store Store, bs books.Store, bus signal.Bus, locks *BooksLocks, log *slog.Logger) *BooksMap {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &BooksMap{store: store, books: bs, bus: bus, log: log}
+	if locks == nil {
+		locks = &BooksLocks{}
+	}
+	return &BooksMap{store: store, books: bs, bus: bus, locks: locks, log: log}
 }
 
 // BookMapEdit is map_edit's body: the whole map's YAML, and the version
@@ -101,10 +103,9 @@ func (b *BooksMap) Handle(w http.ResponseWriter, r *http.Request, inst Instance)
 		return
 	}
 
-	b.mu.Lock()
-	defer b.mu.Unlock()
 	ctx, project := r.Context(), string(p.ID)
-	m, err := b.books.SetMap(ctx, project, yml, edit.Version)
+	stored, err := b.save(ctx, project, yml, edit.Version)
+	m := stored.m
 	switch {
 	case errors.Is(err, books.ErrVersion):
 		// The version now, which a session can't read from map_read when
@@ -119,6 +120,9 @@ func (b *BooksMap) Handle(w http.ResponseWriter, r *http.Request, inst Instance)
 		writeJSON(w, http.StatusConflict, booksMapRefusal{Version: &now,
 			Error: fmt.Sprintf("the map is at version %d, not %d: read it again with map_read and redo the change", now, edit.Version)})
 		return
+	case errors.Is(err, errLockWait):
+		refuse(http.StatusServiceUnavailable, nil, "stopped %v", err)
+		return
 	case errors.Is(err, books.ErrNotFound):
 		refuse(http.StatusNotFound, nil, "project %s's books haven't been imported", p.Name)
 		return
@@ -128,15 +132,8 @@ func (b *BooksMap) Handle(w http.ResponseWriter, r *http.Request, inst Instance)
 		return
 	}
 	b.log.Info("books map changed", "project", p.Name, "session", inst.ActorID, "version", m.Version)
-	// Check runs on the whole set after every change (books-requests.md,
-	// "Check in Go").
-	set, err := books.StoredSet(ctx, b.books, project)
-	if err == nil {
-		checked, states := books.Check(set)
-		err = b.books.SetCheck(ctx, project, checked, states)
-	}
-	if err != nil {
-		b.log.Error("books map: checking failed", "project", p.Name, "version", m.Version, "error", err.Error())
+	if stored.checkErr != nil {
+		b.log.Error("books map: checking failed", "project", p.Name, "version", m.Version, "error", stored.checkErr.Error())
 		refuse(http.StatusInternalServerError, nil, "the map changed, to version %d, but storing its Check failed", m.Version)
 		return
 	}
@@ -145,4 +142,31 @@ func (b *BooksMap) Handle(w http.ResponseWriter, r *http.Request, inst Instance)
 			Books: &signal.Books{Project: project, Commit: m.Commit}})
 	}
 	writeJSON(w, http.StatusOK, BookMapRead{Map: m.Map, YAML: string(m.YAML), Version: m.Version})
+}
+
+// storedMap is a map edit that stood, and how its Check went (nil: stored).
+type storedMap struct {
+	m        books.Map
+	checkErr error
+}
+
+// save stores yml as project's map, written against version, and runs
+// Check on the whole set after it (books-requests.md, "Check in Go"),
+// under the project's books lock.
+func (b *BooksMap) save(ctx context.Context, project string, yml []byte, version int) (storedMap, error) {
+	unlock, err := b.locks.Lock(ctx, project)
+	if err != nil {
+		return storedMap{}, err
+	}
+	defer unlock()
+	m, err := b.books.SetMap(ctx, project, yml, version)
+	if err != nil {
+		return storedMap{}, err
+	}
+	set, err := books.StoredSet(ctx, b.books, project)
+	if err == nil {
+		checked, states := books.Check(set)
+		err = b.books.SetCheck(ctx, project, checked, states)
+	}
+	return storedMap{m: m, checkErr: err}, nil
 }

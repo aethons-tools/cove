@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/aethons-tools/cove/internal/books"
@@ -39,20 +38,22 @@ type BooksImport struct {
 	books   books.Store
 	commits CommitChecker
 	bus     signal.Bus // nil: no books signal
+	locks   *BooksLocks
 	log     *slog.Logger
-
-	// mu makes imports one at a time, so two can't both pass the check
-	// against the last import's commit.
-	mu sync.Mutex
 }
 
 // NewBooksImport returns the import route's handler. bus, when set, takes a
-// `books` signal for each import that changes a project's records.
-func NewBooksImport(store Store, bs books.Store, commits CommitChecker, bus signal.Bus, log *slog.Logger) *BooksImport {
+// `books` signal for each import that changes a project's records. locks
+// is the projects' books locks, shared with the other writers of the books
+// (nil: the import's own).
+func NewBooksImport(store Store, bs books.Store, commits CommitChecker, bus signal.Bus, locks *BooksLocks, log *slog.Logger) *BooksImport {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &BooksImport{store: store, books: bs, commits: commits, bus: bus, log: log}
+	if locks == nil {
+		locks = &BooksLocks{}
+	}
+	return &BooksImport{store: store, books: bs, commits: commits, bus: bus, locks: locks, log: log}
 }
 
 // BooksImportResult is a successful import's answer.
@@ -115,8 +116,6 @@ func (b *BooksImport) Handle(w http.ResponseWriter, r *http.Request, inst Instan
 		return
 	}
 
-	b.mu.Lock()
-	defer b.mu.Unlock()
 	ctx := r.Context()
 	// checkFailed refuses an import whose commit couldn't be checked: 409
 	// when the repos: entry's connection can't be used, else 502.
@@ -137,26 +136,6 @@ func (b *BooksImport) Handle(w http.ResponseWriter, r *http.Request, inst Instan
 		refuse(http.StatusConflict, nil, "commit %s is not on the default branch of %s", set.Commit, repo.Repo)
 		return
 	}
-	last, err := b.books.Commit(ctx, string(p.ID))
-	switch {
-	// No import yet, or an admin cleared the stored commit after the default
-	// branch's history was rewritten (books.md, "The import").
-	case errors.Is(err, books.ErrNotFound), err == nil && last == "":
-	case err != nil:
-		b.log.Error("books import: reading the last import's commit failed", "project", p.Name, "error", err.Error())
-		refuse(http.StatusInternalServerError, nil, "could not read the last import")
-		return
-	case last != set.Commit:
-		ok, err := b.commits.Descends(ctx, repo, last, set.Commit)
-		if err != nil {
-			checkFailed(err)
-			return
-		}
-		if !ok {
-			refuse(http.StatusConflict, nil, "commit %s doesn't descend from the last import's commit, %s", set.Commit, last)
-			return
-		}
-	}
 	// Jam's own Check, not the bundle's, goes with the set
 	// (books-requests.md, "Check in Go").
 	checked, states := books.Check(set)
@@ -165,13 +144,56 @@ func (b *BooksImport) Handle(w http.ResponseWriter, r *http.Request, inst Instan
 			set.Requests[i].Check = &st
 		}
 	}
-	changed, err := b.books.Replace(ctx, string(p.ID), set)
-	if err == nil {
-		err = b.books.SetCheck(ctx, string(p.ID), checked, states)
+	// The commit is checked against the last import's without the
+	// project's lock, as that asks GitHub; the lock is taken to store, and
+	// the store goes ahead only if the last import's commit is still the
+	// one checked against. If another import landed meanwhile, the check
+	// runs again against it.
+	changed, stored := false, false
+	for range maxEditTries {
+		last, err := b.lastCommit(ctx, p)
+		if err != nil {
+			refuse(http.StatusInternalServerError, nil, "could not read the last import")
+			return
+		}
+		if last != "" && last != set.Commit {
+			ok, err := b.commits.Descends(ctx, repo, last, set.Commit)
+			if err != nil {
+				checkFailed(err)
+				return
+			}
+			if !ok {
+				refuse(http.StatusConflict, nil, "commit %s doesn't descend from the last import's commit, %s", set.Commit, last)
+				return
+			}
+		}
+		unlock, err := b.locks.Lock(ctx, string(p.ID))
+		if err != nil {
+			refuse(http.StatusServiceUnavailable, nil, "stopped %v", err)
+			return
+		}
+		now, err := b.lastCommit(ctx, p)
+		if err == nil && now != last {
+			unlock()
+			continue
+		}
+		if err == nil {
+			changed, err = b.books.Replace(ctx, string(p.ID), set)
+		}
+		if err == nil {
+			err = b.books.SetCheck(ctx, string(p.ID), checked, states)
+		}
+		unlock()
+		if err != nil {
+			b.log.Error("books import: storing failed", "project", p.Name, "commit", set.Commit, "error", err.Error())
+			refuse(http.StatusInternalServerError, nil, "could not store the import")
+			return
+		}
+		stored = true
+		break
 	}
-	if err != nil {
-		b.log.Error("books import: storing failed", "project", p.Name, "commit", set.Commit, "error", err.Error())
-		refuse(http.StatusInternalServerError, nil, "could not store the import")
+	if !stored {
+		refuse(http.StatusConflict, nil, "other imports kept landing while commit %s's was checked: try it again", set.Commit)
 		return
 	}
 	b.log.Info("books imported", "project", p.Name, "session", inst.ActorID, "commit", set.Commit, "changed", changed)
@@ -180,6 +202,20 @@ func (b *BooksImport) Handle(w http.ResponseWriter, r *http.Request, inst Instan
 			Books: &signal.Books{Project: string(p.ID), Commit: set.Commit}})
 	}
 	writeJSON(w, http.StatusOK, BooksImportResult{Commit: set.Commit, Changed: changed, Books: len(set.Books), Requests: len(set.Requests), Map: set.Map != nil})
+}
+
+// lastCommit is the commit of p's last import: "" for none yet, or when an
+// admin cleared it after the default branch's history was rewritten
+// (books.md, "The import"). A failure is logged.
+func (b *BooksImport) lastCommit(ctx context.Context, p Project) (string, error) {
+	last, err := b.books.Commit(ctx, string(p.ID))
+	if errors.Is(err, books.ErrNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		b.log.Error("books import: reading the last import's commit failed", "project", p.Name, "error", err.Error())
+	}
+	return last, err
 }
 
 // GitHubCommits is the CommitChecker on GitHub's API: it reads a repo's

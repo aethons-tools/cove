@@ -55,7 +55,7 @@ func newImportFixture(t *testing.T) *importFixture {
 	t.Helper()
 	files := map[string]string{
 		"connections/gh.yml":             "kind: connection\nversion: 1\nservice: github\ncred: gh-pat\n",
-		"projects/app/project.yml":       "kind: project\nversion: 1\nrepos:\n  - {repo: acme/app, connection: gh}\nbooks:\n  importers: [editor]\n",
+		"projects/app/project.yml":       "kind: project\nversion: 1\nrepos:\n  - {repo: acme/app, connection: gh}\nbooks:\n  importers: [editor]\n  writers: [editor]\n",
 		"projects/app/roles/editor.yml":  "kind: role\nversion: 1\n",
 		"projects/app/roles/coder.yml":   "kind: role\nversion: 1\n",
 		"projects/bare/project.yml":      "kind: project\nversion: 1\nbooks:\n  importers: [editor]\n",
@@ -67,7 +67,7 @@ func newImportFixture(t *testing.T) *importFixture {
 	sigs, cancel := bus.Subscribe(signal.Filter{Sources: []signal.Source{signal.SourceBooks}})
 	t.Cleanup(cancel)
 	f := &importFixture{st: st, books: books.NewMem(anchors.Strip), hist: &fakeHistory{commits: []string{c1, c2}}, sigs: sigs}
-	f.h = NewBooksImport(st, f.books, f.hist, bus, nil)
+	f.h = NewBooksImport(st, f.books, f.hist, bus, nil, nil)
 	f.app, _ = st.GetProject("app")
 	return f
 }
