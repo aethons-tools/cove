@@ -1,6 +1,7 @@
-// The 3D status map's camera: a high perspective view of the map, pitched
-// down and turned so the map reads as IsoMap's does, and the wheel's zoom
-// along its line of sight. Plain tuples, no three.js, so it tests in node.
+// The status map's camera: a high perspective view of the map, pitched down
+// and turned to look from the grid's +x +y corner, the wheel's zoom along its
+// line of sight, and its projection onto the screen. Plain tuples, so it
+// tests in node.
 import type { Scene, Vec3 } from "./scene";
 
 export type { Vec3 } from "./scene";
@@ -70,8 +71,8 @@ function fits(scene: Scene, aspect: number, fovDeg: number, dist: number): boole
 // pixels from its top left, and how many pixels a world unit spans there.
 export type Projector = (q: Vec3) => { x: number; y: number; depth: number; scale: number };
 
-// projector is view's projection onto a width × height screen, as three's
-// perspective camera of vertical field of view fovDeg draws it.
+// projector is view's projection onto a width × height screen, through a
+// perspective camera of vertical field of view fovDeg.
 export function projector(view: View, width: number, height: number, fovDeg: number): Projector {
   const aspect = width / Math.max(1, height), tan = Math.tan(rad(fovDeg) / 2);
   return (q) => {

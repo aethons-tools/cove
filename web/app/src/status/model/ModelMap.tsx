@@ -1,110 +1,208 @@
-import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Environment, Lightformer } from "@react-three/drei";
-import { useEffect, useMemo, useRef, useState, type WheelEvent } from "react";
-import { Object3D, Vector3 } from "three";
-import { markersOf, type IsoMapProps } from "../IsoMap";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type WheelEvent } from "react";
+import { markersOf, type MapProps, type Marker } from "../map";
+import { shade } from "../iso";
 import { statusOf } from "../statuses";
-import { Blocks } from "./Blocks";
-import { Effects } from "./Effects";
-import { overview, zoomed, ZOOM_MAX, ZOOM_MIN } from "./camera";
-import { Overlay, pinKey } from "./Overlay";
-import { Pins, type Pin } from "./Pins";
-import { pinsOf, sceneOf, type Scene } from "./scene";
+import { overview, projector, zoomed, ZOOM_MAX, ZOOM_MIN, type Projector } from "./camera";
+import { GREY, GROUND, INK, TEXT, WHITE } from "./palette";
+import { colorOf, markerId, pinsOf, R, radii, sceneOf, type Label, type Pin, type Vec3 } from "./scene";
 
-// FOV is the camera's vertical field of view, in degrees.
+// FOV is the camera's vertical field of view, in degrees; EASE how long a
+// zoom takes, in milliseconds.
 const FOV = 35;
-// EASE is how long a zoom takes, in milliseconds.
 const EASE = 350;
+// SUN is where a point's shadow falls per unit of its height, in grid (x, z):
+// the key light shines from the back left.
+const SUN = [1.1, 0.5];
+// SIDE is the shade of a slab's two faces toward the camera: the +z one, on
+// the view's left, and the +x one, on its right.
+const SIDE = { z: 0.93, x: 0.85 };
 
-type At = Map<string, [number, number]>;
+const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 
-type Props = IsoMapProps & { onContextLost: () => void };
+const activate = (f: () => void) => ({
+  role: "button", tabIndex: 0,
+  onClick: (e: { stopPropagation: () => void }) => { e.stopPropagation(); f(); },
+  onKeyDown: (e: KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); f(); } },
+});
 
 // ModelMap is the status view's map as a white study model
-// (docs/superpowers/specs/2026-12-23-status-map-3d-design.md): the districts
-// as flat slabs under one soft key light, ambient occlusion, seen from a high
-// perspective camera. It draws only when something changes.
-export default function ModelMap(p: Props) {
+// (docs/superpowers/specs/2026-12-23-status-map-3d-design.md), drawn in SVG:
+// the scene (scene.ts) projected through a perspective camera (camera.ts) by
+// hand, with soft shadows and shaded balls for lighting. It draws only when
+// something changes.
+export function ModelMap(p: MapProps) {
   const scene = useMemo(() => sceneOf(p.districts, p.links), [p.districts, p.links]);
   const { districts, tickets, outside } = p;
   const pins = useMemo(() => pinsOf(districts, markersOf({ districts, tickets, outside })), [districts, tickets, outside]);
   const shown = useMemo(() => pins.filter((q) => !(q.marker.kind === "ticket" && p.hidden.has(statusOf(q.marker.t)))), [pins, p.hidden]);
-  const [zoom, setZoom] = useState(1);
-  const [at, setAt] = useState<At>(new Map());
-  const onWheel = (e: WheelEvent) => setZoom((z) => Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, z * (e.deltaY < 0 ? 1.12 : 0.9))));
+  const r = useMemo(() => radii(pins), [pins]);
+  const [ref, size] = useSize();
+  const zoom = useZoom();
+  const P = useMemo(() => {
+    if (size.w <= 0 || size.h <= 0) return null;
+    return projector(zoomed(overview(scene, size.w / size.h, FOV), zoom.now), size.w, size.h, FOV);
+  }, [scene, size, zoom.now]);
+  const pts = (P: Projector, qs: Vec3[]) => qs.map((q) => { const s = P(q); return `${s.x.toFixed(1)},${s.y.toFixed(1)}`; }).join(" ");
+
+  let body: ReactNode = null;
+  if (P) {
+    const blur = P(scene.middle).scale;
+    const slabs = [...scene.blocks].sort((a, b) => P(b.center).depth - P(a.center).depth);
+    const balls = [...shown].sort((a, b) => P(b.at).depth - P(a.at).depth);
+    const ground = (x0: number, z0: number, x1: number, z1: number, y = 0, dx = 0, dz = 0): Vec3[] =>
+      [[x0 + dx, y, z0 + dz], [x1 + dx, y, z0 + dz], [x1 + dx, y, z1 + dz], [x0 + dx, y, z1 + dz]];
+    const faces = (c: Vec3, s: Vec3) => {
+      const [x0, x1, z0, z1, y1] = [c[0] - s[0] / 2, c[0] + s[0] / 2, c[2] - s[2] / 2, c[2] + s[2] / 2, c[1] + s[1] / 2];
+      return {
+        top: ground(x0, z0, x1, z1, y1),
+        z: [[x0, 0, z1], [x1, 0, z1], [x1, y1, z1], [x0, y1, z1]] as Vec3[],
+        x: [[x1, 0, z0], [x1, 0, z1], [x1, y1, z1], [x1, y1, z0]] as Vec3[],
+        shadow: ground(x0, z0, x1, z1, 0, SUN[0]! * y1, SUN[1]! * y1),
+        foot: ground(x0 - 0.05, z0 - 0.05, x1 + 0.05, z1 + 0.05),
+      };
+    };
+    const solid = (key: string, c: Vec3, s: Vec3, color: string, extra?: ReactNode) => {
+      const f = faces(c, s);
+      return (
+        <g key={key}>
+          <polygon points={pts(P, f.z)} fill={shade(color, SIDE.z)} />
+          <polygon points={pts(P, f.x)} fill={shade(color, SIDE.x)} />
+          <polygon className="top" points={pts(P, f.top)} fill={color} />
+          {extra}
+        </g>
+      );
+    };
+    body = (
+      <>
+        <defs>
+          <filter id="model-soft" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation={0.12 * blur} /></filter>
+          <filter id="model-ao" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation={0.05 * blur} /></filter>
+          {[...new Set(shown.map((q) => colorOf(q.marker)))].map((c) => (
+            <radialGradient key={c} id={`model-${c.slice(1)}`} cx="38%" cy="32%" r="70%">
+              <stop offset="0" stopColor={tint(c, 0.55)} /><stop offset="0.55" stopColor={c} /><stop offset="1" stopColor={shade(c, 0.72)} />
+            </radialGradient>
+          ))}
+        </defs>
+        <rect width={size.w} height={size.h} fill={GROUND} onClick={() => p.onGround()} />
+        <g opacity={0.22} filter="url(#model-soft)">
+          {scene.plinth && <polygon points={pts(P, faces(scene.plinth.center, scene.plinth.size).shadow)} />}
+          {slabs.map((b) => <polygon key={b.id} points={pts(P, faces(b.center, b.size).shadow)} />)}
+        </g>
+        {scene.plinth && solid("plinth", scene.plinth.center, scene.plinth.size, WHITE)}
+        {scene.strips.map((l) => <line key={`${l.from}-${l.to}`} {...line(P, l.start, l.end)} stroke={shade(WHITE, 0.9)} strokeWidth={0.08 * blur} />)}
+        <g opacity={0.3} filter="url(#model-ao)">
+          {slabs.map((b) => <polygon key={b.id} points={pts(P, faces(b.center, b.size).foot)} transform={`translate(0 ${0.02 * blur})`} />)}
+        </g>
+        {slabs.map((b) => {
+          const d = p.districts.find((x) => x.id === b.id);
+          const label = scene.labels.find((l) => l.id === b.id);
+          return (
+            <g key={b.id} className={p.selected === b.id ? "slab sel" : "slab"} aria-label={d?.name ?? b.id} {...activate(() => d && p.onDistrict(d))}>
+              {solid(b.id, b.center, b.size, b.tone === "own" ? WHITE : GREY, label && <Printed P={P} label={label} selected={p.selected === b.id} />)}
+            </g>
+          );
+        })}
+        <g opacity={0.25} filter="url(#model-ao)">
+          {balls.filter((q) => !done(q.marker)).map((q) => {
+            const rr = r.get(q.district) ?? R, s = P(add(q.at, [SUN[0]! * rr * 0.6, 0, SUN[1]! * rr * 0.6]));
+            return <ellipse key={markerId(q.marker)} cx={s.x} cy={s.y} rx={rr * s.scale} ry={rr * s.scale * 0.8} />;
+          })}
+        </g>
+        {balls.map((q) => <Ball key={`${q.marker.kind}:${markerId(q.marker)}`} P={P} pin={q} r={r.get(q.district) ?? R} highlight={p.highlight === markerId(q.marker)} onMarker={p.onMarker} />)}
+      </>
+    );
+  }
+  const onWheel = (e: WheelEvent) => zoom.set((z) => Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, z * (e.deltaY < 0 ? 1.12 : 0.9))));
   return (
-    <div className="model" onWheel={onWheel}>
-      <Canvas shadows dpr={[1, 1.5]} frameloop="demand" camera={{ fov: FOV, near: 0.1, far: 500 }}
-        aria-label={`${p.title} map`} onPointerMissed={() => p.onGround()}
-        onCreated={({ gl }) => gl.domElement.addEventListener("webglcontextlost", p.onContextLost)}>
-        <Rig scene={scene} zoom={zoom} pins={shown} onProject={setAt} />
-        <Environment resolution={256} frames={1} environmentIntensity={2}>
-          <Lightformer form="ring" intensity={2} position={[0, 10, 0]} rotation-x={Math.PI / 2} scale={40} />
-          <Lightformer form="rect" intensity={0.5} position={[0, 4, -12]} scale={[40, 8, 1]} />
-          <Lightformer form="rect" intensity={0.5} position={[0, 4, 12]} rotation-y={Math.PI} scale={[40, 8, 1]} />
-          <Lightformer form="rect" intensity={0.5} position={[-12, 4, 0]} rotation-y={Math.PI / 2} scale={[40, 8, 1]} />
-          <Lightformer form="rect" intensity={0.5} position={[12, 4, 0]} rotation-y={-Math.PI / 2} scale={[40, 8, 1]} />
-        </Environment>
-        <ambientLight intensity={0.15} />
-        <KeyLight scene={scene} />
-        <Blocks scene={scene} selected={p.selected} onBlock={(id) => { const d = p.districts.find((x) => x.id === id); if (d) p.onDistrict(d); }} />
-        <Pins pins={shown} highlight={p.highlight} />
-        <Effects />
-      </Canvas>
-      <Overlay districts={p.districts} pins={pins} at={at} hidden={p.hidden} selected={p.selected} highlight={p.highlight}
-        onDistrict={p.onDistrict} onMarker={p.onMarker} />
+    <div className="model-map" ref={ref} onWheel={onWheel}>
+      <svg width={size.w} height={size.h} role="group" aria-label={`${p.title} map`}>{body}</svg>
     </div>
   );
 }
 
-// Rig puts the camera at the overview for the canvas's shape, zoomed, easing
-// to a new zoom over EASE, and reports where each district's label and each
-// pin fall on screen whenever the camera, the map or the canvas changes.
-function Rig({ scene, zoom, pins, onProject }: { scene: Scene; zoom: number; pins: Pin[]; onProject: (at: At) => void }) {
-  const { camera, size, invalidate } = useThree();
-  const ease = useRef({ from: zoom, to: zoom, start: 0, now: zoom });
-  const last = useRef("");
-  useEffect(() => {
-    const e = ease.current;
-    if (e.to !== zoom) ease.current = { from: e.now, to: zoom, start: performance.now(), now: e.now };
-  }, [zoom]);
-  useEffect(() => { invalidate(); }, [scene, size, zoom, pins, invalidate]);
-  useFrame(() => {
-    const e = ease.current;
-    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const t = reduced ? 1 : Math.min(1, (performance.now() - e.start) / EASE);
-    e.now = e.from + (e.to - e.from) * (1 - (1 - t) ** 3);
-    if (t < 1) invalidate();
-    const v = zoomed(overview(scene, size.width / Math.max(1, size.height), FOV), e.now);
-    camera.position.set(...v.position);
-    camera.lookAt(...v.target);
-    camera.updateMatrixWorld();
-    const at: At = new Map();
-    const put = (key: string, x: number, y: number, z: number) => {
-      const q = new Vector3(x, y, z).project(camera);
-      at.set(key, [Math.round((q.x + 1) / 2 * size.width), Math.round((1 - q.y) / 2 * size.height)]);
-    };
-    for (const l of scene.labels) put(l.id, ...l.center);
-    for (const q of pins) put(pinKey(q.marker), q.at[0], q.at[1] + 0.1, q.at[2]);
-    const key = JSON.stringify([...at]);
-    if (key !== last.current) { last.current = key; onProject(at); }
-  }, -1);
-  return null;
+const done = (m: Marker) => m.kind === "ticket" && statusOf(m.t) === "done";
+
+// tint is colour hex lightened toward white by f.
+function tint(hex: string, f: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  const c = (v: number) => Math.round(v + (255 - v) * f);
+  return `rgb(${c(n >> 16)},${c((n >> 8) & 255)},${c(n & 255)})`;
 }
 
-// KeyLight is the one light that casts shadows, from the back left, its
-// shadow camera covering the ground.
-function KeyLight({ scene }: { scene: Scene }) {
-  const [cx, , cz] = scene.middle;
-  const r = Math.max(...scene.ground.size) / 2 + 2;
-  const target = useMemo(() => new Object3D(), []);
-  target.position.set(cx, 0, cz);
+const line = (P: Projector, a: Vec3, b: Vec3) => {
+  const s = P(a), e = P(b);
+  return { x1: s.x, y1: s.y, x2: e.x, y2: e.y };
+};
+
+// Printed is a district's name printed on its slab, reading left to right
+// from the camera along the front edge, shrunk to fit it: SVG text mapped
+// onto the slab's top by the projection's local affine at the label's centre.
+function Printed({ P, label, selected }: { P: Projector; label: Label; selected: boolean }) {
+  const u = 0.01; // a text unit, in world units
+  const c = P(label.center), along = P(add(label.center, [0, 0, -u])), up = P(add(label.center, [-u, 0, 0]));
+  const size = Math.min(TEXT, label.length / (0.58 * label.name.length)) / u;
+  const m = [along.x - c.x, along.y - c.y, c.x - up.x, c.y - up.y, c.x, c.y].map((v) => v.toFixed(4)).join(" ");
   return (
-    <>
-    <primitive object={target} />
-    <directionalLight castShadow intensity={0.5} position={[cx - 14, 12, cz - 6]} target={target}
-      shadow-mapSize={[1024, 1024]} shadow-bias={-0.0004} shadow-normalBias={0.02} shadow-radius={6} shadow-blurSamples={16}
-      shadow-camera-left={-r} shadow-camera-right={r} shadow-camera-top={r} shadow-camera-bottom={-r} shadow-camera-far={80} />
-    </>
+    <text transform={`matrix(${m})`} fontSize={size} fontWeight={600} fontFamily="system-ui, sans-serif" textAnchor="middle"
+      dominantBaseline="central" fill={selected ? INK.selected : INK[label.tone]} pointerEvents="none">{label.name}</text>
   );
+}
+
+// Ball is a pin: a done ticket a flat dot printed on its slab, anything else
+// a shaded ball resting on it, in its status colour. In-progress balls pulse;
+// the highlighted one wears a ring.
+function Ball({ P, pin, r, highlight, onMarker }: { P: Projector; pin: Pin; r: number; highlight: boolean; onMarker: (m: Marker) => void }) {
+  const m = pin.marker, id = markerId(m), color = colorOf(m), title = m.kind === "ticket" ? m.t.title : m.b.title;
+  const g = P(pin.at), c = P(add(pin.at, [0, r, 0]));
+  const squash = Math.abs(P(add(pin.at, [r, 0, r])).y - g.y) / (Math.SQRT2 * r * g.scale) || 0.8;
+  const progress = m.kind === "ticket" && statusOf(m.t) === "progress";
+  return (
+    <g className="pin" data-district={pin.district} data-marker={id} aria-label={m.kind === "ticket" ? `${id} ${title}` : `${id} ${title} (blocker)`} {...activate(() => onMarker(m))}>
+      <title>{`${id} · ${title}`}</title>
+      {highlight && <ellipse cx={g.x} cy={g.y} rx={r * 1.5 * g.scale} ry={r * 1.5 * g.scale * squash} fill="none" stroke="#5aa9ff" strokeWidth={r * 0.3 * g.scale} />}
+      {done(m)
+        ? <ellipse cx={g.x} cy={g.y} rx={r * 0.7 * g.scale} ry={r * 0.7 * g.scale * squash} fill={color} />
+        : <circle className={progress ? "pulse" : undefined} cx={c.x} cy={c.y} r={r * c.scale} fill={`url(#model-${color.slice(1)})`} />}
+    </g>
+  );
+}
+
+// FALLBACK is the size drawn at before the element has one (or where it
+// never will, as in tests).
+const FALLBACK = { w: 960, h: 600 };
+
+// useSize is an element's size in CSS pixels, kept up to date.
+function useSize(): [(el: HTMLDivElement | null) => void, { w: number; h: number }] {
+  const [size, setSize] = useState(FALLBACK);
+  const ref = (el: HTMLDivElement | null) => {
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(([e]) => { if (e) {
+      const w = Math.round(e.contentRect.width), h = Math.round(e.contentRect.height);
+      if (w > 0 && h > 0) setSize({ w, h });
+    } });
+    ro.observe(el);
+    return () => ro.disconnect();
+  };
+  return [ref, size];
+}
+
+// useZoom is the wheel's zoom, easing to each new value over EASE.
+function useZoom() {
+  const [to, set] = useState(1);
+  const [now, setNow] = useState(1);
+  const from = useRef(1);
+  useEffect(() => {
+    const start = performance.now(), a = from.current;
+    const ease = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : EASE;
+    let raf = 0;
+    const step = () => {
+      const t = ease ? Math.min(1, (performance.now() - start) / ease) : 1, v = a + (to - a) * (1 - (1 - t) ** 3);
+      from.current = v;
+      setNow(v);
+      if (t < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [to]);
+  return { now, set };
 }

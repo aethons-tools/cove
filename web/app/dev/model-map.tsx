@@ -1,13 +1,12 @@
-// The 3D status map's dev preview: ModelMap full screen on Jam's map
+// The status map's dev preview: ModelMap full screen on Jam's map
 // (src/status/model/fixture.ts) with tickets of every status, and 60 on
-// one district, for tuning its look by eye; ?svg draws SvgMap instead.
+// one district, for tuning its look by eye.
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { StatusBlocker, StatusTicket } from "../src/api/types";
 import { layoutDistricts } from "../src/status/iso";
 import { jamMap } from "../src/status/model/fixture";
-import ModelMap from "../src/status/model/ModelMap";
-import SvgMap from "../src/status/model/SvgMap";
+import { ModelMap } from "../src/status/model/ModelMap";
 import { MORNING } from "../src/status/statuses";
 import "../src/status/status.css";
 
@@ -27,14 +26,12 @@ function Preview() {
   const q = new URLSearchParams(location.search);
   const [selected, setSelected] = useState(q.get("selected") ?? "");
   const [highlight, setHighlight] = useState(q.get("highlight") ?? "");
-  const View = q.has("svg") ? SvgMap : ModelMap;
   return (
-    <View title={jamMap.title} districts={districts} links={jamMap.links} tickets={tickets} outside={outside}
+    <ModelMap title={jamMap.title} districts={districts} links={jamMap.links} tickets={tickets} outside={outside}
       hidden={new Set()} selected={selected} highlight={highlight}
       onDistrict={(d) => { setSelected(d.id); setHighlight(""); }}
       onMarker={(m) => setHighlight(m.kind === "ticket" ? m.t.identifier : m.b.identifier)}
-      onGround={() => { setSelected(""); setHighlight(""); }}
-      onContextLost={() => console.warn("WebGL context lost")} />
+      onGround={() => { setSelected(""); setHighlight(""); }} />
   );
 }
 

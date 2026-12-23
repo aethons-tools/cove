@@ -1,10 +1,10 @@
-// The 3D status map's scene (docs/superpowers/specs/2026-12-23-status-map-3d-design.md):
+// The status map's scene (docs/superpowers/specs/2026-12-23-status-map-3d-design.md):
 // the map's districts as flat slabs, each with its name along its front
 // edge, its links as strips on the ground, and where each marker stands, in
-// world units. Grid (x, y) at height z is world
-// (x, z, y): three's y is up. Plain tuples, no three.js, so it tests in node.
+// world units. Grid (x, y) at height z is world (x, z, y): y is up. Plain
+// tuples, so it tests in node.
 import type { StatusDistrict } from "../../api/types";
-import type { Marker } from "../IsoMap";
+import type { Marker } from "../map";
 import { bounds, box, type Bounds, type Box } from "../iso";
 import { BLOCKER_COLOR, MORNING, STATUS, statusOf } from "../statuses";
 
@@ -30,15 +30,15 @@ export type Scene = {
   middle: Vec3; // the ground's centre: where the camera rests
 };
 
-// GROUND_MARGIN and PLINTH_MARGIN are the room around the districts, as
-// IsoMap draws its ground and Region; PLINTH_HEIGHT is the plinth's.
+// GROUND_MARGIN and PLINTH_MARGIN are the room around the districts;
+// PLINTH_HEIGHT is the plinth's height.
 const GROUND_MARGIN = 0.8;
 const PLINTH_MARGIN = 0.4;
 const PLINTH_HEIGHT = 0.08;
 // STRIP_Y is a strip's height: on top of the plinth.
 const STRIP_Y = PLINTH_HEIGHT + 0.015;
-// SLAB is every district's height: flat, a step above the plinth. The map's
-// heights are IsoMap's.
+// SLAB is every district's height: flat, a step above the plinth. The
+// heights map.yml gives are not drawn.
 export const SLAB = 0.16;
 // BAND is the strip along a district's front edge its label takes; PAD the
 // room between its other edges and its pins.
@@ -132,6 +132,9 @@ function columns(b: Box, counts: number[]): [number, number][][] {
 
 // rank is a marker's place in a district's timeline.
 const rank = (m: Marker) => m.kind === "blocker" ? MORNING.length : MORNING.indexOf(statusOf(m.t));
+
+// markerId is a marker's ticket or blocker identifier.
+export const markerId = (m: Marker) => m.kind === "ticket" ? m.t.identifier : m.b.identifier;
 
 // Pin is one marker where it stands.
 export type Pin = { marker: Marker; at: Vec3; district: string };

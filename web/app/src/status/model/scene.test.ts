@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { StatusTicket } from "../../api/types";
-import type { Marker } from "../IsoMap";
+import type { Marker } from "../map";
 import { layoutDistricts } from "../iso";
 import { jamMap } from "./fixture";
 import { overview } from "./camera";

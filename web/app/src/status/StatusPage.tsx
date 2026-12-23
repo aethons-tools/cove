@@ -12,9 +12,9 @@ import { useRail } from "../rail/useRail";
 import { AgentChats, editorOf, standingAgents } from "./AgentChats";
 import { BoardView } from "./BoardView";
 import { DrillWindow } from "./DrillWindow";
-import type { Marker } from "./IsoMap";
+import type { Marker } from "./map";
 import { layoutDistricts, UNPLACED } from "./iso";
-import { MapView } from "./MapView";
+import { ModelMap } from "./model/ModelMap";
 import { StatusLists } from "./StatusLists";
 import { MORNING, STATUS, statusOf, type Pointer, type Status } from "./statuses";
 import { BlockerCard, TicketCard } from "./TicketCard";
@@ -190,7 +190,7 @@ function View({ v, stale }: { v: StatusView; stale: ApiError | null }) {
             </div>
           )}
           <div className="layer" hidden={onBoard}>
-            <MapView title={v.map?.title || v.project} districts={districts} links={v.map?.links ?? []} tickets={tickets} outside={v.outside}
+            <ModelMap title={v.map?.title || v.project} districts={districts} links={v.map?.links ?? []} tickets={tickets} outside={v.outside}
               hidden={hidden} selected={drill?.id ?? ""} highlight={hover} onDistrict={openDistrict} onMarker={openMarker} onGround={ground} />
             <div className="hint">Click a district to drill in · click a marker for its ticket · drag windows by their title bar · scroll to zoom</div>
           </div>

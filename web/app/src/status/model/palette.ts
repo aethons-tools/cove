@@ -1,5 +1,4 @@
-// The white model's colours (the spec's Scene), for the 3D map and the SVG
-// one: the project's own districts white, the systems it talks to and the
+// The white model's colours (the spec's Scene): the project's own districts white, the systems it talks to and the
 // lot a step darker, the ground a touch warmer.
 export const WHITE = "#f4f3f0";
 export const GREY = "#d9d7d3";

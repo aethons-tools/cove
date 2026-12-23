@@ -1,4 +1,4 @@
-// Jam's own map as of 2026-12-23 (metafore/map.yml), for the 3D map's tests
+// Jam's own map as of 2026-12-23 (metafore/map.yml), for the status map's tests
 // and its dev preview (web/app/dev/model-map.tsx).
 import type { StatusDistrict } from "../../api/types";
 

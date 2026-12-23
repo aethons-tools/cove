@@ -44,21 +44,6 @@
 .status-view .note { padding: 8px 12px; border-radius: 4px; background: var(--sv-panel2); color: var(--sv-dim); }
 .status-view .note.err { color: var(--sv-blocked); }
 .status-view .hint { position: absolute; left: 12px; bottom: 12px; color: var(--sv-dim); font-size: 12px; pointer-events: none; }
-.status-view svg.iso { width: 100%; height: 100%; display: block; }
-.status-view .camera { transition: transform .35s ease-out; }
-.status-view .district [role=button] { cursor: pointer; outline: none; }
-.status-view .district .top { transition: fill .15s; }
-.status-view .district [role=button]:hover .top, .status-view .district [role=button]:focus-visible .top { filter: brightness(1.18); }
-.status-view .district.sel .top { stroke: #fff; stroke-width: 2; }
-.status-view .lbl { font-size: 13px; font-weight: 600; fill: #fff; paint-order: stroke; stroke: #0008; stroke-width: 3px; pointer-events: none; }
-.status-view .lbl.ext { fill: #cfc9da; font-weight: 500; }
-.status-view .pin { cursor: pointer; outline: none; }
-.status-view .pin circle.halo { opacity: 0; }
-.status-view .pin.hl circle.halo, .status-view .pin:focus-visible circle.halo { opacity: .9; }
-.status-view .pin.progress circle.core { animation: sv-pulse 1.6s ease-in-out infinite; }
-@keyframes sv-pulse { 50% { r: 7px; } }
-@media (prefers-reduced-motion: reduce) { .status-view .pin.progress circle.core { animation: none; } .status-view .camera { transition: none; } }
-.status-view .edge { stroke: #5a5468; stroke-width: 1.5; stroke-dasharray: 4 4; fill: none; }
 .status-view .tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 12px 8px; }
 .status-view .tabs button.on { background: #47405a; }
 .status-view .log { flex: 1; min-height: 0; overflow: auto; padding: 4px 12px; }
@@ -89,18 +74,12 @@
 .status-view .stage > .layer { position: absolute; inset: 0; }
 /* The Books view scrolls in the board, its right end clear of the chats (320px, 12px from the edge), in the app's own colors. */
 .status-view .board { position: absolute; inset: 0; overflow: auto; padding: 16px 344px 16px 16px; background: var(--mantine-color-body); color: var(--mantine-color-text); }
-.model { position: relative; width: 100%; height: 100%; overflow: hidden; }
-.model .overlay { position: absolute; inset: 0; pointer-events: none; }
-.model .overlay button { position: absolute; left: 0; top: 0; pointer-events: auto; margin: 0; cursor: pointer; }
-.model .overlay .lbl { padding: 2px 4px; border: 0; background: none; font: 600 13px/1 system-ui, sans-serif; color: transparent; white-space: nowrap; translate: -50% -50%; }
-.model .overlay .pin { width: 16px; height: 16px; padding: 0; border: 2px solid transparent; border-radius: 50%; background: none; translate: -50% -50%; }
-.model .overlay .pin.hl, .model .overlay button:focus-visible { border-color: #fff; outline: 2px solid #5aa9ff; }
-.svgmap { position: relative; width: 100%; height: 100%; overflow: hidden; }
-.svgmap svg { display: block; }
-.svgmap [role="button"] { cursor: pointer; outline: none; }
-.svgmap .slab:hover .top { stroke: #9a96a0; stroke-width: 1.5; }
-.svgmap .slab.sel .top, .svgmap .slab:focus-visible .top { stroke: #5aa9ff; stroke-width: 2; }
-.svgmap .pin:focus-visible circle, .svgmap .pin:focus-visible ellipse { stroke: #5aa9ff; stroke-width: 2; }
-.svgmap .pulse { transform-box: fill-box; transform-origin: center; animation: svgmap-pulse 1.6s ease-in-out infinite; }
-@keyframes svgmap-pulse { 50% { transform: scale(1.25); } }
-@media (prefers-reduced-motion: reduce) { .svgmap .pulse { animation: none; } }
+.model-map { position: relative; width: 100%; height: 100%; overflow: hidden; }
+.model-map svg { display: block; }
+.model-map [role="button"] { cursor: pointer; outline: none; }
+.model-map .slab:hover .top { stroke: #9a96a0; stroke-width: 1.5; }
+.model-map .slab.sel .top, .model-map .slab:focus-visible .top { stroke: #5aa9ff; stroke-width: 2; }
+.model-map .pin:focus-visible circle, .model-map .pin:focus-visible ellipse { stroke: #5aa9ff; stroke-width: 2; }
+.model-map .pulse { transform-box: fill-box; transform-origin: center; animation: model-pulse 1.6s ease-in-out infinite; }
+@keyframes model-pulse { 50% { transform: scale(1.25); } }
+@media (prefers-reduced-motion: reduce) { .model-map .pulse { animation: none; } }
