@@ -117,6 +117,8 @@ So the renderer spends its quality budget when the camera is still, and uses che
 - **Ambient occlusion:** N8AO.
 - **Tilt-shift:** a depth-of-field pass focused on the camera's target.
   The focus band covers the selected district when zoomed in, and the map's middle in the overview.
+  The blur covers the whole scene, pins included, as a real miniature would *(user)*.
+  If it isn't practical (pins too hard to read, or too costly), the depth of field is dropped entirely rather than worked around *(user)*.
 - **Antialiasing:** SMAA (or multisampling, if N8AO's settings allow).
 - **Moving versus still:** while the camera moves, AO runs at half resolution and the depth of field is off.
   When it stops, full-quality AO and the depth of field come back, and the soft shadows accumulate over about a second.
