@@ -79,6 +79,31 @@ func TestStripKeepsWhatChangesEncloseAndDropsInserts(t *testing.T) {
 	}
 }
 
+func TestStripPageDropsTheLinesAnchorsLeaveBlank(t *testing.T) {
+	for _, tc := range []struct{ name, text, want string }{
+		{"leaf between blocks", "A.\n\n::mf-insert{req=R id=1}\n\nB.\n", "A.\n\nB.\n"},
+		{"leaf at the end", "A.\n\n::mf-insert{req=R id=1}\n", "A.\n"},
+		{"leaf at the end, no newline", "A.\n\n::mf-insert{req=R id=1}", "A.\n"},
+		{"leaf at the start", "::mf-insert{req=R id=1}\n\nA.\n", "A.\n"},
+		{"two leaves", "A.\n\n::mf-insert{req=R id=1}\n\n::mf-insert{req=S id=1}\n\nB.\n", "A.\n\nB.\n"},
+		{"leaf before a line", "A.\n\n::mf-insert{req=R id=1}\nB.\n", "A.\n\nB.\n"},
+		{"container", "A.\n\n:::mf-delete{req=R id=1}\nD.\n:::\n\nB.\n", "A.\n\nD.\n\nB.\n"},
+		{"inline", "A :mf-insert{req=R id=1}b.\n\n\nC.\n", "A b.\n\n\nC.\n"},
+		{"the page's own blank lines", "A.\n\n\nB.\n", "A.\n\n\nB.\n"},
+		{"crlf", "A.\r\n\r\n::mf-insert{req=R id=1}\r\n\r\nB.\r\n", "A.\r\n\r\nB.\r\n"},
+		{"in a quote", "> A.\n>\n> ::mf-insert{req=R id=1}\n>\n> B.\n", "> A.\n>\n> \n>\n> B.\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := StripPage(tc.text); got != tc.want {
+				t.Errorf("StripPage(%q) = %q, want %q", tc.text, got, tc.want)
+			}
+			if Hash(StripPage(tc.text)) != PageHash(tc.text) {
+				t.Errorf("StripPage(%q) hashes apart from Strip", tc.text)
+			}
+		})
+	}
+}
+
 func TestHashCollapsesWhitespace(t *testing.T) {
 	if Hash("a  b\n c ") != Hash(" a b c") {
 		t.Error("Hash differs for text that differs only in whitespace")
