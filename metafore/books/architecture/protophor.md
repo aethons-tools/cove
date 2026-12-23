@@ -60,7 +60,9 @@ when the release changes a format they use.
 the writer (`PlaceAnchor`, `DropAnchor`, `Reanchor`, `WriteRequest`, `NextSlot`), as `requests/edit.js` has it;
 and `Apply` and `Remove`, as `requests/apply.js` has them.
 On top of the writer, `ApplyOps` applies the ops of Jam's request editing tools, the `page` op among them,
-which writes a request's slots from a whole page edited.
+which writes a request's marks from a whole page edited.
+Jam's own format replaced protophor's ([From protophor's format](usage/jam/books-requests.md#from-protophors-format)):
+the port reads protophor's anchors and slots only to convert them (`anchors.Convert`).
 Its golden files are the pinned copy's own output, over protophor's request fixtures and a snapshot of cove's `metafore/`,
 written by `node internal/books/anchors/testdata/gen.mjs`,
 and, for the writer and for `Apply` and `Remove`, by `edit.mjs` and `apply.mjs` beside it.

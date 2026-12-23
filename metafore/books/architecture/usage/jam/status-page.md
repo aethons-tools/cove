@@ -118,7 +118,7 @@ The agent chats float over the Books view as they do over the map.
 
 A point a person makes in the Books view, a page, a change, or a selection, points the chats at it, as clicking a marker does:
 each message sent carries it as a last line,
-`Pointing at: <request> <page>:<first>-<last>[, slot <slot>] "<text>"`, with the page's lines,
+`Pointing at: <request> <page>:<first>-<last> "<text>"`, with the lines of the page with the request applied,
 `Pointing at: <request> <page>` for a page alone,
 or the same without `<request>` when the view shows **Next**.
 A point whose lines are out of order counts as the page alone.
