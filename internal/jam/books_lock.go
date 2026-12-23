@@ -24,7 +24,7 @@ type BooksLocks struct {
 }
 
 // Lock waits for project's lock and holds it until the func it returns is
-// called, or, when ctx ends first, answers errLockWait with ctx's error,
+// called (a second call does nothing), or, when ctx ends first, answers errLockWait with ctx's error,
 // holding nothing.
 func (l *BooksLocks) Lock(ctx context.Context, project string) (func(), error) {
 	if l == nil {
@@ -45,7 +45,8 @@ func (l *BooksLocks) Lock(ctx context.Context, project string) (func(), error) {
 	}
 	select {
 	case sem <- struct{}{}:
-		return func() { <-sem }, nil
+		var once sync.Once
+		return func() { once.Do(func() { <-sem }) }, nil
 	case <-ctx.Done():
 		return nil, fmt.Errorf("%w: %w", errLockWait, ctx.Err())
 	}

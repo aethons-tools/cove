@@ -83,6 +83,34 @@ func TestBooksLocks(t *testing.T) {
 		}
 	})
 
+	t.Run("a second unlock does nothing", func(t *testing.T) {
+		first, err := l.Lock(ctx, "c")
+		if err != nil {
+			t.Fatal(err)
+		}
+		first()
+		second, err := l.Lock(ctx, "c")
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan struct{})
+		go func() {
+			first() // must neither block nor let go of second's hold
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("a second unlock blocked")
+		}
+		wctx, cancel := context.WithTimeout(ctx, lockWait)
+		defer cancel()
+		if _, err := l.Lock(wctx, "c"); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("Lock after a second unlock = %v, want it to wait on second's hold", err)
+		}
+		second()
+	})
+
 	var none *BooksLocks
 	u, err := none.Lock(ctx, "a")
 	if err != nil {

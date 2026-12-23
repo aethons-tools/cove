@@ -161,7 +161,7 @@ func TestUnitBoardLists(t *testing.T) {
 	}
 }
 
-// A unit's board issue names its parent unit by key.
+// A unit's board issue names its parent unit by key, and its project.
 func TestUnitBoardParent(t *testing.T) {
 	f := newUnitBoardFixture(t)
 	parent := f.unit(t, f.acme, "COV-20", observed("The request's unit", "Backlog", jam.UnitBacklog))
@@ -170,8 +170,8 @@ func TestUnitBoardParent(t *testing.T) {
 	f.unit(t, f.acme, "COV-21", child)
 
 	got, _ := f.list(t, string(f.acme))
-	if p := got["COV-21"].Parent; p != "COV-20" {
-		t.Errorf("COV-21's parent = %q; want COV-20", p)
+	if p := got["COV-21"]; p.Parent != "COV-20" || p.ParentProject != string(f.acme) {
+		t.Errorf("COV-21's parent = %q in %q; want COV-20 in %q", p.Parent, p.ParentProject, f.acme)
 	}
 	if p := got["COV-20"].Parent; p != "" {
 		t.Errorf("COV-20's parent = %q; want none", p)

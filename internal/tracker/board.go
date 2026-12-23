@@ -55,6 +55,10 @@ type BoardIssue struct {
 	// Parent is the parent issue's identifier; "" for none, or when the
 	// lister doesn't read it.
 	Parent string `json:"parent,omitempty"`
+	// ParentProject is the Jam project id of the parent's unit, whose
+	// books hold its request; "" when the lister doesn't read it, which
+	// reads as the board's own project.
+	ParentProject string `json:"parentProject,omitempty"`
 }
 
 // BoardLister lists a project's board for the status view.

@@ -21,15 +21,15 @@ import (
 
 // A request applies when its build reaches the default branch
 // (metafore/books/architecture/usage/jam/books-lifecycle.md, "Applying"),
-// seen two ways. Jam follows each copy's manifest on the default branch:
-// on each sweep (sweepEvery), at once on a github push to the default
-// branch of a commit it hasn't read for the copy, and at once when a
-// unit's pr.observed gains merge_commit, it lists the commits that changed the manifest since the
-// last one it read (the copy's cursor, kept in the books store), and checks
-// each, oldest first, for the requests its manifest names and those that
-// remove a page whose line it drops. And when a
-// unit's pull request merges, it checks the merge for the requests on the
-// lines of the files the pull request changed.
+// seen two ways. Jam follows each copy's manifest on the default branch: on
+// each sweep (sweepEvery), at once on a github push to the default branch of
+// a commit it hasn't read for the copy, and at once when a unit's
+// pr.observed gains merge_commit, it lists the commits that changed the
+// manifest since the last one it read (the copy's cursor, kept in the books
+// store), and checks each, oldest first, for the requests its manifest names
+// and those that remove a page whose line it drops. And when a unit's pull
+// request merges, it checks the merge for the requests on the lines of the
+// files the pull request changed.
 //
 // A check is settled once no request it names is still approved or
 // building, unapplied. Until then the sweep checks it again with backoff,
@@ -149,16 +149,29 @@ func (s *BookRequests) unitMerges(ctx context.Context, u UnitState, due bool) {
 // and checks the merges not settled, whose wait is over, of every unit
 // whose request, or whose parent unit's, is approved or building: only
 // those can apply a request. It forgets the merges of units no longer
-// listed.
+// listed, and the follows of copies no project still has: a removed
+// project's, or a copy moved.
 func (s *BookRequests) sweepMerges(ctx context.Context) {
 	if s.Repos == nil {
 		return
 	}
+	copies := map[string]bool{} // by copyKey
 	for _, name := range s.Store.ListProjects() {
-		if p, ok := s.Store.GetProject(name); ok {
-			s.followCopies(ctx, p, false)
+		p, ok := s.Store.GetProject(name)
+		if !ok {
+			continue
+		}
+		s.followCopies(ctx, p, false)
+		if p.Status == StatusRemoved {
+			continue
+		}
+		for folder, c := range p.Books.Copies {
+			copies[copyKey(folder, c)] = true
 		}
 	}
+	s.mu.Lock()
+	maps.DeleteFunc(s.follows, func(key string, _ *copyFollow) bool { return !copies[key] })
+	s.mu.Unlock()
 	if s.Units == nil {
 		return
 	}
@@ -227,7 +240,8 @@ func (s *BookRequests) buildsFor(u UnitState) []string {
 // checkMerge checks pr, u's merged pull request, for requests to apply
 // (prMergedIn), and records where it stands. A check that has failed
 // mergeSayAfter times in a row is said once in the conversation of the
-// request u's work builds.
+// request u's work builds. A manifest Jam can't read as one is no check to
+// try again: the merge is settled, and that is said once, at once.
 func (s *BookRequests) checkMerge(ctx context.Context, u UnitState, pr UnitPR) {
 	p, ok := s.Store.GetProject(string(u.Project))
 	if !ok || p.Status == StatusRemoved || s.Repos == nil {
@@ -237,6 +251,10 @@ func (s *BookRequests) checkMerge(ctx context.Context, u UnitState, pr UnitPR) {
 	settled, err := true, error(nil)
 	if ok {
 		settled, err = s.prMergedIn(ctx, p, repo, n, pr.MergeCommit)
+	}
+	var bad error
+	if errors.Is(err, errBadManifest) {
+		bad, settled, err = err, true, nil
 	}
 	s.mu.Lock()
 	if s.merges == nil {
@@ -251,6 +269,14 @@ func (s *BookRequests) checkMerge(ctx context.Context, u UnitState, pr UnitPR) {
 	failures := c.failures
 	s.waiting = s.waiting || !c.settled
 	s.mu.Unlock()
+	if bad != nil {
+		s.log().Warn("books requests: a merged pull request's manifest isn't one Jam can read; Jam goes on past it", "project", p.Name, "pr", pr.URL, "commit", pr.MergeCommit, "error", bad.Error())
+		s.sayMerge(ctx, p, u, repo, n, pr.MergeCommit, "bad-manifest", func(id string) string {
+			return fmt.Sprintf("Jam couldn't check whether pull request #%d in %s (%s) built request %s: %v. It doesn't check it again.",
+				n, repo, shortCommit(pr.MergeCommit), id, bad)
+		})
+		return
+	}
 	if err == nil {
 		return
 	}
@@ -258,13 +284,21 @@ func (s *BookRequests) checkMerge(ctx context.Context, u UnitState, pr UnitPR) {
 	if failures < mergeSayAfter {
 		return
 	}
+	s.sayMerge(ctx, p, u, repo, n, pr.MergeCommit, "failed", func(id string) string {
+		return fmt.Sprintf("Jam couldn't check whether pull request #%d in %s (%s) built request %s, after %d tries: %v. It keeps trying, less often.",
+			n, repo, shortCommit(pr.MergeCommit), id, failures, err)
+	})
+}
+
+// sayMerge says body(id) about pull request n of repo, merged as commit,
+// once for outcome, in the conversation of each open request u's work
+// builds.
+func (s *BookRequests) sayMerge(ctx context.Context, p Project, u UnitState, repo string, n int, commit, outcome string, body func(id string) string) {
 	for _, id := range s.buildsFor(u) {
 		if rq, err := s.Books.Request(ctx, string(p.ID), id); err != nil || !rq.State.Open() {
 			continue
 		}
-		s.postAs(p, id, "books:"+id+":merge:"+pr.MergeCommit+":failed", p.mergeFrom(repo),
-			fmt.Sprintf("Jam couldn't check whether pull request #%d in %s (%s) built request %s, after %d tries: %v. It keeps trying, less often.",
-				n, repo, shortCommit(pr.MergeCommit), id, failures, err))
+		s.postAs(p, id, "books:"+id+":merge:"+commit+":"+outcome, p.mergeFrom(repo), body(id))
 	}
 }
 
@@ -278,18 +312,18 @@ func (p Project) mergeFrom(repo string) ident.ID {
 }
 
 // prMergedIn applies the requests that pull request n of repo built, now
-// merged as commit, in project p. When the pull request changes the
-// manifest of a book's copy in repo, it reads the manifests of repo's
-// copies at commit, and takes each open request named on the line of a
-// file the pull request changed (a file's line changes only with the file,
-// books-copy.md, "The manifest"): it applies one that is approved or
-// building, that
-// Check gives ready, and whose every file's hash in the copies' manifests
-// is the hash of that file with the request applied to the store's text
-// now, when the default branch has the merge. Each other request stays as
-// it is, and Jam says why in its conversation. It reports whether the merge
-// is settled: no request it names still approved or building, unapplied.
-// It returns an error only for a check it couldn't finish.
+// merged as commit, in project p. When the pull request changes the manifest
+// of a book's copy in repo, it reads the manifests of repo's copies at
+// commit, and takes each open request named on the line of a file the pull
+// request changed (a file's line changes only with the file, books-copy.md,
+// "The manifest"): it applies one that is approved or building, that Check
+// gives ready, and whose every file's hash in the copies' manifests is the
+// hash of that file with the request applied to the store's text now, when
+// the default branch has the merge. Each other request stays as it is, and
+// Jam says why in its conversation. It reports whether the merge is settled:
+// no request it names still approved or building, unapplied. It returns an
+// error only for a check it couldn't finish: errBadManifest for a manifest
+// Jam can't read as one.
 func (s *BookRequests) prMergedIn(ctx context.Context, p Project, repo string, n int, commit string) (bool, error) {
 	i := slices.IndexFunc(p.Repos, func(r ProjectRepo) bool { return strings.EqualFold(r.Repo, repo) })
 	if i < 0 {
@@ -453,13 +487,12 @@ func (s *BookRequests) followCopies(ctx context.Context, p Project, now bool) {
 // followCopy lists the commits on the default branch that changed folder's
 // copy's manifest since its cursor, checks each, oldest first, against the
 // one before it (manifestChanged), and moves the cursor past each one
-// checked. With none new, it checks the cursor's commit again when its
-// check isn't settled
-// and its wait is over, or with now, or when it was never checked here
-// (Jam restarted since). A copy whose cursor is unset starts from the
-// latest commit that changed its manifest. A read or check that fails
-// waits, as a merge's does, unless now. It reports whether it listed the
-// commits.
+// checked. With none new, it checks the cursor's commit again when its check
+// isn't settled and its wait is over, or with now, or when it was never
+// checked here (Jam restarted since). A copy whose cursor is unset starts
+// from the latest commit that changed its manifest. A read or check that
+// fails waits, as a merge's does, unless now. It reports whether it listed
+// the commits.
 func (s *BookRequests) followCopy(ctx context.Context, p Project, folder string, now bool) bool {
 	s.following.Lock()
 	defer s.following.Unlock()
@@ -690,14 +723,13 @@ func (s *BookRequests) followed(p Project, folder string, f *copyFollow, prev, c
 
 // manifestChanged checks commit, on repo's default branch, which changed
 // folder's copy's manifest after prev: it reads the manifests of repo's
-// copies at commit, and takes each request folder's manifest names, and
-// each open request that removes a page whose line commit drops
-// (removing), applying it as a merged build's (applyMerged). It reports
-// whether the check is settled,
-// and returns an error only for a check it couldn't finish. A manifest Jam
-// can't read as one is no check to try again: when it is folder's, the
-// commit is settled, naming nothing; another copy's counts as having no
-// lines. Either is logged.
+// copies at commit, and takes each request folder's manifest names, and each
+// open request that removes a page whose line commit drops (removing),
+// applying it as a merged build's (applyMerged). It reports whether the
+// check is settled, and returns an error only for a check it couldn't
+// finish. A manifest Jam can't read as one is no check to try again: when it
+// is folder's, the commit is settled, naming nothing; another copy's counts
+// as having no lines. Either is logged.
 func (s *BookRequests) manifestChanged(ctx context.Context, p Project, repo ProjectRepo, folder, prev, commit string) (bool, error) {
 	m := &mergedCopies{repos: s.Repos, repo: repo, commit: commit, copies: map[string]BookCopy{}, read: map[string]books.Manifest{}}
 	for f, c := range p.Books.Copies {

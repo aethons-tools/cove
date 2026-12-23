@@ -783,7 +783,7 @@ func (s *BookRequests) unitDoneIn(ctx context.Context, p Project, u UnitState, t
 
 // applyDone is unitDoneIn's change, under the project's lock: it applies
 // request id and answers what to say in its conversation ("" for nothing).
-// A failure to read or apply is logged.
+// A failure to read or apply is logged; a refused apply only said.
 func (s *BookRequests) applyDone(ctx context.Context, p Project, id string, tell bool) string {
 	unlock, err := s.lock(ctx, p.ID)
 	if err != nil {
@@ -817,7 +817,9 @@ func (s *BookRequests) applyDone(ctx context.Context, p Project, id string, tell
 	}
 	err = s.applyTree(ctx, p, tree, id, "")
 	if err != nil {
-		s.log().Warn("books requests: applying a done unit's request failed", "project", p.Name, "request", id, "error", err.Error())
+		if _, refused := errors.AsType[*BookRequestError](err); !refused {
+			s.log().Warn("books requests: applying a done unit's request failed", "project", p.Name, "request", id, "error", err.Error())
+		}
 		if tell {
 			return fmt.Sprintf("Jam didn't apply request %s when %s was done: %v", id, id, err)
 		}
@@ -833,7 +835,9 @@ func (s *BookRequests) applyDone(ctx context.Context, p Project, id string, tell
 // seen go done. A github push signal has it follow at once the copies'
 // manifests in the repo pushed (pushed), from a subscription of its own,
 // taken in its own goroutine, so GitHub's signals never fill the unit
-// signals' buffer. It sweeps every unit's merged pull requests, and
+// signals' buffer. That goroutine only keeps the latest push of each repo's
+// branch for a worker of its own, so a burst of pushes never fills the
+// subscription's buffer either, while a push waits on GitHub or the lock. It sweeps every unit's merged pull requests, and
 // follows every copy's manifest on the default branch, when it starts and
 // every sweepEvery, for a merge or a push it missed or couldn't check.
 // The units signalled, and the sweeps, are worked in a goroutine of their
@@ -850,6 +854,8 @@ func (s *BookRequests) WatchUnits(ctx context.Context, bus signal.Bus) {
 	defer cancel()
 	pushes, cancelPushes := bus.Subscribe(signal.Filter{Sources: []signal.Source{signal.SourceGitHub}})
 	defer cancelPushes()
+	pq := &pushQueue{ready: make(chan struct{}, 1)}
+	go s.workPushes(ctx, pq)
 	go func() {
 		for {
 			select {
@@ -859,7 +865,7 @@ func (s *BookRequests) WatchUnits(ctx context.Context, bus signal.Bus) {
 				if !ok {
 					return
 				}
-				s.pushed(ctx, sig)
+				pq.add(sig)
 			}
 		}
 	}()
@@ -935,6 +941,68 @@ func (q *unitQueue) take() []ident.ID {
 	units := q.units
 	q.units = nil
 	return units
+}
+
+// workPushes follows the pushes in q (pushed), in the order their repo's
+// branch was first pushed, until ctx ends.
+func (s *BookRequests) workPushes(ctx context.Context, q *pushQueue) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-q.ready:
+			for _, sig := range q.take() {
+				if ctx.Err() != nil {
+					return
+				}
+				s.pushed(ctx, sig)
+			}
+		}
+	}
+}
+
+// pushQueue is the github pushes not yet followed: only the latest of each
+// repo's branch, as following it lists every manifest commit before it.
+type pushQueue struct {
+	mu     sync.Mutex
+	keys   []string                 // repo and ref, in the order first pushed
+	latest map[string]signal.Signal // by key
+	ready  chan struct{}            // holds a token while keys isn't empty
+}
+
+// add queues sig, a github push, in place of an earlier push of its repo's
+// branch not yet taken. Another signal is dropped.
+func (q *pushQueue) add(sig signal.Signal) {
+	g := sig.GitHub
+	if g == nil || g.Event != "push" {
+		return
+	}
+	key := strings.ToLower(g.Repo) + " " + g.Ref
+	q.mu.Lock()
+	if q.latest == nil {
+		q.latest = map[string]signal.Signal{}
+	}
+	if _, ok := q.latest[key]; !ok {
+		q.keys = append(q.keys, key)
+	}
+	q.latest[key] = sig
+	q.mu.Unlock()
+	select {
+	case q.ready <- struct{}{}:
+	default:
+	}
+}
+
+// take empties the queue, answering what it held.
+func (q *pushQueue) take() []signal.Signal {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	out := make([]signal.Signal, 0, len(q.keys))
+	for _, k := range q.keys {
+		out = append(out, q.latest[k])
+	}
+	q.keys, q.latest = nil, nil
+	return out
 }
 
 // unitChanged calls UnitDone when unit has gone done since it was last

@@ -222,3 +222,45 @@ func waitState(t *testing.T, rig *buildsRig, id string, want books.State) {
 		time.Sleep(5 * time.Millisecond)
 	}
 }
+
+// Started moves the request only once it holds the request's project's
+// books lock, so it doesn't land between another writer's read and write.
+func TestRequestBuildsStartedWaitsOnTheBooksLock(t *testing.T) {
+	rig := newBuildsRig(t, nil)
+	ctx := context.Background()
+	rig.b.Locks = &BooksLocks{}
+	p10 := rig.unit("COV-10", "", UnitBacklog)
+	u := rig.unit("COV-11", p10.ID, UnitInProgress)
+	unlock, err := rig.b.Locks.Lock(ctx, string(buildsProject))
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved := make(chan bool, 1)
+	go func() {
+		ok, err := rig.b.Started(ctx, u)
+		if err != nil {
+			t.Error(err)
+		}
+		moved <- ok
+	}()
+	select {
+	case <-moved:
+		t.Fatal("Started moved the request while another writer held the project's books lock")
+	case <-time.After(lockWait):
+	}
+	if got := rig.state("COV-10"); got != books.Approved {
+		t.Fatalf("COV-10 is %s while the lock is held; want approved", got)
+	}
+	unlock()
+	select {
+	case ok := <-moved:
+		if !ok {
+			t.Error("Started = false once the lock was let go; want it to move the request")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Started didn't return once the lock was let go")
+	}
+	if got := rig.state("COV-10"); got != books.Building {
+		t.Errorf("COV-10 is %s; want building", got)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -33,32 +34,63 @@ func TestLoadLeavesOutSymlinks(t *testing.T) {
 }
 
 // A standing request in after blocks only while it holds text: emptied, as
-// Apply leaves it, it doesn't (books-requests.md, "After").
+// Apply leaves it, it doesn't, nor does an after cycle through it
+// (books-requests.md, "After"). A request that isn't standing blocks
+// however empty it is.
 func TestAfterAnEmptiedStandingRequest(t *testing.T) {
 	text := "new"
 	page := "# P\n\n::mf-insert{req=fixes id=1}\n"
 	for _, c := range []struct {
 		name    string
 		page    string
-		slots   []Slot
+		fixes   Request // its ID, Title and Changelog filled in
 		blocked []string
 	}{
-		{name: "emptied", page: "# P\n", blocked: []string{}},
-		{name: "holding a slot", page: page, slots: []Slot{{ID: "1", Text: &text}}, blocked: []string{"fixes"}},
+		{name: "emptied", page: "# P\n", fixes: Request{Standing: true}, blocked: []string{}},
+		{name: "holding a slot", page: page, fixes: Request{Standing: true, Slots: []Slot{{ID: "1", Text: &text}}}, blocked: []string{"fixes"}},
+		{name: "holding a removal", page: "# P\n", fixes: Request{Standing: true, Removes: []Removal{{Page: "p.md", Hash: PageHash("# P\n")}}}, blocked: []string{"fixes"}},
+		{name: "holding a front entry", page: "# P\n", fixes: Request{Standing: true, Front: []FrontEntry{{Page: "p.md", Field: "summary", Text: &text}}}, blocked: []string{"fixes"}},
+		{name: "holding a file", page: "# P\n", fixes: Request{Standing: true, Files: map[string]string{"img/a.png": "png"}}, blocked: []string{"fixes"}},
+		{name: "empty, not standing", page: "# P\n", fixes: Request{}, blocked: []string{"fixes"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			b := Books{
-				Pages: map[string]string{"p.md": c.page},
-				Requests: map[string]*Request{
-					"fixes": {ID: "fixes", Title: "Fixes", Changelog: "Fixes.", Standing: true, Slots: c.slots},
-					"COV-1": {ID: "COV-1", Title: "One", Changelog: "One.", After: []string{"fixes"}},
-				},
-			}
-			_, states := Analyze(b)
-			s := states["COV-1"]
-			if !reflect.DeepEqual(s.BlockedBy, c.blocked) || s.Ready != (len(c.blocked) == 0) {
-				t.Errorf("COV-1 blocked by %v, ready %v; want blocked by %v", s.BlockedBy, s.Ready, c.blocked)
+			for _, cycle := range []bool{false, true} {
+				fixes := c.fixes
+				fixes.ID, fixes.Title, fixes.Changelog = "fixes", "Fixes", "Fixes."
+				if cycle {
+					fixes.After = []string{"COV-1"}
+				}
+				b := Books{
+					Pages: map[string]string{"p.md": c.page},
+					Requests: map[string]*Request{
+						"fixes": &fixes,
+						"COV-1": {ID: "COV-1", Title: "One", Changelog: "One.", After: []string{"fixes"}},
+					},
+				}
+				problems, states := Analyze(b)
+				s := states["COV-1"]
+				if !reflect.DeepEqual(s.BlockedBy, c.blocked) || s.Ready != (len(c.blocked) == 0) {
+					t.Errorf("cycle %v: COV-1 blocked by %v, ready %v; want blocked by %v", cycle, s.BlockedBy, s.Ready, c.blocked)
+				}
+				var cycles []string
+				for _, p := range problems {
+					if p.Code == "after-cycle" {
+						cycles = append(cycles, p.Req)
+					}
+				}
+				var want []string
+				if cycle && len(c.blocked) > 0 {
+					want = []string{"fixes", "COV-1"}
+				}
+				if !sameSet(cycles, want) {
+					t.Errorf("cycle %v: after-cycle on %v; want %v", cycle, cycles, want)
+				}
 			}
 		})
 	}
+}
+
+func sameSet(a, b []string) bool {
+	a, b = slices.Sorted(slices.Values(a)), slices.Sorted(slices.Values(b))
+	return slices.Equal(a, b)
 }
