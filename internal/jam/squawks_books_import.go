@@ -258,11 +258,7 @@ func (g *GitHubCommits) get(ctx context.Context, repo ProjectRepo, path string, 
 	if g.Gates == nil {
 		return g.send(ctx, repo, path, tok, out)
 	}
-	gate := g.Gates.For(string(c.ID))
-	if wait := time.Until(gate.Until()); wait > 0 {
-		return &tracker.RateLimitError{Service: tracker.KindGitHub, RetryAfter: wait}
-	}
-	return gate.Do(ctx, tracker.PriorityBooks, func(ctx context.Context) error {
+	return g.Gates.For(string(c.ID)).TryDo(ctx, tracker.PriorityBooks, tracker.KindGitHub, func(ctx context.Context) error {
 		return g.send(ctx, repo, path, tok, out)
 	})
 }

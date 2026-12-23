@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -481,9 +482,9 @@ func TestGitHubCommitsRepoFiles(t *testing.T) {
 // rate limit GitHub answers closes it, and while it is closed they answer a
 // rate limit at once without calling GitHub.
 func TestGitHubCommitsGate(t *testing.T) {
-	calls := 0
+	var calls atomic.Int32
 	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls++
+		calls.Add(1)
 		w.Header().Set("X-RateLimit-Remaining", "0")
 		w.Header().Set("X-RateLimit-Reset", strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10))
 		w.WriteHeader(http.StatusForbidden)
@@ -517,8 +518,8 @@ func TestGitHubCommitsGate(t *testing.T) {
 			t.Fatalf("%s through a closed gate = %v; want a RateLimitError until the gate lifts", name, err)
 		}
 	}
-	if calls != 1 {
-		t.Fatalf("GitHub got %d calls; want only the one the gate closed on", calls)
+	if n := calls.Load(); n != 1 {
+		t.Fatalf("GitHub got %d calls; want only the one the gate closed on", n)
 	}
 }
 

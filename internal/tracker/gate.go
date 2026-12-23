@@ -85,7 +85,26 @@ func (g *Gate) Do(ctx context.Context, p Priority, call func(context.Context) er
 		}
 	}
 	g.mu.Unlock()
+	return g.run(ctx, p, queued, call)
+}
 
+// TryDo is Do for a caller that doesn't wait: while the gate is closed, or
+// a caller of a priority above p is queued for it to lift, it returns a
+// *RateLimitError for the time left (at least a second) without running
+// call.
+func (g *Gate) TryDo(ctx context.Context, p Priority, service string, call func(context.Context) error) error {
+	g.mu.Lock()
+	if wait := g.until.Sub(g.now()); wait > 0 || g.higherWaiting(p) {
+		g.mu.Unlock()
+		return &RateLimitError{Service: service, RetryAfter: max(wait, time.Second)}
+	}
+	g.mu.Unlock()
+	return g.run(ctx, p, false, call)
+}
+
+// run runs call for a caller the gate let through, and closes the gate when
+// call returns a *RateLimitError.
+func (g *Gate) run(ctx context.Context, p Priority, queued bool, call func(context.Context) error) error {
 	var err error
 	defer func() { // even when call panics, so a queued caller never holds back the others for good
 		g.mu.Lock()
