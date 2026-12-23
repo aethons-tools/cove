@@ -18,7 +18,8 @@ const (
 	UpgradeTeardownFailed = "teardown-failed"
 	UpgradeError          = "error"
 	// UpgradeWaitingManager: the manager holding a session's state (not a
-	// standing one's) is no longer configured, so it isn't restarted.
+	// standing one's) is no longer configured, or its role's placement no
+	// longer lists it, so it isn't restarted.
 	UpgradeWaitingManager = "waiting-for-manager"
 )
 

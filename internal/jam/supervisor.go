@@ -118,9 +118,9 @@ func (spec RaiseSpec) On(manager string) RaiseSpec {
 	if spec.MovedFrom == "" || spec.MovedFrom == manager {
 		return spec
 	}
-	note := fmt.Sprintf("Jam moved this session from manager %s to manager %s: its studio died, and role %s's placement no longer lists %s. "+
+	note := fmt.Sprintf("Jam moved this session from manager %s to manager %s: its studio was replaced, and role %s's placement no longer lists %s. "+
 		"Its earlier conversation and workspace stayed on %s; this studio starts with empty state. "+
-		"Read your inbox and your work log to pick up where the session left off.",
+		"Read your inbox, and your work log if you have one, to pick up where the session left off.",
 		spec.MovedFrom, manager, spec.Role, spec.MovedFrom, spec.MovedFrom)
 	spec.Prompt = strings.TrimSpace(note + "\n\n" + spec.Prompt)
 	return spec
