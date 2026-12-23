@@ -329,14 +329,43 @@ func TestHubRejectsNameMismatch(t *testing.T) {
 	wantCode(t, runErr(t, errc), codes.PermissionDenied)
 }
 
-func TestHubRejectsVersionMismatch(t *testing.T) {
+// A manager of another build that speaks Jam's protocol is admitted, and its
+// build version still shows in its status.
+func TestHubAcceptsOtherBuildVersion(t *testing.T) {
 	e := newHubEnv(t, nil, nil)
 	tok := e.add(t, "m1")
-	errc, _ := runClient(t, e.cc, client.Config{Name: "m1", Token: tok, Version: "v2"})
-	err := runErr(t, errc)
-	wantCode(t, err, codes.FailedPrecondition)
-	if got := status.Convert(err).Message(); got != "version mismatch: jam v1, manager v2" {
-		t.Fatalf("message = %q", got)
+	runClient(t, e.cc, client.Config{Name: "m1", Token: tok, Version: "v2"})
+	eventually(t, "m1 available", func() bool { return e.available("m1") })
+	if st := e.status(t, "m1"); !st.Connected || st.Version != "v2" {
+		t.Fatalf("status = %+v", st)
+	}
+}
+
+func TestHubRejectsProtocolMismatch(t *testing.T) {
+	for name, tc := range map[string]struct {
+		protocol uint32
+		want     string
+	}{
+		"other protocol": {managerpb.Protocol + 1, fmt.Sprintf("protocol mismatch: jam %d, manager %d", managerpb.Protocol, managerpb.Protocol+1)},
+		"no protocol":    {0, fmt.Sprintf("protocol mismatch: jam %d, manager 0", managerpb.Protocol)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newHubEnv(t, nil, nil)
+			tok := e.add(t, "m1")
+			s := rawStream(t, e.cc, tok)
+			hello := &managerpb.Hello{Name: "m1", Version: testVersion, Protocol: tc.protocol}
+			if err := s.Send(&managerpb.ManagerUp{Msg: &managerpb.ManagerUp_Hello{Hello: hello}}); err != nil {
+				t.Fatal(err)
+			}
+			err := recvUntilErr(t, s)
+			wantCode(t, err, codes.FailedPrecondition)
+			if got := status.Convert(err).Message(); got != tc.want {
+				t.Fatalf("message = %q, want %q", got, tc.want)
+			}
+			if e.available("m1") {
+				t.Fatal("m1 admitted despite the protocol mismatch")
+			}
+		})
 	}
 }
 
@@ -480,7 +509,7 @@ func TestHubHeartbeatTimeout(t *testing.T) {
 	e := newHubEnv(t, func(c *Config) { c.DeadAfter = 50 * time.Millisecond }, nil)
 	tok := e.add(t, "m1")
 	s := rawStream(t, e.cc, tok)
-	if err := s.Send(&managerpb.ManagerUp{Msg: &managerpb.ManagerUp_Hello{Hello: &managerpb.Hello{Name: "m1", Version: testVersion}}}); err != nil {
+	if err := s.Send(&managerpb.ManagerUp{Msg: &managerpb.ManagerUp_Hello{Hello: &managerpb.Hello{Name: "m1", Version: testVersion, Protocol: managerpb.Protocol}}}); err != nil {
 		t.Fatal(err)
 	}
 	if m, err := s.Recv(); err != nil || m.GetWelcome() == nil {
@@ -682,7 +711,7 @@ func TestHubLateResultOnReplacedStream(t *testing.T) {
 	tok := e.add(t, "m1")
 	hello := func(s managerpb.StudioManager_ConnectClient) {
 		t.Helper()
-		if err := s.Send(&managerpb.ManagerUp{Msg: &managerpb.ManagerUp_Hello{Hello: &managerpb.Hello{Name: "m1", Version: testVersion}}}); err != nil {
+		if err := s.Send(&managerpb.ManagerUp{Msg: &managerpb.ManagerUp_Hello{Hello: &managerpb.Hello{Name: "m1", Version: testVersion, Protocol: managerpb.Protocol}}}); err != nil {
 			t.Fatal(err)
 		}
 		if m, err := s.Recv(); err != nil || m.GetWelcome() == nil {
@@ -798,7 +827,7 @@ func TestHubRefusedAtRecheckDoesNotReconcile(t *testing.T) {
 	if _, err := e.hub.Rotate("m1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Send(&managerpb.ManagerUp{Msg: &managerpb.ManagerUp_Hello{Hello: &managerpb.Hello{Name: "m1", Version: testVersion}}}); err != nil {
+	if err := s.Send(&managerpb.ManagerUp{Msg: &managerpb.ManagerUp_Hello{Hello: &managerpb.Hello{Name: "m1", Version: testVersion, Protocol: managerpb.Protocol}}}); err != nil {
 		t.Fatal(err)
 	}
 	wantCode(t, recvUntilErr(t, s), codes.Unauthenticated)
@@ -829,7 +858,7 @@ func TestHubReplaceDoesNotStallOnSlowLogSink(t *testing.T) {
 	tok := e.add(t, "m1")
 	hello := func(s managerpb.StudioManager_ConnectClient) {
 		t.Helper()
-		if err := s.Send(&managerpb.ManagerUp{Msg: &managerpb.ManagerUp_Hello{Hello: &managerpb.Hello{Name: "m1", Version: testVersion}}}); err != nil {
+		if err := s.Send(&managerpb.ManagerUp{Msg: &managerpb.ManagerUp_Hello{Hello: &managerpb.Hello{Name: "m1", Version: testVersion, Protocol: managerpb.Protocol}}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -879,7 +908,7 @@ func TestHubReplaceDoesNotStallOnSlowLogSink(t *testing.T) {
 func helloStream(t *testing.T, e *hubEnv, tok string) managerpb.StudioManager_ConnectClient {
 	t.Helper()
 	s := rawStream(t, e.cc, tok)
-	if err := s.Send(&managerpb.ManagerUp{Msg: &managerpb.ManagerUp_Hello{Hello: &managerpb.Hello{Name: "m1", Version: testVersion}}}); err != nil {
+	if err := s.Send(&managerpb.ManagerUp{Msg: &managerpb.ManagerUp_Hello{Hello: &managerpb.Hello{Name: "m1", Version: testVersion, Protocol: managerpb.Protocol}}}); err != nil {
 		t.Fatal(err)
 	}
 	return s

@@ -6,7 +6,7 @@
 
 // The Studio Manager envelope. Payloads in Frame.data are JSON, defined in
 // internal/jam/managers/wire; this proto only carries them. Jam and the manager
-// must run the same version (checked in Hello).
+// must speak the same protocol version (managerpb.Protocol, checked in Hello).
 
 package managerpb
 

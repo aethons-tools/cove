@@ -215,7 +215,7 @@ func orCtx(ctx context.Context, err error) error {
 }
 
 func buildHello(ctx context.Context, cfg Config) (*managerpb.Hello, error) {
-	h := &managerpb.Hello{Name: cfg.Name, Version: cfg.Version, Capacity: int32(cfg.Capacity)}
+	h := &managerpb.Hello{Name: cfg.Name, Version: cfg.Version, Protocol: managerpb.Protocol, Capacity: int32(cfg.Capacity)}
 	if cfg.Inventory != nil {
 		studios, err := cfg.Inventory(ctx)
 		if err != nil {
