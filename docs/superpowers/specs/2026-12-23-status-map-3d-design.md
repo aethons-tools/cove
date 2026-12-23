@@ -85,6 +85,7 @@ So the renderer spends its quality budget when the camera is still, and uses che
 - **Material:** every block matte white *(user)*, slightly rough.
   Outside systems and the lot are a light grey, a step darker, so Jam's own districts still stand out:
   today the map tells them apart by colour, and the white model keeps that difference in value only.
+  Books are no longer told apart from Jam's own parts: both are white, and their labels name them *(user)*.
 - **Edges:** blocks have a small bevel, so their edges catch the light as a model's do.
 - **Ground:** off-white, a touch warmer than the blocks, filling the stage. The page chrome around it stays dark.
 - **The project's ground:** today's `Region` (dashed ground under the project's own districts, with the map's title) becomes a low plinth under them,
