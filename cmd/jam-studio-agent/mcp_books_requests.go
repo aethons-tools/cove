@@ -136,7 +136,7 @@ func addBookRequestTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "request_remove",
-		Description: "Remove a draft request you created: Jam strips its anchors and keeps the books as they are. Refused when another open request is written after it.",
+		Description: "Remove a draft request you created: Jam takes its marks out (each mf-ins with its text) and keeps the books as they are. Refused when another open request is written after it.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in requestIDIn) (*mcp.CallToolResult, any, error) {
 		if cfgErr != nil {
 			return nil, nil, cfgErr

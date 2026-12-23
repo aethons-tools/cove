@@ -570,3 +570,24 @@ func TestPageOpAroundAnotherRequestsMarks(t *testing.T) {
 		t.Errorf("page:\n%s", after.Pages["p.md"])
 	}
 }
+
+// A request's own text that holds a later request's marks keeps them: drop,
+// and edits to its new page, refuse to take them out; and the later
+// request drops its marks in that new page.
+func TestOpsKeepALaterRequestsMarks(t *testing.T) {
+	b := afterBooks(t)
+	after, _ := edited(t, b, "R", Op{Op: "change", In: "A", Find: "text", Text: str("words")})
+	refusedOps(t, after, "A", "the mark holds R's mark", Op{Op: "drop", Page: "p.md", Find: "New"})
+
+	b.Requests["A"].Files = map[string]string{"new.md": "# New\n\nFresh words.\n"}
+	after, _ = edited(t, b, "R", Op{Op: "change", In: "A", Page: "new.md", Find: "Fresh", Text: str("Fresher")})
+	refusedOps(t, after, "A", "holds R's mark", Op{Op: "change", Page: "new.md", Find: "Fresh]", Text: str("x")})
+	refusedOps(t, after, "A", "holds R's mark", Op{Op: "delete", Page: "new.md", Find: "words."})
+	refusedOps(t, after, "A", "holds R's mark", Op{Op: "page", Page: "new.md", Text: str("# New\n")})
+	refusedOps(t, after, "A", "holds R's mark", Op{Op: "remove-page", Path: "new.md"})
+	edited(t, after, "A", Op{Op: "change", Page: "new.md", Find: "# New", Text: str("# Newer")})
+	_, e := edited(t, after, "R", Op{Op: "drop", Page: "new.md", Find: "Fresher"})
+	if got := e.Requests["A"].Files["new.md"]; got != "# New\n\n:mf-del[Fresh]{req=R} words.\n" {
+		t.Errorf("A's new page %q", got)
+	}
+}

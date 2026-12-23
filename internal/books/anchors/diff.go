@@ -59,7 +59,14 @@ func (w *working) page(op Op) string {
 		return why
 	}
 	r := w.request()
-	if _, ok := r.Files[op.Page]; ok {
+	if file, ok := r.Files[op.Page]; ok {
+		// Another request's marks in it, written after this one, stay.
+		marks, _ := FindMarks(file)
+		for _, m := range marks {
+			if m.Req != w.id && !strings.Contains(*op.Text, file[m.Start:m.End]) {
+				return fmt.Sprintf("it changes text that holds %s's mark, written after %s: %s's writer drops it first", m.Req, w.id, m.Req)
+			}
+		}
 		w.mutable(w.id).Files[op.Page] = *op.Text
 		return ""
 	}

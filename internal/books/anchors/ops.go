@@ -833,6 +833,11 @@ func (w *working) editNew(op Op, text string) string {
 		return why
 	}
 	end := start + len(op.Find)
+	if op.Op != "insert" {
+		if why := w.holdsOthers(text, start, end); why != "" {
+			return why
+		}
+	}
 	switch op.Op {
 	case "change":
 		text = text[:start] + *op.Text + text[end:]
@@ -870,6 +875,9 @@ func (w *working) editNew(op Op, text string) string {
 		if len(touched) == 0 {
 			return "find holds no block, only blank lines"
 		}
+		if why := w.holdsOthers(text, touched[0].start, touched[len(touched)-1].end); why != "" {
+			return why
+		}
 		text = splice(text, []edit{blockEdit(text, lineStart(text, touched[0].start), touched[len(touched)-1].end, "", true)})
 	}
 	w.mutable(w.id).Files[op.Page] = text
@@ -878,15 +886,27 @@ func (w *working) editNew(op Op, text string) string {
 
 // drop is the drop op: it drops the request's mark that find is in, the
 // innermost: an mf-del's text stays as-is, and an mf-ins goes with its
-// text.
+// text. page is a page, or another request's new page that holds the
+// request's marks. It refuses a mark that holds another request's mark,
+// which would go with it.
 func (w *working) drop(op Op) string {
 	if op.Page == "" || op.Find == "" {
 		return "it needs a page and find"
 	}
+	where := Place{Page: op.Page}
 	if _, ok := w.pages[op.Page]; !ok {
-		return fmt.Sprintf("there's no page %s", op.Page)
+		where.Page = ""
+		for _, q := range sortedKeys(w.requests) {
+			if text, ok := w.requests[q].Files[op.Page]; ok && q != w.id && strings.Contains(text, w.id) {
+				where = Place{Page: op.Page, Req: q}
+				break
+			}
+		}
+		if where.Page == "" {
+			return fmt.Sprintf("there's no page %s", op.Page)
+		}
 	}
-	text := w.pages[op.Page]
+	text := w.textOf(where)
 	start, why := findOnce(text, op.Find)
 	if why != "" {
 		return why
@@ -902,7 +922,33 @@ func (w *working) drop(op Op) string {
 	if at < 0 {
 		return fmt.Sprintf("find isn't in a mark of %s", w.id)
 	}
-	w.pages[op.Page] = splice(text, []edit{dropEdit(text, marks, at)})
+	for _, m := range marks {
+		if m.Req != w.id && slices.Contains(m.Within, at) {
+			return fmt.Sprintf("the mark holds %s's mark, written after %s: %s's writer drops it first", m.Req, w.id, m.Req)
+		}
+	}
+	w.setText(where, splice(text, []edit{dropEdit(text, marks, at)}))
+	return ""
+}
+
+// otherMark returns the request of the first mark in text, not of request
+// id, that lies in or across from..to; "" when none does.
+func otherMark(text string, from, to int, id string) string {
+	marks, _ := FindMarks(text)
+	for _, m := range marks {
+		if m.Req != id && m.Start < to && from < m.End {
+			return m.Req
+		}
+	}
+	return ""
+}
+
+// holdsOthers says why the request may not change the text from..to of
+// one of its new pages, which holds another request's mark; "" when it may.
+func (w *working) holdsOthers(text string, from, to int) string {
+	if q := otherMark(text, from, to, w.id); q != "" {
+		return fmt.Sprintf("it changes text that holds %s's mark, written after %s: %s's writer drops it first", q, w.id, q)
+	}
 	return ""
 }
 
@@ -982,7 +1028,10 @@ func (w *working) addPage(op Op) string {
 
 func (w *working) removePage(op Op) string {
 	r := w.request()
-	if _, ok := r.Files[op.Path]; ok {
+	if text, ok := r.Files[op.Path]; ok {
+		if why := w.holdsOthers(text, 0, len(text)); why != "" {
+			return why
+		}
 		delete(w.mutable(w.id).Files, op.Path)
 		return ""
 	}
