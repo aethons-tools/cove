@@ -104,7 +104,7 @@ Jam sends its SSH user CA in its Welcome, so the manager host needs no CA config
 ## Reconnect
 
 The retry wait starts at 1 second and doubles to 30 seconds; it resets once Jam's Welcome arrives.
-A refusal (`Unauthenticated`, `PermissionDenied`, or `FailedPrecondition` such as a version mismatch) logs one Error and waits 30 seconds.
+A refusal (`Unauthenticated`, `PermissionDenied`, or `FailedPrecondition` such as a protocol mismatch) logs one Error and waits 30 seconds.
 After a refusal the backoff stays at 30 seconds until a connect succeeds.
 
 ## Capacity

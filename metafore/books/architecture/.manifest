@@ -23,8 +23,8 @@ usage/build-tools/INDEX.md sha256:4e539536160495976f4d4d7c32f0bdcd1083792a4b276f
 usage/build-tools/tools.md sha256:69cebbbf66a9fd8b65139acc43fb1d8fcd3e1485cd21e948a7bea7812920bbd0 2 -
 usage/jam-colima/INDEX.md sha256:820dbb6c85267c9815a8f412fbe2d58dc05d2f2e273a29566f2b66af412f315f 2 -
 usage/jam-colima/docker-in-sandbox.md sha256:63e621919c897e63d7a8387eacd94f9d5170465b79eaf45dcf6d6fcf42809fac 2 -
-usage/jam-colima/host.md sha256:96ed9b24b73482cb324a14e5219bfd08ece0691e6288d0ebe8caeb3b4484408a 4 COV-951
-usage/jam-colima/live-test.md sha256:cd83eb8c9004295e08f987b7e06ce14f94a5cda78c393f95fcdfb10fc29d055f 2 -
+usage/jam-colima/host.md sha256:1fe5067ac517616e326f222928d731e54adc57289b88e2d712a4cf983f24071e 5 COV-945
+usage/jam-colima/live-test.md sha256:e6c9e1cceb3dd10fc9899894200c6fa1fccdefe2bed0164cdf843080cd79d120 3 COV-945
 usage/jam-hub/INDEX.md sha256:c73713d6e36aa532d0e08f93b1484f50b1309c12d545f90721956bef2a3c03ae 2 -
 usage/jam-hub/gcp.md sha256:98fb464aa2f46d2d96eb3630288fde2b46e825ada7bf48223be3cd5afb39c8aa 2 -
 usage/jam-hub/receiver.md sha256:911f554143aeadb68e931417553ceab7006e95dc0edc7e3eb648d06b38672a32 2 -
@@ -54,7 +54,7 @@ usage/jam/config-git-sources.md sha256:ff6739b8756003e6de3efa81026f42791f9750e29
 usage/jam/config-git.md sha256:675ba15ca17d3c27b67ebe75c2a8f0944cc2be376277bd9237248f9379d2f751 2 -
 usage/jam/config-plan.md sha256:e7710ff693a3e4fa1fbfca8cd6b0ac4c0009c07ea0c2f57436a691377e4a965c 3 -
 usage/jam/connector.md sha256:35bcbaa56d2f22df3d35c0a795627a599783e85a3f457f81374ab6ec68595ff4 2 -
-usage/jam/container.md sha256:6240b2835980b3e0e7cb5142e504144f5fe6a8484680c765d5ba188b54c48425 2 -
+usage/jam/container.md sha256:5cd889a4f83f942275cc0dfc40048b9ff5811a03437387610ecb1f69c540537b 3 COV-945
 usage/jam/coves-raise.md sha256:3463f2579519b0b9323c5c6ac18c15b213b13286955a4d6304db23347c8fc169 2 -
 usage/jam/coves.md sha256:a2518e208860d3e79b331def9b4f637f3131f436940d4147c52af10185ea2ec5 2 -
 usage/jam/credentials.md sha256:481ae975f359d556665565e8d04595fd183d5cd48cf8a168b5ce657270dd62fb 2 -
@@ -134,7 +134,7 @@ usage/jam/status-page.md sha256:76c4a711ac7dfb657cbc171809faf5fb4e88133621d35306
 usage/jam/status-view.md sha256:3e6a218c01318f875a77bba7c9b3b37006b1471f04158d64a8eff408e0a6031a 6 COV-983
 usage/jam/structured-turn-end.md sha256:5a2013bcd6e3cd2af4cb2fbc516e721d3cf59734f6d5183001756dc03f951695 2 -
 usage/jam/studio-kit-migration.md sha256:8d2218b877a9a9b8f33583a81c1dc200e462d0fa48c54169c7a13a088d564c6b 2 -
-usage/jam/studio-managers.md sha256:f7b048c8c4b3da620f144346f68da4f5b63680b3530c64882b17fa34c2872467 2 -
+usage/jam/studio-managers.md sha256:32ec600e063836e77e16de379ae1f9c78c5d067fef7e56f5a24e575a99fc9632 3 COV-945
 usage/jam/tracker-adapters.md sha256:c6d5bbea5e8bf41be74aab3d097b90692d97df514995631a5011b9509834c73f 4 COV-918
 usage/jam/turn-end.md sha256:13b685a16a6128fbedea40f6df7d2fdad38d5b66ec4f4272119edd14e67f2224 2 -
 usage/jam/ui-attention.md sha256:fd56128e9a300f346e35024f29198c7b66910fd8436b647cd42e99e6f77c0827 2 -
