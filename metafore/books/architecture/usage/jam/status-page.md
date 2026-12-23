@@ -76,22 +76,26 @@ When a later refresh fails, the page keeps the last answer and says it couldn't 
 | - | - | - |
 | Top bar | `StatusPage.tsx` | the map's title, a meter per status with its count (clicking one hides or shows that status's markers), and **Books**, which opens the project's Books view ([](books-view.md)) |
 | Status lists | `StatusLists.tsx` | the tickets by status, in the order `done`, `review`, `progress`, `ready`, `waiting`, `blocked`, `plan`; a `blocked` or `waiting` row adds its `waitsOn`, in its status's color, and hovering a row highlights its marker |
-| Map | `IsoMap.tsx`, `iso.ts` | the districts as isometric blocks in SVG, drawn back to front, with the `links` as dashed lines and the labels on a layer over the markers |
+| Map | `model/ModelMap.tsx`, `model/scene.ts`, `model/camera.ts`, `map.ts`, `iso.ts` | the map as a white study model in SVG, seen through a perspective camera from the front right: each district a flat slab with its name printed along its front edge, the project's own white on a plinth and outside systems and the lot grey, the `links` as strips on the plinth, with soft shadows; the wheel zooms |
 | Ticket card | `TicketCard.tsx` | a marker's ticket: title, status, state, district, each open blocker with its state (none for a done ticket) and the other reasons it waits, its pages, each opening its page in the Books view, its labels, **Open in Linear** (the tracker's name), and **Ask the editor** when an agent's name says it is the editor; an outside blocker's card lists the tickets it blocks |
-| District window | `DrillWindow.tsx` | a clicked district's tickets by status and the pages they name; the camera zooms onto the district, and clicking the ground zooms back out |
+| District window | `DrillWindow.tsx` | a clicked district's tickets by status and the pages they name; the district is outlined and the camera stays put, and clicking the ground closes the window |
 | Agent chats | `AgentChats.tsx` | a tab per session in `StatusView.agents`, as the rail's Agents section shows it; each tab is the viewer's dm with the session, read as the Inbox reads it |
 
-`iso.ts` holds the projection and `markerSlots(district, n)`,
-which puts `n` markers in rows on a district's top face, inset from its edges,
-and packs them closer when they don't fit, so a busy district never draws a marker outside its face.
+`model/scene.ts` lays the map out in world units, and `model/camera.ts` frames the whole map and projects it onto the screen.
+`pinsOf` stands a district's markers like a column chart:
+a column per status, running back from the district's name,
+left to right in the order `done`, `review`, `progress`, `ready`, `waiting`, `blocked`, `plan`, then outside blockers.
+A column with more markers than fit between the name and the back edge widens,
+and a crowded district packs them closer, so a busy district never draws a marker off its slab.
+The map draws every district flat, whatever its `height`.
 `layoutDistricts` adds the _Not on any page_ lot right of the map, or alone when the project has no map;
 then a note at the top of the map says the project has no map yet.
-A done ticket is a small dot, the other statuses are pins in their colors, and in-progress pins pulse.
-An in-review pin is teal, and doesn't pulse: the ticket waits on its reviewer.
-A ready pin that waits is orange, between the yellow of a ready pin and the red of a blocked one.
-A district's markers, and the lists of its window, go in the order
+A done ticket is a flat dot, the other statuses are shaded balls in their colors, and in-progress balls pulse.
+An in-review ball is teal, and doesn't pulse: the ticket waits on its reviewer.
+A ready ball that waits is orange, between the yellow of a ready ball and the red of a blocked one.
+The lists of a district's window go in the order
 `blocked`, `review`, `progress`, `waiting`, `ready`, `plan`, `done`.
-An outside blocker is a grey pin on its district.
+An outside blocker is a grey ball on its district.
 
 ![The status view with its seven statuses: the meters, the lists by status, and the pins on the map](../../images/status-statuses.png)
 
