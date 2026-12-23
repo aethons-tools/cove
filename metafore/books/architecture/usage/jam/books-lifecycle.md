@@ -110,7 +110,7 @@ Jam refuses it when the request has moved on (409), so what is approved is what 
 | `{op: fields, title?, changelog?, after?}` | Changes the request's title, changelog, or `after` |
 
 `{op: front, page, field, text}` sets the front-matter field `field` of `page` to `text`, a YAML value,
-or deletes the field when `text` is null ([Front matter](books-requests.md#front-matter)).
+or deletes the field when `text` is null or left out ([Front matter](books-requests.md#front-matter)).
 Jam writes the `front` entry and its `anchored` hash.
 
 With `in: {request, slot}`, a `change`, `insert`, or `delete` finds its text in that request's slot text and edits it there;
@@ -153,6 +153,15 @@ Where the run's base blocks came from decides where the slot goes:
 A difference in front matter becomes the request's `front` entries, one for each field that differs, as a `front` op writes them.
 A field that another open request's `front` changes is refused, as a block in its anchor is,
 until the writer adds that request to `after`.
+
+Jam refuses front matter that a `front` entry can't write:
+
+* YAML that doesn't parse as a whole, such as `summary: a: b`.
+* An opening `---` with no closing one, on a page that had front matter.
+* Front matter that differs from the base's in more than its fields' values, a deleted field, or a new field after the others:
+  a comment, the fields' order, or a new field anywhere but after the others.
+
+Blank lines in front matter don't count, so an edit that only adds or drops one is accepted.
 
 An edit to a `proposed` request keeps it `proposed`.
 An edit to an `approved` request returns it to `proposed`, so what was approved is what is built,
