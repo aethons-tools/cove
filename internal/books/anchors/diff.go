@@ -470,6 +470,9 @@ func (w *working) applied(where Place, text string, chosen []string) (string, []
 	return b.String(), segs
 }
 
+// maxLCSCells bounds lcs's table: about 32 MB.
+const maxLCSCells = 1 << 22
+
 // lcs returns the pairs of indexes of a longest common subsequence of a
 // and b, in order.
 //
@@ -478,7 +481,8 @@ func (w *working) applied(where Place, text string, chosen []string) (string, []
 // shared start as it goes. Past the start of the shared end, in a or b, the
 // full table's walk skips blocks of the one with more left until two are
 // equal (what is left of the shorter is then a suffix of the longer), which
-// needs no table.
+// needs no table. When the table would have more than maxLCSCells cells,
+// lcs pairs only the shared start and end.
 func lcs(a, b []string) [][2]int {
 	n, m := len(a), len(b)
 	head := 0
@@ -492,6 +496,17 @@ func lcs(a, b []string) [][2]int {
 	// table[i][j] is the length of an LCS of a[head+i:n-tail] and
 	// b[head+j:m-tail]; the full table's is that plus tail.
 	rows, cols := n-tail-head, m-tail-head
+	if rows > 0 && cols > maxLCSCells/rows {
+		// Too big a table: the blocks between replace each other whole.
+		out := make([][2]int, 0, head+tail)
+		for i := range head {
+			out = append(out, [2]int{i, i})
+		}
+		for k := range tail {
+			out = append(out, [2]int{n - tail + k, m - tail + k})
+		}
+		return out
+	}
 	table := make([][]int, rows+1)
 	for i := range table {
 		table[i] = make([]int, cols+1)
