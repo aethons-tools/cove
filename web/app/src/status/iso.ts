@@ -1,24 +1,11 @@
-// The status view's isometric drawing (metafore/books/architecture/usage/jam/status-view.md):
-// the projection of the map's grid onto the screen, the lot for tickets no
-// district covers, and where a district's markers stand on its top face.
+// The status view's map grid (metafore/books/architecture/usage/jam/status-view.md):
+// a district's footprint, the lot for tickets no district covers, and the
+// rectangle the districts cover, and a colour shade.
 import type { StatusDistrict } from "../api/types";
 
 // UNPLACED is the lot of the tickets no district covers; the view draws it
 // whether or not the map has one.
 export const UNPLACED = "_unplaced";
-
-// SCALE is one grid unit's length on screen, in pixels.
-export const SCALE = 34;
-const COS = Math.cos(Math.PI / 6);
-const SIN = Math.sin(Math.PI / 6);
-
-// project is grid point (x, y) at height z on screen: x runs right and
-// down, y left and down, and z straight up.
-export const project = (x: number, y: number, z = 0): [number, number] =>
-  [(x - y) * COS * SCALE, (x + y) * SIN * SCALE - z * SCALE];
-
-// points is an SVG points attribute.
-export const points = (ps: [number, number][]) => ps.map((p) => p.join(",")).join(" ");
 
 // shade is colour hex (#rrggbb) darkened to f of its brightness.
 export function shade(hex: string, f: number): string {
@@ -54,26 +41,4 @@ export function bounds(ds: StatusDistrict[]): Bounds {
     x0: Math.min(...bs.map((b) => b.x)), y0: Math.min(...bs.map((b) => b.y)),
     x1: Math.max(...bs.map((b) => b.x + b.w)), y1: Math.max(...bs.map((b) => b.y + b.d)),
   };
-}
-
-// SPACING is the grid distance between markers on an uncrowded district.
-const SPACING = 0.55;
-// MIN_SPACING is the closest markers pack.
-const MIN_SPACING = 0.01;
-
-// markerSlots is where n markers stand on district's top face, in grid
-// units: rows from the back corner, inset from the edges. A crowded district
-// packs them closer, so they never stand outside its face. A district with
-// no width or depth (map.json checks only that size is finite) stacks them
-// at its corner rather than looping for ever.
-export function markerSlots(district: StatusDistrict, n: number): { x: number; y: number }[] {
-  if (n <= 0) return [];
-  const b = box(district);
-  const inset = Math.max(0, Math.min(0.45, b.w / 4, b.d / 4));
-  const w = Math.max(0, b.w - 2 * inset), d = Math.max(0, b.d - 2 * inset);
-  let s = SPACING;
-  const fits = (s: number) => (Math.floor(w / s) + 1) * (Math.floor(d / s) + 1) >= n;
-  while (!fits(s) && s > MIN_SPACING) s *= 0.9;
-  const cols = Math.floor(w / s) + 1;
-  return Array.from({ length: n }, (_, i) => ({ x: b.x + inset + (i % cols) * s, y: b.y + inset + Math.floor(i / cols) * s }));
 }

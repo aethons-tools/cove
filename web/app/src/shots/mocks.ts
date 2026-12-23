@@ -20,6 +20,8 @@ import type { KitsResponse } from "../admin/api/types";
 import type { ChannelLog, Dashboard, Health, SearchResult } from "../admin/api/types";
 import type { ChainRow, MemberRow, ProjectsResponse, SquawkRow, UserDetail, UserRow, UsersResponse } from "../admin/api/types";
 import { booksEditPage, booksEditRequests, booksEditView } from "../books/edit/fixtures";
+import { jamMap } from "../status/model/fixture";
+import type { StatusTicket, StatusView } from "../api/types";
 import boardRelease from "./board-release.json";
 import boardReleaseThumb from "./board-release-thumb.png?inline";
 
@@ -657,6 +659,36 @@ const searchReview: SearchResult = { q: "review", tooShort: false, total: 6, jum
 ] };
 const channelLog: ChannelLog = { configured: true, legacy: false, filtered: false, badDate: false, rows: acmeSquawks };
 
+// The status view on Jam's own map, a ticket or more of every status
+// (architecture/usage/jam/status-page.md's screenshot).
+const statusTicket = (identifier: string, status: string, district: string, title: string, state: string, waitsOn: string[] = []): StatusTicket =>
+  ({ identifier, title, url: "", state, status, district, pages: [], labels: [], waitsOn, blockers: [] });
+const acmeStatus: StatusView = {
+  project: "acme", map: jamMap, mapMissing: false, agents: [], fetched: "2026-12-23T21:00:00Z",
+  tickets: [
+    statusTicket("COV-990", "done", "intercom", "Show who is typing in a channel", "Done"),
+    statusTicket("COV-991", "done", "intercom", "Keep a session's focus on its card", "Done"),
+    statusTicket("COV-992", "review", "intercom", "Thread replies in the Inbox", "In Review"),
+    statusTicket("COV-993", "progress", "intercom", "Mute a room for an hour", "In Progress"),
+    statusTicket("COV-994", "ready", "intercom", "Pin a message in a room", "Todo"),
+    statusTicket("COV-995", "plan", "intercom", "Search a session's history", "Backlog"),
+    statusTicket("COV-996", "done", "dispatch", "Retry a dispatch that timed out", "Done"),
+    statusTicket("COV-997", "progress", "dispatch", "Size tickets before dispatch", "In Progress"),
+    statusTicket("COV-998", "waiting", "dispatch", "Dispatch on a label change", "Todo", ["COV-997"]),
+    statusTicket("COV-999", "review", "app", "Draw the status map as a white model", "In Review"),
+    statusTicket("COV-1000", "progress", "app", "Drag the agent chats", "In Progress"),
+    statusTicket("COV-1002", "ready", "app", "Keyboard shortcuts in the Books view", "Todo"),
+    statusTicket("COV-1003", "blocked", "studios", "Cache Go modules across studios", "Todo", ["AET-66"]),
+    statusTicket("COV-1004", "progress", "studios", "Rebuild a kit from the admin app", "In Progress"),
+    statusTicket("COV-1005", "done", "books", "Export a request's images", "Done"),
+    statusTicket("COV-1006", "review", "books", "Check a request's dead links", "In Review"),
+    statusTicket("COV-1007", "plan", "books", "Diff two versions of a page", "Backlog"),
+    statusTicket("COV-1008", "ready", "hub", "Replay missed signals after a restart", "Todo"),
+    statusTicket("COV-1009", "plan", "config", "Validate a role's egress on save", "Backlog"),
+  ],
+  outside: [{ identifier: "AET-66", title: "Allow the Go module proxy", url: "", state: "Backlog", team: "AET", satisfied: false, district: "process" }],
+};
+
 export const mocks: Record<string, unknown> = {
   "GET /app/admin/api/bootstrap": { ...adminBoot, name: "Local admin", manual: true, tabs: adminTabs },
   "GET /app/admin/api/dashboard": dashboard,
@@ -751,5 +783,6 @@ export const mocks: Record<string, unknown> = {
   // A request in edit mode in the Books view (help/projects/change-a-book.md).
   "GET /app/user/api/projects/acme/books": booksEditView,
   "GET /app/user/api/projects/acme/books/help/pages/concepts/books.md": booksEditPage,
+  "GET /app/user/api/projects/acme/status": acmeStatus,
   ...Object.fromEntries(booksEditRequests.map((r) => [`GET /app/user/api/projects/acme/books/requests/${r.id}`, r])),
 };

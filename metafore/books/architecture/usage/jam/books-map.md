@@ -10,7 +10,7 @@ updated: 2026-12-21
 # The map
 
 The map is the picture of a project in Jam's status view:
-districts on an isometric grid, each covering some of the books' pages,
+districts on a grid, drawn as a white model, each covering some of the books' pages,
 with lines between them.
 A project has at most one map, a record in Jam's store ([](books.md)).
 The status view design (`docs/superpowers/specs/2026-12-11-metafore-status-view-design.md`, §1)
@@ -30,13 +30,13 @@ districts:
     name: Intercom & sessions
     at: [0, 0]          # grid position of the back corner
     size: [4, 3]        # width and depth, in grid units
-    height: 1.2         # default 1
+    height: 1.2         # default 1; the status map draws districts flat
     pages:              # page labels this district covers; globs allowed
       - arch/usage/jam/session-*
       - ROOT/concepts/intercom
   - id: process
     name: Process (jam-config)
-    outside: true       # drawn grey and low: a system Jam talks to (default false)
+    outside: true       # drawn grey: a system Jam talks to (default false)
     teams: [AET]        # tickets from these tracker teams or repositories land here
     at: [-4.6, 7]
     size: [3.4, 4]
