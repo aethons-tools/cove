@@ -1,0 +1,46 @@
+{
+  "pages": {
+    "guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun :mf-del[the old check]{req=COV-2000}:mf-ins[the new check]{req=COV-2000} before you start.\n\n:::mf-del{req=COV-2000}\nInstall the tool:mf-ins[ (cove)]{req=COV-2002},\nthen   run it twice.\n:::\n:::mf-ins{req=COV-2000}\nInstall the tool,\nthen run it :mf-del[twice]{req=COV-2001}:mf-ins[once]{req=COV-2001}.\n\nCheck its output.\n:::\n\nKeep   these bytes,   and this line's trailing spaces.  \n:::mf-ins{req=COV-2000}\nA paragraph inserted.\n:::\n\n* First\n* Second\n\n  :::mf-del{req=COV-2000}\n  Remove this paragraph.\n  :::\n\n\u003e Quoted.\n\u003e\n\u003e :::mf-del{req=COV-2003}\n\u003e Old quote.\n\u003e :::\n\u003e :::mf-ins{req=COV-2003}\n\u003e New quote,\n\u003e on two lines.\n\u003e\n\u003e And a second paragraph.\n\u003e :::\n\nWords:mf-ins[, inserted,]{req=COV-2000} end, and :mf-del[a fix]{req=fixes}:mf-ins[one fix]{req=fixes} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :mf-del[stale part]{req=COV-2004}:mf-ins[fresh part]{req=COV-2004} last.\n"
+  },
+  "problems": [
+    {
+      "level": "decision",
+      "code": "stale",
+      "req": "COV-2004",
+      "slot": "1",
+      "place": {
+        "page": "guide/run.md"
+      },
+      "line": 35,
+      "message": "COV-2004's slot 1: the text its anchor encloses has changed since it was written; it converts with the text it encloses now"
+    }
+  ],
+  "requests": {
+    "COV-2000": {
+      "files": {
+        "guide/new.md": "---\ntitle: New\n---\n# New\n\nThe page COV-2000 adds.\n"
+      },
+      "request.yml": "title: Run the tool once\nchangelog: The guide runs the tool once, and adds a new page\nremoves:\n  guide/old.md: rev:guide/old.md\n"
+    },
+    "COV-2001": {
+      "files": {},
+      "request.yml": "title: Run it once\nchangelog: The tool runs once\nafter:\n  - COV-2000\n"
+    },
+    "COV-2002": {
+      "files": {},
+      "request.yml": "title: Name the tool\nchangelog: Named the tool\n"
+    },
+    "COV-2003": {
+      "files": {},
+      "request.yml": "title: A new quote\nchangelog: Changed the quote\n"
+    },
+    "COV-2004": {
+      "files": {},
+      "request.yml": "title: Stale\nchangelog: A request whose text has changed\n"
+    },
+    "fixes": {
+      "files": {},
+      "request.yml": "title: Fixes\nchangelog: Fixed typos and wording\nstanding: true\n"
+    }
+  }
+}
