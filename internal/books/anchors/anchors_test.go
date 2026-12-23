@@ -181,6 +181,41 @@ func TestOverlayMarksAnInlineSlotWithABlankLine(t *testing.T) {
 	}
 }
 
+// A bare GFM URL with a bracket stays outside the marks, where a character
+// reference in it would show as written; in a link, emphasis or autolink,
+// where a mark's edge would break it, the text stays unmarked.
+func TestOverlayKeepsABracketInABareURL(t *testing.T) {
+	page := "Run :mf-change[old]{req=COV-1 id=1} now.\n"
+	anchors, _ := FindAnchors(page)
+	for _, c := range []struct{ text, marked string }{
+		{"see http://a/] x", "Run :overlay[see ]{req=COV-1}http://a/] :overlay[x]{req=COV-1} now.\n"},
+		{"see http://a/[ x", "Run :overlay[see ]{req=COV-1}http://a/[ :overlay[x]{req=COV-1} now.\n"},
+		{"see www.a.b/]).", "Run :overlay[see ]{req=COV-1}www.a.b/]). now.\n"},
+		{"[see http://a/] x]", "Run :overlay[[see http://a/] x&#93;]{req=COV-1} now.\n"},
+		{"[http://a/](http://b) `]`", "Run :overlay[[http://a/](http://b) ]{req=COV-1}`]` now.\n"},
+		{"[a](http://d/]) x", "Run [a](http://d/]) x now.\n"},
+		{"![a](http://d/]) x", "Run ![a](http://d/]) x now.\n"},
+		{"[a](http://d/]) and `]`", "Run [a](http://d/]) and `]` now.\n"},
+		{"see *http://a/]* x", "Run see *http://a/]* x now.\n"},
+		{"see ~~http://a/]~~ x", "Run see ~~http://a/]~~ x now.\n"},
+		{"see <http://a/]> x", "Run see <http://a/]> x now.\n"},
+		{"*see http://a/] x*", "Run *see http://a/] x* now.\n"},
+		{"see `]` and http://a/] x", "Run :overlay[see ]{req=COV-1}`]`:overlay[ and ]{req=COV-1}http://a/] :overlay[x]{req=COV-1} now.\n"},
+	} {
+		b := Books{
+			Pages:    map[string]string{"p.md": page},
+			Requests: map[string]*Request{"COV-1": {ID: "COV-1", Slots: []Slot{{ID: "1", Anchored: ptr(EnclosedHash(page, anchors, anchors[0])), Text: &c.text}}}},
+		}
+		o := Overlay(b, []string{"COV-1"})
+		if got, want := o.Pages["p.md"], "Run "+c.text+" now.\n"; got != want {
+			t.Errorf("page = %q, want %q", got, want)
+		}
+		if got := o.Marked["p.md"]; got != c.marked {
+			t.Errorf("marked = %q, want %q", got, c.marked)
+		}
+	}
+}
+
 // Overlay's marks come off the applied text whatever the anchor's line is
 // in: a part they can't be put round stays unmarked.
 func TestOverlayAppliesAnInlineSlotInAnyContainer(t *testing.T) {
