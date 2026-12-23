@@ -53,6 +53,7 @@ func TestLoadRejects(t *testing.T) {
 		{"destinations-domain wildcard", minimal + "  destinations-domain: \"*.jam.example.com\"\n", `colima.destinations-domain "*.jam.example.com"`},
 		{"jam-ip name", minimal + "  jam-ip: jam.example.com\n", `colima.jam-ip "jam.example.com" must be an IP address`},
 		{"jam-ip cidr", minimal + "  jam-ip: 192.0.2.10/24\n", `colima.jam-ip "192.0.2.10/24" must be an IP address`},
+		{"jam-ip zone", minimal + "  jam-ip: \"fe80::1%eth0\"\n", `colima.jam-ip "fe80::1%eth0" must be an IP address without a zone`},
 		{"profile", minimal + "  profile: \"a b\"\n", `colima.profile "a b" is not a valid colima profile name`},
 		{"profile slash", minimal + "  profile: ../x\n", `colima.profile "../x"`},
 		{"docker-context", minimal + "  docker-context: colima-work\n", "colima.docker-context is replaced by colima.profile (the VM name; its docker context is colima-<profile>)"},
