@@ -181,8 +181,9 @@ func TestOverlayMarksAnInlineSlotWithABlankLine(t *testing.T) {
 	}
 }
 
-// A bracket in a bare GFM URL is the URL's: the URL stays outside the
-// marks, where a character reference would show as written.
+// A bare GFM URL with a bracket stays outside the marks, where a character
+// reference in it would show as written; in a link, emphasis or autolink,
+// where a mark's edge would break it, the text stays unmarked.
 func TestOverlayKeepsABracketInABareURL(t *testing.T) {
 	page := "Run :mf-change[old]{req=COV-1 id=1} now.\n"
 	anchors, _ := FindAnchors(page)
@@ -191,6 +192,11 @@ func TestOverlayKeepsABracketInABareURL(t *testing.T) {
 		{"see http://a/[ x", "Run :overlay[see ]{req=COV-1}http://a/[ :overlay[x]{req=COV-1} now.\n"},
 		{"see www.a.b/]).", "Run :overlay[see ]{req=COV-1}www.a.b/]). now.\n"},
 		{"[see http://a/] x]", "Run :overlay[[see http://a/] x&#93;]{req=COV-1} now.\n"},
+		{"[http://a/](http://b) `]`", "Run :overlay[[http://a/](http://b) ]{req=COV-1}`]` now.\n"},
+		{"see *http://a/]* x", "Run see *http://a/]* x now.\n"},
+		{"see ~~http://a/]~~ x", "Run see ~~http://a/]~~ x now.\n"},
+		{"see <http://a/]> x", "Run see <http://a/]> x now.\n"},
+		{"*see http://a/] x*", "Run *see http://a/] x* now.\n"},
 		{"see `]` and http://a/] x", "Run :overlay[see ]{req=COV-1}`]`:overlay[ and ]{req=COV-1}http://a/] :overlay[x]{req=COV-1} now.\n"},
 	} {
 		b := Books{

@@ -506,12 +506,17 @@ func label(text string) (string, bool) {
 	return b.String(), true
 }
 
-// rawSpans returns the span of each code span and bare GFM URL in text, in
-// order. A URL's span takes its trailing punctuation and the spaces after
-// it too, so that a mark after it starts where remark-gfm's URL has ended.
+// rawSpans returns the span of each code span in text, and of each bare GFM
+// URL that no [, *, _, ~ or < before it might hold, in order: a mark edge
+// can go round such a URL without breaking a link, emphasis or autolink it
+// is in. A URL's span takes the rest of its run and the spaces after it, so
+// that a mark after it starts where remark-gfm's URL has ended; remark-gfm
+// leaves a ] before whitespace out of the URL, but that ] reads the same
+// either way.
 func rawSpans(text string) []Span {
 	code := codeSpans(text)
 	var spans []Span
+	depth, held := 0, false
 	for i, c := 0, 0; i < len(text); i++ {
 		if c < len(code) && code[c].Start == i {
 			spans = append(spans, code[c])
@@ -521,7 +526,15 @@ func rawSpans(text string) []Span {
 		}
 		switch text[i] {
 		case '\\':
-			i++
+			if i+1 < len(text) && isASCIIPunct(text[i+1]) {
+				i++
+			}
+		case '[':
+			depth++
+		case ']':
+			depth = max(depth-1, 0)
+		case '*', '_', '~', '<':
+			held = true
 		case 'h', 'w', 'H', 'W':
 			if e := autolinkLiteral(text, i, 0); e > i {
 				for e < len(text) && text[e] > ' ' && text[e] != '<' {
@@ -530,7 +543,9 @@ func rawSpans(text string) []Span {
 				for e < len(text) && (text[e] == ' ' || text[e] == '\t') {
 					e++
 				}
-				spans = append(spans, Span{i, e})
+				if depth == 0 && !held {
+					spans = append(spans, Span{i, e})
+				}
 				for c < len(code) && code[c].Start < e {
 					c++
 				}
