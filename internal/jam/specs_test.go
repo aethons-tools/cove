@@ -142,3 +142,19 @@ func TestRequestBuildsStartedItemOrGrandchild(t *testing.T) {
 		}
 	}
 }
+
+// A merged pull request builds the specs on its unit and the units over
+// it, as UnitSpec finds them: a spec on a unit whose key has changed too.
+func TestBuildsForFindsSpecsOnTheirUnits(t *testing.T) {
+	rig := newBuildsRig(t, nil)
+	ctx := context.Background()
+	p := rig.unit("ENG-5", "", UnitBacklog) // was COV-90
+	if _, err := rig.books.CreateRequest(ctx, string(buildsProject), books.Request{ID: "COV-90", Unit: string(p.ID), Config: []byte("title: x\n")}); err != nil {
+		t.Fatal(err)
+	}
+	c := rig.unit("ENG-6", p.ID, UnitInProgress)
+	s := &BookRequests{Books: rig.books, Units: rig.units}
+	if got, want := s.buildsFor(ctx, c), []string{"COV-90", "ENG-6"}; !slices.Equal(got, want) {
+		t.Errorf("buildsFor = %v; want %v", got, want)
+	}
+}

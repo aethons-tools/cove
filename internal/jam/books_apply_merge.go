@@ -212,7 +212,7 @@ func (s *BookRequests) sweepMerges(ctx context.Context) {
 		if !slices.ContainsFunc(u.PRs, merged) {
 			continue
 		}
-		if slices.ContainsFunc(s.buildsFor(u), func(id string) bool { return isBuilding(u.Project, id) }) {
+		if slices.ContainsFunc(s.buildsFor(ctx, u), func(id string) bool { return isBuilding(u.Project, id) }) {
 			s.unitMerges(ctx, u, true)
 			s.mu.Lock()
 			for _, pr := range u.PRs {
@@ -227,15 +227,20 @@ func (s *BookRequests) sweepMerges(ctx context.Context) {
 
 // buildsFor is the requests u's pull requests may build: the specs of the
 // units over it, the farthest first, then its own (specs.md, "Building and
-// applying").
-func (s *BookRequests) buildsFor(u UnitState) []string {
-	if s.Units == nil {
-		return []string{RequestID(u)}
+// applying"), each as UnitSpec finds it, or, when it can't be read, by the
+// unit's key.
+func (s *BookRequests) buildsFor(ctx context.Context, u UnitState) []string {
+	line := []UnitState{u}
+	if s.Units != nil {
+		line = lineage(s.Units, u)
 	}
-	line := lineage(s.Units, u)
 	out := make([]string, 0, len(line))
 	for i := len(line) - 1; i >= 0; i-- {
-		out = append(out, RequestID(line[i]))
+		id := RequestID(line[i])
+		if rq, ok, err := UnitSpec(ctx, s.Books, line[i]); err == nil && ok {
+			id = rq.ID
+		}
+		out = append(out, id)
 	}
 	return out
 }
@@ -297,7 +302,7 @@ func (s *BookRequests) checkMerge(ctx context.Context, u UnitState, pr UnitPR) {
 // once for outcome, in the conversation of each open request u's work
 // builds.
 func (s *BookRequests) sayMerge(ctx context.Context, p Project, u UnitState, repo string, n int, commit, outcome string, body func(id string) string) {
-	for _, id := range s.buildsFor(u) {
+	for _, id := range s.buildsFor(ctx, u) {
 		if rq, err := s.Books.Request(ctx, string(p.ID), id); err != nil || !rq.State.Open() {
 			continue
 		}

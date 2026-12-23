@@ -4,7 +4,7 @@ package jam
 
 import (
 	"context"
-	"strings"
+	"errors"
 	"testing"
 
 	"github.com/aethons-tools/cove/internal/books"
@@ -79,7 +79,9 @@ func TestPgBookStoreReplaceCheckedIsOneStep(t *testing.T) {
 
 // The move from requests to specs (0042_specs.sql) puts each request on its
 // parent unit: the unit of its project whose key, or, for a native unit,
-// whose id, is the request's id.
+// whose id, is the request's id, or whose ref held that key before. A unit
+// takes one request, one naming it by its key over one by an alias, so the
+// unique index on the units builds.
 func TestPgSpecsMigration(t *testing.T) {
 	ctx := context.Background()
 	s := openPgForUnits(t)
@@ -88,39 +90,60 @@ func TestPgSpecsMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	const prj ident.ID = "prj_a"
-	keyed, err := us.Create(ctx, prj, &UnitRef{Connection: "con_lin", Key: "COV-1"}, false)
-	if err != nil {
-		t.Fatal(err)
+	unit := func(project ident.ID, ref *UnitRef) UnitState {
+		t.Helper()
+		u, err := us.Create(ctx, project, ref, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u
 	}
-	native, err := us.Create(ctx, prj, nil, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := us.Create(ctx, "prj_b", &UnitRef{Connection: "con_lin", Key: "COV-2"}, false); err != nil {
-		t.Fatal(err)
+	keyed := unit(prj, &UnitRef{Connection: "con_lin", Key: "COV-1"})
+	native := unit(prj, nil)
+	unit("prj_b", &UnitRef{Connection: "con_lin", Key: "COV-2"})
+	// ENG-5 was COV-3 before its issue moved team, and COV-4 before that;
+	// ENG-6 was COV-7.
+	moved := unit(prj, &UnitRef{Connection: "con_lin", Key: "ENG-5"})
+	renamed := unit(prj, &UnitRef{Connection: "con_lin", Key: "ENG-6"})
+	for _, a := range []struct {
+		key  string
+		unit ident.ID
+	}{{"COV-3", moved.ID}, {"COV-4", moved.ID}, {"COV-7", renamed.ID}} {
+		if _, err := s.Pool().Exec(ctx, `INSERT INTO unit_aliases (connection, key, unit_id) VALUES ('con_lin', $1, $2)`, a.key, string(a.unit)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	bs := NewPgBookStore(s.Pool(), bookstest.AsIs)
 	set := books.Set{Commit: "c1"}
-	for _, id := range []string{"COV-1", string(native.ID), "COV-2"} {
+	for _, id := range []string{"COV-1", string(native.ID), "COV-2", "ENG-5", "COV-3", "COV-4", "COV-7"} {
 		set.Requests = append(set.Requests, books.Request{ID: id, Config: []byte("title: x\n")})
 	}
 	if _, err := bs.Replace(ctx, string(prj), set); err != nil {
 		t.Fatal(err)
 	}
+	// Run the migration as an upgrade does, on requests on no unit.
 	sql, err := migrationFiles.ReadFile("migrations/0042_specs.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
-	update, _, _ := strings.Cut(string(sql)[strings.Index(string(sql), "UPDATE book_requests"):], ";\n")
-	if _, err := s.Pool().Exec(ctx, update); err != nil {
+	if _, err := s.Pool().Exec(ctx, `ALTER TABLE book_requests DROP COLUMN unit_id`); err != nil {
 		t.Fatal(err)
 	}
-	for unit, want := range map[ident.ID]string{keyed.ID: "COV-1", native.ID: string(native.ID)} {
+	if _, err := s.Pool().Exec(ctx, string(sql)); err != nil {
+		t.Fatalf("0042_specs.sql: %v", err)
+	}
+	for unit, want := range map[ident.ID]string{keyed.ID: "COV-1", native.ID: string(native.ID), moved.ID: "ENG-5", renamed.ID: "COV-7"} {
 		if rq, err := bs.Spec(ctx, string(prj), string(unit)); err != nil || rq.ID != want || rq.State != books.Approved {
 			t.Errorf("Spec(%s) = %q %s, %v; want %s, approved", unit, rq.ID, rq.State, err, want)
 		}
 	}
-	if rq, err := bs.Request(ctx, string(prj), "COV-2"); err != nil || rq.Unit != "" {
-		t.Errorf("COV-2, whose key is another project's unit's, is on %q (%v); want none", rq.Unit, err)
+	for _, id := range []string{"COV-2", "COV-3", "COV-4"} {
+		if rq, err := bs.Request(ctx, string(prj), id); err != nil || rq.Unit != "" {
+			t.Errorf("%s is on %q (%v); want none", id, rq.Unit, err)
+		}
+	}
+	// A second spec on a unit is refused.
+	if _, err := bs.CreateRequest(ctx, string(prj), books.Request{ID: "ENG-9", Unit: string(moved.ID), Config: []byte("title: x\n")}); !errors.Is(err, books.ErrExists) {
+		t.Errorf("a second spec on ENG-5 = %v; want ErrExists", err)
 	}
 }

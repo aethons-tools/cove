@@ -11,6 +11,7 @@ import (
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -668,6 +669,13 @@ func (s *PgBookStore) writeTx(ctx context.Context, what, project string, fn func
 	return nil
 }
 
+// isSpecViolation reports whether err is Postgres refusing a second
+// request on a unit, or a second with an id.
+func isSpecViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505" && (pgErr.ConstraintName == "book_requests_unit" || pgErr.ConstraintName == "book_requests_pkey")
+}
+
 // requestTx is one request, read in tx (books.ErrNotFound when the project
 // doesn't have it).
 func requestTx(ctx context.Context, tx pgx.Tx, project, id string) (books.Request, error) {
@@ -707,6 +715,9 @@ func (s *PgBookStore) CreateRequest(ctx context.Context, project string, r books
 		}
 		nr := books.Request{ID: r.ID, Unit: r.Unit, Config: r.Config, Files: r.Files, State: books.Draft, Version: 1, Author: r.Author}
 		if err := insertRequestTx(ctx, tx, project, nr); err != nil {
+			if isSpecViolation(err) {
+				return books.ErrExists // a create that raced this one put a spec on the unit
+			}
 			return err
 		}
 		var err error
