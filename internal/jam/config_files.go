@@ -1034,6 +1034,12 @@ type CollaborateFile struct {
 	SSH     string `yaml:"ssh,omitempty"`
 }
 
+// PlacementFile is a role's placement (PlacementPolicy).
+type PlacementFile struct {
+	Strategy string   `yaml:"strategy,omitempty"`
+	Managers []string `yaml:"managers,omitempty"`
+}
+
 // CacheFile is a role's prompt-cache profile (CachePolicy).
 type CacheFile struct {
 	TTL       string `yaml:"ttl,omitempty"`
@@ -1075,6 +1081,7 @@ type RoleFile struct {
 	TurnEnd     TurnEndFile     `yaml:"turn-end,omitempty"`
 	Collaborate CollaborateFile `yaml:"collaborate,omitempty"`
 	Cache       CacheFile       `yaml:"cache,omitempty"`
+	Placement   PlacementFile   `yaml:"placement,omitempty"`
 	Context     *ContextFile    `yaml:"context,omitempty"`
 	// OperatorNotes is for operators only; context: is what sessions read.
 	OperatorNotes string `yaml:"operator-notes,omitempty"`
@@ -1158,6 +1165,10 @@ func (f RoleFile) role() (Role, error) {
 		return r, err
 	}
 	r.Cache.Threshold = int(f.Cache.Threshold)
+	r.Placement = PlacementPolicy{Strategy: f.Placement.Strategy, Managers: f.Placement.Managers}.Canonical()
+	if err := r.Placement.Validate(); err != nil {
+		return r, err
+	}
 	if f.Context != nil {
 		r.Context = sessionctx.Layer{Core: f.Context.Core, Leaves: slices.Clone(f.Context.Leaves)}
 	}
@@ -1231,6 +1242,8 @@ func roleFileOf(project, name string, r Role, userName func(ident.ID) (string, b
 	f.TurnEnd = TurnEndFile{IdleTimeout: formatConfigDuration(r.TurnEnd.IdleTimeout), OnIdle: r.TurnEnd.OnIdle, TimeZone: r.TurnEnd.TimeZone}
 	f.Collaborate = CollaborateFile{Preview: r.Collaborate.Preview, SSH: r.Collaborate.SSH}
 	f.Cache = CacheFile{TTL: formatConfigDuration(r.Cache.TTL), KeepWarm: formatConfigDuration(r.Cache.KeepWarm), Threshold: Tokens(r.Cache.Threshold)}
+	p := r.Placement.Canonical()
+	f.Placement = PlacementFile{Strategy: p.Strategy, Managers: p.Managers}
 	if !r.Context.Empty() {
 		f.Context = &ContextFile{Core: r.Context.Core, Leaves: slices.Clone(r.Context.Leaves)}
 	}

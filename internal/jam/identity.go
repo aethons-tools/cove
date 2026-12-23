@@ -5,12 +5,14 @@
 package jam
 
 import (
+	"cmp"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/aethons-tools/cove/internal/ident"
@@ -139,6 +141,9 @@ type Role struct {
 	// Cache is the role's prompt-cache profile. Zero = none. Set only from
 	// the config repo.
 	Cache CachePolicy `json:"cache,omitzero"`
+	// Placement is the role's placement: the managers its studios may run on
+	// and how Jam picks among them. Zero = every manager, in order.
+	Placement PlacementPolicy `json:"placement,omitzero"`
 	// OperatorNotes is free markdown for operators only: never part of the
 	// role's session context.
 	OperatorNotes string `json:"operator_notes,omitempty"`
@@ -172,6 +177,60 @@ func (p CollaboratePolicy) Validate() error {
 		}
 	}
 	return nil
+}
+
+// The placement strategies: how Jam ranks a role's listed managers.
+const (
+	PlacementOrdered  = "ordered"  // list order (the default)
+	PlacementSpread   = "spread"   // lowest share of capacity in use first
+	PlacementRoomiest = "roomiest" // most free memory first
+)
+
+// PlacementPolicy is a role's placement: Managers is the ordered list of
+// manager names its studios may run on (empty = every registered manager, in
+// registration order), and Strategy ranks them ("" = PlacementOrdered). A
+// listed name need not be a registered manager.
+type PlacementPolicy struct {
+	Strategy string   `json:"strategy,omitempty"`
+	Managers []string `json:"managers,omitempty"`
+}
+
+// StrategyName is the strategy the policy resolves to: PlacementOrdered when
+// unset.
+func (p PlacementPolicy) StrategyName() string {
+	return cmp.Or(p.Strategy, PlacementOrdered)
+}
+
+// Validate refuses an unknown strategy, and a manager name that is empty or
+// listed twice.
+func (p PlacementPolicy) Validate() error {
+	switch p.Strategy {
+	case "", PlacementOrdered, PlacementSpread, PlacementRoomiest:
+	default:
+		return fmt.Errorf("placement strategy %q: want %s, %s or %s", p.Strategy, PlacementOrdered, PlacementSpread, PlacementRoomiest)
+	}
+	for i, m := range p.Managers {
+		if m == "" {
+			return errors.New("placement managers: a manager needs a name")
+		}
+		if slices.Contains(p.Managers[:i], m) {
+			return fmt.Errorf("placement managers: %s is listed twice", m)
+		}
+	}
+	return nil
+}
+
+// Canonical is the policy in its stored form: the default strategy as "",
+// and no empty list.
+func (p PlacementPolicy) Canonical() PlacementPolicy {
+	out := PlacementPolicy{Strategy: p.Strategy, Managers: slices.Clone(p.Managers)}
+	if out.Strategy == PlacementOrdered {
+		out.Strategy = ""
+	}
+	if len(out.Managers) == 0 {
+		out.Managers = nil
+	}
+	return out
 }
 
 // ModelSpecName is the model-spec the role resolves to: its binding, or
