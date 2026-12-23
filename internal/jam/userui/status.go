@@ -11,6 +11,7 @@ import (
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/books/anchors"
+	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/tracker"
@@ -77,7 +78,7 @@ func (h *handler) apiStatus(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusInternalServerError, "internal", "books unavailable")
 		return
 	}
-	held, err := h.heldBySpecs(r.Context(), proj)
+	held, err := h.heldBySpecs(r.Context(), proj, issues, now)
 	if err != nil {
 		h.lg.Error("status view: books store failed", "project", name, "err", err)
 		writeAPIError(w, http.StatusInternalServerError, "internal", "books unavailable")
@@ -202,24 +203,58 @@ func (h *handler) parentRequests(ctx context.Context, proj jam.Project, issues [
 }
 
 // heldBySpecs is, by key (jam.RequestID), whether a draft or proposed spec
-// holds each of proj's units, as the Requisitioner reads it
-// (jam.HoldingSpec): the unit's own spec, or that of any unit over it, in
-// any project. It is nil with no units store or books store; statusView
-// then walks the board instead (holdingSpec).
-func (h *handler) heldBySpecs(ctx context.Context, proj jam.Project) (map[string]bool, error) {
+// holds each unit of proj's that the view shows (shown), as the
+// Requisitioner reads it (jam.HoldingSpec): the unit's own spec, or that of
+// any unit over it, in any project. Each unit and spec it reads is read
+// once. It is nil with no units store or books store; statusView then walks
+// the board instead (holdingSpec).
+func (h *handler) heldBySpecs(ctx context.Context, proj jam.Project, issues []tracker.BoardIssue, now time.Time) (map[string]bool, error) {
 	if h.d.Units == nil || h.d.Books == nil {
 		return nil, nil
 	}
+	want := map[string]bool{}
+	for _, i := range issues {
+		if shown(i, now) {
+			want[i.Identifier] = true
+		}
+	}
+	units := &unitCache{UnitStore: h.d.Units, units: map[ident.ID]unitRead{}}
 	reqs := &specCache{RequestReader: h.d.Books, specs: map[[2]string]specRead{}, requests: map[[2]string]specRead{}}
 	out := map[string]bool{}
 	for _, u := range h.d.Units.List(jam.UnitFilter{Project: proj.ID}) {
-		_, held, err := jam.HoldingSpec(ctx, h.d.Units, reqs, u)
+		key := jam.RequestID(u)
+		if !want[key] {
+			continue
+		}
+		units.units[u.ID] = unitRead{u, true}
+		_, held, err := jam.HoldingSpec(ctx, units, reqs, u)
 		if err != nil {
 			return nil, err
 		}
-		out[jam.RequestID(u)] = held
+		out[key] = held
 	}
 	return out, nil
+}
+
+// unitCache is a jam.UnitStore that reads each unit once, so heldBySpecs
+// walks up through a parent shared by many units once.
+type unitCache struct {
+	jam.UnitStore
+	units map[ident.ID]unitRead
+}
+
+type unitRead struct {
+	u  jam.UnitState
+	ok bool
+}
+
+func (c *unitCache) Unit(id ident.ID) (jam.UnitState, bool) {
+	if r, ok := c.units[id]; ok {
+		return r.u, r.ok
+	}
+	u, ok := c.UnitStore.Unit(id)
+	c.units[id] = unitRead{u, ok}
+	return u, ok
 }
 
 // specCache is a jam.RequestReader that reads each spec and request once,
@@ -291,7 +326,7 @@ func statusView(proj jam.Project, m *status.Map, reqs, parents map[string]books.
 		board[i.Identifier] = i
 	}
 	for _, i := range issues {
-		if i.Role == tracker.RoleCanceled || i.Role == tracker.RoleDone && i.DoneAt.Before(now.Add(-doneWindow)) {
+		if !shown(i, now) {
 			continue
 		}
 		req := ticketRequest(proj, i, reqs, parents, held, board)
@@ -321,6 +356,12 @@ func statusView(proj jam.Project, m *status.Map, reqs, parents map[string]books.
 		v.Tickets = append(v.Tickets, t)
 	}
 	return v
+}
+
+// shown reports whether the view shows i: not canceled, nor done before the
+// window.
+func shown(i tracker.BoardIssue, now time.Time) bool {
+	return i.Role != tracker.RoleCanceled && (i.Role != tracker.RoleDone || !i.DoneAt.Before(now.Add(-doneWindow)))
 }
 
 // ticketRequest is i's request as status.Classify takes it: its own Check

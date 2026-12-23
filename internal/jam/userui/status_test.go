@@ -583,7 +583,11 @@ func TestStatusHeldBySpecs(t *testing.T) {
 	spec("prj_other", "OTH-1", books.Proposed) // Replace replaces the set:
 	spec("prj_proj", "COV-9", books.Approved)  // one request per project
 	h := &handler{d: Deps{Units: units, Books: st}, lg: slog.New(slog.DiscardHandler)}
-	held, err := h.heldBySpecs(ctx, proj)
+	unit(proj.ID, "COV-3", "") // not on the board: not read
+	board := []tracker.BoardIssue{{Identifier: "COV-1", Role: tracker.RoleReady}, {Identifier: "COV-2", Role: tracker.RoleReady},
+		{Identifier: "COV-4", Role: tracker.RoleCanceled}}
+	unit(proj.ID, "COV-4", g.ID) // canceled: not shown, not read
+	held, err := h.heldBySpecs(ctx, proj, board, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
