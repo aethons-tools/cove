@@ -42,6 +42,13 @@ func (s *Supervisor) recoverableHere(inst Instance) bool {
 	return !ok || pl.HasManager(cmp.Or(inst.Manager, LocalManager)) && s.roleLists(inst)
 }
 
+// unplaced reports whether inst runs on a configured manager that its role's
+// placement no longer lists: recovery would end it rather than re-raise it.
+func (s *Supervisor) unplaced(inst Instance) bool {
+	pl, ok := s.launcher.(PlacingLauncher)
+	return ok && inst.Manager != "" && pl.HasManager(inst.Manager) && !s.roleLists(inst)
+}
+
 // roleLists reports whether inst's role's placement lists its manager; a
 // missing role lists none.
 func (s *Supervisor) roleLists(inst Instance) bool {
@@ -193,6 +200,11 @@ func (s *Supervisor) giveUpRecovery(ctx context.Context, inst Instance) {
 // ErrEnding is a Restart of a session that asked to end: it ends at its turn's end.
 var ErrEnding = errors.New("session asked to end; it ends at its turn's end")
 
+// ErrNotPlaced is a Restart of a session on a manager its role's placement no
+// longer lists: recovery could not re-raise it there, and its state can't
+// move, so ending it is the only way to replace its studio.
+var ErrNotPlaced = errors.New("session's manager is not in its role's placement; end it instead")
+
 // ErrNotRestartable is a Restart of a session raised before recovery existed:
 // ending it is the only way to replace its studio.
 var ErrNotRestartable = errors.New("session was raised before restart existed; end it instead")
@@ -225,6 +237,9 @@ func (s *Supervisor) Restart(ctx context.Context, actorID string) error {
 	}
 	if !recoverable(inst) {
 		return ErrNotRestartable
+	}
+	if s.unplaced(inst) {
+		return fmt.Errorf("%w: %s", ErrNotPlaced, inst.Manager)
 	}
 	if err := s.markRecovering(ctx, inst, "restarted"); err != nil {
 		return err

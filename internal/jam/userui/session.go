@@ -2,6 +2,7 @@ package userui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -259,6 +260,9 @@ func (h *handler) sessionOutcome(r *http.Request, p jam.Participant, inst jam.In
 		err = h.d.Ops.Command(r.Context(), inst, c, by)
 	default:
 		return http.StatusNotFound, "not_found", "no such session action"
+	}
+	if errors.Is(err, jam.ErrNotPlaced) {
+		return http.StatusConflict, "conflict", err.Error()
 	}
 	if err != nil {
 		h.lg.Error("session action failed", "session", inst.ActorID, "action", action, "error", err.Error())

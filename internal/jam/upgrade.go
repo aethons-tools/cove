@@ -485,6 +485,10 @@ func (s *Supervisor) advanceSessionUpgrade(ctx context.Context, id string, u pen
 		s.setUpgrade(id, UpgradeWaitingManager, manager+" is not configured")
 		return
 	}
+	if s.unplaced(inst) {
+		s.setUpgrade(id, UpgradeWaitingManager, manager+" is not in role "+inst.Role+"'s placement")
+		return
+	}
 	cur, ok := s.imageReady(ctx, id, u, inst.Project, inst.Role, manager)
 	if !ok {
 		return

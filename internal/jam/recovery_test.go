@@ -515,3 +515,24 @@ func TestRecoveringOnARemovedManagerGivesUp(t *testing.T) {
 		t.Fatalf("re-raised elsewhere: %v", s.raised)
 	}
 }
+
+// Restart refuses a session whose role's placement no longer lists its
+// manager: recovery would end it, not restart it.
+func TestRestartRefusesSessionOffItsRolePlacement(t *testing.T) {
+	p := newPlacingFake("a", "b")
+	sup, store, _ := supTestKit(t, p)
+	if _, _, _, err := sup.Raise(context.Background(), RaiseSpec{ActorID: "w1", Role: "guest", Placement: Placement{Managers: []string{"a"}}}); err != nil {
+		t.Fatal(err)
+	}
+	setPlacement(t, store, "default", "guest", PlacementPolicy{Managers: []string{"b"}})
+	if err := sup.Restart(context.Background(), "w1"); !errors.Is(err, ErrNotPlaced) {
+		t.Fatalf("restart = %v, want ErrNotPlaced", err)
+	}
+	if got, ok := store.GetInstance("w1"); !ok || got.Phase != PhaseLive || len(p.by["a"].tornDown) != 0 {
+		t.Fatalf("instance %+v, %v, torn %v; want untouched", got, ok, p.by["a"].tornDown)
+	}
+	setPlacement(t, store, "default", "guest", PlacementPolicy{Managers: []string{"b", "a"}})
+	if err := sup.Restart(context.Background(), "w1"); err != nil {
+		t.Fatalf("restart once listed = %v", err)
+	}
+}
