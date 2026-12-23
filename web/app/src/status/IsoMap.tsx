@@ -7,7 +7,7 @@ import { bounds, box, markerSlots, points, project, shade, UNPLACED } from "./is
 // blocker drawn on the district whose teams name its team.
 export type Marker = { kind: "ticket"; t: StatusTicket } | { kind: "blocker"; b: StatusBlocker };
 
-type Props = {
+export type IsoMapProps = {
   title: string;
   districts: StatusDistrict[]; // the map's, with the Not on any page lot
   links: string[][];
@@ -46,7 +46,7 @@ const activate = (f: () => void) => ({
 // each with its markers on its top face, and the labels on a layer above.
 // Clicking a district zooms onto it; clicking the ground zooms back out;
 // the wheel zooms.
-export function IsoMap(p: Props) {
+export function IsoMap(p: IsoMapProps) {
   const [zoom, setZoom] = useState(1);
   const byId = useMemo(() => new Map(p.districts.map((d) => [d.id, d])), [p.districts]);
   const b = bounds(p.districts);
@@ -116,7 +116,7 @@ function Region({ ds, title }: { ds: StatusDistrict[]; title: string }) {
   );
 }
 
-type DistrictProps = Pick<Props, "hidden" | "highlight" | "onDistrict" | "onMarker"> & { d: StatusDistrict; selected: boolean; markers: Marker[] };
+type DistrictProps = Pick<IsoMapProps, "hidden" | "highlight" | "onDistrict" | "onMarker"> & { d: StatusDistrict; selected: boolean; markers: Marker[] };
 
 // District is one block: its two visible sides, its top, and its markers.
 function District({ d, selected, markers, hidden, highlight, onDistrict, onMarker }: DistrictProps) {
