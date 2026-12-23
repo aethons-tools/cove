@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -176,5 +177,44 @@ func TestMCPBookImportRefused(t *testing.T) {
 	}
 	if !res.IsError || !strings.Contains(text, "refused (422)") || !strings.Contains(text, "metafore/map.yml:3: bad-map: district a has no name") {
 		t.Fatalf("result = %v %q", res.IsError, text)
+	}
+}
+
+// The import reads HEAD, not the working tree: a file git ignores under
+// metafore/books/ isn't posted, and a committed image comes through byte
+// for byte.
+func TestMCPBookImportReadsHEAD(t *testing.T) {
+	dir, head := bookCheckout(t)
+	png := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0, 0xff, '\n', 0xfe}
+	for p, data := range map[string][]byte{
+		".gitignore":                          []byte("metafore/books/help/start/ignored.md\n"),
+		"metafore/books/help/images/logo.png": png,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(p)), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, args := range [][]string{{"add", "-A"}, {"commit", "-qm", "logo"}} {
+		args = append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	// Written after the commit, and ignored, so the tree isn't dirty.
+	if err := os.WriteFile(filepath.Join(dir, "metafore", "books", "help", "start", "ignored.md"), []byte("# Ignored\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var got bookBundle
+	sess := bookImportSession(t, http.StatusOK, `{"commit":"`+head+`","changed":true,"books":1,"requests":1,"map":true}`, &got)
+	callTool(t, sess, "book_import", map[string]any{"dir": dir})
+	files := got.Books["help"].Files
+	if _, ok := files["start/ignored.md"]; ok {
+		t.Error("an ignored file was posted")
+	}
+	if !bytes.Equal(files["images/logo.png"], png) {
+		t.Errorf("images/logo.png = %v, want %v", files["images/logo.png"], png)
+	}
+	if string(files["start/a.md"]) != "# A\n" || string(files["images/shot.png"]) != "PNG" {
+		t.Errorf("committed files = %v", files)
 	}
 }
