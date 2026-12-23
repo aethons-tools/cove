@@ -3,7 +3,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import type { BookEditOp, BookRequest } from "../../api/types";
 import { editRequest, RequestRefused } from "../api";
 import type { PageEditorHandle } from "./PageEditor";
-import { changed, newSession, ops, refusedAt, type Draft, type EditSession, type Refused } from "./session";
+import { newSession, ops, refusedAt, unsaved, type Draft, type EditSession, type Refused } from "./session";
 
 // Edit is an edit of a request in the Books view, while one is going on:
 // the session, the page editor's handle, and the moves on it (books-view.md,
@@ -113,7 +113,7 @@ export function useEdit(project: string) {
     if (r) start(r);
   }, [session, qc, project, start]);
 
-  const dirty = !!session && ([...session.drafts.values()].some(changed) || session.files.size > 0);
+  const dirty = !!session && unsaved(session);
   return useMemo(() => ({
     session, gen, handle, saving, refused, conflict, dirty,
     start, cancel, draft, loaded, edited, save, writeAfter, addPage, removePage, reload,

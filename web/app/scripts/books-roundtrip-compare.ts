@@ -143,30 +143,59 @@ export function pageResult(page: string, blocks: Block[], changes: Change[], err
   return { page, blocks: blocks.length, lockedBy: blocks.flatMap((b) => b.locked ? [b.locked] : []), inner: blocks.filter((b) => b.inner), changes, error };
 }
 
-// group is where a block pairs in a run of unmatched blocks: a fence with a
-// fence, a block in a `:::internal` block with a block in the same one, a
-// top-level block with a top-level block. So pairing stops at a closing
-// fence: a block MDXEditor dropped from a `:::internal` block isn't paired
-// with the page's next block.
-const group = (b: Block) => b.inner === "fence" ? "fence" : String(b.within ?? "top");
-
-// pairRun pairs a run of the page's unmatched blocks with the blocks that came
-// back between the same matches, in order within each group: each of the
-// page's is changed, or dropped with nothing left to pair it with; each block
-// that came back past the page's is added.
-function pairRun(a: Block[], b: Block[]): Change[] {
-  const left = new Map<string, Block[]>();
-  for (const got of b) left.set(group(got), [...left.get(group(got)) ?? [], got]);
-  const changes: Change[] = [];
-  for (const blk of a) {
-    const got = left.get(group(blk))?.shift();
-    changes.push({ kind: blk.kind, locked: blk.locked, inner: blk.inner, changes: changeKinds(blk.text, got?.text, exactKind(blk)), before: blk.text, after: got?.text ?? "" });
-  }
-  for (const got of b) {
-    if (left.get(group(got))?.includes(got)) {
-      changes.push({ kind: got.kind, inner: got.inner, changes: ["added"], before: "", after: got.text });
+// pairFences pairs a's `:::internal` blocks with b's in order, the most alike
+// (by the whole of each, as their fences' own text is mostly the same) as
+// can be: MDXEditor may drop one whole. It returns, for each of a's, the
+// index of its pair among b's, or -1.
+function pairFences(a: Block[], b: Block[]): number[] {
+  const wholes = (bs: Block[]) => bs.filter((x) => x.inner === "fence").map((f, own) =>
+    [f.text, ...bs.filter((x) => x.within === own).map((x) => x.text)].join("\n").replace(/\s+/g, " ").trim());
+  const x = wholes(a), y = wholes(b);
+  const alike = (i: number, j: number) => 1 - apart(x[i]!, y[j]!) / (x[i]!.length + y[j]!.length);
+  const best = Array.from({ length: x.length + 1 }, () => new Array<number>(y.length + 1).fill(0));
+  for (let i = x.length - 1; i >= 0; i--) {
+    for (let j = y.length - 1; j >= 0; j--) {
+      best[i]![j] = Math.max(best[i + 1]![j]!, best[i]![j + 1]!, alike(i, j) + best[i + 1]![j + 1]!);
     }
   }
+  const out = new Array<number>(x.length).fill(-1);
+  for (let i = 0, j = 0; i < x.length && j < y.length;) {
+    if (best[i]![j] === alike(i, j) + best[i + 1]![j + 1]!) out[i++] = j++;
+    else if (best[i]![j] === best[i + 1]![j]) i++;
+    else j++;
+  }
+  return out;
+}
+
+// groups is where each of a page's blocks pairs in a run of unmatched blocks:
+// a fence with the fence of the `:::internal` block its own pairs with (or
+// none), a block in a `:::internal` block with a block in that block's pair,
+// a top-level block with a top-level block. So pairing stops at a closing
+// fence: a block MDXEditor dropped from a `:::internal` block isn't paired
+// with the page's next block. pair maps the page's `:::internal` blocks to
+// those that came back (the identity for those that came back).
+function groups(bs: Block[], pair: (own: number) => string): string[] {
+  let fences = 0;
+  return bs.map((x) => x.inner === "fence" ? `fence ${pair(fences++)}` : x.within === undefined ? "top" : pair(x.within));
+}
+
+// pairRun pairs a run of the page's unmatched blocks with the blocks that came
+// back between the same matches, in order within each group (ga and gb, as
+// groups gives them): each of the page's is changed, or dropped with nothing
+// left to pair it with; each block that came back past the page's is added.
+function pairRun(a: Block[], b: Block[], ga: string[], gb: string[]): Change[] {
+  const left = new Map<string, Block[]>();
+  b.forEach((got, j) => left.set(gb[j]!, [...left.get(gb[j]!) ?? [], got]));
+  const changes: Change[] = [];
+  a.forEach((blk, i) => {
+    const got = left.get(ga[i]!)?.shift();
+    changes.push({ kind: blk.kind, locked: blk.locked, inner: blk.inner, changes: changeKinds(blk.text, got?.text, exactKind(blk)), before: blk.text, after: got?.text ?? "" });
+  });
+  b.forEach((got, j) => {
+    if (left.get(gb[j]!)?.includes(got)) {
+      changes.push({ kind: got.kind, inner: got.inner, changes: ["added"], before: "", after: got.text });
+    }
+  });
   return changes;
 }
 
@@ -175,7 +204,14 @@ function pairRun(a: Block[], b: Block[]): Change[] {
 export function comparePage(page: string, before: string, after: string, internalEditable: boolean): PageResult {
   const a = blocksOf(before, internalEditable);
   const b = blocksOf(after, internalEditable);
-  const m = match(a, b);
+  // The `:::internal` blocks are paired first, by their fences: a fence
+  // matches only the fence it is paired with, and then the blocks in them
+  // pair within each pair.
+  const fences = pairFences(a, b);
+  const ga = groups(a, (own) => fences[own]! >= 0 ? String(fences[own]) : `dropped ${own}`);
+  const gb = groups(b, String);
+  const keyed = (bs: Block[], g: string[]) => bs.map((x, i) => x.inner === "fence" ? { ...x, key: `${x.key}\n${g[i]}` } : x);
+  const m = match(keyed(a, ga), keyed(b, gb));
   const changes: Change[] = [];
   // Each run is a's blocks from i to end that match none, and b's from next
   // to stop between the matches around them; then the match after it, if
@@ -184,7 +220,7 @@ export function comparePage(page: string, before: string, after: string, interna
     let end = i;
     while (end < a.length && m[end] === -1) end++;
     const stop = end < a.length ? m[end]! : b.length;
-    changes.push(...pairRun(a.slice(i, end), b.slice(next, stop)));
+    changes.push(...pairRun(a.slice(i, end), b.slice(next, stop), ga.slice(i, end), gb.slice(next, stop)));
     const blk = a[end], got = b[stop];
     if (blk?.locked && got && got.text !== blk.text) {
       changes.push({ kind: blk.kind, locked: blk.locked, inner: blk.inner, changes: changeKinds(blk.text, got.text, true), before: blk.text, after: got.text });

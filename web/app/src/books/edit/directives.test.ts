@@ -1,16 +1,22 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { fromMarkdown } from "mdast-util-from-markdown";
-import { directiveFromMarkdown } from "mdast-util-directive";
-import { directive as bookDirective } from "micromark-extension-directive";
-// MDXEditor 4.6.5 parses with its own copy, 3.0.2; the book build and the
-// Books view's renderer (remark-directive 4.0.0) with 4.0.0.
-import { directive as editorDirective } from "../../../node_modules/@mdxeditor/editor/node_modules/micromark-extension-directive/index.js";
+import { createRequire } from "node:module";
+import remarkDirective from "remark-directive";
+import remarkParse from "remark-parse";
+import { unified } from "unified";
 
-type Ext = typeof bookDirective;
-const tree = (text: string, ext: Ext) =>
-  JSON.stringify(fromMarkdown(text, { extensions: [ext()], mdastExtensions: [directiveFromMarkdown()] }), (k, v) => (k === "position" ? undefined : v));
-const same = (text: string) => tree(text, editorDirective) === tree(text, bookDirective);
+// MDXEditor 4.6.5 parses with its own copy of micromark-extension-directive,
+// 3.0.2; the book build and the Books view's renderer (remark-directive
+// 4.0.0) with 4.0.0. The editor's parser is loaded as MDXEditor resolves it.
+const fromEditor = createRequire(createRequire(import.meta.url).resolve("@mdxeditor/editor"));
+const load = (name: string) => import(/* @vite-ignore */ fromEditor.resolve(name));
+const [{ fromMarkdown }, { directiveFromMarkdown }, { directive }] = await Promise.all(
+  ["mdast-util-from-markdown", "mdast-util-directive", "micromark-extension-directive"].map(load));
+
+const json = (tree: unknown) => JSON.stringify(tree, (k, v) => (k === "position" ? undefined : v));
+const editorTree = (text: string) => json(fromMarkdown(text, { extensions: [directive()], mdastExtensions: [directiveFromMarkdown()] }));
+const bookTree = (text: string) => json(unified().use(remarkParse).use(remarkDirective).parse(text));
+const same = (text: string) => editorTree(text) === bookTree(text);
 
 describe("the editor's and the book build's directive parsers", () => {
   it("parse the directive forms the books use alike", () => {
@@ -32,8 +38,8 @@ describe("the editor's and the book build's directive parsers", () => {
   // space. So a time in prose, 10:30, is a directive (:30) to the book build
   // and text to the editor. No page in the books has one today outside code.
   it("differ on names that start with a digit or aren't ASCII, and on a label's trailing space", () => {
-    expect(tree("Open at 10:30.\n", bookDirective)).toContain(`"type":"textDirective","name":"30"`);
-    expect(tree("Open at 10:30.\n", editorDirective)).not.toContain("textDirective");
+    expect(bookTree("Open at 10:30.\n")).toContain(`"type":"textDirective","name":"30"`);
+    expect(editorTree("Open at 10:30.\n")).not.toContain("textDirective");
     for (const text of [":é[x]\n", "::x{1a=b}\n", "::x{é=b}\n", ":::x{-a=b}\nt\n:::\n", ":x[a ]\n"]) expect(same(text), text).toBe(false);
   });
 });
