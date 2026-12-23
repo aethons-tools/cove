@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { jamMap } from "./fixture";
-import { focusOn, overview, type Vec3, type View, zoomed } from "./camera";
+import { overview, type Vec3, type View, zoomed } from "./camera";
 import { sceneOf } from "./scene";
 
 const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -60,14 +60,5 @@ describe("zoomed", () => {
   it("clamps zoom to 0.6× and 3×", () => {
     expect(zoomed(v, 10)).toEqual(zoomed(v, 3));
     expect(zoomed(v, 0.1)).toEqual(zoomed(v, 0.6));
-  });
-});
-
-describe("focusOn", () => {
-  it("focuses on the map's middle in the overview, and nearer for a block in front of it", () => {
-    const v = overview(scene, 1.6, 35);
-    expect(focusOn(v, scene.middle)).toBeCloseTo(Math.hypot(...sub(v.position, scene.middle)));
-    const front = scene.blocks.reduce((a, b) => (b.center[0] + b.center[2] > a.center[0] + a.center[2] ? b : a));
-    expect(focusOn(v, front.center)).toBeLessThan(focusOn(v, scene.middle));
   });
 });

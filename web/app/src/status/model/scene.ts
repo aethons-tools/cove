@@ -21,7 +21,7 @@ export type Scene = {
   strips: Strip[];
   ground: { center: Vec3; size: [number, number] };
   plinth: { center: Vec3; size: Vec3 } | null; // under the project's own districts
-  middle: Vec3; // the ground's centre: where the camera and the focus rest
+  middle: Vec3; // the ground's centre: where the camera rests
 };
 
 // GROUND_MARGIN and PLINTH_MARGIN are the room around the districts, as
