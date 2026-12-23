@@ -10,10 +10,12 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// The editing tools (metafore/books/architecture/usage/jam/books-lifecycle.md,
-// "Editing a request"): a session of a books.writers role writes its
-// project's requests in Jam, each tool a POST under /squawks/books/requests.
-// Each answers the request as request_read does.
+// The spec tools (metafore/books/architecture/usage/jam/specs.md, "The spec
+// tools"): a session of a books.writers role writes a work item's spec in
+// Jam, each tool a route under /squawks/books/specs/{item}. The editing tools
+// (books-lifecycle.md, "Editing a request"), each a POST under
+// /squawks/books/requests, are other names for them until the next release.
+// Each answers the spec as request_read does.
 
 type requestCreateIn struct {
 	Unit      string `json:"unit" jsonschema:"the parent unit: its tracker key, such as COV-1000, or its wrk_ id; its key becomes the request's id"`
@@ -42,6 +44,16 @@ type requestEditOp struct {
 	Title     *string   `json:"title,omitempty" jsonschema:"fields: the new title"`
 	Changelog *string   `json:"changelog,omitempty" jsonschema:"fields: the new changelog"`
 	After     *[]string `json:"after,omitempty" jsonschema:"fields: the requests this one is written after"`
+}
+
+type specIn struct {
+	Item string `json:"item" jsonschema:"the work item: its tracker key, such as COV-1000, or its wrk_ id"`
+}
+
+type specEditIn struct {
+	Item    string          `json:"item" jsonschema:"the work item: its tracker key, such as COV-1000, or its wrk_ id"`
+	Version int             `json:"version" jsonschema:"the spec's version you read, from spec_read; 0 for an item with no spec yet. Jam refuses the edit when the spec has moved on"`
+	Ops     []requestEditOp `json:"ops" jsonschema:"the ops, applied in order: all of them, or none"`
 }
 
 type requestIDIn struct {
@@ -85,10 +97,93 @@ func requestPath(id, verb string) (string, error) {
 	return "/squawks/books/requests/" + id + "/" + verb, nil
 }
 
+// specPath is /squawks/books/specs/{item}[/{verb}], or an error the agent
+// reads.
+func specPath(item, verb string) (string, error) {
+	if !bookRequestRe.MatchString(item) {
+		return "", fmt.Errorf("%q is not a work item (its tracker key, such as COV-1000, or its wrk_ id)", item)
+	}
+	path := "/squawks/books/specs/" + item
+	if verb != "" {
+		path += "/" + verb
+	}
+	return path, nil
+}
+
+// editOps is request_edit's and spec_edit's description of the ops.
+const editOps = "Ops: {op: page, page, text} the whole page with the spec applied; {op: change, page, find, text}; {op: insert, page, find, before?, text}; {op: delete, page, find}; " +
+	"change, insert, and delete take in: <request> for a request in after, to edit the text it adds; " +
+	"{op: drop, page, find} drops the spec's mark that find is in (an mf-del's text stays, an mf-ins goes with its text); " +
+	"{op: front, page, field, text} sets a front-matter field to text, a YAML value, or deletes it when text is null or left out (change, insert, and delete refuse front matter); " +
+	"{op: add-page, path, text}; {op: remove-page, path}; {op: add-file, path, data (base64)}; {op: fields, title?, changelog?, after?}."
+
 func addBookRequestTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 	mcp.AddTool(s, &mcp.Tool{
+		Name:        "spec_read",
+		Description: "Read a work item's spec, by the item's tracker key or wrk_ id: its request.yml, its new files' paths under metafore/books/, its state (draft, proposed, approved, building, applied, removed) and version, its Check state, and its Check findings. Refused (404) when the item has no spec.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in specIn) (*mcp.CallToolResult, any, error) {
+		if cfgErr != nil {
+			return nil, nil, cfgErr
+		}
+		path, err := specPath(in.Item, "")
+		if err != nil {
+			return nil, nil, err
+		}
+		return client.booksGet(ctx, path, nil)
+	})
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "spec_edit",
+		Description: "Edit a work item's spec with ops, applied in order: all of them, or none. Jam writes the spec's marks (mf-del for the text it removes, mf-ins for the text it adds). " +
+			"The first edit on an item with no spec makes a draft one: write it against version 0; its title and changelog are a fields op's, or else the item's title. " +
+			"version is the spec's version you read (spec_read); when it has moved on Jam refuses (409, with the version now): read it again and redo the edit. " +
+			"A refused op is named, with why (422). An edit returns an approved spec to proposed, which holds again the item's work not yet started; a building spec takes no edit. " +
+			"Your role must be in the project's books.writers. " + editOps,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in specEditIn) (*mcp.CallToolResult, any, error) {
+		if cfgErr != nil {
+			return nil, nil, cfgErr
+		}
+		path, err := specPath(in.Item, "edit")
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(in.Ops) == 0 {
+			return nil, nil, errors.New("spec_edit needs ops")
+		}
+		return client.booksPost(ctx, "spec_edit", path, struct {
+			Version int             `json:"version"`
+			Ops     []requestEditOp `json:"ops"`
+		}{in.Version, in.Ops})
+	})
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "spec_propose",
+		Description: "Propose a work item's draft spec: it moves to proposed, ready for review and approval, and Jam asks the project's reviewer to review it in the item's work log. The item and the items under it wait until it is approved.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in specIn) (*mcp.CallToolResult, any, error) {
+		if cfgErr != nil {
+			return nil, nil, cfgErr
+		}
+		path, err := specPath(in.Item, "propose")
+		if err != nil {
+			return nil, nil, err
+		}
+		return client.booksPost(ctx, "spec_propose", path, nil)
+	})
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "spec_remove",
+		Description: "Remove a work item's draft spec you made: Jam takes its marks out (each mf-ins with its text) and keeps the books as they are. Refused when another open spec is written after it.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in specIn) (*mcp.CallToolResult, any, error) {
+		if cfgErr != nil {
+			return nil, nil, cfgErr
+		}
+		path, err := specPath(in.Item, "remove")
+		if err != nil {
+			return nil, nil, err
+		}
+		return client.booksPost(ctx, "spec_remove", path, nil)
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
 		Name:        "request_create",
-		Description: "Create a request in your project's books, in draft, on a parent unit (its tracker key or wrk_ id), with the unit's key as its id. Refused when the unit has a request, or isn't your project's. Your role must be in the project's books.writers. Answers the request as request_read does.",
+		Description: "Make a work item's spec, in draft, on the item (its tracker key or wrk_ id), with the item's key as its id; spec_edit makes one with its first edit. Refused when the item has a spec, or isn't your project's. Your role must be in the project's books.writers. Answers the spec as request_read does.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in requestCreateIn) (*mcp.CallToolResult, any, error) {
 		if cfgErr != nil {
 			return nil, nil, cfgErr
@@ -97,14 +192,9 @@ func addBookRequestTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "request_edit",
-		Description: "Edit a request with ops, applied in order: all of them, or none. Jam writes the request's marks (mf-del for the text it removes, mf-ins for the text it adds). " +
-			"version is the request's version you read (request_read); when it has moved on Jam refuses (409, with the version now): read it again and redo the edit. " +
-			"A refused op is named, with why (422). An edit returns an approved request to proposed; a building request takes no edit. " +
-			"Ops: {op: page, page, text} the whole page with the request applied; {op: change, page, find, text}; {op: insert, page, find, before?, text}; {op: delete, page, find}; " +
-			"change, insert, and delete take in: <request> for a request in after, to edit the text it adds; " +
-			"{op: drop, page, find} drops the request's mark that find is in (an mf-del's text stays, an mf-ins goes with its text); " +
-			"{op: front, page, field, text} sets a front-matter field to text, a YAML value, or deletes it when text is null or left out (change, insert, and delete refuse front matter); " +
-			"{op: add-page, path, text}; {op: remove-page, path}; {op: add-file, path, data (base64)}; {op: fields, title?, changelog?, after?}.",
+		Description: "Another name for spec_edit, kept until the next release, by the request's id: edit a request with ops, applied in order: all of them, or none. " +
+			"version is the request's version you read (request_read); when it has moved on Jam refuses (409, with the version now). " +
+			"A refused op is named, with why (422). An edit returns an approved request to proposed; a building request takes no edit. " + editOps,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in requestEditIn) (*mcp.CallToolResult, any, error) {
 		if cfgErr != nil {
 			return nil, nil, cfgErr
@@ -123,7 +213,7 @@ func addBookRequestTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "request_propose",
-		Description: "Propose a draft request: it moves to proposed, ready for review and approval, and Jam asks the project's reviewer to review it in the request's conversation (its parent unit's work log).",
+		Description: "Another name for spec_propose, kept until the next release, by the request's id. Propose a draft request: it moves to proposed, ready for review and approval, and Jam asks the project's reviewer to review it in the request's conversation (its parent unit's work log).",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in requestIDIn) (*mcp.CallToolResult, any, error) {
 		if cfgErr != nil {
 			return nil, nil, cfgErr
@@ -136,7 +226,7 @@ func addBookRequestTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "request_remove",
-		Description: "Remove a draft request you created: Jam takes its marks out (each mf-ins with its text) and keeps the books as they are. Refused when another open request is written after it.",
+		Description: "Another name for spec_remove, kept until the next release, by the request's id. Remove a draft request you created: Jam takes its marks out (each mf-ins with its text) and keeps the books as they are. Refused when another open request is written after it.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in requestIDIn) (*mcp.CallToolResult, any, error) {
 		if cfgErr != nil {
 			return nil, nil, cfgErr

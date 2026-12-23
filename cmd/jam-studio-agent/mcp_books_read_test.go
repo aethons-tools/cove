@@ -131,7 +131,8 @@ func TestBookReadToolsRefuse(t *testing.T) {
 		{"book_pages", map[string]any{"book": "nope"}, "unknown book nope"},
 		{"book_read", map[string]any{"page": "help/../x.md"}, "not a page path"},
 		{"book_read", map[string]any{"page": ""}, "page is required"},
-		{"book_read", map[string]any{"page": "help/start.md", "requests": []string{"a/b"}}, "not a request id"},
+		{"book_read", map[string]any{"page": "help/start.md", "requests": []string{"a/b"}}, "not a work item"},
+		{"book_read", map[string]any{"page": "help/start.md", "specs": []string{"a/b"}}, "not a work item"},
 		{"request_read", map[string]any{"id": "../map"}, "not a request id"},
 	} {
 		text, isErr := toolText(t, sess, c.tool, c.args)

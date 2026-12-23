@@ -113,9 +113,11 @@ type Revision struct {
 	Data    []byte
 }
 
-// Request is one request: a directory under metafore/requests/.
+// Request is one request: a directory under metafore/requests/. A request
+// is a work item's spec (specs.md): Unit is the item's unit.
 type Request struct {
 	ID       string          // its directory's name, such as "COV-1000"
+	Unit     string          // the id of the unit it is the spec of; "" until Jam places it on one (an imported request)
 	Config   []byte          // request.yml
 	Files    []File          // its new files, by their paths under metafore/books/
 	State    State           // its lifecycle state; an import brings a request in as Approved
@@ -230,6 +232,9 @@ type Reader interface {
 	Requests(ctx context.Context, project string) ([]Request, error)
 	// Request is one request, by its id.
 	Request(ctx context.Context, project, id string) (Request, error)
+	// Spec is the request that is unit's spec, by the unit's id
+	// (Request.Unit; ErrNotFound when the project has none on it).
+	Spec(ctx context.Context, project, unit string) (Request, error)
 	// Map is the project's map (ErrNotFound when it has none).
 	Map(ctx context.Context, project string) (Map, error)
 	// MapVersion is the map's version, or, when the project has no map,
@@ -262,7 +267,8 @@ type Store interface {
 	// book, file, or request set doesn't hold is gone (a file's revisions
 	// with it), and a file whose as-is text or bytes differ from its latest
 	// revision gets a new one, recorded with set.Commit. Each request set
-	// holds is Approved, at version 1, with no author; a map that changes
+	// holds is Approved, at version 1, with no author, on the unit the
+	// request of its id was on (Request.Unit); a map that changes
 	// (or goes) raises the map's version. changed reports whether any
 	// record changed besides the commit; importing the same tree twice
 	// changes nothing. It leaves the Check findings alone.
@@ -270,9 +276,9 @@ type Store interface {
 	// ReplaceChecked is Replace, then SetCheck with findings and states,
 	// in one step: when either fails, neither is stored.
 	ReplaceChecked(ctx context.Context, project string, set Set, findings []Finding, states map[string]status.Request) (changed bool, err error)
-	// CreateRequest adds r's ID, Config, Files, and Author as a new
+	// CreateRequest adds r's ID, Unit, Config, Files, and Author as a new
 	// request: Draft, at version 1, with no Check state (ErrExists when
-	// the project has a request with r.ID).
+	// the project has a request with r.ID, or one on r.Unit).
 	CreateRequest(ctx context.Context, project string, r Request) (Request, error)
 	// UpdateRequest edits an open request written against version: edit
 	// changes a RequestEdit of it, and, when edit returns nil, the store
@@ -517,7 +523,7 @@ func SameBook(a, b Book) bool {
 // SameRequest reports whether two requests' records are the same, their
 // files in any order, findings aside.
 func SameRequest(a, b Request) bool {
-	if a.ID != b.ID || !bytes.Equal(a.Config, b.Config) || len(a.Files) != len(b.Files) || !SameJSON(a.Check, b.Check) ||
+	if a.ID != b.ID || a.Unit != b.Unit || !bytes.Equal(a.Config, b.Config) || len(a.Files) != len(b.Files) || !SameJSON(a.Check, b.Check) ||
 		a.State != b.State || a.Version != b.Version || a.Author != b.Author {
 		return false
 	}

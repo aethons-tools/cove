@@ -214,19 +214,7 @@ func RequestID(u UnitState) string {
 
 // unit is project p's unit that ref names, by its tracker key or its id.
 func (s *BookRequests) unit(p Project, ref string) (UnitState, bool) {
-	if s.Units == nil || ref == "" {
-		return UnitState{}, false
-	}
-	if id, err := ident.Parse(ref); err == nil && id.Kind() == ident.WorkUnit {
-		u, ok := s.Units.Unit(id)
-		return u, ok && u.Project == p.ID
-	}
-	for _, u := range s.Units.List(UnitFilter{Project: p.ID}) {
-		if u.Ref != nil && strings.EqualFold(u.Ref.Key, ref) {
-			return u, true
-		}
-	}
-	return UnitState{}, false
+	return ItemUnit(s.Units, p.ID, ref)
 }
 
 // request reads request id, a 404 when the project has none.
@@ -259,7 +247,7 @@ func (s *BookRequests) Create(ctx context.Context, p Project, w BookWriter, unit
 		return books.Request{}, refuseRequest(http.StatusUnprocessableEntity, "%v", err)
 	}
 	err = s.locked(ctx, p, func() error {
-		_, err := s.Books.CreateRequest(ctx, string(p.ID), books.Request{ID: id, Config: []byte(config), Author: w.Name})
+		_, err := s.Books.CreateRequest(ctx, string(p.ID), books.Request{ID: id, Unit: string(u.ID), Config: []byte(config), Author: w.Name})
 		switch {
 		case errors.Is(err, books.ErrExists):
 			return refuseRequest(http.StatusConflict, "unit %s has a request, %s", unit, id)
@@ -289,9 +277,24 @@ func (s *BookRequests) Edit(ctx context.Context, p Project, w BookWriter, id str
 	if len(ops) == 0 {
 		return books.Request{}, refuseRequest(http.StatusBadRequest, "an edit needs ops")
 	}
-	project := string(p.ID)
 	move := ""
 	err := s.locked(ctx, p, func() error {
+		var err error
+		move, err = s.edit(ctx, p, id, version, ops)
+		return err
+	})
+	if err != nil {
+		return books.Request{}, err
+	}
+	return s.changed(ctx, p, w, id, move)
+}
+
+// edit is Edit's change, under the project's lock: it answers the move to
+// say in the request's conversation ("" for none).
+func (s *BookRequests) edit(ctx context.Context, p Project, id string, version int, ops []anchors.Op) (string, error) {
+	project := string(p.ID)
+	move := ""
+	err := func() error {
 		for range maxEditTries {
 			rq, err := s.request(ctx, p, id)
 			if err != nil {
@@ -368,11 +371,8 @@ func (s *BookRequests) Edit(ctx context.Context, p Project, w BookWriter, id str
 			return nil
 		}
 		return refuseRequest(http.StatusConflict, "the books kept changing while request %s's edit ran: try it again", id)
-	})
-	if err != nil {
-		return books.Request{}, err
-	}
-	return s.changed(ctx, p, w, id, move)
+	}()
+	return move, err
 }
 
 // filesAre says whether a request's new files in the store are files, by
@@ -461,12 +461,12 @@ func (s *BookRequests) Approve(ctx context.Context, p Project, w BookWriter, id 
 		if err := s.move(ctx, p, id, books.Proposed, books.Approved); err != nil {
 			return err
 		}
-		// A unit under the parent that started while the request was
-		// proposed moves it to building now: approving sends no unit
+		// The item, or a unit under it, that started while the request
+		// was proposed moves it to building now: approving sends no unit
 		// signal. The builds take no lock: this holds the project's.
-		if parent, ok := s.unit(p, id); ok {
+		if item, ok := s.specUnit(ctx, p, id); ok {
 			builds := &RequestBuilds{Units: s.Units, Books: s.Books, Log: s.Log}
-			if err := builds.StartedUnder(ctx, parent); err != nil {
+			if err := builds.StartedUnder(ctx, item); err != nil {
 				s.log().Warn("books: moving an approved request to building failed", "project", p.ID, "request", id, "err", err.Error())
 			}
 		}
@@ -771,7 +771,7 @@ func (s *BookRequests) reviewer(p Project) ident.ID {
 	return ident.ID(pid)
 }
 
-// UnitDone applies the request whose parent unit is u, now done, when every
+// UnitDone applies u's spec (UnitSpec), now u is done, when every
 // book it changes has no generated copy (books-lifecycle.md, "Applying").
 // A request it doesn't apply stays as it is, and Jam says why in its
 // conversation; one whose books have a copy applies when its build merges,
@@ -792,6 +792,9 @@ func (s *BookRequests) unitDone(ctx context.Context, u UnitState, tell bool) {
 // conversation what it did, once the project's lock is let go.
 func (s *BookRequests) unitDoneIn(ctx context.Context, p Project, u UnitState, tell bool) {
 	id := RequestID(u)
+	if rq, ok, err := UnitSpec(ctx, s.Books, u); err == nil && ok {
+		id = rq.ID
+	}
 	from := ident.ID(u.ID)
 	if u.Ref != nil {
 		from = ident.ID(u.Ref.Connection)

@@ -225,16 +225,19 @@ func (s *BookRequests) sweepMerges(ctx context.Context) {
 	}
 }
 
-// buildsFor is the requests u's pull requests may build: its parent unit's
-// and its own.
+// buildsFor is the requests u's pull requests may build: the specs of the
+// units over it, the farthest first, then its own (specs.md, "Building and
+// applying").
 func (s *BookRequests) buildsFor(u UnitState) []string {
-	var out []string
-	if u.Parent != "" && s.Units != nil {
-		if parent, ok := s.Units.Unit(u.Parent); ok {
-			out = append(out, RequestID(parent))
-		}
+	if s.Units == nil {
+		return []string{RequestID(u)}
 	}
-	return append(out, RequestID(u))
+	line := lineage(s.Units, u)
+	out := make([]string, 0, len(line))
+	for i := len(line) - 1; i >= 0; i-- {
+		out = append(out, RequestID(line[i]))
+	}
+	return out
 }
 
 // checkMerge checks pr, u's merged pull request, for requests to apply

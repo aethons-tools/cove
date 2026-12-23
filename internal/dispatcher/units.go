@@ -282,19 +282,19 @@ func (p unitsPass) unblocked(s jam.UnitState) bool {
 	return true
 }
 
-// approved reports whether s's parent unit's request, if it has one, lets
-// its build start: it isn't draft or proposed (books-lifecycle.md, "The
-// states"). A request that can't be read holds s until a later pass.
+// approved reports whether no spec holds s: neither its own spec nor that
+// of any unit over it is draft or proposed (specs.md, "The approval gate").
+// A spec that can't be read holds s until a later pass.
 func (p unitsPass) approved(ctx context.Context, s jam.UnitState) bool {
 	if p.requests == nil {
 		return true
 	}
-	rq, ok, err := jam.ParentRequest(ctx, p.units, p.requests, s)
+	_, held, err := jam.HoldingSpec(ctx, p.units, p.requests, s)
 	if err != nil {
-		p.log.Warn("requisitioner: reading a unit's request failed; holding it", "unit", s.Ref.Key, "err", err.Error())
+		p.log.Warn("requisitioner: reading a unit's spec failed; holding it", "unit", s.Ref.Key, "err", err.Error())
 		return false
 	}
-	return !ok || !jam.Unapproved(rq.State)
+	return !held
 }
 
 // liveSessions are the sessions with a live or recovering Instance: any

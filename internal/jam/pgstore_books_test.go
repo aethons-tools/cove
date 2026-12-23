@@ -4,10 +4,12 @@ package jam
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/books/bookstest"
+	"github.com/aethons-tools/cove/internal/ident"
 )
 
 // TestPgBookStore runs the books.Store contract suite on Postgres.
@@ -72,5 +74,53 @@ func TestPgBookStoreReplaceCheckedIsOneStep(t *testing.T) {
 	changed, err := bs.ReplaceChecked(ctx, prj, set("c2", "# Two\n"), nil, nil)
 	if err != nil || !changed {
 		t.Errorf("retry = %v, %v; want a change", changed, err)
+	}
+}
+
+// The move from requests to specs (0042_specs.sql) puts each request on its
+// parent unit: the unit of its project whose key, or, for a native unit,
+// whose id, is the request's id.
+func TestPgSpecsMigration(t *testing.T) {
+	ctx := context.Background()
+	s := openPgForUnits(t)
+	us, err := NewPgUnitStore(ctx, s.Pool(), nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const prj ident.ID = "prj_a"
+	keyed, err := us.Create(ctx, prj, &UnitRef{Connection: "con_lin", Key: "COV-1"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	native, err := us.Create(ctx, prj, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := us.Create(ctx, "prj_b", &UnitRef{Connection: "con_lin", Key: "COV-2"}, false); err != nil {
+		t.Fatal(err)
+	}
+	bs := NewPgBookStore(s.Pool(), bookstest.AsIs)
+	set := books.Set{Commit: "c1"}
+	for _, id := range []string{"COV-1", string(native.ID), "COV-2"} {
+		set.Requests = append(set.Requests, books.Request{ID: id, Config: []byte("title: x\n")})
+	}
+	if _, err := bs.Replace(ctx, string(prj), set); err != nil {
+		t.Fatal(err)
+	}
+	sql, err := migrationFiles.ReadFile("migrations/0042_specs.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	update, _, _ := strings.Cut(string(sql)[strings.Index(string(sql), "UPDATE book_requests"):], ";\n")
+	if _, err := s.Pool().Exec(ctx, update); err != nil {
+		t.Fatal(err)
+	}
+	for unit, want := range map[ident.ID]string{keyed.ID: "COV-1", native.ID: string(native.ID)} {
+		if rq, err := bs.Spec(ctx, string(prj), string(unit)); err != nil || rq.ID != want || rq.State != books.Approved {
+			t.Errorf("Spec(%s) = %q %s, %v; want %s, approved", unit, rq.ID, rq.State, err, want)
+		}
+	}
+	if rq, err := bs.Request(ctx, string(prj), "COV-2"); err != nil || rq.Unit != "" {
+		t.Errorf("COV-2, whose key is another project's unit's, is on %q (%v); want none", rq.Unit, err)
 	}
 }

@@ -44,6 +44,42 @@ func runWrites(t *testing.T, newStore func(t *testing.T) books.Store) {
 		}
 	})
 
+	t.Run("a request is the spec of its unit", func(t *testing.T) {
+		s := imported(t)
+		notFound(t, "Spec of an imported request's unit", func() error { _, err := s.Spec(ctx, prj, "wrk_1"); return err })
+		notFound(t, "Spec of no unit", func() error { _, err := s.Spec(ctx, prj, ""); return err })
+		r := mustRequest(t)(s.CreateRequest(ctx, prj, books.Request{ID: "COV-3", Unit: "wrk_3", Config: []byte("title: x\n")}))
+		if r.Unit != "wrk_3" {
+			t.Errorf("CreateRequest's Unit = %q; want wrk_3", r.Unit)
+		}
+		if got := mustRequest(t)(s.Spec(ctx, prj, "wrk_3")); got.ID != "COV-3" || got.Unit != "wrk_3" || got.State != books.Draft {
+			t.Errorf("Spec(wrk_3) = %+v; want COV-3, a draft", got)
+		}
+		if _, err := s.CreateRequest(ctx, prj, books.Request{ID: "COV-4", Unit: "wrk_3", Config: []byte("title: x\n")}); !errors.Is(err, books.ErrExists) {
+			t.Errorf("a second spec on wrk_3 = %v; want ErrExists", err)
+		}
+		mustRequest(t)(s.SetRequestState(ctx, prj, "COV-3", books.Proposed))
+		if got := mustRequest(t)(s.Spec(ctx, prj, "wrk_3")); got.State != books.Proposed || got.Version != 1 {
+			t.Errorf("Spec(wrk_3) after a move = %s, version %d; want proposed, version 1", got.State, got.Version)
+		}
+		// An import keeps each request it holds on its unit.
+		set := fixture("c2")
+		set.Requests = append(set.Requests, books.Request{ID: "COV-3", Config: []byte("title: x\n")})
+		replace(t, s, prj, set, true)
+		if got := mustRequest(t)(s.Spec(ctx, prj, "wrk_3")); got.ID != "COV-3" || got.State != books.Approved {
+			t.Errorf("Spec(wrk_3) after an import = %+v; want COV-3, approved", got)
+		}
+		replace(t, s, prj, set, false)
+		var got books.Request
+		if err := s.View(ctx, prj, func(r books.Reader) error {
+			var err error
+			got, err = r.Spec(ctx, prj, "wrk_3")
+			return err
+		}); err != nil || got.ID != "COV-3" {
+			t.Errorf("a View's Spec(wrk_3) = %q, %v; want COV-3", got.ID, err)
+		}
+	})
+
 	t.Run("the map's version and YAML", func(t *testing.T) {
 		s := imported(t)
 		m := mustMap(t, s)

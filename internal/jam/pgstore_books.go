@@ -262,6 +262,7 @@ func replaceRequestsTx(ctx context.Context, tx pgx.Tx, project string, reqs []bo
 	for _, r := range reqs {
 		r = books.Imported(r)
 		o, ok := old[r.ID]
+		r.Unit = o.Unit
 		delete(old, r.ID)
 		if ok && books.SameRequest(o, r) {
 			continue
@@ -292,8 +293,8 @@ func insertRequestTx(ctx context.Context, tx pgx.Tx, project string, r books.Req
 			return err
 		}
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO book_requests (project_id, id, config, check_state, state, version, author) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-		project, r.ID, nonNilBytes(r.Config), check, string(r.State), r.Version, r.Author); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO book_requests (project_id, id, unit_id, config, check_state, state, version, author) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+		project, r.ID, r.Unit, nonNilBytes(r.Config), check, string(r.State), r.Version, r.Author); err != nil {
 		return err
 	}
 	return insertRequestFilesTx(ctx, tx, project, r.ID, r.Files)
@@ -451,6 +452,33 @@ func (r pgBookReader) Request(ctx context.Context, project, id string) (books.Re
 	return out[0], nil
 }
 
+// Spec implements books.Store.
+func (r pgBookReader) Spec(ctx context.Context, project, unit string) (books.Request, error) {
+	if unit == "" {
+		return books.Request{}, books.ErrNotFound
+	}
+	var out []books.Request
+	err := r.snapshot(ctx, func(q pgx.Tx) error {
+		var id string
+		err := q.QueryRow(ctx, `SELECT id FROM book_requests WHERE project_id = $1 AND unit_id = $2`, project, unit).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		out, err = requestsQ(ctx, q, project, id)
+		return err
+	})
+	if err != nil {
+		return books.Request{}, fmt.Errorf("pgstore: books: spec: %w", err)
+	}
+	if len(out) == 0 {
+		return books.Request{}, books.ErrNotFound
+	}
+	return out[0], nil
+}
+
 // Map implements books.Store.
 func (r pgBookReader) Map(ctx context.Context, project string) (books.Map, error) {
 	var j []byte
@@ -492,7 +520,7 @@ type pgQuerier interface {
 // the one of id when id isn't "". It reads in several statements, so it
 // reads in a transaction: a snapshot (pgBookReader.snapshot) or a write's.
 func requestsQ(ctx context.Context, q pgx.Tx, project, id string) ([]books.Request, error) {
-	rows, err := q.Query(ctx, `SELECT id, config, check_state, state, version, author FROM book_requests WHERE project_id = $1 AND ($2 = '' OR id = $2) ORDER BY id COLLATE "C"`, project, id)
+	rows, err := q.Query(ctx, `SELECT id, unit_id, config, check_state, state, version, author FROM book_requests WHERE project_id = $1 AND ($2 = '' OR id = $2) ORDER BY id COLLATE "C"`, project, id)
 	if err != nil {
 		return nil, err
 	}
@@ -500,7 +528,7 @@ func requestsQ(ctx context.Context, q pgx.Tx, project, id string) ([]books.Reque
 		var req books.Request
 		var check []byte
 		var state string
-		if err := r.Scan(&req.ID, &req.Config, &check, &state, &req.Version, &req.Author); err != nil {
+		if err := r.Scan(&req.ID, &req.Unit, &req.Config, &check, &state, &req.Version, &req.Author); err != nil {
 			return req, err
 		}
 		req.State, req.Config = books.State(state), nilIfEmpty(req.Config)
@@ -668,7 +696,16 @@ func (s *PgBookStore) CreateRequest(ctx context.Context, project string, r books
 		} else if !errors.Is(err, books.ErrNotFound) {
 			return err
 		}
-		nr := books.Request{ID: r.ID, Config: r.Config, Files: r.Files, State: books.Draft, Version: 1, Author: r.Author}
+		if r.Unit != "" {
+			var n int
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM book_requests WHERE project_id = $1 AND unit_id = $2`, project, r.Unit).Scan(&n); err != nil {
+				return err
+			}
+			if n > 0 {
+				return books.ErrExists
+			}
+		}
+		nr := books.Request{ID: r.ID, Unit: r.Unit, Config: r.Config, Files: r.Files, State: books.Draft, Version: 1, Author: r.Author}
 		if err := insertRequestTx(ctx, tx, project, nr); err != nil {
 			return err
 		}

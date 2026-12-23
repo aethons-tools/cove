@@ -10,6 +10,7 @@ import (
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/books/anchors"
+	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/metafore/status"
 )
 
@@ -18,7 +19,7 @@ import (
 // map from Jam's store. Every route is a GET; nothing here writes.
 //
 //	GET /squawks/books/pages[?book=]                 book_pages
-//	GET /squawks/books/pages/{path}[?requests=]      book_read
+//	GET /squawks/books/pages/{path}[?requests=]      book_read (requests: request ids or items)
 //	GET /squawks/books/requests/{id}                 request_read
 //	GET /squawks/books/map                           map_read
 //
@@ -27,6 +28,7 @@ import (
 // BookReader serves the reading tools' routes from a books.Store.
 type BookReader struct {
 	Store books.Store
+	Units UnitStore // finds the unit an item names, for book_read's specs; nil: each is a request's id
 	Log   *slog.Logger
 }
 
@@ -171,8 +173,9 @@ func bookPages(bk books.Book, files []books.File) BookPagesBook {
 	return ob
 }
 
-// page answers a page's as-is text, or, with requests (ids, comma-separated,
-// or all), its text with them applied, as anchors.OverlayMarks applies them.
+// page answers a page's as-is text, or, with requests (ids or items whose
+// specs to apply, comma-separated, or all), its text with them applied, as
+// anchors.OverlayMarks applies them.
 func (b *BookReader) page(ctx context.Context, w http.ResponseWriter, project, page, requests string) {
 	folder, p, ok := strings.Cut(page, "/")
 	if !ok || folder == "" || !books.IsPage(p) {
@@ -197,7 +200,11 @@ func (b *BookReader) page(ctx context.Context, w http.ResponseWriter, project, p
 	if requests == "all" {
 		o = anchors.OverlayAllMarks(tree)
 	} else {
-		ids := strings.Split(requests, ",")
+		ids, err := SpecIDs(ctx, b.Units, b.Store, ident.ID(project), strings.Split(requests, ","))
+		if err != nil {
+			b.failed(w, err, "no books")
+			return
+		}
 		for _, id := range ids {
 			if tree.Requests[id] == nil && !tree.Broken[id] {
 				http.Error(w, "unknown request "+id, http.StatusNotFound)
