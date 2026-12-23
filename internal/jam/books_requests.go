@@ -41,13 +41,15 @@ type BookRequests struct {
 	Backstop time.Duration
 	Log      *slog.Logger
 
-	mu       sync.Mutex
-	projects map[ident.ID]*sync.Mutex // one per project: a change reads, works out, and writes with no other between
-	done     map[ident.ID]bool        // the units WatchUnits has seen done
-	merges   map[string]*mergeCheck   // the merged PRs checked for requests to apply, by mergeKey
-	follows  map[string]*copyFollow   // each copy's manifest followed on the default branch, by copyKey
-	branches map[string]string        // each repo's default branch, by repoKey
-	started  time.Time                // when WatchUnits started
+	mu        sync.Mutex
+	projects  map[ident.ID]*sync.Mutex // one per project: a change reads, works out, and writes with no other between
+	done      map[ident.ID]bool        // the units WatchUnits has seen done
+	merges    map[string]*mergeCheck   // the merged PRs checked for requests to apply, by mergeKey
+	follows   map[string]*copyFollow   // each copy's manifest followed on the default branch, by copyKey
+	branches  map[string]string        // each repo's default branch, by repoKey
+	waiting   bool                     // a building unit's merge was left unsettled (sweepMerges, checkMerge)
+	following sync.Mutex               // held while a copy's manifest is followed (followCopy): the sweep, a merge, and a push take turns
+	started   time.Time                // when WatchUnits started
 }
 
 // lock holds project's lock until the func it returns is called: each
@@ -775,16 +777,32 @@ func (s *BookRequests) unitDoneIn(ctx context.Context, p Project, u UnitState, t
 // those their merged pull requests built (books_apply_merge.go), from the
 // unit signals on bus, until ctx ends. A unit counts once each time it is
 // seen go done. A github push signal has it follow at once the copies'
-// manifests in the repo pushed (pushed). It sweeps every unit's merged
-// pull requests, and follows every copy's manifest on the default branch,
-// when it starts and every sweepEvery, for a merge or a push it missed or
-// couldn't check.
+// manifests in the repo pushed (pushed), from a subscription of its own,
+// taken in its own goroutine, so GitHub's signals never fill the unit
+// signals' buffer. It sweeps every unit's merged pull requests, and
+// follows every copy's manifest on the default branch, when it starts and
+// every sweepEvery, for a merge or a push it missed or couldn't check.
 func (s *BookRequests) WatchUnits(ctx context.Context, bus signal.Bus) {
 	s.mu.Lock()
 	s.started = time.Now()
 	s.mu.Unlock()
-	ch, cancel := bus.Subscribe(signal.Filter{Sources: []signal.Source{signal.SourceUnit, signal.SourceGitHub}})
+	ch, cancel := bus.Subscribe(signal.Filter{Sources: []signal.Source{signal.SourceUnit}})
 	defer cancel()
+	pushes, cancelPushes := bus.Subscribe(signal.Filter{Sources: []signal.Source{signal.SourceGitHub}})
+	defer cancelPushes()
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case sig, ok := <-pushes:
+				if !ok {
+					return
+				}
+				s.pushed(ctx, sig)
+			}
+		}
+	}()
 	s.sweepMerges(ctx)
 	last := time.Now()
 	sweep := time.NewTimer(s.sweepWait(last))
@@ -805,9 +823,6 @@ func (s *BookRequests) WatchUnits(ctx context.Context, bus signal.Bus) {
 			}
 			if sig.Unit != nil {
 				s.unitChanged(ctx, ident.ID(sig.Unit.Unit))
-			}
-			if sig.GitHub != nil {
-				s.pushed(ctx, sig)
 			}
 		}
 	}

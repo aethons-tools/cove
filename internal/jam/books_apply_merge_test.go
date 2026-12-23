@@ -906,8 +906,32 @@ func TestMergeSweepStretchesWhileSignalsAreHealthy(t *testing.T) {
 	if every, _ := f.rq.sweepEvery(); every != mergeRetry {
 		t.Errorf("signals stopped: every %s; want %s", every, mergeRetry)
 	}
+	f.rq.Health.Observe(pushSignal("main", manifestC1))
+	f.rq.Backstop = time.Minute
+	if every, _ := f.rq.sweepEvery(); every != mergeRetry {
+		t.Errorf("a backstop under %s: every %s; want %s", mergeRetry, every, mergeRetry)
+	}
+	f.rq.Backstop = time.Hour
+	f.commitManifest(manifestC1, "start.md sha256:"+strings.Repeat("b", 64)+" 2 ACME-7")
+	f.rq.sweepMerges(context.Background())
+	if every, _ := f.rq.sweepEvery(); every != mergeRetry {
+		t.Errorf("a check waiting: every %s; want %s, so it is tried again on time", every, mergeRetry)
+	}
 	f.rq.Health = nil
 	if every, _ := f.rq.sweepEvery(); every != mergeRetry {
 		t.Errorf("no health: every %s; want %s", every, mergeRetry)
+	}
+}
+
+// A push doesn't skip the wait of a listing that failed.
+func TestManifestPushKeepsTheBackoff(t *testing.T) {
+	f := newMergeFixture(t, books.Building)
+	ctx := context.Background()
+	f.repo.listFail = errors.New("github: HTTP 502")
+	f.commitManifest(manifestC1, "start.md "+f.start+" 2 ACME-7")
+	f.rq.sweepMerges(ctx)
+	f.rq.pushed(ctx, pushSignal("main", manifestC1))
+	if len(f.repo.afters) != 1 {
+		t.Errorf("listed %d times; want once, the push waiting as the sweep does", len(f.repo.afters))
 	}
 }

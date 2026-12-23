@@ -182,6 +182,7 @@ func (s *BookRequests) sweepMerges(ctx context.Context) {
 	}
 	units := s.Units.List(UnitFilter{})
 	s.mu.Lock()
+	s.waiting = false
 	for _, c := range s.merges {
 		c.seen = false
 	}
@@ -200,6 +201,13 @@ func (s *BookRequests) sweepMerges(ctx context.Context) {
 		}
 		if slices.ContainsFunc(s.buildsFor(u), func(id string) bool { return isBuilding(u.Project, id) }) {
 			s.unitMerges(ctx, u, true)
+			s.mu.Lock()
+			for _, pr := range u.PRs {
+				if c := s.merges[mergeKey(pr)]; c != nil && !c.settled {
+					s.waiting = true
+				}
+			}
+			s.mu.Unlock()
 		}
 	}
 }
@@ -241,6 +249,7 @@ func (s *BookRequests) checkMerge(ctx context.Context, u UnitState, pr UnitPR) {
 	}
 	c.checked(settled, err)
 	failures := c.failures
+	s.waiting = s.waiting || !c.settled
 	s.mu.Unlock()
 	if err == nil {
 		return
@@ -432,6 +441,8 @@ func (s *BookRequests) followCopies(ctx context.Context, p Project, now bool) {
 // waits, as a merge's does, unless now. It reports whether it listed the
 // commits.
 func (s *BookRequests) followCopy(ctx context.Context, p Project, folder string, now bool) bool {
+	s.following.Lock()
+	defer s.following.Unlock()
 	c := p.Books.Copies[folder]
 	i := slices.IndexFunc(p.Repos, func(r ProjectRepo) bool { return strings.EqualFold(r.Repo, c.Repo) })
 	if i < 0 {
@@ -534,7 +545,7 @@ func (s *BookRequests) pushed(ctx context.Context, sig signal.Signal) {
 				s.log().Warn("books requests: reading a repo's default branch failed; the sweep follows its copies", "project", p.Name, "repo", c.Repo, "error", err.Error())
 				continue
 			}
-			if g.Ref != branch || !s.followCopy(ctx, p, folder, true) {
+			if g.Ref != branch || !s.followCopy(ctx, p, folder, false) {
 				continue
 			}
 			s.mu.Lock()
@@ -572,13 +583,15 @@ func (s *BookRequests) defaultBranch(ctx context.Context, repo ProjectRepo) (str
 	return branch, nil
 }
 
-// sweepEvery is how often WatchUnits sweeps now: every Backstop while the
-// signals of each connection a copy is followed through are healthy, as
-// a push signal then wakes the check, else every mergeRetry. lapse, when
-// not zero, is when the first of them stops being healthy, so the sweep
-// may be due sooner.
+// sweepEvery is how often WatchUnits sweeps now: every Backstop, and no
+// more often than mergeRetry, while the signals of each connection a copy
+// is followed through are healthy, as a push signal then wakes the check,
+// and no check waits to be tried again (rechecking); else every
+// mergeRetry, so a check waiting is tried again once its wait is over.
+// lapse, when not zero, is when the first of them stops being healthy, so
+// the sweep may be due sooner.
 func (s *BookRequests) sweepEvery() (every time.Duration, lapse time.Time) {
-	if s.Health == nil || s.Backstop <= 0 {
+	if s.Health == nil || s.Backstop <= mergeRetry || s.rechecking() {
 		return mergeRetry, time.Time{}
 	}
 	conns := s.followedConnections()
@@ -597,12 +610,21 @@ func (s *BookRequests) sweepEvery() (every time.Duration, lapse time.Time) {
 	return s.Backstop, lapse
 }
 
+// rechecking reports whether a check waits to be tried again: a building
+// unit's merge, or a copy's commit, left unsettled.
+func (s *BookRequests) rechecking() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.waiting || slices.ContainsFunc(slices.Collect(maps.Values(s.follows)), func(f *copyFollow) bool { return f.tries > 0 && !f.settled })
+}
+
 // sweepWait is how long after now WatchUnits next looks at the sweep: when
 // it is due since the sweep at last, or sooner, when a connection's
-// signals stop being healthy, which shortens the interval.
+// signals stop being healthy, which shortens the interval; and at least
+// every mergeRetry, as a merge or a push may leave a check waiting since.
 func (s *BookRequests) sweepWait(last time.Time) time.Duration {
 	every, lapse := s.sweepEvery()
-	d := time.Until(last.Add(every))
+	d := min(time.Until(last.Add(every)), mergeRetry)
 	if !lapse.IsZero() {
 		d = min(d, time.Until(lapse)+time.Millisecond)
 	}
