@@ -85,8 +85,8 @@ let source = "";
 let internalEditable = false;
 
 // lockedKind says why the page editor locks a block, or undefined: team-only
-// content too in the first pass, as `:::internal` is edited in place only in
-// the second.
+// content too in the first pass, as team-only content is edited in place
+// only in the second.
 const lockedKind = (node: MdNode): string | undefined => locked(node, internalEditable);
 
 // lockedPlugin is the page editor's lock: it parses definition lists as the
@@ -271,14 +271,23 @@ const withInternal = files.filter((f) => hasTeamOnly(parsePage(fs.readFileSync(f
 const again = new Map((await runPass(withInternal)).map((r) => [r.page, r]));
 const second = first.map((r) => again.get(r.page) ?? r);
 
+// secondOwn is the changes of a page's second pass that its first pass
+// doesn't show: those to team-only content, and the blocks added that the
+// first pass didn't add.
+function secondOwn(r: PageResult): Change[] {
+  const added = new Set(first.find((f) => f.page === r.page)?.changes.filter((c) => !c.before).map((c) => c.after));
+  return r.changes.filter((c) => c.inner || (!c.before && !added.has(c.after)));
+}
+
 if (mode === "check") {
   // Every block of the first pass that came back changed, and the second
-  // pass's own: the `:::internal` blocks' fences and inner blocks, and the
-  // blocks with `:internal[]` in a line, which the first pass locks.
+  // pass's own: the `:::internal` blocks' fences and inner blocks, the
+  // blocks with `:internal[]` in a line, which the first pass locks, and the
+  // blocks added that the first pass didn't add.
   const bad = [
     ...first.flatMap((r) => r.error ? [`${r.page}: failed to import: ${r.error}`] : r.changes.map((c) => checkLine(r.page, c))),
     ...[...again.values()].flatMap((r) => r.error ? [`${r.page} (team-only content edited in place): failed to import: ${r.error}`]
-      : r.changes.filter((c) => c.inner).map((c) => checkLine(`${r.page} (team-only content edited in place)`, c))),
+      : secondOwn(r).map((c) => checkLine(`${r.page} (team-only content edited in place)`, c))),
   ];
   for (const line of bad) console.log(line);
   console.log(bad.length
@@ -393,7 +402,7 @@ const lines = [
   "",
   `**${verdict(t1)}** with team-only content locked: ${summary(t1)}.`,
   "",
-  `**${verdict(t2)}** with \`:::internal\` edited in place: ${summary(t2)}.`,
+  `**${verdict(t2)}** with team-only content edited in place: ${summary(t2)}.`,
   "",
   `Team-only content edited in place (the second pass): ${innerLine} ${turns}`,
   "",
@@ -424,7 +433,7 @@ const lines = [
   "| Pass | Verdict | Pages | Failed to import | Blocks | Locked | Unmatched (unlocked) | Share | Locked not verbatim |",
   "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
   passRow("Team-only content locked", t1),
-  passRow("`:::internal` edited in place", t2),
+  passRow("Team-only content edited in place", t2),
   "",
   "## Kinds of change",
   "",
@@ -474,7 +483,7 @@ const said = (name: string, t: ReturnType<typeof totals>) => console.log(`${verd
   `${t.unmatched}/${t.unlocked} unlocked blocks unmatched (${pct(t.share)}, threshold ${pct(THRESHOLD)}); ` +
   `${t.lockedBad}/${t.locked} locked blocks not verbatim; ${t.failed.length}/${first.length} pages failed to import`);
 said("team-only content locked", t1);
-said("`:::internal` edited in place", t2);
+said("team-only content edited in place", t2);
 console.log(`Inside \`:::internal\`: ${innerLine}`);
 console.log(turns);
 console.log("Worst kinds of change (team-only content locked):");

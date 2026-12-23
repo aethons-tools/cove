@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { BookRequest, BooksView } from "../../api/types";
-import { draftFor, imagePath, ops, refusedAt, relative, resolveSrc, type EditSession } from "./session";
+import { draftFor, imagePath, ops, refusedAt, relative, resolveSrc, unsaved, type EditSession } from "./session";
 
 const view = { project: "jam", commit: "", books: [], requests: [{ id: "COV-1", title: "One" }, { id: "COV-2", title: "Two" }, { id: "COV-3", title: "Three" }] } as BooksView;
 const req = (id: string, config: string) => ({ id, config, files: [], findings: [], lifecycle: "draft", version: 1, title: "", moves: [] }) as BookRequest;
@@ -43,6 +43,15 @@ describe("an edit session", () => {
     ]), files: new Map([["help/images/a.png", file], ["help/images/b.png", file], ["help/images/c.png", file]]) };
     // b.png was added to b.md, then deleted from it.
     expect(ops(s).filter((o) => o.op === "add-file").map((o) => o.path)).toEqual(["help/images/a.png", "help/images/c.png"]);
+  });
+
+  it("has nothing unsaved when the only image added was deleted from its page again", () => {
+    const s: EditSession = { id: "COV-1", version: 3, after: [], drafts: new Map([
+      ["help/b.md", { front: "", loaded: "# B\n", text: "# B\n" }],
+    ]), files: new Map([["help/images/b.png", { data: "AAAA", url: "blob:x" }]]) };
+    expect(unsaved(s)).toBe(false);
+    s.drafts.get("help/b.md")!.text = "# B\n\n![B](images/b.png)\n";
+    expect(unsaved(s)).toBe(true);
   });
 
   it("places a refusal on the page its op names, and on the anchor it names", () => {

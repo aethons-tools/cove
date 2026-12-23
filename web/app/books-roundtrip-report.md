@@ -2,11 +2,11 @@
 
 # MDXEditor round trip of the books
 
-**PASS** with team-only content locked: 0 of 4103 blocks outside the locked kinds came back unmatched (0.00%; the threshold is 1.00%), 0 of 88 locked blocks didn't come back verbatim, and 0 of 203 pages failed to import.
+**PASS** with team-only content locked: 0 of 4127 blocks outside the locked kinds came back unmatched (0.00%; the threshold is 1.00%), 0 of 74 locked blocks didn't come back verbatim, and 0 of 203 pages failed to import.
 
-**PASS** with `:::internal` edited in place: 0 of 4211 blocks outside the locked kinds came back unmatched (0.00%; the threshold is 1.00%), 0 of 52 locked blocks didn't come back verbatim, and 0 of 203 pages failed to import.
+**PASS** with team-only content edited in place: 0 of 4236 blocks outside the locked kinds came back unmatched (0.00%; the threshold is 1.00%), 0 of 37 locked blocks didn't come back verbatim, and 0 of 203 pages failed to import.
 
-Team-only content edited in place (the second pass): 37 `:::internal` blocks, 71 inner blocks (and 1 locked in them), 0 unmatched inner blocks, 0 fences not as they were, and 0 blocks with `:internal[]` in a line, 0 of them unmatched. Worst kinds of change: none. Both passes pass.
+Team-only content edited in place (the second pass): 37 `:::internal` blocks, 72 inner blocks (and 0 locked in them), 0 unmatched inner blocks, 0 fences not as they were, and 0 blocks with `:internal[]` in a line, 0 of them unmatched. Worst kinds of change: none. Both passes pass.
 
 `@mdxeditor/editor` 4.6.5, with the headings, lists, quote, link, image, table, thematic break, code block, front matter and directives plugins, and the locked block.
 
@@ -20,14 +20,14 @@ Settings used:
 
 A nested editor (a table cell, a `:::note`'s or a `:::internal`'s content) writes its content back through Lexical only when it loses focus, as after a person's edit there: each one is blurred, innermost first, before the Markdown is taken, so all of the page makes the trip.
 
-A top-level block is locked when it is, or holds, a request anchor (`mf-*`), a definition list, or a `mermaid` fence, and, in the first pass, team-only content (`:::internal`, or `:internal[]` in a line): a `locked` directive node keeps its Markdown as it is. In the second pass a `:::internal` block is edited in place: its fences and the blocks in it are matched as the page's are, and a block in it that holds one of the locked kinds is locked; so is a top-level block with `:internal[]` in a line, matched as any other. Locked in the first pass: definition list 37, team-only 36, request anchor 15; in the second: definition list 37, request anchor 15 (no page has a `mermaid` fence).
+A top-level block is locked when it is, or holds, a request anchor (`mf-*`), a definition list, or a `mermaid` fence, and, in the first pass, team-only content (`:::internal`, or `:internal[]` in a line): a `locked` directive node keeps its Markdown as it is. In the second pass a `:::internal` block is edited in place: its fences and the blocks in it are matched as the page's are, and a block in it that holds one of the locked kinds is locked; so is a top-level block with `:internal[]` in a line, matched as any other. Locked in the first pass: definition list 37, team-only 37; in the second: definition list 37 (no page has a `mermaid` fence).
 
 ## Totals
 
 | Pass | Verdict | Pages | Failed to import | Blocks | Locked | Unmatched (unlocked) | Share | Locked not verbatim |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Team-only content locked | PASS | 203 | 0 | 4191 | 88 | 0 | 0.00% | 0 |
-| `:::internal` edited in place | PASS | 203 | 0 | 4263 | 52 | 0 | 0.00% | 0 |
+| Team-only content locked | PASS | 203 | 0 | 4201 | 74 | 0 | 0.00% | 0 |
+| Team-only content edited in place | PASS | 203 | 0 | 4273 | 37 | 0 | 0.00% | 0 |
 
 ## Kinds of change
 
@@ -48,7 +48,7 @@ The first pass's numbers, and the second's for the pages with team-only content:
 | Page | Blocks | Locked | Unmatched | Locked not verbatim | `:::internal` | Inner blocks | Inner unmatched |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `architecture/DEVELOPMENT.md` | 55 | 0 | 0 | 0 | | | |
-| `architecture/INDEX.md` | 4 | 1 | 0 | 0 | | | |
+| `architecture/INDEX.md` | 4 | 0 | 0 | 0 | | | |
 | `architecture/OVERVIEW.md` | 54 | 0 | 0 | 0 | | | |
 | `architecture/TODO.md` | 3 | 0 | 0 | 0 | | | |
 | `architecture/decisions/0001-strands-harness.md` | 16 | 1 | 0 | 0 | | | |
@@ -67,7 +67,7 @@ The first pass's numbers, and the second's for the pages with team-only content:
 | `architecture/usage/build-tools/tools.md` | 8 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam-colima/INDEX.md` | 4 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam-colima/docker-in-sandbox.md` | 38 | 0 | 0 | 0 | | | |
-| `architecture/usage/jam-colima/host.md` | 47 | 0 | 0 | 0 | | | |
+| `architecture/usage/jam-colima/host.md` | 48 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam-colima/live-test.md` | 9 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam-hub/INDEX.md` | 4 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam-hub/gcp.md` | 17 | 0 | 0 | 0 | | | |
@@ -75,7 +75,7 @@ The first pass's numbers, and the second's for the pages with team-only content:
 | `architecture/usage/jam-studio-agent/INDEX.md` | 5 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam-studio-agent/attach.md` | 23 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam-studio-agent/open-episode.md` | 20 | 0 | 0 | 0 | | | |
-| `architecture/usage/jam/INDEX.md` | 11 | 1 | 0 | 0 | | | |
+| `architecture/usage/jam/INDEX.md` | 11 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/alarms.md` | 13 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/app-scope.md` | 17 | 1 | 0 | 0 | | | |
 | `architecture/usage/jam/app-tokens.md` | 30 | 0 | 0 | 0 | | | |
@@ -84,11 +84,11 @@ The first pass's numbers, and the second's for the pages with team-only content:
 | `architecture/usage/jam/attachments.md` | 16 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/backup.md` | 24 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/books-copy.md` | 27 | 0 | 0 | 0 | | | |
-| `architecture/usage/jam/books-lifecycle.md` | 33 | 0 | 0 | 0 | | | |
-| `architecture/usage/jam/books-map.md` | 19 | 1 | 0 | 0 | | | |
-| `architecture/usage/jam/books-requests.md` | 28 | 0 | 0 | 0 | | | |
-| `architecture/usage/jam/books-view.md` | 23 | 1 | 0 | 0 | | | |
-| `architecture/usage/jam/books.md` | 34 | 1 | 0 | 0 | | | |
+| `architecture/usage/jam/books-lifecycle.md` | 35 | 0 | 0 | 0 | | | |
+| `architecture/usage/jam/books-map.md` | 19 | 0 | 0 | 0 | | | |
+| `architecture/usage/jam/books-requests.md` | 34 | 0 | 0 | 0 | | | |
+| `architecture/usage/jam/books-view.md` | 23 | 0 | 0 | 0 | | | |
+| `architecture/usage/jam/books.md` | 35 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/collaboration-sharing.md` | 6 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/collaboration.md` | 34 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/comms-addressing.md` | 37 | 0 | 0 | 0 | | | |
@@ -140,7 +140,7 @@ The first pass's numbers, and the second's for the pages with team-only content:
 | `architecture/usage/jam/pr-watcher.md` | 22 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/previews.md` | 25 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/project-members.md` | 14 | 0 | 0 | 0 | | | |
-| `architecture/usage/jam/projects.md` | 18 | 1 | 0 | 0 | | | |
+| `architecture/usage/jam/projects.md` | 18 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/prompt-cache.md` | 22 | 1 | 0 | 0 | 1 | 2 | 0 |
 | `architecture/usage/jam/push-delivery.md` | 12 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/push.md` | 29 | 0 | 0 | 0 | | | |
@@ -174,7 +174,7 @@ The first pass's numbers, and the second's for the pages with team-only content:
 | `architecture/usage/jam/standing-sessions.md` | 35 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/standing-state.md` | 9 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/standing-upgrade.md` | 19 | 0 | 0 | 0 | | | |
-| `architecture/usage/jam/status-page.md` | 22 | 1 | 0 | 0 | | | |
+| `architecture/usage/jam/status-page.md` | 22 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/status-view.md` | 40 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/structured-turn-end.md` | 37 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/studio-kit-migration.md` | 7 | 0 | 0 | 0 | | | |
@@ -190,7 +190,7 @@ The first pass's numbers, and the second's for the pages with team-only content:
 | `architecture/usage/jam/ui-kit-pages.md` | 9 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/ui-old-links.md` | 7 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/ui-pages.md` | 30 | 0 | 0 | 0 | | | |
-| `architecture/usage/jam/ui-projects.md` | 11 | 3 | 0 | 0 | | | |
+| `architecture/usage/jam/ui-projects.md` | 11 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/ui.md` | 26 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/vertex.md` | 18 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/vscode-checklist.md` | 19 | 0 | 0 | 0 | | | |
@@ -203,7 +203,7 @@ The first pass's numbers, and the second's for the pages with team-only content:
 | `architecture/usage/jam/work-log-history.md` | 5 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/work-unit-stream.md` | 26 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/work-units.md` | 21 | 0 | 0 | 0 | | | |
-| `architecture/web-app.md` | 22 | 1 | 0 | 0 | | | |
+| `architecture/web-app.md` | 22 | 0 | 0 | 0 | | | |
 | `help/commands/build-tools/command-syntax.md` | 13 | 0 | 0 | 0 | | | |
 | `help/commands/build-tools/index.md` | 5 | 0 | 0 | 0 | | | |
 | `help/commands/index.md` | 6 | 0 | 0 | 0 | | | |
@@ -235,7 +235,7 @@ The first pass's numbers, and the second's for the pages with team-only content:
 | `help/configuration/destination.md` | 27 | 2 | 0 | 0 | 1 | 2 | 0 |
 | `help/configuration/kits.md` | 36 | 4 | 0 | 0 | 1 | 2 | 0 |
 | `help/configuration/model-specs.md` | 21 | 3 | 0 | 0 | 1 | 2 | 0 |
-| `help/configuration/projects.md` | 58 | 5 | 0 | 0 | 1 | 2 | 0 |
+| `help/configuration/projects.md` | 58 | 3 | 0 | 0 | 1 | 2 | 0 |
 | `help/configuration/roles.md` | 34 | 5 | 0 | 0 | 1 | 2 | 0 |
 | `help/configuration/users.md` | 25 | 2 | 0 | 0 | 1 | 2 | 0 |
 | `help/conventions/index.md` | 19 | 0 | 0 | 0 | | | |
@@ -248,8 +248,8 @@ The first pass's numbers, and the second's for the pages with team-only content:
 | `help/inbox/whiteboards.md` | 21 | 1 | 0 | 0 | 1 | 2 | 0 |
 | `help/index.md` | 5 | 0 | 0 | 0 | | | |
 | `help/projects/agent-context.md` | 19 | 1 | 0 | 0 | 1 | 2 | 0 |
-| `help/projects/change-a-book.md` | 18 | 1 | 0 | 0 | 1 | 1 | 0 |
-| `help/start/signing-in.md` | 39 | 3 | 0 | 0 | 1 | 2 | 0 |
+| `help/projects/change-a-book.md` | 18 | 1 | 0 | 0 | 1 | 2 | 0 |
+| `help/start/signing-in.md` | 39 | 2 | 0 | 0 | 1 | 2 | 0 |
 
 ## Changed blocks
 
