@@ -226,13 +226,14 @@ func markPad(lead string) string {
 
 // unlabel returns a text directive's label as the text it holds: the
 // character references label writes for a bracket or backslash (&#91; &#93;
-// &#92;) turned back, but in code and in the labels of the marks in it.
+// &#92;) turned back, but in code, a bare URL, and the labels of the marks
+// in it.
 func unlabel(s string) string {
 	if !strings.Contains(s, "&#") {
 		return s
 	}
 	var skip []Span
-	skip = append(skip, codeSpans(s)...)
+	skip = append(skip, rawSpans(s)...)
 	marks, _ := FindMarks(s)
 	for _, m := range marks {
 		skip = append(skip, Span{m.Start, m.End})

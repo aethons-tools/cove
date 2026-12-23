@@ -16,7 +16,7 @@ import (
 // OverlayMarks returns b's pages with the requests ids names applied, and
 // the requests in their after with them.
 func OverlayMarks(b MarkBooks, ids []string) *Overlaid {
-	return overlayMarks(b, ids)
+	return overlayOnMarks(b, ids)
 }
 
 // OverlayAllMarks returns b's pages with every request that can be applied
@@ -24,10 +24,10 @@ func OverlayMarks(b MarkBooks, ids []string) *Overlaid {
 // left out.
 func OverlayAllMarks(b MarkBooks) *Overlaid {
 	ids := sortedKeys(b.Requests)
-	return overlayMarks(b, append(ids, sortedKeys(b.Broken)...))
+	return overlayOnMarks(b, append(ids, sortedKeys(b.Broken)...))
 }
 
-func overlayMarks(b MarkBooks, ids []string) *Overlaid {
+func overlayOnMarks(b MarkBooks, ids []string) *Overlaid {
 	res := analyzeMarks(b)
 	o := &Overlaid{Pages: map[string]string{}, Marked: map[string]string{}, Files: map[string]string{}, Applied: []string{}, Left: []Left{}, Changes: map[string]Changes{}}
 	leave := func(req, reason string, with []string) {
