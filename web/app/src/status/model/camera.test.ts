@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { jamMap } from "./fixture";
-import { overview, type Vec3, type View, zoomed } from "./camera";
+import { overview, projector, type Vec3, type View, zoomed } from "./camera";
 import { sceneOf } from "./scene";
 
 const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -60,5 +60,23 @@ describe("zoomed", () => {
   it("clamps zoom to 0.6× and 3×", () => {
     expect(zoomed(v, 10)).toEqual(zoomed(v, 3));
     expect(zoomed(v, 0.1)).toEqual(zoomed(v, 0.6));
+  });
+});
+
+describe("projector", () => {
+  it("puts points where three's perspective camera does, in pixels", () => {
+    const v = zoomed(overview(scene, 1.6, 35), 1.7);
+    const at = projector(v, 1600, 1000, 35);
+    for (const p of [[0, 0, 0], [11.6, 1, 11], [-4.6, 0.3, 7], [5.5, 0, 5.5]] as Vec3[]) {
+      const [x, y] = ndc(v, 1.6, 35, p);
+      expect(at(p).x).toBeCloseTo((x + 1) * 800, 6);
+      expect(at(p).y).toBeCloseTo((1 - y) * 500, 6);
+    }
+  });
+
+  it("spans more pixels per unit nearer the camera", () => {
+    const at = projector(overview(scene, 1.6, 35), 1600, 1000, 35);
+    expect(at([11, 0, 11]).scale).toBeGreaterThan(at([0, 0, 0]).scale);
+    expect(at([11, 0, 11]).depth).toBeLessThan(at([0, 0, 0]).depth);
   });
 });

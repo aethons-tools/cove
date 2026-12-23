@@ -95,3 +95,12 @@
 .model .overlay .lbl { padding: 2px 4px; border: 0; background: none; font: 600 13px/1 system-ui, sans-serif; color: transparent; white-space: nowrap; translate: -50% -50%; }
 .model .overlay .pin { width: 16px; height: 16px; padding: 0; border: 2px solid transparent; border-radius: 50%; background: none; translate: -50% -50%; }
 .model .overlay .pin.hl, .model .overlay button:focus-visible { border-color: #fff; outline: 2px solid #5aa9ff; }
+.svgmap { position: relative; width: 100%; height: 100%; overflow: hidden; }
+.svgmap svg { display: block; }
+.svgmap [role="button"] { cursor: pointer; outline: none; }
+.svgmap .slab:hover .top { stroke: #9a96a0; stroke-width: 1.5; }
+.svgmap .slab.sel .top, .svgmap .slab:focus-visible .top { stroke: #5aa9ff; stroke-width: 2; }
+.svgmap .pin:focus-visible circle, .svgmap .pin:focus-visible ellipse { stroke: #5aa9ff; stroke-width: 2; }
+.svgmap .pulse { transform-box: fill-box; transform-origin: center; animation: svgmap-pulse 1.6s ease-in-out infinite; }
+@keyframes svgmap-pulse { 50% { transform: scale(1.25); } }
+@media (prefers-reduced-motion: reduce) { .svgmap .pulse { animation: none; } }

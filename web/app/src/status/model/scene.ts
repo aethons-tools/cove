@@ -6,7 +6,7 @@
 import type { StatusDistrict } from "../../api/types";
 import type { Marker } from "../IsoMap";
 import { bounds, box, type Bounds, type Box } from "../iso";
-import { MORNING, statusOf } from "../statuses";
+import { BLOCKER_COLOR, MORNING, STATUS, statusOf } from "../statuses";
 
 export type Vec3 = [number, number, number];
 
@@ -89,7 +89,7 @@ export function sceneOf(districts: StatusDistrict[], links: string[][]): Scene {
 // from the left of the view (the camera looks from the +x +z corner, so its
 // left is high z): done, in review, in progress and on in MORNING's order,
 // then outside blockers. Markers on a district the map lacks are left out.
-export function pinsOf(districts: StatusDistrict[], markers: Map<string, Marker[]>): { marker: Marker; at: Vec3; district: string }[] {
+export function pinsOf(districts: StatusDistrict[], markers: Map<string, Marker[]>): Pin[] {
   return districts.flatMap((d) => {
     const groups = new Map<number, Marker[]>();
     for (const m of markers.get(d.id) ?? []) {
@@ -132,3 +132,27 @@ function columns(b: Box, counts: number[]): [number, number][][] {
 
 // rank is a marker's place in a district's timeline.
 const rank = (m: Marker) => m.kind === "blocker" ? MORNING.length : MORNING.indexOf(statusOf(m.t));
+
+// Pin is one marker where it stands.
+export type Pin = { marker: Marker; at: Vec3; district: string };
+
+// R is a ball's radius on an uncrowded district; a crowded one shrinks its
+// balls so they never touch.
+export const R = 0.15;
+
+export const colorOf = (m: Marker) => m.kind === "blocker" ? BLOCKER_COLOR : STATUS[statusOf(m.t)].color;
+
+// radii is each district's ball radius: R, or less where its markers stand
+// closer than 2.5 R.
+export function radii(pins: Pin[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const p of pins) {
+    let r = out.get(p.district) ?? R;
+    for (const q of pins) {
+      if (q === p || q.district !== p.district) continue;
+      r = Math.min(r, Math.hypot(p.at[0] - q.at[0], p.at[2] - q.at[2]) / 2.5);
+    }
+    out.set(p.district, r);
+  }
+  return out;
+}

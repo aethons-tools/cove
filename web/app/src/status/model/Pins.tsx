@@ -1,36 +1,15 @@
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import type { Group } from "three";
-import type { Marker } from "../IsoMap";
-import { BLOCKER_COLOR, STATUS, statusOf } from "../statuses";
+import { statusOf } from "../statuses";
 import { markerId } from "./Overlay";
-import type { Vec3 } from "./scene";
+import { colorOf, R, radii, type Pin } from "./scene";
 
-export type Pin = { marker: Marker; at: Vec3; district: string };
+export type { Pin } from "./scene";
 
-// R is a ball's radius on an uncrowded district; a crowded one shrinks its
-// balls so they never touch.
-const R = 0.15;
 // PULSE is an in-progress ball's breath: its period in seconds, the scale it
 // swells to, and the frame rate it's drawn at.
 const PULSE = { period: 1.6, swell: 1.25, fps: 15 };
-
-const colorOf = (m: Marker) => m.kind === "blocker" ? BLOCKER_COLOR : STATUS[statusOf(m.t)].color;
-
-// radii is each district's ball radius: R, or less where its markers stand
-// closer than 2.5 R.
-function radii(pins: Pin[]): Map<string, number> {
-  const out = new Map<string, number>();
-  for (const p of pins) {
-    let r = out.get(p.district) ?? R;
-    for (const q of pins) {
-      if (q === p || q.district !== p.district) continue;
-      r = Math.min(r, Math.hypot(p.at[0] - q.at[0], p.at[2] - q.at[2]) / 2.5);
-    }
-    out.set(p.district, r);
-  }
-  return out;
-}
 
 // Pins is the markers on the 3D map: a done ticket a flat dot on its
 // district's top, being built in; anything else a ball resting on it, in its
