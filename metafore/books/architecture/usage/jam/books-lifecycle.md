@@ -16,10 +16,6 @@ asks for a review and an approval,
 and applies the request to its store when the request is built.
 The design is `docs/superpowers/specs/2026-12-21-protophor-in-jam-design.md`, §3.
 
-A request is a work item's spec ([](specs.md)):
-that page owns how a spec sits on its item, the approval gate, and the spec tools,
-and this one how its text is edited and applied.
-
 ## The states
 
 | State | Means | Moves to it |

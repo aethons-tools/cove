@@ -30,18 +30,9 @@ The unit's state holds:
 * **Reported state:** the unit's state as last reported
   (`in-progress`, `in-review`, `needs-input`, `blocked`, or `done`), and when.
 
-
-
-
-
-
-
-Most work items will also have a **spec**: the set of changes to the project's books that describe the result of the work item ([](specs.md)). The spec also keeps its own lifecycle state to track how it moves through the process.
-
 The API below, the rail's `WorkRow.state`, the Requisitioner, and the [PR watcher](#the-pr-watcher) read it.
 
 ## Writes
-
 
 * **A worker swap.**
   When a session becomes the unit's worker (`Intercom.ownTicketChannel`, at raise and at serve start),

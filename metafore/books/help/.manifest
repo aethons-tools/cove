@@ -117,7 +117,7 @@ inbox/composer.md sha256:e8469cde18d062c69080ae61b37142bde54a5095f3d82095bebfb85
 inbox/session.md sha256:24d3fc5fe63136145efd4d697e1b765cd0e34119b3e187cbd5d9fa376d7f0320 2 -
 inbox/whiteboards.md sha256:78513835c911f8ed100e10fbfc9460499a8dbe7c9e7ff58f765c9f5bd3858d14 2 -
 index.md sha256:c2ea6b1bead0617a301cb9d12a8fb96ecd2015ac7d11d77ac3be6ceec8616bd0 2 -
-nav.md sha256:c84fcdfd36ae4cc116469ae40b9bb9806cd1d6317b4269107128aa3460b58ccd 3 COV-975
+nav.md sha256:cfd0c39efef1302d279d7ec3c7d743755dd7bbe69563bc8ed8128864d0691bb1 2 -
 projects/agent-context.md sha256:b501a5ac6f92547ce243783cb0dbc4e493e2597fbefc0552f68a419908bdfe04 2 -
 projects/change-a-book.md sha256:eb219996510a8b7916bf1ec8cf735dea8b263be953127f7ff278c5ba7911bb4b 2 -
 projects/images/agent-context-edit.png sha256:9b9a0e56383ef053035d3695d1150104ab04862d7e2d26e1798d53ee8da97bbf 1 -
@@ -126,4 +126,3 @@ projects/images/books-edit.png sha256:f2be5ef9fbedb3d2e71f8e6530b33aa331dd439b50
 projects/images/project-page.png sha256:fe79f205bc9918e6891d33d3a4a6b8aab86c55f527e96b8dc944fe306ee19549 1 -
 projects/nav.md sha256:1ec8a5797e19ea3aa6149723a245aed70a53359b3cda052da2c7146d3644aea1 1 -
 start/signing-in.md sha256:524c196d54765746a3301cc13ad4378652f75befe33b50b7331a43a69bcf000d 3 -
-work/specs.md sha256:044b75d5cfbc4dedbd8a2f1300f3f564035d68bd6d40b4ad0509207f2ac7908c 1 COV-975

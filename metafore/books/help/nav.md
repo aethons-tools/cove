@@ -1,6 +1,3 @@
-* Work management
-  * [Work item specs](work/specs.md)
-
 * [About this manual](index.md)
 * [Signing in and finding your way](start/signing-in.md)
 * [Glossary](glossary.md)
