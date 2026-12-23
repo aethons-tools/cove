@@ -12,9 +12,9 @@ import (
 	"github.com/aethons-tools/cove/internal/metafore/status"
 )
 
-// Cove's own map.yml reads with no finding.
+// Cove's map.yml, as it stood in git before Jam held it, reads with no finding.
 func TestParseMapCove(t *testing.T) {
-	yml, err := os.ReadFile("../../metafore/map.yml")
+	yml, err := os.ReadFile("testdata/cove-map.yml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,6 +271,28 @@ func TestCheckFindings(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A front entry's finding is at its field in request.yml, and a stale one
+// names the page and the field in the request's state.
+func TestCheckFrontFindings(t *testing.T) {
+	zero := "sha256:" + strings.Repeat("0", 64)
+	s := newCheckSet()
+	s.extra["front.md"] = "---\nsummary: Old.\n---\n# Front\n"
+	s.requests["COV-1"] += "front:\n  help/front.md:\n    summary:\n      anchored: " + zero + "\n      text: New.\n    owns:\n      text: x\n"
+	fs, states := books.Check(s.set())
+	var got []string
+	for _, f := range fs {
+		got = append(got, fmt.Sprintf("%s %s:%d", f.Code, f.File, f.Line))
+	}
+	want := []string{"stale metafore/requests/COV-1/request.yml:9"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("findings = %q, want %q", got, want)
+	}
+	stale := []status.Stale{{Page: "help/front.md", Field: "summary", Anchored: zero, Actual: anchors.Hash("Old.")}}
+	if st := states["COV-1"]; !reflect.DeepEqual(st.Stale, stale) || st.Ready {
+		t.Fatalf("state = %+v", st)
 	}
 }
 

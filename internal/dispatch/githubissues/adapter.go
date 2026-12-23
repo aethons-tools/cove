@@ -49,15 +49,24 @@ func (c *Client) repoOf(n adapterIssue) string {
 }
 
 // apiBase is the REST API root that served n, from its repository_url
-// ({base}/repos/{owner}/{repo}): https://api.github.com on github.com,
+// ({base}/repos/{owner}/{repo}, cut at its last three segments, so an owner
+// named repos still reads): https://api.github.com on github.com,
 // https://{host}/api/v3 on GitHub Enterprise. api when the payload doesn't
 // say.
 func apiBase(n adapterIssue) string {
-	i := strings.LastIndex(n.RepositoryURL, "/repos/")
-	if i <= 0 || ticketkey.ValidRepo(n.RepositoryURL[i+len("/repos/"):]) != nil {
+	u := n.RepositoryURL
+	i := strings.LastIndex(u, "/")
+	if i > 0 {
+		i = strings.LastIndex(u[:i], "/")
+	}
+	if i <= 0 || ticketkey.ValidRepo(u[i+1:]) != nil {
 		return api
 	}
-	return n.RepositoryURL[:i]
+	base, ok := strings.CutSuffix(u[:i], "/repos")
+	if !ok || base == "" {
+		return api
+	}
+	return base
 }
 
 // adapterStatus is n's status and state name: as boardState maps them,

@@ -202,22 +202,11 @@ type Set struct {
 	MapYAML  []byte      // map.yml as written, when Map isn't nil
 }
 
-// Store keeps each project's books, requests, and map. A project is its id.
-// Lists come sorted: books by folder, files by path, requests by id, and
-// revisions oldest first. Each write is one transaction: it all happens,
-// or none of it. The write methods other than Replace need the project to
-// have been imported (ErrNotFound otherwise), and a request by id
-// (ErrNotFound for one it doesn't have).
-type Store interface {
-	// Replace replaces the project's whole set with set, in one step: a
-	// book, file, or request set doesn't hold is gone (a file's revisions
-	// with it), and a file whose as-is text or bytes differ from its latest
-	// revision gets a new one, recorded with set.Commit. Each request set
-	// holds is Approved, at version 1, with no author; a map that changes
-	// (or goes) raises the map's version. changed reports whether any
-	// record changed besides the commit; importing the same tree twice
-	// changes nothing. It leaves the Check findings alone.
-	Replace(ctx context.Context, project string, set Set) (changed bool, err error)
+// Reader reads each project's books, requests, and map. A project is its
+// id. Lists come sorted: books by folder, files by path, requests by id,
+// and revisions oldest first. Each read is of one moment: no write lands
+// halfway through it.
+type Reader interface {
 	// Commit is the commit of the project's last import (ErrNotFound when
 	// it has none).
 	Commit(ctx context.Context, project string) (string, error)
@@ -247,7 +236,38 @@ type Store interface {
 	// Findings is the last SetCheck's findings, about the requests, the
 	// map, and the books.
 	Findings(ctx context.Context, project string) ([]Finding, error)
+	// CopyCursor is the last commit Jam read of a generated copy's
+	// manifest on its repository's default branch, by the copy's key
+	// (books-lifecycle.md, "Applying"): "" when it has read none. An
+	// import leaves it alone.
+	CopyCursor(ctx context.Context, project, copy string) (string, error)
+}
 
+// Store keeps each project's books, requests, and map, as Reader reads
+// them. Each write is one transaction: it all happens, or none of it. The
+// write methods other than Replace and ReplaceChecked need the project to
+// have been imported (ErrNotFound otherwise), and a request by id
+// (ErrNotFound for one it doesn't have).
+type Store interface {
+	Reader
+	// View runs read on a Reader of project as it is at one moment: each
+	// of read's reads sees the same records, whatever writes land
+	// meanwhile, so a caller that reads in several steps never mixes two
+	// imports. read must not write through the store; View returns its
+	// error.
+	View(ctx context.Context, project string, read func(Reader) error) error
+	// Replace replaces the project's whole set with set, in one step: a
+	// book, file, or request set doesn't hold is gone (a file's revisions
+	// with it), and a file whose as-is text or bytes differ from its latest
+	// revision gets a new one, recorded with set.Commit. Each request set
+	// holds is Approved, at version 1, with no author; a map that changes
+	// (or goes) raises the map's version. changed reports whether any
+	// record changed besides the commit; importing the same tree twice
+	// changes nothing. It leaves the Check findings alone.
+	Replace(ctx context.Context, project string, set Set) (changed bool, err error)
+	// ReplaceChecked is Replace, then SetCheck with findings and states,
+	// in one step: when either fails, neither is stored.
+	ReplaceChecked(ctx context.Context, project string, set Set, findings []Finding, states map[string]status.Request) (changed bool, err error)
 	// CreateRequest adds r's ID, Config, Files, and Author as a new
 	// request: Draft, at version 1, with no Check state (ErrExists when
 	// the project has a request with r.ID).
@@ -288,6 +308,9 @@ type Store interface {
 	// SetCheck stores a Check of the whole set: findings, and each
 	// request's state by its id. A request states doesn't hold has none.
 	SetCheck(ctx context.Context, project string, findings []Finding, states map[string]status.Request) error
+	// SetCopyCursor records commit as the last commit read of copy's
+	// manifest.
+	SetCopyCursor(ctx context.Context, project, copy, commit string) error
 }
 
 // IsPage reports whether a file is Markdown (a page or a nav.md), whose

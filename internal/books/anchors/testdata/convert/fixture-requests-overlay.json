@@ -1,0 +1,48 @@
+{
+  "pages": {
+    "architecture/guide.md": "---\nsummary: The fixture's guide.\n---\n# Guide\n\n:::mf-del{req=COV-1003}\nInstall the tool, then run it twice.\n:::\n:::mf-ins{req=COV-1003}\nInstall the tool, then run it.\n:::\n\n* Step one.\n\n  :::mf-ins{req=COV-1003}\n  See the new page.\n  :::\n\n```markdown\n:::mf-change{req=COV-9 id=1}\nNot an anchor: it is in a code block.\n:::\n```\n",
+    "architecture/nav.md": "* [](guide.md)\n* [](plan.md)\n\n:::mf-del{req=COV-1000}\n* [](old.md)\n:::\n\n:::mf-ins{req=COV-1003}\n* [](new-page.md)\n:::\n",
+    "architecture/plan.md": "---\nsummary: The fixture's plan, with the design's example.\n---\n# Plan\n\n:::mf-del{req=COV-1000}\n* A live run on an API-key principal,\nto measure cost per session and check prompt caching :mf-ins[by way of the :mf-del[token]{req=COV-1004}:mf-ins[session token]{req=COV-1004} broker,]{req=COV-1001} through the broker.\n:::\n:::mf-ins{req=COV-1000}\n* A live run on an API-key principal,\nto measure cost per session and check prompt caching :mf-del[from several]{req=COV-1002}:mf-ins[from two]{req=COV-1002} different strategies.\n:::\n:::mf-ins{req=COV-1000}\n* Check the API status history for the past 90 days.\n:::\n:::mf-del{req=COV-1000}\n* A per-role check of the tooling gap.\n:::\n\nThe runs report to the :mf-del[weekly   review]{req=fixes}:mf-ins[weekly reviews]{req=fixes},\nand the\nplan ends there.\n"
+  },
+  "problems": [
+    {
+      "level": "decision",
+      "code": "stale",
+      "req": "COV-1003",
+      "slot": "1",
+      "place": {
+        "page": "architecture/guide.md"
+      },
+      "line": 6,
+      "message": "COV-1003's slot 1: the text its anchor encloses has changed since it was written; it converts with the text it encloses now"
+    }
+  ],
+  "requests": {
+    "COV-1000": {
+      "files": {},
+      "request.yml": "title: Improve ADR 0001\nchangelog: Updated the prerequisites for ADR 0001\nremoves:\n  architecture/old.md: rev:architecture/old.md\n"
+    },
+    "COV-1001": {
+      "files": {},
+      "request.yml": "title: Name the broker\nchangelog: Named the broker the runs go through\n"
+    },
+    "COV-1002": {
+      "files": {},
+      "request.yml": "title: Fewer strategies\nchangelog: Narrowed the caching strategies to two\nafter:\n  - COV-1000\n"
+    },
+    "COV-1003": {
+      "files": {
+        "architecture/new-page.md": "---\nsummary: A page COV-1003 adds.\n---\n# New page\n\nAdded by COV-1003.\n"
+      },
+      "request.yml": "title: Run the tool once\nchangelog: The guide runs the tool once, and adds a new page\n"
+    },
+    "COV-1004": {
+      "files": {},
+      "request.yml": "title: Name the token\nchangelog: Named the token the broker hands out\nafter:\n  - COV-1001\n"
+    },
+    "fixes": {
+      "files": {},
+      "request.yml": "title: Fixes\nchangelog: Fixed typos and wording\nstanding: true\n"
+    }
+  }
+}

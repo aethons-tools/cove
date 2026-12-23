@@ -1184,11 +1184,13 @@ export interface BookCheck {
   errors: number /* int */;
 }
 /**
- * BookStale is a slot or page whose anchor no longer matches the book.
+ * BookStale is a slot, page, or front-matter field (page's field) whose
+ * hash no longer matches the book.
  */
 export interface BookStale {
   slot?: string;
   page?: string;
+  field?: string;
   anchored: string;
   actual: string;
 }

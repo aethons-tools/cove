@@ -13,7 +13,7 @@ func TestRunEphemeralArgs(t *testing.T) {
 	f := &runner.Fake{}
 	c := NewWithContext(f, "")
 	// No digest (legacy manifest): the ephemeral run falls back to the tag.
-	inst, err := c.RunEphemeral("img:tag", "", "disp-1", []string{"jam.work"}, nil, nil, false)
+	inst, err := c.RunEphemeral("img:tag", "", "disp-1", []string{"jam.work"}, nil, nil, "", false)
 	if err != nil {
 		t.Fatalf("RunEphemeral: %v", err)
 	}
@@ -43,14 +43,22 @@ func TestRunEphemeralDNS(t *testing.T) {
 	c := NewWithContext(f, "")
 	// Jam add-hosts render as --add-host h:host-gateway (COV-138)
 	fh := &runner.Fake{}
-	if _, err := NewWithContext(fh, "").RunEphemeral("img:tag", "", "disp-1", []string{"jam.work"}, nil, []string{"jam.local"}, false); err != nil {
+	if _, err := NewWithContext(fh, "").RunEphemeral("img:tag", "", "disp-1", []string{"jam.work"}, nil, []string{"jam.local"}, "", false); err != nil {
 		t.Fatal(err)
 	}
 	if got := strings.Join(dockerCall(fh.Calls, "run"), " "); !strings.Contains(got, "--add-host jam.local:host-gateway") {
 		t.Fatalf("ephemeral run must map the Jam host:\n%s", got)
 	}
+	// a Jam IP maps it there instead (COV-949)
+	fi := &runner.Fake{}
+	if _, err := NewWithContext(fi, "").RunEphemeral("img:tag", "", "disp-1", []string{"jam.work"}, nil, []string{"jam.local"}, "192.0.2.10", false); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(dockerCall(fi.Calls, "run"), " "); !strings.Contains(got, "--add-host jam.local:192.0.2.10") || strings.Contains(got, "host-gateway") {
+		t.Fatalf("ephemeral run must map the Jam host to the Jam IP:\n%s", got)
+	}
 
-	if _, err := c.RunEphemeral("img:tag", "", "disp-1", []string{"jam.work"}, []string{"10.0.0.53", "10.0.0.54"}, nil, false); err != nil {
+	if _, err := c.RunEphemeral("img:tag", "", "disp-1", []string{"jam.work"}, []string{"10.0.0.53", "10.0.0.54"}, nil, "", false); err != nil {
 		t.Fatalf("RunEphemeral: %v", err)
 	}
 	got := strings.Join(f.Calls[len(f.Calls)-1].Args, " ")
@@ -67,7 +75,7 @@ func TestRunEphemeralDNS(t *testing.T) {
 func TestRunEphemeralPinsDigest(t *testing.T) {
 	f := &runner.Fake{}
 	c := NewWithContext(f, "")
-	inst, err := c.RunEphemeral("img:tag", "sha256:cafe", "disp-1", []string{"jam.work"}, nil, nil, false)
+	inst, err := c.RunEphemeral("img:tag", "sha256:cafe", "disp-1", []string{"jam.work"}, nil, nil, "", false)
 	if err != nil {
 		t.Fatalf("RunEphemeral: %v", err)
 	}
@@ -87,7 +95,7 @@ func TestRunEphemeralPinsDigest(t *testing.T) {
 func TestRunEphemeralDocker(t *testing.T) {
 	f := &runner.Fake{Outputs: []runner.FakeResult{{Stdout: sysboxRuntimesOutput}}}
 	c := NewWithContext(f, "")
-	if _, err := c.RunEphemeral("img:tag", "", "disp-1", []string{"jam.work"}, nil, nil, true); err != nil {
+	if _, err := c.RunEphemeral("img:tag", "", "disp-1", []string{"jam.work"}, nil, nil, "", true); err != nil {
 		t.Fatalf("RunEphemeral: %v", err)
 	}
 	got := strings.Join(f.Calls[len(f.Calls)-1].Args, " ")
@@ -112,7 +120,7 @@ func TestRunEphemeralDocker(t *testing.T) {
 func TestRunEphemeralDockerRequiresSysbox(t *testing.T) {
 	f := &runner.Fake{Outputs: []runner.FakeResult{{Stdout: `{"runc":{"path":"runc"}}`}}}
 	c := NewWithContext(f, "")
-	_, err := c.RunEphemeral("img:tag", "", "disp-1", []string{"jam.work"}, nil, nil, true)
+	_, err := c.RunEphemeral("img:tag", "", "disp-1", []string{"jam.work"}, nil, nil, "", true)
 	if err == nil || !strings.Contains(err.Error(), "sysbox-runc") {
 		t.Fatalf("docker:true dispatch must fail actionably without sysbox-runc; err=%v", err)
 	}
@@ -126,7 +134,7 @@ func TestRunEphemeralDockerRequiresSysbox(t *testing.T) {
 func TestRunEphemeralMounts(t *testing.T) {
 	f := &runner.Fake{}
 	c := NewWithContext(f, "")
-	if _, err := c.RunEphemeral("img:tag", "", "jam-studio-s1", []string{"jam.studio"}, nil, nil, false,
+	if _, err := c.RunEphemeral("img:tag", "", "jam-studio-s1", []string{"jam.studio"}, nil, nil, "", false,
 		backend.Mount{Volume: "jam-studio-s1-agent-data", Target: "/agent-data"},
 		backend.Mount{Volume: "jam-studio-s1-workspace", Target: "/home/agent/workspace"},
 	); err != nil {
@@ -235,7 +243,7 @@ func TestUnpauseIdempotentWhenNotPaused(t *testing.T) {
 func TestRunEphemeralLabels(t *testing.T) {
 	f := &runner.Fake{}
 	c := NewWithContext(f, "")
-	if _, err := c.RunEphemeral("img:tag", "", "cove-w1", []string{"jam.studio", "jam.studio.actor=w1"}, nil, nil, false); err != nil {
+	if _, err := c.RunEphemeral("img:tag", "", "cove-w1", []string{"jam.studio", "jam.studio.actor=w1"}, nil, nil, "", false); err != nil {
 		t.Fatalf("RunEphemeral: %v", err)
 	}
 	if got := strings.Join(dockerCall(f.Calls, "run"), " "); !strings.Contains(got, "--label jam.studio --label jam.studio.actor=w1") {

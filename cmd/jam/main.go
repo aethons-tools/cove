@@ -2298,14 +2298,19 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// view and status page read and write them. The requests' lifecycle
 	// (usage/jam/books-lifecycle.md) posts each move in its parent unit's work
 	// log, and applies a request when its build merges or its unit is done.
+	// Each connection's rate-limit gate, which every caller on it shares
+	// (tracker-adapters.md#rate-limits).
+	trackerGates := &tracker.Gates{}
 	bookStore := jam.NewPgBookStore(pgPool, anchors.Strip)
-	ghCommits := &jam.GitHubCommits{Store: st, Creds: creds}
-	bookRequests := &jam.BookRequests{Store: st, Books: bookStore, Units: units, Talk: ic, Bus: signalBus, Repos: ghCommits, Log: log}
-	go bookRequests.WatchUnits(context.Background(), signalBus)
+	ghCommits := &jam.GitHubCommits{Store: st, Creds: creds, Gates: trackerGates}
+	// One lock per project over its books' writes, which the import,
+	// map_edit, the requests' moves, and the request builds share.
+	booksLocks := &jam.BooksLocks{}
+	bookRequests := &jam.BookRequests{Store: st, Books: bookStore, Units: units, Talk: ic, Bus: signalBus, Repos: ghCommits, Locks: booksLocks, Log: log}
 	booksRoutes := &jam.BooksRoutes{
 		Read:     &jam.BookReader{Store: bookStore, Log: log},
-		Import:   jam.NewBooksImport(st, bookStore, ghCommits, signalBus, log),
-		Map:      jam.NewBooksMap(st, bookStore, signalBus, log),
+		Import:   jam.NewBooksImport(st, bookStore, ghCommits, signalBus, booksLocks, log),
+		Map:      jam.NewBooksMap(st, bookStore, signalBus, booksLocks, log),
 		Export:   jam.NewBooksExport(st, bookStore, log),
 		Requests: &jam.BookRequestWrites{Requests: bookRequests},
 	}
@@ -2433,12 +2438,13 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// Tracker webhooks reach the tracker lookup on the signal hub's bus,
 	// from Jam's own route or the hub's receiver.
 	trackers := newTrackerLookup(st, backstop)
-	// Each connection's rate-limit gate, which every caller on it shares
-	// (tracker-adapters.md#rate-limits).
-	trackerGates := &tracker.Gates{}
 	trackers.instances = st.ListInstances
 	trackers.hub = cfg.Runtime.SignalHub != nil
 	trackers.follow(context.Background(), signalBus)
+	// The books' merge sweep stretches to the backstop while the copies'
+	// connections' signals are healthy (books-lifecycle.md, "Applying").
+	bookRequests.Health, bookRequests.Backstop = trackers.health, backstop
+	go bookRequests.WatchUnits(context.Background(), signalBus)
 	var reqProject string // the legacy block's project, by id
 	if cfg.Runtime.Requisitioner != nil {
 		reqProject = resolveRequisitionerProject(st, cfg.Runtime.Requisitioner, log)
@@ -2450,7 +2456,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	reqs.signals, reqs.labels, reqs.requests = signalBus, labels, bookStore
 	// A request's build: its first unit to start moves it to building
 	// (usage/jam/books-lifecycle.md, "The states").
-	(&jam.RequestBuilds{Units: units, Books: bookStore, Log: log}).Follow(context.Background(), signalBus)
+	(&jam.RequestBuilds{Units: units, Books: bookStore, Locks: booksLocks, Log: log}).Follow(context.Background(), signalBus)
 	alloc := allocator.New(jam.InstanceCounter{Store: st}, newRosterPolicy(st, reqs), ledger)
 	reqs.admit = alloc
 	alloc.SetProjectKey(func(ref string) string {

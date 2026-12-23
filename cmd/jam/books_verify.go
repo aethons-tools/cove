@@ -30,7 +30,7 @@ func cmdBooks(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 
 // cmdBooksVerify checks each book copy in a checkout against its .manifest
 // (books-copy.md, "jam books verify"): it prints each difference, one a line,
-// and exits 1; it exits 0 when every copy matches. It reads only the checkout,
+// sorted by path, and exits 1; it exits 0 when every copy matches. It reads only the checkout,
 // from the current directory, the repository's root.
 func cmdBooksVerify(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("books verify", flag.ContinueOnError)
@@ -44,7 +44,7 @@ func cmdBooksVerify(args []string, _ cli.Globals, stdout, stderr io.Writer) int 
 	}
 	const root = "."
 	copies, diffs := findCopies(root)
-	seen := map[string]bool{}
+	seen := map[difference]bool{}
 	for _, d := range diffs {
 		seen[d] = true
 	}
@@ -58,8 +58,10 @@ func cmdBooksVerify(args []string, _ cli.Globals, stdout, stderr io.Writer) int 
 		}
 	}
 	if len(diffs) > 0 {
+		// By path, so findCopies' differences sit among their copies'.
+		slices.SortStableFunc(diffs, func(a, b difference) int { return strings.Compare(a.path, b.path) })
 		for _, d := range diffs {
-			fmt.Fprintln(stderr, d)
+			fmt.Fprintf(stderr, "%s: %s\n", d.path, d.msg)
 		}
 		return 1
 	}
@@ -71,12 +73,17 @@ func cmdBooksVerify(args []string, _ cli.Globals, stdout, stderr io.Writer) int 
 	return 0
 }
 
+// difference is one line jam books verify prints: a slash-separated path,
+// relative to the repository's root, and what is wrong with it.
+type difference struct{ path, msg string }
+
 // findCopies are the slash-separated folders, relative to root, that hold a
 // .manifest file, sorted, and the differences it found looking: a .manifest
 // that isn't a regular file (or a folder), and each folder it couldn't read.
 // It skips .git.
-func findCopies(root string) ([]string, []string) {
-	var dirs, diffs []string
+func findCopies(root string) ([]string, []difference) {
+	var dirs []string
+	var diffs []difference
 	shown := func(p string) string {
 		if rel, err := filepath.Rel(root, p); err == nil {
 			p = rel
@@ -85,7 +92,7 @@ func findCopies(root string) ([]string, []string) {
 	}
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
-			diffs = append(diffs, fmt.Sprintf("%s: %v", shown(p), err))
+			diffs = append(diffs, difference{shown(p), err.Error()})
 			if d != nil && d.IsDir() && p != root {
 				return filepath.SkipDir
 			}
@@ -98,14 +105,14 @@ func findCopies(root string) ([]string, []string) {
 			return nil
 		}
 		if !d.Type().IsRegular() {
-			diffs = append(diffs, fmt.Sprintf("%s: isn't a regular file", shown(p)))
+			diffs = append(diffs, difference{shown(p), "isn't a regular file"})
 			return nil
 		}
 		dirs = append(dirs, shown(filepath.Dir(p)))
 		return nil
 	})
 	if err != nil {
-		diffs = append(diffs, fmt.Sprintf("%s: %v", root, err))
+		diffs = append(diffs, difference{root, err.Error()})
 	}
 	slices.Sort(dirs)
 	return dirs, diffs
@@ -115,21 +122,20 @@ func findCopies(root string) ([]string, []string) {
 // answers the differences, sorted by path. Anything it can't read is a
 // difference too. A folder in the copy that is one of copies is another copy,
 // checked on its own.
-func verifyCopy(root, dir string, copies []string) []string {
+func verifyCopy(root, dir string, copies []string) []difference {
 	base := filepath.Join(root, filepath.FromSlash(dir))
 	shown := func(p string) string { return path.Join(dir, p) }
 	b, err := os.ReadFile(filepath.Join(base, books.ManifestFile))
 	if err != nil {
-		return []string{fmt.Sprintf("%s: %v", shown(books.ManifestFile), err)}
+		return []difference{{shown(books.ManifestFile), err.Error()}}
 	}
 	m, err := books.ParseManifest(b)
 	if err != nil {
-		return []string{fmt.Sprintf("%s: %v", shown(books.ManifestFile), err)}
+		return []difference{{shown(books.ManifestFile), err.Error()}}
 	}
 	lines := m.ByPath()
-	type diff struct{ path, msg string }
-	var diffs []diff
-	var nested []string // the folders, relative to the copy, of copies inside it
+	var diffs []difference // paths relative to the copy
+	var nested []string    // the folders, relative to the copy, of copies inside it
 	onDisk := map[string]bool{}
 	var unread []string // the folders, relative to the copy, it couldn't read
 	err = filepath.WalkDir(base, func(p string, d fs.DirEntry, err error) error {
@@ -139,7 +145,7 @@ func verifyCopy(root, dir string, copies []string) []string {
 		}
 		if err != nil {
 			onDisk[rel] = true // reported here, not again as missing
-			diffs = append(diffs, diff{rel, err.Error()})
+			diffs = append(diffs, difference{rel, err.Error()})
 			if d != nil && d.IsDir() {
 				unread = append(unread, rel)
 			}
@@ -167,40 +173,39 @@ func verifyCopy(root, dir string, copies []string) []string {
 		onDisk[rel] = true
 		line, ok := lines[rel]
 		if !ok {
-			diffs = append(diffs, diff{rel, "has no line in the manifest"})
+			diffs = append(diffs, difference{rel, "has no line in the manifest"})
 			return nil
 		}
 		if !d.Type().IsRegular() {
-			diffs = append(diffs, diff{rel, "isn't a regular file"})
+			diffs = append(diffs, difference{rel, "isn't a regular file"})
 			return nil
 		}
 		body, err := os.ReadFile(p)
 		if err != nil {
-			diffs = append(diffs, diff{rel, err.Error()})
+			diffs = append(diffs, difference{rel, err.Error()})
 			return nil
 		}
 		if h := books.FileHash(body); h != line.Hash {
-			diffs = append(diffs, diff{rel, fmt.Sprintf("hash %s isn't its line's %s", h, line.Hash)})
+			diffs = append(diffs, difference{rel, fmt.Sprintf("hash %s isn't its line's %s", h, line.Hash)})
 		}
 		return nil
 	})
 	if err != nil {
-		diffs = append(diffs, diff{".", err.Error()})
+		diffs = append(diffs, difference{".", err.Error()})
 	}
 	for _, l := range m.Lines {
 		if onDisk[l.Path] || slices.ContainsFunc(unread, func(u string) bool { return u == "." || strings.HasPrefix(l.Path, u+"/") }) {
 			continue
 		}
 		if i := slices.IndexFunc(nested, func(n string) bool { return strings.HasPrefix(l.Path, n+"/") }); i >= 0 {
-			diffs = append(diffs, diff{l.Path, fmt.Sprintf("in the manifest, but in the copy at %s", shown(nested[i]))})
+			diffs = append(diffs, difference{l.Path, fmt.Sprintf("in the manifest, but in the copy at %s", shown(nested[i]))})
 			continue
 		}
-		diffs = append(diffs, diff{l.Path, "in the manifest, but missing"})
+		diffs = append(diffs, difference{l.Path, "in the manifest, but missing"})
 	}
-	slices.SortFunc(diffs, func(a, b diff) int { return strings.Compare(a.path, b.path) })
-	out := make([]string, len(diffs))
-	for i, d := range diffs {
-		out[i] = fmt.Sprintf("%s: %s", shown(d.path), d.msg)
+	slices.SortFunc(diffs, func(a, b difference) int { return strings.Compare(a.path, b.path) })
+	for i := range diffs {
+		diffs[i].path = shown(diffs[i].path)
 	}
-	return out
+	return diffs
 }

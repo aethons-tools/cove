@@ -121,8 +121,10 @@ func codeFence(t string) string {
 
 // splitFrontMatter splits a page into its YAML front matter (between a
 // first line of --- and the next ---, each line maybe with trailing blanks
-// or \r, as anchors' parser reads them) and the rest.
+// or \r, as anchors' parser reads them) and the rest. A leading
+// byte-order mark is in neither.
 func splitFrontMatter(text string) (front, body string) {
+	text = strings.TrimPrefix(text, "\ufeff")
 	isFence := func(line string) bool { return strings.TrimRight(line, " \t\r\n") == "---" }
 	first, at := 0, 0
 	for line := range strings.Lines(text) {

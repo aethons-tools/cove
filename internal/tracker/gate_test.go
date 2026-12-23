@@ -126,3 +126,41 @@ func TestGatesShareOnePerConnection(t *testing.T) {
 		t.Fatal("two connections share a gate")
 	}
 }
+
+// TryDo doesn't wait: while the gate is closed, or a higher class is queued
+// for it to lift, it answers a rate limit for the time left without
+// calling; once open, it calls, and a limit it meets closes the gate.
+func TestGateTryDoDoesNotWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g := NewGate()
+		_ = g.Do(t.Context(), PriorityImport, limited(time.Hour))
+		ran := false
+		try := func() error {
+			return g.TryDo(t.Context(), PriorityBooks, KindGitHub, func(context.Context) error { ran = true; return nil })
+		}
+		if rl, ok := errors.AsType[*RateLimitError](try()); !ok || rl.RetryAfter != time.Hour || ran {
+			t.Fatalf("TryDo on a closed gate = %v (ran %v), want a RateLimitError of 1h and no call", rl, ran)
+		}
+
+		go func() {
+			_ = g.Do(t.Context(), PriorityPush, func(context.Context) error { time.Sleep(time.Minute); return nil })
+		}()
+		synctest.Wait()
+		time.Sleep(time.Hour) // the limit lifts; the queued push is still running
+		synctest.Wait()
+		if rl, ok := errors.AsType[*RateLimitError](try()); !ok || rl.RetryAfter != time.Second || ran {
+			t.Fatalf("TryDo behind a queued push = %v (ran %v), want a RateLimitError of 1s and no call", rl, ran)
+		}
+
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if err := try(); err != nil || !ran {
+			t.Fatalf("TryDo on an open gate = %v (ran %v), want the call", err, ran)
+		}
+		start := time.Now()
+		_ = g.TryDo(t.Context(), PriorityBooks, KindGitHub, limited(time.Minute))
+		if got := g.Until().Sub(start); got != time.Minute {
+			t.Fatalf("TryDo's rate limit closed the gate for %v, want 1m", got)
+		}
+	})
+}

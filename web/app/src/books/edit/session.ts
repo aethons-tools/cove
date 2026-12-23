@@ -67,10 +67,14 @@ export const changed = (d: Draft) => d.loaded !== undefined && d.text !== d.load
 export function ops(s: EditSession): BookEditOp[] {
   const out: BookEditOp[] = [];
   for (const [page, d] of s.drafts) if (changed(d)) out.push({ op: "page", page, text: d.front + d.text.replace(/\n*$/, "\n") });
+  if (!s.files.size) return out;
   const used = linked(s.drafts);
   for (const [path, f] of s.files) if (used.has(path)) out.push({ op: "add-file", path, data: f.data });
   return out;
 }
+
+// unsaved says whether Save has something to send.
+export const unsaved = (s: EditSession) => ops(s).length > 0;
 
 // linked is the paths under metafore/books/ of the images the drafts link,
 // by an image or a definition (an image reference's).

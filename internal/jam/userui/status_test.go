@@ -399,8 +399,8 @@ func TestStatusAPIAgentsOfTheViewedProject(t *testing.T) {
 }
 
 // A ticket's request is its own when it is a request's parent unit, else its
-// parent unit's; a ticket under a draft or proposed request waits on its
-// approval (status-view.md).
+// parent unit's, in the parent's project; a ticket under a draft or proposed
+// request waits on its approval (status-view.md).
 func TestStatusViewParentRequest(t *testing.T) {
 	reqs := map[string]books.Request{
 		"COV-10": {ID: "COV-10", State: books.Draft},
@@ -422,7 +422,13 @@ func TestStatusViewParentRequest(t *testing.T) {
 		{Identifier: "COV-22", Role: tracker.RoleReady, Parent: "COV-20"},    // its own request, under a proposed one
 		{Identifier: "COV-32", Role: tracker.RoleReady, Parent: "COV-30"},    // its own request, under an approved one
 	}
-	v := statusView(jam.Project{Name: "proj"}, nil, reqs, map[string]StatusPage{}, issues, "COV", time.Now())
+	parents := map[string]books.Request{"OTH-10": {ID: "OTH-10", State: books.Proposed}}
+	issues = append(issues,
+		tracker.BoardIssue{Identifier: "COV-71", Role: tracker.RoleReady, Parent: "OTH-10", ParentProject: "prj_other"}, // its parent's request is in another project
+		tracker.BoardIssue{Identifier: "COV-81", Role: tracker.RoleReady, Parent: "COV-10", ParentProject: "prj_other"}, // its parent is in another project, which has no request for it
+		tracker.BoardIssue{Identifier: "COV-91", Role: tracker.RoleReady, Parent: "COV-10", ParentProject: "prj_proj"},  // its parent is in the project
+	)
+	v := statusView(jam.Project{ID: "prj_proj", Name: "proj"}, nil, reqs, parents, map[string]StatusPage{}, issues, "COV", time.Now())
 	type row struct {
 		status  string
 		waitsOn []string
@@ -437,6 +443,9 @@ func TestStatusViewParentRequest(t *testing.T) {
 		"COV-61": {"ready", []string{}},
 		"COV-22": {"waiting", []string{"request: not approved"}},
 		"COV-32": {"waiting", []string{"request: conflict"}},
+		"COV-71": {"waiting", []string{"request: not approved"}},
+		"COV-81": {"ready", []string{}},
+		"COV-91": {"waiting", []string{"request: not approved"}},
 	}
 	for _, tk := range v.Tickets {
 		if got := (row{tk.Status, tk.WaitsOn}); !reflect.DeepEqual(got, want[tk.Identifier]) {
@@ -478,9 +487,49 @@ func TestStatusAPIBookRemoved(t *testing.T) {
 		{Label: "arch/book-build", Title: "Another book build", URL: "/app/user/p/proj/books/zcopy/book-build"},
 		{Label: "arch/nowhere", Title: "arch/nowhere"},
 	}
+	i := slices.IndexFunc(v.Tickets, func(tk StatusTicket) bool { return tk.Identifier == "COV-2" })
+	if i < 0 {
+		t.Fatalf("tickets = %+v; want COV-2", v.Tickets)
+	}
+	if got := v.Tickets[i].Pages; !reflect.DeepEqual(got, want) {
+		t.Errorf("COV-2 pages = %+v\nwant %+v", got, want)
+	}
+}
+
+// A sub-issue whose parent unit is in another project waits on the parent's
+// draft request, read from the parent's project, as the Requisitioner holds
+// it (jam.ParentRequest).
+func TestStatusAPIParentInAnotherProject(t *testing.T) {
+	board := &fakeBoard{}
+	e, p, _, h := statusEnv(t, &fakeStatus{board: board, ownTeam: "COV"}, nil)
+	if err := e.st.CreateProject("other"); err != nil {
+		t.Fatal(err)
+	}
+	other, _ := e.st.GetProject("other")
+	set := books.Set{Commit: "c1", Requests: []books.Request{{ID: "OTH-10", Config: []byte("title: x\n")}}}
+	if _, err := e.Deps.Books.Replace(t.Context(), string(other.ID), set); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Deps.Books.SetRequestState(t.Context(), string(other.ID), "OTH-10", books.Proposed); err != nil {
+		t.Fatal(err)
+	}
+	board.issues = []tracker.BoardIssue{
+		{Identifier: "COV-1", Role: tracker.RoleReady, Team: "COV", Parent: "OTH-10", ParentProject: string(other.ID)},
+		{Identifier: "COV-2", Role: tracker.RoleReady, Team: "COV", Parent: "OTH-11", ParentProject: string(other.ID)}, // its parent has no request
+	}
+	rec := getStatus(h, p, "proj")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
+	}
+	var v StatusView
+	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
 	for _, tk := range v.Tickets {
-		if tk.Identifier == "COV-2" && !reflect.DeepEqual(tk.Pages, want) {
-			t.Errorf("COV-2 pages = %+v\nwant %+v", tk.Pages, want)
-		}
+		got[tk.Identifier] = tk.Status
+	}
+	if want := map[string]string{"COV-1": "waiting", "COV-2": "ready"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("statuses = %v; want %v", got, want)
 	}
 }

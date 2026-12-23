@@ -16,6 +16,8 @@ asks for a review and an approval,
 and applies the request to its store when the request is built.
 The design is `docs/superpowers/specs/2026-12-21-protophor-in-jam-design.md`, §3.
 
+
+
 ## The states
 
 | State | Means | Moves to it |
@@ -107,11 +109,15 @@ Jam refuses it when the request has moved on (409), so what is approved is what 
 | `{op: add-file, path, data}` | Adds an image or an attachment, its bytes in base64, by its path under `metafore/books/`; up to 10 MiB |
 | `{op: fields, title?, changelog?, after?}` | Changes the request's title, changelog, or `after` |
 
+`{op: front, page, field, text}` sets the front-matter field `field` of `page` to `text`, a YAML value,
+or deletes the field when `text` is null ([Front matter](books-requests.md#front-matter)).
+Jam writes the `front` entry and its `anchored` hash.
+
 With `in: {request, slot}`, a `change`, `insert`, or `delete` finds its text in that request's slot text and edits it there;
 the request must be in this one's `after`.
 A `find` inside another open request's anchor is refused, as in [Editing a whole page](#editing-a-whole-page).
 Jam refuses an edit that makes a format error, or a span it can't anchor:
-in front matter, a table, or code; across part of an anchor; or around another request's anchor.
+in front matter, which only a `front` op changes, a table, or code; across part of an anchor; or around another request's anchor.
 The refusal (422) names the op and the reason.
 
 ### Editing a whole page
@@ -144,7 +150,9 @@ Where the run's base blocks came from decides where the slot goes:
   the editor shows such a block locked, and the writer adds that request to `after` first
   (`{op: fields, after}`), which puts its text in the base.
 
-A difference in front matter is refused too.
+A difference in front matter becomes the request's `front` entries, one for each field that differs, as a `front` op writes them.
+A field that another open request's `front` changes is refused, as a block in its anchor is,
+until the writer adds that request to `after`.
 
 An edit to a `proposed` request keeps it `proposed`.
 An edit to an `approved` request returns it to `proposed`, so what was approved is what is built,
@@ -159,26 +167,47 @@ for a member, with the rights in [Who may do what](#who-may-do-what).
 
 Jam applies a request to its store when it is built:
 
-* **With a generated copy.** When a pull request merges that changes a book's generated copy,
-  the PR watcher ([pr-watcher](pr-watcher.md)) gives Jam its merge commit:
-  `pr.observed` gains `merge_commit`, which the watcher reads from GitHub with the merge.
-  Jam reads that copy's manifest at the merge commit, through the `repos:` entry's `github` connection,
-  and takes each request it names ([](books-copy.md#the-manifest)).
-  It applies the request when the request is `building` and Check gives it `ready`,
+* **With a generated copy.** Jam follows the copy's manifest on the repository's default branch.
+  For each commit there that changes the copy's `.manifest`, oldest first,
+  Jam reads the manifest at that commit, through the `repos:` entry's `github` connection,
+  and takes each request it names ([](books-copy.md#the-manifest)),
+    and each open request that `removes` a page whose manifest line the commit drops,
+    since a removed page has no line to name it.
+  It applies the request when the request is `approved` or `building` and Check gives it `ready`,
   and each file's hash in the manifest is the hash of that file with the request applied to the store's text now.
+  So a build pull request applies its request whoever opened it,
+  and whether or not a unit reported it.
 * **With no generated copy.** When every book the request changes has no copy,
   Jam applies it when its parent unit is done,
   or when an approver presses **Apply** on an `approved` request.
 
 Otherwise Jam doesn't apply it:
-the request stays as it is, and Jam says why in its conversation.
+the request stays as it is, and Jam says why in its conversation, once for each commit:
+the request isn't `approved` or `building`, Check doesn't give it `ready`, or the files whose hashes differ.
 Git never overrides the store: an approver fixes the request, or the copy is exported again.
-While the request is `building`, Jam checks the merge again, so it applies once fixed:
+While the request is `approved` or `building`, Jam checks the commit again, so it applies once fixed:
 the wait between checks doubles from 10 minutes up to 40,
 or up to 5h20m while the check fails on a GitHub or store read.
 Jam reads the first 3000 files a pull request changes, as GitHub lists no more, and logs a pull request with that many.
 
-Applying puts each slot's text in place, deletes what `mf-delete` encloses,
+Jam lists the commits that change a copy's `.manifest` on the default branch
+(`RepoFiles.ManifestCommits`, `internal/jam/books_apply_merge.go`)
+at once on a `github` `push` signal for the repository's default branch
+([signal-format](signal-format.md)) whose `sha` isn't the last commit Jam read for the copy,
+and when the PR watcher gives Jam a merged pull request's merge commit
+([pr-watcher](pr-watcher.md)): `pr.observed` gains `merge_commit`.
+A push whose `sha` is the last commit read costs no GitHub call.
+The merge sweep lists them too: every 10 minutes,
+or every `runtime.dispatch.backstop-interval` while the connection's signals are healthy
+([webhooks](requisitioner.md#webhooks-and-the-backstop-poll)).
+The repository's webhook must send `push` events for the signal to arrive;
+without them, the sweep still finds every commit.
+It lists from the last commit it read for that copy,
+which it keeps with the project's books, so a restart goes on from there.
+When Jam first follows a copy, it starts from the latest commit that changes the manifest.
+The connection's token needs Contents read on the repository, as for reading the manifest.
+
+Applying puts each slot's text in place, sets and deletes the `front` fields, deletes what `mf-delete` encloses,
 adds the new files, removes the listed pages, and strips the request's anchors,
 in one transaction.
 Each file whose as-is text or bytes change gets a revision,

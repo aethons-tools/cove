@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -278,9 +277,29 @@ func TestBooksVerifyUnreadableFolder(t *testing.T) {
 	}
 	code, _, errs := runVerify(t, root)
 	got := strings.Split(strings.TrimSuffix(errs, "\n"), "\n")
-	slices.Sort(got)
 	if code != 1 || len(got) != 3 || !strings.HasPrefix(got[0], "a/sub: ") || got[1] != "b/z.md: has no line in the manifest" ||
 		!strings.HasPrefix(got[2], "other: ") {
 		t.Errorf("code %d, stderr %q", code, errs)
+	}
+}
+
+// The differences findCopies finds print among the copies' own, sorted by
+// path, not before them.
+func TestBooksVerifySortsByPath(t *testing.T) {
+	root := t.TempDir()
+	writeCopy(t, root, "a", map[string]string{"x.md": "x\n"})
+	writeCopyFile(t, filepath.Join(root, "a/y.md"), "y\n")
+	writeCopy(t, root, "c", map[string]string{"x.md": "x\n"})
+	writeCopyFile(t, filepath.Join(root, "c/y.md"), "y\n")
+	writeCopyFile(t, filepath.Join(root, "b/x.md"), "x\n")
+	if err := os.Symlink(filepath.Join(root, "a", books.ManifestFile), filepath.Join(root, "b", books.ManifestFile)); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errs := runVerify(t, root)
+	want := "a/y.md: has no line in the manifest\n" +
+		"b/.manifest: isn't a regular file\n" +
+		"c/y.md: has no line in the manifest\n"
+	if code != 1 || errs != want {
+		t.Errorf("code %d, stderr\n%s\nwant\n%s", code, errs, want)
 	}
 }

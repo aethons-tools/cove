@@ -27,6 +27,16 @@ describe("comparePage", () => {
     ]);
   });
 
+  it("pairs `:::internal` blocks by their fences before the blocks in them", () => {
+    const before = ":::internal\nOne.\n:::\n\n:::internal\nTwo *x*.\n:::\n";
+    const after = ":::internal\nTwo _x_.\n:::\n";
+    expect(brief(before, after)).toEqual([
+      ["`:::internal` fence", "fence", "dropped", ""],
+      ["paragraph", "block", "dropped", ""],
+      ["paragraph", "block", "emphasis marker changed", "Two _x_."],
+    ]);
+  });
+
   it("checks a top-level block with `:internal[]` in a line once team-only content is edited in place", () => {
     const before = "A *star* and :internal[a secret] here.\n";
     const after = "A _star_ and :internal[a secret] here.\n";

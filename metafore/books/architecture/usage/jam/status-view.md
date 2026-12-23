@@ -36,7 +36,9 @@ A tracker adapter reads the tracker into units as the rest of this section says 
 A `BoardIssue` carries the ticket's `Identifier`, `Title`, `URL`,
 the tracker's state name (`State`), its `Role`, its tracker team key or repository (`Team`),
 its `Labels`, `Updated`, `DoneAt` (zero unless done), its `Blockers`,
-and its `Parent`, the parent ticket's identifier (empty for none).
+its `Parent`, the parent ticket's identifier (empty for none),
+and its `ParentProject`, the Jam project id of the parent's unit.
+An empty `ParentProject`, as from a lister that doesn't read it, names the board's own project.
 
 `Role` is a `BoardRole`, read through the tracker's state map in the `requisitioner` block
 ([requisitioner-config](requisitioner-config.md)):
@@ -115,6 +117,8 @@ A ticket is _waiting_ when either of these holds:
   or nil when the ticket has no request.
 * Its parent unit's request is `draft` or `proposed`:
   its reason is `request: not approved`, and the Requisitioner doesn't dispatch it ([](books-lifecycle.md#the-states)).
+  The parent's request is read from the books of the parent unit's project, `ParentProject`, as `jam.ParentRequest` reads it,
+  so a sub-issue under another project's draft or proposed request is _waiting_ too.
 
 `status.WaitsOn(issue, req)` lists what a ticket that `Classify` gives `blocked` or `waiting` waits on, for people.
 It is nil for any other ticket, such as a done ticket with a canceled blocker,
@@ -162,7 +166,7 @@ Jam's store holds the map ([](books-map.md)), which Jam parses as `status.Map`,
 and each open request's Check state ([](books-requests.md#check-in-go)), which it reads as `status.Requests`.
 The shapes below are the ones the team site published, which the `status` package keeps.
 
-`map.json` is `metafore/map.yml` as JSON:
+`map.json` is the project's map, `map.yml`, as JSON:
 
 ```json
 {"title":"Jam",

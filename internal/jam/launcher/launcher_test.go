@@ -42,6 +42,7 @@ type fakeOps struct {
 	runImage    string
 	runDigest   string
 	runAddHost  []string
+	runHostIP   string
 	runLabels   []string
 	containers  map[string]map[string]string // name -> labels (ListContainers)
 	volLabels   map[string]map[string]string // CreateVolume name -> labels
@@ -90,9 +91,9 @@ type stageCall struct {
 	tar           []byte
 }
 
-func (f *fakeOps) RunEphemeral(image, digest, name string, labels []string, dns, addHosts []string, docker bool, mounts ...backend.Mount) (backend.Instance, error) {
+func (f *fakeOps) RunEphemeral(image, digest, name string, labels []string, dns, addHosts []string, hostIP string, docker bool, mounts ...backend.Mount) (backend.Instance, error) {
 	f.ran, f.runName, f.runImage, f.runDigest, f.runAddHost, f.runMounts = true, name, image, digest, addHosts, mounts
-	f.runLabels = labels
+	f.runLabels, f.runHostIP = labels, hostIP
 	if f.runErr != nil {
 		return backend.Instance{}, f.runErr
 	}

@@ -157,7 +157,7 @@ func TestHubIgnoresBadStatus(t *testing.T) {
 	e := newHubEnv(t, nil, nil)
 	tok := e.add(t, "m1")
 	s := rawStream(t, e.cc, tok)
-	if err := s.Send(&managerpb.ManagerUp{Msg: &managerpb.ManagerUp_Hello{Hello: &managerpb.Hello{Name: "m1", Version: testVersion}}}); err != nil {
+	if err := s.Send(&managerpb.ManagerUp{Msg: &managerpb.ManagerUp_Hello{Hello: &managerpb.Hello{Name: "m1", Version: testVersion, Protocol: managerpb.Protocol}}}); err != nil {
 		t.Fatal(err)
 	}
 	if m, err := s.Recv(); err != nil || m.GetWelcome() == nil {

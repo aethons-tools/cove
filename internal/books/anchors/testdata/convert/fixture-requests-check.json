@@ -1,0 +1,129 @@
+{
+  "pages": {
+    "guide/start.md": "---\nsummary: The fixture's start page, with an anchor for each finding.\n---\n# Start\n\n::::mf-del{req=COV-1}\nInstall the tool.\n\n:::mf-ins{req=COV-1}\nThen check the version.\n:::\n::::\n:::mf-ins{req=COV-1}\nInstall the tool with the installer.\n:::\n\n:::mf-del{req=COV-1}\nOld advice, with a word that COV-2 changes.\n:::\n\nRun it  twice.\n\nThen stop it.\n\nAsk  for help.\n\n:::mf-del{req=COV-3}\nRead the notes.\n:::\n:::mf-ins{req=COV-3}\nRead the release notes.\n\nThen read :mf-del[the notes]{req=COV-4}:mf-ins[the upgrade notes]{req=COV-4} and\n :mf-ins[twice]{req=COV-5} again.\n:::\n\n::mf-note{req=COV-1 id=4}\n\n```markdown\n:mf-insert{req=COV-8 id=1} is in code, so it isn't an anchor.\n```\n"
+  },
+  "problems": [
+    {
+      "level": "error",
+      "code": "no-slot",
+      "req": "COV-2",
+      "slot": "1",
+      "place": {
+        "page": "guide/start.md"
+      },
+      "line": 13,
+      "message": "COV-2's slot 1 needs text: its anchor is stripped"
+    },
+    {
+      "level": "error",
+      "code": "no-slot",
+      "req": "COV-1",
+      "slot": "3",
+      "place": {
+        "page": "guide/start.md"
+      },
+      "line": 16,
+      "message": "COV-1's slot 3 can't have anchored: its anchor is stripped"
+    },
+    {
+      "level": "error",
+      "code": "no-request",
+      "req": "COV-9",
+      "slot": "1",
+      "place": {
+        "page": "guide/start.md"
+      },
+      "line": 18,
+      "message": "an anchor of COV-9, which isn't there: it is stripped"
+    },
+    {
+      "level": "error",
+      "code": "no-slot",
+      "req": "COV-1",
+      "slot": "9",
+      "place": {
+        "page": "guide/start.md"
+      },
+      "line": 20,
+      "message": "COV-1's slot 9 isn't there: its anchor is stripped"
+    },
+    {
+      "level": "decision",
+      "code": "stale",
+      "req": "COV-3",
+      "slot": "1",
+      "place": {
+        "page": "guide/start.md"
+      },
+      "line": 22,
+      "message": "COV-3's slot 1: the text its anchor encloses has changed since it was written; it converts with the text it encloses now"
+    },
+    {
+      "level": "error",
+      "code": "no-slot",
+      "req": "COV-4",
+      "slot": "2",
+      "place": {
+        "req": "COV-3",
+        "slot": "1"
+      },
+      "line": 4,
+      "message": "COV-4's slot 2 isn't there: its anchor is stripped"
+    },
+    {
+      "level": "decision",
+      "code": "stale",
+      "req": "COV-5",
+      "place": {
+        "page": "guide/gone.md"
+      },
+      "message": "COV-5 removes guide/gone.md, which is gone: the entry is dropped"
+    },
+    {
+      "level": "decision",
+      "code": "unanchored",
+      "req": "COV-1",
+      "slot": "5",
+      "place": {
+        "req": "COV-1",
+        "slot": "5"
+      },
+      "message": "COV-1's slot 5 has no anchor: it is dropped"
+    },
+    {
+      "level": "error",
+      "code": "bad-mark",
+      "place": {
+        "page": "guide/start.md"
+      },
+      "line": 37,
+      "message": "mf-note can't be written as a leaf directive"
+    }
+  ],
+  "requests": {
+    "COV-1": {
+      "files": {},
+      "request.yml": "title: Install and run\nchangelog: Rewrote the install steps\n"
+    },
+    "COV-2": {
+      "files": {},
+      "request.yml": "title: One word\nchangelog: Changed a word in old advice\n"
+    },
+    "COV-3": {
+      "files": {},
+      "request.yml": "title: The notes\nchangelog: Pointed at the notes\n"
+    },
+    "COV-4": {
+      "files": {},
+      "request.yml": "title: Which notes\nchangelog: Named the notes\nafter:\n  - COV-3\n"
+    },
+    "COV-5": {
+      "files": {},
+      "request.yml": "title: Remove a page\nchangelog: Removed a page that is already gone\n"
+    },
+    "COV-6": {
+      "files": {},
+      "request.yml": "refused: WriteMarkRequest COV-6: refused: request.yml: changelog must be text"
+    }
+  }
+}

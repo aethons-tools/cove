@@ -326,7 +326,7 @@ func placeLeaf(text string, root *node, at int, markup string) string {
 	before, after := text[:p], text[p:]
 	gapBefore := nl + nl
 	switch {
-	case before == "" || reBlankEnd.MatchString(before):
+	case before == text[:bomLen(text)] || reBlankEnd.MatchString(before):
 		gapBefore = ""
 	case strings.HasSuffix(before, "\n"):
 		gapBefore = nl
@@ -355,7 +355,7 @@ func placeContainer(text string, span Span, open string) string {
 	nl := newline(text)
 	before, after := text[:span.Start], text[span.End:]
 	gapBefore := nl
-	if before == "" || reBlankEnd.MatchString(before) {
+	if before == text[:bomLen(text)] || reBlankEnd.MatchString(before) {
 		gapBefore = ""
 	}
 	rest := after
@@ -377,6 +377,14 @@ func placeContainer(text string, span Span, open string) string {
 // sides, so it undoes what PlaceAnchor did, but for a blank line
 // PlaceAnchor added between two blocks that had none: that one stays.
 func DropAnchor(text, req, slot string) (string, error) {
+	// It works on lines, and the first holds a byte-order mark.
+	if b := bomLen(text); b > 0 {
+		rest, err := DropAnchor(text[b:], req, slot)
+		if err != nil {
+			return "", err
+		}
+		return text[:b] + rest, nil
+	}
 	a, err := anchorOf("dropAnchor", text, req, slot)
 	if err != nil {
 		return "", err
@@ -472,9 +480,13 @@ func attrValue(v string) string {
 	return `"` + strings.ReplaceAll(strings.ReplaceAll(v, "&", "&amp;"), `"`, "&quot;") + `"`
 }
 
-// lineStart returns the offset of the start of the line at offset at.
+// lineStart returns the offset of the start of the line at offset at; the
+// first line starts after a byte-order mark.
 func lineStart(text string, at int) int {
-	return strings.LastIndexByte(text[:at], '\n') + 1
+	if i := strings.LastIndexByte(text[:at], '\n'); i >= 0 {
+		return i + 1
+	}
+	return min(at, bomLen(text))
 }
 
 // lineEnd returns the end of the line at offset at, before its \n or \r\n.
@@ -536,8 +548,8 @@ func isDigits(s string) bool {
 
 // WriteRequest returns the text of r's request.yml: its fields in the
 // format's order, standing and after only when they aren't the defaults,
-// removes and slots only when they hold something, the slots by id, and
-// each slot's text as a literal block, or in double quotes where a literal
+// removes, slots and front only when they hold something, the slots by id,
+// the front entries by page, and each slot's or entry's text as a literal block, or in double quotes where a literal
 // block can't hold it, as protophor's writer (which uses the yaml package)
 // writes them. It refuses a request whose text ParseRequest would find a
 // problem in, or would read otherwise.
@@ -548,6 +560,10 @@ func WriteRequest(r *Request) (string, error) {
 	}
 	slots := append([]Slot(nil), r.Slots...)
 	sort.SliceStable(slots, func(i, j int) bool { return slotLess(slots[i].ID, slots[j].ID) })
+	// The front entries go by page, the pages in order, and each page's
+	// fields in the order given.
+	pages, front := frontPages(r)
+	sort.Strings(pages)
 	write := func(double map[string]bool) string {
 		var b strings.Builder
 		pair := func(key, value string) {
@@ -601,20 +617,52 @@ func WriteRequest(r *Request) (string, error) {
 				}
 			}
 		}
+		if len(r.Front) > 0 {
+			b.WriteString("front:\n")
+			for _, page := range pages {
+				b.WriteString("  " + yamlScalar(page, "  ", true, scalarPlain) + ":\n")
+				for _, f := range front[page] {
+					key := "    " + yamlScalar(f.Field, "    ", true, scalarPlain)
+					if f.Anchored == nil && f.Text == nil {
+						pair(key, "{}")
+						continue
+					}
+					b.WriteString(key + ":\n")
+					if f.Anchored != nil {
+						pair("      anchored", yamlScalar(*f.Anchored, "        ", false, scalarPlain))
+					}
+					if f.Text != nil {
+						typ := scalarLiteral
+						if double[frontKey(f)] {
+							typ = scalarDouble
+						}
+						pair("      text", yamlScalar(*f.Text, "        ", false, typ))
+					}
+				}
+			}
+		}
 		return b.String()
 	}
 	// A literal block can't hold some text, such as lines of only spaces:
-	// that slot's text is written in double quotes instead.
+	// that slot's (or front entry's) text is written in double quotes
+	// instead.
 	double := map[string]bool{}
-	for _, s := range slots {
-		if s.Text == nil {
-			continue
-		}
-		root, err := parseYAML("    text: " + yamlScalar(*s.Text, "      ", false, scalarLiteral) + "\n")
+	literal := func(key, text string) {
+		root, err := parseYAML("    text: " + yamlScalar(text, "      ", false, scalarLiteral) + "\n")
 		if err != nil || root == nil || root.Kind != yaml.MappingNode {
-			double[s.ID] = true
-		} else if back, ok := stringValue(fieldOf(root, "text")); !ok || back != *s.Text {
-			double[s.ID] = true
+			double[key] = true
+		} else if back, ok := stringValue(fieldOf(root, "text")); !ok || back != text {
+			double[key] = true
+		}
+	}
+	for _, s := range slots {
+		if s.Text != nil {
+			literal(s.ID, *s.Text)
+		}
+	}
+	for _, f := range r.Front {
+		if f.Text != nil {
+			literal(frontKey(f), *f.Text)
 		}
 	}
 	out := write(double)
@@ -669,8 +717,20 @@ func requestDifferences(r *Request, slots []Slot, back *Request) []string {
 			out = append(out, "slot "+s.ID)
 		}
 	}
+	if len(r.Front) != len(back.Front) {
+		out = append(out, "front")
+	}
+	for _, f := range r.Front {
+		got, ok := back.FrontEntry(f.Page, f.Field)
+		if !ok || !same(got.Anchored, f.Anchored) || !same(got.Text, f.Text) {
+			out = append(out, "front entry "+f.Field+" of "+f.Page)
+		}
+	}
 	return out
 }
+
+// frontKey keys a front entry apart from the slot ids.
+func frontKey(f FrontEntry) string { return "\x00" + f.Page + "\x00" + f.Field }
 
 // slotLess orders slot ids: those that are numbers first, by value, then
 // the rest.

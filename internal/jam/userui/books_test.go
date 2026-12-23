@@ -1,7 +1,9 @@
 package userui
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -89,6 +91,36 @@ func TestBooksView(t *testing.T) {
 	}
 	if !reflect.DeepEqual(v, want) {
 		t.Errorf("view =\n%+v\nwant\n%+v", v, want)
+	}
+}
+
+// removedHelp is a books store where a re-import removed the help book
+// between Books and its pages, and whose Files fails: the Books view reads
+// pages with Pages, not every file's bytes.
+type removedHelp struct{ books.Store }
+
+func (s removedHelp) Pages(ctx context.Context, project, folder string) ([]books.File, error) {
+	if folder == "help" {
+		return nil, books.ErrNotFound
+	}
+	return s.Store.Pages(ctx, project, folder)
+}
+
+func (removedHelp) Files(context.Context, string, string) ([]books.File, error) {
+	return nil, errors.New("Files read every file's bytes")
+}
+
+// A book removed while the Books view reads it is left out, not a 500.
+func TestBooksViewBookRemoved(t *testing.T) {
+	e, p, _ := booksEnv(t)
+	e.Deps.Books = removedHelp{e.Deps.Books}
+	rec := booksGet(Handler(e.Deps, nil), p, "proj/books")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body)
+	}
+	v := decodeAs[BooksView](t, rec)
+	if len(v.Books) != 0 || len(v.Requests) != 2 {
+		t.Errorf("view = %+v; want no books and both requests", v)
 	}
 }
 

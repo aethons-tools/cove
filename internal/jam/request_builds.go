@@ -65,6 +65,7 @@ func Unapproved(s books.State) bool { return s == books.Draft || s == books.Prop
 type RequestBuilds struct {
 	Units  UnitStore
 	Books  RequestMover
+	Locks  *BooksLocks   // the projects' books locks, shared with the books' other writers; nil: none taken (the caller holds the project's)
 	Log    *slog.Logger  // nil: discarded
 	Settle time.Duration // how long a burst of unit signals gathers; 0: unitSignalSettle
 }
@@ -79,6 +80,16 @@ const unitSignalSettle = 200 * time.Millisecond
 func (b *RequestBuilds) Started(ctx context.Context, u UnitState) (bool, error) {
 	if u.Status != UnitInProgress && u.Status != UnitInReview {
 		return false, nil
+	}
+	if u.Parent == "" {
+		return false, nil
+	}
+	if parent, ok := b.Units.Unit(u.Parent); ok && parent.Project != "" {
+		unlock, err := b.Locks.Lock(ctx, string(parent.Project))
+		if err != nil {
+			return false, err
+		}
+		defer unlock()
 	}
 	rq, project, ok, err := parentRequest(ctx, b.Units, b.Books, u)
 	if err != nil || !ok || rq.State != books.Approved {

@@ -34,7 +34,7 @@ type fakeBackend struct {
 	block    chan struct{} // if set, RunEphemeral waits for it to close
 }
 
-func (f *fakeBackend) RunEphemeral(image, digest, name string, labels []string, dns, addHosts []string, docker bool, mounts ...backend.Mount) (backend.Instance, error) {
+func (f *fakeBackend) RunEphemeral(image, digest, name string, labels []string, dns, addHosts []string, hostIP string, docker bool, mounts ...backend.Mount) (backend.Instance, error) {
 	f.mu.Lock()
 	f.runs++
 	f.addHosts = slices.Clone(addHosts)

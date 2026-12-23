@@ -8,8 +8,14 @@
 // request.yml; Apply and Remove; and ApplyOps, the ops of Jam's request
 // editing tools. It works on text in memory; it stores nothing.
 //
+// Beside it is the marks model (books-requests.md, "Marks"), which Jam
+// moves to: FindMarks, MarkRequest with its request.yml, and Convert, which
+// turns books in protophor's format into it. Nothing in Jam reads it yet.
+//
 // Offsets are bytes in the UTF-8 text, where protophor's are UTF-16 code
-// units; everything else is protophor's.
+// units. A page may start with a byte-order mark, which its first line
+// starts after, and Overlay marks an inline slot whose text holds a blank
+// line in parts; everything else is protophor's.
 package anchors
 
 import (
@@ -79,6 +85,7 @@ type Problem struct {
 	Code    string `json:"code"`
 	Req     string `json:"req,omitempty"`
 	Slot    string `json:"slot,omitempty"`
+	Field   string `json:"field,omitempty"`
 	Place   *Place `json:"place,omitempty"`
 	Line    int    `json:"line,omitempty"`
 	Message string `json:"message"`
@@ -169,10 +176,49 @@ func Strip(text string) string {
 	return StripSpan(text, anchors, 0, len(text))
 }
 
+// StripPage is Strip for a page written out whole, as book_export writes
+// it: a line that stripping an anchor leaves blank goes, and so does a blank
+// line it would leave next to another blank line or at either end of the
+// page. Strip keeps those lines, so a page whose anchors stood between
+// blocks would come out with runs of blank lines. It hashes as Strip does.
+func StripPage(text string) string {
+	const mark = "\x00" // where an anchor was cut
+	if strings.Contains(text, mark) {
+		return Strip(text)
+	}
+	anchors, _ := FindAnchors(text)
+	blank := func(line string) bool { return strings.Trim(line, " \t\r\n") == "" }
+	var out []string
+	gap := false // a line was dropped since the last line that isn't blank
+	for _, line := range strings.SplitAfter(stripSpan(text, anchors, 0, len(text), mark), "\n") {
+		cut := strings.Contains(line, mark)
+		line = strings.ReplaceAll(line, mark, "")
+		switch {
+		case cut && blank(line):
+			gap = true
+			continue
+		case gap && blank(line) && (len(out) == 0 || blank(out[len(out)-1])):
+			continue
+		case !blank(line):
+			gap = false
+		}
+		out = append(out, line)
+	}
+	for gap && len(out) > 0 && blank(out[len(out)-1]) {
+		out = out[:len(out)-1]
+	}
+	return strings.Join(out, "")
+}
+
 // StripSpan returns text from start to end with the anchors in it stripped.
 // anchors are FindAnchors(text)'s; an anchor that isn't wholly in the span
 // is kept.
 func StripSpan(text string, anchors []Anchor, start, end int) string {
+	return stripSpan(text, anchors, start, end, "")
+}
+
+// stripSpan is StripSpan, with mark put where each cut was.
+func stripSpan(text string, anchors []Anchor, start, end int, mark string) string {
 	type cut struct{ from, to int }
 	var cuts []cut
 	for _, a := range anchors {
@@ -191,6 +237,9 @@ func StripSpan(text string, anchors []Anchor, start, end int) string {
 	for _, c := range cuts {
 		if c.from > at {
 			b.WriteString(text[at:c.from])
+		}
+		if c.to > at {
+			b.WriteString(mark)
 		}
 		at = max(at, c.to)
 	}

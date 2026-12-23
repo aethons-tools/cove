@@ -140,7 +140,7 @@ func TestBooksExportRequest(t *testing.T) {
 	want := BookExport{Repo: "acme/app", Request: "COV-1", Copies: []BookExportCopy{{
 		Book: "help", Path: "docs/help", Header: books.ManifestHeader("app", "help"),
 		Files: []BookExportFile{
-			file("a.md", "# A\n\nFirst.\n\nMiddle.\n\n\n", 2),
+			file("a.md", "# A\n\nFirst.\n\nMiddle.\n", 2),
 			file("images/new.png", "NEWPNG", 1),
 		},
 		Removed: []string{"old.md"},
@@ -161,7 +161,7 @@ func TestBooksExportBuilding(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := f.export("COV-2")
-	if len(got.Copies) != 1 || !reflect.DeepEqual(got.Copies[0].Files, []BookExportFile{file("a.md", "# A\n\n\n\nMiddle.\n\nSecond.\n", 2)}) {
+	if len(got.Copies) != 1 || !reflect.DeepEqual(got.Copies[0].Files, []BookExportFile{file("a.md", "# A\n\nMiddle.\n\nSecond.\n", 2)}) {
 		t.Fatalf("export = %+v", got)
 	}
 }
@@ -201,7 +201,7 @@ func TestBooksExportWhole(t *testing.T) {
 	want := BookExport{Repo: "acme/app", Copies: []BookExportCopy{{
 		Book: "help", Path: "docs/help", Header: books.ManifestHeader("app", "help"),
 		Files: []BookExportFile{
-			file("a.md", "# A\n\nFirst.\n\nMiddle.\n\n\n", 2),
+			file("a.md", "# A\n\nFirst.\n\nMiddle.\n", 2),
 			file("book.yml", "name: help\ntitle: Help\n", 1),
 			file("images/new.png", "NEWPNG", 1),
 			file("images/shot.png", "PNG", 1),

@@ -9,12 +9,13 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/signal"
+	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 // MaxBooksImportBytes caps an import's bundle (books.md, "The import").
@@ -38,20 +39,22 @@ type BooksImport struct {
 	books   books.Store
 	commits CommitChecker
 	bus     signal.Bus // nil: no books signal
+	locks   *BooksLocks
 	log     *slog.Logger
-
-	// mu makes imports one at a time, so two can't both pass the check
-	// against the last import's commit.
-	mu sync.Mutex
 }
 
 // NewBooksImport returns the import route's handler. bus, when set, takes a
-// `books` signal for each import that changes a project's records.
-func NewBooksImport(store Store, bs books.Store, commits CommitChecker, bus signal.Bus, log *slog.Logger) *BooksImport {
+// `books` signal for each import that changes a project's records. locks
+// is the projects' books locks, shared with the other writers of the books
+// (nil: the import's own).
+func NewBooksImport(store Store, bs books.Store, commits CommitChecker, bus signal.Bus, locks *BooksLocks, log *slog.Logger) *BooksImport {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &BooksImport{store: store, books: bs, commits: commits, bus: bus, log: log}
+	if locks == nil {
+		locks = &BooksLocks{}
+	}
+	return &BooksImport{store: store, books: bs, commits: commits, bus: bus, locks: locks, log: log}
 }
 
 // BooksImportResult is a successful import's answer.
@@ -114,14 +117,23 @@ func (b *BooksImport) Handle(w http.ResponseWriter, r *http.Request, inst Instan
 		return
 	}
 
-	b.mu.Lock()
-	defer b.mu.Unlock()
 	ctx := r.Context()
 	// checkFailed refuses an import whose commit couldn't be checked: 409
-	// when the repos: entry's connection can't be used, else 502.
+	// when the repos: entry's connection can't be used, 429 with
+	// Retry-After while its rate limit holds, else 502.
 	checkFailed := func(err error) {
 		if errors.Is(err, errRepoConnection) {
 			refuse(http.StatusConflict, nil, "%v", err)
+			return
+		}
+		if rl, ok := errors.AsType[*tracker.RateLimitError](err); ok {
+			wait := rl.RetryAfter.Round(time.Second)
+			if wait < rl.RetryAfter {
+				wait += time.Second
+			}
+			w.Header().Set("Retry-After", strconv.Itoa(int(wait/time.Second)))
+			refuse(http.StatusTooManyRequests, nil, "could not check commit %s against %s: %s's rate limit lifts in %s, at %s: try again then",
+				set.Commit, repo.Repo, rl.Service, wait, time.Now().Add(wait).UTC().Format(time.RFC3339))
 			return
 		}
 		b.log.Warn("books import: checking the commit failed", "project", p.Name, "repo", repo.Repo, "commit", set.Commit, "error", err.Error())
@@ -136,26 +148,6 @@ func (b *BooksImport) Handle(w http.ResponseWriter, r *http.Request, inst Instan
 		refuse(http.StatusConflict, nil, "commit %s is not on the default branch of %s", set.Commit, repo.Repo)
 		return
 	}
-	last, err := b.books.Commit(ctx, string(p.ID))
-	switch {
-	// No import yet, or an admin cleared the stored commit after the default
-	// branch's history was rewritten (books.md, "The import").
-	case errors.Is(err, books.ErrNotFound), err == nil && last == "":
-	case err != nil:
-		b.log.Error("books import: reading the last import's commit failed", "project", p.Name, "error", err.Error())
-		refuse(http.StatusInternalServerError, nil, "could not read the last import")
-		return
-	case last != set.Commit:
-		ok, err := b.commits.Descends(ctx, repo, last, set.Commit)
-		if err != nil {
-			checkFailed(err)
-			return
-		}
-		if !ok {
-			refuse(http.StatusConflict, nil, "commit %s doesn't descend from the last import's commit, %s", set.Commit, last)
-			return
-		}
-	}
 	// Jam's own Check, not the bundle's, goes with the set
 	// (books-requests.md, "Check in Go").
 	checked, states := books.Check(set)
@@ -164,13 +156,58 @@ func (b *BooksImport) Handle(w http.ResponseWriter, r *http.Request, inst Instan
 			set.Requests[i].Check = &st
 		}
 	}
-	changed, err := b.books.Replace(ctx, string(p.ID), set)
-	if err == nil {
-		err = b.books.SetCheck(ctx, string(p.ID), checked, states)
+	// The commit is checked against the last import's without the
+	// project's lock, as that asks GitHub; the lock is taken to store, and
+	// the store goes ahead only if the last import's commit is still the
+	// one checked against. If another import landed meanwhile, the check
+	// runs again against it.
+	changed, stored := false, false
+	for range maxEditTries {
+		last, err := b.lastCommit(ctx, p)
+		if err != nil {
+			refuse(http.StatusInternalServerError, nil, "could not read the last import")
+			return
+		}
+		if last != "" && last != set.Commit {
+			ok, err := b.commits.Descends(ctx, repo, last, set.Commit)
+			if err != nil {
+				checkFailed(err)
+				return
+			}
+			if !ok {
+				refuse(http.StatusConflict, nil, "commit %s doesn't descend from the last import's commit, %s", set.Commit, last)
+				return
+			}
+		}
+		unlock, err := b.locks.Lock(ctx, string(p.ID))
+		if err != nil {
+			refuse(http.StatusServiceUnavailable, nil, "stopped %v", err)
+			return
+		}
+		now, err := b.lastCommit(ctx, p)
+		if err != nil { // lastCommit logged it
+			unlock()
+			refuse(http.StatusInternalServerError, nil, "could not read the last import")
+			return
+		}
+		if now != last {
+			unlock()
+			continue
+		}
+		// One step, so a Check that fails to store leaves the import
+		// unstored too, and its retry is a change that signals.
+		changed, err = b.books.ReplaceChecked(ctx, string(p.ID), set, checked, states)
+		unlock()
+		if err != nil {
+			b.log.Error("books import: storing failed", "project", p.Name, "commit", set.Commit, "error", err.Error())
+			refuse(http.StatusInternalServerError, nil, "could not store the import")
+			return
+		}
+		stored = true
+		break
 	}
-	if err != nil {
-		b.log.Error("books import: storing failed", "project", p.Name, "commit", set.Commit, "error", err.Error())
-		refuse(http.StatusInternalServerError, nil, "could not store the import")
+	if !stored {
+		refuse(http.StatusConflict, nil, "other imports kept landing while commit %s's was checked: try it again", set.Commit)
 		return
 	}
 	b.log.Info("books imported", "project", p.Name, "session", inst.ActorID, "commit", set.Commit, "changed", changed)
@@ -181,15 +218,30 @@ func (b *BooksImport) Handle(w http.ResponseWriter, r *http.Request, inst Instan
 	writeJSON(w, http.StatusOK, BooksImportResult{Commit: set.Commit, Changed: changed, Books: len(set.Books), Requests: len(set.Requests), Map: set.Map != nil})
 }
 
+// lastCommit is the commit of p's last import: "" for none yet, or when an
+// admin cleared it after the default branch's history was rewritten
+// (books.md, "The import"). A failure is logged.
+func (b *BooksImport) lastCommit(ctx context.Context, p Project) (string, error) {
+	last, err := b.books.Commit(ctx, string(p.ID))
+	if errors.Is(err, books.ErrNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		b.log.Error("books import: reading the last import's commit failed", "project", p.Name, "error", err.Error())
+	}
+	return last, err
+}
+
 // GitHubCommits is the CommitChecker on GitHub's API: it reads a repo's
 // default branch and compares commits with the credential of the repos:
-// entry's connection.
+// entry's connection, through the connection's rate-limit gate.
 type GitHubCommits struct {
 	Store Store
 	Creds CredResolver
-	API   string       // "" = https://api.github.com
-	HTTP  *http.Client // nil = a client with a 30s timeout
-	Log   *slog.Logger // nil = slog.Default()
+	Gates *tracker.Gates // each connection's rate-limit gate; nil: none
+	API   string         // "" = https://api.github.com
+	HTTP  *http.Client   // nil = a client with a 30s timeout
+	Log   *slog.Logger   // nil = slog.Default()
 }
 
 func (g *GitHubCommits) log() *slog.Logger {
@@ -208,19 +260,28 @@ var errNoCommit = errors.New("github: no such commit")
 
 // OnDefaultBranch implements CommitChecker.
 func (g *GitHubCommits) OnDefaultBranch(ctx context.Context, repo ProjectRepo, commit string) (bool, error) {
+	branch, err := g.DefaultBranch(ctx, repo)
+	if err != nil {
+		return false, err
+	}
+	return g.Descends(ctx, repo, commit, branch)
+}
+
+// DefaultBranch implements RepoFiles: GitHub's repository's default_branch.
+func (g *GitHubCommits) DefaultBranch(ctx context.Context, repo ProjectRepo) (string, error) {
 	var r struct {
 		DefaultBranch string `json:"default_branch"`
 	}
 	if err := g.get(ctx, repo, "", &r); err != nil {
 		if errors.Is(err, errNoCommit) {
-			return false, fmt.Errorf("github: no repository %s", repo.Repo)
+			return "", fmt.Errorf("github: no repository %s", repo.Repo)
 		}
-		return false, err
+		return "", err
 	}
 	if r.DefaultBranch == "" {
-		return false, fmt.Errorf("github: %s has no default branch", repo.Repo)
+		return "", fmt.Errorf("github: %s has no default branch", repo.Repo)
 	}
-	return g.Descends(ctx, repo, commit, r.DefaultBranch)
+	return r.DefaultBranch, nil
 }
 
 // Descends implements CommitChecker: GitHub's compare of base...commit is
@@ -239,7 +300,11 @@ func (g *GitHubCommits) Descends(ctx context.Context, repo ProjectRepo, base, co
 	return c.Status == "ahead" || c.Status == "identical", nil
 }
 
-// get GETs path under repo's API URL with its connection's credential.
+// get GETs path under repo's API URL with its connection's credential,
+// through the connection's gate at tracker.PriorityBooks. A rate limit is a
+// *tracker.RateLimitError, which closes the gate; while the gate is closed,
+// get answers one at once rather than wait, as an import is a session's
+// call and the merge check retries on its own.
 func (g *GitHubCommits) get(ctx context.Context, repo ProjectRepo, path string, out any) error {
 	c, ok := g.Store.GetConnection(repo.Connection)
 	if !ok || c.Status != StatusLive || c.Kind != "github" {
@@ -249,6 +314,16 @@ func (g *GitHubCommits) get(ctx context.Context, repo ProjectRepo, path string, 
 	if err != nil {
 		return fmt.Errorf("resolving %s's credential: %w", c.Name, err)
 	}
+	if g.Gates == nil {
+		return g.send(ctx, repo, path, tok, out)
+	}
+	return g.Gates.For(string(c.ID)).TryDo(ctx, tracker.PriorityBooks, tracker.KindGitHub, func(ctx context.Context) error {
+		return g.send(ctx, repo, path, tok, out)
+	})
+}
+
+// send is get's request, with the connection's token.
+func (g *GitHubCommits) send(ctx context.Context, repo ProjectRepo, path, tok string, out any) error {
 	api := g.API
 	if api == "" {
 		api = "https://api.github.com"
@@ -268,6 +343,12 @@ func (g *GitHubCommits) get(ctx context.Context, repo ProjectRepo, path string, 
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		if rl := tracker.GitHubRateLimit(resp.StatusCode, resp.Header, body, time.Now()); rl != nil {
+			return rl
+		}
+	}
 	switch {
 	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusUnprocessableEntity:
 		// GitHub answers 404 for a commit it doesn't have.

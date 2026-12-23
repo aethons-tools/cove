@@ -256,6 +256,21 @@ func TestBookRequestEditInAnotherRequest(t *testing.T) {
 	}
 }
 
+// The front op writes a front entry; a null text deletes the field.
+func TestBookRequestEditFront(t *testing.T) {
+	f := newReqFixture(t)
+	f.create()
+	got := f.ok(f.ticket, "/requests/ACME-7/edit", `{"version":1,"ops":[{"op":"front","page":"help/start.md","field":"summary","text":"Where to start."}]}`)
+	if want := "front:\n  help/start.md:\n    summary:\n      text: |-\n        Where to start.\n"; !strings.Contains(got.RequestYML, want) {
+		t.Errorf("request.yml = %q; want %q in it", got.RequestYML, want)
+	}
+	got = f.ok(f.ticket, "/requests/ACME-7/edit", `{"version":2,"ops":[{"op":"front","page":"help/start.md","field":"summary","text":null}]}`)
+	if strings.Contains(got.RequestYML, "front:") {
+		t.Errorf("request.yml = %q; want no front entry", got.RequestYML)
+	}
+	f.refused(f.ticket, "/requests/ACME-7/edit", `{"version":3,"ops":[{"op":"front","page":"help/start.md","field":"summary","text":null}]}`, http.StatusUnprocessableEntity)
+}
+
 func TestBookRequestProposeAsksTheReviewer(t *testing.T) {
 	f := newReqFixture(t)
 	f.create()
@@ -436,11 +451,21 @@ func TestBookRequestUnitDone(t *testing.T) {
 	}
 }
 
-// requestsFail is a books store whose Requests fails, so reading the
-// books' tree fails.
+// requestsFail is a books store whose Requests fails, in a View too, so
+// reading the books' tree fails.
 type requestsFail struct{ books.Store }
 
 func (requestsFail) Requests(context.Context, string) ([]books.Request, error) {
+	return nil, errors.New("store down")
+}
+
+func (s requestsFail) View(ctx context.Context, project string, read func(books.Reader) error) error {
+	return s.Store.View(ctx, project, func(r books.Reader) error { return read(requestsFailReader{r}) })
+}
+
+type requestsFailReader struct{ books.Reader }
+
+func (requestsFailReader) Requests(context.Context, string) ([]books.Request, error) {
 	return nil, errors.New("store down")
 }
 
@@ -576,7 +601,10 @@ func TestBookRequestWatchUnitsAfterARestart(t *testing.T) {
 // them, so no other change lands in between.
 func TestBookRequestChangesHoldTheProjectLock(t *testing.T) {
 	f := newReqFixture(t)
-	unlock := f.rq.lock(f.project.ID)
+	unlock, err := f.rq.lock(context.Background(), f.project.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	ran := make(chan error, 1)
 	go func() {
 		_, err := f.rq.Remove(context.Background(), f.project, f.alicePerson(), "COV-1")

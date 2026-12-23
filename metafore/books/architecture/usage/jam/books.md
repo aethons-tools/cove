@@ -46,7 +46,9 @@ its **title** is its first level-1 heading (`# Title`, or `Title` over a line of
 
 **A revision** is one version of a file's as-is text, or of an image's or attachment's bytes.
 A change that leaves the as-is text alone, such as placing or dropping an anchor, makes no revision.
-Each revision records the request that made it and the merge commit that landed it ([Applying](books-lifecycle.md#applying)),
+Each revision records the request that made it and the commit that landed it ([Applying](books-lifecycle.md#applying)):
+the commit on the default branch that changed the book copy's `.manifest`,
+which is a pull request's merge commit, or a commit pushed straight to the branch;
 or the commit it was imported from.
 The latest revision is the file's as-is version, _Next_.
 Only applying a request makes a revision once a project writes its requests in Jam;
@@ -62,6 +64,15 @@ and the units under that parent are its build.
 **The map** is its YAML ([](books-map.md)), parsed into `status.Map` ([The JSON files](status-view.md#the-json-files)),
 with its `version`, which each `map_edit` raises, and the commit it was last imported from.
 
+`Store.View` reads a project's records in one snapshot:
+a read-only repeatable-read transaction on Postgres,
+and a copy of the project taken at once in the memory store.
+The reading tools, Check's `books.StoredSet`, and the editing tools' tree read with it,
+so a read never mixes two imports, or gives a book that an import dropped meanwhile.
+The Jam app's read routes don't read with it yet.
+An import stores its records and its Check in one transaction (`Store.ReplaceChecked`):
+if the Check fails to store, nothing changes, and the retry sends the `books` signal.
+
 ## The import
 
 A session imports a checkout's `metafore/` with the `book_import` tool:
@@ -74,7 +85,8 @@ book_import(dir, check?)
 `check` is ignored, and the tool doesn't read it:
 Jam runs Check on the set it imports (`books.Check`),
 and stores the findings and each request's Check state with the set.
-The tool reads `metafore/books/`, `metafore/requests/`, `metafore/map.yml`, and the checkout's `HEAD` commit,
+The tool reads the checkout's `HEAD` commit, and `metafore/books/`, `metafore/requests/`, and `metafore/map.yml` as that commit holds them
+(`git ls-tree` and `git show HEAD:<path>`, never the working tree, so it never sends a file that git ignores or that isn't committed),
 and posts them to `POST /squawks/books/import` as one bundle, for the session's project:
 
 ```json

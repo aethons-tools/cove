@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -106,6 +109,26 @@ func TestBuildBookBundle(t *testing.T) {
 	}
 }
 
+// A dir in a folder of the checkout reads the checkout's root: its
+// metafore/, and its changes.
+func TestBuildBookBundleFromAFolder(t *testing.T) {
+	dir, head := bookCheckout(t)
+	sub := filepath.Join(dir, "metafore", "books")
+	want, err := buildBookBundle(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := buildBookBundle(context.Background(), sub); err != nil || b.Commit != head || !reflect.DeepEqual(b, want) {
+		t.Fatalf("bundle from a folder = %+v, %v; want the root's, %+v", b, err, want)
+	}
+	if err := os.WriteFile(filepath.Join(sub, "help", "start", "a.md"), []byte("# A, changed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := buildBookBundle(context.Background(), sub); err == nil || !strings.Contains(err.Error(), "commit or stash") {
+		t.Fatalf("a folder of a checkout whose metafore/ has changes: err = %v", err)
+	}
+}
+
 func TestBuildBookBundleRefuses(t *testing.T) {
 	if _, err := buildBookBundle(context.Background(), t.TempDir()); err == nil {
 		t.Error("not a checkout: no error")
@@ -176,5 +199,135 @@ func TestMCPBookImportRefused(t *testing.T) {
 	}
 	if !res.IsError || !strings.Contains(text, "refused (422)") || !strings.Contains(text, "metafore/map.yml:3: bad-map: district a has no name") {
 		t.Fatalf("result = %v %q", res.IsError, text)
+	}
+}
+
+// The import reads HEAD, not the working tree: a file git ignores under
+// metafore/books/ isn't posted, and a committed image comes through byte
+// for byte.
+func TestMCPBookImportReadsHEAD(t *testing.T) {
+	dir, head := bookCheckout(t)
+	png := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0, 0xff, '\n', 0xfe}
+	for p, data := range map[string][]byte{
+		".gitignore":                          []byte("metafore/books/help/start/ignored.md\n"),
+		"metafore/books/help/images/logo.png": png,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(p)), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, args := range [][]string{{"add", "-A"}, {"commit", "-qm", "logo"}} {
+		args = append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	// Written after the commit, and ignored, so the tree isn't dirty.
+	if err := os.WriteFile(filepath.Join(dir, "metafore", "books", "help", "start", "ignored.md"), []byte("# Ignored\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var got bookBundle
+	sess := bookImportSession(t, http.StatusOK, `{"commit":"`+head+`","changed":true,"books":1,"requests":1,"map":true}`, &got)
+	callTool(t, sess, "book_import", map[string]any{"dir": dir})
+	files := got.Books["help"].Files
+	if _, ok := files["start/ignored.md"]; ok {
+		t.Error("an ignored file was posted")
+	}
+	if !bytes.Equal(files["images/logo.png"], png) {
+		t.Errorf("images/logo.png = %v, want %v", files["images/logo.png"], png)
+	}
+	if string(files["start/a.md"]) != "# A\n" || string(files["images/shot.png"]) != "PNG" {
+		t.Errorf("committed files = %v", files)
+	}
+}
+
+func TestConvertBundle(t *testing.T) {
+	b := bookBundle{
+		Commit: "abc",
+		Map:    "title: App\n",
+		Books: map[string]bookBundleDir{"help": {Files: map[string][]byte{
+			"book.yml":        []byte("name: help\n"),
+			"start/a.md":      []byte("# A\n\n:::mf-change{req=COV-1 id=1}\nOld.\n:::\n"),
+			"start/gone.md":   []byte("# Gone\n"),
+			"images/shot.png": []byte("PNG"),
+		}}},
+		Requests: map[string]bookBundleDir{
+			"COV-1": {Files: map[string][]byte{
+				"request.yml":     []byte("title: T\nchangelog: C\nremoves:\n  help/start/gone.md: sha256:0000000000000000000000000000000000000000000000000000000000000000\nslots:\n  1:\n    anchored: sha256:0000000000000000000000000000000000000000000000000000000000000000\n    text: New.\n"),
+				"help/start/b.md": []byte("# B\n"),
+			}},
+		},
+	}
+	got, problems, err := convertBundle(b, func(page string) string { return "7" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Commit != "abc" || got.Map != "title: App\n" {
+		t.Errorf("commit and map: %q %q", got.Commit, got.Map)
+	}
+	help := got.Books["help"].Files
+	if want := "# A\n\n:::mf-del{req=COV-1}\nOld.\n:::\n:::mf-ins{req=COV-1}\nNew.\n:::\n"; string(help["start/a.md"]) != want {
+		t.Errorf("a.md:\n%s\nwant:\n%s", help["start/a.md"], want)
+	}
+	if string(help["images/shot.png"]) != "PNG" || string(help["book.yml"]) != "name: help\n" {
+		t.Errorf("other files: %q", help)
+	}
+	r := got.Requests["COV-1"].Files
+	if want := "title: T\nchangelog: C\nremoves:\n  help/start/gone.md: \"7\"\n"; string(r["request.yml"]) != want {
+		t.Errorf("request.yml:\n%s\nwant:\n%s", r["request.yml"], want)
+	}
+	if string(r["help/start/b.md"]) != "# B\n" {
+		t.Errorf("new page: %q", r["help/start/b.md"])
+	}
+	// Both hashes are stale.
+	var codes []string
+	for _, p := range problems {
+		codes = append(codes, p.Code)
+	}
+	if !reflect.DeepEqual(codes, []string{"stale", "stale"}) {
+		t.Errorf("problems: %+v", problems)
+	}
+}
+
+// failingFS is a tree whose every read fails.
+type failingFS struct{}
+
+func (failingFS) Open(string) (fs.File, error) { return nil, errors.New("disk on fire") }
+
+// A tree that can't be read is refused, and the bundle left as it was.
+func TestConvertTreeReadFails(t *testing.T) {
+	b := bookBundle{Commit: "abc", Books: map[string]bookBundleDir{"help": {Files: map[string][]byte{"a.md": []byte("# A\n")}}}}
+	got, _, err := convertTree(b, failingFS{}, func(string) string { return "1" })
+	if err == nil || !strings.Contains(err.Error(), "reading the bundle: ") || !strings.Contains(err.Error(), "disk on fire") {
+		t.Fatalf("err = %v; want the read's", err)
+	}
+	if !reflect.DeepEqual(got, b) {
+		t.Errorf("the bundle changed: %+v", got)
+	}
+}
+
+func TestConvertBundleRefusesARequestItCantConvert(t *testing.T) {
+	page := []byte("# A\n\n:mf-insert{req=COV-1 id=1}\n")
+	for name, files := range map[string]map[string][]byte{
+		"unreadable":     {"request.yml": []byte("- not a mapping\n")},
+		"no changelog":   {"request.yml": []byte("title: T\nslots:\n  1:\n    text: x\n")},
+		"no request.yml": {"help/b.md": []byte("# B\n")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := bookBundle{
+				Books:    map[string]bookBundleDir{"help": {Files: map[string][]byte{"book.yml": []byte("name: help\n"), "a.md": page}}},
+				Requests: map[string]bookBundleDir{"COV-1": {Files: files}},
+			}
+			got, problems, err := convertBundle(b, func(string) string { return "1" })
+			if err == nil {
+				t.Fatal("no error")
+			}
+			if len(problems) == 0 {
+				t.Error("no problems")
+			}
+			if !reflect.DeepEqual(got, b) {
+				t.Errorf("the bundle changed: %+v", got)
+			}
+		})
 	}
 }

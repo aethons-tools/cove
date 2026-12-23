@@ -37,8 +37,13 @@ as [`markdown-books.md`](metafore/books/architecture/markdown-books.md#auditing-
   Route the update to the doc that owns the subject
   (start from [`metafore/books/architecture/OVERVIEW.md`](metafore/books/architecture/OVERVIEW.md)),
   and keep `docs/` in sync — never leave docs describing the old behavior.
-  A change a Jam user can see also updates its page in the user manual, `manual/`
-  ([`metafore/books/architecture/manual.md`](metafore/books/architecture/manual.md)).
+  A change a Jam user can see also updates its page in the product book, `metafore/books/help/`.
+  The pages under `metafore/books/` are a copy that Jam generates: never edit them by hand,
+  because `jam books verify` in the gate fails on any page that differs from its book's `.manifest`.
+  A book page changes only through a request written in Jam,
+  which your PR writes into the checkout with `book_export`
+  ([`books-copy.md`](metafore/books/architecture/usage/jam/books-copy.md)).
+  If your change makes a page stale and no request covers it, ask the editor (`j.editor`) for one.
   Note this covers *this repo's* docs; a change to the template tree above
   updates the sandbox's docs, which is a separate concern.
 

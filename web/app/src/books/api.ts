@@ -72,6 +72,7 @@ export const createRequest = (p: string, unit: string, title: string, changelog:
 export const editRequest = (p: string, id: string, version: number, ops: BookEditOp[]) =>
   write(p, `/${encodeURIComponent(id)}/edit`, { version, ops });
 
-// moveRequest is Propose, Approve (with the version read), Apply, or Remove.
-export const moveRequest = (p: string, id: string, move: "propose" | "approve" | "apply" | "remove", version?: number) =>
-  write(p, `/${encodeURIComponent(id)}/${move}`, move === "approve" && version ? { version } : {});
+// moveRequest is Propose, Approve, Apply, or Remove, given the version read;
+// only Approve sends it.
+export const moveRequest = (p: string, id: string, move: "propose" | "approve" | "apply" | "remove", version: number) =>
+  write(p, `/${encodeURIComponent(id)}/${move}`, move === "approve" ? { version } : {});

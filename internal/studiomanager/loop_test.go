@@ -85,7 +85,7 @@ func TestLoopRefusalBacksOffToMax(t *testing.T) {
 	var buf syncBuffer
 	log := slog.New(slog.NewTextHandler(&buf, nil))
 	got := scriptLoop(t, log, func(func()) error {
-		return status.Error(codes.FailedPrecondition, "version mismatch: jam A, manager B")
+		return status.Error(codes.FailedPrecondition, "protocol mismatch: jam 2, manager 1")
 	})
 	if want := []time.Duration{30 * time.Second}; !slices.Equal(got, want) {
 		t.Fatalf("sleeps = %v, want %v", got, want)
@@ -96,7 +96,7 @@ func TestLoopRefusalBacksOffToMax(t *testing.T) {
 			errLines = append(errLines, line)
 		}
 	}
-	if len(errLines) != 1 || !strings.Contains(errLines[0], "refused") || !strings.Contains(errLines[0], "version mismatch") {
+	if len(errLines) != 1 || !strings.Contains(errLines[0], "refused") || !strings.Contains(errLines[0], "protocol mismatch") {
 		t.Fatalf("error lines = %q; log:\n%s", errLines, buf.String())
 	}
 }

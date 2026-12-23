@@ -47,7 +47,7 @@ type Instance struct {
 // known), dialled over its published sshd, paused when idle, removed at
 // teardown. There is no build op here — KitImageBuilder builds the image.
 type DispatchOps interface {
-	RunEphemeral(image, digest, name string, labels []string, dns, addHosts []string, docker bool, mounts ...Mount) (Instance, error) // fresh --rm container carrying every label (one --label each, in order); sshd published; pins digest when set (COV-78); dns pins container resolvers (empty inherits Docker's default); addHosts maps names to the host gateway (COV-138); docker runs it under Sysbox with a -docker cache volume (COV-117); mounts attaches named volumes, which --rm never removes (COV-249)
+	RunEphemeral(image, digest, name string, labels []string, dns, addHosts []string, hostIP string, docker bool, mounts ...Mount) (Instance, error) // fresh --rm container carrying every label (one --label each, in order); sshd published; pins digest when set (COV-78); dns pins container resolvers (empty inherits Docker's default); addHosts maps names to hostIP, or the host gateway when empty (COV-138, COV-949); docker runs it under Sysbox with a -docker cache volume (COV-117); mounts attaches named volumes, which --rm never removes (COV-249)
 	Dial(container string) (Endpoint, func(), error)
 	RemoveContainer(name string) error // docker rm -f; no image/volume removal
 	Pause(name string) error           // docker pause; freeze an idle container (cgroup freezer)

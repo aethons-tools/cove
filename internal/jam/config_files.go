@@ -751,6 +751,22 @@ func (b *BooksFile) normalize() (*BooksFile, error) {
 	return &out, nil
 }
 
+// respellCopies spells each copy's repo the way the entry of repos it
+// matches, ignoring case, spells it, so the file reads as the project
+// stores it (projectRepo). A copy matching none is the plan's check (checkBooks).
+func (b *BooksFile) respellCopies(repos []RepoFile) {
+	if b == nil {
+		return
+	}
+	for book, c := range b.Copies {
+		i := slices.IndexFunc(repos, func(r RepoFile) bool { return strings.EqualFold(r.Repo, c.Repo) })
+		if i >= 0 && repos[i].Repo != c.Repo {
+			c.Repo = repos[i].Repo
+			b.Copies[book] = c
+		}
+	}
+}
+
 // checkDocsSite refuses a docs-site that is not an http(s) base URL
 // (isBaseURL).
 func checkDocsSite(s string) error {
@@ -940,6 +956,7 @@ func (f *ProjectFile) normalize() error {
 			return err
 		}
 		f.Books = b
+		f.Books.respellCopies(f.Repos)
 	}
 	if f.Requisitioner != nil {
 		return f.Requisitioner.normalize()

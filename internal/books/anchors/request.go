@@ -33,9 +33,19 @@ type Request struct {
 	// Slots lists the request's slots in request.yml's order (slot ids
 	// that are numbers first, ascending, as JavaScript orders them).
 	Slots []Slot
+	// Front lists the front-matter fields the request changes, in
+	// request.yml's order (books-requests.md, "Front matter").
+	Front []FrontEntry
 	// Files maps each new file in the request's directory, by its path
 	// under metafore/books/, to its content.
 	Files map[string]string
+}
+
+// emptied reports whether r is a standing request that holds nothing, as
+// Apply leaves it: it blocks no request that is after it
+// (books-requests.md, "After").
+func (r *Request) emptied() bool {
+	return r.Standing && len(r.Slots) == 0 && len(r.Removes) == 0 && len(r.Front) == 0 && len(r.Files) == 0
 }
 
 // Removal is a page a request removes and the hash of the page.
@@ -53,6 +63,26 @@ type Slot struct {
 	Text     *string
 }
 
+// FrontEntry is a front-matter field a request changes: the hash of the
+// field's as-is value, its new value, or both, as a slot has them. Text is
+// the value as YAML, as it reads after the field's key (frontValue).
+type FrontEntry struct {
+	Page     string
+	Field    string
+	Anchored *string
+	Text     *string
+}
+
+// FrontEntry returns the request's front entry for page's field.
+func (r *Request) FrontEntry(page, field string) (FrontEntry, bool) {
+	for _, f := range r.Front {
+		if f.Page == page && f.Field == field {
+			return f, true
+		}
+	}
+	return FrontEntry{}, false
+}
+
 // Slot returns the request's slot with id.
 func (r *Request) Slot(id string) (Slot, bool) {
 	for _, s := range r.Slots {
@@ -65,7 +95,7 @@ func (r *Request) Slot(id string) (Slot, bool) {
 
 var (
 	reHash        = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
-	requestFields = map[string]bool{"title": true, "changelog": true, "standing": true, "after": true, "removes": true, "slots": true}
+	requestFields = map[string]bool{"title": true, "changelog": true, "standing": true, "after": true, "removes": true, "slots": true, "front": true}
 	slotFields    = map[string]bool{"anchored": true, "text": true}
 )
 
@@ -210,7 +240,57 @@ func ParseRequest(id, text string) (*Request, []Problem) {
 			}
 		}
 	}
+	if n := get("front"); n != nil && !isNull(n) {
+		if n.Kind != yaml.MappingNode {
+			bad("front must map pages to fields")
+		} else {
+			for _, p := range entries(n) {
+				if p.value.Kind != yaml.MappingNode {
+					bad("front: %s must map fields to entries", p.key)
+					continue
+				}
+				for _, e := range entries(p.value) {
+					r.Front = append(r.Front, frontEntry(p.key, e, func(format string, args ...any) {
+						bad("front: %s: %s: "+format, append([]any{p.key, e.key}, args...)...)
+					}))
+				}
+			}
+		}
+	}
 	return r, problems
+}
+
+// frontEntry reads front entry e of page, saying what is wrong with it to
+// bad.
+func frontEntry(page string, e entry, bad func(string, ...any)) FrontEntry {
+	f := FrontEntry{Page: page, Field: e.key}
+	if e.value.Kind != yaml.MappingNode {
+		bad("must be a mapping with anchored, text or both")
+		return f
+	}
+	for _, x := range entries(e.value) {
+		v, isString := stringValue(x.value)
+		switch x.key {
+		case "anchored":
+			if !reHash.MatchString(v) {
+				bad("anchored must be a sha256: hash")
+			}
+			f.Anchored = &v
+		case "text":
+			if !isString {
+				bad("text must be text")
+			} else if !frontValueOK(v) {
+				bad("text isn't a YAML value")
+			}
+			f.Text = &v
+		default:
+			bad("unknown field %q", x.key)
+		}
+	}
+	if f.Anchored == nil && f.Text == nil {
+		bad("has neither anchored nor text")
+	}
+	return f
 }
 
 // parseYAML returns the document's root node (nil when it is empty), or why

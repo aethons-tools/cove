@@ -71,7 +71,13 @@ func (h *handler) apiStatus(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusInternalServerError, "internal", "books unavailable")
 		return
 	}
-	v := statusView(proj, m, reqs, pages, issues, ownTeam, now)
+	parents, err := h.parentRequests(r.Context(), proj, issues)
+	if err != nil {
+		h.lg.Error("status view: books store failed", "project", name, "err", err)
+		writeAPIError(w, http.StatusInternalServerError, "internal", "books unavailable")
+		return
+	}
+	v := statusView(proj, m, reqs, parents, pages, issues, ownTeam, now)
 	agents := h.statusAgents(r, p, proj.Name)
 	v.Agents = make([]string, len(agents))
 	for i, inst := range agents {
@@ -161,6 +167,40 @@ func (h *handler) statusBooks(ctx context.Context, proj jam.Project) (*status.Ma
 	return m, reqs, pages, nil
 }
 
+// parentRequests is the requests of the issues' parent units that are in
+// another project than proj, by the parent's key, each read from its
+// parent's project, as jam.ParentRequest reads it. A parent with no request
+// is left out.
+func (h *handler) parentRequests(ctx context.Context, proj jam.Project, issues []tracker.BoardIssue) (map[string]books.Request, error) {
+	out := map[string]books.Request{}
+	if h.d.Books == nil {
+		return out, nil
+	}
+	for _, i := range issues {
+		if i.Parent == "" || !foreignParent(proj, i) {
+			continue
+		}
+		if _, ok := out[i.Parent]; ok {
+			continue
+		}
+		rq, err := h.d.Books.Request(ctx, i.ParentProject, i.Parent)
+		switch {
+		case errors.Is(err, books.ErrNotFound):
+			continue
+		case err != nil:
+			return nil, err
+		}
+		out[i.Parent] = rq
+	}
+	return out, nil
+}
+
+// foreignParent reports whether i's parent unit is in another project than
+// proj.
+func foreignParent(proj jam.Project, i tracker.BoardIssue) bool {
+	return i.ParentProject != "" && i.ParentProject != string(proj.ID)
+}
+
 // bookPageRoute is a page's route in the Jam app's Books view, as the app's
 // booksPath builds it: the page's path in its book, without .md
 // (metafore/books/architecture/usage/jam/books-view.md).
@@ -172,11 +212,12 @@ func bookPageRoute(project, folder, p string) string {
 	return "/app/user/p/" + url.PathEscape(project) + "/books/" + url.PathEscape(folder) + "/" + strings.Join(segs, "/")
 }
 
-// statusView joins a project's board with its map, its requests and its
+// statusView joins a project's board with its map, its requests, its
+// tickets' parent units' requests in other projects (parentRequests) and its
 // pages (statusBooks). A nil map is a project with no map: every ticket is on the
 // Unplaced lot. A canceled ticket, or one done before the window, isn't
 // shown.
-func statusView(proj jam.Project, m *status.Map, reqs map[string]books.Request, pages map[string]StatusPage,
+func statusView(proj jam.Project, m *status.Map, reqs, parents map[string]books.Request, pages map[string]StatusPage,
 	issues []tracker.BoardIssue, ownTeam string, now time.Time) StatusView {
 	v := StatusView{Project: proj.Name, MapMissing: m == nil,
 		Tickets: []StatusTicket{}, Outside: []StatusBlocker{}, Fetched: now}
@@ -190,7 +231,7 @@ func statusView(proj jam.Project, m *status.Map, reqs map[string]books.Request, 
 		if i.Role == tracker.RoleCanceled || i.Role == tracker.RoleDone && i.DoneAt.Before(now.Add(-doneWindow)) {
 			continue
 		}
-		req := ticketRequest(i, reqs)
+		req := ticketRequest(proj, i, reqs, parents)
 		t := StatusTicket{Identifier: i.Identifier, Title: i.Title, URL: i.URL, State: i.State,
 			Status: string(status.Classify(i, req)), District: status.Place(placing, ownTeam, i),
 			Pages: []StatusPage{}, Labels: nonNil(i.Labels), WaitsOn: nonNil(status.WaitsOn(i, req)), Blockers: []StatusBlocker{}}
@@ -220,13 +261,17 @@ func statusView(proj jam.Project, m *status.Map, reqs map[string]books.Request, 
 }
 
 // ticketRequest is i's request as status.Classify takes it: its own Check
-// state when i is a request's parent unit, else its parent unit's request's;
+// state when i is a request's parent unit, else its parent unit's request's,
+// from parents when the parent unit is in another project than proj;
 // marked Unapproved while its parent unit's request is draft or proposed,
 // even when i has its own request (books-lifecycle.md, "The states"); nil
 // when it has none, or one with no Check state that holds nothing up.
-func ticketRequest(i tracker.BoardIssue, reqs map[string]books.Request) *status.Request {
+func ticketRequest(proj jam.Project, i tracker.BoardIssue, reqs, parents map[string]books.Request) *status.Request {
 	own, hasOwn := reqs[i.Identifier]
 	parent, hasParent := reqs[i.Parent]
+	if foreignParent(proj, i) {
+		parent, hasParent = parents[i.Parent]
+	}
 	hasParent = hasParent && i.Parent != ""
 	rq, ok := own, hasOwn
 	if !ok {

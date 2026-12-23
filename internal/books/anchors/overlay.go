@@ -13,6 +13,8 @@ package anchors
 //
 // They are leaf and text directives, so they nest in any container a page
 // has, and a later request's anchors in an earlier one's text stay anchors.
+// A request's front entries change the front matter unmarked, as no
+// directive can sit in it.
 
 import (
 	"regexp"
@@ -204,6 +206,17 @@ func overlay(b Books, ids []string) *Overlaid {
 			}
 			o.Marked[page] = placed
 		}
+		pages, entries := frontPages(r)
+		for _, p := range pages {
+			text, ok := o.Marked[p]
+			if !ok {
+				continue
+			}
+			if put := applyFront(text, entries[p]); put != text {
+				o.Marked[p] = put
+				changed[p] = true
+			}
+		}
 		for _, p := range sortedKeys(r.Files) {
 			if !strings.HasSuffix(p, ".md") {
 				o.Files[p] = r.Files[p]
@@ -271,6 +284,8 @@ var (
 	reLead      = regexp.MustCompile(`^[\s\x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}\v>*+\-0-9.)]*$`)
 	reCloseLine = regexp.MustCompile(`^\n[ \t>]*:{3,}[ \t]*$`)
 	reBareValue = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
+	reBlankRun  = regexp.MustCompile(`\r?\n(?:[ \t]*\r?\n)+`)
+	reBlockLead = regexp.MustCompile(`^(?:[ ]{0,3}(?:>[ \t]?|(?:[-*+]|\d{1,9}[.)]|#{1,6})[ \t]+))*`)
 )
 
 // place returns text with request r's anchors replaced, marked: a change's
@@ -287,7 +302,7 @@ func place(text string, r *Request) string {
 	sort.SliceStable(anchors, func(i, j int) bool { return anchors[i].Start > anchors[j].Start })
 	for _, a := range anchors {
 		slot, _ := r.Slot(a.ID)
-		lead := text[strings.LastIndexByte(text[:a.Start], '\n')+1 : a.Start]
+		lead := text[lineStart(text, a.Start):a.Start]
 		// The prefix of the anchor's container (a list item, a quote) for
 		// each line after the first.
 		prefix := ""
@@ -306,7 +321,7 @@ func place(text string, r *Request) string {
 			slotText = trimJSSpaceEnd(*slot.Text)
 		}
 		if a.Form == Inline {
-			inlineMarked(&by, slotText, attrs)
+			by.WriteString(inlineSlotMarked(text[:a.Start], slotText, text[a.End:], attrs))
 		} else {
 			if a.Kind == Delete {
 				// The enclosed blocks keep their place and their indentation.
@@ -352,11 +367,63 @@ func quote(v string) string {
 	return `"` + strings.ReplaceAll(v, `"`, "&quot;") + `"`
 }
 
+// inlineSlotMarked returns an inline slot's text marked, in the page
+// between before and after. A blank line ends the paragraph a text
+// directive's label is in, so text that holds one is marked in parts: the
+// text before its first blank line and after its last each as a text
+// directive, and the blocks between as a block. A part whose marks don't
+// come off again as unmark takes them, in the page and after the parts
+// before it as written, is written unmarked; and so is the whole text
+// when the parts marked together don't.
+func inlineSlotMarked(before, text, after, attrs string) string {
+	want := unmark(before + text + after)
+	var b strings.Builder
+	inline := func(s string) string {
+		var m strings.Builder
+		inlineMarked(&m, s, attrs)
+		return m.String()
+	}
+	// part writes the text from done to end marked.
+	done := 0
+	part := func(end int, marked string) {
+		if unmark(before+b.String()+marked+text[end:]+after) != want {
+			marked = text[done:end]
+		}
+		b.WriteString(marked)
+		done = end
+	}
+	blanks := reBlankRun.FindAllStringIndex(text, -1)
+	if blanks == nil {
+		part(len(text), inline(text))
+		return b.String()
+	}
+	first, last := blanks[0], blanks[len(blanks)-1]
+	part(first[0], inline(text[:first[0]]))
+	if first[1] < last[0] {
+		// The opening marker goes on the blank run's first line, before
+		// its whitespace, where unmark leaves the line break after it; the
+		// end marker goes after a blank line, which unmark cuts with it.
+		sep, mid := text[first[0]:first[1]], text[first[1]:last[0]]
+		eol := sep[:strings.IndexByte(sep, '\n')+1]
+		part(last[0], eol+"::overlay{"+attrs+" kind=new}"+sep[len(eol):]+mid+eol+eol+"::overlay-end")
+	} else {
+		last = first
+	}
+	// The markers that open the last part's block stay outside its mark.
+	rest := text[last[1]:]
+	lead := reBlockLead.FindString(rest)
+	part(len(text), text[last[0]:last[1]]+lead+inline(rest[len(lead):]))
+	if unmark(before+b.String()+after) != want {
+		return text
+	}
+	return b.String()
+}
+
 // inlineMarked writes text, put in a line by a request (attrs naming it),
-// marked: as one :overlay[…]{attrs}, with label's escapes, or, when a code
-// span's brackets can't be balanced in one label, as one around each
-// stretch between the code spans that hold a bracket, which stay outside,
-// unmarked.
+// marked: as one :overlay[…]{attrs}, with label's escapes, or, when the
+// brackets of a code span or bare URL can't be balanced in one label, as
+// one around each stretch between the code spans and bare URLs that hold a
+// bracket, which stay outside, unmarked.
 func inlineMarked(b *strings.Builder, text, attrs string) {
 	mark := func(s string) {
 		if s == "" {
@@ -372,7 +439,7 @@ func inlineMarked(b *strings.Builder, text, attrs string) {
 		return
 	}
 	at := 0
-	for _, s := range codeSpans(text) {
+	for _, s := range rawSpans(text) {
 		if !strings.ContainsAny(text[s.Start:s.End], "[]") {
 			continue
 		}
@@ -385,12 +452,12 @@ func inlineMarked(b *strings.Builder, text, attrs string) {
 
 // label returns text fit for a directive's label, whose end is the first ]
 // that no [ before it partners, counting every bracket that no backslash
-// escapes, in a code span too: a bracket with no partner, and a trailing
-// backslash, written as a character reference (&#91; &#93; &#92;), which
-// unmark turns back; false when a bracket with no partner is in a code
-// span, where an escape would show.
+// escapes, in a code span or bare URL too: a bracket with no partner, and a
+// trailing backslash, written as a character reference (&#91; &#93; &#92;),
+// which unmark turns back; false when a bracket with no partner is in a
+// code span or bare URL, where an escape would show.
 func label(text string) (string, bool) {
-	spans := codeSpans(text)
+	spans := rawSpans(text)
 	refs := map[int]bool{}
 	type opener struct {
 		i    int
@@ -437,6 +504,56 @@ func label(text string) (string, bool) {
 	}
 	b.WriteString(text[at:])
 	return b.String(), true
+}
+
+// rawSpans returns the span of each code span in text, and of each bare GFM
+// URL that no [, (, *, _, ~ or < before it might hold, in order: a mark
+// edge can go round such a URL without breaking a link, its destination,
+// emphasis or an autolink it is in. A URL's span takes the rest of its run and the spaces after it, so
+// that a mark after it starts where remark-gfm's URL has ended; remark-gfm
+// leaves a ] before whitespace out of the URL, but that ] reads the same
+// either way.
+func rawSpans(text string) []Span {
+	code := codeSpans(text)
+	var spans []Span
+	depth, held := 0, false
+	for i, c := 0, 0; i < len(text); i++ {
+		if c < len(code) && code[c].Start == i {
+			spans = append(spans, code[c])
+			i = code[c].End - 1
+			c++
+			continue
+		}
+		switch text[i] {
+		case '\\':
+			if i+1 < len(text) && isASCIIPunct(text[i+1]) {
+				i++
+			}
+		case '[':
+			depth++
+		case ']':
+			depth = max(depth-1, 0)
+		case '*', '_', '~', '<', '(':
+			held = true
+		case 'h', 'w', 'H', 'W':
+			if e := autolinkLiteral(text, i, 0); e > i {
+				for e < len(text) && text[e] > ' ' && text[e] != '<' {
+					e++
+				}
+				for e < len(text) && (text[e] == ' ' || text[e] == '\t') {
+					e++
+				}
+				if depth == 0 && !held {
+					spans = append(spans, Span{i, e})
+				}
+				for c < len(code) && code[c].Start < e {
+					c++
+				}
+				i = e - 1
+			}
+		}
+	}
+	return spans
 }
 
 // codeSpans returns the span of each code span in text, backticks and all.
@@ -528,7 +645,8 @@ func unmark(text string) string {
 					break
 				}
 				if o != nil {
-					cuts = append(cuts, cut{from: o.start, to: o.end})
+					// The whitespace after the opening marker stays.
+					cuts = append(cuts, cut{from: o.start, to: o.start + len(trimJSSpaceEnd(text[o.start:o.end]))})
 				}
 				// The blank line place puts before the end marker goes with
 				// it.
@@ -536,8 +654,11 @@ func unmark(text string) string {
 				from := c.start
 				if line > 0 {
 					blank := strings.LastIndexByte(text[:line], '\n')
-					if text[blank+1:line] == trimJSSpaceEnd(text[line+1:c.start]) {
+					if strings.TrimSuffix(text[blank+1:line], "\r") == trimJSSpaceEnd(text[line+1:c.start]) {
 						from = blank
+						if blank > 0 && text[blank-1] == '\r' {
+							from--
+						}
 					}
 				}
 				cuts = append(cuts, cut{from: from, to: c.end})

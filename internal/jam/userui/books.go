@@ -80,7 +80,10 @@ func (h *handler) apiBooks(w http.ResponseWriter, r *http.Request) {
 	// changes is the pages each request has an anchor in, by its id.
 	changes := map[string][]string{}
 	for _, b := range bs {
-		files, err := h.d.Books.Files(ctx, id, b.Folder)
+		files, err := h.d.Books.Pages(ctx, id, b.Folder)
+		if errors.Is(err, books.ErrNotFound) { // a re-import removed it since Books
+			continue
+		}
 		if err != nil {
 			h.booksFailed(w, proj.Name, "books", err)
 			return

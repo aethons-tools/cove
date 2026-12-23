@@ -6,10 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -19,6 +22,7 @@ import (
 	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/signal"
 	"github.com/aethons-tools/cove/internal/signal/signaltest"
+	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 // fakeHistory is a default branch's history, oldest first.
@@ -55,7 +59,7 @@ func newImportFixture(t *testing.T) *importFixture {
 	t.Helper()
 	files := map[string]string{
 		"connections/gh.yml":             "kind: connection\nversion: 1\nservice: github\ncred: gh-pat\n",
-		"projects/app/project.yml":       "kind: project\nversion: 1\nrepos:\n  - {repo: acme/app, connection: gh}\nbooks:\n  importers: [editor]\n",
+		"projects/app/project.yml":       "kind: project\nversion: 1\nrepos:\n  - {repo: acme/app, connection: gh}\nbooks:\n  importers: [editor]\n  writers: [editor]\n",
 		"projects/app/roles/editor.yml":  "kind: role\nversion: 1\n",
 		"projects/app/roles/coder.yml":   "kind: role\nversion: 1\n",
 		"projects/bare/project.yml":      "kind: project\nversion: 1\nbooks:\n  importers: [editor]\n",
@@ -63,11 +67,10 @@ func newImportFixture(t *testing.T) *importFixture {
 	}
 	st := NewMemStore()
 	applyPlan(t, st, planOn(t, st, treeOf(t, files)))
-	bus := signaltest.Bus(t)
-	sigs, cancel := bus.Subscribe(signal.Filter{Sources: []signal.Source{signal.SourceBooks}})
-	t.Cleanup(cancel)
-	f := &importFixture{st: st, books: books.NewMem(anchors.Strip), hist: &fakeHistory{commits: []string{c1, c2}}, sigs: sigs}
-	f.h = NewBooksImport(st, f.books, f.hist, bus, nil)
+	// A synchronous bus: a signal is on sigs when the import answers.
+	bus := &unitBus{ch: make(chan signal.Signal, 64)}
+	f := &importFixture{st: st, books: books.NewMem(anchors.Strip), hist: &fakeHistory{commits: []string{c1, c2}}, sigs: bus.ch}
+	f.h = NewBooksImport(st, f.books, f.hist, bus, nil, nil)
 	f.app, _ = st.GetProject("app")
 	return f
 }
@@ -112,10 +115,16 @@ func importOK(t *testing.T, w *httptest.ResponseRecorder) BooksImportResult {
 	return res
 }
 
-// importNoSignalWait is how long a test waits to see that no books signal
-// comes: the in-memory hub delivers after about 250 ms, so a shorter wait
-// would pass even if one were sent.
-const importNoSignalWait = 750 * time.Millisecond
+// noImportSignal fails the test if the import published a signal: the
+// fixture's bus is synchronous, so one sent is on ch already.
+func noImportSignal(t *testing.T, ch <-chan signal.Signal) {
+	t.Helper()
+	select {
+	case s := <-ch:
+		t.Fatalf("unexpected signal %+v", s)
+	default:
+	}
+}
 
 // expectRefusal checks the answer's code and error text, and that the
 // refused import changed nothing.
@@ -129,7 +138,7 @@ func (f *importFixture) expectRefusal(t *testing.T, w *httptest.ResponseRecorder
 	if before == "" && !errors.Is(err, books.ErrNotFound) || before != "" && got != before {
 		t.Fatalf("after a refusal, the last import's commit = %q (%v), want %q", got, err, before)
 	}
-	signaltest.None(t, f.sigs, importNoSignalWait)
+	noImportSignal(t, f.sigs)
 	return res
 }
 
@@ -188,7 +197,7 @@ func TestBooksImportIdempotent(t *testing.T) {
 	if res := importOK(t, f.postBundle(t, "editor", importBundle(c1))); res.Changed {
 		t.Fatalf("re-import = %+v, want unchanged", res)
 	}
-	signaltest.None(t, f.sigs, importNoSignalWait)
+	noImportSignal(t, f.sigs)
 	revs, _ := f.books.Revisions(context.Background(), string(f.app.ID), "help", "a.md")
 	if len(revs) != 1 {
 		t.Fatalf("revisions = %d, want 1", len(revs))
@@ -375,5 +384,110 @@ func TestBooksImportAfterTheStoredCommitIsCleared(t *testing.T) {
 	}
 	if got, _ := f.books.Commit(context.Background(), string(f.app.ID)); got != c3 {
 		t.Fatalf("stored commit = %q, want %q", got, c3)
+	}
+}
+
+// checkSaveFails is a books store whose Check fails to save while fail is
+// set: SetCheck fails, and ReplaceChecked fails having stored nothing, as
+// its one transaction does.
+type checkSaveFails struct {
+	*books.Mem
+	fail bool
+}
+
+func (s *checkSaveFails) SetCheck(ctx context.Context, project string, findings []books.Finding, states map[string]status.Request) error {
+	if s.fail {
+		return errors.New("saving the Check failed")
+	}
+	return s.Mem.SetCheck(ctx, project, findings, states)
+}
+
+func (s *checkSaveFails) ReplaceChecked(ctx context.Context, project string, set books.Set, findings []books.Finding, states map[string]status.Request) (bool, error) {
+	if s.fail {
+		return false, errors.New("saving the Check failed")
+	}
+	return s.Mem.ReplaceChecked(ctx, project, set, findings, states)
+}
+
+// An import whose Check fails to store is a 500 that changes nothing, and
+// its retry stores it and signals.
+func TestBooksImportRetriesAFailedCheckSave(t *testing.T) {
+	f := newImportFixture(t)
+	importOK(t, f.postBundle(t, "editor", importBundle(c1)))
+	signaltest.Recv(t, f.sigs)
+	s := &checkSaveFails{Mem: f.books, fail: true}
+	f.h.books = s
+	next := importBundle(c2)
+	next.Books["help"].Files["a.md"] = []byte("# A\n\nOne, again.\n")
+	f.expectRefusal(t, f.postBundle(t, "editor", next), http.StatusInternalServerError, "could not store the import", c1)
+	s.fail = false
+	if res := importOK(t, f.postBundle(t, "editor", next)); !res.Changed {
+		t.Fatalf("retry = %+v, want changed", res)
+	}
+	if sig := signaltest.Recv(t, f.sigs); sig.Books == nil || sig.Books.Commit != c2 {
+		t.Fatalf("signal = %+v, want c2's", sig)
+	}
+}
+
+// commitFailsUnderLock is a books store whose Commit fails from its second
+// read on: the import reads the last import's commit once without the lock,
+// then again under it.
+type commitFailsUnderLock struct {
+	*books.Mem
+	reads int
+}
+
+func (s *commitFailsUnderLock) Commit(ctx context.Context, project string) (string, error) {
+	if s.reads++; s.reads > 1 {
+		return "", errors.New("reading the commit failed")
+	}
+	return s.Mem.Commit(ctx, project)
+}
+
+// An import that can't read the last import's commit under the lock says
+// so, logs it once, and changes nothing.
+func TestBooksImportLastCommitFailsUnderLock(t *testing.T) {
+	f := newImportFixture(t)
+	importOK(t, f.postBundle(t, "editor", importBundle(c1)))
+	signaltest.Recv(t, f.sigs)
+	var logs bytes.Buffer
+	f.h.books = &commitFailsUnderLock{Mem: f.books}
+	f.h.log = slog.New(slog.NewTextHandler(&logs, nil))
+	f.expectRefusal(t, f.postBundle(t, "editor", importBundle(c2)), http.StatusInternalServerError, "could not read the last import", c1)
+	if n := strings.Count(logs.String(), "level=ERROR"); n != 1 || !strings.Contains(logs.String(), "reading the last import's commit failed") {
+		t.Errorf("logged %d errors, want the read's alone: %s", n, logs.String())
+	}
+}
+
+// While the repos: entry's connection's gate is closed, an import is
+// refused at once, without calling GitHub: a 429 whose Retry-After and
+// error say when the limit lifts.
+func TestBooksImportRateLimited(t *testing.T) {
+	var calls atomic.Int32
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		http.Error(w, "unexpected call", http.StatusInternalServerError)
+	}))
+	t.Cleanup(gh.Close)
+	f := newImportFixture(t)
+	gates := &tracker.Gates{}
+	conn, ok := f.st.GetConnection(f.app.Repos[0].Connection)
+	if !ok {
+		t.Fatal("no repos: connection")
+	}
+	_ = gates.For(string(conn.ID)).Do(t.Context(), tracker.PriorityPush, func(context.Context) error {
+		return &tracker.RateLimitError{Service: tracker.KindGitHub, RetryAfter: time.Hour}
+	})
+	f.h.commits = &GitHubCommits{Store: f.st, Creds: staticCreds{"gh-pat": "tok"}, API: gh.URL, Gates: gates}
+	w := f.postBundle(t, "editor", importBundle(c1))
+	res := f.expectRefusal(t, w, http.StatusTooManyRequests, "github's rate limit lifts in ", "")
+	if !strings.Contains(res.Error, "try again then") {
+		t.Errorf("error = %q; want it to say when to try again", res.Error)
+	}
+	if ra, err := strconv.Atoi(w.Header().Get("Retry-After")); err != nil || ra < 3500 || ra > 3600 {
+		t.Errorf("Retry-After = %q; want about an hour in seconds", w.Header().Get("Retry-After"))
+	}
+	if n := calls.Load(); n != 0 {
+		t.Errorf("GitHub got %d calls; want none", n)
 	}
 }

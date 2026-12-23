@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -8,13 +9,17 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
-	"os"
 	"os/exec"
-	"path/filepath"
+	"path"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
+	"testing/fstest"
 
+	"github.com/aethons-tools/cove/internal/books/anchors"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -41,15 +46,20 @@ type bookBundleDir struct {
 // protophor's catalog takes them.
 var bookFileRe = regexp.MustCompile(`(^|/)(images|attachments)/|\.md$`)
 
-// buildBookBundle reads dir's metafore/ and HEAD. It refuses a
-// checkout whose metafore/ has changes HEAD doesn't hold, since the bundle
-// is imported as HEAD's.
+// buildBookBundle reads metafore/ as the HEAD commit of dir's checkout
+// (dir is its root or a folder in it) holds it, never the working tree,
+// so a file git ignores or that isn't committed is never sent. It refuses
+// a checkout whose metafore/ has changes HEAD doesn't hold, since the
+// bundle is imported as HEAD's.
 func buildBookBundle(ctx context.Context, dir string) (bookBundle, error) {
 	b := bookBundle{Books: map[string]bookBundleDir{}, Requests: map[string]bookBundleDir{}}
-	meta := filepath.Join(dir, "metafore")
-	if st, err := os.Stat(meta); err != nil || !st.IsDir() {
-		return b, fmt.Errorf("%s has no metafore/ folder", dir)
+	// The checkout's root, for a dir in a folder of it: git status reads
+	// metafore relative to the folder, ls-tree --full-tree from the root.
+	top, err := git(ctx, dir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return b, fmt.Errorf("finding %s's checkout: %w", dir, err)
 	}
+	dir = strings.TrimSuffix(top, "\n")
 	head, err := git(ctx, dir, "rev-parse", "--verify", "HEAD^{commit}")
 	if err != nil {
 		return b, fmt.Errorf("reading %s's HEAD: %w", dir, err)
@@ -62,39 +72,131 @@ func buildBookBundle(ctx context.Context, dir string) (bookBundle, error) {
 	if strings.TrimSpace(dirty) != "" {
 		return b, fmt.Errorf("metafore/ has changes HEAD doesn't hold; commit or stash them first:\n%s", dirty)
 	}
-	folders, err := subdirs(filepath.Join(meta, "books"))
+	tree, err := headBlobs(ctx, dir, b.Commit)
 	if err != nil {
 		return b, err
 	}
-	for _, f := range folders {
-		root := filepath.Join(meta, "books", f)
-		if _, err := os.Stat(filepath.Join(root, "book.yml")); err != nil {
-			continue // not a book
-		}
-		files, err := readTree(root, func(p string) bool { return p == "book.yml" || bookFileRe.MatchString(p) })
-		if err != nil {
-			return b, err
-		}
-		b.Books[f] = bookBundleDir{Files: files}
+	if len(tree) == 0 {
+		return b, fmt.Errorf("%s's HEAD has no metafore/ folder", dir)
 	}
-	ids, err := subdirs(filepath.Join(meta, "requests"))
+	// keep sorts a blob into the bundle: a book's book.yml or book file, a
+	// request's file, or map.yml.
+	keep := map[string]func([]byte){}
+	for p := range tree {
+		parts := strings.Split(p, "/")
+		if slices.ContainsFunc(parts, func(s string) bool { return strings.HasPrefix(s, ".") }) {
+			continue
+		}
+		switch {
+		case p == "map.yml":
+			keep[p] = func(data []byte) { b.Map = string(data) }
+		case len(parts) >= 3 && parts[0] == "books":
+			f, rel := parts[1], strings.Join(parts[2:], "/")
+			if _, ok := tree["books/"+f+"/book.yml"]; !ok {
+				continue // not a book
+			}
+			if rel != "book.yml" && !bookFileRe.MatchString(rel) {
+				continue
+			}
+			keep[p] = func(data []byte) { bundleFile(b.Books, f, rel, data) }
+		case len(parts) >= 3 && parts[0] == "requests":
+			id, rel := parts[1], strings.Join(parts[2:], "/")
+			keep[p] = func(data []byte) { bundleFile(b.Requests, id, rel, data) }
+		}
+	}
+	oids := make([]string, 0, len(keep))
+	paths := make([]string, 0, len(keep))
+	for p := range keep {
+		oids, paths = append(oids, tree[p]), append(paths, p)
+	}
+	blobs, err := catBlobs(ctx, dir, oids)
 	if err != nil {
 		return b, err
 	}
-	for _, id := range ids {
-		files, err := readTree(filepath.Join(meta, "requests", id), func(string) bool { return true })
-		if err != nil {
-			return b, err
-		}
-		b.Requests[id] = bookBundleDir{Files: files}
-	}
-	switch m, err := os.ReadFile(filepath.Join(meta, "map.yml")); {
-	case err == nil:
-		b.Map = string(m)
-	case !errors.Is(err, fs.ErrNotExist):
-		return b, err
+	for i, p := range paths {
+		keep[p](blobs[i])
 	}
 	return b, nil
+}
+
+// bundleFile puts data at rel in m's folder f.
+func bundleFile(m map[string]bookBundleDir, f, rel string, data []byte) {
+	d, ok := m[f]
+	if !ok {
+		d = bookBundleDir{Files: map[string][]byte{}}
+		m[f] = d
+	}
+	d.Files[rel] = data
+}
+
+// headBlobs lists the regular files under metafore/ in commit, by their
+// paths in metafore/, with their blob ids. A symlink or a submodule is left
+// out.
+func headBlobs(ctx context.Context, dir, commit string) (map[string]string, error) {
+	out, err := git(ctx, dir, "ls-tree", "-r", "-z", "--full-tree", commit, "--", "metafore")
+	if err != nil {
+		return nil, fmt.Errorf("listing %s's metafore/: %w", dir, err)
+	}
+	tree := map[string]string{}
+	for _, e := range strings.Split(out, "\x00") {
+		// <mode> SP <type> SP <oid> TAB <path>
+		meta, p, ok := strings.Cut(e, "\t")
+		if !ok {
+			continue
+		}
+		f := strings.Fields(meta)
+		if len(f) != 3 || f[1] != "blob" || (f[0] != "100644" && f[0] != "100755") {
+			continue
+		}
+		if rel, ok := strings.CutPrefix(p, "metafore/"); ok {
+			tree[rel] = f[2]
+		}
+	}
+	return tree, nil
+}
+
+// catBlobs reads the blobs oids names, in order, byte for byte, with one
+// git cat-file --batch.
+func catBlobs(ctx context.Context, dir string, oids []string) ([][]byte, error) {
+	if len(oids) == 0 {
+		return nil, nil
+	}
+	var out, stderr bytes.Buffer
+	cmd := exec.CommandContext(ctx, "git", "-C", dir, "cat-file", "--batch")
+	cmd.Stdin = strings.NewReader(strings.Join(oids, "\n") + "\n")
+	cmd.Stdout, cmd.Stderr = &out, &stderr
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("git cat-file: %v: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	blobs := make([][]byte, len(oids))
+	r := bufio.NewReader(&out)
+	for i, oid := range oids {
+		// <oid> SP <type> SP <size> LF <contents> LF
+		line, err := r.ReadString('\n')
+		if err != nil {
+			return nil, fmt.Errorf("git cat-file: reading %s: %w", oid, err)
+		}
+		f := strings.Fields(line)
+		if len(f) != 3 || f[0] != oid || f[1] != "blob" {
+			return nil, fmt.Errorf("git cat-file: %s: unexpected %q", oid, strings.TrimSpace(line))
+		}
+		n, err := strconv.Atoi(f[2])
+		if err != nil {
+			return nil, fmt.Errorf("git cat-file: %s: bad size %q", oid, f[2])
+		}
+		data := make([]byte, n)
+		if _, err := io.ReadFull(r, data); err != nil {
+			return nil, fmt.Errorf("git cat-file: reading %s: %w", oid, err)
+		}
+		if _, err := r.Discard(1); err != nil {
+			return nil, fmt.Errorf("git cat-file: reading %s: %w", oid, err)
+		}
+		if n == 0 {
+			data = nil
+		}
+		blobs[i] = data
+	}
+	return blobs, nil
 }
 
 // git runs git in dir and returns its output.
@@ -108,62 +210,76 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 	return out.String(), nil
 }
 
-// subdirs lists dir's folders, none when dir isn't there; a hidden one is
-// left out.
-func subdirs(dir string) ([]string, error) {
-	es, err := os.ReadDir(dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var out []string
-	for _, e := range es {
-		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
-			out = append(out, e.Name())
+// convertBundle returns b with its requests converted from protophor's
+// format to marks (anchors.Convert): its pages with the requests' marks,
+// and each request's request.yml and new pages, with revision giving the
+// id of the revision of a page a request removes. It returns Load's and
+// Convert's problems. It refuses, with them, a bundle with a request whose
+// request.yml can't be read or whose converted fields can't be written, so
+// that a bundle is never left half in each format.
+//
+// The import doesn't convert yet: Jam reads protophor's format until it
+// switches to marks (COV-970), which turns this on.
+func convertBundle(b bookBundle, revision func(page string) string) (bookBundle, []anchors.Problem, error) {
+	fsys := fstest.MapFS{}
+	for f, d := range b.Books {
+		for rel, data := range d.Files {
+			fsys[path.Join(anchors.BooksDir, f, rel)] = &fstest.MapFile{Data: data}
 		}
 	}
-	return out, nil
+	for id, d := range b.Requests {
+		for rel, data := range d.Files {
+			fsys[path.Join(anchors.RequestsDir, id, rel)] = &fstest.MapFile{Data: data}
+		}
+	}
+	return convertTree(b, fsys, revision)
 }
 
-// readTree reads root's regular files that keep takes, by their /-separated
-// paths in it, leaving out hidden files and folders.
-func readTree(root string, keep func(string) bool) (map[string][]byte, error) {
-	files := map[string][]byte{}
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+// convertTree is convertBundle with b's files as fsys holds them, under
+// metafore/: a MapFS's reads don't fail, but another fs.FS's may.
+func convertTree(b bookBundle, fsys fs.FS, revision func(page string) string) (bookBundle, []anchors.Problem, error) {
+	books, problems, err := anchors.Load(fsys)
+	if err != nil {
+		return b, problems, fmt.Errorf("reading the bundle: %w", err)
+	}
+	m, converted := anchors.Convert(books, revision)
+	problems = append(problems, converted...)
+	var refused []string
+	for _, id := range slices.Sorted(maps.Keys(books.Broken)) {
+		refused = append(refused, id+"'s "+anchors.RequestYML+" can't be read")
+	}
+	out := bookBundle{Commit: b.Commit, Map: b.Map, Books: map[string]bookBundleDir{}, Requests: map[string]bookBundleDir{}}
+	for _, id := range slices.Sorted(maps.Keys(m.Requests)) {
+		r := m.Requests[id]
+		yml, err := anchors.WriteMarkRequest(r)
 		if err != nil {
-			return err
+			refused = append(refused, err.Error())
+			continue
 		}
-		if p != root && strings.HasPrefix(d.Name(), ".") {
-			if d.IsDir() {
-				return filepath.SkipDir
+		files := map[string][]byte{anchors.RequestYML: []byte(yml)}
+		for rel, text := range r.Files {
+			files[rel] = []byte(text)
+		}
+		out.Requests[id] = bookBundleDir{Files: files}
+	}
+	if len(refused) > 0 {
+		return b, problems, fmt.Errorf("converting the requests: %s", strings.Join(refused, "; "))
+	}
+	for f, d := range b.Books {
+		files := map[string][]byte{}
+		for rel, data := range d.Files {
+			if text, ok := m.Pages[f+"/"+rel]; ok {
+				data = []byte(text)
 			}
-			return nil
+			files[rel] = data
 		}
-		if !d.Type().IsRegular() {
-			return nil
-		}
-		rel, err := filepath.Rel(root, p)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
-		if !keep(rel) {
-			return nil
-		}
-		data, err := os.ReadFile(p)
-		if err != nil {
-			return err
-		}
-		files[rel] = data
-		return nil
-	})
-	return files, err
+		out.Books[f] = bookBundleDir{Files: files}
+	}
+	return out, problems, nil
 }
 
 type bookImportIn struct {
-	Dir   string `json:"dir" jsonschema:"the repository's root in your studio, a checkout of the project's first repos: entry on its default branch"`
+	Dir   string `json:"dir" jsonschema:"the root of a checkout in your studio of the project's first repos: entry on its default branch, or a folder in it"`
 	Check string `json:"check,omitempty" jsonschema:"optional and ignored: Jam runs Check itself on every import"`
 }
 
@@ -237,7 +353,7 @@ func booksRefusal(tool string, status int, raw []byte) error {
 func addBookImportTool(s *mcp.Server, client *messagingClient, cfgErr error) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "book_import",
-		Description: "Import a checkout's metafore/ (its books, requests, and map.yml) at its HEAD commit into your project's books in Jam, replacing what Jam holds. dir is the repository's root; HEAD must be on the default branch of the project's first repos: entry, and not older than the last import. Jam runs Check on what it imports and stores each request's Check state and findings (request_read answers them); check is ignored. Your role must be in the project's books.importers.",
+		Description: "Import a checkout's metafore/ (its books, requests, and map.yml) at its HEAD commit into your project's books in Jam, replacing what Jam holds. dir is the repository's root or a folder in it (the tool reads the checkout's root); HEAD must be on the default branch of the project's first repos: entry, and not older than the last import. Jam runs Check on what it imports and stores each request's Check state and findings (request_read answers them); check is ignored. Your role must be in the project's books.importers.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in bookImportIn) (*mcp.CallToolResult, bookImportOut, error) {
 		if cfgErr != nil {
 			return nil, bookImportOut{}, cfgErr

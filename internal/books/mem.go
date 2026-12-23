@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -30,6 +31,7 @@ type memProject struct {
 	mapYAML    []byte
 	mapVersion int
 	findings   []Finding
+	cursors    map[string]string // by copy
 }
 
 type memBook struct {
@@ -49,6 +51,34 @@ func NewMem(asIs AsIs) *Mem {
 	return &Mem{asIs: asIs, now: time.Now, projects: map[string]*memProject{}}
 }
 
+// View implements Store: read reads a copy of the project, taken at once.
+func (m *Mem) View(_ context.Context, project string, read func(Reader) error) error {
+	m.mu.Lock()
+	snap := &Mem{asIs: m.asIs, now: m.now, projects: map[string]*memProject{}}
+	if p := m.projects[project]; p != nil {
+		snap.projects[project] = p.clone()
+	}
+	m.mu.Unlock()
+	return read(snap)
+}
+
+// clone is a copy of p that no later write to p changes.
+func (p *memProject) clone() *memProject {
+	c := *p
+	c.books = make(map[string]*memBook, len(p.books))
+	for folder, b := range p.books {
+		nb := &memBook{book: b.book, files: make(map[string]*memFile, len(b.files))}
+		for path, f := range b.files {
+			nb.files[path] = &memFile{data: f.data, revs: slices.Clip(f.revs)}
+		}
+		c.books[folder] = nb
+	}
+	c.requests = maps.Clone(p.requests)
+	c.findings = slices.Clip(p.findings)
+	c.cursors = maps.Clone(p.cursors)
+	return &c
+}
+
 // Replace implements Store.
 func (m *Mem) Replace(_ context.Context, project string, set Set) (bool, error) {
 	if err := Validate(set); err != nil {
@@ -56,12 +86,29 @@ func (m *Mem) Replace(_ context.Context, project string, set Set) (bool, error) 
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.replace(project, set), nil
+}
+
+// ReplaceChecked implements Store.
+func (m *Mem) ReplaceChecked(_ context.Context, project string, set Set, findings []Finding, states map[string]status.Request) (bool, error) {
+	if err := Validate(set); err != nil {
+		return false, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	changed := m.replace(project, set)
+	m.projects[project].setCheck(findings, states)
+	return changed, nil
+}
+
+// replace is Replace, with m.mu held and set valid.
+func (m *Mem) replace(project string, set Set) bool {
 	old := m.projects[project]
 	if old == nil {
 		old = &memProject{books: map[string]*memBook{}, requests: map[string]Request{}}
 	}
 	at := m.now().UTC()
-	p := &memProject{commit: set.Commit, books: map[string]*memBook{}, requests: map[string]Request{}, mapVersion: old.mapVersion, findings: old.findings}
+	p := &memProject{commit: set.Commit, books: map[string]*memBook{}, requests: map[string]Request{}, mapVersion: old.mapVersion, findings: old.findings, cursors: old.cursors}
 	if set.Map == nil {
 		set.MapYAML = nil
 	}
@@ -110,7 +157,7 @@ func (m *Mem) Replace(_ context.Context, project string, set Set) (bool, error) 
 		p.mapVersion++
 	}
 	m.projects[project] = p
-	return changed, nil
+	return changed
 }
 
 // Commit implements Store.
@@ -259,6 +306,32 @@ func (m *Mem) Findings(_ context.Context, project string) ([]Finding, error) {
 		return nil, nil
 	}
 	return slices.Clone(p.findings), nil
+}
+
+// CopyCursor implements Store.
+func (m *Mem) CopyCursor(_ context.Context, project, copy string) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p := m.projects[project]
+	if p == nil {
+		return "", ErrNotFound
+	}
+	return p.cursors[copy], nil
+}
+
+// SetCopyCursor implements Store.
+func (m *Mem) SetCopyCursor(_ context.Context, project, copy, commit string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p := m.projects[project]
+	if p == nil {
+		return ErrNotFound
+	}
+	if p.cursors == nil {
+		p.cursors = map[string]string{}
+	}
+	p.cursors[copy] = commit
+	return nil
 }
 
 // CreateRequest implements Store.
@@ -439,6 +512,12 @@ func (m *Mem) SetCheck(_ context.Context, project string, findings []Finding, st
 	if p == nil {
 		return ErrNotFound
 	}
+	p.setCheck(findings, states)
+	return nil
+}
+
+// setCheck is SetCheck on p, with Mem.mu held.
+func (p *memProject) setCheck(findings []Finding, states map[string]status.Request) {
 	p.findings = slices.Clone(findings)
 	for id, r := range p.requests {
 		r.Check = nil
@@ -447,7 +526,6 @@ func (m *Mem) SetCheck(_ context.Context, project string, findings []Finding, st
 		}
 		p.requests[id] = copyRequest(r)
 	}
-	return nil
 }
 
 // request is a project's request, ErrNotFound when either is missing.

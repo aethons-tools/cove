@@ -58,11 +58,14 @@ func (w *working) page(op Op) string {
 		return ""
 	}
 	chosen := w.chosen()
+	text, why := w.pageFront(op.Page, *op.Text, chosen)
+	if why != "" {
+		return why
+	}
 	base, why := w.expand(Place{Page: op.Page}, w.pages[op.Page], chosen)
 	if why != "" {
 		return why
 	}
-	text := *op.Text
 	var news []*node
 	var newKeys []string
 	for _, n := range parse(text).children {
@@ -381,9 +384,6 @@ func (w *working) expand(where Place, text string, chosen []string) ([]baseBlock
 		if first {
 			b.locked = "it changes text that isn't in the page"
 		}
-		if n.kind == kindYAML {
-			b.locked = "it changes the front matter"
-		}
 		out = append(out, b)
 	}
 	return out, ""
@@ -525,4 +525,51 @@ func lcs(a, b []string) [][2]int {
 		}
 	}
 	return out
+}
+
+// pageFront writes the request's front entries from the differences
+// between text's front matter and the base's, the page's with the chosen
+// requests' front entries applied: one for each field that differs. It
+// returns text with the page's as-is front matter in place of its own, so
+// that the blocks see no difference in it.
+func (w *working) pageFront(page, text string, chosen []string) (string, string) {
+	asIs := w.pages[page]
+	base := asIs
+	for _, id := range chosen {
+		_, entries := frontPages(w.requests[id])
+		base = applyFront(base, entries[page])
+	}
+	was, now := readFront(base), readFront(text)
+	seen := map[string]bool{}
+	for _, f := range now.fields {
+		if seen[f.name] {
+			return "", fmt.Sprintf("the front matter has the field %s twice", f.name)
+		}
+		seen[f.name] = true
+		if old, ok := was.field(f.name); ok && old.value == f.value {
+			continue
+		}
+		v := f.value
+		if why := w.setFront(page, f.name, &v); why != "" {
+			return "", why
+		}
+	}
+	for _, f := range was.fields {
+		if seen[f.name] {
+			continue
+		}
+		if why := w.setFront(page, f.name, nil); why != "" {
+			return "", why
+		}
+	}
+	return asIs[:frontEnd(asIs)] + text[frontEnd(text):], ""
+}
+
+// frontEnd returns where text's front matter ends, its closing fence's
+// line ending and all; 0 when it has none.
+func frontEnd(text string) int {
+	if top := parse(text).children; len(top) > 0 && top[0].kind == kindYAML {
+		return min(len(text), lineEndNL(text, top[0].end)+1)
+	}
+	return 0
 }

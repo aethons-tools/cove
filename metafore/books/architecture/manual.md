@@ -29,19 +29,22 @@ branch, so merges never change version names.
   product as it works today and changes **in the same PR** as the code it
   describes. A page that no longer matches the app is a bug.
 * **Goal**: `main` with All requests applied, each request's changes marked. It describes the
-  product the team is steering toward. A feature is proposed as a **request**
-  on `main`: a directory under `metafore/requests/`, with anchors in the pages
-  it changes ([Requests](https://aethons-tools.github.io/protophor/architecture/next/metafore-requests.html)); merging it means "agreed."
-  The spec whiteboard ([The spec whiteboard](https://aethons-tools.github.io/protophor/architecture/next/manual-specboard.html)) writes a request with someone, on the request's own branch.
-* **The work to do** is the open requests: the directories in `metafore/requests/`.
+  product the team is steering toward. A feature is proposed as a **request** written in Jam,
+  with anchors in the pages it changes ([](usage/jam/books-requests.md));
+  a person in `books.approvers` approves it, which means "agreed" ([](usage/jam/books-lifecycle.md)).
+  Since cove's cutover, `main` holds no requests, so the team site's Goal is the same as Next,
+  and Jam's Books view shows the requests instead ([](usage/jam/books-view.md)).
+* **The work to do** is the open requests in Jam.
   `git diff origin/release origin/main -- metafore/books/help/` is what the next release
-  ships. When a feature ships, `just request apply <id>` lands its request in the pages,
-  in the same PR as the code; `just request remove <id>` drops a request that won't ship.
+  ships. When a feature ships, its build PR writes its request into the pages with `book_export`,
+  in the same PR as the code ([](usage/jam/books-copy.md));
+  a person in `books.approvers` removes a request that won't ship.
 
 ## Marking a request's changes
 
-A request's anchors mark each place it changes, and Goal shows its text marked with its name:
-the "Goal's changes" section of [](manual-books.md).
+A request's anchors mark each place it changes, and Jam's Books view shows its text marked with its name ([](usage/jam/books-view.md)).
+The team site's Goal marks requests the same way (the "Goal's changes" section of [](manual-books.md)),
+but since cove's cutover it has none to mark.
 
 ## Pages
 

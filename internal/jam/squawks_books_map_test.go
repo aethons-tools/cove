@@ -61,7 +61,7 @@ func newMapFixture(t *testing.T) *mapFixture {
 	bus := signaltest.Bus(t)
 	sigs, cancel := bus.Subscribe(signal.Filter{Sources: []signal.Source{signal.SourceBooks}})
 	t.Cleanup(cancel)
-	return &mapFixture{t: t, books: bs, h: NewBooksMap(st, bs, bus, nil), sigs: sigs, pid: string(app.ID)}
+	return &mapFixture{t: t, books: bs, h: NewBooksMap(st, bs, bus, nil, nil), sigs: sigs, pid: string(app.ID)}
 }
 
 func (f *mapFixture) edit(role, yml string, version int) *httptest.ResponseRecorder {

@@ -47,9 +47,10 @@ marked with its name and title, and what it removes is shown struck out
 ([Applying requests](https://aethons-tools.github.io/protophor/architecture/next/book-build.html#applying-requests)).
 A request in conflict is left out, with a warning.
 The requests' format, and the anchors that mark what each changes, are in [Requests](https://aethons-tools.github.io/protophor/architecture/next/metafore-requests.html).
-To review one request, `just manual --requests <id>` builds your working tree with it applied.
-The gate's `requests check` step runs `just request check`, the requests' Check:
-it prints every finding, and fails only on an error, a request the format can't read.
+Since cove's cutover, `metafore/requests/` is gone: cove's requests are written in Jam,
+and Goal is the same as Next ([Cutting over](usage/jam/books-copy.md#cutting-over)).
+The gate's `books verify` step runs `jam books verify` instead of the requests' Check:
+it fails when a page under `metafore/books/` differs from its book's `.manifest` ([](usage/jam/books-copy.md)).
 
 Before requests, Goal was the `goal` branch.
 That branch is frozen (COV-586): its open changes became requests,

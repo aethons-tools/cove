@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/ticketkey"
+	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 // Pull requests and their head commit's CI, as the PR watcher reads them
@@ -123,7 +124,7 @@ func (c *Client) getRead(ctx context.Context, u string, out any, unreadable erro
 	if err != nil {
 		return "", err
 	}
-	if rl := rateLimit(code, h, raw, time.Now()); rl != nil {
+	if rl := tracker.GitHubRateLimit(code, h, raw, time.Now()); rl != nil {
 		return "", rl
 	}
 	if slices.Contains(codes, code) {
