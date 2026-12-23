@@ -230,7 +230,10 @@ type Hello struct {
 	StateOwners []string               `protobuf:"bytes,5,rep,name=state_owners,json=stateOwners,proto3" json:"state_owners,omitempty"`
 	// The manager protocol version (managerpb.Protocol). Jam refuses a stream
 	// whose protocol differs from its own; 0 is an old manager that sent none.
-	Protocol      uint32 `protobuf:"varint,6,opt,name=protocol,proto3" json:"protocol,omitempty"`
+	Protocol uint32 `protobuf:"varint,6,opt,name=protocol,proto3" json:"protocol,omitempty"`
+	// Whether the manager can run docker inside the sandbox (its colima.docker
+	// setting). An old manager sends none: false, no docker.
+	Docker        bool `protobuf:"varint,7,opt,name=docker,proto3" json:"docker,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -305,6 +308,13 @@ func (x *Hello) GetProtocol() uint32 {
 		return x.Protocol
 	}
 	return 0
+}
+
+func (x *Hello) GetDocker() bool {
+	if x != nil {
+		return x.Docker
+	}
+	return false
 }
 
 type Studio struct {
@@ -522,14 +532,15 @@ const file_manager_proto_rawDesc = "" +
 	"\awelcome\x18\x01 \x01(\v2\x17.jam.manager.v1.WelcomeH\x00R\awelcome\x12-\n" +
 	"\x05frame\x18\x02 \x01(\v2\x15.jam.manager.v1.FrameH\x00R\x05frame\x129\n" +
 	"\theartbeat\x18\x03 \x01(\v2\x19.jam.manager.v1.HeartbeatH\x00R\theartbeatB\x05\n" +
-	"\x03msg\"\xc2\x01\n" +
+	"\x03msg\"\xda\x01\n" +
 	"\x05Hello\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\x12\x1a\n" +
 	"\bcapacity\x18\x03 \x01(\x05R\bcapacity\x120\n" +
 	"\astudios\x18\x04 \x03(\v2\x16.jam.manager.v1.StudioR\astudios\x12!\n" +
 	"\fstate_owners\x18\x05 \x03(\tR\vstateOwners\x12\x1a\n" +
-	"\bprotocol\x18\x06 \x01(\rR\bprotocol\"?\n" +
+	"\bprotocol\x18\x06 \x01(\rR\bprotocol\x12\x16\n" +
+	"\x06docker\x18\a \x01(\bR\x06docker\"?\n" +
 	"\x06Studio\x12\x19\n" +
 	"\bactor_id\x18\x01 \x01(\tR\aactorId\x12\x1a\n" +
 	"\blocation\x18\x02 \x01(\tR\blocation\")\n" +

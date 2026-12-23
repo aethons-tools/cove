@@ -33,7 +33,7 @@ func attnRowsOf(items []attnItem) []AttnRow {
 func managerRowsOf(ms []jam.ManagerStatus, now time.Time) []ManagerRow {
 	out := []ManagerRow{}
 	for _, m := range ms {
-		row := ManagerRow{Name: m.Name, Connected: m.Connected, Version: m.Version, Studios: m.Studios, Capacity: m.Capacity, Strays: []string{}, Activities: []string{}}
+		row := ManagerRow{Name: m.Name, Connected: m.Connected, Version: m.Version, Docker: m.Docker, Studios: m.Studios, Capacity: m.Capacity, Strays: []string{}, Activities: []string{}}
 		for _, a := range m.Activities {
 			row.Activities = append(row.Activities, activityLine(a, now))
 		}

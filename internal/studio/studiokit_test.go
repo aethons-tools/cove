@@ -50,6 +50,22 @@ prompt: |
 	}
 }
 
+func TestParseStudioKitDocker(t *testing.T) {
+	for src, want := range map[string]bool{
+		"kind: studio\ndocker: true\n":  true,
+		"kind: studio\ndocker: false\n": false,
+		"kind: studio\n":                false,
+	} {
+		sk, err := ParseStudioKit([]byte(src))
+		if err != nil || sk.Docker != want {
+			t.Errorf("%q: docker = %t, %v; want %t", src, sk.Docker, err, want)
+		}
+	}
+	if _, err := ParseStudioKit([]byte("kind: studio\ndocker: yes please\n")); err == nil {
+		t.Error("a non-bool docker parsed")
+	}
+}
+
 func TestParseStudioKitRejectsUnknownField(t *testing.T) {
 	_, err := ParseStudioKit([]byte("kind: studio\nname: web\nworkers: {}\n"))
 	if err == nil {

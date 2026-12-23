@@ -53,15 +53,17 @@ describe("the dashboard", () => {
   });
 
   it("says when nothing needs attention, and shows managers only when configured", async () => {
-    mount(dash({ attention: [], hasManagers: true, managers: [{ name: "m1", connected: false, version: "1.2", studios: 1, capacity: 4, lastSeen: "", strays: ["ghost"], host: null, activities: [] }] }));
+    mount(dash({ attention: [], hasManagers: true, managers: [{ name: "m1", connected: false, version: "1.2", docker: false, studios: 1, capacity: 4, lastSeen: "", strays: ["ghost"], host: null, activities: [] }] }));
     expect(await screen.findByText("Nothing needs attention.")).toBeInTheDocument();
     expect(screen.getByText("disconnected")).toBeInTheDocument();
     expect(screen.getByTitle("ghost")).toHaveTextContent("1");
+    expect(screen.getByText("Docker")).toBeInTheDocument();
+    expect(screen.getByText("no")).toBeInTheDocument();
   });
 
   it("shows a manager's memory, disk, reclaimable and last cleanup", async () => {
     mount(dash({ hasManagers: true, managers: [{
-      name: "m1", connected: true, version: "1.2", studios: 1, capacity: 4, lastSeen: "", strays: [],
+      name: "m1", connected: true, version: "1.2", docker: false, studios: 1, capacity: 4, lastSeen: "", strays: [],
       host: { at: "09:31:05", mem: "2.0GiB / 8.0GiB", memPct: 25, disk: "91.0GiB / 100.0GiB", diskPct: 91, reclaimable: "1.5GiB", reclaimableDetail: "images 1.0GiB · build cache 512.0MiB · volumes 0B", lastCleanup: "Oct 28 08:00: freed 3.0GiB (disk above 85%)" },
       activities: [],
     }] }));
@@ -75,10 +77,11 @@ describe("the dashboard", () => {
 
   it("shows a manager's activities, one per line", async () => {
     mount(dash({ hasManagers: true, managers: [{
-      name: "m1", connected: true, version: "1.2", studios: 1, capacity: 4, lastSeen: "", strays: [], host: null,
+      name: "m1", connected: true, version: "1.2", docker: true, studios: 1, capacity: 4, lastSeen: "", strays: [], host: null,
       activities: ["preparing kit web@v2: building step 7/12 (2m)", "cleaning disk: removing unused kit images (10s)"],
     }] }));
     expect(await screen.findByText("Activity")).toBeInTheDocument();
+    expect(screen.getByText("yes")).toBeInTheDocument();
     expect(screen.getByText("preparing kit web@v2: building step 7/12 (2m)")).toBeInTheDocument();
     expect(screen.getByText("cleaning disk: removing unused kit images (10s)")).toBeInTheDocument();
   });

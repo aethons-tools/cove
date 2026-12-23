@@ -75,6 +75,18 @@ func TestMergeKeepsLastOwnBase(t *testing.T) {
 	}
 }
 
+func TestMergeTakesOwnDocker(t *testing.T) {
+	root := StudioKit{Kind: "studio", Docker: true}
+	leaf := StudioKit{Kind: "studio", Base: Base{Kit: "root"}}
+	if Merge([]StudioKit{root, leaf}).Docker {
+		t.Error("a child inherited docker")
+	}
+	leaf.Docker = true
+	if !Merge([]StudioKit{{Kind: "studio"}, leaf}).Docker {
+		t.Error("a child's own docker was dropped")
+	}
+}
+
 func TestChainDigest(t *testing.T) {
 	h := harnessinstall.Default()
 	solo := StudioKit{Kind: "studio", Egress: []string{"github.com"}}

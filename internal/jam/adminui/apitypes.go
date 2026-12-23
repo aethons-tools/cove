@@ -1349,6 +1349,7 @@ type ManagerRow struct {
 	Name      string       `json:"name"`
 	Connected bool         `json:"connected"`
 	Version   string       `json:"version"`
+	Docker    bool         `json:"docker"` // it can run docker inside the sandbox; false while disconnected
 	Studios   int          `json:"studios"`
 	Capacity  int          `json:"capacity"`                         // 0 = unbounded
 	LastSeen  string       `json:"lastSeen"`                         // "15:04:05"; "" = never

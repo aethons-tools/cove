@@ -14,6 +14,11 @@ func TestBuildDigestIgnoresPrompt(t *testing.T) {
 	if BuildDigest(a, dh) != BuildDigest(b, dh) {
 		t.Fatal("prompt edit must not change the build-digest")
 	}
+	a2 := a
+	a2.Docker = true // raise-time too
+	if BuildDigest(a, dh) != BuildDigest(a2, dh) {
+		t.Fatal("docker must not change the build-digest")
+	}
 	c := a
 	c.Egress = []string{"a.com", "b.com"} // reordered — same set
 	if BuildDigest(a, dh) != BuildDigest(c, dh) {

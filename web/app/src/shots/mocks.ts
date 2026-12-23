@@ -623,7 +623,7 @@ const dashboard: Dashboard = {
   attention: [{ kind: "broken", why: credDown, path: "health" }, { kind: "alert", why: diskFull, path: "health" }],
   jamContext: { ...emptyContext, scope: "Jam-wide", showResources: false }, jamNotes: { markdown: "", html: "" },
   hasManagers: true,
-  managers: [{ name: "mac-mini", connected: true, version: "1.14.0", studios: 4, capacity: 8, lastSeen: "10:44:02", strays: [],
+  managers: [{ name: "mac-mini", connected: true, version: "1.14.0", docker: true, studios: 4, capacity: 8, lastSeen: "10:44:02", strays: [],
     host: { at: "10:44:02", mem: "11.2GiB / 32.0GiB", memPct: 35, disk: "182.0GiB / 200.0GiB", diskPct: 91, reclaimable: "24.5GiB",
       reclaimableDetail: "images 18.0GiB · build cache 6.5GiB · volumes 0B", lastCleanup: "Nov 12 06:00: freed 12.3GiB (above high mark)" },
     activities: ["preparing kit review-kit@v4: building step 7/12 (2m)"] }],
