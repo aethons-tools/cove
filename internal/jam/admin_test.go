@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -965,6 +966,31 @@ func TestAdminConfigImportInvalidContext(t *testing.T) {
 	defer r.Body.Close()
 	if r.StatusCode != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400", r.StatusCode)
+	}
+}
+
+func TestAdminRolePlacementRoundTrip(t *testing.T) {
+	h, store := newTestAdmin(t)
+	mustCreateProject(t, store, "acme")
+	must(t, store.PutRole("acme", Role{Name: "placed", Placement: PlacementPolicy{Strategy: PlacementRoomiest, Managers: []string{"mac-b", "mac-a"}}}))
+	must(t, store.PutRole("acme", Role{Name: "plain"}))
+	var roles []RoleSummary
+	getJSON(t, h, "/admin/roles?project=acme", &roles)
+	got := map[string]RoleSummary{}
+	for _, r := range roles {
+		got[r.Name] = r
+	}
+	if p := got["placed"]; p.PlacementStrategy != PlacementRoomiest || !slices.Equal(p.PlacementManagers, []string{"mac-b", "mac-a"}) {
+		t.Fatalf("placed = %+v", p)
+	}
+	// Unset reads as the default strategy and no list.
+	if p := got["plain"]; p.PlacementStrategy != PlacementOrdered || p.PlacementManagers != nil {
+		t.Fatalf("plain = %+v", p)
+	}
+	// An admin role write runs the same validation as the role file.
+	if err := validateConfigRole(store, &Role{Name: "bad", Placement: PlacementPolicy{Strategy: "random"}}, func(string) bool { return true }); err == nil ||
+		!strings.Contains(err.Error(), `placement strategy "random"`) {
+		t.Fatalf("bad strategy: %v", err)
 	}
 }
 

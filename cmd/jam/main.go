@@ -559,7 +559,7 @@ func cmdRole(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			return 1
 		}
 		for _, r := range roles {
-			fmt.Fprintf(stdout, "%s\tdests=%s\tmodel-spec=%s\taddressing=%s\tttl=%s\tmax-ephemeral=%d\tmax-personal=%d\tmax-personal-per-owner=%d\tidle-after=%s\tnag-every=%s\treclaim-after=%s\tidle-timeout=%s\ton-idle=%s\ttime-zone=%s\tegress=%s\tcollaborate-preview=%s\tcollaborate-ssh=%s\tobserve=%s\tcache-ttl=%s\tcache-keep-warm=%s\tcache-threshold=%d\n", r.Name, jam.FormatDestinations(r.Scope.Destinations, r.Scope.Credentials), r.ModelSpecName(), strings.Join(r.Scope.Addressing, ","), r.Scope.TTL, r.Allocation.MaxEphemeral, r.Allocation.MaxPersonal, r.Allocation.MaxPersonalPerOwner, r.Allocation.IdleAfter, r.Allocation.NagEvery, r.Allocation.ReclaimAfter, r.TurnEnd.IdleTimeout, r.TurnEnd.Action(), r.TurnEnd.Location(), egressState(r.Scope.Egress), collabLabel(r.Collaborate.Preview, "members"), collabLabel(r.Collaborate.SSH, "none"), cmp.Or(r.Scope.Observe, "none"), cacheTTLLabel(r.Cache.TTL), r.Cache.KeepWarm, r.Cache.Threshold)
+			fmt.Fprintf(stdout, "%s\tdests=%s\tmodel-spec=%s\taddressing=%s\tttl=%s\tmax-ephemeral=%d\tmax-personal=%d\tmax-personal-per-owner=%d\tidle-after=%s\tnag-every=%s\treclaim-after=%s\tidle-timeout=%s\ton-idle=%s\ttime-zone=%s\tegress=%s\tcollaborate-preview=%s\tcollaborate-ssh=%s\tobserve=%s\tcache-ttl=%s\tcache-keep-warm=%s\tcache-threshold=%d\tplacement-strategy=%s\tplacement-managers=%s\n", r.Name, jam.FormatDestinations(r.Scope.Destinations, r.Scope.Credentials), r.ModelSpecName(), strings.Join(r.Scope.Addressing, ","), r.Scope.TTL, r.Allocation.MaxEphemeral, r.Allocation.MaxPersonal, r.Allocation.MaxPersonalPerOwner, r.Allocation.IdleAfter, r.Allocation.NagEvery, r.Allocation.ReclaimAfter, r.TurnEnd.IdleTimeout, r.TurnEnd.Action(), r.TurnEnd.Location(), egressState(r.Scope.Egress), collabLabel(r.Collaborate.Preview, "members"), collabLabel(r.Collaborate.SSH, "none"), cmp.Or(r.Scope.Observe, "none"), cacheTTLLabel(r.Cache.TTL), r.Cache.KeepWarm, r.Cache.Threshold, r.Placement.StrategyName(), placementManagersLabel(r.Placement.Managers))
 		}
 	case "images":
 		if len(pos) != 1 || pos[0] == "" {
@@ -3548,6 +3548,15 @@ func collabLabel(v, def string) string {
 		return def
 	}
 	return v
+}
+
+// placementManagersLabel shows a role's placement managers, comma-joined;
+// "all" when it lists none (every manager, in order).
+func placementManagersLabel(m []string) string {
+	if len(m) == 0 {
+		return "all"
+	}
+	return strings.Join(m, ",")
 }
 
 // cacheTTLLabel shows a role's cache.ttl, spelling out the default.

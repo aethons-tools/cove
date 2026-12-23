@@ -635,6 +635,13 @@ export interface RoleDetail {
   egressDomains: string[];
   allocation: Setting[];
   cache: Setting[]; // the cache profile, set in the config repo
+  /**
+   * PlacementStrategy is the strategy the role's placement resolves to
+   * (ordered when unset); PlacementManagers its ordered manager list
+   * (empty = every manager, in order).
+   */
+  placementStrategy: string;
+  placementManagers: string[];
   standing: StandingRow[];
   holders: HolderRow[];
   running: CoveRow[];
@@ -644,6 +651,14 @@ export interface RoleDetail {
   setupEnabled: boolean;
   attn?: AttnFlag | null;
   notes: OperatorNotes; // operators only
+}
+/**
+ * PlacementSave is a role's placement write: the strategy ("" = ordered)
+ * and the ordered manager list (empty = every manager, in order).
+ */
+export interface PlacementSave {
+  placementStrategy: string;
+  placementManagers: string[];
 }
 /**
  * RoleResult answers a role write: the role after it and a message ("" = none).

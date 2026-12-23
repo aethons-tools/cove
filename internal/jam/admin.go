@@ -104,6 +104,11 @@ type RoleSummary struct {
 	CacheTTL             string `json:"cache_ttl,omitempty"`
 	CacheKeepWarmSeconds int64  `json:"cache_keep_warm_seconds,omitempty"`
 	CacheThreshold       int    `json:"cache_threshold,omitempty"`
+	// PlacementStrategy / PlacementManagers are the role's placement
+	// (Role.Placement): the strategy it resolves to (ordered when unset), and
+	// the ordered manager list (empty = every manager, in order).
+	PlacementStrategy string   `json:"placement_strategy"`
+	PlacementManagers []string `json:"placement_managers,omitempty"`
 }
 
 // KitSummary is a GET /admin/kits item.
@@ -592,6 +597,8 @@ func NewAdminHandler(store Store, sup *Supervisor, alloc SessionAllocator, auth 
 				CacheTTL:             formatConfigDuration(ro.Cache.TTL),
 				CacheKeepWarmSeconds: int64(ro.Cache.KeepWarm / time.Second),
 				CacheThreshold:       ro.Cache.Threshold,
+				PlacementStrategy:    ro.Placement.StrategyName(),
+				PlacementManagers:    ro.Placement.Managers,
 			})
 		}
 		writeJSON(w, http.StatusOK, out)

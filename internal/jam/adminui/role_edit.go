@@ -173,6 +173,24 @@ func setRoleAllocation(store jam.Store, project, name string, get func(string) s
 	})
 }
 
+// setRolePlacement sets a role's placement: names are trimmed, an unknown
+// strategy or a name empty or listed twice is refused. A name that isn't a
+// registered manager is accepted.
+func setRolePlacement(store jam.Store, project, name string, b PlacementSave) error {
+	p := jam.PlacementPolicy{Strategy: strings.TrimSpace(b.PlacementStrategy)}
+	for _, m := range b.PlacementManagers {
+		p.Managers = append(p.Managers, strings.TrimSpace(m))
+	}
+	p = p.Canonical()
+	if err := p.Validate(); err != nil {
+		return badRequest(err.Error())
+	}
+	return jam.UpdateRole(store, project, name, func(role *jam.Role) error {
+		role.Placement = p
+		return nil
+	})
+}
+
 // resetStandingMsg runs a standing reset: a pending one is accepted with its
 // reason as the message.
 func resetStandingMsg(ctx context.Context, store jam.Store, sup *jam.Supervisor, project, name, session string) (string, error) {

@@ -254,6 +254,7 @@ func (c *Client) ListRoles(project string) ([]jam.Role, error) {
 		roles[len(roles)-1].Scope.Egress = rs.Egress
 		ttl, _ := time.ParseDuration(rs.CacheTTL) // "" = the harness's default (0)
 		roles[len(roles)-1].Cache = jam.CachePolicy{TTL: ttl, KeepWarm: time.Duration(rs.CacheKeepWarmSeconds) * time.Second, Threshold: rs.CacheThreshold}
+		roles[len(roles)-1].Placement = jam.PlacementPolicy{Strategy: rs.PlacementStrategy, Managers: rs.PlacementManagers}.Canonical()
 	}
 	return roles, nil
 }

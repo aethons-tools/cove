@@ -85,7 +85,7 @@ func roleDetailOf(ctx context.Context, store jam.Store, img jam.ImageResolver, i
 	out := RoleDetail{Project: d.Project, Name: name, Kit: r.Kit,
 		ModelSpec: r.ModelSpecName(), ModelSpecDefault: r.ModelSpec == "", TTL: ttlText(r.Scope.TTL), Dests: []DestRow{},
 		Addressing: append([]string{}, r.Scope.Addressing...), Rooms: []RoleRoomRow{}, Observes: r.Scope.Observes(), EgressManaged: d.EgressManaged, EgressDomains: []string{},
-		Allocation: []Setting{}, Cache: []Setting{}, Standing: []StandingRow{}, Holders: []HolderRow{}, Running: coveRows(ids, d.Coves, items),
+		Allocation: []Setting{}, Cache: []Setting{}, PlacementStrategy: r.Placement.StrategyName(), PlacementManagers: append([]string{}, r.Placement.Managers...), Standing: []StandingRow{}, Holders: []HolderRow{}, Running: coveRows(ids, d.Coves, items),
 		Form: RoleForm{Destinations: d.Form.Destinations, Addressing: d.Form.Addressing, TTL: d.Form.TTL, Kit: r.Kit, ModelSpec: r.ModelSpec,
 			MaxEphemeral: d.Form.MaxEphemeral, MaxPersonal: d.Form.MaxPersonal, MaxPersonalPerOwner: d.Form.MaxPersonalPerOwner,
 			IdleAfter: d.Form.IdleAfter, NagEvery: d.Form.NagEvery, ReclaimAfter: d.Form.ReclaimAfter, Egress: d.Form.Egress},
@@ -241,6 +241,9 @@ func apiRoles(api *http.ServeMux, src frameSource, ra roleAPI, log *slog.Logger)
 	api.HandleFunc("POST "+base+"allocation", edit("allocation set", quiet(func(_ *http.Request, project, name string, b map[string]string) error {
 		return setRoleAllocation(store, project, name, formOf(b, allocFields))
 	})))
+	api.HandleFunc("POST "+base+"placement", editAs("placement set", func(_ *http.Request, project, name string, body any) (string, error) {
+		return "", setRolePlacement(store, project, name, *body.(*PlacementSave))
+	}, func() any { return &PlacementSave{} }))
 	api.HandleFunc("POST "+base+"context", editAs("context set", func(_ *http.Request, project, name string, body any) (string, error) {
 		cb, err := contextBody(*body.(*ContextSave))
 		if err != nil {
