@@ -721,7 +721,7 @@ func (w *working) setFront(page, field string, text *string) string {
 		if at < 0 {
 			return fmt.Sprintf("%s hasn't the field %s", page, field)
 		}
-	case base != nil && text != nil && *text == *base:
+	case base != nil && text != nil && Hash(*text) == Hash(*base):
 	default:
 		if base != nil {
 			h := Hash(*base)
