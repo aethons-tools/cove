@@ -475,6 +475,11 @@ func TestPageOpFront(t *testing.T) {
 			refusedOps(t, b, "R", c.want, Op{Op: "page", Page: "p.md", Text: str(strings.Replace(viewOf(b), c.from, c.to, 1))})
 		})
 	}
+	// A change only in whitespace is a change.
+	_, e = pageOp(t, b, strings.Replace(viewOf(b), "summary: A page", "summary: \"A  page\"", 1))
+	if f := frontOf(t, e.Request, "summary"); *f.Text != "\"A  page\"" {
+		t.Errorf("summary %+v", f)
+	}
 	// A blank line, and a field's value written otherwise, aren't refused.
 	_, e = pageOp(t, b, strings.Replace(viewOf(b), "read_when: never\n", "read_when:   never\n\n", 1))
 	if len(e.Request.Front) != 0 {
