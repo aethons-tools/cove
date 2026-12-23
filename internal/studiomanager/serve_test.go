@@ -126,13 +126,13 @@ func eventuallyFor(t *testing.T, d time.Duration, what string, cond func() bool)
 	}
 }
 
-// serveOpts adjusts startServe; the zero value is version v1, a discarded
+// serveOpts adjusts startServe; the zero value is m1's own token, a discarded
 // log and a 10ms backoff.
 type serveOpts struct {
-	version string
-	logs    *syncBuffer
-	sleep   func(ctx context.Context, d time.Duration)
-	domain  string // colima.destinations-domain
+	token  string // written in place of m1's token when set
+	logs   *syncBuffer
+	sleep  func(ctx context.Context, d time.Duration)
+	domain string // colima.destinations-domain
 }
 
 // startServe adds m1 to the hub, writes its token and runs Serve for it
@@ -155,7 +155,10 @@ func startServe(t *testing.T, e *jamEnv, ops launcher.Backend, o serveOpts) (Con
 			DestinationsDomain: o.domain,
 		},
 	}
-	if err := os.WriteFile(cfg.TokenFile, []byte(tok.Token+"\n"), 0o600); err != nil {
+	if o.token == "" {
+		o.token = tok.Token
+	}
+	if err := os.WriteFile(cfg.TokenFile, []byte(o.token+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	// An existing key pair: EnsureFile reads it rather than running ssh-keygen.
@@ -172,9 +175,6 @@ func startServe(t *testing.T, e *jamEnv, ops launcher.Backend, o serveOpts) (Con
 	if o.logs != nil {
 		log = slog.New(slog.NewTextHandler(o.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	}
-	if o.version == "" {
-		o.version = "v1"
-	}
 	if o.sleep == nil {
 		o.sleep = func(ctx context.Context, d time.Duration) {
 			select {
@@ -186,7 +186,7 @@ func startServe(t *testing.T, e *jamEnv, ops launcher.Backend, o serveOpts) (Con
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- Serve(ctx, cfg, o.version, log, Deps{Runner: okRunner{}, Dial: e.dial, Ops: ops, Sleep: o.sleep})
+		done <- Serve(ctx, cfg, "v1", log, Deps{Runner: okRunner{}, Dial: e.dial, Ops: ops, Sleep: o.sleep})
 	}()
 	t.Cleanup(func() {
 		cancel()
@@ -304,13 +304,13 @@ func TestServeMapsDestinationHosts(t *testing.T) {
 	})
 }
 
-// Jam's version check refuses a mismatched manager; Serve logs it once at
-// Error and backs off the full 30s.
+// Jam refuses a manager with an unknown token; Serve logs it once at Error and
+// backs off the full 30s.
 func TestServeLogsJamRefusal(t *testing.T) {
 	e := newJamEnv(t, nil)
 	var logs syncBuffer
 	slept := make(chan time.Duration, 1)
-	startServe(t, e, &fakeBackend{}, serveOpts{version: "v2", logs: &logs, sleep: func(ctx context.Context, d time.Duration) {
+	startServe(t, e, &fakeBackend{}, serveOpts{token: "bogus", logs: &logs, sleep: func(ctx context.Context, d time.Duration) {
 		slept <- d
 		<-ctx.Done() // one session only
 	}})
@@ -328,11 +328,11 @@ func TestServeLogsJamRefusal(t *testing.T) {
 			errLines = append(errLines, line)
 		}
 	}
-	if len(errLines) != 1 || !strings.Contains(errLines[0], "refused") || !strings.Contains(errLines[0], "version mismatch") {
+	if len(errLines) != 1 || !strings.Contains(errLines[0], "refused") || !strings.Contains(errLines[0], "unknown manager token") {
 		t.Fatalf("error lines = %q; log:\n%s", errLines, logs.String())
 	}
 	if e.connected("m1") {
-		t.Fatal("m1 connected despite the version mismatch")
+		t.Fatal("m1 connected despite the unknown token")
 	}
 }
 

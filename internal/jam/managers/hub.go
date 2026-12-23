@@ -342,8 +342,11 @@ func (h *Hub) Connect(stream managerpb.StudioManager_ConnectServer) error {
 	if hello.GetName() != name {
 		return status.Errorf(codes.PermissionDenied, "token is for manager %s, hello names %s", name, hello.GetName())
 	}
-	if hello.GetVersion() != h.cfg.Version {
-		return status.Errorf(codes.FailedPrecondition, "version mismatch: jam %s, manager %s", h.cfg.Version, hello.GetVersion())
+	// The protocol version gates the stream, not the build version: a manager
+	// of another build that speaks Jam's protocol is admitted (its build
+	// version still shows in its status). An old manager sends no protocol, 0.
+	if hello.GetProtocol() != managerpb.Protocol {
+		return status.Errorf(codes.FailedPrecondition, "protocol mismatch: jam %d, manager %d", managerpb.Protocol, hello.GetProtocol())
 	}
 
 	// One mutex serializes every Send on this stream: frames, Welcome and

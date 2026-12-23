@@ -25,7 +25,7 @@ type Loop struct {
 
 // Serve runs sessions until ctx ends, then returns nil. The backoff starts at
 // 1s, doubles to 30s and resets once a session is welcomed; a refusal by Jam
-// (bad token, revoked, version mismatch) waits the full 30s.
+// (bad token, revoked, protocol mismatch) waits the full 30s.
 func (l Loop) Serve(ctx context.Context) error {
 	sleep := l.Sleep
 	if sleep == nil {

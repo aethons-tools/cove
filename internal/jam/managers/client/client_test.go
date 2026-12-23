@@ -203,7 +203,7 @@ func TestRunSendsHelloWithInventoryAndOwners(t *testing.T) {
 		},
 	})
 	h := <-fj.hello
-	if h.GetName() != "m1" || h.GetVersion() != "v9" || h.GetCapacity() != 3 {
+	if h.GetName() != "m1" || h.GetVersion() != "v9" || h.GetProtocol() != managerpb.Protocol || h.GetCapacity() != 3 {
 		t.Fatalf("hello = %v", h)
 	}
 	if len(h.Studios) != 1 || h.Studios[0].ActorId != "a1" || h.Studios[0].Location != "l1" {
@@ -350,12 +350,12 @@ func TestRunUnsupported(t *testing.T) {
 }
 
 func TestRunRefused(t *testing.T) {
-	refuse := status.Error(codes.FailedPrecondition, "version mismatch: jam a, manager b")
+	refuse := status.Error(codes.FailedPrecondition, "protocol mismatch: jam 2, manager 1")
 	fj := &fakeJam{refuse: refuse}
 	out := runAsync(t, start(t, fj), Config{Name: "m", Launcher: &fakeLauncher{}})
 	select {
 	case err := <-out:
-		if status.Code(err) != codes.FailedPrecondition || !strings.Contains(err.Error(), "version mismatch: jam a, manager b") {
+		if status.Code(err) != codes.FailedPrecondition || !strings.Contains(err.Error(), "protocol mismatch: jam 2, manager 1") {
 			t.Fatalf("err = %v", err)
 		}
 	case <-time.After(5 * time.Second):
