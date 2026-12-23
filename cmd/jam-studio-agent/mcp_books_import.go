@@ -279,7 +279,7 @@ func convertTree(b bookBundle, fsys fs.FS, revision func(page string) string) (b
 }
 
 type bookImportIn struct {
-	Dir   string `json:"dir" jsonschema:"the repository's root in your studio, a checkout of the project's first repos: entry on its default branch"`
+	Dir   string `json:"dir" jsonschema:"the repository's root in your studio, or a folder in it, a checkout of the project's first repos: entry on its default branch"`
 	Check string `json:"check,omitempty" jsonschema:"optional and ignored: Jam runs Check itself on every import"`
 }
 
@@ -353,7 +353,7 @@ func booksRefusal(tool string, status int, raw []byte) error {
 func addBookImportTool(s *mcp.Server, client *messagingClient, cfgErr error) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "book_import",
-		Description: "Import a checkout's metafore/ (its books, requests, and map.yml) at its HEAD commit into your project's books in Jam, replacing what Jam holds. dir is the repository's root; HEAD must be on the default branch of the project's first repos: entry, and not older than the last import. Jam runs Check on what it imports and stores each request's Check state and findings (request_read answers them); check is ignored. Your role must be in the project's books.importers.",
+		Description: "Import a checkout's metafore/ (its books, requests, and map.yml) at its HEAD commit into your project's books in Jam, replacing what Jam holds. dir is the repository's root or a folder in it (the tool reads the checkout's root); HEAD must be on the default branch of the project's first repos: entry, and not older than the last import. Jam runs Check on what it imports and stores each request's Check state and findings (request_read answers them); check is ignored. Your role must be in the project's books.importers.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in bookImportIn) (*mcp.CallToolResult, bookImportOut, error) {
 		if cfgErr != nil {
 			return nil, bookImportOut{}, cfgErr
