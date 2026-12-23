@@ -44,7 +44,7 @@ usage/jam/books-lifecycle.md sha256:7ebd8d90d1fb69cfb120561c9908a4307db212e8fed3
 usage/jam/books-map.md sha256:cfd2b3ac2146dae01437255fa65c2f0ab628b28351613bf06239810fb3ee4ce8 2 -
 usage/jam/books-requests.md sha256:fc42ef21d2fd69345e07eba8579a04aa7efa88f4684cd1b84d9e76542bd75ec3 3 COV-605
 usage/jam/books-view.md sha256:c7805237610ffcfb698a67dd9b91e6ed1120e8075b0a9c4508b63d351475f38c 6 -
-usage/jam/books.md sha256:a83de21246bec109eed0e337f287245dba5d17f6ae6261133cf0968b88fd789f 12 COV-965
+usage/jam/books.md sha256:ddfd9e4df6f18c9ee134cda80ef21b30b7f1bd2036b5408996b1bbc353a615d9 13 COV-982
 usage/jam/collaboration-sharing.md sha256:44faa3b61b8172a28c9dfece7c1acce6446c7ab6dc72d0cbde23bf154415c620 2 -
 usage/jam/collaboration.md sha256:9f3560ae60acf8602b458ae0724c4f58d24ab826dc37167bd61fbf68e7c60e12 2 -
 usage/jam/comms-addressing.md sha256:c50a7df745031598f90b75202d29aa5bb5efbc3ec5406f7316bf41a255d77421 2 -
