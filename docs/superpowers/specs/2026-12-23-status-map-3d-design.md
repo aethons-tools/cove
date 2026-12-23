@@ -1,6 +1,6 @@
 # The status map in 3D: design
 
-**Status:** awaiting the user's approval, from a design conversation between the user and `coder-02` on 2026-12-23.
+**Status:** approved by the user 2026-12-23, from a design conversation between the user and `coder-02` on 2026-12-23.
 Decisions the user made are marked *(user)*.
 Everything else is a proposal, marked *(proposal)*, that the user can correct.
 **Context:** this redraws the map of [the metafore status view](2026-12-11-metafore-status-view-design.md).
