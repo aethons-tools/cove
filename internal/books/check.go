@@ -553,7 +553,7 @@ func catalogPage(b Book, ex []string, p string) bool {
 
 // deadLinks is the dead-link findings, and each request's dead links as
 // written: a link in a slot's text, from the page its anchor is in, or in a
-// new page, to a .md file that isn't a page with the request applied. A
+// new page (as its book's catalog has it), to a .md file that isn't a page with the request applied. A
 // link out of metafore/books/, or into the target book's exclude folder,
 // isn't one, nor is a link in a slot with no anchor. A link out of the
 // page's own book to a missing page is one, though protophor's links.js
@@ -642,7 +642,7 @@ func deadLinks(set Set, tree anchors.Books) ([]Finding, map[string][]string) {
 			}
 		}
 		for _, p := range slices.Sorted(maps.Keys(r.Files)) {
-			if IsPage(p) && !IsNav(p) {
+			if folder, bp, ok := SplitPath(p); ok && catalogPage(byFolder[folder], ex[folder], bp) {
 				check(p, r.Files[p], anchors.RequestsDir+"/"+id+"/"+p, func(n int) int { return n })
 			}
 		}
