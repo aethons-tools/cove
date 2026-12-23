@@ -586,8 +586,29 @@ func TestOpsKeepALaterRequestsMarks(t *testing.T) {
 	refusedOps(t, after, "A", "holds R's mark", Op{Op: "page", Page: "new.md", Text: str("# New\n")})
 	refusedOps(t, after, "A", "holds R's mark", Op{Op: "remove-page", Path: "new.md"})
 	edited(t, after, "A", Op{Op: "change", Page: "new.md", Find: "# New", Text: str("# Newer")})
+	refusedOps(t, after, "A", "inside R's mark", Op{Op: "insert", Page: "new.md", Find: "Fresher", Text: str(" and")})
+	edited(t, after, "A", Op{Op: "insert", Page: "new.md", Find: "words.", Text: str(" More.")})
 	_, e := edited(t, after, "R", Op{Op: "drop", Page: "new.md", Find: "Fresher"})
 	if got := e.Requests["A"].Files["new.md"]; got != "# New\n\n:mf-del[Fresh]{req=R} words.\n" {
 		t.Errorf("A's new page %q", got)
+	}
+
+	// R's drop finds the new page that holds its mark, not an earlier
+	// request's page of the same path that only names R.
+	b.Requests["0"] = &MarkRequest{ID: "0", Title: "0", Changelog: "0", Files: map[string]string{"new.md": "# New\n\nFresher, as R said.\n"}}
+	after, _ = edited(t, b, "R", Op{Op: "change", In: "A", Page: "new.md", Find: "Fresh", Text: str("Fresher")})
+	_, e = edited(t, after, "R", Op{Op: "drop", Page: "new.md", Find: "Fresher]"})
+	if got := e.Requests["A"].Files["new.md"]; got != "# New\n\n:mf-del[Fresh]{req=R} words.\n" {
+		t.Errorf("A's new page %q", got)
+	}
+}
+
+// Dropping an mf-del keeps what it holds, another request's mark too.
+func TestDropADelThatHoldsAMark(t *testing.T) {
+	page := "# P\n\n::::mf-del{req=A}\n\n:::mf-del{req=R}\nOld.\n:::\n\n::::\n"
+	b := opsBooks(t, map[string]string{"p.md": page}, map[string]string{"A": "title: A\nchangelog: A\n", "R": reqR})
+	after, _ := edited(t, b, "A", Op{Op: "drop", Page: "p.md", Find: "Old."})
+	if got := after.Pages["p.md"]; !strings.Contains(got, ":::mf-del{req=R}\nOld.\n:::") || strings.Contains(got, "req=A") {
+		t.Errorf("page:\n%s", got)
 	}
 }

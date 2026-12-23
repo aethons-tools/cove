@@ -861,8 +861,14 @@ func (w *working) editNew(op Op, text string) string {
 					break
 				}
 			}
+			if why := w.insideOthers(text, at); why != "" {
+				return why
+			}
 			text = splice(text, []edit{leafEdit(text, root.children, at, len(text), strings.TrimRight(*op.Text, "\n"))})
 		} else {
+			if why := w.insideOthers(text, at); why != "" {
+				return why
+			}
 			text = text[:at] + *op.Text + text[at:]
 		}
 	case "delete":
@@ -887,8 +893,9 @@ func (w *working) editNew(op Op, text string) string {
 // drop is the drop op: it drops the request's mark that find is in, the
 // innermost: an mf-del's text stays as-is, and an mf-ins goes with its
 // text. page is a page, or another request's new page that holds the
-// request's marks. It refuses a mark that holds another request's mark,
-// which would go with it.
+// request's marks, the first in id order whose mark holds find. It
+// refuses an mf-ins that holds another request's mark, which would go with
+// it; an mf-del keeps what it holds.
 func (w *working) drop(op Op) string {
 	if op.Page == "" || op.Find == "" {
 		return "it needs a page and find"
@@ -897,21 +904,48 @@ func (w *working) drop(op Op) string {
 	if _, ok := w.pages[op.Page]; !ok {
 		where.Page = ""
 		for _, q := range sortedKeys(w.requests) {
-			if text, ok := w.requests[q].Files[op.Page]; ok && q != w.id && strings.Contains(text, w.id) {
+			if text, ok := w.requests[q].Files[op.Page]; ok && q != w.id && w.ownMark(text, op.Find) >= 0 {
 				where = Place{Page: op.Page, Req: q}
 				break
 			}
 		}
 		if where.Page == "" {
+			for _, r := range w.requests {
+				if _, ok := r.Files[op.Page]; ok {
+					return fmt.Sprintf("find isn't in a mark of %s on %s", w.id, op.Page)
+				}
+			}
 			return fmt.Sprintf("there's no page %s", op.Page)
 		}
 	}
 	text := w.textOf(where)
-	start, why := findOnce(text, op.Find)
-	if why != "" {
+	if _, why := findOnce(text, op.Find); why != "" {
 		return why
 	}
-	end := start + len(op.Find)
+	marks, _ := FindMarks(text)
+	at := w.ownMark(text, op.Find)
+	if at < 0 {
+		return fmt.Sprintf("find isn't in a mark of %s", w.id)
+	}
+	if marks[at].Kind == Ins {
+		for _, m := range marks {
+			if m.Req != w.id && slices.Contains(m.Within, at) {
+				return fmt.Sprintf("the mark holds %s's mark, which would go with it: %s's writer drops it first", m.Req, m.Req)
+			}
+		}
+	}
+	w.setText(where, splice(text, []edit{dropEdit(text, marks, at)}))
+	return ""
+}
+
+// ownMark returns the index in FindMarks(text) of the request's innermost
+// mark that holds find, which occurs once in text; -1 when none does.
+func (w *working) ownMark(text, find string) int {
+	start, why := findOnce(text, find)
+	if why != "" {
+		return -1
+	}
+	end := start + len(find)
 	marks, _ := FindMarks(text)
 	at := -1
 	for i, m := range marks {
@@ -919,15 +953,18 @@ func (w *working) drop(op Op) string {
 			at = i
 		}
 	}
-	if at < 0 {
-		return fmt.Sprintf("find isn't in a mark of %s", w.id)
-	}
+	return at
+}
+
+// insideOthers says why the request may not insert at at in one of its new
+// pages, which is inside another request's mark; "" when it may.
+func (w *working) insideOthers(text string, at int) string {
+	marks, _ := FindMarks(text)
 	for _, m := range marks {
-		if m.Req != w.id && slices.Contains(m.Within, at) {
-			return fmt.Sprintf("the mark holds %s's mark, written after %s: %s's writer drops it first", m.Req, w.id, m.Req)
+		if m.Req != w.id && m.Start < at && at < m.End {
+			return fmt.Sprintf("it inserts inside %s's mark: %s's writer edits it there", m.Req, m.Req)
 		}
 	}
-	w.setText(where, splice(text, []edit{dropEdit(text, marks, at)}))
 	return ""
 }
 
