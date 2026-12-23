@@ -38,7 +38,7 @@ the view keeps the page it shows itself, as an `Embed` (`src/books/where.tsx`), 
 | Page tree | `PageTree.tsx` | the book's nav, from its `nav.md` files, with the open page highlighted; a page no `nav.md` lists goes under **Other pages** |
 | Version | `VersionSwitch.tsx` | **Next** (as-is) and **Goal** (every open request applied and marked), and a request picker that applies one request and those in its `after` |
 | Page | `BookPage.tsx` | the page, rendered |
-| Page panel | `PagePanel.tsx` | the page's label and its district on the map, the tickets labeled with the page and their statuses (from the status API), the open requests with an anchor in it and their states, and its revisions with their commits |
+| Page panel | `PagePanel.tsx` | the page's label and its district on the map, the tickets labeled with the page and their statuses (from the status API), the open requests with a mark in it and their states, and its revisions with their commits |
 
 ## Rendering
 
@@ -87,7 +87,8 @@ The editor locks two kinds of block, each a directive descriptor of the editor l
 
 * Blocks the editor library doesn't keep as written: definition lists and diagrams.
   Each has **Edit source**, which opens its Markdown in a code editor.
-* Blocks with another open request's anchor, drawn with that request's change marked.
+* Blocks with another open request's mark.
+  That request's change shows as two locked blocks, its `mf-del` and its `mf-ins`, drawn as the view marks them.
   Each has **Write after**, which adds that request to this one's `after`, saves, and reloads,
   so that request's text is in the page and can be edited ([Editing a whole page](books-lifecycle.md#editing-a-whole-page)).
 
@@ -97,7 +98,7 @@ and draws the marks as decorations, so they're never part of the page's Markdown
 a bar beside a block the request adds or changes, and a struck-through copy where it deletes one.
 A mark's **Undo** puts the base's block back.
 A team-only frame is one block for its mark and its **Undo**.
-Inside a frame, a block with another open request's anchor is locked as it is outside one,
+Inside a frame, a block with another open request's mark is locked as it is outside one,
 and the frame's other blocks stay editable.
 Changes inside a block are marked in the view, not in the editor.
 

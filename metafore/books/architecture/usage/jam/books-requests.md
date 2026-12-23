@@ -208,8 +208,8 @@ Jam converts it, mark by mark (`anchors.Convert`):
 
 | Protophor's anchor | Becomes |
 | - | - |
-| `mf-change`, a container or inline | An `mf-del` of the text it encloses, then an `mf-ins` of its slot's text, in the same form |
-| `mf-insert`, a leaf or inline | An `mf-ins` of its slot's text: a container for a leaf, inline for inline |
+| `mf-change` (container or inline) | An `mf-del` of the text it encloses, then an `mf-ins` of its slot's text, in the same form |
+| `mf-insert` (leaf or inline) | An `mf-ins` of its slot's text: a container for a leaf, inline for inline |
 | `mf-delete` | An `mf-del` of the blocks it encloses |
 
 Another request's anchors in a slot's text become marks inside the new `mf-ins`.

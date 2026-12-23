@@ -282,7 +282,7 @@ internal/adoptbase/            pure file transform behind cmd/adopt-base (raise 
 internal/blessgen/             generates the blessed jam-studio-base list at build time
 internal/cli/                  zero-dependency command registry shared by the binaries
 internal/logging/              slog-based logging: attended and unattended modes
-internal/books/anchors/        protophor's request model in Go: anchors, hashes, request.yml, Overlay, the writer, Apply, Remove, ApplyOps (protophor.md)
+internal/books/anchors/        Jam's request model on marks: marks, request.yml, Check (Analyze), the overlay, apply and remove, the editing ops (ApplyOps), and Convert from protophor's anchors and slots (protophor.md)
 internal/textesc/              makes untrusted text inert for a terminal, a plan or a page
 internal/numfmt/               display formatting: thousands separators, binary sizes
 internal/runner/               Runner interface (OS impl + Fake)
