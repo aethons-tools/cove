@@ -1,15 +1,14 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Environment, Lightformer } from "@react-three/drei";
-import { EffectComposer, N8AO, SMAA, ToneMapping } from "@react-three/postprocessing";
-import { ToneMappingMode } from "postprocessing";
 import { useEffect, useMemo, useRef, useState, type WheelEvent } from "react";
 import { Object3D, Vector3 } from "three";
 import { markersOf, type IsoMapProps } from "../IsoMap";
 import { box } from "../iso";
 import { statusOf } from "../statuses";
 import { Blocks } from "./Blocks";
+import { Effects } from "./Effects";
 import { overview, zoomed, ZOOM_MAX, ZOOM_MIN } from "./camera";
-import { Overlay, pinKey } from "./Overlay";
+import { markerId, Overlay, pinKey } from "./Overlay";
 import { Pins, type Pin } from "./Pins";
 import { pinsOf, sceneOf, type Scene } from "./scene";
 
@@ -31,6 +30,13 @@ export default function ModelMap(p: Props) {
   const { districts, tickets, outside } = p;
   const pins = useMemo(() => pinsOf(districts, markersOf({ districts, tickets, outside })), [districts, tickets, outside]);
   const shown = useMemo(() => pins.filter((q) => !(q.marker.kind === "ticket" && p.hidden.has(statusOf(q.marker.t)))), [pins, p.hidden]);
+  // The focus rests on the highlighted pin, else the selected district, else
+  // the map's middle.
+  const focus = useMemo(() => {
+    const pin = pins.find((q) => markerId(q.marker) === p.highlight);
+    if (pin) return pin.at;
+    return scene.blocks.find((b) => b.id === p.selected)?.center ?? scene.middle;
+  }, [pins, scene, p.highlight, p.selected]);
   const [zoom, setZoom] = useState(1);
   const [at, setAt] = useState<At>(new Map());
   const onWheel = (e: WheelEvent) => setZoom((z) => Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, z * (e.deltaY < 0 ? 1.12 : 0.9))));
@@ -51,11 +57,7 @@ export default function ModelMap(p: Props) {
         <KeyLight scene={scene} />
         <Blocks scene={scene} selected={p.selected} onBlock={(id) => { const d = p.districts.find((x) => x.id === id); if (d) p.onDistrict(d); }} />
         <Pins pins={shown} highlight={p.highlight} />
-        <EffectComposer multisampling={0}>
-          <N8AO aoRadius={2} intensity={5} distanceFalloff={1} quality="high" />
-          <ToneMapping mode={ToneMappingMode.NEUTRAL} />
-          <SMAA />
-        </EffectComposer>
+        <Effects point={focus} />
       </Canvas>
       <Overlay districts={p.districts} pins={pins} at={at} hidden={p.hidden} selected={p.selected} highlight={p.highlight}
         onDistrict={p.onDistrict} onMarker={p.onMarker} />

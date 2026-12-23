@@ -23,8 +23,9 @@ const tickets = [
 const outside: StatusBlocker[] = [{ identifier: "AET-66", title: "Update the pages", url: "", state: "Backlog", team: "AET", satisfied: false, district: "hub" }];
 
 function Preview() {
-  const [selected, setSelected] = useState("");
-  const [highlight, setHighlight] = useState("");
+  const q = new URLSearchParams(location.search);
+  const [selected, setSelected] = useState(q.get("selected") ?? "");
+  const [highlight, setHighlight] = useState(q.get("highlight") ?? "");
   return (
     <ModelMap title={jamMap.title} districts={districts} links={jamMap.links} tickets={tickets} outside={outside}
       hidden={new Set()} selected={selected} highlight={highlight}

@@ -68,3 +68,12 @@ export function zoomed(view: View, factor: number): View {
   const [t, p] = [view.target, view.position];
   return { target: t, position: [t[0] + (p[0] - t[0]) * k, t[1] + (p[1] - t[1]) * k, t[2] + (p[2] - t[2]) * k] };
 }
+
+// focusOn is how far point lies from the camera along its line of sight: the
+// depth of field's focus distance for it.
+export function focusOn(view: View, point: Vec3): number {
+  const [p, t] = [view.position, view.target];
+  const f: Vec3 = [t[0] - p[0], t[1] - p[1], t[2] - p[2]];
+  const n = Math.hypot(...f);
+  return ((point[0] - p[0]) * f[0] + (point[1] - p[1]) * f[1] + (point[2] - p[2]) * f[2]) / n;
+}
