@@ -910,8 +910,11 @@ func (w *working) drop(op Op) string {
 			}
 		}
 		if where.Page == "" {
-			for _, r := range w.requests {
-				if _, ok := r.Files[op.Page]; ok {
+			for _, q := range sortedKeys(w.requests) {
+				if text, ok := w.requests[q].Files[op.Page]; ok && q != w.id {
+					if _, why := findOnce(text, op.Find); why != "" {
+						return why
+					}
 					return fmt.Sprintf("find isn't in a mark of %s on %s", w.id, op.Page)
 				}
 			}

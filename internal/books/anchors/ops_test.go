@@ -588,6 +588,7 @@ func TestOpsKeepALaterRequestsMarks(t *testing.T) {
 	edited(t, after, "A", Op{Op: "change", Page: "new.md", Find: "# New", Text: str("# Newer")})
 	refusedOps(t, after, "A", "inside R's mark", Op{Op: "insert", Page: "new.md", Find: "Fresher", Text: str(" and")})
 	edited(t, after, "A", Op{Op: "insert", Page: "new.md", Find: "words.", Text: str(" More.")})
+	refusedOps(t, after, "R", "times", Op{Op: "drop", Page: "new.md", Find: "e"})
 	_, e := edited(t, after, "R", Op{Op: "drop", Page: "new.md", Find: "Fresher"})
 	if got := e.Requests["A"].Files["new.md"]; got != "# New\n\n:mf-del[Fresh]{req=R} words.\n" {
 		t.Errorf("A's new page %q", got)
