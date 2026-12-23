@@ -81,7 +81,7 @@ A session imports a checkout's `metafore/` with the `book_import` tool:
 book_import(dir, check?)
 ```
 
-`dir` is the repository's root in the session's studio.
+`dir` is the repository's root in the session's studio, or a folder in it: the tool reads the checkout's root (`git rev-parse --show-toplevel`).
 `check` is ignored, and the tool doesn't read it:
 Jam runs Check on the set it imports (`books.Check`),
 and stores the findings and each request's Check state with the set.
@@ -113,6 +113,7 @@ Importing the same tree twice changes nothing.
 | larger than 64 MiB | 413 |
 | that isn't a bundle: no full commit id, or a folder or path that isn't a clean relative one | 400 |
 | when the first `repos:` entry's connection isn't a live GitHub connection | 409 |
+| while the first `repos:` entry's connection is rate limited, without asking GitHub | 429, with `Retry-After` in seconds; the error says when the limit lifts |
 | when GitHub can't answer the check | 502 |
 
 Jam checks the commit through GitHub's compare API with the `repos:` entry's connection,
