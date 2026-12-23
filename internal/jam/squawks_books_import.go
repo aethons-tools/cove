@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/books"
+	"github.com/aethons-tools/cove/internal/books/anchors"
 	"github.com/aethons-tools/cove/internal/signal"
 	"github.com/aethons-tools/cove/internal/tracker"
 )
@@ -115,6 +116,25 @@ func (b *BooksImport) Handle(w http.ResponseWriter, r *http.Request, inst Instan
 	if len(findings) > 0 {
 		refuse(http.StatusUnprocessableEntity, findings, "the books or the map aren't valid")
 		return
+	}
+	// A checkout in protophor's format converts to marks
+	// (books-requests.md, "From protophor's format"); one whose request
+	// can't be converted is refused, so the books are never half in each.
+	if books.NeedsConversion(set) {
+		converted, problems := books.ConvertSet(set)
+		var unconverted []books.Finding
+		for _, pr := range problems {
+			if pr.Code == "bad-request" {
+				unconverted = append(unconverted, books.Finding{Level: pr.Level, Code: pr.Code, Request: pr.Req, File: anchors.RequestsDir + "/" + pr.Req + "/" + anchors.RequestYML, Message: pr.Message})
+			} else {
+				b.log.Info("books import: converted with a problem", "project", p.Name, "request", pr.Req, "code", pr.Code, "message", pr.Message)
+			}
+		}
+		if len(unconverted) > 0 {
+			refuse(http.StatusUnprocessableEntity, unconverted, "requests in protophor's format that Jam can't convert to marks")
+			return
+		}
+		set = converted
 	}
 
 	ctx := r.Context()

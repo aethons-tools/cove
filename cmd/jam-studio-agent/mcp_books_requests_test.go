@@ -34,7 +34,7 @@ func requestsJam(t *testing.T) func(string) string {
 		t.Fatal(err)
 	}
 	p, _ := st.GetProject("acme")
-	bs := books.NewMem(anchors.Strip)
+	bs := books.NewMem(anchors.StripMarks)
 	set := books.Set{Commit: "c1", Books: []books.BookFiles{{
 		Book:  books.Book{Name: "help", Folder: "help", Config: []byte("name: help\n")},
 		Files: []books.File{{Path: "start.md", Data: []byte("# Start\n\nHello.\n")}},
@@ -93,10 +93,6 @@ func TestBookRequestTools(t *testing.T) {
 	}{
 		{"request_create", map[string]any{"unit": "ACME-7", "title": "Seven", "changelog": "Says hi"},
 			[]string{`"id":"ACME-7"`, `"lifecycle":"draft"`, `"version":1`}},
-		{"request_edit", map[string]any{"id": "ACME-7", "version": 1, "ops": []map[string]any{
-			{"op": "change", "page": "help/start.md", "find": "Hello.", "text": "Hi."},
-			{"op": "add-page", "path": "help/new.md", "text": "# New\n"},
-		}}, []string{`"version":2`, `"files":["help/new.md"]`}},
 		{"request_propose", map[string]any{"id": "ACME-7"}, []string{`"lifecycle":"proposed"`}},
 	} {
 		text, isErr := toolText(t, sess, c.tool, c.args)
@@ -135,7 +131,8 @@ func TestBookRequestToolsRefuse(t *testing.T) {
 	}{
 		{"request_create", map[string]any{"unit": "ACME-7", "title": "Again", "changelog": "x"}, "request_create refused (409): unit ACME-7 has a request"},
 		{"request_edit", map[string]any{"id": "ACME-7", "version": 3, "ops": []map[string]any{{"op": "fields", "title": "x"}}}, "(409): request ACME-7 is at version 1"},
-		{"request_edit", map[string]any{"id": "ACME-7", "version": 1, "ops": []map[string]any{{"op": "change", "page": "help/start.md", "find": "Nowhere", "text": "x"}}}, "(422): op 1 (change)"},
+		// Editing is off until editing on marks lands.
+		{"request_edit", map[string]any{"id": "ACME-7", "version": 1, "ops": []map[string]any{{"op": "change", "page": "help/start.md", "find": "Hello.", "text": "x"}}}, "(503): request editing is off"},
 		{"request_edit", map[string]any{"id": "ACME-7", "version": 1, "ops": []map[string]any{}}, "needs ops"},
 		{"request_edit", map[string]any{"id": "../x", "version": 1, "ops": []map[string]any{{"op": "fields"}}}, "not a request id"},
 		{"request_propose", map[string]any{"id": "ACME-9"}, "(404)"},

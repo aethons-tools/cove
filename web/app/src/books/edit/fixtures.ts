@@ -4,7 +4,7 @@
 // deletes a block, and another open request, COV-1012, changes one.
 import type { BookPage, BookRequest, BooksView } from "../../api/types";
 
-const check = { ready: true, conflicts: [], stale: [], blockedBy: [], unanchored: [], notAfter: [], deadLinks: [], errors: 0 };
+const check = { ready: true, conflicts: [], stale: [], blockedBy: [], notAfter: [], deadLinks: [], errors: 0 };
 
 const text = `---
 id: concepts/books

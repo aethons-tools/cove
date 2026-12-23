@@ -54,7 +54,7 @@ func newMapFixture(t *testing.T) *mapFixture {
 	if err != nil || len(findings) > 0 {
 		t.Fatal(err, findings)
 	}
-	bs := books.NewMem(anchors.Strip)
+	bs := books.NewMem(anchors.StripMarks)
 	if _, err := bs.Replace(context.Background(), string(app.ID), set); err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +227,7 @@ func TestBooksMapEditRefusesABadRequest(t *testing.T) {
 // A project whose books haven't been imported has no map to change.
 func TestBooksMapEditBeforeAnImport(t *testing.T) {
 	f := newMapFixture(t)
-	f.h.books = books.NewMem(anchors.Strip)
+	f.h.books = books.NewMem(anchors.StripMarks)
 	w := f.edit("editor", mapV2, 0)
 	if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "haven't been imported") {
 		t.Fatalf("map_edit = %d %s; want 404", w.Code, w.Body)

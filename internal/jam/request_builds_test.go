@@ -25,7 +25,7 @@ const buildsProject ident.ID = "prj_acme"
 func newBuildsRig(t *testing.T, pub UnitPublisher) *buildsRig {
 	t.Helper()
 	ctx := context.Background()
-	rig := &buildsRig{t: t, units: NewMemUnitStore(pub, nil), books: books.NewMem(anchors.Strip)}
+	rig := &buildsRig{t: t, units: NewMemUnitStore(pub, nil), books: books.NewMem(anchors.StripMarks)}
 	set := books.Set{Commit: "c1"}
 	for _, id := range []string{"COV-10", "COV-20", "COV-30"} {
 		set.Requests = append(set.Requests, books.Request{ID: id, Config: []byte("title: x\n")})

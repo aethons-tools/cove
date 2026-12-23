@@ -1178,21 +1178,18 @@ export interface BookCheck {
   conflicts: string[];
   stale: BookStale[];
   blockedBy: string[];
-  unanchored: string[];
   notAfter: string[];
   deadLinks: string[]; // the links, as written, that name no page
   errors: number /* int */;
 }
 /**
- * BookStale is a slot, page, or front-matter field (page's field) whose
- * hash no longer matches the book.
+ * BookStale is a page a request removes that has changed or is gone since
+ * the request was written, or, with field, a front-matter field of page
+ * that the request changes, whose value has changed or is gone.
  */
 export interface BookStale {
-  slot?: string;
-  page?: string;
+  page: string;
   field?: string;
-  anchored: string;
-  actual: string;
 }
 /**
  * BookPage is GET …/books/{book}/pages/{path}: a page of a book.

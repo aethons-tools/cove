@@ -484,6 +484,34 @@ func (m *Mem) Remove(_ context.Context, project, id string, pages []File, reques
 	return p.request(r), nil
 }
 
+// Convert implements Store.
+func (m *Mem) Convert(_ context.Context, project string, pages []File, requests []Request, findings []Finding, states map[string]status.Request) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p := m.projects[project]
+	if p == nil {
+		return ErrNotFound
+	}
+	for _, rq := range requests {
+		if _, ok := p.requests[rq.ID]; !ok {
+			return fmt.Errorf("books: request %s: %w", rq.ID, ErrNotFound)
+		}
+		if err := CheckRequest(Request{ID: rq.ID, Files: rq.Files}); err != nil {
+			return err
+		}
+	}
+	if err := m.writePages(p, pages); err != nil {
+		return err
+	}
+	for _, rq := range requests {
+		r := p.requests[rq.ID]
+		r.Config, r.Files = rq.Config, rq.Files
+		p.requests[rq.ID] = copyRequest(r)
+	}
+	p.setCheck(findings, states)
+	return nil
+}
+
 // SetMap implements Store.
 func (m *Mem) SetMap(_ context.Context, project string, yaml []byte, version int) (Map, error) {
 	parsed, err := ParseValidMap(yaml)
@@ -560,12 +588,16 @@ func checkOthers(p *memProject, self string, others []RequestConfig) error {
 	return nil
 }
 
-// writeOthers writes other requests' request.yml, raising their versions.
+// writeOthers writes other requests' request.yml, and new files when
+// given, raising their versions.
 func writeOthers(p *memProject, others []RequestConfig) {
 	for _, o := range others {
 		r := p.requests[o.ID]
 		r.Config, r.Version = cloneBytes(o.Config), r.Version+1
-		p.requests[o.ID] = r
+		if o.Files != nil {
+			r.Files = o.Files
+		}
+		p.requests[o.ID] = copyRequest(r)
 	}
 }
 

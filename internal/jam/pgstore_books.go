@@ -820,8 +820,36 @@ func (s *PgBookStore) Remove(ctx context.Context, project, id string, pages []bo
 	return out, err
 }
 
-// writeOthersTx writes other open requests' request.yml, raising their
-// versions.
+// Convert implements books.Store.
+func (s *PgBookStore) Convert(ctx context.Context, project string, pages []books.File, requests []books.Request, findings []books.Finding, states map[string]status.Request) error {
+	return s.writeTx(ctx, "convert", project, func(tx pgx.Tx) error {
+		if err := s.writePagesTx(ctx, tx, project, pages); err != nil {
+			return err
+		}
+		for _, rq := range requests {
+			if err := books.CheckRequest(books.Request{ID: rq.ID, Files: rq.Files}); err != nil {
+				return err
+			}
+			tag, err := tx.Exec(ctx, `UPDATE book_requests SET config = $3 WHERE project_id = $1 AND id = $2`, project, rq.ID, nonNilBytes(rq.Config))
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 0 {
+				return fmt.Errorf("request %s: %w", rq.ID, books.ErrNotFound)
+			}
+			if _, err := tx.Exec(ctx, `DELETE FROM book_request_files WHERE project_id = $1 AND request_id = $2`, project, rq.ID); err != nil {
+				return err
+			}
+			if err := insertRequestFilesTx(ctx, tx, project, rq.ID, rq.Files); err != nil {
+				return err
+			}
+		}
+		return setCheckTx(ctx, tx, project, findings, states)
+	})
+}
+
+// writeOthersTx writes other open requests' request.yml, and new files
+// when given, raising their versions.
 func writeOthersTx(ctx context.Context, tx pgx.Tx, project, self string, others []books.RequestConfig) error {
 	if err := books.CheckOthers(self, others); err != nil {
 		return err
@@ -836,6 +864,18 @@ func writeOthersTx(ctx context.Context, tx pgx.Tx, project, self string, others 
 		}
 		if _, err := tx.Exec(ctx, `UPDATE book_requests SET config = $3, version = version + 1 WHERE project_id = $1 AND id = $2`,
 			project, o.ID, nonNilBytes(o.Config)); err != nil {
+			return err
+		}
+		if o.Files == nil {
+			continue
+		}
+		if err := books.CheckRequest(books.Request{ID: o.ID, Files: o.Files}); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM book_request_files WHERE project_id = $1 AND request_id = $2`, project, o.ID); err != nil {
+			return err
+		}
+		if err := insertRequestFilesTx(ctx, tx, project, o.ID, o.Files); err != nil {
 			return err
 		}
 	}

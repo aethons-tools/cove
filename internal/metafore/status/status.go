@@ -40,21 +40,18 @@ type Request struct {
 	Conflicts  []string `json:"conflicts"`
 	Stale      []Stale  `json:"stale"`
 	BlockedBy  []string `json:"blockedBy"`
-	Unanchored []string `json:"unanchored"`
 	NotAfter   []string `json:"notAfter"`
 	DeadLinks  []string `json:"deadLinks"`
 	Errors     int      `json:"errors"`
 	Unapproved bool     `json:"-"`
 }
 
-// Stale is a slot, page, or front-matter field (Page's Field) whose hash
-// no longer matches the book.
+// Stale is a page a request removes that has changed or is gone since the
+// request was written, or, with Field, a front-matter field of Page that
+// the request changes, whose value has changed or is gone.
 type Stale struct {
-	Slot     string `json:"slot,omitempty"`
-	Page     string `json:"page,omitempty"`
-	Field    string `json:"field,omitempty"`
-	Anchored string `json:"anchored"`
-	Actual   string `json:"actual"`
+	Page  string `json:"page"`
+	Field string `json:"field,omitempty"`
 }
 
 // Requests is requests.json: Check's state for each open request, by
@@ -145,9 +142,6 @@ func WaitsOn(i tracker.BoardIssue, req *Request) []string {
 	}
 	if len(req.NotAfter) > 0 {
 		out = append(out, "request: not-after")
-	}
-	if len(req.Unanchored) > 0 {
-		out = append(out, "request: unanchored slot")
 	}
 	if req.Errors > 0 {
 		out = append(out, "request: format error")

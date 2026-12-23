@@ -130,9 +130,6 @@ func refuseRequest(status int, format string, args ...any) *BookRequestError {
 // they write changed between reading the books and storing the edit.
 const maxEditTries = 3
 
-// errMoved is an edit whose pages or other requests changed under it.
-var errMoved = errors.New("books: the books changed while the edit ran")
-
 func (s *BookRequests) log() *slog.Logger {
 	if s.Log == nil {
 		return slog.Default()
@@ -257,7 +254,7 @@ func (s *BookRequests) Create(ctx context.Context, p Project, w BookWriter, unit
 		return books.Request{}, refuseRequest(http.StatusNotFound, "unit %q isn't one of project %s's", unit, p.Name)
 	}
 	id := RequestID(u)
-	config, err := anchors.WriteRequest(&anchors.Request{ID: id, Title: title, Changelog: changelog, Files: map[string]string{}})
+	config, err := anchors.WriteMarkRequest(&anchors.MarkRequest{ID: id, Title: title, Changelog: changelog, Files: map[string]string{}})
 	if err != nil {
 		return books.Request{}, refuseRequest(http.StatusUnprocessableEntity, "%v", err)
 	}
@@ -279,10 +276,16 @@ func (s *BookRequests) Create(ctx context.Context, p Project, w BookWriter, unit
 	return s.changed(ctx, p, w, id, fmt.Sprintf("created request %s, %q, as a draft", id, title))
 }
 
+// editingOff is why every edit is refused while Jam's request editing moves
+// to self-contained marks: the store holds marks, which the editing engine
+// (anchors.ApplyOps) doesn't write yet. COV-971 brings editing on marks
+// back.
+const editingOff = "request editing is off while Jam moves its requests to self-contained marks: it returns with COV-971"
+
 // Edit applies ops to request id, written against version: all of them, or
-// none (request_edit, and the app's Save). An edit to an approved request
-// returns it to proposed, except reanchor alone; a building request takes
-// only reanchor.
+// none (request_edit, and the app's Save). Until editing on marks lands
+// (COV-971), it refuses every edit (503), after the checks that don't need
+// the engine.
 func (s *BookRequests) Edit(ctx context.Context, p Project, w BookWriter, id string, version int, ops []anchors.Op) (books.Request, error) {
 	if err := mayWrite(p, w); err != nil {
 		return books.Request{}, err
@@ -290,95 +293,22 @@ func (s *BookRequests) Edit(ctx context.Context, p Project, w BookWriter, id str
 	if len(ops) == 0 {
 		return books.Request{}, refuseRequest(http.StatusBadRequest, "an edit needs ops")
 	}
-	reanchor := !slices.ContainsFunc(ops, func(op anchors.Op) bool { return op.Op != "reanchor" })
-	project := string(p.ID)
-	move := ""
-	err := s.locked(ctx, p, func() error {
-		for range maxEditTries {
-			rq, err := s.request(ctx, p, id)
-			if err != nil {
-				return err
-			}
-			if !rq.State.Open() {
-				return refuseRequest(http.StatusConflict, "request %s is %s: it takes no edit", id, rq.State)
-			}
-			if rq.Version != version {
-				return &BookRequestError{Status: http.StatusConflict, Version: rq.Version,
-					Msg: fmt.Sprintf("request %s is at version %d, not %d: read it again and redo the edit", id, rq.Version, version)}
-			}
-			if rq.State == books.Building && !reanchor {
-				return refuseRequest(http.StatusConflict, "request %s is building: it takes only reanchor", id)
-			}
-			state := rq.State
-			if state == books.Approved && !reanchor {
-				state = books.Proposed
-			}
-			tree, configs, err := s.tree(ctx, project)
-			if err != nil {
-				return s.storeFailed(err, p.Name, "books")
-			}
-			ed, err := anchors.ApplyOps(tree, id, ops)
-			if err != nil {
-				return editRefused(err)
-			}
-			config, err := anchors.WriteRequest(ed.Request)
-			if err != nil {
-				return editRefused(err)
-			}
-			files := make([]books.File, 0, len(ed.Request.Files))
-			for _, path := range slices.Sorted(maps.Keys(ed.Request.Files)) {
-				files = append(files, books.File{Path: path, Data: []byte(ed.Request.Files[path])})
-			}
-			pages := make([]books.File, 0, len(ed.Pages))
-			for _, path := range slices.Sorted(maps.Keys(ed.Pages)) {
-				pages = append(pages, books.File{Path: path, Data: []byte(ed.Pages[path])})
-			}
-			others, err := otherConfigs(ed.Requests)
-			if err != nil {
-				return editRefused(err)
-			}
-			_, err = s.Books.UpdateRequest(ctx, project, id, version, func(e *books.RequestEdit) error {
-				// What the ops read must be what the edit writes over.
-				for _, pg := range pages {
-					if now, err := e.Read(pg.Path); err != nil || string(now) != tree.Pages[pg.Path] {
-						return errMoved
-					}
-				}
-				for _, o := range others {
-					if now, err := e.ReadRequest(o.ID); err != nil || string(now.Config) != configs[o.ID] {
-						return errMoved
-					}
-				}
-				e.Config, e.Files, e.State, e.Pages, e.Requests = []byte(config), files, state, pages, others
-				return nil
-			})
-			switch {
-			case errors.Is(err, errMoved):
-				continue
-			case errors.Is(err, books.ErrVersion):
-				now, _ := s.Books.Request(ctx, project, id)
-				return &BookRequestError{Status: http.StatusConflict, Version: now.Version,
-					Msg: fmt.Sprintf("request %s has moved on to version %d: read it again and redo the edit", id, now.Version)}
-			case errors.Is(err, books.ErrAsIs):
-				return refuseRequest(http.StatusUnprocessableEntity, "the edit changes a page's as-is text, which only applying a request does")
-			case err != nil:
-				return s.storeFailed(err, p.Name, "request "+id)
-			}
-			if state != rq.State {
-				move = fmt.Sprintf("edited request %s, so it's %s again: an approver approves it again", id, state)
-			}
-			return nil
-		}
-		return refuseRequest(http.StatusConflict, "the books kept changing while request %s's edit ran: try it again", id)
-	})
+	rq, err := s.request(ctx, p, id)
 	if err != nil {
 		return books.Request{}, err
 	}
-	return s.changed(ctx, p, w, id, move)
+	if !rq.State.Open() {
+		return books.Request{}, refuseRequest(http.StatusConflict, "request %s is %s: it takes no edit", id, rq.State)
+	}
+	if rq.Version != version {
+		return books.Request{}, &BookRequestError{Status: http.StatusConflict, Version: rq.Version,
+			Msg: fmt.Sprintf("request %s is at version %d, not %d: read it again and redo the edit", id, rq.Version, version)}
+	}
+	return books.Request{}, refuseRequest(http.StatusServiceUnavailable, "%s", editingOff)
 }
 
-// editRefused is an ApplyOps or WriteRequest error as a 422: a refusal
-// names the op and why.
+// editRefused is an engine's refusal, or a WriteMarkRequest error, as a
+// 422: a refusal names the move and why.
 func editRefused(err error) error {
 	if r, ok := errors.AsType[*anchors.Refusal](err); ok {
 		return refuseRequest(http.StatusUnprocessableEntity, "%s", strings.Join(r.Reasons, "; "))
@@ -386,15 +316,20 @@ func editRefused(err error) error {
 	return refuseRequest(http.StatusUnprocessableEntity, "%v", err)
 }
 
-// otherConfigs is the request.yml of each request the engine changed.
-func otherConfigs(reqs map[string]*anchors.Request) ([]books.RequestConfig, error) {
+// otherConfigs is the request.yml and new files of each request the
+// engine changed.
+func otherConfigs(reqs map[string]*anchors.MarkRequest) ([]books.RequestConfig, error) {
 	out := make([]books.RequestConfig, 0, len(reqs))
 	for _, q := range slices.Sorted(maps.Keys(reqs)) {
-		config, err := anchors.WriteRequest(reqs[q])
+		config, err := anchors.WriteMarkRequest(reqs[q])
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, books.RequestConfig{ID: q, Config: []byte(config)})
+		files := []books.File{}
+		for _, path := range slices.Sorted(maps.Keys(reqs[q].Files)) {
+			files = append(files, books.File{Path: path, Data: []byte(reqs[q].Files[path])})
+		}
+		out = append(out, books.RequestConfig{ID: q, Config: []byte(config), Files: files})
 	}
 	return out, nil
 }
@@ -528,14 +463,14 @@ func (s *BookRequests) apply(ctx context.Context, p Project, id string) error {
 // applyTree applies request id to tree, the project's books now, and
 // stores the result, each revision recorded with commit ("" for none). It
 // refuses (409) a request the engine won't apply, saying why.
-func (s *BookRequests) applyTree(ctx context.Context, p Project, tree anchors.Books, id, commit string) error {
-	res, err := anchors.Apply(tree, id)
+func (s *BookRequests) applyTree(ctx context.Context, p Project, tree anchors.MarkBooks, id, commit string) error {
+	res, err := anchors.ApplyMarks(tree, id)
 	if err != nil {
 		findings, _ := s.Books.Findings(ctx, string(p.ID))
 		return &BookRequestError{Status: http.StatusConflict, Msg: editRefused(err).Error(), Findings: books.FindingsOf(findings, id)}
 	}
 	if res.Dropped == "" || len(res.Requests) > 0 {
-		return refuseRequest(http.StatusConflict, "request %s changes other requests as it applies (a standing request, or its anchors in another's slot text), which Jam doesn't apply yet", id)
+		return refuseRequest(http.StatusConflict, "request %s changes other requests as it applies (a standing request), which Jam doesn't apply yet", id)
 	}
 	var writes []books.Write
 	for _, path := range slices.Sorted(maps.Keys(res.Written)) {
@@ -553,9 +488,9 @@ func (s *BookRequests) applyTree(ctx context.Context, p Project, tree anchors.Bo
 }
 
 // requestPaths is the files under metafore/books/ that request id changes
-// in tree: the pages with its anchors, its new files, the pages it
-// removes, and those whose front matter it changes.
-func requestPaths(tree anchors.Books, id string) []string {
+// in tree: the pages with its marks, its new files, the pages it removes,
+// and those whose front matter it changes.
+func requestPaths(tree anchors.MarkBooks, id string) []string {
 	var out []string
 	if r := tree.Requests[id]; r != nil {
 		out = slices.Collect(maps.Keys(r.Files))
@@ -572,8 +507,8 @@ func requestPaths(tree anchors.Books, id string) []string {
 		if !strings.Contains(text, id) {
 			continue
 		}
-		found, _ := anchors.FindAnchors(text)
-		if slices.ContainsFunc(found, func(a anchors.Anchor) bool { return a.Req == id }) {
+		found, _ := anchors.FindMarks(text)
+		if slices.ContainsFunc(found, func(m anchors.Mark) bool { return m.Req == id }) {
 			out = append(out, path)
 		}
 	}
@@ -594,7 +529,7 @@ func copiedBooks(p Project, paths []string) []string {
 	return out
 }
 
-// Remove drops an open request, stripping its anchors and keeping the
+// Remove drops an open request, taking its marks out and keeping the
 // as-is text: an approver removes any; its author, a writer, only their
 // own draft.
 func (s *BookRequests) Remove(ctx context.Context, p Project, w BookWriter, id string) (books.Request, error) {
@@ -618,7 +553,7 @@ func (s *BookRequests) Remove(ctx context.Context, p Project, w BookWriter, id s
 		if err != nil {
 			return s.storeFailed(err, p.Name, "books")
 		}
-		res, err := anchors.Remove(tree, id)
+		res, err := anchors.RemoveMarks(tree, id)
 		if err != nil {
 			return refuseRequest(http.StatusConflict, "%s", editRefused(err).Error())
 		}
@@ -672,8 +607,8 @@ func (s *BookRequests) recheck(ctx context.Context, p Project) {
 
 // tree is the project's books and open requests as the engine reads them,
 // and each open request's request.yml by id.
-func (s *BookRequests) tree(ctx context.Context, project string) (anchors.Books, map[string]string, error) {
-	var t anchors.Books
+func (s *BookRequests) tree(ctx context.Context, project string) (anchors.MarkBooks, map[string]string, error) {
+	var t anchors.MarkBooks
 	var reqs []books.Request
 	err := s.Books.View(ctx, project, func(r books.Reader) error {
 		var err error

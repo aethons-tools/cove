@@ -11,7 +11,7 @@ import type { BookEditOp, BookPage, BookRequest, BooksView, StatusView } from ".
 // refusal, a 409 and Reload, Write after, Edit source, team-only content
 // edited in place, and the change marks with Undo.
 
-const check = { ready: true, conflicts: [], stale: [], blockedBy: [], unanchored: [], notAfter: [], deadLinks: [], errors: 0 };
+const check = { ready: true, conflicts: [], stale: [], blockedBy: [], notAfter: [], deadLinks: [], errors: 0 };
 
 const startText = "---\nid: start\n---\n# Start\n\n:::mf-change{req=COV-1 id=1}\nOld words.\n:::\n\nPlain words here.\n\n" +
   ":::mf-change{req=COV-2 id=1}\nTheirs.\n:::\n\n:::internal\nTeam note.\n:::\n\n:::mf-delete{req=COV-1 id=3}\nGone soon.\n:::\n\nTerm\n: Its definition.\n\n::mf-insert{req=COV-1 id=2}\n";

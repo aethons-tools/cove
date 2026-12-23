@@ -69,7 +69,7 @@ func newImportFixture(t *testing.T) *importFixture {
 	applyPlan(t, st, planOn(t, st, treeOf(t, files)))
 	// A synchronous bus: a signal is on sigs when the import answers.
 	bus := &unitBus{ch: make(chan signal.Signal, 64)}
-	f := &importFixture{st: st, books: books.NewMem(anchors.Strip), hist: &fakeHistory{commits: []string{c1, c2}}, sigs: bus.ch}
+	f := &importFixture{st: st, books: books.NewMem(anchors.StripMarks), hist: &fakeHistory{commits: []string{c1, c2}}, sigs: bus.ch}
 	f.h = NewBooksImport(st, f.books, f.hist, bus, nil, nil)
 	f.app, _ = st.GetProject("app")
 	return f
@@ -183,9 +183,37 @@ func TestBooksImportStoresJamsCheck(t *testing.T) {
 	for _, fd := range all {
 		codes = append(codes, fd.Code)
 	}
-	// The map's one district covers no page, so neither page is covered.
-	if want := []string{"map-uncovered-page", "map-uncovered-page", "map-empty-district", "dead-link"}; !slices.Equal(codes, want) {
+	// The map's one district covers no page, so neither page is covered;
+	// the dead link is in a.md, in COV-1's mark, converted.
+	if want := []string{"map-uncovered-page", "dead-link", "map-uncovered-page", "map-empty-district"}; !slices.Equal(codes, want) {
 		t.Fatalf("findings = %+v, want codes %q", all, want)
+	}
+}
+
+// An import in protophor's format is converted to marks; one with a
+// request Jam can't convert is refused, and stores nothing.
+func TestBooksImportConvertsToMarks(t *testing.T) {
+	f := newImportFixture(t)
+	b := importBundle(c1)
+	b.Requests["COV-1"].Files["request.yml"] = []byte("title: T\nchangelog: C\nslots:\n  1:\n    text: New.\n")
+	b.Books["help"].Files["a.md"] = []byte("# A\n\nOne.\n\n::mf-insert{req=COV-1 id=1}\n")
+	importOK(t, f.postBundle(t, "editor", b))
+	ctx, pid := context.Background(), string(f.app.ID)
+	if a, _ := f.books.File(ctx, pid, "help", "a.md"); string(a.Data) != "# A\n\nOne.\n\n:::mf-ins{req=COV-1}\nNew.\n:::\n" {
+		t.Errorf("a.md = %q; want COV-1's mark", a.Data)
+	}
+	if rq, _ := f.books.Request(ctx, pid, "COV-1"); string(rq.Config) != "title: T\nchangelog: C\n" || rq.Check == nil || !rq.Check.Ready {
+		t.Errorf("COV-1 = %q, %+v; want its request.yml with no slots, ready", rq.Config, rq.Check)
+	}
+
+	f = newImportFixture(t)
+	b.Requests["COV-1"].Files["request.yml"] = []byte("title: T\nslots:\n  1:\n    text: New.\n")
+	w := f.postBundle(t, "editor", b)
+	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "can't be converted") {
+		t.Fatalf("import = %d %s; want 422, naming the request", w.Code, w.Body)
+	}
+	if _, err := f.books.Commit(ctx, pid); !errors.Is(err, books.ErrNotFound) {
+		t.Errorf("a refused import stored the books: %v", err)
 	}
 }
 

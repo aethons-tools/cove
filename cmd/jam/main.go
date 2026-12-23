@@ -2301,12 +2301,16 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// Each connection's rate-limit gate, which every caller on it shares
 	// (tracker-adapters.md#rate-limits).
 	trackerGates := &tracker.Gates{}
-	bookStore := jam.NewPgBookStore(pgPool, anchors.Strip)
+	bookStore := jam.NewPgBookStore(pgPool, anchors.StripMarks)
 	ghCommits := &jam.GitHubCommits{Store: st, Creds: creds, Gates: trackerGates}
 	// One lock per project over its books' writes, which the import,
 	// map_edit, the requests' moves, and the request builds share.
 	booksLocks := &jam.BooksLocks{}
 	bookRequests := &jam.BookRequests{Store: st, Books: bookStore, Units: units, Talk: ic, Bus: signalBus, Repos: ghCommits, Locks: booksLocks, Log: log}
+	// The one-time move of the store's books from protophor's format to
+	// self-contained marks (books-requests.md, "From protophor's format"),
+	// before anything reads them; a project already on marks is left alone.
+	bookRequests.ConvertBooks(context.Background())
 	booksRoutes := &jam.BooksRoutes{
 		Read:     &jam.BookReader{Store: bookStore, Log: log},
 		Import:   jam.NewBooksImport(st, bookStore, ghCommits, signalBus, booksLocks, log),

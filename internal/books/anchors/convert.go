@@ -22,11 +22,13 @@ import (
 
 // MarkBooks is a project's books and requests in the marks model: the
 // pages, by their path under metafore/books/, with the open requests'
-// marks; the books' other files, by path; and the requests, by id.
+// marks; the books' other files, by path; the requests, by id; and the
+// ids of the requests whose request.yml can't be read.
 type MarkBooks struct {
 	Pages    map[string]string
 	Files    map[string]string
 	Requests map[string]*MarkRequest
+	Broken   map[string]bool
 }
 
 // Convert returns b in the marks model, with revision giving the id of a
@@ -56,7 +58,10 @@ type MarkBooks struct {
 // needs one.
 func Convert(b Books, revision func(page string) string) (MarkBooks, []Problem) {
 	c := &converter{b: b, used: map[string]bool{}, active: map[string]int{}}
-	out := MarkBooks{Pages: map[string]string{}, Files: map[string]string{}, Requests: map[string]*MarkRequest{}}
+	out := MarkBooks{Pages: map[string]string{}, Files: map[string]string{}, Requests: map[string]*MarkRequest{}, Broken: map[string]bool{}}
+	for id := range b.Broken {
+		out.Broken[id] = true
+	}
 	for _, p := range sortedKeys(b.Pages) {
 		out.Pages[p] = c.convertText(b.Pages[p], Place{Page: p})
 	}

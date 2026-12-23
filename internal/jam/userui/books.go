@@ -77,7 +77,7 @@ func (h *handler) apiBooks(w http.ResponseWriter, r *http.Request) {
 		h.booksFailed(w, proj.Name, "books", err)
 		return
 	}
-	// changes is the pages each request has an anchor in, by its id.
+	// changes is the pages each request has a mark in, by its id.
 	changes := map[string][]string{}
 	for _, b := range bs {
 		files, err := h.d.Books.Pages(ctx, id, b.Folder)
@@ -93,11 +93,11 @@ func (h *handler) apiBooks(w http.ResponseWriter, r *http.Request) {
 			if !books.IsPage(f.Path) {
 				continue
 			}
-			found, _ := anchors.FindAnchors(string(f.Data))
-			for _, a := range found {
+			found, _ := anchors.FindMarks(string(f.Data))
+			for _, m := range found {
 				p := b.Folder + "/" + f.Path
-				if !slices.Contains(changes[a.Req], p) {
-					changes[a.Req] = append(changes[a.Req], p)
+				if !slices.Contains(changes[m.Req], p) {
+					changes[m.Req] = append(changes[m.Req], p)
 				}
 			}
 		}
@@ -126,7 +126,7 @@ func bookEntry(b books.Book, files []books.File) BookEntry {
 		byPath[f.Path] = f
 		if isBookPage(f.Path) {
 			text := string(f.Data)
-			e.Pages = append(e.Pages, BookPageEntry{Path: f.Path, Label: books.PageLabel(b.Label, f.Path, text), Title: books.PageTitle(anchors.Strip(text))})
+			e.Pages = append(e.Pages, BookPageEntry{Path: f.Path, Label: books.PageLabel(b.Label, f.Path, text), Title: books.PageTitle(anchors.StripMarks(text))})
 		}
 	}
 	for _, p := range books.NavFiles(b) {
@@ -144,7 +144,7 @@ func isBookPage(p string) bool { return books.IsPage(p) && !books.IsNav(p) }
 // requestEntry is a request's id, title, and state.
 func requestEntry(rq books.Request) BookRequestEntry {
 	e := BookRequestEntry{ID: rq.ID, State: bookCheck(rq.Check)}
-	if parsed, _ := anchors.ParseRequest(rq.ID, string(rq.Config)); parsed != nil {
+	if parsed, _ := anchors.ParseMarkRequest(rq.ID, string(rq.Config)); parsed != nil {
 		e.Title = parsed.Title
 	}
 	return e
@@ -155,7 +155,7 @@ func bookCheck(s *status.Request) *BookCheck {
 		return nil
 	}
 	c := &BookCheck{Ready: s.Ready, Conflicts: nonNil(s.Conflicts), Stale: []BookStale{}, BlockedBy: nonNil(s.BlockedBy),
-		Unanchored: nonNil(s.Unanchored), NotAfter: nonNil(s.NotAfter), DeadLinks: nonNil(s.DeadLinks), Errors: s.Errors}
+		NotAfter: nonNil(s.NotAfter), DeadLinks: nonNil(s.DeadLinks), Errors: s.Errors}
 	for _, st := range s.Stale {
 		c.Stale = append(c.Stale, BookStale(st))
 	}
@@ -204,16 +204,16 @@ func (h *handler) apiBookPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	text := string(f.Data)
-	asIs := anchors.Strip(text)
+	asIs := anchors.StripMarks(text)
 	v := BookPage{Book: folder, Path: p, Label: books.PageLabel(bs[i].Label, p, text), Title: books.PageTitle(asIs),
 		Text: text, AsIs: asIs, Revisions: []BookRevision{}, Requests: []BookRequestEntry{}}
 	for _, rv := range revs {
 		v.Revisions = append(v.Revisions, BookRevision{N: rv.N, Commit: rv.Commit, At: rv.At})
 	}
-	found, _ := anchors.FindAnchors(text)
+	found, _ := anchors.FindMarks(text)
 	in := map[string]bool{}
-	for _, a := range found {
-		in[a.Req] = true
+	for _, m := range found {
+		in[m.Req] = true
 	}
 	for _, rq := range reqs {
 		if in[rq.ID] {
