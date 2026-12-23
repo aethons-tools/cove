@@ -545,31 +545,34 @@ func inFolders(p string, folders []string) bool {
 	return slices.ContainsFunc(folders, func(f string) bool { return strings.HasPrefix(p, f+"/") })
 }
 
-// catalogPage reports whether p is a page of book b, as protophor's catalog
-// has it: Markdown, not a nav file, and not in an exclude folder.
-func catalogPage(b Book, ex []string, p string) bool {
-	return IsPage(p) && !IsNav(p) && !slices.Contains(NavFiles(b), p) && !inFolders(p, ex)
-}
-
 // deadLinks is the dead-link findings, and each request's dead links as
 // written: a link in a slot's text, from the page its anchor is in, or in a
-// new page, to a .md file that isn't a page with the request applied. A
-// link out of metafore/books/, or into the target book's exclude folder,
-// isn't one, nor is a link in a slot with no anchor. A link out of the
-// page's own book to a missing page is one, though protophor's links.js
-// only warns about it.
+// new page (as its book's catalog has it), to a .md file that isn't a page
+// with the request applied. A link out of metafore/books/, or into the
+// target book's exclude folder, isn't one, nor is a link in a slot with no
+// anchor. A link out of the page's own book to a missing page is one,
+// though protophor's links.js only warns about it.
 func deadLinks(set Set, tree anchors.Books) ([]Finding, map[string][]string) {
 	pages := map[string]bool{}
 	ex := map[string][]string{}
-	byFolder := map[string]Book{}
+	isPage := map[string]func(string) bool{}
 	for _, b := range set.Books {
 		ex[b.Folder] = excludes(b.Book)
-		byFolder[b.Folder] = b.Book
+		isPage[b.Folder] = BookPages(b.Book)
 		for _, f := range b.Files {
-			if catalogPage(b.Book, ex[b.Folder], f.Path) {
+			if isPage[b.Folder](f.Path) {
 				pages[b.Folder+"/"+f.Path] = true
 			}
 		}
+	}
+	// pageIn reports whether p is a page of the book in folder, as its
+	// catalog has it.
+	noBook := BookPages(Book{})
+	pageIn := func(folder, p string) bool {
+		if f, ok := isPage[folder]; ok {
+			return f(p)
+		}
+		return noBook(p)
 	}
 	// placed is where each slot's first anchor is: a page, or a slot's text.
 	placed := map[[2]string]anchors.Place{}
@@ -614,7 +617,7 @@ func deadLinks(set Set, tree anchors.Books) ([]Finding, map[string][]string) {
 		there := func(target string) bool {
 			// A new file is a page as its book's catalog has it.
 			if _, ok := r.Files[target]; ok {
-				if folder, p, _ := SplitPath(target); catalogPage(byFolder[folder], ex[folder], p) {
+				if folder, p, _ := SplitPath(target); pageIn(folder, p) {
 					return true
 				}
 			}
@@ -642,7 +645,7 @@ func deadLinks(set Set, tree anchors.Books) ([]Finding, map[string][]string) {
 			}
 		}
 		for _, p := range slices.Sorted(maps.Keys(r.Files)) {
-			if IsPage(p) && !IsNav(p) {
+			if folder, bp, ok := SplitPath(p); ok && pageIn(folder, bp) {
 				check(p, r.Files[p], anchors.RequestsDir+"/"+id+"/"+p, func(n int) int { return n })
 			}
 		}
@@ -665,9 +668,9 @@ func mapFindings(set Set) []Finding {
 				fs = append(fs, f)
 			}
 		}
-		ex := excludes(b.Book)
+		isPage := BookPages(b.Book)
 		for _, f := range b.Files {
-			if catalogPage(b.Book, ex, f.Path) {
+			if isPage(f.Path) {
 				pages = append(pages, page{dir + f.Path, PageLabel(c.Label, f.Path, anchors.Strip(string(f.Data)))})
 			}
 		}

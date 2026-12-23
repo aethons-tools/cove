@@ -37,7 +37,7 @@ type requestEditOp struct {
 	Find      string        `json:"find,omitempty" jsonschema:"change, insert, delete: text that occurs once in the page's text (or in's slot text)"`
 	Before    bool          `json:"before,omitempty" jsonschema:"insert: put text before find, not after it"`
 	In        *requestInRef `json:"in,omitempty" jsonschema:"change, insert, delete: edit the slot text of a request in this one's after, not the page"`
-	Text      *string       `json:"text,omitempty" jsonschema:"page: the whole page with the request applied; change, insert, slot, add-page: the new text (an insert ending in a line break is blocks); front: the field's value as YAML, or null to delete the field"`
+	Text      *string       `json:"text,omitempty" jsonschema:"page: the whole page with the request applied; change, insert, slot, add-page: the new text (an insert ending in a line break is blocks); front: the field's value as YAML, or null or left out to delete the field"`
 	Slot      string        `json:"slot,omitempty" jsonschema:"slot, drop, reanchor: the slot's id"`
 	Data      string        `json:"data,omitempty" jsonschema:"add-file: the file's bytes in base64, up to 10 MiB"`
 	Title     *string       `json:"title,omitempty" jsonschema:"fields: the new title"`
@@ -107,7 +107,7 @@ func addBookRequestTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 			"version is the request's version you read (request_read); when it has moved on Jam refuses (409, with the version now): read it again and redo the edit. " +
 			"A refused op is named, with why (422). An edit returns an approved request to proposed, except reanchor alone; a building request takes only reanchor. " +
 			"Ops: {op: page, page, text} the whole page with the request applied; {op: change, page, find, text}; {op: insert, page, find, before?, text}; {op: delete, page, find}; " +
-			"{op: front, page, field, text} sets a front-matter field to text, a YAML value, or deletes it when text is null (change, insert, and delete refuse front matter); " +
+			"{op: front, page, field, text} sets a front-matter field to text, a YAML value, or deletes it when text is null or left out (change, insert, and delete refuse front matter); " +
 			"change, insert, and delete take in: {request, slot} for a request in after in place of page; {op: slot, slot, text}; {op: drop, slot}; {op: reanchor, slot}; " +
 			"{op: add-page, path, text}; {op: remove-page, path}; {op: add-file, path, data (base64)}; {op: fields, title?, changelog?, after?}.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in requestEditIn) (*mcp.CallToolResult, any, error) {

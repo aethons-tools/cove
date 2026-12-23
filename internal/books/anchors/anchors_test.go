@@ -189,21 +189,26 @@ func TestOverlayMarksAnInlineSlotWithABlankLine(t *testing.T) {
 		}
 		// Every mark is a directive the book build renders, and nothing in
 		// the marked text is left as a label's brackets.
-		var marks int
-		var visit func(n *node)
-		visit = func(n *node) {
-			for _, k := range n.children {
-				if strings.HasPrefix(k.name, "overlay") {
-					marks++
-				}
-				visit(k)
-			}
-		}
-		visit(parse(c.marked))
-		if want := strings.Count(c.marked, ":overlay"); marks != want {
+		if marks, want := overlayMarks(c.marked), strings.Count(c.marked, ":overlay"); marks != want {
 			t.Errorf("%q: %d marks parse as directives, want %d", c.marked, marks, want)
 		}
 	}
+}
+
+// overlayMarks counts the overlay directives marked text parses to.
+func overlayMarks(marked string) int {
+	var marks int
+	var visit func(n *node)
+	visit = func(n *node) {
+		for _, k := range n.children {
+			if strings.HasPrefix(k.name, "overlay") {
+				marks++
+			}
+			visit(k)
+		}
+	}
+	visit(parse(marked))
+	return marks
 }
 
 // A bare GFM URL with a bracket stays outside the marks, where a character
@@ -226,6 +231,16 @@ func TestOverlayKeepsABracketInABareURL(t *testing.T) {
 		{"see <http://a/]> x", "Run see <http://a/]> x now.\n"},
 		{"*see http://a/] x*", "Run *see http://a/] x* now.\n"},
 		{"see `]` and http://a/] x", "Run :overlay[see ]{req=COV-1}`]`:overlay[ and ]{req=COV-1}http://a/] :overlay[x]{req=COV-1} now.\n"},
+		// A backtick in a URL starts no code span.
+		{"http://a/` x `]` y", "Run :overlay[http://a/` x ]{req=COV-1}`]`:overlay[ y]{req=COV-1} now.\n"},
+		// What can't hold a URL before it doesn't keep it in the mark.
+		{"(a) http://a/] x", "Run :overlay[(a) ]{req=COV-1}http://a/] :overlay[x]{req=COV-1} now.\n"},
+		{"snake_case http://a/] x", "Run :overlay[snake_case ]{req=COV-1}http://a/] :overlay[x]{req=COV-1} now.\n"},
+		{"1 < 2 http://a/] x", "Run :overlay[1 < 2 ]{req=COV-1}http://a/] :overlay[x]{req=COV-1} now.\n"},
+		// What might hold it does.
+		{"[a](b http://a/] x", "Run [a](b http://a/] x now.\n"},
+		{"_a http://a/] x_", "Run _a http://a/] x_ now.\n"},
+		{"<a href=http://a/] x>", "Run <a href=http://a/] x> now.\n"},
 	} {
 		b := Books{
 			Pages:    map[string]string{"p.md": page},
@@ -238,16 +253,21 @@ func TestOverlayKeepsABracketInABareURL(t *testing.T) {
 		if got := o.Marked["p.md"]; got != c.marked {
 			t.Errorf("marked = %q, want %q", got, c.marked)
 		}
+		if got, want := overlayMarks(c.marked), strings.Count(c.marked, ":overlay"); got != want {
+			t.Errorf("%q: %d marks parse as directives, want %d", c.marked, got, want)
+		}
 	}
 }
 
 // Overlay's marks come off the applied text whatever the anchor's line is
-// in: a part they can't be put round stays unmarked.
+// in: a part they can't be put round stays unmarked, and an end marker the
+// text holds with no opening marker before it stays.
 func TestOverlayAppliesAnInlineSlotInAnyContainer(t *testing.T) {
 	for _, lead := range []string{"", "> ", "- ", "> - ", "1. x\n\n   "} {
 		page := lead + "Run :mf-change[old]{req=COV-1 id=1} now.\n"
 		anchors, _ := FindAnchors(page)
-		for _, text := range []string{"Intro:\n\n- one\n\n    - deep", "\r\n    ~~~\r\n\r\n    ]", "a\n\n```\nx\n\ny", "one\n    \n# Two\n\n> three"} {
+		for _, text := range []string{"Intro:\n\n- one\n\n    - deep", "\r\n    ~~~\r\n\r\n    ]", "a\n\n```\nx\n\ny", "one\n    \n# Two\n\n> three",
+			"one\n\n::overlay-end\n\ntwo"} {
 			b := Books{
 				Pages:    map[string]string{"p.md": page},
 				Requests: map[string]*Request{"COV-1": {ID: "COV-1", Slots: []Slot{{ID: "1", Anchored: ptr(EnclosedHash(page, anchors, anchors[0])), Text: &text}}}},

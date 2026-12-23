@@ -380,10 +380,20 @@ func TestOpFront(t *testing.T) {
 	if f := frontOf(t, e.Request, "summary"); *f.Anchored != Hash("A page") || f.Text != nil {
 		t.Errorf("delete: %+v", f)
 	}
-	// Setting a field back to its value drops its entry.
-	_, e = edited(t, after, "R", Op{Op: "front", Page: "p.md", Field: "summary", Text: str("A page")})
-	if len(e.Request.Front) != 0 {
-		t.Errorf("front %+v", e.Request.Front)
+	// Setting a field back to its value drops its entry, a line break
+	// after it or not.
+	for _, v := range []string{"A page", "A page\n"} {
+		_, e = edited(t, after, "R", Op{Op: "front", Page: "p.md", Field: "summary", Text: str(v)})
+		if len(e.Request.Front) != 0 {
+			t.Errorf("%q: front %+v", v, e.Request.Front)
+		}
+	}
+	// A change only in whitespace is a change.
+	for _, v := range []string{"A  page", "\"A page\"", "|\n  A page\n"} {
+		_, e = edited(t, after, "R", Op{Op: "front", Page: "p.md", Field: "summary", Text: str(v)})
+		if f := frontOf(t, e.Request, "summary"); *f.Text != v {
+			t.Errorf("%q: %+v", v, f)
+		}
 	}
 	yml, err := WriteRequest(frontRequest(t, b))
 	if err != nil || !strings.Contains(yml, "front:\n  p.md:\n    summary:\n") {
@@ -450,6 +460,30 @@ func TestPageOpFront(t *testing.T) {
 	}
 	if got, want := viewOf(after), text[:frontEnd(text)]; !strings.HasPrefix(got, want) {
 		t.Errorf("view:\n%s\nwant its front matter:\n%s", got, want)
+	}
+	// Front matter the op can't write as fields' values is refused: YAML
+	// that doesn't parse as a whole, an edit that isn't a field's value,
+	// and front matter with no closing fence.
+	for _, c := range []struct{ name, from, to, want string }{
+		{"not YAML", "summary: A page", "summary: a: b", "the front matter isn't valid YAML"},
+		{"a comment", "summary: A page\n", "summary: A page\n# note\n", "the front matter changes more than its fields' values"},
+		{"reordered", "summary: A page\ntitle: T\n", "title: T\nsummary: A page\n", "the front matter changes more than its fields' values"},
+		{"a field added between", "title: T\n", "owns: it\ntitle: T\n", "the front matter changes more than its fields' values"},
+		{"unclosed", "read_when: never\n---\n", "read_when: never\n", "the front matter has no closing ---"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			refusedOps(t, b, "R", c.want, Op{Op: "page", Page: "p.md", Text: str(strings.Replace(viewOf(b), c.from, c.to, 1))})
+		})
+	}
+	// A change only in whitespace is a change.
+	_, e = pageOp(t, b, strings.Replace(viewOf(b), "summary: A page", "summary: \"A  page\"", 1))
+	if f := frontOf(t, e.Request, "summary"); *f.Text != "\"A  page\"" {
+		t.Errorf("summary %+v", f)
+	}
+	// A blank line, and a field's value written otherwise, aren't refused.
+	_, e = pageOp(t, b, strings.Replace(viewOf(b), "read_when: never\n", "read_when:   never\n\n", 1))
+	if len(e.Request.Front) != 0 {
+		t.Errorf("front %+v", e.Request.Front)
 	}
 	// O's field is refused until O is in after.
 	refusedOps(t, b, "R", "add O to after first", Op{Op: "page", Page: "p.md", Text: str(strings.Replace(view, "title: T", "title: V", 1))})

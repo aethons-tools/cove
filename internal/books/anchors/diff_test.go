@@ -344,6 +344,22 @@ func TestLCSOfLongListsThatShareTheirEndsIsCheap(t *testing.T) {
 	}
 }
 
+// Long lists that differ throughout their middle cost no table past
+// maxLCSCells: the middle is replaced whole.
+func TestLCSOfLongListsThatDifferIsBounded(t *testing.T) {
+	a := []string{"start"}
+	b := []string{"start"}
+	for i := range 2000 {
+		a = append(a, strconv.Itoa(i))
+		b = append(b, "new"+strconv.Itoa(i), strconv.Itoa(i))
+	}
+	a, b = append(a, "end"), append(b, "new", "end")
+	want := [][2]int{{0, 0}, {len(a) - 1, len(b) - 1}}
+	if got := lcs(a, b); !reflect.DeepEqual(got, want) {
+		t.Errorf("lcs = %d pairs, want %v", len(got), want)
+	}
+}
+
 // keysOf returns the keys of text's top-level blocks, as the page op
 // matches them.
 func keysOf(text string) []string {

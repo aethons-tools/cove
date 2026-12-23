@@ -12,6 +12,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
 
 // baseBlock is a top-level block of a page op's base.
@@ -470,6 +472,9 @@ func (w *working) applied(where Place, text string, chosen []string) (string, []
 	return b.String(), segs
 }
 
+// maxLCSCells bounds lcs's table: about 32 MB.
+const maxLCSCells = 1 << 22
+
 // lcs returns the pairs of indexes of a longest common subsequence of a
 // and b, in order.
 //
@@ -478,7 +483,8 @@ func (w *working) applied(where Place, text string, chosen []string) (string, []
 // shared start as it goes. Past the start of the shared end, in a or b, the
 // full table's walk skips blocks of the one with more left until two are
 // equal (what is left of the shorter is then a suffix of the longer), which
-// needs no table.
+// needs no table. When the table would have more than maxLCSCells cells,
+// lcs pairs only the shared start and end.
 func lcs(a, b []string) [][2]int {
 	n, m := len(a), len(b)
 	head := 0
@@ -492,6 +498,17 @@ func lcs(a, b []string) [][2]int {
 	// table[i][j] is the length of an LCS of a[head+i:n-tail] and
 	// b[head+j:m-tail]; the full table's is that plus tail.
 	rows, cols := n-tail-head, m-tail-head
+	if rows > 0 && cols > maxLCSCells/rows {
+		// Too big a table: the blocks between replace each other whole.
+		out := make([][2]int, 0, head+tail)
+		for i := range head {
+			out = append(out, [2]int{i, i})
+		}
+		for k := range tail {
+			out = append(out, [2]int{n - tail + k, m - tail + k})
+		}
+		return out
+	}
 	table := make([][]int, rows+1)
 	for i := range table {
 		table[i] = make([]int, cols+1)
@@ -531,15 +548,25 @@ func lcs(a, b []string) [][2]int {
 // between text's front matter and the base's, the page's with the chosen
 // requests' front entries applied: one for each field that differs. It
 // returns text with the page's as-is front matter in place of its own, so
-// that the blocks see no difference in it.
+// that the blocks see no difference in it. It refuses front matter that
+// isn't YAML, has no closing fence, or differs from the base's in more
+// than its fields' values (a comment, the fields' order), as entries
+// can't write those.
 func (w *working) pageFront(page, text string, chosen []string) (string, string) {
 	asIs := w.pages[page]
-	base := asIs
-	for _, id := range chosen {
-		_, entries := frontPages(w.requests[id])
-		base = applyFront(base, entries[page])
+	viewed := func() string {
+		v := asIs
+		for _, id := range chosen {
+			_, entries := frontPages(w.requests[id])
+			v = applyFront(v, entries[page])
+		}
+		return v
 	}
+	base := viewed()
 	was, now := readFront(base), readFront(text)
+	if why := frontMatterOK(text, now, was.ok); why != "" {
+		return "", why
+	}
 	seen := map[string]bool{}
 	for _, f := range now.fields {
 		if seen[f.name] {
@@ -562,7 +589,56 @@ func (w *working) pageFront(page, text string, chosen []string) (string, string)
 			return "", why
 		}
 	}
+	if v := viewed(); !slices.Equal(frontShape(v, readFront(v)), frontShape(text, now)) {
+		return "", "the front matter changes more than its fields' values: edit those with {op: front}"
+	}
 	return asIs[:frontEnd(asIs)] + text[frontEnd(text):], ""
+}
+
+// frontMatterOK says why text's front matter, read as fp, is one a page op
+// can't take ("" when it can): YAML that doesn't parse as a whole, or,
+// when the base had front matter (had), an opening fence with no closing
+// one.
+func frontMatterOK(text string, fp frontPage, had bool) string {
+	start := bomLen(text)
+	first := lineEndNL(text, start)
+	opens := reFrontFence.MatchString(text[start:first])
+	switch {
+	case !fp.ok && opens && had:
+		return "the front matter has no closing ---"
+	case !fp.ok:
+		return ""
+	}
+	root, err := parseYAML(text[min(first+1, fp.close):fp.close])
+	if err != nil {
+		return "the front matter isn't valid YAML: " + err.Error()
+	}
+	if root != nil && root.Kind != yaml.MappingNode {
+		return "the front matter isn't a mapping of fields"
+	}
+	return ""
+}
+
+// frontShape is text's front matter, read as fp, with each field's lines
+// one line of its name and blank lines left out: what entries can't change.
+func frontShape(text string, fp frontPage) []string {
+	if !fp.ok {
+		return nil
+	}
+	var out []string
+	at := lineEndNL(text, bomLen(text)) + 1
+	for at < fp.close {
+		if i := slices.IndexFunc(fp.fields, func(f frontField) bool { return at >= f.start && at <= f.end }); i >= 0 {
+			out = append(out, "field\x00"+fp.fields[i].name)
+			at = lineEndNL(text, fp.fields[i].end) + 1
+			continue
+		}
+		if line := lineText(text, at); strings.TrimSpace(line) != "" {
+			out = append(out, line)
+		}
+		at = lineEndNL(text, at) + 1
+	}
+	return out
 }
 
 // frontEnd returns where text's front matter ends, its closing fence's

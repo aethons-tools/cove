@@ -507,34 +507,48 @@ func label(text string) (string, bool) {
 }
 
 // rawSpans returns the span of each code span in text, and of each bare GFM
-// URL that no [, (, *, _, ~ or < before it might hold, in order: a mark
-// edge can go round such a URL without breaking a link, its destination,
-// emphasis or an autolink it is in. A URL's span takes the rest of its run and the spaces after it, so
-// that a mark after it starts where remark-gfm's URL has ended; remark-gfm
-// leaves a ] before whitespace out of the URL, but that ] reads the same
-// either way.
+// URL that nothing before it might hold, in order: a mark edge can go
+// round such a URL without breaking a link, its destination, emphasis or
+// an autolink it is in. What might hold it is an unclosed [, a ( after a ],
+// a *, ~, a _ not between two letters or digits, or a < before a letter,
+// /, ! or ?; rawSpans is cautious, and leaves the URL in the mark after
+// any of those. Code spans and URLs are found in one pass, as micromark
+// finds them: a backtick in a URL starts no code span. A URL's span takes
+// the rest of its run and the spaces after it, so that a mark after it
+// starts where remark-gfm's URL has ended; remark-gfm leaves a ] before
+// whitespace out of the URL, but that ] reads the same either way.
 func rawSpans(text string) []Span {
-	code := codeSpans(text)
 	var spans []Span
 	depth, held := 0, false
-	for i, c := 0, 0; i < len(text); i++ {
-		if c < len(code) && code[c].Start == i {
-			spans = append(spans, code[c])
-			i = code[c].End - 1
-			c++
-			continue
-		}
+	for i := 0; i < len(text); i++ {
 		switch text[i] {
 		case '\\':
 			if i+1 < len(text) && isASCIIPunct(text[i+1]) {
 				i++
 			}
+		case '`':
+			n := 1
+			for i+n < len(text) && text[i+n] == '`' {
+				n++
+			}
+			if j := closingTicks(text, i+n, n); j >= 0 {
+				spans = append(spans, Span{i, j + n})
+				i = j + n - 1
+			} else {
+				i += n - 1
+			}
 		case '[':
 			depth++
 		case ']':
 			depth = max(depth-1, 0)
-		case '*', '_', '~', '<', '(':
+		case '*', '~':
 			held = true
+		case '_':
+			held = held || i == 0 || i+1 == len(text) || !isASCIIAlnum(text[i-1]) || !isASCIIAlnum(text[i+1])
+		case '(':
+			held = held || i > 0 && text[i-1] == ']'
+		case '<':
+			held = held || i+1 < len(text) && (isASCIIAlpha(text[i+1]) || strings.IndexByte("/!?", text[i+1]) >= 0)
 		case 'h', 'w', 'H', 'W':
 			if e := autolinkLiteral(text, i, 0); e > i {
 				for e < len(text) && text[e] > ' ' && text[e] != '<' {
@@ -546,9 +560,6 @@ func rawSpans(text string) []Span {
 				if depth == 0 && !held {
 					spans = append(spans, Span{i, e})
 				}
-				for c < len(code) && code[c].Start < e {
-					c++
-				}
 				i = e - 1
 			}
 		}
@@ -556,30 +567,9 @@ func rawSpans(text string) []Span {
 	return spans
 }
 
-// codeSpans returns the span of each code span in text, backticks and all.
-func codeSpans(text string) []Span {
-	var spans []Span
-	for i := 0; i < len(text); i++ {
-		if text[i] == '\\' {
-			i++
-			continue
-		}
-		if text[i] != '`' {
-			continue
-		}
-		n := 1
-		for i+n < len(text) && text[i+n] == '`' {
-			n++
-		}
-		if j := closingTicks(text, i+n, n); j >= 0 {
-			spans = append(spans, Span{i, j + n})
-			i = j + n - 1
-		} else {
-			i += n - 1
-		}
-	}
-	return spans
-}
+func isASCIIAlpha(c byte) bool { return c|0x20 >= 'a' && c|0x20 <= 'z' }
+
+func isASCIIAlnum(c byte) bool { return isASCIIAlpha(c) || c >= '0' && c <= '9' }
 
 var reMarkRef = regexp.MustCompile(`&#(9[123]);`)
 
@@ -631,11 +621,15 @@ func unmark(text string) string {
 					o = &open[len(open)-1]
 					open = open[:len(open)-1]
 				}
-				if o != nil && o.kind == "old" {
+				if o == nil {
+					// No marker opened it: text, not a mark.
+					break
+				}
+				if o.kind == "old" {
 					cuts = append(cuts, cut{from: o.start, to: c.end})
 					break
 				}
-				if o != nil && o.kind == "was" {
+				if o.kind == "was" {
 					// The line break and prefix after the old text go too.
 					to := c.end
 					if rest := text[to:]; strings.HasPrefix(rest, "\n") {
@@ -644,10 +638,8 @@ func unmark(text string) string {
 					cuts = append(cuts, cut{from: o.start, to: to})
 					break
 				}
-				if o != nil {
-					// The whitespace after the opening marker stays.
-					cuts = append(cuts, cut{from: o.start, to: o.start + len(trimJSSpaceEnd(text[o.start:o.end]))})
-				}
+				// The whitespace after the opening marker stays.
+				cuts = append(cuts, cut{from: o.start, to: o.start + len(trimJSSpaceEnd(text[o.start:o.end]))})
 				// The blank line place puts before the end marker goes with
 				// it.
 				line := strings.LastIndexByte(text[:c.start], '\n')

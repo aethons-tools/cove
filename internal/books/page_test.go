@@ -43,14 +43,14 @@ func TestPageLabelAndTitle(t *testing.T) {
 
 // A book's pages leave out its nav files and its exclude folders, as
 // protophor's catalog.js isPage has it.
-func TestIsBookPage(t *testing.T) {
+func TestBookPages(t *testing.T) {
 	b := Book{Name: "help", Config: []byte("name: help\ntitle: Help\nnav: [nav.md, guide.md]\nexclude: [drafts/]\n")}
 	for p, want := range map[string]bool{
 		"start.md": true, "sub/start.md": true, "nav.md": false, "sub/nav.md": false, "guide.md": false, "sub/guide.md": true,
 		"drafts/x.md": false, "drafts.md": true, "images/x.png": false,
 	} {
-		if got := IsBookPage(b, p); got != want {
-			t.Errorf("IsBookPage(%q) = %v; want %v", p, got, want)
+		if got := BookPages(b)(p); got != want {
+			t.Errorf("BookPages(b)(%q) = %v; want %v", p, got, want)
 		}
 	}
 }

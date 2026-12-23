@@ -372,9 +372,17 @@ func decodeYAML(text string) (*yaml.Node, error) {
 	return &doc, nil
 }
 
+// reKey matches a mapping key and its ":": quoted, or plain with no ": "
+// or " #" in it.
+const reKey = `(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s#'"](?:[^:\s]|:\S|[ \t]+[^#\s])*?)[ \t]*:[ \t]+`
+
 var (
-	reSurrogates  = regexp.MustCompile(`\\u[dD][89abAB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-fA-F]{2}`)
-	reBlockHeader = regexp.MustCompile(`(?:^|[ \t])[|>]([1-9]?)[+-]?([1-9]?)[ \t]*(?:#.*)?$`)
+	reSurrogates = regexp.MustCompile(`\\u[dD][89abAB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-fA-F]{2}`)
+	// reBlockHeader matches a block scalar's header line: its "|" or ">"
+	// after a key, a "- ", or a tag or anchor; not a plain scalar or a
+	// comment that ends in one.
+	reBlockHeader = regexp.MustCompile(`^[ \t]*(?:(?:-[ \t]+)+(?:` + reKey + `)?|` + reKey + `|(?:-[ \t]+)*[!&]\S*[ \t]+)` +
+		`(?:[!&]\S*[ \t]+)*[|>]([1-9]?)[+-]?([1-9]?)[ \t]*(?:#.*)?$`)
 )
 
 // yaml12 is a request.yml's text rewritten for yaml.v3 (parseYAML says
@@ -499,12 +507,12 @@ func (y *yaml12) fixTabs() (string, map[int]bool, int) {
 
 // blockParent returns the indentation of the block collection a block
 // scalar's header line is in: the column of its key, or of its "- " when
-// the header follows that.
+// the header, or a tag or anchor before it, follows that.
 func blockParent(line string) int {
 	col := len(line) - len(strings.TrimLeft(line, " "))
 	for strings.HasPrefix(line[col:], "- ") {
 		next := col + 2 + len(line[col+2:]) - len(strings.TrimLeft(line[col+2:], " "))
-		if next < len(line) && (line[next] == '|' || line[next] == '>') {
+		if next < len(line) && strings.IndexByte("|>!&", line[next]) >= 0 {
 			break
 		}
 		col = next

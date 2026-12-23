@@ -1,0 +1,35 @@
+heading 0-47
+paragraph 57-95
+  textDirective 72-94 mf-insert {id="1" req="R"}
+paragraph 105-146
+  textDirective 119-141 mf-insert {id="2" req="R"}
+thematicBreak 156-159
+paragraph 160-196
+  textDirective 174-196 mf-insert {id="3" req="R"}
+heading 206-217
+paragraph 218-246
+  textDirective 224-246 mf-insert {id="4" req="R"}
+blockquote 248-295
+  paragraph 260-295
+    textDirective 273-295 mf-insert {id="5" req="R"}
+paragraph 305-308
+heading 309-341
+  textDirective 319-341 mf-insert {id="6" req="R"}
+paragraph 351-354
+paragraph 356-384
+  textDirective 362-384 mf-insert {id="7" req="R"}
+paragraph 394-441
+  textDirective 419-441 mf-insert {id="8" req="R"}
+thematicBreak 451-456
+paragraph 457-499
+  textDirective 477-499 mf-insert {id="9" req="R"}
+table 501-547
+  textDirective 524-547 mf-insert {id="10" req="R"}
+blockquote 549-591
+  paragraph 559-591
+    textDirective 568-591 mf-insert {id="11" req="R"}
+paragraph 601-641
+  textDirective 618-641 mf-insert {id="12" req="R"}
+heading 651-666
+paragraph 667-695
+  textDirective 672-695 mf-insert {id="13" req="R"}

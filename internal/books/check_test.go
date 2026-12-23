@@ -343,3 +343,21 @@ func TestCheckDeadLinksToNewNavFiles(t *testing.T) {
 		t.Errorf("state = %+v", st)
 	}
 }
+
+// A link in a request's new file that isn't a page, as protophor's catalog
+// has it (a nav file, or a file in an exclude folder), isn't checked:
+// protophor checks links only in the pages it builds.
+func TestCheckDeadLinksOnlyInNewPages(t *testing.T) {
+	s := newCheckSet()
+	s.bookYML += "exclude: [drafts/]\nnav: [nav.md, guide.md]\n"
+	s.requests["COV-1"] = "title: T\nchangelog: C\n"
+	s.files["COV-1"] = []books.File{
+		{Path: "help/drafts/x.md", Data: []byte("# X\n\n[lost](../lost.md)\n")},
+		{Path: "help/guide.md", Data: []byte("* [Gone](gone.md)\n")},
+		{Path: "help/sub/new.md", Data: []byte("# New\n\n[gone](../gone.md)\n")},
+	}
+	_, states := books.Check(s.set())
+	if st := states["COV-1"]; !reflect.DeepEqual(st.DeadLinks, []string{"../gone.md"}) {
+		t.Errorf("state = %+v", st)
+	}
+}

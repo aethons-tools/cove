@@ -676,7 +676,7 @@ func (w *working) fields(op Op) string {
 }
 
 // front is the front op: it sets the page's field to text, or deletes it
-// when text is null (books-requests.md, "Front matter").
+// when text is null or left out (books-requests.md, "Front matter").
 func (w *working) front(op Op) string {
 	if op.Page == "" || op.Field == "" {
 		return "it needs a page and a field"
@@ -690,7 +690,8 @@ func (w *working) front(op Op) string {
 // setFront writes the request's front entry for page's field, as the front
 // op says: its value text, or none to delete it. On one of the request's
 // new pages it edits the page's front matter as it is. An entry that comes
-// to change nothing goes.
+// to change nothing goes: its text the value but for one trailing line
+// break.
 func (w *working) setFront(page, field string, text *string) string {
 	if strings.ContainsAny(field, "\r\n") || strings.TrimSpace(field) != field {
 		return fmt.Sprintf("%q isn't a field's name", field)
@@ -721,7 +722,7 @@ func (w *working) setFront(page, field string, text *string) string {
 		if at < 0 {
 			return fmt.Sprintf("%s hasn't the field %s", page, field)
 		}
-	case base != nil && text != nil && *text == *base:
+	case base != nil && text != nil && strings.TrimSuffix(*text, "\n") == strings.TrimSuffix(*base, "\n"):
 	default:
 		if base != nil {
 			h := Hash(*base)

@@ -156,8 +156,9 @@ func (b *BookReader) pages(ctx context.Context, w http.ResponseWriter, project, 
 // bookPages is bk's pages, of its files.
 func bookPages(bk books.Book, files []books.File) BookPagesBook {
 	ob := BookPagesBook{Name: bk.Name, Folder: bk.Folder, Label: bk.Label, Pages: []BookPageRef{}}
+	isPage := books.BookPages(bk)
 	for _, f := range files {
-		if !books.IsBookPage(bk, f.Path) {
+		if !isPage(f.Path) {
 			continue
 		}
 		text := anchors.Strip(string(f.Data))

@@ -754,6 +754,20 @@ func startSetextHeading(p *parser, container *node) int {
 	if p.indented || container.kind != kindParagraph || !reSetextHeading.MatchString(p.line[p.nextNonspace:]) {
 		return 0
 	}
+	// micromark has no setext heading whose text is all link reference
+	// definitions: a `=` line starts a paragraph after them, and a `-`
+	// line is a thematic break or goes on their paragraph.
+	if s := lineStream(p.src, container.lines); definitionsOnly(s.v) {
+		if p.line[p.nextNonspace] == '-' {
+			return 0
+		}
+		from := p.lineStart + p.offset
+		p.closeUnmatchedBlocks()
+		p.finalize(container)
+		p.advanceNextNonspace()
+		p.addChild(kindParagraph, p.offset).from = from
+		return 2
+	}
 	p.closeUnmatchedBlocks()
 	container.kind = kindHeading
 	container.setext = true
@@ -771,6 +785,11 @@ func startTable(p *parser, container *node) int {
 	}
 	rest := p.line[p.nextNonspace:]
 	if !reTableDelimiters.MatchString(rest) {
+		return 0
+	}
+	// A `-` setext underline startSetextHeading refused (its text is all
+	// definitions) is no table's delimiter row in micromark.
+	if rest[0] == '-' && reSetextHeading.MatchString(rest) {
 		return 0
 	}
 	head := container.lines[len(container.lines)-1]
@@ -1089,8 +1108,7 @@ func group(n *node) {
 
 // splitDefinitions splits the link reference definitions at the start of
 // each paragraph (or setext heading's text) off into blocks of their own, as
-// micromark has them; a paragraph of only definitions goes, and a setext
-// heading of only definitions leaves its underline.
+// micromark has them; a paragraph of only definitions goes.
 func splitDefinitions(n *node, src string) {
 	var out []*node
 	for _, c := range n.children {
@@ -1109,9 +1127,6 @@ func splitDefinitions(n *node, src string) {
 			out = append(out, &node{kind: kindDefinition, parent: n, start: s.at(d.at.start), end: s.end(d.at.end), def: &d})
 		}
 		if strings.TrimSpace(s.v[rest:]) == "" {
-			if c.setext {
-				out = append(out, underline(n, c, src))
-			}
 			continue
 		}
 		at := s.at(rest)
@@ -1136,22 +1151,11 @@ func splitDefinitions(n *node, src string) {
 	n.children = out
 }
 
-// underline returns what a setext heading's underline is once definitions
-// took all its text: a paragraph of `=`, or a thematic break.
-func underline(parent, h *node, src string) *node {
-	end := h.lastLineEnd
-	start := end
-	for start > 0 && (src[start-1] == ' ' || src[start-1] == '\t') {
-		start--
-	}
-	c := src[start-1]
-	for start > 0 && src[start-1] == c {
-		start--
-	}
-	if c == '-' {
-		return &node{kind: kindThematicBreak, parent: parent, start: start, end: end}
-	}
-	return &node{kind: kindParagraph, parent: parent, start: start, end: end, from: start, lines: []span{{start, end}}}
+// definitionsOnly says whether a paragraph's text v is all link reference
+// definitions.
+func definitionsOnly(v string) bool {
+	found, rest := definitions(v, nil)
+	return len(found) > 0 && strings.TrimSpace(v[rest:]) == ""
 }
 
 // linkLabels adds the labels of the link reference definitions under n to
