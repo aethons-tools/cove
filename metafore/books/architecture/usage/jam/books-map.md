@@ -10,7 +10,7 @@ updated: 2026-12-21
 # The map
 
 The map is the picture of a project in Jam's status view:
-districts on an isometric grid, each covering some of the books' pages,
+districts on a grid, drawn as a white model, each covering some of the books' pages,
 with lines between them.
 A project has at most one map, a record in Jam's store ([](books.md)).
 The status view design (`docs/superpowers/specs/2026-12-11-metafore-status-view-design.md`, §1)
