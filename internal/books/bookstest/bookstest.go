@@ -292,6 +292,43 @@ func Run(t *testing.T, newStore func(t *testing.T) books.Store) {
 		if revs := revisions(t, s, prj, "help", "start.md"); string(revs[0].Data) != "# Start\nHello.\n" {
 			t.Errorf("Revisions = %+v; want the as-is text unchanged", revs)
 		}
+
+		// Nor does overwriting the bytes the writes took: SetMap's YAML,
+		// UpdateRequest's pages and other requests' request.yml, Apply's
+		// files.
+		const yml, page, config, applied = "title: Other\ndistricts: []\n", "# Start\n" + Anchor + Anchor + "Hello.\n", "title: Two, edited\n", "# New\n"
+		y := []byte(yml)
+		if _, err := s.SetMap(ctx, prj, y, 1); err != nil {
+			t.Fatal(err)
+		}
+		pg, cfg := []byte(page), []byte(config)
+		if _, err := s.UpdateRequest(ctx, prj, "COV-1", 1, func(e *books.RequestEdit) error {
+			e.Pages = []books.File{{Path: "help/start.md", Data: pg}}
+			e.Requests = []books.RequestConfig{{ID: "COV-2", Config: cfg}}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		data := []byte(applied)
+		if _, err := s.Apply(ctx, prj, "COV-2", []books.Write{{Path: "help/new.md", Data: data}}, "m1"); err != nil {
+			t.Fatal(err)
+		}
+		y[0], pg[0], cfg[0], data[0] = 'X', 'X', 'X', 'X'
+		if m, err := s.Map(ctx, prj); err != nil || string(m.YAML) != yml {
+			t.Errorf("Map's YAML = %q, %v; want %q", m.YAML, err, yml)
+		}
+		if f, err := s.File(ctx, prj, "help", "start.md"); err != nil || string(f.Data) != page {
+			t.Errorf("start.md = %q, %v; want %q", f.Data, err, page)
+		}
+		if r, err := s.Request(ctx, prj, "COV-2"); err != nil || string(r.Config) != config {
+			t.Errorf("COV-2's request.yml = %q, %v; want %q", r.Config, err, config)
+		}
+		if f, err := s.File(ctx, prj, "help", "new.md"); err != nil || string(f.Data) != applied {
+			t.Errorf("new.md = %q, %v; want %q", f.Data, err, applied)
+		}
+		if revs := revisions(t, s, prj, "help", "new.md"); len(revs) != 1 || string(revs[0].Data) != applied {
+			t.Errorf("new.md's revisions = %+v; want one of %q", revs, applied)
+		}
 	})
 
 	t.Run("empty bytes read back nil", func(t *testing.T) {

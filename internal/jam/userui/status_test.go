@@ -487,10 +487,12 @@ func TestStatusAPIBookRemoved(t *testing.T) {
 		{Label: "arch/book-build", Title: "Another book build", URL: "/app/user/p/proj/books/zcopy/book-build"},
 		{Label: "arch/nowhere", Title: "arch/nowhere"},
 	}
-	for _, tk := range v.Tickets {
-		if tk.Identifier == "COV-2" && !reflect.DeepEqual(tk.Pages, want) {
-			t.Errorf("COV-2 pages = %+v\nwant %+v", tk.Pages, want)
-		}
+	i := slices.IndexFunc(v.Tickets, func(tk StatusTicket) bool { return tk.Identifier == "COV-2" })
+	if i < 0 {
+		t.Fatalf("tickets = %+v; want COV-2", v.Tickets)
+	}
+	if got := v.Tickets[i].Pages; !reflect.DeepEqual(got, want) {
+		t.Errorf("COV-2 pages = %+v\nwant %+v", got, want)
 	}
 }
 

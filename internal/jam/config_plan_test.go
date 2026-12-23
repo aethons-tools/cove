@@ -1165,6 +1165,19 @@ func TestPlanProjectBooks(t *testing.T) {
 	if again := planOn(t, st, exportTree(t, exp)); len(again.Refusals) > 0 || again.Counts()[ConfigUnchanged] != len(again.Ops) {
 		t.Fatalf("re-plan of the export: %+v", again)
 	}
+	// A copy's repo is kept as the project spells it.
+	cased := maps.Clone(files)
+	cased["projects/app/project.yml"] = strings.Replace(projectWithBooks, "help: {repo: aethons-tools/cove,", "help: {repo: AETHONS-TOOLS/Cove,", 1)
+	if cased["projects/app/project.yml"] == projectWithBooks {
+		t.Fatal("the fixture has no copy of aethons-tools/cove to respell")
+	}
+	applyPlan(t, st, planOn(t, st, treeOf(t, cased)))
+	if p, _ := st.GetProject("app"); p.Books.Copies["help"].Repo != "aethons-tools/cove" {
+		t.Fatalf("copy's repo = %q; want the project's spelling, aethons-tools/cove", p.Books.Copies["help"].Repo)
+	}
+	if again := planOn(t, st, treeOf(t, cased)); len(again.Refusals) > 0 || again.Counts()[ConfigUnchanged] != len(again.Ops) {
+		t.Fatalf("re-plan of the cased copy: %+v", again.Counts())
+	}
 	for _, tc := range []struct{ drop, replace, want string }{
 		{drop: "projects/app/roles/editor.yml", want: "projects/app/project.yml: books.importers: editor is not a role of project app"},
 		{drop: "projects/app/roles/editor.yml", want: "projects/app/project.yml: books.writers: editor is not a role of project app"},

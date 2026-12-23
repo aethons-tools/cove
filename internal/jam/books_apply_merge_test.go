@@ -486,7 +486,7 @@ func TestGitHubCommitsPullFilesPages(t *testing.T) {
 		if err != nil || len(files) != c.want || files[len(files)-1] != fmt.Sprintf("f%d", c.want-1) {
 			t.Errorf("%d files: PullFiles = %d files, %v; want %d", c.total, len(files), err, c.want)
 		}
-		if got := strings.Contains(logs.String(), "more files than GitHub lists"); got != c.logged {
+		if got := strings.Contains(logs.String(), "3000 or more files"); got != c.logged {
 			t.Errorf("%d files: logged %v, log %q", c.total, got, logs.String())
 		}
 		if c.total == 150 && pages != 2 {
@@ -1135,5 +1135,44 @@ func TestWatchUnitsDrainsWhileAChangeWaitsOnTheLock(t *testing.T) {
 			t.Fatalf("ACME-7 is %s, unit seen done %v; want applied by the push, and the unit seen done", f.state("ACME-7").State, seen)
 		}
 		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// While the repos: entry's connection's gate is closed, a merge's check
+// fails at once, without calling GitHub, and waits longer after each.
+func TestPRMergedBacksOffARateLimit(t *testing.T) {
+	var calls atomic.Int32
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		http.Error(w, "unexpected call", http.StatusInternalServerError)
+	}))
+	t.Cleanup(gh.Close)
+	f := newMergeFixture(t, books.Building)
+	ctx := context.Background()
+	gates := &tracker.Gates{}
+	_ = gates.For("con_gh").Do(ctx, tracker.PriorityPush, func(context.Context) error {
+		return &tracker.RateLimitError{Service: tracker.KindGitHub, RetryAfter: time.Hour}
+	})
+	f.rq.Repos = &GitHubCommits{Store: f.rq.Store, Creds: staticCreds{"": "tok"}, API: gh.URL, Gates: gates}
+	f.merge(changedManifest, "start.md "+f.start+" 2 ACME-7")
+	check := func() mergeCheck {
+		f.rq.mu.Lock()
+		defer f.rq.mu.Unlock()
+		return *f.rq.merges[mergeKey(f.pr())]
+	}
+	c := check()
+	if c.failures != 1 || time.Until(c.next) < mergeRetry-time.Minute {
+		t.Fatalf("check = %+v; want one failure and a wait of %s", c, mergeRetry)
+	}
+	f.due()
+	f.rq.sweepMerges(ctx)
+	if c := check(); c.failures != 2 || time.Until(c.next) < 2*mergeRetry-time.Minute {
+		t.Fatalf("check = %+v; want two failures and a wait of %s", c, 2*mergeRetry)
+	}
+	if got := f.state("ACME-7").State; got != books.Building {
+		t.Errorf("ACME-7 is %s; want building", got)
+	}
+	if n := calls.Load(); n != 0 {
+		t.Errorf("GitHub got %d calls; want none", n)
 	}
 }

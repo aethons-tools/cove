@@ -187,7 +187,8 @@ func (m *memState) CheckProjectBooks(project string, b ProjectBooks) error {
 }
 
 // prepareSetProjectBooks validates SetProjectBooks: the project (a live
-// one) and b (normalizeBooks, then booksProblems). It returns the project
+// one) and b (normalizeBooks and booksProblems, every problem in one
+// error). It returns the project
 // to write, each copy's repo spelled as the project spells it. Caller
 // holds mu.
 func (m *memState) prepareSetProjectBooks(project string, b ProjectBooks) (Project, error) {
@@ -196,8 +197,16 @@ func (m *memState) prepareSetProjectBooks(project string, b ProjectBooks) (Proje
 		return Project{}, fmt.Errorf("%w: %q", ErrProjectNotFound, project)
 	}
 	b, fe := normalizeBooks(b, m.approverName)
-	if len(fe) == 0 {
-		fe = m.booksProblems(p, b)
+	// Every problem at once: booksProblems' too, but none at a copy's field
+	// the syntax check already faulted.
+	bad := map[string]bool{}
+	for _, e := range fe {
+		bad[e.Field] = true
+	}
+	for _, e := range m.booksProblems(p, b) {
+		if !strings.HasPrefix(e.Field, "copies.") || !bad[e.Field] {
+			fe = append(fe, e)
+		}
 	}
 	if err := BooksError(fe); err != nil {
 		return Project{}, err

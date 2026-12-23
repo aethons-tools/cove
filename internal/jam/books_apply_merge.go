@@ -932,7 +932,7 @@ const pullFilesPages = 30
 
 // PullFiles implements RepoFiles: GitHub's list of a pull request's files,
 // up to the 3000 it lists. It logs a pull request that has that many, as
-// GitHub leaves the rest out.
+// GitHub leaves out any more (a list of exactly 3000 can't tell).
 func (g *GitHubCommits) PullFiles(ctx context.Context, repo ProjectRepo, n int) ([]string, error) {
 	const perPage = 100
 	var out []string
@@ -954,7 +954,7 @@ func (g *GitHubCommits) PullFiles(ctx context.Context, repo ProjectRepo, n int) 
 			return out, nil
 		}
 	}
-	g.log().Warn("github: a pull request changes more files than GitHub lists; Jam reads only the first of them",
+	g.log().Warn("github: a pull request changes 3000 or more files, as many as GitHub lists; Jam reads only those it lists",
 		"repo", repo.Repo, "pr", n, "files", len(out))
 	return out, nil
 }
