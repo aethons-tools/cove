@@ -241,12 +241,20 @@ and `adapter_cursors`, one row per connection and tracker scope (`connection`, `
 ## Rate limits
 
 A `tracker.RateLimitError` MUST stop every call on the connection,
-import, resync, pushes, the PR watcher's reads, the relay's, and a raise's read of comments,
-until its `RetryAfter` has passed.
+import, resync, pushes, the PR watcher's reads, the relay's, a raise's read of comments,
+and the books' reads of a `repos:` entry on it (the import's and the merge check's, `GitHubCommits`),
+until its `RetryAfter` has passed;
+a rate limit that one of these reads meets closes it the same way.
+The gate is the connection's, not its adapter's:
+a `repos:` connection that no `requisitioner` block names has one too, which only the books' reads use.
+While it is closed, a books read MUST NOT wait:
+it answers the `tracker.RateLimitError` at once, with what is left of the `RetryAfter`,
+so an import fails then with when the limit lifts,
+and the merge check takes it as any failed GitHub read and retries on its own backoff ([](books-lifecycle.md#applying)).
 On Linear, `RetryAfter` MUST be the reset of the limit used up,
 else `Retry-After`,
 else, when Linear refuses a costly query before either limit reaches 0, the complexity limit's reset.
-Pushes come first when it lifts, then import, then the PR watcher, then the relay.
+Pushes come first when it lifts, then import, then the PR watcher, then the relay, then the books' reads.
 
 ## Status
 
