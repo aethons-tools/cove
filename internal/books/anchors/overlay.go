@@ -420,10 +420,10 @@ func inlineSlotMarked(before, text, after, attrs string) string {
 }
 
 // inlineMarked writes text, put in a line by a request (attrs naming it),
-// marked: as one :overlay[…]{attrs}, with label's escapes, or, when a code
-// span's brackets can't be balanced in one label, as one around each
-// stretch between the code spans that hold a bracket, which stay outside,
-// unmarked.
+// marked: as one :overlay[…]{attrs}, with label's escapes, or, when the
+// brackets of a code span or bare URL can't be balanced in one label, as
+// one around each stretch between the code spans and bare URLs that hold a
+// bracket, which stay outside, unmarked.
 func inlineMarked(b *strings.Builder, text, attrs string) {
 	mark := func(s string) {
 		if s == "" {
@@ -439,7 +439,7 @@ func inlineMarked(b *strings.Builder, text, attrs string) {
 		return
 	}
 	at := 0
-	for _, s := range codeSpans(text) {
+	for _, s := range rawSpans(text) {
 		if !strings.ContainsAny(text[s.Start:s.End], "[]") {
 			continue
 		}
@@ -452,12 +452,12 @@ func inlineMarked(b *strings.Builder, text, attrs string) {
 
 // label returns text fit for a directive's label, whose end is the first ]
 // that no [ before it partners, counting every bracket that no backslash
-// escapes, in a code span too: a bracket with no partner, and a trailing
-// backslash, written as a character reference (&#91; &#93; &#92;), which
-// unmark turns back; false when a bracket with no partner is in a code
-// span, where an escape would show.
+// escapes, in a code span or bare URL too: a bracket with no partner, and a
+// trailing backslash, written as a character reference (&#91; &#93; &#92;),
+// which unmark turns back; false when a bracket with no partner is in a
+// code span or bare URL, where an escape would show.
 func label(text string) (string, bool) {
-	spans := codeSpans(text)
+	spans := rawSpans(text)
 	refs := map[int]bool{}
 	type opener struct {
 		i    int
@@ -504,6 +504,41 @@ func label(text string) (string, bool) {
 	}
 	b.WriteString(text[at:])
 	return b.String(), true
+}
+
+// rawSpans returns the span of each code span and bare GFM URL in text, in
+// order. A URL's span takes its trailing punctuation and the spaces after
+// it too, so that a mark after it starts where remark-gfm's URL has ended.
+func rawSpans(text string) []Span {
+	code := codeSpans(text)
+	var spans []Span
+	for i, c := 0, 0; i < len(text); i++ {
+		if c < len(code) && code[c].Start == i {
+			spans = append(spans, code[c])
+			i = code[c].End - 1
+			c++
+			continue
+		}
+		switch text[i] {
+		case '\\':
+			i++
+		case 'h', 'w', 'H', 'W':
+			if e := autolinkLiteral(text, i, 0); e > i {
+				for e < len(text) && text[e] > ' ' && text[e] != '<' {
+					e++
+				}
+				for e < len(text) && (text[e] == ' ' || text[e] == '\t') {
+					e++
+				}
+				spans = append(spans, Span{i, e})
+				for c < len(code) && code[c].Start < e {
+					c++
+				}
+				i = e - 1
+			}
+		}
+	}
+	return spans
 }
 
 // codeSpans returns the span of each code span in text, backticks and all.
