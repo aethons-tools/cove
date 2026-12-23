@@ -399,8 +399,9 @@ func TestStatusAPIAgentsOfTheViewedProject(t *testing.T) {
 }
 
 // A ticket's request is its own when it is a request's parent unit, else its
-// parent unit's, in the parent's project; a ticket under a draft or proposed
-// request waits on its approval (status-view.md).
+// parent unit's, in the parent's project; a ticket whose own spec, or that of
+// a unit over it at any depth, is draft or proposed waits on its approval
+// (specs.md, "The approval gate").
 func TestStatusViewParentRequest(t *testing.T) {
 	reqs := map[string]books.Request{
 		"COV-10": {ID: "COV-10", State: books.Draft},
@@ -416,11 +417,15 @@ func TestStatusViewParentRequest(t *testing.T) {
 		{Identifier: "COV-21", Role: tracker.RoleInProgress, Parent: "COV-20"},
 		{Identifier: "COV-31", Role: tracker.RoleReady, Parent: "COV-30"},
 		{Identifier: "COV-41", Role: tracker.RoleReady, Parent: "COV-40"},
-		{Identifier: "COV-50", Role: tracker.RoleReady},                      // its own draft request holds nothing up
+		{Identifier: "COV-50", Role: tracker.RoleReady},                      // its own draft spec holds it
 		{Identifier: "COV-51", Role: tracker.RoleUnmapped, Parent: "COV-10"}, // in the backlog: needs planning
 		{Identifier: "COV-61", Role: tracker.RoleReady, Parent: "COV-60"},    // its parent has no request
 		{Identifier: "COV-22", Role: tracker.RoleReady, Parent: "COV-20"},    // its own request, under a proposed one
 		{Identifier: "COV-32", Role: tracker.RoleReady, Parent: "COV-30"},    // its own request, under an approved one
+		{Identifier: "COV-12", Role: tracker.RoleReady, Parent: "COV-11"},    // under COV-11, under a draft spec
+		{Identifier: "COV-33", Role: tracker.RoleReady, Parent: "COV-31"},    // under COV-31, under an approved spec
+		{Identifier: "COV-95", Role: tracker.RoleReady, Parent: "COV-96"},    // parents in a cycle
+		{Identifier: "COV-96", Role: tracker.RoleReady, Parent: "COV-95"},
 	}
 	parents := map[string]books.Request{"OTH-10": {ID: "OTH-10", State: books.Proposed}}
 	issues = append(issues,
@@ -428,24 +433,28 @@ func TestStatusViewParentRequest(t *testing.T) {
 		tracker.BoardIssue{Identifier: "COV-81", Role: tracker.RoleReady, Parent: "COV-10", ParentProject: "prj_other"}, // its parent is in another project, which has no request for it
 		tracker.BoardIssue{Identifier: "COV-91", Role: tracker.RoleReady, Parent: "COV-10", ParentProject: "prj_proj"},  // its parent is in the project
 	)
-	v := statusView(jam.Project{ID: "prj_proj", Name: "proj"}, nil, reqs, parents, map[string]StatusPage{}, issues, "COV", time.Now())
+	v := statusView(jam.Project{ID: "prj_proj", Name: "proj"}, nil, reqs, parents, nil, map[string]StatusPage{}, issues, "COV", time.Now())
 	type row struct {
 		status  string
 		waitsOn []string
 	}
 	want := map[string]row{
-		"COV-11": {"waiting", []string{"request: not approved"}},
-		"COV-21": {"blocked", []string{"request: not approved", "request: stale"}},
+		"COV-11": {"waiting", []string{"spec: not approved"}},
+		"COV-21": {"blocked", []string{"spec: not approved", "request: stale"}},
 		"COV-31": {"ready", []string{}},
 		"COV-41": {"waiting", []string{"request: conflict"}},
-		"COV-50": {"ready", []string{}},
+		"COV-50": {"waiting", []string{"spec: not approved"}},
+		"COV-12": {"waiting", []string{"spec: not approved"}},
+		"COV-33": {"ready", []string{}},
+		"COV-95": {"ready", []string{}},
+		"COV-96": {"ready", []string{}},
 		"COV-51": {"plan", []string{}},
 		"COV-61": {"ready", []string{}},
-		"COV-22": {"waiting", []string{"request: not approved"}},
+		"COV-22": {"waiting", []string{"spec: not approved"}},
 		"COV-32": {"waiting", []string{"request: conflict"}},
-		"COV-71": {"waiting", []string{"request: not approved"}},
+		"COV-71": {"waiting", []string{"spec: not approved"}},
 		"COV-81": {"ready", []string{}},
-		"COV-91": {"waiting", []string{"request: not approved"}},
+		"COV-91": {"waiting", []string{"spec: not approved"}},
 	}
 	for _, tk := range v.Tickets {
 		if got := (row{tk.Status, tk.WaitsOn}); !reflect.DeepEqual(got, want[tk.Identifier]) {
@@ -531,5 +540,64 @@ func TestStatusAPIParentInAnotherProject(t *testing.T) {
 	}
 	if want := map[string]string{"COV-1": "waiting", "COV-2": "ready"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("statuses = %v; want %v", got, want)
+	}
+}
+
+// heldBySpecs reads the approval gate as the Requisitioner does
+// (jam.HoldingSpec): up through every unit over a ticket, past a parent in
+// another project, so a proposed spec above that parent holds the ticket.
+func TestStatusHeldBySpecs(t *testing.T) {
+	ctx := t.Context()
+	units := jam.NewMemUnitStore(nil, nil)
+	st := books.NewMem(anchors.StripMarks)
+	unit := func(project ident.ID, key string, parent ident.ID) jam.UnitState {
+		t.Helper()
+		u, err := units.Create(ctx, project, &jam.UnitRef{Connection: "linear", Key: key}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if parent != "" {
+			if u, err = units.Append(ctx, u.ID, jam.NewUnitEvent("linear", time.Now(), jam.IssueObservedData{Updated: time.Now(), Parent: &parent})); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return u
+	}
+	spec := func(project ident.ID, id string, state books.State) {
+		t.Helper()
+		if _, err := st.Replace(ctx, string(project), books.Set{Commit: "c1", Requests: []books.Request{{ID: id, Config: []byte("title: x\nchangelog: x\n")}}}); err != nil {
+			t.Fatal(err)
+		}
+		if state == books.Approved { // as Replace imports it
+			return
+		}
+		if _, err := st.SetRequestState(ctx, string(project), id, state); err != nil {
+			t.Fatal(err)
+		}
+	}
+	proj := jam.Project{ID: "prj_proj", Name: "proj"}
+	g := unit("prj_other", "OTH-1", "")        // proposed
+	p := unit("prj_other", "OTH-2", g.ID)      // no spec of its own
+	unit(proj.ID, "COV-1", p.ID)               // under both
+	unit(proj.ID, "COV-2", "")                 // no spec over it
+	spec("prj_other", "OTH-1", books.Proposed) // Replace replaces the set:
+	spec("prj_proj", "COV-9", books.Approved)  // one request per project
+	h := &handler{d: Deps{Units: units, Books: st}, lg: slog.New(slog.DiscardHandler)}
+	unit(proj.ID, "COV-3", "") // not on the board: not read
+	board := []tracker.BoardIssue{{Identifier: "COV-1", Role: tracker.RoleReady}, {Identifier: "COV-2", Role: tracker.RoleReady},
+		{Identifier: "COV-4", Role: tracker.RoleCanceled}}
+	unit(proj.ID, "COV-4", g.ID) // canceled: not shown, not read
+	held, err := h.heldBySpecs(ctx, proj, board, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]bool{"COV-1": true, "COV-2": false}; !reflect.DeepEqual(held, want) {
+		t.Errorf("heldBySpecs = %v, want %v", held, want)
+	}
+	// So the view shows COV-1 waiting, whatever the board says of its parents.
+	v := statusView(proj, nil, map[string]books.Request{}, map[string]books.Request{}, held, map[string]StatusPage{},
+		[]tracker.BoardIssue{{Identifier: "COV-1", Role: tracker.RoleReady, Parent: "OTH-2", ParentProject: "prj_other"}}, "COV", time.Now())
+	if tk := v.Tickets[0]; tk.Status != "waiting" || !slices.Equal(tk.WaitsOn, []string{"spec: not approved"}) {
+		t.Errorf("COV-1 = %s %v, want waiting on spec: not approved", tk.Status, tk.WaitsOn)
 	}
 }

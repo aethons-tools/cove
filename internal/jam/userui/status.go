@@ -11,6 +11,7 @@ import (
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/books/anchors"
+	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/tracker"
@@ -77,7 +78,13 @@ func (h *handler) apiStatus(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusInternalServerError, "internal", "books unavailable")
 		return
 	}
-	v := statusView(proj, m, reqs, parents, pages, issues, ownTeam, now)
+	held, err := h.heldBySpecs(r.Context(), proj, issues, now)
+	if err != nil {
+		h.lg.Error("status view: books store failed", "project", name, "err", err)
+		writeAPIError(w, http.StatusInternalServerError, "internal", "books unavailable")
+		return
+	}
+	v := statusView(proj, m, reqs, parents, held, pages, issues, ownTeam, now)
 	agents := h.statusAgents(r, p, proj.Name)
 	v.Agents = make([]string, len(agents))
 	for i, inst := range agents {
@@ -195,6 +202,93 @@ func (h *handler) parentRequests(ctx context.Context, proj jam.Project, issues [
 	return out, nil
 }
 
+// heldBySpecs is, by key (jam.RequestID), whether a draft or proposed spec
+// holds each unit of proj's that the view shows (shown), as the
+// Requisitioner reads it (jam.HoldingSpec): the unit's own spec, or that of
+// any unit over it, in any project. Each unit and spec it reads is read
+// once. It is nil with no units store or books store; statusView then walks
+// the board instead (holdingSpec).
+func (h *handler) heldBySpecs(ctx context.Context, proj jam.Project, issues []tracker.BoardIssue, now time.Time) (map[string]bool, error) {
+	if h.d.Units == nil || h.d.Books == nil {
+		return nil, nil
+	}
+	want := map[string]bool{}
+	for _, i := range issues {
+		if shown(i, now) {
+			want[i.Identifier] = true
+		}
+	}
+	units := &unitCache{UnitStore: h.d.Units, units: map[ident.ID]unitRead{}}
+	reqs := &specCache{RequestReader: h.d.Books, specs: map[[2]string]specRead{}, requests: map[[2]string]specRead{}}
+	out := map[string]bool{}
+	for _, u := range h.d.Units.List(jam.UnitFilter{Project: proj.ID}) {
+		key := jam.RequestID(u)
+		if !want[key] {
+			continue
+		}
+		units.units[u.ID] = unitRead{u, true}
+		_, held, err := jam.HoldingSpec(ctx, units, reqs, u)
+		if err != nil {
+			return nil, err
+		}
+		out[key] = held
+	}
+	return out, nil
+}
+
+// unitCache is a jam.UnitStore that reads each unit once, so heldBySpecs
+// walks up through a parent shared by many units once.
+type unitCache struct {
+	jam.UnitStore
+	units map[ident.ID]unitRead
+}
+
+type unitRead struct {
+	u  jam.UnitState
+	ok bool
+}
+
+func (c *unitCache) Unit(id ident.ID) (jam.UnitState, bool) {
+	if r, ok := c.units[id]; ok {
+		return r.u, r.ok
+	}
+	u, ok := c.UnitStore.Unit(id)
+	c.units[id] = unitRead{u, ok}
+	return u, ok
+}
+
+// specCache is a jam.RequestReader that reads each spec and request once,
+// so heldBySpecs reads a parent shared by many units once.
+type specCache struct {
+	jam.RequestReader
+	specs, requests map[[2]string]specRead
+}
+
+type specRead struct {
+	rq  books.Request
+	err error
+}
+
+func (c *specCache) Spec(ctx context.Context, project, unit string) (books.Request, error) {
+	k := [2]string{project, unit}
+	if r, ok := c.specs[k]; ok {
+		return r.rq, r.err
+	}
+	rq, err := c.RequestReader.Spec(ctx, project, unit)
+	c.specs[k] = specRead{rq, err}
+	return rq, err
+}
+
+func (c *specCache) Request(ctx context.Context, project, id string) (books.Request, error) {
+	k := [2]string{project, id}
+	if r, ok := c.requests[k]; ok {
+		return r.rq, r.err
+	}
+	rq, err := c.RequestReader.Request(ctx, project, id)
+	c.requests[k] = specRead{rq, err}
+	return rq, err
+}
+
 // foreignParent reports whether i's parent unit is in another project than
 // proj.
 func foreignParent(proj jam.Project, i tracker.BoardIssue) bool {
@@ -213,11 +307,11 @@ func bookPageRoute(project, folder, p string) string {
 }
 
 // statusView joins a project's board with its map, its requests, its
-// tickets' parent units' requests in other projects (parentRequests) and its
-// pages (statusBooks). A nil map is a project with no map: every ticket is on the
+// tickets' parent units' requests in other projects (parentRequests), whether
+// a spec holds each (heldBySpecs) and its pages (statusBooks). A nil map is a project with no map: every ticket is on the
 // Unplaced lot. A canceled ticket, or one done before the window, isn't
 // shown.
-func statusView(proj jam.Project, m *status.Map, reqs, parents map[string]books.Request, pages map[string]StatusPage,
+func statusView(proj jam.Project, m *status.Map, reqs, parents map[string]books.Request, held map[string]bool, pages map[string]StatusPage,
 	issues []tracker.BoardIssue, ownTeam string, now time.Time) StatusView {
 	v := StatusView{Project: proj.Name, MapMissing: m == nil,
 		Tickets: []StatusTicket{}, Outside: []StatusBlocker{}, Fetched: now}
@@ -227,11 +321,15 @@ func statusView(proj jam.Project, m *status.Map, reqs, parents map[string]books.
 		v.Map = statusMap(*m)
 	}
 	outside := map[string]bool{}
+	board := make(map[string]tracker.BoardIssue, len(issues))
 	for _, i := range issues {
-		if i.Role == tracker.RoleCanceled || i.Role == tracker.RoleDone && i.DoneAt.Before(now.Add(-doneWindow)) {
+		board[i.Identifier] = i
+	}
+	for _, i := range issues {
+		if !shown(i, now) {
 			continue
 		}
-		req := ticketRequest(proj, i, reqs, parents)
+		req := ticketRequest(proj, i, reqs, parents, held, board)
 		t := StatusTicket{Identifier: i.Identifier, Title: i.Title, URL: i.URL, State: i.State,
 			Status: string(status.Classify(i, req)), District: status.Place(placing, ownTeam, i),
 			Pages: []StatusPage{}, Labels: nonNil(i.Labels), WaitsOn: nonNil(status.WaitsOn(i, req)), Blockers: []StatusBlocker{}}
@@ -260,13 +358,20 @@ func statusView(proj jam.Project, m *status.Map, reqs, parents map[string]books.
 	return v
 }
 
+// shown reports whether the view shows i: not canceled, nor done before the
+// window.
+func shown(i tracker.BoardIssue, now time.Time) bool {
+	return i.Role != tracker.RoleCanceled && (i.Role != tracker.RoleDone || !i.DoneAt.Before(now.Add(-doneWindow)))
+}
+
 // ticketRequest is i's request as status.Classify takes it: its own Check
 // state when i is a request's parent unit, else its parent unit's request's,
 // from parents when the parent unit is in another project than proj;
-// marked Unapproved while its parent unit's request is draft or proposed,
-// even when i has its own request (books-lifecycle.md, "The states"); nil
-// when it has none, or one with no Check state that holds nothing up.
-func ticketRequest(proj jam.Project, i tracker.BoardIssue, reqs, parents map[string]books.Request) *status.Request {
+// marked Unapproved while a spec holds it: as held says, for a unit it
+// has, else as holdingSpec walks the board; nil when it has none, or one
+// with no Check state that holds nothing up.
+func ticketRequest(proj jam.Project, i tracker.BoardIssue, reqs, parents map[string]books.Request, held map[string]bool,
+	board map[string]tracker.BoardIssue) *status.Request {
 	own, hasOwn := reqs[i.Identifier]
 	parent, hasParent := reqs[i.Parent]
 	if foreignParent(proj, i) {
@@ -282,13 +387,49 @@ func ticketRequest(proj jam.Project, i tracker.BoardIssue, reqs, parents map[str
 		c := *rq.Check
 		out = &c
 	}
-	if hasParent && jam.Unapproved(parent.State) {
+	hold, ok := held[i.Identifier]
+	if !ok {
+		hold = holdingSpec(proj, i, reqs, parents, board)
+	}
+	if hold {
 		if out == nil {
 			out = &status.Request{Ready: true}
 		}
 		out.Unapproved = true
 	}
 	return out
+}
+
+// maxSpecDepth bounds holdingSpec's walk up a ticket's parents, so a cycle
+// of parents ends.
+const maxSpecDepth = 64
+
+// holdingSpec reports whether a draft or proposed spec holds i, for a ticket
+// heldBySpecs has no answer for: its own, or that of a unit over it
+// (specs.md, "The approval gate"). The walk goes up through the tickets on
+// the board (board, by identifier), and stops at a parent in another
+// project, whose spec is read from parents.
+func holdingSpec(proj jam.Project, i tracker.BoardIssue, reqs, parents map[string]books.Request, board map[string]tracker.BoardIssue) bool {
+	if rq, ok := reqs[i.Identifier]; ok && jam.Unapproved(rq.State) {
+		return true
+	}
+	seen := map[string]bool{i.Identifier: true}
+	for cur := i; cur.Parent != "" && !seen[cur.Parent] && len(seen) < maxSpecDepth; {
+		seen[cur.Parent] = true
+		if foreignParent(proj, cur) {
+			rq, ok := parents[cur.Parent]
+			return ok && jam.Unapproved(rq.State)
+		}
+		if rq, ok := reqs[cur.Parent]; ok && jam.Unapproved(rq.State) {
+			return true
+		}
+		next, ok := board[cur.Parent]
+		if !ok {
+			break
+		}
+		cur = next
+	}
+	return false
 }
 
 // statusMap is m as the API carries it.

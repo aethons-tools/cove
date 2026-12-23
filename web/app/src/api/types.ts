@@ -144,6 +144,25 @@ export interface WorkUnit {
    * reported.
    */
   pullRequests: UnitPR[];
+  /**
+   * Spec is the unit's spec, its change to the project's books
+   * (metafore/books/architecture/usage/jam/specs.md); absent = none.
+   */
+  spec?: WorkSpec;
+}
+/**
+ * WorkSpec is a unit's spec, as its page shows it.
+ */
+export interface WorkSpec {
+  id: string; // the spec's request id
+  title: string; // its title; "" = none
+  /**
+   * State is the spec's state: draft, proposed, approved, building,
+   * applied or removed.
+   */
+  state: string;
+  version: number /* int */;
+  url: string; // the spec in the Books view
 }
 /**
  * UnitWorker is one session's turn as a unit's worker.

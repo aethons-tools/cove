@@ -25,8 +25,8 @@ export function VersionSwitch({ version, requests, left, onVersion, disabled }: 
       <SegmentedControl size="xs" aria-label="Version" disabled={disabled} value={request ? "" : version} onChange={onVersion}
         data={[{ value: NEXT, label: "Next" }, { value: GOAL, label: "Goal" }]} />
       {requests.length > 0 && (
-        <NativeSelect size="xs" aria-label="Request" disabled={disabled} value={request} onChange={(e) => onVersion(e.currentTarget.value || NEXT)}
-          data={[{ value: "", label: "A request…" }, ...requests.map((r) => ({ value: r.id, label: r.title ? `${r.id}: ${r.title}` : r.id }))]} />
+        <NativeSelect size="xs" aria-label="Spec" disabled={disabled} value={request} onChange={(e) => onVersion(e.currentTarget.value || NEXT)}
+          data={[{ value: "", label: "A spec…" }, ...requests.map((r) => ({ value: r.id, label: r.title ? `${r.id}: ${r.title}` : r.id }))]} />
       )}
       {left.length > 0 && (
         <Text size="xs" c="dimmed" role="note">
