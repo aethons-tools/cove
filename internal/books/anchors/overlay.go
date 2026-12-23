@@ -507,9 +507,9 @@ func label(text string) (string, bool) {
 }
 
 // rawSpans returns the span of each code span in text, and of each bare GFM
-// URL that no [, *, _, ~ or < before it might hold, in order: a mark edge
-// can go round such a URL without breaking a link, emphasis or autolink it
-// is in. A URL's span takes the rest of its run and the spaces after it, so
+// URL that no [, (, *, _, ~ or < before it might hold, in order: a mark
+// edge can go round such a URL without breaking a link, its destination,
+// emphasis or an autolink it is in. A URL's span takes the rest of its run and the spaces after it, so
 // that a mark after it starts where remark-gfm's URL has ended; remark-gfm
 // leaves a ] before whitespace out of the URL, but that ] reads the same
 // either way.
@@ -533,7 +533,7 @@ func rawSpans(text string) []Span {
 			depth++
 		case ']':
 			depth = max(depth-1, 0)
-		case '*', '_', '~', '<':
+		case '*', '_', '~', '<', '(':
 			held = true
 		case 'h', 'w', 'H', 'W':
 			if e := autolinkLiteral(text, i, 0); e > i {
