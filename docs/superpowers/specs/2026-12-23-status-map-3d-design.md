@@ -7,6 +7,21 @@ Everything else is a proposal, marked *(proposal)*, that the user can correct.
 The model, the API and the page around the map don't change
 (`metafore/books/architecture/usage/jam/status-view.md`, `status-page.md`).
 
+## What shipped instead
+
+Built in three.js, the model was sluggish, so the user changed course on 2026-12-23 *(user)*:
+
+- **SVG, not WebGL.** `web/app/src/status/model/ModelMap.tsx` draws the same scene through the same perspective camera in SVG,
+  projected by hand; blurred shapes stand in for the shadows and the ambient occlusion, and shaded circles for the balls.
+  It replaces both `IsoMap` and the three.js map, so there is no WebGL check, no fallback, and no three.js.
+- **No depth of field or tilt-shift.** Dropped for speed.
+- **Flat districts.** Each district is a thin slab, not a block of its `height`, with its name printed on it along its front edge.
+- **Pins as a column chart.** A district's pins stand in a column per status, left to right in timeline order
+  (`done`, `review`, `progress`, `ready`, `waiting`, `blocked`, `plan`, then outside blockers),
+  each column widening when it doesn't fit; done tickets are flat discs, the rest balls.
+
+The sections below are the design as approved, before this change.
+
 ## Intent
 
 Today the map is a flat isometric SVG drawing (`web/app/src/status/IsoMap.tsx`):
