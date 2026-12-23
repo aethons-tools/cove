@@ -238,18 +238,25 @@ func colonsAt(text string, at int) int {
 
 // boxText returns container directive n, which isn't an anchor, with the
 // anchors in it converted, and its fences lengthened when a fence in it
-// is as long.
+// is as long. One whose text Convert doesn't change stays as written.
 func (t *textConv) boxText(n *node) string {
 	open := colonsAt(t.text, n.start)
 	openEnd := lineEnd(t.text, n.start)
 	head := t.span(n.start+open, openEnd)
-	closeAt, closed := t.closeFence(openEnd, n.end)
-	if !closed {
-		body := t.span(openEnd, n.end)
-		return fenceOf(max(open, longestFence(body)+1)) + head + body
+	bodyEnd, closeAt := n.end, -1
+	if n.closed {
+		if at, ok := t.closeFence(openEnd, n.end); ok {
+			bodyEnd, closeAt = at, at
+		}
 	}
-	body := t.span(openEnd, closeAt)
+	body := t.span(openEnd, bodyEnd)
+	if head == t.text[n.start+open:openEnd] && body == t.text[openEnd:bodyEnd] {
+		return t.text[n.start:n.end]
+	}
 	fence := fenceOf(max(open, longestFence(body)+1))
+	if closeAt < 0 {
+		return fence + head + body
+	}
 	return fence + head + body + fence + t.text[closeAt+colonsAt(t.text, closeAt):n.end]
 }
 

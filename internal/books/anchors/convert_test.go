@@ -283,28 +283,42 @@ func TestConvertExact(t *testing.T) {
 	for _, tc := range []struct {
 		name, page string
 		slots      []Slot
+		bSlots     []Slot
 		want       string
 		problem    string
 	}{
-		{"unclosed at the end with no final newline", ":::mf-delete{req=A id=1}\nOld.", []Slot{{ID: "1", Anchored: h("Old.")}},
+		{"unclosed at the end with no final newline", ":::mf-delete{req=A id=1}\nOld.", []Slot{{ID: "1", Anchored: h("Old.")}}, nil,
 			":::mf-del{req=A}\nOld.\n:::", ""},
-		{"unclosed delete in a list item", "- :::mf-delete{req=A id=1}\n  Old.\n- next\n", []Slot{{ID: "1", Anchored: h("Old.")}},
+		{"unclosed delete in a list item", "- :::mf-delete{req=A id=1}\n  Old.\n- next\n", []Slot{{ID: "1", Anchored: h("Old.")}}, nil,
 			"- :::mf-del{req=A}\n  Old.\n  :::\n- next\n", ""},
-		{"unclosed change in a list item", "- :::mf-change{req=A id=1}\n  Old.\n- next\n", []Slot{{ID: "1", Anchored: h("Old."), Text: ptr("New.\n")}},
+		{"unclosed change in a list item", "- :::mf-change{req=A id=1}\n  Old.\n- next\n", []Slot{{ID: "1", Anchored: h("Old."), Text: ptr("New.\n")}}, nil,
 			"- :::mf-del{req=A}\n  Old.\n  :::\n  :::mf-ins{req=A}\n  New.\n  :::\n- next\n", ""},
-		{"a container around a longer fence", "::::note\n:::mf-change{req=A id=1}\nOld.\n:::\n::::\n", []Slot{{ID: "1", Anchored: h("Old."), Text: ptr(":::tip\nHi.\n:::\n")}},
+		{"a container around a longer fence", "::::note\n:::mf-change{req=A id=1}\nOld.\n:::\n::::\n", []Slot{{ID: "1", Anchored: h("Old."), Text: ptr(":::tip\nHi.\n:::\n")}}, nil,
 			":::::note\n:::mf-del{req=A}\nOld.\n:::\n::::mf-ins{req=A}\n:::tip\nHi.\n:::\n::::\n:::::\n", ""},
-		{"CRLF", ":::mf-change{req=A id=1}\r\nOld.\r\n:::\r\n", []Slot{{ID: "1", Anchored: h("Old."), Text: ptr("New,\nnewer.\n")}},
+		{"CRLF", ":::mf-change{req=A id=1}\r\nOld.\r\n:::\r\n", []Slot{{ID: "1", Anchored: h("Old."), Text: ptr("New,\nnewer.\n")}}, nil,
 			":::mf-del{req=A}\r\nOld.\r\n:::\r\n:::mf-ins{req=A}\r\nNew,\r\nnewer.\r\n:::\r\n", ""},
-		{"an anchor in its own request's other slot", "::mf-insert{req=A id=1}\n", []Slot{{ID: "1", Text: ptr("x :mf-insert{req=A id=2}\n")}, {ID: "2", Text: ptr("y")}},
+		{"an anchor in its own request's other slot", "::mf-insert{req=A id=1}\n", []Slot{{ID: "1", Text: ptr("x :mf-insert{req=A id=2}\n")}, {ID: "2", Text: ptr("y")}}, nil,
 			":::mf-ins{req=A}\nx \n:::\n", "self-nested"},
+		{"an unclosed container at the end of a page", "::::note\n:::mf-change{req=A id=1}\nOld.\n:::", []Slot{{ID: "1", Anchored: h("Old."), Text: ptr("New.\n")}}, nil,
+			"::::note\n:::mf-del{req=A}\nOld.\n:::\n:::mf-ins{req=A}\nNew.\n:::", ""},
+		{"a container with no mark stays as written", ":::note\nText.\n\n    :::\n\n:::\n", nil, nil,
+			":::note\nText.\n\n    :::\n\n:::\n", ""},
+		{"an unclosed container with no mark", "::::note\n:::tip\nx\n:::", nil, nil,
+			"::::note\n:::tip\nx\n:::", ""},
+		{"a container in a slot's text around a mark whose fence grew", "::mf-insert{req=A id=1}\n",
+			[]Slot{{ID: "1", Text: ptr("::::tip\n:::mf-change{req=B id=1}\nOld.\n:::\n::::\n")}},
+			[]Slot{{ID: "1", Anchored: h("Old."), Text: ptr(":::note\nNew.\n:::\n")}},
+			"::::::mf-ins{req=A}\n:::::tip\n:::mf-del{req=B}\nOld.\n:::\n::::mf-ins{req=B}\n:::note\nNew.\n:::\n::::\n:::::\n::::::\n", ""},
 		// The old Overlay marked such a slot in parts; a text directive's
 		// label can't hold a blank line, so its text is lost.
-		{"an inline slot with a blank line", "a :mf-insert{req=A id=1} b\n", []Slot{{ID: "1", Text: ptr("x\n\ny")}},
+		{"an inline slot with a blank line", "a :mf-insert{req=A id=1} b\n", []Slot{{ID: "1", Text: ptr("x\n\ny")}}, nil,
 			"a  b\n", "bad-mark"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := Books{Pages: map[string]string{"p.md": tc.page}, Requests: map[string]*Request{"A": {ID: "A", Slots: tc.slots}}}
+			if tc.bSlots != nil {
+				b.Requests["B"] = &Request{ID: "B", Slots: tc.bSlots}
+			}
 			m, problems := Convert(b, revisionOf)
 			if got := m.Pages["p.md"]; got != tc.want {
 				t.Errorf("got  %q\nwant %q", got, tc.want)

@@ -269,14 +269,15 @@ func TestConvertBundle(t *testing.T) {
 
 func TestConvertBundleRefusesARequestItCantConvert(t *testing.T) {
 	page := []byte("# A\n\n:mf-insert{req=COV-1 id=1}\n")
-	for name, yml := range map[string]string{
-		"unreadable":   "- not a mapping\n",
-		"no changelog": "title: T\nslots:\n  1:\n    text: x\n",
+	for name, files := range map[string]map[string][]byte{
+		"unreadable":     {"request.yml": []byte("- not a mapping\n")},
+		"no changelog":   {"request.yml": []byte("title: T\nslots:\n  1:\n    text: x\n")},
+		"no request.yml": {"help/b.md": []byte("# B\n")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := bookBundle{
 				Books:    map[string]bookBundleDir{"help": {Files: map[string][]byte{"book.yml": []byte("name: help\n"), "a.md": page}}},
-				Requests: map[string]bookBundleDir{"COV-1": {Files: map[string][]byte{"request.yml": []byte(yml)}}},
+				Requests: map[string]bookBundleDir{"COV-1": {Files: files}},
 			}
 			got, problems, err := convertBundle(b, func(string) string { return "1" })
 			if err == nil {
