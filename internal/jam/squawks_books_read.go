@@ -218,14 +218,14 @@ func (b *BookReader) page(ctx context.Context, w http.ResponseWriter, project, p
 	writeJSON(w, http.StatusOK, BookPageText{Page: page, Text: text, Applied: o.Applied, Left: o.Left})
 }
 
-// tree is the project's books and open requests as anchors.MarkBooks
+// tree is the project's books and open requests as anchors.Books
 // holds them: every file of every book by its path under metafore/books/ (a
 // Markdown file is a page; another file is there by its path only, as the
 // overlay reads no file's bytes but a page's), and each open request read
 // from its request.yml (Broken when it can't be). An applied or removed
 // request is history.
-func (b *BookReader) tree(ctx context.Context, project string) (anchors.MarkBooks, error) {
-	var t anchors.MarkBooks
+func (b *BookReader) tree(ctx context.Context, project string) (anchors.Books, error) {
+	var t anchors.Books
 	err := b.Store.View(ctx, project, func(r books.Reader) error {
 		var err error
 		t, _, err = treeIn(ctx, r, project)
@@ -236,8 +236,8 @@ func (b *BookReader) tree(ctx context.Context, project string) (anchors.MarkBook
 
 // treeIn is tree, read from r, and every request (open or not)
 // as r lists them.
-func treeIn(ctx context.Context, r books.Reader, project string) (anchors.MarkBooks, []books.Request, error) {
-	t := anchors.MarkBooks{Pages: map[string]string{}, Files: map[string]string{}, Requests: map[string]*anchors.MarkRequest{}, Broken: map[string]bool{}}
+func treeIn(ctx context.Context, r books.Reader, project string) (anchors.Books, []books.Request, error) {
+	t := anchors.Books{Pages: map[string]string{}, Files: map[string]string{}, Requests: map[string]*anchors.MarkRequest{}, Broken: map[string]bool{}}
 	all, err := r.Books(ctx, project)
 	if err != nil {
 		return t, nil, err

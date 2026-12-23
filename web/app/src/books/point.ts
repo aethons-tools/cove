@@ -1,31 +1,30 @@
 // Point is what a viewer points at in the Books view, for the agent chats
 // to name (status-page.md, "Board"): a page by its path under
 // metafore/books/, in a request (none on Next or Goal), and, for a change or
-// a selection, its first and last lines in the page as shown, a change's
-// slot, and the text selected.
-export type Point = { request?: string; page: string; lines?: [number, number]; slot?: string; text?: string };
+// a selection, its first and last lines in the page with the request
+// applied, and the text selected.
+export type Point = { request?: string; page: string; lines?: [number, number]; text?: string };
 
 // cleanPoint is p as the chats take it: a point whose lines are out of
-// order is the page alone; a slot or text goes with lines; text is one
-// line of at most 80 characters.
+// order is the page alone; text goes with lines, and is one line of at most
+// 80 characters.
 export function cleanPoint(p: Point): Point {
   const out: Point = p.request ? { request: p.request, page: p.page } : { page: p.page };
   const [first, last] = p.lines ?? [0, 0];
   if (!(Number.isInteger(first) && Number.isInteger(last) && first > 0 && first <= last)) return out;
   out.lines = [first, last];
-  if (p.slot) out.slot = p.slot;
   const text = p.text?.replace(/\s+/g, " ").trim().slice(0, 80);
   if (text) out.text = text;
   return out;
 }
 
 // pointLabel is a point as the chats' Pointing at line names it:
-// `<request> <page>:<first>-<last>[, slot <slot>] "<text>"`, or
+// `<request> <page>:<first>-<last> "<text>"`, or
 // `<request> <page>` for a page alone, without `<request>` for none.
 export function pointLabel(p: Point): string {
   const page = p.request ? `${p.request} ${p.page}` : p.page;
   if (!p.lines) return page;
-  return `${page}:${p.lines[0]}-${p.lines[1]}${p.slot ? `, slot ${p.slot}` : ""}${p.text ? ` "${p.text}"` : ""}`;
+  return `${page}:${p.lines[0]}-${p.lines[1]}${p.text ? ` "${p.text}"` : ""}`;
 }
 
 // Lines maps a line of a page's marked text (apply.ts) to its line in the

@@ -11,10 +11,10 @@ describe("the page editor's Markdown", () => {
     expect(splitFront("# T\n")).toEqual({ front: "", body: "# T\n" });
   });
 
-  it("locks another request's anchor, a definition list, and a mermaid fence, but not team-only content", () => {
+  it("locks another request's mark, a definition list, and a mermaid fence, but not team-only content", () => {
     const kinds = (text: string) => (parsePage(text).children ?? []).map((n) => lockedKind(n));
-    expect(kinds("A :mf-change[b]{req=COV-2 id=1} c.\n\nTerm\n: Its definition.\n\n```mermaid\ngraph TD\n```\n\n:::internal\nTeam.\n:::\n\nPlain.\n"))
-      .toEqual(["request anchor", "definition list", "mermaid", undefined, undefined]);
+    expect(kinds("A :mf-del[b]{req=COV-2}:mf-ins[d]{req=COV-2} c.\n\nTerm\n: Its definition.\n\n```mermaid\ngraph TD\n```\n\n:::internal\nTeam.\n:::\n\nPlain.\n"))
+      .toEqual(["request mark", "definition list", "mermaid", undefined, undefined]);
     expect(kinds(":::internal\nTeam.\n:::\n").map(String)).toEqual(["undefined"]);
     expect((parsePage(":::internal\nTeam.\n:::\n").children ?? []).map((n) => lockedKind(n, false))).toEqual(["team-only"]);
   });

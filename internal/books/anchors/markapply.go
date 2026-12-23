@@ -5,8 +5,8 @@ package anchors
 // (books-requests.md, "Marks"; books-lifecycle.md, "Applying"). Applying
 // keeps what each of the request's mf-ins holds and drops each of its
 // mf-del with what it holds; removing does the other. A block mark's lines
-// go with it, and a blank line keeps blocks apart where it was, as Apply
-// and Remove do for protophor's anchors, so that books converted from
+// go with it, and a blank line keeps blocks apart where it was, as
+// protophor's apply did for its anchors, so that books converted from
 // protophor's format apply as they did.
 
 import (
@@ -26,10 +26,10 @@ import (
 func StripMarks(text string) string { return stripMarks(text, "") }
 
 // StripMarksPage is StripMarks for a page written out whole, as book_export
-// writes it, as StripPage is Strip: a line that taking a mark out leaves
-// blank goes, and so does a blank line it would leave next to another blank
-// line or at either end of the page. A page converted from protophor's
-// format comes out as StripPage wrote it before.
+// writes it: a line that taking a mark out leaves blank goes, and so does a
+// blank line it would leave next to another blank line or at either end of
+// the page. A page converted from protophor's format comes out as
+// protophor's build wrote it before.
 func StripMarksPage(text string) string {
 	if strings.Contains(text, cutMark) {
 		return StripMarks(text)
@@ -287,7 +287,7 @@ type MarkResult struct {
 // request stays, with no removes, front entries or new files left. It
 // refuses a request that Check doesn't give ready, or whose new file is
 // already in the books or needs a folder where the books hold a file.
-func ApplyMarks(b MarkBooks, id string) (MarkResult, error) {
+func ApplyMarks(b Books, id string) (MarkResult, error) {
 	res := analyzeMarks(b)
 	r := b.Requests[id]
 	if r == nil {
@@ -354,7 +354,7 @@ func ApplyMarks(b MarkBooks, id string) (MarkResult, error) {
 // that another request lists in after, since that request's marks may be
 // in its text. A request whose request.yml can't be read can still be
 // removed.
-func RemoveMarks(b MarkBooks, id string) (MarkResult, error) {
+func RemoveMarks(b Books, id string) (MarkResult, error) {
 	if b.Requests[id] == nil && !b.Broken[id] {
 		return MarkResult{}, refusal("remove", id, missingMarks(b, id))
 	}
@@ -421,7 +421,7 @@ func markFrontPages(r *MarkRequest) ([]string, map[string][]FrontEntry) {
 }
 
 // missingMarks says why there's no request id to take.
-func missingMarks(b MarkBooks, id string) string {
+func missingMarks(b Books, id string) string {
 	if b.Broken[id] {
 		return "its " + RequestYML + " can't be read"
 	}

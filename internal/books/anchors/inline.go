@@ -1,16 +1,13 @@
 package anchors
 
 // inline.go: the inline nodes of a page's lines of text, as remark (mdast)
-// has them, for the writer (edit.go): placeAnchor widens an inline anchor so
-// it cuts no inline markup, and checks that a page reads as it did once the
-// anchor it placed is taken out. The parser follows CommonMark's reference
+// has them, for the editing engine (ops.go): an inline mark is widened so it
+// cuts no inline markup, and an insert goes in no markup. The parser follows CommonMark's reference
 // algorithm (commonmark.js's inlines.js), with GFM's strikethrough, autolink
 // literals and footnote calls, and remark-directive's text directives.
 
 import (
 	"regexp"
-	"sort"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -1004,128 +1001,4 @@ func (t *textTree) allInlines(fn func(*inline)) {
 			}
 		}
 	}
-}
-
-// shape returns a page's tree as text, without offsets, with req's anchor
-// for slot replaced by what it encloses (an insert goes) and adjacent text
-// merged: two pages with one shape read alike. An empty req picks no anchor.
-func shape(t *textTree, src, req, slot string) string {
-	ours := func(name string, attrs map[string]string) bool {
-		return req != "" && strings.HasPrefix(name, "mf-") && attrs["req"] == req && attrs["id"] == slot
-	}
-	var b strings.Builder
-	var inl func(nodes []*inline)
-	inl = func(nodes []*inline) {
-		var flat []*inline
-		var spread func(nodes []*inline)
-		spread = func(nodes []*inline) {
-			for _, n := range nodes {
-				if n.kind == "textDirective" && ours(n.name, n.attrs) {
-					if n.name != "mf-insert" {
-						spread(n.children)
-					}
-					continue
-				}
-				if k := len(flat); n.kind == "text" && k > 0 && flat[k-1].kind == "text" {
-					flat[k-1] = &inline{kind: "text", value: flat[k-1].value + n.value}
-					continue
-				}
-				flat = append(flat, n)
-			}
-		}
-		spread(nodes)
-		b.WriteByte('[')
-		for _, n := range flat {
-			b.WriteString(n.kind)
-			switch n.kind {
-			case "text", "inlineCode", "html":
-				b.WriteString(jsJSON(n.value))
-			case "textDirective":
-				b.WriteString(n.name + attrString(n.attrs))
-			}
-			if n.url != "" || n.title != "" || n.ident != "" {
-				b.WriteString(jsJSON(n.url) + jsJSON(n.title) + jsJSON(n.ident) + n.refType)
-			}
-			if len(n.children) > 0 {
-				inl(n.children)
-			}
-			b.WriteByte(',')
-		}
-		b.WriteByte(']')
-	}
-	lines := func(n *node) string {
-		var parts []string
-		for _, l := range n.lines {
-			parts = append(parts, src[l.start:l.end])
-		}
-		return jsJSON(strings.Join(parts, "\n"))
-	}
-	var blocks func(nodes []*node)
-	var one func(n *node)
-	blocks = func(nodes []*node) {
-		b.WriteByte('(')
-		for _, n := range nodes {
-			one(n)
-		}
-		b.WriteByte(')')
-	}
-	one = func(n *node) {
-		{
-			if (n.kind == kindContainerDirective || n.kind == kindLeafDirective) && ours(n.name, n.attrs) {
-				for _, c := range n.children {
-					if !c.isLabel {
-						one(c)
-					}
-				}
-				return
-			}
-			b.WriteString(strconv.Itoa(int(n.kind)))
-			switch {
-			case n.kind == kindDefinition:
-				b.WriteString("def" + jsJSON(n.def.label+" "+n.def.link.url+" "+n.def.link.title))
-			case n.kind == kindParagraph, n.kind == kindHeading, n.kind == kindLeafDirective:
-				if n.isLabel {
-					b.WriteString("label")
-				}
-				if n.kind == kindLeafDirective {
-					b.WriteString(n.name + attrString(n.attrs))
-				}
-				inl(t.inlines[n])
-			case n.kind == kindCode, n.kind == kindHTML:
-				b.WriteString(lines(n))
-			case n.kind == kindYAML:
-				b.WriteString(jsJSON(src[n.start:n.end]))
-			case n.kind == kindTable:
-				for _, row := range t.cells[n] {
-					b.WriteString("row")
-					for _, cell := range row {
-						inl(cell)
-					}
-				}
-			default:
-				if n.kind == kindContainerDirective {
-					b.WriteString(n.name + attrString(n.attrs))
-				}
-				blocks(n.children)
-			}
-			b.WriteByte(';')
-		}
-	}
-	blocks(t.root.children)
-	return b.String()
-}
-
-func attrString(attrs map[string]string) string {
-	keys := make([]string, 0, len(attrs))
-	for k := range attrs {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	var b strings.Builder
-	b.WriteByte('{')
-	for _, k := range keys {
-		b.WriteString(jsJSON(k) + "=" + jsJSON(attrs[k]) + " ")
-	}
-	b.WriteByte('}')
-	return b.String()
 }

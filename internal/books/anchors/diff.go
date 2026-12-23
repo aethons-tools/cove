@@ -1,16 +1,17 @@
 package anchors
 
 // diff.go: the page op, which takes a whole page with the request applied
-// and writes the request's slots from the differences (books-lifecycle.md,
+// and writes the request's marks from the differences (books-lifecycle.md,
 // "Editing a whole page"). Its base is the page with the request, and the
 // requests in its after, applied, worked out block by block so that each
 // block knows where it came from: the page's as-is text, one of the
-// request's slots, or an after request's slot text.
+// request's own marks, the text an after request's mf-ins adds, or another
+// open request's mark.
 
 import (
 	"fmt"
+	"maps"
 	"slices"
-	"sort"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -18,35 +19,38 @@ import (
 
 // baseBlock is a top-level block of a page op's base.
 type baseBlock struct {
-	// key is what a block of the new text matches it on.
-	key string
-	// where is the text an edit of it goes in (the page, or an after
-	// request's slot text), and span its lines there. A block from one of
-	// the request's own slots has the anchor's span: an edit takes the
-	// slot in.
-	where Place
-	span  Span
+	// key is what a block of the new text matches it on, and text its
+	// text in the base.
+	key  string
+	text string
+	// region is the after request's mf-ins, by its index among the page's
+	// marks, whose text an edit of the block goes in; -1 for the page's
+	// own text. span is the block's lines there: for a block of one of the
+	// request's own marks, the mark's (and its change's mf-del's), so that
+	// an edit takes the mark in.
+	region int
+	span   Span
 	// locked says why the block may not change, or is "".
 	locked string
-	// owns lists the request's own slots the block holds text of.
-	owns []string
+	// owns lists the request's own marks the block holds text of, by their
+	// index among the page's marks.
+	owns []int
 }
 
-// blockKey is what top-level block n of text matches on: a code block or a
-// table its exact text, front matter its exact text, any other block its
-// hash, as an anchor's is taken, with applied the block's text with the
-// chosen requests applied.
-func blockKey(n *node, raw, applied string) string {
-	switch n.kind {
+// blockKey is what block text, of kind k, matches on: a code block, a
+// table or front matter its exact text, any other block its text with each
+// run of white space one space.
+func blockKey(k kind, text string) string {
+	switch k {
 	case kindCode, kindTable:
-		return "exact\x00" + raw
+		return "exact\x00" + text
 	case kindYAML:
-		return "yaml\x00" + raw
+		return "yaml\x00" + text
 	}
-	return "hash\x00" + Hash(Strip(applied))
+	return "text\x00" + collapseSpace(text)
 }
 
-// pageOp is the page op.
+// page is the page op.
 func (w *working) page(op Op) string {
 	if op.Text == nil {
 		return "it needs text"
@@ -64,16 +68,16 @@ func (w *working) page(op Op) string {
 	if why != "" {
 		return why
 	}
-	base, why := w.expand(Place{Page: op.Page}, w.pages[op.Page], chosen)
-	if why != "" {
-		return why
-	}
-	var news []*node
+	doc := w.pages[op.Page]
+	marks, _ := FindMarks(doc)
+	tree := parse(doc)
+	base := w.expand(doc, marks, chosen)
+	var news []string
 	var newKeys []string
 	for _, n := range parse(text).children {
 		raw := text[lineStart(text, n.start):n.end]
-		news = append(news, n)
-		newKeys = append(newKeys, blockKey(n, raw, raw))
+		news = append(news, raw)
+		newKeys = append(newKeys, blockKey(n.kind, raw))
 	}
 	var baseKeys []string
 	for _, b := range base {
@@ -101,21 +105,16 @@ func (w *working) page(op Op) string {
 	for k, e := range line {
 		changed[k] = e.b < 0 || e.n < 0
 	}
-	// An edit that touches one of the request's own slots takes all of it
+	// An edit that touches one of the request's own marks takes all of it
 	// in, and so does an insert between two of its blocks.
-	owns := func(k int) []string {
+	owns := func(k int) []int {
 		if k < 0 || k >= len(line) || line[k].b < 0 {
 			return nil
 		}
 		return base[line[k].b].owns
 	}
-	shares := func(x, y []string) bool {
-		for _, o := range x {
-			if slices.Contains(y, o) {
-				return true
-			}
-		}
-		return false
+	shares := func(x, y []int) bool {
+		return slices.ContainsFunc(x, func(o int) bool { return slices.Contains(y, o) })
 	}
 	for k := range line {
 		if !changed[k] || line[k].b >= 0 {
@@ -150,10 +149,9 @@ func (w *working) page(op Op) string {
 	type run struct {
 		bases []baseBlock
 		text  string
-		// where and at are an insert's place and point.
-		where Place
-		at    int
-		slot  string
+		// region and at are an insert's place and point.
+		region int
+		at     int
 	}
 	var runs []run
 	for k := 0; k < len(line); {
@@ -162,21 +160,21 @@ func (w *working) page(op Op) string {
 			continue
 		}
 		j := k
-		var rn run
-		var first, last *node
+		rn := run{region: -1}
+		first, last := -1, -1
 		for ; j < len(line) && changed[j]; j++ {
 			if e := line[j]; e.b >= 0 {
 				rn.bases = append(rn.bases, base[e.b])
 			}
 			if e := line[j]; e.n >= 0 {
-				if first == nil {
-					first = news[e.n]
+				if first < 0 {
+					first = e.n
 				}
-				last = news[e.n]
+				last = e.n
 			}
 		}
-		if first != nil {
-			rn.text = text[lineStart(text, first.start):last.end] + "\n"
+		if first >= 0 {
+			rn.text = strings.Join(news[first:last+1], "\n\n")
 		}
 		if len(rn.bases) == 0 {
 			prev, next := -1, -1
@@ -188,134 +186,117 @@ func (w *working) page(op Op) string {
 			}
 			switch {
 			case prev >= 0:
-				rn.where, rn.at = base[prev].where, base[prev].span.End
+				rn.region, rn.at = base[prev].region, base[prev].span.End
 			case next >= 0:
-				rn.where, rn.at = base[next].where, base[next].span.Start
+				rn.region, rn.at = base[next].region, base[next].span.Start
 			default:
-				rn.where, rn.at = Place{Page: op.Page}, len(w.pages[op.Page])
+				rn.at = len(doc)
 			}
 		}
-		runs = append(runs, rn)
+		// Added blocks in the page's own text with no blank line where they
+		// go would leave one in the as-is text: the block before them (or
+		// after them) takes them in.
+		if len(rn.bases) == 0 && rn.region < 0 && tight(doc, leafEdit(doc, tree.children, rn.at, len(doc), "").from) {
+			switch {
+			case k > 0 && line[k-1].b >= 0 && line[k-1].n >= 0 && base[line[k-1].b].region < 0:
+				rn.bases = []baseBlock{base[line[k-1].b]}
+				rn.text = news[line[k-1].n] + "\n\n" + rn.text
+			case j < len(line) && line[j].b >= 0 && line[j].n >= 0 && base[line[j].b].region < 0:
+				rn.bases = []baseBlock{base[line[j].b]}
+				rn.text += "\n\n" + news[line[j].n]
+				j++
+			}
+		}
 		k = j
+		// A run whose blocks only break apart or join anew changes nothing.
+		var was []string
+		for _, b := range rn.bases {
+			was = append(was, b.text)
+		}
+		if len(rn.bases) > 0 && first >= 0 && slices.Equal(keysOf(strings.Join(was, "\n\n")), newKeys[first:last+1]) &&
+			!slices.ContainsFunc(rn.bases, func(b baseBlock) bool { return len(b.owns) > 0 }) {
+			continue
+		}
+		runs = append(runs, rn)
 	}
-	for i := range runs {
-		rn := &runs[i]
+
+	var edits []edit
+	need := map[int]int{}
+	for _, rn := range runs {
 		for _, b := range rn.bases {
 			if b.locked != "" {
 				return b.locked
 			}
-			if b.where != rn.bases[0].where {
-				return "a change runs across the text of two places (the page, or a request's slot text): make it in two edits"
+			if b.region != rn.bases[0].region {
+				return "a change runs across the text of two places (the page, or the text a request adds): make it in two edits"
 			}
 		}
 		if len(rn.bases) > 0 {
-			rn.where = rn.bases[0].where
+			rn.region = rn.bases[0].region
 		}
-		rn.slot = w.nextSlot()
-		w.setSlot(w.id, rn.slot, nil, nil)
-	}
-
-	// The edits go in from the last, so that offsets before them stay.
-	order := make([]int, len(runs))
-	for i := range order {
-		order[i] = i
-	}
-	start := func(rn run) int {
+		var ed edit
 		if len(rn.bases) == 0 {
-			return rn.at
+			root, limit := regionOf(doc, tree, marks, rn.region)
+			if root == nil {
+				return "the format can't hold a mark there"
+			}
+			ed = leafEdit(doc, root.children, rn.at, limit, w.container("mf-ins", trimJSSpaceEnd(rn.text), eolOf(doc)))
+		} else {
+			s, e := rn.bases[0].span.Start, rn.bases[0].span.End
+			for _, b := range rn.bases {
+				s, e = min(s, b.span.Start), max(e, b.span.End)
+			}
+			if lead := doc[lineStart(doc, s):s]; trimJSSpace(lead) != "" || lead != "" && rn.region >= 0 {
+				return "it changes blocks in a list or a quote that a mark holds"
+			}
+			added := trimJSSpaceEnd(rn.text)
+			if slices.Equal(keysOf(settle(doc[s:e], w.id, true)), keysOf(added)) {
+				// The request's marks there already give the text.
+				continue
+			}
+			old := strings.Trim(settle(doc[s:e], w.id, false), "\r\n")
+			// The marks take the blocks' lines and no others, so the as-is
+			// text keeps its blank lines.
+			ed = edit{s, e, w.change(old, added, eolOf(doc))}
 		}
-		at := rn.bases[0].span.Start
-		for _, b := range rn.bases {
-			at = min(at, b.span.Start)
+		edits = append(edits, ed)
+		if rn.region >= 0 {
+			need[rn.region] = max(need[rn.region], longestFence(ed.put))
+			if x := marks[rn.region].Req; !slices.Contains(w.request().After, x) {
+				m := w.mutable(w.id)
+				m.After = append(m.After, x)
+			}
 		}
-		return at
 	}
-	sort.SliceStable(order, func(i, j int) bool { return start(runs[order[i]]) > start(runs[order[j]]) })
-	for _, i := range order {
-		rn := runs[i]
-		if why := w.writeRun(rn.where, rn.bases, rn.at, rn.slot, rn.text); why != "" {
+	regions := slices.Sorted(maps.Keys(need))
+	for _, region := range regions {
+		fences, why := growFences(doc, tree, marks, region, need[region])
+		if why != "" {
 			return why
 		}
-		if rn.where.Req != "" && !slices.Contains(w.request().After, rn.where.Req) {
-			m := w.mutable(w.id)
-			m.After = append(m.After, rn.where.Req)
-		}
+		edits = append(edits, fences...)
 	}
+	put := splice(doc, edits)
+	if CollapseBlank(StripMarks(put)) != CollapseBlank(StripMarks(doc)) {
+		return "the format can't hold the marks for that edit: make it in smaller steps"
+	}
+	w.pages[op.Page] = put
 	return ""
 }
 
-// writeRun writes one run of differences in the text at where: the base
-// blocks it covers (none for an insert at point at) take text ("" when the
-// run only drops blocks), in a slot with id slot. The request's own anchors
-// in the blocks go first, and their slots with them.
-func (w *working) writeRun(where Place, bases []baseBlock, at int, slot, text string) string {
-	doc := w.textOf(where)
-	setSlot := func(placed Placed) {
-		var anchored *string
-		if placed.Anchored != "" {
-			anchored = &placed.Anchored
-		}
-		t := text
-		w.setSlot(w.id, slot, anchored, &t)
-	}
-	if len(bases) == 0 {
-		placed, err := placeAnchor(doc, Placement{Req: w.id, Slot: slot, Kind: Insert, Start: at}, true)
-		if err != nil {
-			return reasons(err)
-		}
-		w.setText(where, placed.Text)
-		setSlot(placed)
-		return ""
-	}
-	s, e := bases[0].span.Start, bases[0].span.End
-	for _, b := range bases {
-		s, e = min(s, b.span.Start), max(e, b.span.End)
-	}
-	inner := doc[s:e]
-	anchors, _ := FindAnchors(inner)
-	for i := len(anchors) - 1; i >= 0; i-- {
-		a := anchors[i]
-		if a.Req != w.id || len(a.Within) > 0 {
-			continue
-		}
-		dropped, err := DropAnchor(inner, a.Req, a.ID)
-		if err != nil {
-			return reasons(err)
-		}
-		inner = dropped
-		w.dropSlot(w.id, a.ID)
-	}
-	doc = doc[:s] + inner + doc[e:]
-	e = s + len(inner)
-	hasBlocks := false
-	for _, n := range parse(inner).children {
-		hasBlocks = hasBlocks || n.kind != kindYAML
-	}
-	var placed Placed
-	var err error
+// change returns the marks that change as-is blocks old to added: an
+// mf-del of old and an mf-ins of added, or only one where the other is
+// empty; old itself where they read the same.
+func (w *working) change(old, added, nl string) string {
 	switch {
-	case !hasBlocks && text == "":
-		// It only dropped the request's own text.
-		w.setText(where, doc)
-		w.dropSlot(w.id, slot)
-		return ""
-	case !hasBlocks:
-		placed, err = placeAnchor(doc, Placement{Req: w.id, Slot: slot, Kind: Insert, Start: s}, true)
-	case text == "":
-		placed, err = placeAnchor(doc, Placement{Req: w.id, Slot: slot, Kind: Delete, Start: s, End: e}, true)
-	default:
-		placed, err = placeAnchor(doc, Placement{Req: w.id, Slot: slot, Kind: Change, Start: s, End: e}, true)
+	case slices.Equal(keysOf(old), keysOf(added)):
+		return old
+	case old == "":
+		return w.container("mf-ins", added, nl)
+	case added == "":
+		return w.container("mf-del", old, nl)
 	}
-	if err != nil {
-		return reasons(err)
-	}
-	w.setText(where, placed.Text)
-	if text == "" {
-		w.setSlot(w.id, slot, &placed.Anchored, nil)
-		return ""
-	}
-	setSlot(placed)
-	return ""
+	return w.container("mf-del", old, nl) + nl + nl + w.container("mf-ins", added, nl)
 }
 
 // chosen returns the request and the open requests in its after, and
@@ -337,139 +318,97 @@ func (w *working) chosen() []string {
 	return append(sorted, cycle...)
 }
 
-// segment is a stretch of a page op's base: its offsets in the base, the
-// text an edit of it goes in and its lines there, the request's own slots
-// it holds text of, and why it may not change ("" when it may).
-type segment struct {
-	from, to int
-	where    Place
-	span     Span
-	owns     []string
-	locked   string
-}
-
-// expand returns the top-level blocks of text, at where, with the chosen
-// requests applied, each with where an edit of it goes. The base is the
-// text as book_read gives it: each top-level anchor of a chosen request
-// takes its slot's text, as Overlay puts it; it is parsed as a whole, so a
-// slot's block joins the page's next to it as it does there.
-func (w *working) expand(where Place, text string, chosen []string) ([]baseBlock, string) {
-	base, segs := w.applied(where, text, chosen)
+// expand returns the top-level blocks of doc, a page whose marks are
+// marks, with the chosen requests applied, as book_read gives it, each with
+// where an edit of it goes: the request's own mf-del go, and its mf-ins
+// and those of the requests in its after give their blocks; another
+// request's container mark is one locked block, as it is.
+func (w *working) expand(doc string, marks []Mark, chosen []string) []baseBlock {
+	at := map[int]int{}
+	for i, m := range marks {
+		if m.Form == Container {
+			at[m.Start] = i
+		}
+	}
 	var out []baseBlock
-	for _, n := range parse(base).children {
-		from := lineStart(base, n.start)
-		raw := base[from:n.end]
-		b := baseBlock{key: blockKey(n, raw, raw)}
-		first := true
-		for _, sg := range segs {
-			if sg.to <= from || sg.from >= n.end {
+	var visit func(nodes []*node, region int, owner int, ownSpan Span)
+	visit = func(nodes []*node, region int, owner int, ownSpan Span) {
+		for _, n := range nodes {
+			if n.isLabel {
 				continue
 			}
-			switch {
-			case first:
-				b.where, b.span = sg.where, sg.span
-				first = false
-			case sg.where != b.where:
-				b.locked = "it changes a block that joins text from two places (the page, or a request's slot text): edit them one at a time"
-			default:
-				b.span = Span{min(b.span.Start, sg.span.Start), max(b.span.End, sg.span.End)}
+			if i, ok := at[n.start]; ok && n.kind == kindContainerDirective {
+				m := marks[i]
+				switch {
+				case m.Req == w.id && m.Kind == Ins:
+					span := Span{lineStart(doc, m.Start), m.End}
+					if d := changeDel(doc, marks, i); d >= 0 {
+						span.Start = lineStart(doc, marks[d].Start)
+					}
+					visit(n.children, region, i, span)
+				case m.Req == w.id, m.Kind == Del && slices.Contains(chosen, m.Req):
+				case slices.Contains(chosen, m.Req):
+					visit(n.children, i, owner, ownSpan)
+				default:
+					raw := doc[lineStart(doc, n.start):n.end]
+					out = append(out, baseBlock{key: blockKey(n.kind, raw), text: raw, region: region, span: Span{lineStart(doc, n.start), n.end},
+						locked: w.lockedBy(m.Req)})
+				}
+				continue
 			}
-			for _, o := range sg.owns {
-				if !slices.Contains(b.owns, o) {
-					b.owns = append(b.owns, o)
+			from := lineStart(doc, n.start)
+			raw := doc[from:n.end]
+			b := baseBlock{region: region, span: Span{from, n.end}}
+			if owner >= 0 {
+				b.owns, b.span = []int{owner}, ownSpan
+			}
+			applied := raw
+			if strings.Contains(raw, "mf-") {
+				inner, _ := FindMarks(raw)
+				for _, m := range inner {
+					switch {
+					case m.Req == w.id:
+						if i := slices.IndexFunc(marks, func(x Mark) bool { return x.Start == from+m.Start }); i >= 0 && !slices.Contains(b.owns, i) {
+							b.owns = append(b.owns, i)
+						}
+					case b.locked != "":
+					case slices.Contains(chosen, m.Req):
+						b.locked = fmt.Sprintf("it changes a block that holds %s's change in a line: edit it with {op: change, page, find, text, in: %s}", m.Req, m.Req)
+					default:
+						b.locked = w.lockedBy(m.Req)
+					}
+				}
+				for _, id := range chosen {
+					if strings.Contains(applied, id) {
+						applied = settle(applied, id, true)
+					}
 				}
 			}
-			if b.locked == "" {
-				b.locked = sg.locked
+			for _, c := range parse(applied).children {
+				bb := b
+				bb.text = applied[lineStart(applied, c.start):c.end]
+				bb.key = blockKey(c.kind, bb.text)
+				out = append(out, bb)
 			}
 		}
-		if first {
-			b.locked = "it changes text that isn't in the page"
-		}
-		out = append(out, b)
 	}
-	return out, ""
+	visit(parse(doc).children, -1, -1, Span{})
+	return out
 }
 
-// applied returns text, at where, with the chosen requests applied, and
-// its segments: each top-level block of text, and each block of the slot
-// text a top-level anchor of a chosen request puts in place, recursively.
-func (w *working) applied(where Place, text string, chosen []string) (string, []segment) {
-	anchors, _ := FindAnchors(text)
-	var b strings.Builder
-	var segs []segment
-	at := 0
+// lockedBy says why a block that holds request q's mark may not change.
+func (w *working) lockedBy(q string) string {
+	return fmt.Sprintf("it changes a block that holds %s's mark, and %s isn't in %s's after: add %s to after first, with {op: fields, after}", q, q, w.id, q)
+}
+
+// keysOf returns the keys of text's top-level blocks, as the page op
+// matches them.
+func keysOf(text string) []string {
+	var keys []string
 	for _, n := range parse(text).children {
-		var top *Anchor
-		var inside []Anchor
-		for _, a := range anchors {
-			if a.Start == n.start && a.Form != Inline && len(a.Within) == 0 {
-				top = &a
-			} else if a.Start >= n.start && a.End <= n.end {
-				inside = append(inside, a)
-			}
-		}
-		if top != nil && slices.Contains(chosen, top.Req) {
-			b.WriteString(text[at:top.Start])
-			at = top.End
-			slot, ok := w.requests[top.Req].Slot(top.ID)
-			if top.Kind == Delete || !ok || slot.Text == nil {
-				continue
-			}
-			// Overlay puts a line break and the slot's text, its end
-			// trimmed, in place of the anchor.
-			sub, subSegs := w.applied(Place{Req: top.Req, Slot: top.ID}, *slot.Text, chosen)
-			sub = trimJSSpaceEnd(sub)
-			b.WriteByte('\n')
-			offset := b.Len()
-			b.WriteString(sub)
-			for _, sg := range subSegs {
-				sg.from, sg.to = sg.from+offset, min(sg.to, len(sub))+offset
-				if top.Req == w.id {
-					// An edit takes the request's own slot in.
-					sg.where, sg.span = where, Span{lineStart(text, top.Start), top.End}
-					sg.owns = append(sg.owns, top.ID)
-				}
-				segs = append(segs, sg)
-			}
-			continue
-		}
-		start := lineStart(text, n.start)
-		if start < at {
-			start = at
-		}
-		b.WriteString(text[at:start])
-		raw := text[start:n.end]
-		applied := raw
-		for _, id := range chosen {
-			if strings.Contains(applied, id) {
-				applied = unmark(place(applied, w.requests[id]))
-			}
-		}
-		sg := segment{from: b.Len(), where: where, span: Span{start, n.end}}
-		b.WriteString(applied)
-		sg.to = b.Len()
-		at = n.end
-		if top != nil {
-			inside = append(inside, *top)
-		}
-		for _, a := range inside {
-			switch {
-			case a.Req == w.id:
-				if !slices.Contains(sg.owns, a.ID) {
-					sg.owns = append(sg.owns, a.ID)
-				}
-			case sg.locked != "":
-			case slices.Contains(chosen, a.Req):
-				sg.locked = fmt.Sprintf("it changes a block that holds %s's change for slot %s: edit that slot's text with {in: {request: %s, slot: %s}}", a.Req, a.ID, a.Req, a.ID)
-			default:
-				sg.locked = fmt.Sprintf("it changes text in %s's anchor for slot %s, which isn't in %s's after: add %s to after first, with {op: fields, after}", a.Req, a.ID, w.id, a.Req)
-			}
-		}
-		segs = append(segs, sg)
+		keys = append(keys, blockKey(n.kind, text[lineStart(text, n.start):n.end]))
 	}
-	b.WriteString(text[at:])
-	return b.String(), segs
+	return keys
 }
 
 // maxLCSCells bounds lcs's table: about 32 MB.
@@ -557,7 +496,7 @@ func (w *working) pageFront(page, text string, chosen []string) (string, string)
 	viewed := func() string {
 		v := asIs
 		for _, id := range chosen {
-			_, entries := frontPages(w.requests[id])
+			_, entries := markFrontPages(w.requests[id])
 			v = applyFront(v, entries[page])
 		}
 		return v

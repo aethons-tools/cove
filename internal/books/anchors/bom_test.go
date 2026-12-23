@@ -33,10 +33,13 @@ func TestFindAnchorsAfterABOM(t *testing.T) {
 			t.Errorf("Strip = %q, want %q", got, want)
 		}
 	}
-	for _, text := range []string{"::mf-insert{req=A id=1}\n\nText.\n", ":::mf-change{req=A id=1}\n\nText.\n\n:::\n"} {
-		want, _ := DropAnchor(text, "A", "1")
-		if got, err := DropAnchor(bom+text, "A", "1"); err != nil || got != bom+want {
-			t.Errorf("DropAnchor(%q) = %q, %v; want %q", bom+text, got, err, bom+want)
+	for _, text := range []string{":::mf-ins{req=A}\n\nText.\n\n:::\n\nMore.\n", ":::mf-del{req=A}\n\nText.\n\n:::\n"} {
+		drop := func(text string) string {
+			marks, _ := FindMarks(text)
+			return splice(text, []edit{dropEdit(text, marks, 0)})
+		}
+		if got, want := drop(bom+text), bom+drop(text); got != want {
+			t.Errorf("dropEdit(%q) = %q, want %q", bom+text, got, want)
 		}
 	}
 	fp := readFront(bom + "---\ntitle: T\n---\nText.\n")
@@ -49,8 +52,8 @@ func TestFindAnchorsAfterABOM(t *testing.T) {
 }
 
 func TestOpsAndApplyAfterABOM(t *testing.T) {
-	front := requestWith(t, "R", []FrontEntry{{Page: "p.md", Field: "summary", Anchored: ptr(Hash("A page")), Text: ptr("The page")}})
-	added := requestWith(t, "R", []FrontEntry{{Page: "p.md", Field: "owner", Text: ptr("me")}})
+	front := reqR + "front:\n  p.md:\n    summary:\n      was: A page\n      text: The page\n"
+	added := reqR + "front:\n  p.md:\n    owner:\n      text: me\n"
 	bare := strings.SplitN(opsPage, "---\n", 3)[2]
 	for _, c := range []struct {
 		name, req string
@@ -77,11 +80,11 @@ func TestOpsAndApplyAfterABOM(t *testing.T) {
 					}
 					b, _ = edited(t, b, "R", ops...)
 				}
-				res, err := Apply(b, "R")
+				res, err := ApplyMarks(b, "R")
 				if err != nil {
-					t.Fatalf("Apply: %v", err)
+					t.Fatalf("ApplyMarks: %v", err)
 				}
-				return [3]string{b.Pages["p.md"], res.Written["p.md"], OverlayAll(b).Pages["p.md"]}
+				return [3]string{b.Pages["p.md"], res.Written["p.md"], OverlayAllMarks(b).Pages["p.md"]}
 			}
 			pages := []string{opsPage, bare}
 			if c.name == "front entry" {
@@ -90,7 +93,7 @@ func TestOpsAndApplyAfterABOM(t *testing.T) {
 			for _, page := range pages {
 				plain, marked := run(page), run(bom+page)
 				if plain[1] == page {
-					t.Fatal("Apply changed nothing")
+					t.Fatal("ApplyMarks changed nothing")
 				}
 				for i, what := range []string{"edited", "applied", "overlaid"} {
 					if marked[i] != bom+plain[i] {

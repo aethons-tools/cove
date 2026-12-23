@@ -20,16 +20,16 @@ const contains = (node: MdNode, test: (n: MdNode) => boolean): boolean =>
   test(node) || (node.children ?? []).some((c) => contains(c, test));
 
 // lockedKind says why the page editor locks a block, or undefined: a request
-// anchor in it (another open request's), a definition list, or a `mermaid`
+// mark in it (another open request's), a definition list, or a `mermaid`
 // fence; with internalEditable false, team-only content too. A block that
 // holds one of these is locked whole, but for a `:::internal` block edited in
 // place: its own blocks are, each as any other.
-export function lockedKind(node: MdNode, internalEditable = true): "request anchor" | "definition list" | "mermaid" | "team-only" | undefined {
+export function lockedKind(node: MdNode, internalEditable = true): "request mark" | "definition list" | "mermaid" | "team-only" | undefined {
   if (node.type === "root") return undefined;
   if (internalEditable && isInternal(node)) return undefined;
   if (node.type === "defList") return "definition list";
   if (node.type === "code" && node.lang === "mermaid") return "mermaid";
-  if (contains(node, (n) => isDirective(n) && !!n.name?.startsWith("mf-"))) return "request anchor";
+  if (contains(node, (n) => isDirective(n) && !!n.name?.startsWith("mf-"))) return "request mark";
   if (!internalEditable && contains(node, (n) => isDirective(n) && n.name === "internal")) return "team-only";
   return undefined;
 }
@@ -46,7 +46,8 @@ export function splitFront(text: string): { front: string; body: string } {
 
 // Block is a top-level block of a text: its span, its text, and what it
 // matches on: a code block or a table its exact text, any other block its
-// text with each run of whitespace one space, as an anchor's hash takes it.
+// text with each run of whitespace one space, as Jam matches them
+// (books-lifecycle.md, "Editing a whole page").
 export type Block = { start: number; end: number; text: string; key: string; node: MdNode };
 
 export function blocksOf(text: string): Block[] {

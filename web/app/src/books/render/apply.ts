@@ -1,17 +1,18 @@
-// apply.ts: a page's text with requests applied in memory, marked, copied
-// from the book build's requests/overlay.js (without places: the Books view
-// maps a click to a slot by the marker's slot, and a line to the page as
-// shown with point.ts's linesOf). The marked text keeps what each request
-// changed in view, as directives overlay.ts renders:
-//   ::overlay{req=… slot=… kind=new} … ::overlay-end       blocks a request put in place
-//   ::overlay{req=… slot=… kind=changed} … ::overlay-end   blocks a change put in place
-//   ::overlay{req=… slot=… kind=old} … ::overlay-end       blocks a request removes
-//   :overlay[…]{req=… slot=…}                             text a request put in a line
-//   :overlay[…]{req=… slot=… kind=changed}                text a change put in a line
+// apply.ts: a page's text with requests applied in memory, marked, as Jam's
+// OverlayMarks applies them (internal/books/anchors/markoverlay.go), and
+// the book build's requests/overlay.js marks them (the Books view maps a
+// click to a request by the marker's req, and a line to the page as shown
+// with point.ts's linesOf). The marked text keeps what each request changed
+// in view, as directives overlay.ts renders:
+//   ::overlay{req=… kind=new} … ::overlay-end       blocks a request adds
+//   ::overlay{req=… kind=changed} … ::overlay-end   blocks a change puts in place
+//   ::overlay{req=… kind=old} … ::overlay-end       blocks a request removes
+//   :overlay[…]{req=…}                             text a request adds in a line
+//   :overlay[…]{req=… kind=changed}                text a change puts in a line
 // kind=changed is the view's: the team site's Goal marks a change's text in
 // orange, and an insert's in green.
 import type { BookCheck } from "../../api/types";
-import { findAnchors, type Request } from "./model";
+import { findMarks, type Mark, type Request } from "./model";
 import { parsePage, walk } from "./tree";
 
 // Left is a request the view leaves out, and why: it has errors, conflicts,
@@ -70,118 +71,87 @@ export function order(ids: string[], requests: Map<string, Request>, states: Map
   return { applied, left };
 }
 
-// place returns text with request r's anchors replaced, marked: a change's
-// or an insert's by its slot's text, and a delete's by what it encloses,
-// marked as removed.
+// place returns text with request r's marks settled, marked: an mf-ins by
+// what it holds, marked as new (changed, for a change: an mf-del right
+// before it), and an mf-del on its own by what it holds, marked as removed;
+// the mf-del of a change goes, and so does an mf-del in a line. The other
+// requests' marks stay as they are.
 export function place(text: string, r: Request): string {
-  const anchors = findAnchors(text).filter((a) => a.req === r.id).sort((x, y) => y.start - x.start);
-  for (const a of anchors) {
-    const slot = r.slots.get(a.id);
-    const lead = text.slice(text.lastIndexOf("\n", a.start - 1) + 1, a.start);
-    // The prefix of the anchor's container (a list item, a quote) for each
+  const marks = findMarks(text);
+  const places: { del?: Mark; ins?: Mark }[] = [];
+  const paired = new Set<number>();
+  marks.forEach((m, i) => {
+    // A mark inside one of its own request's is the outer one's to place.
+    if (m.req !== r.id || paired.has(i) || m.within.some((w) => marks[w]!.req === r.id)) return;
+    if (m.kind === "ins") return void places.push({ ins: m });
+    const k = pairedIns(text, marks, i);
+    if (k >= 0) paired.add(k);
+    places.push({ del: m, ins: k >= 0 ? marks[k] : undefined });
+  });
+  const attrs = `req=${quote(r.id)}`;
+  for (const { del, ins } of places.reverse()) {
+    const start = (del ?? ins)!.start;
+    const end = (ins ?? del)!.end;
+    const lead = text.slice(text.lastIndexOf("\n", start - 1) + 1, start);
+    // The prefix of the mark's container (a list item, a quote) for each
     // line after the first.
     const prefix = /^[\s>*+\-\d.)]*$/.test(lead) ? lead.replace(/[^\s>]/g, " ") : "";
-    const attrs = `req=${quote(r.id)} slot=${quote(a.id)}`;
-    const kind = a.kind === "change" ? "changed" : "new";
-    const slotText = (slot?.text ?? "").replace(/\s+$/, "");
+    const kind = del ? "changed" : "new";
     let by = "";
-    if (a.form === "inline") {
-      by = inline(slotText, a.kind === "change" ? `${attrs} kind=changed` : attrs);
-    } else if (a.kind === "delete") {
-      // The enclosed blocks keep their place and their indentation.
-      const source = text.slice(a.start, a.end);
+    if (ins?.form === "inline") {
+      // The mark's label is already fit for a directive's.
+      const label = ins.inner ? text.slice(ins.inner.start, ins.inner.end) : "";
+      by = label ? `:overlay[${label}]{${del ? `${attrs} kind=changed` : attrs}}` : "";
+    } else if (ins) {
+      // A blank line ends the text's last block (raw HTML runs to one)
+      // before the end marker.
+      const added = content(text, ins, prefix).replace(/\s+$/, "");
+      const lines = added.split("\n").map((l, i) => (i ? (l ? prefix : prefix.trimEnd()) + l : l));
+      by = `::overlay{${attrs} kind=${kind}}\n${prefix}${lines.join("\n")}\n${prefix.trimEnd()}\n${prefix}::overlay-end`;
+    } else if (del!.form === "container") {
+      // The blocks it removes keep their place and their indentation.
+      const source = text.slice(start, end);
       const open = source.indexOf("\n");
       const close = /\n[ \t>]*:{3,}[ \t]*$/.exec(source);
       by = `::overlay{${attrs} kind=old}`;
-      if (open >= 0) by += text.slice(a.start + open, close ? a.start + close.index : a.end);
+      if (open >= 0) by += text.slice(start + open, close ? start + close.index : end);
       by += `\n${prefix}::overlay-end`;
-    } else {
-      // A blank line ends the slot text's last block (raw HTML runs to one)
-      // before the end marker.
-      const lines = slotText.split("\n").map((l, i) => (i ? (l ? prefix : prefix.trimEnd()) + l : l));
-      by = `::overlay{${attrs} kind=${kind}}\n${prefix}${lines.join("\n")}\n${prefix.trimEnd()}\n${prefix}::overlay-end`;
     }
-    text = text.slice(0, a.start) + by + text.slice(a.end);
+    // unmark takes the end marker's line and the blank line before it: a
+    // blank line keeps the blocks after a mark written with none apart from
+    // them.
+    if (by.endsWith("::overlay-end") && /^\r?\n[ \t>]*[^\s>]/.test(text.slice(end))) by += `\n${prefix.trimEnd()}`;
+    text = text.slice(0, start) + by + text.slice(end);
   }
   return text;
 }
 
+// pairedIns returns the index of the mf-ins that makes a change with the
+// mf-del marks[d]: the next mark after it, of its request, form and place,
+// with nothing between them but, for a container, line breaks,
+// indentation and block quote markers; -1 when there's none.
+function pairedIns(text: string, marks: Mark[], d: number): number {
+  const del = marks[d]!;
+  const i = marks.findIndex((m, k) => k > d && m.start >= del.end);
+  const ins = marks[i];
+  if (!ins || ins.kind !== "ins" || ins.req !== del.req || ins.form !== del.form || ins.within.join() !== del.within.join()) return -1;
+  const gap = text.slice(del.end, ins.start);
+  return (ins.form === "inline" ? gap === "" : /^[\s>]*$/.test(gap)) ? i : -1;
+}
+
+// content returns what container mark m holds, its lines without the
+// indentation and block quote markers of its line, prefix.
+function content(text: string, m: Mark, prefix: string): string {
+  if (!m.inner) return "";
+  return text.slice(m.inner.start, m.inner.end).split("\n").map((l, i) => {
+    if (i === 0) return l;
+    if (l.startsWith(prefix)) return l.slice(prefix.length);
+    return l.trimEnd() === prefix.trimEnd() ? "" : l;
+  }).join("\n");
+}
+
 // quote returns a directive's attribute value, quoted unless it needs not be.
 const quote = (v: string) => /^[\w.-]+$/.test(v) ? v : `"${v.replace(/"/g, "&quot;")}"`;
-
-// inline returns text, put in a line by a request (attrs naming it), marked:
-// as one :overlay[…]{attrs}, with label's escapes, or, when a code span's
-// brackets can't be balanced in one label, as one around each stretch
-// between the code spans that hold a bracket, which stay outside, unmarked.
-function inline(text: string, attrs: string): string {
-  const mark = (s: string) => (s ? `:overlay[${label(s)}]{${attrs}}` : "");
-  if (label(text) !== undefined) return mark(text);
-  let out = "";
-  let at = 0;
-  for (const [start, end] of codeSpans(text)) {
-    if (!/[[\]]/.test(text.slice(start, end))) continue;
-    out += mark(text.slice(at, start)) + text.slice(start, end);
-    at = end;
-  }
-  return out + mark(text.slice(at));
-}
-
-// label returns text fit for a directive's label, whose end is the first ]
-// that no [ before it partners, counting every bracket that no backslash
-// escapes, in a code span too: a bracket with no partner, and a trailing
-// backslash, written as a character reference (&#91; &#93; &#92;);
-// undefined when a bracket with no partner is in a code span, where an
-// escape would show.
-function label(text: string): string | undefined {
-  const spans = codeSpans(text);
-  const refs = new Set<number>();
-  const open: { i: number; code: boolean }[] = [];
-  for (let i = 0, s = 0; i < text.length; i++) {
-    while (s < spans.length && spans[s]![1] <= i) s++;
-    const code = s < spans.length && spans[s]![0] <= i;
-    if (text[i] === "\\") {
-      if (i === text.length - 1) refs.add(i);
-      else if ("[]\\".includes(text[i + 1]!)) i++;
-    } else if (text[i] === "[") open.push({ i, code });
-    else if (text[i] === "]") {
-      if (open.length) open.pop();
-      else if (code) return undefined;
-      else refs.add(i);
-    }
-  }
-  for (const o of open) {
-    if (o.code) return undefined;
-    refs.add(o.i);
-  }
-  let out = "";
-  let at = 0;
-  for (const i of [...refs].sort((x, y) => x - y)) {
-    out += `${text.slice(at, i)}&#${text.charCodeAt(i)};`;
-    at = i + 1;
-  }
-  return out + text.slice(at);
-}
-
-// codeSpans returns the [start, end) of each code span in text, backticks
-// and all.
-function codeSpans(text: string): [number, number][] {
-  const spans: [number, number][] = [];
-  for (let i = 0; i < text.length; i++) {
-    if (text[i] === "\\") i++;
-    else if (text[i] === "`") {
-      let n = 1;
-      while (text[i + n] === "`") n++;
-      const close = new RegExp(`(?<!\`)\`{${n}}(?!\`)`, "g");
-      close.lastIndex = i + n;
-      const m = close.exec(text);
-      if (m) {
-        spans.push([i, m.index + n]);
-        i = m.index + n - 1;
-      } else i += n - 1;
-    }
-  }
-  return spans;
-}
 
 // unmark returns marked text without its markers, copied from the book
 // build's requests/overlay.js: the blocks marked removed go, and the text

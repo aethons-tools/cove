@@ -1280,34 +1280,27 @@ export interface BookRequestApprove {
 }
 /**
  * BookEditOp is one of an edit's ops: Op names it (page, change, insert,
- * delete, slot, drop, reanchor, add-page, remove-page, add-file, or
- * fields), and the other fields are its arguments, as books-lifecycle.md's
- * ops table has them.
+ * delete, front, drop, add-page, remove-page, add-file, or fields), and the
+ * other fields are its arguments, as books-lifecycle.md's ops table has
+ * them.
  */
 export interface BookEditOp {
   op: string;
   page?: string;
   path?: string; // add-page's, remove-page's, and add-file's
+  field?: string; // front's
   find?: string;
   before?: boolean; // an insert before find, not after
   /**
-   * In has change, insert, and delete edit a slot's text of a request in
-   * this one's after, not the page.
+   * In has change, insert, and delete find their text in the text that
+   * request, one in this one's after, adds, and write their marks there.
    */
-  in?: BookSlotRef;
+  in?: string;
   text?: string;
-  slot?: string;
   data?: string; // add-file's bytes, in base64
   title?: string;
   changelog?: string;
   after?: string[];
-}
-/**
- * BookSlotRef names a request's slot.
- */
-export interface BookSlotRef {
-  request: string;
-  slot: string;
 }
 /**
  * BookRequestRefusal is a refused write: an APIError (Code conflict for a

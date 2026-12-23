@@ -1,8 +1,8 @@
 package anchors
 
-// overlay.go: Overlay (metafore-requests.md, "The commands"): the pages
-// with the chosen requests applied in memory, in `after` order, so a
-// reviewer sees a request rendered, as protophor's requests/overlay.js does.
+// overlay.go: what OverlayMarks (markoverlay.go) gives, the pages with the
+// chosen requests applied in memory, in `after` order, so a reviewer sees a
+// request rendered, as protophor's requests/overlay.js did.
 //
 // The marked text keeps what each request changed in view, as directives
 // the book build's plugins/overlay.js renders:
@@ -12,7 +12,7 @@ package anchors
 //	:overlay[…]{req=…}                         text a request put in a line
 //
 // They are leaf and text directives, so they nest in any container a page
-// has, and a later request's anchors in an earlier one's text stay anchors.
+// has, and a later request's marks in an earlier one's text stay marks.
 // A request's front entries change the front matter unmarked, as no
 // directive can sit in it.
 
@@ -43,10 +43,10 @@ type Overlaid struct {
 	Changes map[string]Changes
 }
 
-// Left is a request Overlay left out. Reason is "unknown" (no such
+// Left is a request OverlayMarks left out. Reason is "unknown" (no such
 // request), "broken" (its request.yml can't be read), "errors" (it has
 // format errors), "conflict" (with the requests it is in conflict with),
-// "not-after" (with the requests whose slot text holds its anchors, not in
+// "not-after" (with the requests whose mf-ins hold its marks, not in
 // its after), "after" (with the left-out requests in its after), or "cycle"
 // (its after goes round).
 type Left struct {
@@ -68,190 +68,6 @@ type Changes struct {
 type Removed struct {
 	Page string `json:"page"`
 	Text string `json:"text"`
-}
-
-// Overlay returns b's pages with the requests ids names applied, and the
-// requests in their after with them.
-func Overlay(b Books, ids []string) *Overlaid {
-	return overlay(b, ids)
-}
-
-// OverlayAll returns b's pages with every request that can be applied
-// applied: one in conflict is left out, and so is any request after one
-// left out.
-func OverlayAll(b Books) *Overlaid {
-	ids := sortedKeys(b.Requests)
-	return overlay(b, append(ids, sortedKeys(b.Broken)...))
-}
-
-func overlay(b Books, ids []string) *Overlaid {
-	res := analyze(b)
-	o := &Overlaid{Pages: map[string]string{}, Marked: map[string]string{}, Files: map[string]string{}, Applied: []string{}, Left: []Left{}, Changes: map[string]Changes{}}
-	leave := func(req, reason string, with []string) {
-		o.Left = append(o.Left, Left{Req: req, Reason: reason, With: with})
-	}
-
-	seen := map[string]bool{}
-	chosen := map[string]bool{}
-	var choose func(id string)
-	choose = func(id string) {
-		if seen[id] {
-			return
-		}
-		seen[id] = true
-		switch {
-		case b.Broken[id]:
-			leave(id, "broken", nil)
-			return
-		case b.Requests[id] == nil:
-			leave(id, "unknown", nil)
-			return
-		}
-		chosen[id] = true
-		// An after entry that has landed isn't there, and isn't chosen.
-		for _, a := range b.Requests[id].After {
-			if b.Requests[a] != nil || b.Broken[a] {
-				choose(a)
-			}
-		}
-	}
-	for _, id := range ids {
-		choose(id)
-	}
-
-	out := map[string]bool{}
-	for _, l := range o.Left {
-		out[l.Req] = true
-	}
-	picked := sortedKeys(chosen)
-	for _, id := range picked {
-		state := res.states[id]
-		switch {
-		case state.Errors > 0:
-			leave(id, "errors", nil)
-		case len(state.Conflicts) > 0:
-			leave(id, "conflict", state.Conflicts)
-		case len(state.NotAfter) > 0:
-			leave(id, "not-after", state.NotAfter)
-		default:
-			continue
-		}
-		out[id] = true
-	}
-	// A request after one left out is left out, and so on.
-	for more := true; more; {
-		more = false
-		for _, id := range picked {
-			if out[id] {
-				continue
-			}
-			var after []string
-			for _, a := range b.Requests[id].After {
-				if out[a] {
-					after = append(after, a)
-				}
-			}
-			if len(after) == 0 {
-				continue
-			}
-			leave(id, "after", after)
-			out[id] = true
-			more = true
-		}
-	}
-
-	var todo []string
-	for _, id := range picked {
-		if !out[id] {
-			todo = append(todo, id)
-		}
-	}
-	sorted, cycle := afterOrder(todo, func(id string) []string { return b.Requests[id].After })
-	inCycle := func(ids []string) []string {
-		var in []string
-		for _, a := range ids {
-			if slices.Contains(cycle, a) {
-				in = append(in, a)
-			}
-		}
-		return in
-	}
-	for _, id := range cycle {
-		if goesRound(id, func(a string) []string { return inCycle(b.Requests[a].After) }) {
-			leave(id, "cycle", nil)
-		} else {
-			leave(id, "after", inCycle(b.Requests[id].After))
-		}
-	}
-
-	// marked keeps the pages in order: those there, sorted, then the new
-	// ones as they are put in.
-	order := sortedKeys(b.Pages)
-	for p, text := range b.Pages {
-		o.Marked[p] = text
-	}
-	for _, id := range sorted {
-		r := b.Requests[id]
-		changed := map[string]bool{}
-		added := map[string]bool{}
-		var removed []Removed
-		for _, page := range order {
-			text, ok := o.Marked[page]
-			if !ok || !strings.Contains(text, id) {
-				continue
-			}
-			placed := place(text, r)
-			if placed != text {
-				changed[page] = true
-			}
-			o.Marked[page] = placed
-		}
-		pages, entries := frontPages(r)
-		for _, p := range pages {
-			text, ok := o.Marked[p]
-			if !ok {
-				continue
-			}
-			if put := applyFront(text, entries[p]); put != text {
-				o.Marked[p] = put
-				changed[p] = true
-			}
-		}
-		for _, p := range sortedKeys(r.Files) {
-			if !strings.HasSuffix(p, ".md") {
-				o.Files[p] = r.Files[p]
-				continue
-			}
-			if _, ok := o.Marked[p]; ok {
-				changed[p] = true
-			} else {
-				added[p] = true
-				order = append(order, p)
-			}
-			o.Marked[p] = r.Files[p]
-		}
-		for _, rm := range r.Removes {
-			text, ok := o.Marked[rm.Page]
-			if !ok {
-				continue
-			}
-			removed = append(removed, Removed{Page: rm.Page, Text: text})
-			delete(o.Marked, rm.Page)
-			order = slices.DeleteFunc(order, func(p string) bool { return p == rm.Page })
-			delete(changed, rm.Page)
-			delete(added, rm.Page)
-		}
-		sort.SliceStable(removed, func(i, j int) bool { return removed[i].Page < removed[j].Page })
-		if removed == nil {
-			removed = []Removed{}
-		}
-		o.Changes[id] = Changes{Changed: sortedKeys(changed), Added: sortedKeys(added), Removed: removed}
-	}
-	o.Applied = append(o.Applied, sorted...)
-	for p, text := range o.Marked {
-		o.Pages[p] = unmark(text)
-	}
-	return o
 }
 
 // afterOrder returns ids in an order where each comes after the ones
@@ -287,76 +103,6 @@ var (
 	reBlankRun  = regexp.MustCompile(`\r?\n(?:[ \t]*\r?\n)+`)
 	reBlockLead = regexp.MustCompile(`^(?:[ ]{0,3}(?:>[ \t]?|(?:[-*+]|\d{1,9}[.)]|#{1,6})[ \t]+))*`)
 )
-
-// place returns text with request r's anchors replaced, marked: a change's
-// or an insert's by its slot's text, and a delete's by what it encloses,
-// marked as removed.
-func place(text string, r *Request) string {
-	found, _ := FindAnchors(text)
-	var anchors []Anchor
-	for _, a := range found {
-		if a.Req == r.ID {
-			anchors = append(anchors, a)
-		}
-	}
-	sort.SliceStable(anchors, func(i, j int) bool { return anchors[i].Start > anchors[j].Start })
-	for _, a := range anchors {
-		slot, _ := r.Slot(a.ID)
-		lead := text[lineStart(text, a.Start):a.Start]
-		// The prefix of the anchor's container (a list item, a quote) for
-		// each line after the first.
-		prefix := ""
-		if reLead.MatchString(lead) {
-			prefix = strings.Map(func(r rune) rune {
-				if r == '>' || isJSSpace(r) {
-					return r
-				}
-				return ' '
-			}, lead)
-		}
-		var by strings.Builder
-		attrs := "req=" + quote(r.ID)
-		slotText := ""
-		if slot.Text != nil {
-			slotText = trimJSSpaceEnd(*slot.Text)
-		}
-		if a.Form == Inline {
-			by.WriteString(inlineSlotMarked(text[:a.Start], slotText, text[a.End:], attrs))
-		} else {
-			if a.Kind == Delete {
-				// The enclosed blocks keep their place and their indentation.
-				source := text[a.Start:a.End]
-				by.WriteString("::overlay{" + attrs + " kind=old}")
-				if open := strings.IndexByte(source, '\n'); open >= 0 {
-					end := a.End
-					if nl := strings.LastIndexByte(source, '\n'); nl >= 0 && reCloseLine.MatchString(source[nl:]) {
-						end = a.Start + nl
-					}
-					by.WriteString(text[a.Start+open : end])
-				}
-				by.WriteString("\n" + prefix + "::overlay-end")
-			} else {
-				// A blank line ends the slot text's last block (raw HTML runs
-				// to one) before the end marker.
-				by.WriteString("::overlay{" + attrs + " kind=new}\n" + prefix)
-				for i, l := range strings.Split(slotText, "\n") {
-					if i > 0 {
-						by.WriteByte('\n')
-						if l != "" {
-							by.WriteString(prefix)
-						} else {
-							by.WriteString(trimJSSpaceEnd(prefix))
-						}
-					}
-					by.WriteString(l)
-				}
-				by.WriteString("\n" + trimJSSpaceEnd(prefix) + "\n" + prefix + "::overlay-end")
-			}
-		}
-		text = text[:a.Start] + by.String() + text[a.End:]
-	}
-	return text
-}
 
 // quote returns a directive's attribute value, quoted unless it needs not
 // be.

@@ -2,10 +2,11 @@ package anchors
 
 // markoverlay.go: OverlayMarks, the pages with the chosen requests applied
 // in memory, in after order, as book_read and the Books view give them,
-// marked as Overlay marks them (overlay.go): the text a request adds as
+// marked as overlay.go says: the text a request adds as
 // ::overlay{kind=new} blocks or :overlay[…] text, and the blocks it
 // removes as ::overlay{kind=old}. A change shows only its new text, as
-// Overlay shows a change. The other requests' marks stay as they are.
+// protophor's overlay showed one. The other requests' marks stay as they
+// are.
 
 import (
 	"slices"
@@ -15,19 +16,19 @@ import (
 
 // OverlayMarks returns b's pages with the requests ids names applied, and
 // the requests in their after with them.
-func OverlayMarks(b MarkBooks, ids []string) *Overlaid {
+func OverlayMarks(b Books, ids []string) *Overlaid {
 	return overlayOnMarks(b, ids)
 }
 
 // OverlayAllMarks returns b's pages with every request that can be applied
 // applied: one in conflict is left out, and so is any request after one
 // left out.
-func OverlayAllMarks(b MarkBooks) *Overlaid {
+func OverlayAllMarks(b Books) *Overlaid {
 	ids := sortedKeys(b.Requests)
 	return overlayOnMarks(b, append(ids, sortedKeys(b.Broken)...))
 }
 
-func overlayOnMarks(b MarkBooks, ids []string) *Overlaid {
+func overlayOnMarks(b Books, ids []string) *Overlaid {
 	res := analyzeMarks(b)
 	o := &Overlaid{Pages: map[string]string{}, Marked: map[string]string{}, Files: map[string]string{}, Applied: []string{}, Left: []Left{}, Changes: map[string]Changes{}}
 	leave := func(req, reason string, with []string) {
@@ -274,7 +275,27 @@ func placeMarks(text, id string) string {
 			}
 			by.WriteString("\n" + prefix + "::overlay-end")
 		}
+		if (p.ins < 0 || marks[p.ins].Form != Inline) && by.Len() > 0 && followedByText(text, end) {
+			// unmark takes the end marker's line and the blank line before
+			// it: a blank line keeps the blocks after apart from them.
+			by.WriteString("\n" + trimJSSpaceEnd(prefix))
+		}
 		text = text[:start] + by.String() + text[end:]
 	}
 	return text
+}
+
+// followedByText says whether the line after the one that ends at offset
+// end of text holds text, with no blank line between: a mark written with
+// no blank line after it.
+func followedByText(text string, end int) bool {
+	rest := strings.TrimPrefix(text[end:], "\r")
+	if !strings.HasPrefix(rest, "\n") {
+		return false
+	}
+	next := rest[1:]
+	if i := strings.IndexByte(next, '\n'); i >= 0 {
+		next = next[:i]
+	}
+	return strings.Trim(next, " \t\r>") != ""
 }

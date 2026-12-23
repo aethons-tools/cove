@@ -1,35 +1,30 @@
-// requests.ts: request anchors, copied from the book build's
-// plugins/requests.js. A page holds its as-is text and the anchors of the
-// requests that change it; the view renders the as-is text, so each anchor
-// gives way to what it encloses:
-//   - a `:::mf-change{…}` or `:::mf-delete{…}` container, to its blocks;
-//   - an `:mf-change[…]{…}` phrase, to its text;
-//   - an `::mf-insert{…}` line or an `:mf-insert{…}` in a line, to nothing,
+// requests.ts: request marks (books-requests.md, "Marks"). A page holds its
+// as-is text and the marks of the requests that change it; the view renders
+// the as-is text, so each mark gives way to it:
+//   - an `:::mf-del{…}` container, to its blocks, and an `:mf-del[…]{…}`
+//     phrase, to its text: the as-is text a request removes;
+//   - an `:::mf-ins{…}` container or an `:mf-ins[…]{…}` phrase, to nothing,
 //     and a paragraph it leaves empty is dropped.
-// Another request's anchor inside one goes the same way. Putting a request's
+// Another request's mark inside one goes the same way. Putting a request's
 // text in place is apply.ts's, before the render.
 import { walk, type MdNode } from "./tree";
 
-const ANCHORS: Record<string, Set<string>> = {
-  containerDirective: new Set(["mf-change", "mf-delete"]),
-  leafDirective: new Set(["mf-insert"]),
-  textDirective: new Set(["mf-change", "mf-insert"]),
-};
+const MARKS = new Set(["containerDirective", "textDirective"]);
 
 export default function requests() {
-  return (tree: MdNode) => dropAnchors(tree);
+  return (tree: MdNode) => dropMarks(tree);
 }
 
-// dropAnchors replaces each request anchor in tree with the as-is text it
-// encloses.
-export function dropAnchors(tree: MdNode): void {
+// dropMarks replaces each request mark in tree with the as-is text it
+// holds.
+export function dropMarks(tree: MdNode): void {
   let emptied = false;
   walk(tree, (node, index, parent) => {
-    if (!ANCHORS[node.type]?.has(node.name ?? "")) return;
-    const keep = node.name === "mf-insert" ? [] : (node.children ?? []).filter((c) => !c.data?.directiveLabel);
+    if (!MARKS.has(node.type) || (node.name !== "mf-del" && node.name !== "mf-ins")) return;
+    const keep = node.name === "mf-ins" ? [] : (node.children ?? []).filter((c) => !c.data?.directiveLabel);
     parent.children!.splice(index, 1, ...keep);
     if (!keep.length && parent.type === "paragraph") emptied = true;
-    // The kept nodes may hold anchors too: go on at the first of them.
+    // The kept nodes may hold marks too: go on at the first of them.
     return index;
   });
   if (emptied) prune(tree);

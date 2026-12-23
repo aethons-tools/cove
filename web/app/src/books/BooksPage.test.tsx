@@ -13,7 +13,7 @@ const books: BooksView = {
   books: [
     {
       folder: "architecture", name: "architecture", title: "Architecture", label: "arch/",
-      nav: [{ path: "nav.md", text: "* [Overview](index.md)\n* Usage\n  * [](usage/books.md)\n  * ::mf-insert{req=COV-9 id=n}\n* [Site](https://example.com/)\n* [Script](javascript:alert(1))\n" }],
+      nav: [{ path: "nav.md", text: "* [Overview](index.md)\n* Usage\n  * [](usage/books.md)\n  * :mf-ins[[Views](usage/views.md)]{req=COV-9}\n* [Site](https://example.com/)\n* [Script](javascript:alert(1))\n" }],
       pages: [
         { path: "index.md", label: "arch/index", title: "Overview" },
         { path: "usage/books.md", label: "arch/usage/books", title: "Books" },
@@ -25,14 +25,14 @@ const books: BooksView = {
   requests: [{ id: "COV-9", title: "The Books view", state: check }],
 };
 
-const booksText = "---\nid: usage/books\n---\n# Books\n\n:::mf-change{req=COV-9 id=c}\nOld words.\n:::\n\n" +
+const booksText = "---\nid: usage/books\n---\n# Books\n\n:::mf-del{req=COV-9}\nOld words.\n:::\n:::mf-ins{req=COV-9}\nNew words.\n:::\n\n" +
   "See [the overview](../index.md), [gone](nowhere.md), [the mockup](../attachments/mock.html), and ![A chart](../images/chart.svg).\n\n![A photo](../images/photo.png)\n";
 
 const pages: Record<string, BookPage> = {
   "architecture/index.md": { book: "architecture", path: "index.md", label: "arch/index", title: "Overview", text: "# Overview\n\nThe start.\n", asIs: "# Overview\n\nThe start.\n", revisions: [], requests: [] },
   "architecture/usage/books.md": {
     book: "architecture", path: "usage/books.md", label: "arch/usage/books", title: "Books", text: booksText,
-    asIs: booksText.replace(":::mf-change{req=COV-9 id=c}\n", "").replace("Old words.\n:::\n", "Old words.\n"),
+    asIs: booksText.replace(":::mf-del{req=COV-9}\n", "").replace("Old words.\n:::\n:::mf-ins{req=COV-9}\nNew words.\n:::\n", "Old words.\n"),
     revisions: [{ n: 1, commit: "aaaaaaaa11", at: "2026-12-01T10:00:00Z" }, { n: 2, commit: "bbbbbbbb22", at: "2026-12-20T10:00:00Z" }],
     requests: [{ id: "COV-9", title: "The Books view", state: check }],
   },
@@ -41,7 +41,7 @@ const pages: Record<string, BookPage> = {
 
 const request: BookRequest = {
   id: "COV-9", title: "The Books view", state: check, lifecycle: "approved", version: 1, findings: [], moves: ["edit", "apply", "remove"],
-  config: "title: The Books view\nchangelog: The Books view.\nslots:\n  n: {text: \"[Views](usage/views.md)\"}\n  c: {text: \"New words.\\n\"}\n",
+  config: "title: The Books view\nchangelog: The Books view.\n",
   files: [{ path: "architecture/usage/views.md", text: "# Views\n\nAll new.\n" }],
 };
 

@@ -335,7 +335,7 @@ func booksRefused(t *testing.T, rec *httptest.ResponseRecorder, status int, code
 }
 
 func TestBookRequestWrites(t *testing.T) {
-	e, alice, bob, h := booksWriteEnv(t)
+	_, alice, bob, h := booksWriteEnv(t)
 	got := decodeAs[BookRequest](t, booksPost(h, bob, "proj/books/requests", `{"unit":"PROJ-1","title":"One","changelog":"Says one"}`))
 	if got.ID != "PROJ-1" || got.Lifecycle != "draft" || got.Version != 1 || got.Title != "One" {
 		t.Fatalf("create = %+v", got)
@@ -358,20 +358,16 @@ func TestBookRequestWrites(t *testing.T) {
 	booksRefused(t, booksPost(h, bob, "proj/books/requests", `{"unit":"PROJ-1","title":"Again","changelog":"x"}`), http.StatusConflict, "conflict")
 	booksRefused(t, booksPost(h, bob, "proj/books/requests", `{"unit":"PROJ-9","title":"None","changelog":"x"}`), http.StatusNotFound, "not_found")
 
-	// Editing is off until editing on marks lands (COV-971): PROJ-1's
-	// change is written into the store as an edit wrote it.
 	edit := `{"version":1,"ops":[{"op":"change","page":"help/glossary.md","find":"Glossary","text":"Terms"}]}`
-	booksRefused(t, booksPost(h, bob, "proj/books/requests/PROJ-1/edit", edit), http.StatusServiceUnavailable, "unavailable")
-	proj, _ := e.st.GetProject("proj")
-	marked := "---\nid: terms\n---\n```\n# not a heading\n```\n# :mf-del[Glossary]{req=PROJ-1}:mf-ins[Terms]{req=PROJ-1} #\n"
-	if _, err := e.Deps.Books.UpdateRequest(t.Context(), string(proj.ID), "PROJ-1", 1, func(re *books.RequestEdit) error {
-		re.Pages = []books.File{{Path: "help/glossary.md", Data: []byte(marked)}}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
+	if got := decodeAs[BookRequest](t, booksPost(h, bob, "proj/books/requests/PROJ-1/edit", edit)); got.Version != 2 {
+		t.Errorf("edit = %+v; want version 2", got)
 	}
 	if r := booksRefused(t, booksPost(h, bob, "proj/books/requests/PROJ-1/edit", edit), http.StatusConflict, "conflict"); r.Version != 2 {
 		t.Errorf("a stale edit's refusal = %+v; want version 2", r)
+	}
+	bad := `{"version":2,"ops":[{"op":"change","page":"help/glossary.md","find":"Nowhere","text":"x"}]}`
+	if r := booksRefused(t, booksPost(h, bob, "proj/books/requests/PROJ-1/edit", bad), http.StatusUnprocessableEntity, "refused"); !strings.Contains(r.Error, "op 1 (change)") {
+		t.Errorf("refusal = %q; want it to name the op", r.Error)
 	}
 
 	if got := decodeAs[BookRequest](t, booksPost(h, bob, "proj/books/requests/PROJ-1/propose", `{}`)); got.Lifecycle != "proposed" || !reflect.DeepEqual(got.Moves, []string{"edit"}) {

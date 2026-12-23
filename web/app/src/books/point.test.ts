@@ -3,14 +3,14 @@ import { describe, expect, it } from "vitest";
 import { cleanPoint, linesOf, pointLabel } from "./point";
 
 describe("cleanPoint", () => {
-  it("keeps lines in order, with their slot and text", () => {
-    expect(cleanPoint({ request: "COV-700", page: "help/a.md", lines: [12, 14], slot: "3", text: "  Each\n release " }))
-      .toEqual({ request: "COV-700", page: "help/a.md", lines: [12, 14], slot: "3", text: "Each release" });
+  it("keeps lines in order, with their text", () => {
+    expect(cleanPoint({ request: "COV-700", page: "help/a.md", lines: [12, 14], text: "  Each\n release " }))
+      .toEqual({ request: "COV-700", page: "help/a.md", lines: [12, 14], text: "Each release" });
     expect(cleanPoint({ page: "help/a.md", lines: [14, 14] }).lines).toEqual([14, 14]);
   });
 
   it("drops lines out of order, so the point is the page alone", () => {
-    const p = cleanPoint({ request: "COV-700", page: "help/a.md", lines: [14, 12], slot: "3", text: "x" });
+    const p = cleanPoint({ request: "COV-700", page: "help/a.md", lines: [14, 12], text: "x" });
     expect(p).toEqual({ request: "COV-700", page: "help/a.md" });
     expect(pointLabel(p)).toBe("COV-700 help/a.md");
   });
@@ -21,9 +21,9 @@ describe("cleanPoint", () => {
 });
 
 describe("pointLabel", () => {
-  it("names the request, the page, its lines, the slot, and the text", () => {
-    expect(pointLabel({ request: "COV-700", page: "help/a.md", lines: [12, 14], slot: "3", text: "Each release" }))
-      .toBe('COV-700 help/a.md:12-14, slot 3 "Each release"');
+  it("names the request, the page, its lines, and the text", () => {
+    expect(pointLabel({ request: "COV-700", page: "help/a.md", lines: [12, 14], text: "Each release" }))
+      .toBe('COV-700 help/a.md:12-14 "Each release"');
   });
 
   it("names no request on Next", () => {
@@ -37,12 +37,12 @@ describe("linesOf", () => {
   // block (7-9); shown, the page is "# A", "New.", "", "End.".
   const marked = [
     "# A", //                                  1 → 1
-    "::overlay{req=COV-1 slot=1 kind=new}", // 2
+    "::overlay{req=COV-1 kind=new}", // 2
     "New.", //                                 3 → 2
     "", //                                     4: the blank line before the end
     "::overlay-end", //                        5
     "", //                                     6 → 3
-    "::overlay{req=COV-1 slot=2 kind=old}", // 7
+    "::overlay{req=COV-1 kind=old}", // 7
     "Gone.", //                                8
     "::overlay-end", //                        9
     "End.", //                                10 → 4

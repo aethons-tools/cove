@@ -41,13 +41,6 @@ type Request struct {
 	Files map[string]string
 }
 
-// emptied reports whether r is a standing request that holds nothing, as
-// Apply leaves it: it blocks no request that is after it
-// (books-requests.md, "After").
-func (r *Request) emptied() bool {
-	return r.Standing && len(r.Slots) == 0 && len(r.Removes) == 0 && len(r.Front) == 0 && len(r.Files) == 0
-}
-
 // Removal is a page a request removes and the hash of the page.
 type Removal struct {
 	Page string

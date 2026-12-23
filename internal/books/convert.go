@@ -114,7 +114,7 @@ func ConvertSet(set Set) (Set, []anchors.Problem) {
 		}
 		return text
 	}
-	tree := anchors.Books{Pages: map[string]string{}, Files: map[string]string{}, Requests: map[string]*anchors.Request{}, Broken: map[string]bool{}}
+	tree := anchors.ProtophorBooks{Pages: map[string]string{}, Files: map[string]string{}, Requests: map[string]*anchors.Request{}, Broken: map[string]bool{}}
 	asIs := map[string]string{}
 	for _, b := range set.Books {
 		for _, f := range b.Files {
