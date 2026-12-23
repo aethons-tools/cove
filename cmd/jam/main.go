@@ -3105,7 +3105,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		uiOpts := []adminui.Option{adminui.WithTrustedOrigins(cfg.UIOrigins...), adminui.WithSessions(sessStore, sessHub), adminui.WithCredentials(newServeCredentials(cfg, st, stores)), adminui.WithPoolConfigured(cfg.Pool != nil), adminui.WithConditions(conds, alertmanagerURL(cfg)), adminui.WithKitFetcher(kitFetcher), adminui.WithConfigFetcher(configFetcher), adminui.WithConfigEnv(cfgEnv), adminui.WithSetupDeps(setupDeps),
 			adminui.WithAppTokenRevoke(appTokenLive.Revoke), adminui.WithRequisitioners(trackers.status, jamWideMax), adminui.WithUnits(units)}
 		if built.router != nil {
-			uiOpts = append(uiOpts, adminui.WithSetupManagers(built.router.AvailableNames))
+			uiOpts = append(uiOpts, adminui.WithSetupManagers(built.router.AvailableNames), adminui.WithRegisteredManagers(built.router.Names))
 		}
 		if managerHub != nil {
 			uiOpts = append(uiOpts, adminui.WithManagers(managerHub.Statuses))

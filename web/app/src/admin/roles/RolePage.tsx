@@ -1,8 +1,8 @@
-import { Anchor, Badge, Button, Card, Group, Loader, SimpleGrid, Stack, Text, TextInput, Textarea, Title } from "@mantine/core";
+import { ActionIcon, Anchor, Badge, Button, Card, Group, Loader, NativeSelect, SimpleGrid, Stack, Text, TextInput, Textarea, Title } from "@mantine/core";
 import { useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { Problem } from "../../Problem";
-import type { RoleDetail } from "../api/types";
+import type { PlacementSave, RoleDetail } from "../api/types";
 import { useConfigEditable } from "../branch/branch";
 import { adminApi, nodeHref } from "../paths";
 import { AttnFlag } from "../ui/AttnFlag";
@@ -103,6 +103,18 @@ function Role({ d }: { d: RoleDetail }) {
           <Stack gap="xs">
             {d.allocation.map((s) => <Group key={s.label} gap="md" wrap="nowrap"><Text size="sm" c="dimmed" w={170}>{s.label}</Text><Text size="sm" c={s.unset ? "dimmed" : undefined}>{s.value}</Text></Group>)}
             {editable && edit("Edit allocation", <AllocationForm key={JSON.stringify(d.form)} d={d} onSave={(b) => post("allocation", b)} />)}
+          </Stack>
+        </Section>
+        <Section title="Placement" sub="the managers its studios may run on, and how Jam picks among them">
+          <Stack gap="xs">
+            <Group gap="md" wrap="nowrap"><Text size="sm" c="dimmed" w={170}>Strategy</Text><Text size="sm" ff="monospace">{d.placementStrategy}</Text></Group>
+            <Group gap="md" wrap="nowrap" align="flex-start"><Text size="sm" c="dimmed" w={170}>Managers</Text>
+              {d.placementManagers.length
+                ? <Group gap={4}>{d.placementManagers.map((m, i) => <ManagerBadge key={m} name={m} n={i + 1} registered={d.registeredManagers.includes(m)} />)}</Group>
+                : <Text size="sm" c="dimmed">Every manager, in registration order.</Text>}
+            </Group>
+            {editable && edit("Edit placement", <PlacementForm key={d.placementStrategy + "\n" + d.placementManagers.join(",")} d={d}
+              onSave={(b) => post("placement", b)} />)}
           </Stack>
         </Section>
         <Section title="Cache" sub="the prompt-cache profile, set in the config repo">
@@ -214,6 +226,56 @@ function AllocationForm({ d, onSave }: { d: RoleDetail; onSave: (b: unknown) => 
         {field("nagEvery", "Nag every", "24h")}
         {field("reclaimAfter", "Reclaim after", "never")}
       </SimpleGrid>
+    </EditForm>
+  );
+}
+
+// ManagerBadge is a listed manager, n its place in the list, flagged when it
+// isn't a registered manager (Jam skips it).
+function ManagerBadge({ name, n, registered }: { name: string; n: number; registered: boolean }) {
+  return (
+    <Badge size="sm" variant="light" color="gray" tt="none">
+      {n}. {name}
+      {!registered && <Text span c="red" size="xs" title="Not a registered manager: Jam skips it"> not registered</Text>}
+    </Badge>
+  );
+}
+
+const strategies = ["ordered", "spread", "roomiest"];
+
+function PlacementForm({ d, onSave }: { d: RoleDetail; onSave: (b: PlacementSave) => Promise<unknown> }) {
+  const [strategy, setStrategy] = useState(d.placementStrategy || "ordered");
+  const [managers, setManagers] = useState(d.placementManagers);
+  const [pick, setPick] = useState("");
+  const left = d.registeredManagers.filter((m) => !managers.includes(m));
+  const move = (i: number, by: number) => {
+    const next = [...managers];
+    [next[i], next[i + by]] = [next[i + by]!, next[i]!];
+    setManagers(next);
+  };
+  const add = () => { if (pick) { setManagers([...managers, pick]); setPick(""); } };
+  return (
+    <EditForm submit="Save placement" onSubmit={() => onSave({ placementStrategy: strategy, placementManagers: managers })}>
+      <NativeSelect label="Strategy" data={strategies} value={strategy} onChange={(e) => setStrategy(e.currentTarget.value)}
+        description="ordered: in list order; spread: lowest share of capacity in use; roomiest: most free memory" />
+      <Stack gap={4}>
+        <Text size="sm" fw={500}>Managers</Text>
+        <Text size="xs" c="dimmed">In order of preference; an empty list means every manager, in registration order.</Text>
+        {managers.map((m, i) => (
+          <Group key={m} gap={4} wrap="nowrap">
+            <ManagerBadge name={m} n={i + 1} registered={d.registeredManagers.includes(m)} />
+            <ActionIcon size="sm" variant="subtle" color="gray" aria-label={`Move ${m} up`} disabled={i === 0} onClick={() => move(i, -1)}>↑</ActionIcon>
+            <ActionIcon size="sm" variant="subtle" color="gray" aria-label={`Move ${m} down`} disabled={i === managers.length - 1} onClick={() => move(i, 1)}>↓</ActionIcon>
+            <ActionIcon size="sm" variant="subtle" color="gray" aria-label={`Remove ${m}`} onClick={() => setManagers(managers.filter((x) => x !== m))}>×</ActionIcon>
+          </Group>
+        ))}
+        {left.length > 0 && (
+          <Group gap="xs" align="flex-end">
+            <NativeSelect aria-label="Manager to add" data={[{ value: "", label: "Add a manager…" }, ...left]} value={pick} onChange={(e) => setPick(e.currentTarget.value)} />
+            <Button size="xs" variant="default" disabled={!pick} onClick={add}>Add</Button>
+          </Group>
+        )}
+      </Stack>
     </EditForm>
   );
 }

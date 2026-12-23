@@ -26,6 +26,13 @@ func WithSetupManagers(names func() []string) Option {
 	return func(o *options) { o.setupManagers = names }
 }
 
+// WithRegisteredManagers gives a role's Placement section the registered
+// managers, in registration order (the router's Names): what its Managers
+// list picks from. Without it no manager is registered.
+func WithRegisteredManagers(names func() []string) Option {
+	return func(o *options) { o.registered = names }
+}
+
 // setupView is the sections fragment.
 type setupView struct {
 	Note     string // the render's note (a studio whose role is gone: no diff)
