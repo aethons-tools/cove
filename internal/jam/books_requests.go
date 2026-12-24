@@ -466,7 +466,7 @@ func (s *BookRequests) Approve(ctx context.Context, p Project, w BookWriter, id 
 		// was proposed moves it to building now: approving sends no unit
 		// signal. The builds take no lock: this holds the project's.
 		if item, ok := s.specUnit(ctx, p, id); ok {
-			builds := &RequestBuilds{Units: s.Units, Books: s.Books, Log: s.Log}
+			builds := &RequestBuilds{Units: s.Units, Books: s.specs(), Trees: s.Trees, Log: s.Log}
 			if err := builds.StartedUnder(ctx, item); err != nil {
 				s.log().Warn("books: moving an approved request to building failed", "project", p.ID, "request", id, "err", err.Error())
 			}

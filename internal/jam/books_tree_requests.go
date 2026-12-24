@@ -18,6 +18,7 @@ import (
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/books/tree"
+	"github.com/aethons-tools/cove/internal/ident"
 )
 
 // TreeEditBody is a tree edit: ops (conveniences), edits (direct, by node id), and pages (whole goal pages, the app's).
@@ -614,4 +615,75 @@ func (s *BookRequests) TreeSpecRemove(ctx context.Context, p Project, w BookWrit
 		return books.TreeRequest{}, err
 	}
 	return s.TreeRemove(ctx, p, w, rq.ID)
+}
+
+// TreeApprove moves a proposed request to approved, for an approver, unless
+// Check has an error or a dead link in it (books-lifecycle.md, "Approving a
+// request"). version is required (400 without it) and must be current (409).
+// The item, or a unit under it, that started while the request was proposed
+// moves it to building now: approving sends no unit signal.
+func (s *BookRequests) TreeApprove(ctx context.Context, p Project, w BookWriter, id string, version int) (books.TreeRequest, error) {
+	if err := mayApprove(p, w, "approve"); err != nil {
+		return books.TreeRequest{}, err
+	}
+	if version < 1 {
+		return books.TreeRequest{}, &BookRequestError{Status: http.StatusBadRequest,
+			Msg: fmt.Sprintf("approving request %s needs the version you read", id)}
+	}
+	err := s.locked(ctx, p, func() error {
+		rq, err := s.treeRequest(ctx, p, id)
+		if err != nil {
+			return err
+		}
+		if rq.Version != version {
+			return &BookRequestError{Status: http.StatusConflict, Version: rq.Version,
+				Msg: fmt.Sprintf("request %s is at version %d, not %d: read it again before approving it", id, rq.Version, version)}
+		}
+		if rq.State != books.Proposed {
+			return refuseRequest(http.StatusConflict, "request %s is %s: only a %s request moves to %s", id, rq.State, books.Proposed, books.Approved)
+		}
+		errs := slices.DeleteFunc(slices.Clone(rq.Findings), func(f books.Finding) bool { return f.Level != "error" })
+		if len(errs) > 0 || rq.Check != nil && rq.Check.Errors > 0 {
+			return &BookRequestError{Status: http.StatusConflict, Findings: errs,
+				Msg: fmt.Sprintf("request %s has Check errors: fix them before approving it", id)}
+		}
+		if rq.Check != nil && len(rq.Check.DeadLinks) > 0 {
+			dead := slices.DeleteFunc(slices.Clone(rq.Findings), func(f books.Finding) bool { return f.Code != "dead-link" })
+			return &BookRequestError{Status: http.StatusConflict, Findings: dead,
+				Msg: fmt.Sprintf("request %s has dead links: fix them before approving it: %s", id, strings.Join(rq.Check.DeadLinks, "; "))}
+		}
+		if _, err := s.Trees.SetTreeRequestState(ctx, string(p.ID), id, books.Approved); err != nil {
+			return s.storeFailed(err, p.Name, "request "+id)
+		}
+		// The builds take no lock: this holds the project's.
+		if item, ok := s.treeUnit(rq); ok {
+			builds := &RequestBuilds{Units: s.Units, Books: s.specs(), Trees: s.Trees, Log: s.Log}
+			if err := builds.StartedUnder(ctx, item); err != nil {
+				s.log().Warn("books: moving an approved request to building failed", "project", p.ID, "request", id, "err", err.Error())
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return books.TreeRequest{}, err
+	}
+	return s.changedTree(ctx, p, w, id, fmt.Sprintf("approved request %s", id))
+}
+
+// TreeRequestMoves is RequestMoves for a request on the block model: apply
+// is offered only on an approved request whose Check is ready.
+func TreeRequestMoves(p Project, w BookWriter, rq books.TreeRequest) []string {
+	moves := RequestMoves(p, w, TreeRequestAsRequest(rq))
+	if rq.Check == nil || !rq.Check.Ready {
+		moves = slices.DeleteFunc(moves, func(m string) bool { return m == "apply" })
+	}
+	return moves
+}
+
+// treeUnit is the unit rq is the spec of, when Units finds it.
+func (s *BookRequests) treeUnit(rq books.TreeRequest) (UnitState, bool) {
+	if rq.Unit == "" || s.Units == nil {
+		return UnitState{}, false
+	}
+	return s.Units.Unit(ident.ID(rq.Unit))
 }

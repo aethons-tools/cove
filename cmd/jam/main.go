@@ -2471,7 +2471,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	reqs.signals, reqs.labels, reqs.requests = signalBus, labels, bookStore
 	// A request's build: its first unit to start moves it to building
 	// (usage/jam/books-lifecycle.md, "The states").
-	(&jam.RequestBuilds{Units: units, Books: bookStore, Locks: booksLocks, Log: log}).Follow(context.Background(), signalBus)
+	(&jam.RequestBuilds{Units: units, Books: jam.ModelRequests{Marks: bookStore, Trees: bookStore}, Trees: bookStore, Locks: booksLocks, Log: log}).Follow(context.Background(), signalBus)
 	alloc := allocator.New(jam.InstanceCounter{Store: st}, newRosterPolicy(st, reqs), ledger)
 	reqs.admit = alloc
 	alloc.SetProjectKey(func(ref string) string {
