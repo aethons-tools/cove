@@ -381,3 +381,11 @@ func TestMarksToTreeCoveSnapshot(t *testing.T) {
 		}
 	}
 }
+
+func TestRequestRoundTripWrapsCode(t *testing.T) {
+	got := requestRoundTrip("R1", tree.Problem{Level: "info", Code: "round-trip-text", Page: "pg1", Message: "help/a.md: line 2"})
+	if got.Level != "error" || got.Code != "request-round-trip" || got.Request != "R1" || got.Page != "pg1" ||
+		got.Message != "round-trip-text: help/a.md: line 2" {
+		t.Errorf("got %+v", got)
+	}
+}
