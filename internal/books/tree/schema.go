@@ -167,7 +167,7 @@ func SortMarks(marks []Mark) {
 	slices.SortStableFunc(marks, func(a, b Mark) int { return rank(a) - rank(b) })
 }
 
-var idPattern = regexp.MustCompile(`^n[0-9a-z]+$`)
+var idPattern = regexp.MustCompile(`^` + IDPattern + `$`)
 
 var alignments = []any{nil, "left", "center", "right"}
 
