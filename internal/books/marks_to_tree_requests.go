@@ -347,22 +347,26 @@ func requestEdits(id string, marks anchors.Books, asIs tree.Pages, asIsNav map[s
 	// The request's round trip.
 	applied, probs := tree.Apply(base, withoutNav(edits))
 	if len(probs) > 0 {
-		probs[0].Level = "error"
-		return nil, append(problems, probs[0]), false
+		return nil, append(problems, requestRoundTrip(id, probs[0])), false
 	}
 	resolved := tree.PagesResolver(applied)
 	for _, g := range goals {
 		if a := applied[g.page.ID]; a != nil {
 			bad := roundTripErrors(a, g.text, resolved, applied)
-			problems = append(problems, bad...)
-			for _, p := range bad {
-				if p.Level == "error" {
-					return nil, problems, false
-				}
+			if len(bad) > 0 {
+				return nil, append(problems, requestRoundTrip(id, bad[0])), false
 			}
 		}
 	}
 	return edits, problems, true
+}
+
+// requestRoundTrip wraps a problem from request id's round trip as a
+// request-round-trip error naming the request and the page, with the
+// original code in the message.
+func requestRoundTrip(id string, p tree.Problem) tree.Problem {
+	return tree.Problem{Level: "error", Code: "request-round-trip", Request: id, Page: p.Page, Node: p.Node,
+		Message: fmt.Sprintf("%s: %s", p.Code, p.Message)}
 }
 
 // relink rewrites the node ids in n's page links through relabel.
