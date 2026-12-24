@@ -181,6 +181,11 @@ func TestFromMarkdownProblems(t *testing.T) {
 		{"nested directives", ":c[:d[x]]\n", "unsupported-markdown", "error", "n2", ""},
 		{"link without href", "[x]()\n", "unsupported-markdown", "error", "n2", ""},
 		{"link with empty angle href", "[x](<>)\n", "unsupported-markdown", "error", "n2", ""},
+		{"directive over html only", "x :c[<b>] y\n", "unsupported-markdown", "error", "n2", ""},
+		{"internal over html only", "x :internal[<kbd>] y\n", "unsupported-markdown", "error", "n2", ""},
+		{"directive over footnote only", "x :c[[^1]] y\n\n[^1]: n\n", "unsupported-markdown", "error", "n2", ""},
+		{"mermaid info words dropped", "```mermaid title=\"t\" alt=\"x\"\ng\n```\n", "code-info-dropped", "info", "n2", ""},
+		{"cut mermaid keeps its tag", "```mermaid alt=\"a\"b\" {#n31}\ng\n```\n", "unsupported-markdown", "error", "n31", ""},
 		{"attribute directive without label", ":c{k=v}\n", "unsupported-markdown", "error", "n2", ""},
 	}
 	for _, tt := range tests {

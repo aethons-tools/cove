@@ -498,14 +498,21 @@ func (c *converter) code(b *anchors.Block) *Node {
 	}
 	if lang == "mermaid" {
 		alt := ""
-		if m := infoAlt.FindStringSubmatch(decodeInfo(info)); m != nil {
+		dec := decodeInfo(info)
+		if m := infoAlt.FindStringSubmatch(dec); m != nil {
 			if m[3] != "" {
-				return c.unsupported(b, "a mermaid fence's alt can't hold its own quote: put a \" inside alt='…', or a ' inside alt=\"…\"")
+				n := c.unsupported(b, "a mermaid fence's alt can't hold its own quote: put a \" inside alt='…', or a ' inside alt=\"…\"")
+				setID(n, id)
+				return n
 			}
 			alt = strings.TrimSpace(m[1] + m[2])
+			dec = strings.Replace(dec, m[0], " ", 1)
 		}
 		n := NewNode(TypeDiagram, map[string]any{"alt": alt}, content...)
 		setID(n, id)
+		if rest := strings.Fields(dec); len(rest) > 1 {
+			c.problem(n, "info", "code-info-dropped", "the words after the language in a code fence's info were dropped: %s", strings.Join(rest[1:], " "))
+		}
 		return n
 	}
 	n := NewNode(TypeCodeBlock, map[string]any{"language": lang}, content...)
@@ -569,6 +576,7 @@ type inlineBuilder struct {
 	out    []*Node
 	failed bool
 	linked int // text written under a link mark
+	texts  int // text written at all
 }
 
 // inlines flattens inline nodes to text runs carrying their ancestors' marks.
@@ -583,6 +591,7 @@ func (ib *inlineBuilder) text(s string, marks []Mark) {
 	if s == "" {
 		return
 	}
+	ib.texts++
 	for _, m := range marks {
 		if m.Type == MarkLink {
 			ib.linked++
@@ -678,8 +687,12 @@ func (ib *inlineBuilder) walk(in []*anchors.InlineNode, marks []Mark) {
 				ib.failed = true
 				break
 			}
+			before := ib.texts
 			if n.Name == "internal" && len(n.Attrs) == 0 {
 				ib.walk(n.Children, with(Mark{Type: MarkInternalPhrase}))
+				if ib.texts == before {
+					ib.failed = true
+				}
 				break
 			}
 			var attrs any
@@ -691,6 +704,9 @@ func (ib *inlineBuilder) walk(in []*anchors.InlineNode, marks []Mark) {
 				attrs = m
 			}
 			ib.walk(n.Children, with(Mark{Type: MarkDirective, Attrs: map[string]any{"name": n.Name, "attrs": attrs}}))
+			if ib.texts == before {
+				ib.failed = true // marks sit on text only: the directive would vanish
+			}
 		default: // image, or a kind the schema doesn't know
 			ib.failed = true
 		}
