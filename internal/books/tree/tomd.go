@@ -887,21 +887,36 @@ func codeSpan(s string, c inlineCtx) string {
 	if c.cell {
 		s = strings.ReplaceAll(s, "|", `\|`)
 	}
-	longest, run := 0, 0
-	for _, r := range s {
+	return spanOf(s)
+}
+
+// spanOf writes value as an inline code span with the shortest backtick run
+// CommonMark accepts: the smallest n >= 1 such that value holds no run of
+// exactly n backticks, padded with a space each side when value starts or ends
+// with a backtick or is space-padded and not all spaces.
+func spanOf(value string) string {
+	runs := map[int]bool{}
+	run := 0
+	for _, r := range value + "x" {
 		if r == '`' {
 			run++
-			longest = max(longest, run)
-		} else {
-			run = 0
+			continue
 		}
+		if run > 0 {
+			runs[run] = true
+		}
+		run = 0
 	}
-	f := strings.Repeat("`", longest+1)
-	if strings.HasPrefix(s, "`") || strings.HasSuffix(s, "`") ||
-		(strings.HasPrefix(s, " ") && strings.HasSuffix(s, " ") && strings.TrimSpace(s) != "") {
-		s = " " + s + " "
+	n := 1
+	for runs[n] {
+		n++
 	}
-	return f + s + f
+	f := strings.Repeat("`", n)
+	if strings.HasPrefix(value, "`") || strings.HasSuffix(value, "`") ||
+		(strings.HasPrefix(value, " ") && strings.HasSuffix(value, " ") && strings.TrimSpace(value) != "") {
+		value = " " + value + " "
+	}
+	return f + value + f
 }
 
 var (

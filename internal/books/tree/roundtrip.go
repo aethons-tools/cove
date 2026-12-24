@@ -46,8 +46,19 @@ var (
 	reColonLead = regexp.MustCompile(`^:{3,}`)
 )
 
-// NormalizeMarkdown applies the nine rules of the round trip's closed list to
-// src, a page at pagePath (books-tree.md, "Converting and the round trip").
+// NormalizeMarkdown applies the ten rules of the round trip's closed list to
+// src, a page at pagePath (books-tree.md, "Converting and the round trip"):
+//
+//  1. emphasis, strong and delete delimiters are dropped
+//  2. list markers become "* " or "N. " and task boxes "[x]"
+//  3. table lines lose their padding and delimiter rows their spelling
+//  4. a link to the page's own file name becomes a bare "#fragment"
+//  5. a BOM and CRLF line endings go
+//  6. backslash escapes and character references are resolved
+//  7. container fences of three or more colons become three
+//  8. each line is trimmed of outer white space
+//  9. blank lines go
+//  10. a code span's backtick run becomes the shortest one that is valid
 func NormalizeMarkdown(pagePath, src string) string {
 	// Rule 5, first so that offsets are those the parser reads.
 	src = strings.TrimPrefix(src, "\uFEFF")
@@ -62,6 +73,10 @@ func NormalizeMarkdown(pagePath, src string) string {
 		for _, n := range in {
 			if n.Start >= 0 && n.End <= len(src) && n.End > n.Start {
 				switch n.Kind {
+				case "inlineCode":
+					if e, ok := codeSpanEdit(src, n); ok {
+						point = append(point, e)
+					}
 				case "emphasis":
 					point = append(point, edit{n.Start, n.Start + 1, ""}, edit{n.End - 1, n.End, ""})
 				case "strong":
@@ -155,6 +170,28 @@ func NormalizeMarkdown(pagePath, src string) string {
 		}
 	}
 	return strings.Join(out, "\n")
+}
+
+// codeSpanEdit rewrites an inline code span n to the shortest valid delimiter
+// run (rule 10), with the padding that run needs.
+func codeSpanEdit(src string, n *anchors.InlineNode) (edit, bool) {
+	span := src[n.Start:n.End]
+	k := 0
+	for k < len(span) && span[k] == '`' {
+		k++
+	}
+	if k == 0 || len(span) < 2*k || strings.Count(span[len(span)-k:], "`") != k {
+		return edit{}, false
+	}
+	value := span[k : len(span)-k]
+	if len(value) >= 2 && value[0] == ' ' && value[len(value)-1] == ' ' && strings.TrimSpace(value) != "" {
+		value = value[1 : len(value)-1]
+	}
+	repl := spanOf(value)
+	if repl == span {
+		return edit{}, false
+	}
+	return edit{n.Start, n.End, repl}, true
 }
 
 // listMarkerEdits rewrites a list item's marker (rule 2).

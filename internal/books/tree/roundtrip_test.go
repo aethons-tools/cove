@@ -26,6 +26,8 @@ func TestNormalizeMarkdown(t *testing.T) {
 		{"6 references", "a &lt; b &#x3C; &amp;", "a < b < &", "a &lt; b", "a > b"},
 		{"7 fences", ":::::note\nx\n:::::", ":::note\nx\n:::", ":::note", "::note"},
 		{"8 whitespace", "  a b  \n   c  ", "a b\nc", "a b", "ab"},
+		{"10 code spans", "`` a `` and ````x```` and ```` `b` ````", "`a` and `x` and `` `b` ``", "`a`", "`b`"},
+		{"10 code span runs", "`` a`b ``", "``a`b``", "`` a`b ``", "`` a`c ``"},
 		{"9 blank lines", "a\n\n\n\nb\n", "a\nb", "a\nb", "ab"},
 	}
 	for _, tt := range tests {
