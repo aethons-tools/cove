@@ -1,5 +1,6 @@
 # Books as a block tree, requests as edits — design
 
+Issue: COV-1017.
 Agreed with the user in chat on 2026-12-23.
 Builds on the protophor-in-Jam design (`2026-12-21-protophor-in-jam-design.md`)
 and on specs (COV-977, COV-978: a request is a work item's spec, gated by approval).
