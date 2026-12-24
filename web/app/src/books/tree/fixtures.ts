@@ -54,6 +54,9 @@ const startOverlay = page(startInfo, heading, para("n2", [text("Hello.")]),
   para("n3", [text("Old words.", { type: "del", attrs: { req: "COV-1" } }), text("New words.", { type: "ins", attrs: { req: "COV-1" } })], mark),
   table(header, row("n6", [cell("one")]), row("n7", [cell("two")], { change: "new", req: "COV-1" })));
 
+const startGoal = page(startInfo, heading, para("n2", [text("Hello.")]), para("n3", [text("New words.")]),
+  table(header, row("n6", [cell("one")]), row("n7", [cell("two")])));
+
 const newInfo = { id: "p9", book: "help", path: "new.md", label: "new", title: "New page" };
 const newBody = [{ ...heading, attrs: attrs("n20", { level: 1 }), content: [text("New page")] }, para("n21", [text("All new.")])];
 const newPage = page(newInfo, ...newBody);
@@ -63,14 +66,17 @@ const books = page({ id: "p3", book: "help", path: "usage/books.md", label: "usa
 const overview = page({ id: "p4", book: "architecture", path: "index.md", label: "arch/index", title: "Overview" }, { ...heading, attrs: attrs("n30", { level: 1 }), content: [text("Overview")] }, para("n31", [text("The start.")]));
 
 const touching = (id: string) => treeView.requests.filter((r) => r.changes.some((c) => c.page === id));
-const entry = (p: TreePage, overlay?: TreePage): TreeBookPage => ({ page: p, ...(overlay && { overlay }), requests: touching(p.id) });
+const entry = (p: TreePage, overlay?: TreePage, goal?: TreePage, base?: TreePage): TreeBookPage =>
+  ({ page: p, ...(overlay && { overlay }), ...(goal && { goal }), ...(base && { base }), requests: touching(p.id) });
 
 // treePages are the pages the API serves, by `${pageID}?v=${v}`; a page the
 // version doesn't have isn't there.
+export const treeGoal = startGoal;
+
 export const treePages: Record<string, TreeBookPage> = {
   "p2?v=next": entry(start),
   "p2?v=goal": entry(start, startOverlay),
-  "p2?v=COV-1": entry(start, startOverlay),
+  "p2?v=COV-1": entry(start, startOverlay, startGoal, start),
   "p3?v=next": entry(books),
   "p3?v=goal": entry(books, books),
   "p3?v=COV-1": entry(books, books),
@@ -78,7 +84,7 @@ export const treePages: Record<string, TreeBookPage> = {
   "p4?v=goal": entry(overview, overview),
   "p4?v=COV-1": entry(overview, overview),
   "p9?v=goal": entry(newPage, newOverlay),
-  "p9?v=COV-1": entry(newPage, newOverlay),
+  "p9?v=COV-1": entry(newPage, newOverlay, newPage),
 };
 
 // treeRequest is COV-1 in full, at version.
@@ -90,9 +96,10 @@ export const treeRequest = (version = 1): TreeBookRequest => ({
 const status = { project: "jam", mapMissing: true, fetched: "2026-12-21T10:00:00Z", outside: [], agents: [], tickets: [] } as unknown as StatusView;
 
 // serveTree answers the tree view's API for the test, and records the writes.
-export function serveTree(opts: { view?: TreeBooksView; pages?: Record<string, TreeBookPage>; request?: TreeBookRequest } = {}): { posted: { path: string; body: unknown }[] } {
+export function serveTree(opts: { view?: TreeBooksView; pages?: Record<string, TreeBookPage>; request?: TreeBookRequest | (() => TreeBookRequest); answer?: (path: string, body: BookRequestEdit) => Response | undefined } = {}): { posted: { path: string; body: unknown }[] } {
   const posted: { path: string; body: unknown }[] = [];
-  const { view = treeView, pages = treePages, request = treeRequest() } = opts;
+  const { view = treeView, pages = treePages, request: given = treeRequest(), answer } = opts;
+  const current = () => (typeof given === "function" ? given() : given);
   server.use(
     http.get("/app/user/api/rail", () => HttpResponse.json({ unreadTotal: 0, me: [], work: [], agents: [], history: [] })),
     http.get("/app/user/api/projects/jam/books", () => HttpResponse.json(view)),
@@ -101,11 +108,12 @@ export function serveTree(opts: { view?: TreeBooksView; pages?: Record<string, T
       return p ? HttpResponse.json(p) : HttpResponse.json({ error: "no such page" }, { status: 404 });
     }),
     http.get("/app/user/api/projects/jam/books/requests/:id", ({ params }) =>
-      params.id === request.id ? HttpResponse.json(request) : HttpResponse.json({ error: "no" }, { status: 404 })),
+      params.id === current().id ? HttpResponse.json(current()) : HttpResponse.json({ error: "no" }, { status: 404 })),
     http.post("/app/user/api/projects/jam/books/requests/:id/:move", async ({ request: r, params }) => {
       const body = (await r.json().catch(() => ({}))) as BookRequestEdit;
-      posted.push({ path: `/${String(params.id)}/${String(params.move)}`, body });
-      return HttpResponse.json(request);
+      const path = `/${String(params.id)}/${String(params.move)}`;
+      posted.push({ path, body });
+      return answer?.(path, body) ?? HttpResponse.json(current());
     }),
     http.get("/app/user/api/projects/jam/status", () => HttpResponse.json(status)),
   );

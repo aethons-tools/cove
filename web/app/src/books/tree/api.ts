@@ -11,9 +11,12 @@ const project = (p: string) => `projects/${encodeURIComponent(p)}/books`;
 export const isTree = (v: BooksView | TreeBooksView): v is TreeBooksView => v.model === "tree";
 
 // useTreePage is a page by its id, in version v: next, goal, or a request's id.
-export const useTreePage = (p: string, pageID: string, v: string) => useQuery<TreeBookPage, ApiError>({
+export const treePageQuery = (p: string, pageID: string, v: string) => ({
   queryKey: ["books", p, "tree-page", pageID, v],
   queryFn: () => apiGet<TreeBookPage>(`${project(p)}/pages/${encodeURIComponent(pageID)}?v=${encodeURIComponent(v)}`),
+});
+export const useTreePage = (p: string, pageID: string, v: string) => useQuery<TreeBookPage, ApiError>({
+  ...treePageQuery(p, pageID, v),
   enabled: pageID !== "",
 });
 

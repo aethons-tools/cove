@@ -1,4 +1,4 @@
-import { Anchor, Badge, Button, Group, Stack, Text, Title } from "@mantine/core";
+import { Alert, Anchor, Badge, Button, Group, Stack, Text, Title } from "@mantine/core";
 import { useState } from "react";
 import type { TreeChange } from "../../api/tree";
 import type { TreeBookRequest } from "../../api/types";
@@ -7,16 +7,12 @@ import { ChangeList } from "../ChangeList";
 import { stateOf } from "../PagePanel";
 import { BooksLink } from "../where";
 import { editTreeRequest, moveTreeRequest } from "./api";
+import type { TreeEditing } from "./useTreeEdit";
 
 type Move = "propose" | "approve" | "apply" | "remove";
 const MOVES: { move: Move; label: string }[] = [
   { move: "propose", label: "Propose" }, { move: "approve", label: "Approve" }, { move: "apply", label: "Apply" }, { move: "remove", label: "Remove" },
 ];
-
-// TreePanelEdit is what the panel needs of an edit session (Task 9's
-// TreeEditing): keepPage settles every stale edit on a page by resending it
-// whole on the next Save.
-export type TreePanelEdit = { keepPage(pageID: string): void } | null;
 
 // TreeRequestPanel is the page panel's place while a spec is shown on a tree
 // project: what RequestPanel shows, with the change list in place of the
@@ -24,7 +20,7 @@ export type TreePanelEdit = { keepPage(pageID: string): void } | null;
 export function TreeRequestPanel({ project, request, edit, href, onMoved }: {
   project: string;
   request: TreeBookRequest;
-  edit: TreePanelEdit;
+  edit: TreeEditing | null;
   href: (c: TreeChange) => string | undefined;
   onMoved: (r: TreeBookRequest) => void;
 }) {
@@ -33,6 +29,7 @@ export function TreeRequestPanel({ project, request, edit, href, onMoved }: {
   const check = stateOf(request.state);
   const errors = (request.state?.errors ?? 0) > 0 || request.findings.some((f) => f.level === "error");
   const building = request.lifecycle === "building";
+  const editing = !!edit && edit.session?.id === request.id;
   const others = [...new Set([...(request.state?.conflicts ?? []), ...(request.state?.notAfter ?? [])])].filter((id) => !request.after.includes(id));
   const stale = request.findings.filter((f) => f.code === "stale");
   const listed = request.findings.filter((f) => !(f.code === "stale" && f.node));
@@ -122,7 +119,7 @@ export function TreeRequestPanel({ project, request, edit, href, onMoved }: {
           <Group gap={6} mt={4}>
             {others.map((id) => (
               <Button key={id} size="compact-xs" variant="default" loading={busy === `after-${id}`} disabled={!!busy}
-                onClick={() => void run(`after-${id}`, () => editTreeRequest(project, request.id, { version: request.version, ops: [{ op: "fields", after: [...request.after, id] }] }))}>
+                onClick={() => void (editing ? edit.writeAfter(id) : run(`after-${id}`, () => editTreeRequest(project, request.id, { version: request.version, ops: [{ op: "fields", after: [...request.after, id] }] })))}>
                 Write after {id}
               </Button>
             ))}
@@ -133,16 +130,36 @@ export function TreeRequestPanel({ project, request, edit, href, onMoved }: {
         <Title order={6}>Changes</Title>
         <ChangeList changes={request.changes} href={href} label="Changes" />
       </section>
-      <section>
-        <Group gap={6}>
-          {MOVES.filter(({ move: m }) => request.moves.includes(m)).map(({ move: m, label }) => (
-            <Button key={m} size="xs" variant={m === "approve" ? "filled" : "default"} loading={busy === m}
-              disabled={!!busy || (m === "approve" && errors)} title={m === "approve" && errors ? "Fix the spec's errors first" : undefined}
-              onClick={() => void run(m, () => moveTreeRequest(project, request.id, m, request.version))}>{label}</Button>
-          ))}
-        </Group>
-        {failed && <Text size="sm" c="red" role="alert" mt={6}>{failed}</Text>}
-      </section>
+      {editing
+        ? (
+          <section>
+            {edit.conflict && (
+              <Alert color="orange" p="xs" mb="xs" role="alert" title="Someone else saved this spec">
+                <Text size="sm">{edit.conflict}</Text>
+                <Button size="compact-xs" mt={6} onClick={() => void edit.reload()}>Reload</Button>
+              </Alert>
+            )}
+            {edit.refused && <Text size="sm" c="red" role="alert" mb="xs">{edit.refused.message}</Text>}
+            {edit.refused?.page && <Text size="xs" c="red" mb="xs">Jam refused the edit: it shows on the page. Change the page to save again.</Text>}
+            <Group gap={6} justify="flex-end">
+              <Button size="xs" variant="default" onClick={edit.cancel}>Cancel</Button>
+              <Button size="xs" loading={edit.saving} disabled={!edit.dirty || !!edit.refused || !!edit.conflict} onClick={() => void edit.save()}>Save</Button>
+            </Group>
+          </section>
+        )
+        : (
+          <section>
+            <Group gap={6}>
+              {edit && request.moves.includes("edit") && <Button size="xs" variant="default" onClick={() => edit.start(request)}>Edit</Button>}
+              {MOVES.filter(({ move: m }) => request.moves.includes(m)).map(({ move: m, label }) => (
+                <Button key={m} size="xs" variant={m === "approve" ? "filled" : "default"} loading={busy === m}
+                  disabled={!!busy || (m === "approve" && errors)} title={m === "approve" && errors ? "Fix the spec's errors first" : undefined}
+                  onClick={() => void run(m, () => moveTreeRequest(project, request.id, m, request.version))}>{label}</Button>
+              ))}
+            </Group>
+            {failed && <Text size="sm" c="red" role="alert" mt={6}>{failed}</Text>}
+          </section>
+        )}
     </Stack>
   );
 }
