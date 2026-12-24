@@ -170,10 +170,12 @@ func (u *Units) interval() time.Duration {
 	return cfg.PollInterval
 }
 
-// unitsPass is one pass: the config it started with.
+// unitsPass is one pass: the config it started with, and the specs it
+// has read (nil without requests).
 type unitsPass struct {
 	*Units
-	cfg UnitsConfig
+	cfg   UnitsConfig
+	specs *jam.SpecCache
 }
 
 // Pass makes one pass now: sweep → list ready → gate → dedup → cap → claim
@@ -182,6 +184,9 @@ func (u *Units) Pass(ctx context.Context) {
 	u.mu.Lock()
 	u.lastPoll = u.now()
 	p := unitsPass{Units: u, cfg: u.cfg}
+	if u.requests != nil {
+		p.specs = jam.NewSpecCache(u.requests)
+	}
 	u.mu.Unlock()
 	p.run(ctx)
 }
@@ -286,10 +291,10 @@ func (p unitsPass) unblocked(s jam.UnitState) bool {
 // of any unit over it is draft or proposed (specs.md, "The approval gate").
 // A spec that can't be read holds s until a later pass.
 func (p unitsPass) approved(ctx context.Context, s jam.UnitState) bool {
-	if p.requests == nil {
+	if p.specs == nil {
 		return true
 	}
-	_, held, err := jam.HoldingSpec(ctx, p.units, p.requests, s)
+	_, held, err := jam.HoldingSpec(ctx, p.units, p.specs, s)
 	if err != nil {
 		p.log.Warn("requisitioner: reading a unit's spec failed; holding it", "unit", s.Ref.Key, "err", err.Error())
 		return false
