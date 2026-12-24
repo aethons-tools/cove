@@ -28,6 +28,7 @@ var (
 	_ jam.ImageTagger      = (*Router)(nil)
 	_ jam.KitDraftBuilder  = (*Router)(nil)
 	_ jam.ImageFactsReader = (*Router)(nil)
+	_ jam.DockerChecker    = (*Router)(nil)
 
 	_ jam.ManagedDraftBuilder = (*Router)(nil)
 	_ jam.ManagedImageReader  = (*Router)(nil)

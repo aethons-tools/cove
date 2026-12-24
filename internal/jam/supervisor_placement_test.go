@@ -19,6 +19,7 @@ type placingFake struct {
 	order         []string
 	by            map[string]*fakeLauncher
 	avail         map[string]bool
+	docker        map[string]bool // the managers with docker; nil = none
 }
 
 func newPlacingFake(names ...string) *placingFake {
@@ -50,6 +51,10 @@ func (p *placingFake) RaiseOn(ctx context.Context, spec RaiseSpec, creds LaunchC
 			reasons = append(reasons, n+": "+ErrManagerUnavailable.Error())
 			continue
 		}
+		if spec.Docker && !p.docker[n] {
+			reasons = append(reasons, n+": "+ErrDockerNotEnabled.Error())
+			continue
+		}
 		loc, err := fl.Raise(ctx, spec.On(n), creds)
 		if errors.Is(err, ErrKitNotReady) {
 			return Placed{}, &KitNotReadyError{Manager: n}
@@ -79,6 +84,10 @@ func (p *placingFake) ImageTagOn(m string, ref KitRef) string {
 }
 
 func (p *placingFake) HasManager(name string) bool { _, ok := p.by[name]; return ok }
+
+func (p *placingFake) LacksDocker(name string) bool {
+	return p.HasManager(name) && p.avail[name] && !p.docker[name]
+}
 
 func withDefaultKit(t *testing.T, sup *Supervisor, store Store) KitRef {
 	t.Helper()

@@ -113,7 +113,8 @@ func (r *Router) rank(names []string, strategy string) []string {
 // returns ctx's error. If none accepts, it waits (until a Kick, the poll tick,
 // the placement timeout or ctx) and tries again, ranking afresh. An
 // unregistered named manager fails at once; an unregistered name in the role's
-// list is skipped. A manager needing its kit prepared fails with
+// list is skipped. A raise whose kit asks for docker skips each manager
+// without it ("docker not enabled"). A manager needing its kit prepared fails with
 // KitNotReadyError. Each manager is sent spec as raised there (RaiseSpec.On).
 func (r *Router) RaiseOn(ctx context.Context, spec jam.RaiseSpec, creds jam.LaunchCreds) (jam.Placed, error) {
 	for _, name := range spec.Placement.Managers {
@@ -134,6 +135,10 @@ func (r *Router) RaiseOn(ctx context.Context, spec jam.RaiseSpec, creds jam.Laun
 			}
 			if !m.Available() {
 				reasons = append(reasons, name+": unavailable")
+				continue
+			}
+			if spec.Docker && !hasDocker(m) {
+				reasons = append(reasons, name+": "+jam.ErrDockerNotEnabled.Error())
 				continue
 			}
 			if st := backoff[name]; st != nil && r.now().Before(st.next) {
@@ -184,6 +189,25 @@ func (r *Router) RaiseOn(ctx context.Context, spec jam.RaiseSpec, creds jam.Laun
 		r.waiters.Add(-1)
 		timer.Stop()
 	}
+}
+
+// DockerReporter is optionally implemented by a Manager that can run docker
+// inside the sandbox; a Manager that does not implement it has none.
+type DockerReporter interface {
+	Docker() bool // false while disconnected
+}
+
+// hasDocker reports whether m can run docker inside the sandbox now.
+func hasDocker(m Manager) bool {
+	d, ok := m.(DockerReporter)
+	return ok && d.Docker()
+}
+
+// LacksDocker reports whether the named manager is connected without docker;
+// false for one not registered or not connected.
+func (r *Router) LacksDocker(name string) bool {
+	m, ok := r.get(name)
+	return ok && m.Available() && !hasDocker(m)
 }
 
 // PrepareKitOn prepares def on the named manager.

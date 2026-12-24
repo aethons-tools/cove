@@ -479,6 +479,9 @@ func TestHubKeepsDockerWhileConnected(t *testing.T) {
 	if st := e.status(t, "m1"); !st.Docker {
 		t.Fatalf("connected with docker: status = %+v", st)
 	}
+	if e.router.LacksDocker("m1") {
+		t.Fatal("connected with docker: the router places docker kits elsewhere")
+	}
 	stop()
 	eventually(t, "disconnected", func() bool { return !e.status(t, "m1").Connected })
 	if st := e.status(t, "m1"); st.Docker {
@@ -490,6 +493,9 @@ func TestHubKeepsDockerWhileConnected(t *testing.T) {
 	eventually(t, "reconnected", func() bool { return e.available("m1") })
 	if st := e.status(t, "m1"); st.Docker {
 		t.Fatalf("connected without docker: status = %+v", st)
+	}
+	if !e.router.LacksDocker("m1") {
+		t.Fatal("connected without docker: the router would place a docker kit there")
 	}
 }
 

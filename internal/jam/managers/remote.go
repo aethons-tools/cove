@@ -16,6 +16,7 @@ import (
 
 var (
 	_ fleet.Manager        = (*Remote)(nil)
+	_ fleet.DockerReporter = (*Remote)(nil)
 	_ jam.StateKeeper      = (*Remote)(nil)
 	_ jam.ImageTagger      = (*Remote)(nil)
 	_ jam.KitDraftBuilder  = (*Remote)(nil)
@@ -49,6 +50,14 @@ func (r *Remote) Available() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.cur != nil
+}
+
+// Docker reports whether the manager, connected now, can run docker inside
+// the sandbox (its Hello said so).
+func (r *Remote) Docker() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.cur != nil && r.cur.docker
 }
 
 // attach makes c current and clears the tag cache. It returns the conn c

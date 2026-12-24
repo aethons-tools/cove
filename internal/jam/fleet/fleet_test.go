@@ -19,6 +19,7 @@ type fakeManager struct {
 	availCalls atomic.Int32
 	owners     []string
 	asm        string // ImageTag result
+	docker     bool   // Docker result: it can run docker inside the sandbox
 
 	notReadyOnce atomic.Bool  // the next Raise reports jam.ErrKitNotReady
 	prepareState jam.KitState // what PrepareKit reports
@@ -40,6 +41,7 @@ func newFake(name string) *fakeManager {
 }
 
 func (f *fakeManager) Name() string { return f.name }
+func (f *fakeManager) Docker() bool { return f.docker }
 func (f *fakeManager) Available() bool {
 	f.availCalls.Add(1)
 	return f.avail.Load()

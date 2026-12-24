@@ -61,6 +61,7 @@ type fakeOps struct {
 	status      backend.State
 	statusErr   error
 	runErr      error
+	runDocker   bool // RunEphemeral's docker: Sysbox, the cache volume and systemd
 
 	// KitImageBuilder scripting/recording.
 	builds       int
@@ -93,7 +94,7 @@ type stageCall struct {
 
 func (f *fakeOps) RunEphemeral(image, digest, name string, labels []string, dns, addHosts []string, hostIP string, docker bool, mounts ...backend.Mount) (backend.Instance, error) {
 	f.ran, f.runName, f.runImage, f.runDigest, f.runAddHost, f.runMounts = true, name, image, digest, addHosts, mounts
-	f.runLabels, f.runHostIP = labels, hostIP
+	f.runLabels, f.runHostIP, f.runDocker = labels, hostIP, docker
 	if f.runErr != nil {
 		return backend.Instance{}, f.runErr
 	}
@@ -460,6 +461,40 @@ func TestRaiseFailureKeepsStateVolumes(t *testing.T) {
 	}
 	if ops.removed != "jam-studio-s1" || len(ops.volsRemoved) != 0 {
 		t.Fatalf("removed=%q volsRemoved=%v; want the container only", ops.removed, ops.volsRemoved)
+	}
+}
+
+// Only a studio whose kit asks for docker runs with it (Sysbox, the cache
+// volume, systemd); one whose kit doesn't runs unchanged on any manager. A
+// docker ask on a manager without docker is refused before any container.
+func TestRaiseDockerOnlyWhenKitAsks(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		manager, kit    bool
+		wantRun, wantOn bool
+	}{
+		{"kit asks, manager has it", true, true, true, true},
+		{"kit doesn't ask, manager has it", true, false, true, false},
+		{"kit doesn't ask, manager lacks it", false, false, true, false},
+		{"kit asks, manager lacks it", false, true, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops := &fakeOps{}
+			l := New(Config{
+				Ops: ops, Runner: &runner.Fake{}, JamHost: "h", RuntimeAddr: "h:443", IdentityFile: "k", KnownHostsDir: "/kh",
+				Inventory: readyInv(), Docker: tc.manager, sleep: func(time.Duration) {},
+			})
+			_, err := l.Raise(context.Background(), jam.RaiseSpec{ActorID: "s1", Kit: testKitRef, Docker: tc.kit}, jam.LaunchCreds{})
+			if tc.wantRun != (err == nil) {
+				t.Fatalf("raise = %v, want success %v", err, tc.wantRun)
+			}
+			if !tc.wantRun && !errors.Is(err, jam.ErrDockerNotEnabled) {
+				t.Fatalf("raise = %v, want ErrDockerNotEnabled", err)
+			}
+			if ops.ran != tc.wantRun || ops.runDocker != tc.wantOn {
+				t.Fatalf("ran=%v docker=%v, want ran=%v docker=%v", ops.ran, ops.runDocker, tc.wantRun, tc.wantOn)
+			}
+		})
 	}
 }
 

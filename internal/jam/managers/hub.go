@@ -442,6 +442,7 @@ func (h *Hub) admit(name, hash string, hello *managerpb.Hello, c *conn, send fun
 		return nil, nil, status.Error(codes.Internal, "register manager")
 	}
 	h.live[name] = c
+	c.docker = hello.GetDocker()
 	var host *jam.HostStats // the last report's, until the manager reports again
 	if old := h.status[name]; old != nil {
 		host = old.Host

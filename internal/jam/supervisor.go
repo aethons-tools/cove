@@ -107,9 +107,18 @@ type RaiseSpec struct {
 	// Placement is where a raise may land: managers in preference order, and how long to look.
 	Placement Placement
 	// MovedFrom is the manager a recovery's re-raise moves the session off,
-	// because its role's placement no longer lists it; "" = no move. The
+	// because its role's placement no longer lists it or it lacks the docker
+	// the session's kit asks for; "" = no move. The
 	// launcher placing the raise tells the new studio (On).
 	MovedFrom string
+	// moveReason is why MovedFrom no longer holds the session ("" = its
+	// role's placement no longer lists it).
+	moveReason string
+	// Docker is whether the studio's kit asks for docker inside the sandbox:
+	// the raise is placed only on a manager that has docker, which runs the
+	// studio under Sysbox. Supervisor.Raise always fills it from the kit,
+	// overriding any caller-set value.
+	Docker bool
 }
 
 // On is spec as raised on manager: a moved session's prompt opens with the
@@ -118,10 +127,14 @@ func (spec RaiseSpec) On(manager string) RaiseSpec {
 	if spec.MovedFrom == "" || spec.MovedFrom == manager {
 		return spec
 	}
-	note := fmt.Sprintf("Jam moved this session from manager %s to manager %s: its studio was replaced, and role %s's placement no longer lists %s. "+
+	reason := spec.moveReason
+	if reason == "" {
+		reason = fmt.Sprintf("role %s's placement no longer lists %s", spec.Role, spec.MovedFrom)
+	}
+	note := fmt.Sprintf("Jam moved this session from manager %s to manager %s: its studio was replaced, and %s. "+
 		"Its earlier conversation and workspace stayed on %s; this studio starts with empty state. "+
 		"Read your inbox, and your work log if you have one, to pick up where the session left off.",
-		spec.MovedFrom, manager, spec.Role, spec.MovedFrom, spec.MovedFrom)
+		spec.MovedFrom, manager, reason, spec.MovedFrom)
 	spec.Prompt = strings.TrimSpace(note + "\n\n" + spec.Prompt)
 	return spec
 }
@@ -507,7 +520,7 @@ func (s *Supervisor) Raise(ctx context.Context, spec RaiseSpec) (Instance, strin
 	}
 	// A standing session lives on one manager: pin it before enrolling, so a
 	// refusal leaves nothing to roll back.
-	pin, err := s.applyStandingPin(&spec, projectID, projectOK, placeRole.Placement)
+	pin, err := s.applyStandingPin(&spec, projectID, projectOK, placeRole, placeRoleOK)
 	if err != nil {
 		return Instance{}, "", "", err
 	}
@@ -595,6 +608,8 @@ func (s *Supervisor) Raise(ctx context.Context, spec RaiseSpec) (Instance, strin
 			spec.Kit, def = d.Ref, &d
 		}
 	}
+	// The kit, not the caller, asks for docker.
+	spec.Docker = def != nil && def.Kit.Docker
 	bundle := s.compileContext(spec, actor, spec.Kit, def, nil)
 	s.logContextWarnings(spec.ActorID, bundle)
 	spec.Context = &bundle
@@ -1019,18 +1034,15 @@ type standingPin struct {
 // a standing, named raise through a PlacingLauncher is pinned; others pass
 // untouched. A pin the request excludes fails (ErrPinExcluded); a pin to a
 // manager that is no longer configured, or that the role's placement no longer
-// lists, is cleared, so the session places fresh.
-func (s *Supervisor) applyStandingPin(spec *RaiseSpec, project ident.ID, projectOK bool, placement PlacementPolicy) (standingPin, error) {
-	pl, ok := s.launcher.(PlacingLauncher)
+// lists, or that lacks the docker the role's kit asks for, is cleared, so the
+// session places fresh.
+func (s *Supervisor) applyStandingPin(spec *RaiseSpec, project ident.ID, projectOK bool, role Role, roleOK bool) (standingPin, error) {
+	_, ok := s.launcher.(PlacingLauncher)
 	if !ok || !projectOK || spec.SessionKind != SessionKindStanding || spec.Name == "" {
 		return standingPin{}, nil
 	}
 	pin := s.store.StandingSessionManager(project, spec.Role, spec.Name)
-	if pin != "" && (!pl.HasManager(pin) || !placement.Lists(pin)) {
-		why := "is not configured"
-		if pl.HasManager(pin) {
-			why = "is not in its role's placement"
-		}
+	if why := s.stalePin(pin, spec.Project, role, roleOK); why != "" {
 		if s.log != nil {
 			s.log.Warn("standing session's pinned manager "+why+"; placing fresh, state not carried over",
 				"id", spec.ActorID, "project", spec.Project, "role", spec.Role, "name", spec.Name, "pin", pin)
@@ -1048,6 +1060,37 @@ func (s *Supervisor) applyStandingPin(spec *RaiseSpec, project ident.ID, project
 	}
 	spec.Placement.Managers = []string{pin}
 	return standingPin{track: true, manager: pin}, nil
+}
+
+// stalePin says why a standing session can no longer run on pin, its pinned
+// manager ("" = it still can, or there is no pin): the manager is not
+// configured, the role's placement leaves it out, or it lacks the docker the
+// role's kit asks for.
+func (s *Supervisor) stalePin(pin, project string, role Role, roleOK bool) string {
+	pl, _ := s.launcher.(PlacingLauncher)
+	switch {
+	case pin == "" || pl == nil:
+		return ""
+	case !pl.HasManager(pin):
+		return "is not configured"
+	case !role.Placement.Lists(pin):
+		return "is not in its role's placement"
+	case roleOK && s.lacksDocker(project, role, pin):
+		return "has no docker, which its kit asks for"
+	}
+	return ""
+}
+
+// lacksDocker reports whether manager is connected without docker while
+// role's kit asks for it. A disconnected manager does not lack it: its docker
+// is known only once it connects again.
+func (s *Supervisor) lacksDocker(project string, role Role, manager string) bool {
+	dc, ok := s.launcher.(DockerChecker)
+	if !ok || !dc.LacksDocker(manager) {
+		return false
+	}
+	d, have, err := s.raiseKit(project, role)
+	return err == nil && have && d.Kit.Docker
 }
 
 // raiseOn raises through the launcher, recording which manager hosts the cove
@@ -1180,7 +1223,7 @@ func (s *Supervisor) prepareKitAndRetry(ctx context.Context, manager string, spe
 		// carries its ref and a context compiled from it, and the caller records
 		// its chain.
 		if d.Ref != spec.Kit {
-			spec.Kit = d.Ref
+			spec.Kit, spec.Docker = d.Ref, d.Kit.Docker
 			bundle := s.compileContext(*spec, actor, spec.Kit, &d, nil)
 			s.logContextWarnings(spec.ActorID, bundle)
 			spec.Context = &bundle
