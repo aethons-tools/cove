@@ -911,7 +911,7 @@ func (s *Supervisor) raiseDraft(ctx context.Context, spec RaiseSpec, role Role) 
 	}
 	candidates := spec.Placement.Managers
 	if len(candidates) == 0 {
-		candidates = spec.Placement.Role // the role's list bounds the build too
+		candidates = s.draftCandidates(spec.Placement)
 	}
 	img, manager, objs, err := s.draftBuilds.Ensure(ctx, def, ref, "studio raise "+spec.Name, candidates)
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
@@ -923,6 +923,32 @@ func (s *Supervisor) raiseDraft(ctx context.Context, spec RaiseSpec, role Role) 
 		return draftRaise{}, err
 	}
 	return draftRaise{def: def, ref: ref, objs: objs, image: img, manager: manager}, nil
+}
+
+// ManagerRanker is optionally implemented by a ManagedDraftBuilder that
+// ranks managers by a placement strategy (fleet.Router), as a normal raise's
+// placement does.
+type ManagerRanker interface {
+	// RankManagers orders names by strategy, ties keeping their order.
+	RankManagers(names []string, strategy string) []string
+}
+
+// draftCandidates is a draft studio's build candidates when the raise names
+// no manager: the role's list (the draft-capable managers when it has none),
+// ranked by the role's strategy if the builder ranks. nil = any, in the
+// builder's order.
+func (s *Supervisor) draftCandidates(p Placement) []string {
+	r, ok := s.draftBuilds.builder.(ManagerRanker)
+	if !ok {
+		return p.Role // the role's list bounds the build too
+	}
+	names := p.Role
+	if len(names) == 0 {
+		if names = s.draftBuilds.builder.DraftManagers(); len(names) == 0 {
+			return nil
+		}
+	}
+	return r.RankManagers(names, p.Strategy)
 }
 
 // keepDraftTree re-stores a draft studio's tree should GC have collected

@@ -381,3 +381,54 @@ func TestDraftStudioPlacedOnBuilder(t *testing.T) {
 		t.Fatalf("m1 builds = %d, image %q", fm.by["m1"].builds(), inst.ImageTag)
 	}
 }
+
+// rankingDraft is a fakeManagedDraft that ranks managers: the spread strategy
+// reverses them, any other keeps them.
+type rankingDraft struct {
+	*fakeManagedDraft
+	strategies []string
+}
+
+func (r *rankingDraft) RankManagers(names []string, strategy string) []string {
+	r.strategies = append(r.strategies, strategy)
+	out := slices.Clone(names)
+	if strategy == PlacementSpread {
+		slices.Reverse(out)
+	}
+	return out
+}
+
+// A draft studio's build follows the role's placement strategy, as a normal
+// raise does: spread ranks m2 first, from the role's list or, with none, from
+// every draft-capable manager.
+func TestDraftStudioFollowsRoleStrategy(t *testing.T) {
+	for name, managers := range map[string][]string{"role list": {"m1", "m2"}, "no list": nil} {
+		t.Run(name, func(t *testing.T) {
+			p := newPlacingFake("m1", "m2")
+			sup, store, _ := supTestKit(t, p)
+			mustEnsure(t, store, "my-app", studio.StudioKit{Kind: studio.Kind, Prompt: "leaf"})
+			role := Role{Name: "dev", Kit: "my-app", Scope: Scope{Destinations: []string{"anthropic"}, TTL: time.Hour},
+				Placement: PlacementPolicy{Strategy: PlacementSpread, Managers: managers}}
+			if err := store.PutRole("default", role); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := OpenKitDraft(store, "my-app", 0, "op", draftNow); err != nil {
+				t.Fatal(err)
+			}
+			fm := &rankingDraft{fakeManagedDraft: newFakeManagedDraft("m1", "m2")}
+			ctx, cancel := context.WithCancel(context.Background())
+			t.Cleanup(cancel)
+			sup.SetKitDraftBuilds(NewKitDraftBuilds(ctx, store, fm, slog.New(slog.DiscardHandler)))
+			inst, _, _, err := sup.Raise(context.Background(), RaiseSpec{ActorID: "d1", Project: "default", Role: "dev", Name: "d1", KitDraft: "my-app"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if inst.Manager != "m2" || fm.by["m2"].builds() != 1 || fm.by["m1"].builds() != 0 {
+				t.Fatalf("manager %q, builds m1=%d m2=%d", inst.Manager, fm.by["m1"].builds(), fm.by["m2"].builds())
+			}
+			if !slices.Equal(fm.strategies, []string{PlacementSpread}) {
+				t.Fatalf("ranked by %v", fm.strategies)
+			}
+		})
+	}
+}

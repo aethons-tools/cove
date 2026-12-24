@@ -35,7 +35,7 @@ func kvs(xs []kv) []KV {
 func kitViewOf(v kitView) KitView {
 	out := KitView{N: v.N, ParseErr: v.ParseErr, RawShown: jam.SetupDisplayText(v.RawShown), Masked: v.Masked, Hidden: v.Hidden, YAML: v.YAML,
 		Base: v.Base, Image: v.Image, Egress: append([]string{}, v.Egress...), Ceiling: append([]string{}, v.Ceiling...), Excluded: append([]string{}, v.Excluded...),
-		BuildArgs: kvs(v.BuildArgs), Secrets: kvs(v.Secrets), MCPServers: kvs(v.MCPServers), Notes: kvs(v.Notes), Prompt: v.Prompt, Digest: v.Digest}
+		BuildArgs: kvs(v.BuildArgs), Secrets: kvs(v.Secrets), MCPServers: kvs(v.MCPServers), Notes: kvs(v.Notes), Prompt: v.Prompt, Docker: v.Docker, Digest: v.Digest}
 	out.PushText = v.PushYAML
 	if v.ParseErr != "" {
 		out.PushText = v.PushRaw // never the hidden placeholder: "" when hidden

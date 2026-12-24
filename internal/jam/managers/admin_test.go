@@ -18,7 +18,7 @@ import (
 func adminServer(t *testing.T, insts []jam.Instance) *httptest.Server {
 	t.Helper()
 	store := jam.NewMemStore()
-	hub := NewHub(Config{Store: store, Router: fleet.New(nil), Version: "v1", Log: slog.New(slog.DiscardHandler),
+	hub := NewHub(Config{Store: store, Router: fleet.New(nil), Log: slog.New(slog.DiscardHandler),
 		Instances: func() []jam.Instance { return insts }})
 	if err := hub.Start(); err != nil {
 		t.Fatal(err)

@@ -3,7 +3,7 @@ import type { DraftPage, DraftView, KitDetail, KitView } from "../api/types";
 export const kitView = (v: Partial<KitView> = {}): KitView => ({
   n: 2, parseErr: "", rawShown: "", masked: false, hidden: false, pushText: "kind: studio\nprompt: two\n", yaml: "kind: studio\nprompt: two\n",
   base: "blessed default", image: "", egress: ["github.com"], ceiling: ["github.com"], excluded: [], buildArgs: [], secrets: [], mcpServers: [], notes: [],
-  prompt: "two", digest: "abc123def456", ...v,
+  prompt: "two", docker: false, digest: "abc123def456", ...v,
 });
 
 export const kit = (k: Partial<KitDetail> = {}): KitDetail => ({

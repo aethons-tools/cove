@@ -48,7 +48,7 @@ export function KitsPage() {
         <Card withBorder mt="xs">
           <EditForm submit="Create kit" onSubmit={() => create.mutateAsync(undefined)}>
             <TextInput label="Kit name" description="tag-safe: letters, digits, _ . -" required pattern="[A-Za-z0-9_.\-]+" autoComplete="off" value={name} onChange={(e) => setName(e.currentTarget.value)} />
-            <Textarea label="Studio kit YAML" description="kind: studio with base, egress, build-args, secrets, prompt — no name: (the kit name above names it)" required autosize minRows={8}
+            <Textarea label="Studio kit YAML" description="kind: studio with base, egress, build-args, secrets, prompt, docker — no name: (the kit name above names it)" required autosize minRows={8}
               spellCheck={false} styles={{ input: mono }} placeholder={"kind: studio\negress: [github.com]\nprompt: You work on …"} value={config} onChange={(e) => setConfig(e.currentTarget.value)} />
           </EditForm>
         </Card>

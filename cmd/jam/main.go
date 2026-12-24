@@ -2217,7 +2217,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	var managerHub *managers.Hub
 	runSup := func() { go sup.Run(context.Background()) }
 	if cfg.Runtime.StudioManagers {
-		managerHub = managers.NewHub(managers.Config{Store: st, Router: built.router, Reconciler: sup, Version: version, SSHUserCA: sshUserCA, Log: log, Conditions: conds})
+		managerHub = managers.NewHub(managers.Config{Store: st, Router: built.router, Reconciler: sup, SSHUserCA: sshUserCA, Log: log, Conditions: conds})
 		if err := startManagers(managerHub, runSup); err != nil {
 			fmt.Fprintln(stderr, "jam: studio managers:", err)
 			return 1
@@ -3564,10 +3564,10 @@ func collabLabel(v, def string) string {
 }
 
 // placementManagersLabel shows a role's placement managers, comma-joined;
-// "all" when it lists none (every manager, in order).
+// "(any)" when it lists none (every manager may take it).
 func placementManagersLabel(m []string) string {
 	if len(m) == 0 {
-		return "all"
+		return "(any)"
 	}
 	return strings.Join(m, ",")
 }
