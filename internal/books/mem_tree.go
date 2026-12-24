@@ -369,7 +369,7 @@ func (m *Mem) SetTreeRequestState(_ context.Context, project, id string, s State
 	switch {
 	case !ok:
 		return TreeRequest{}, ErrNotFound
-	case !CanSet(r.State, s):
+	case !CanSet(r.State, s) && !(s == Removed && CanMove(r.State, s)):
 		return TreeRequest{}, ErrState
 	}
 	r.State = s

@@ -752,6 +752,11 @@ func (s *BookRequests) postAs(p Project, id, msgID string, from ident.ID, body s
 // conversation and asks it for a review. With no reviewer, or a reviewer
 // role with no standing session, it asks no one.
 func (s *BookRequests) askReview(p Project, w BookWriter, id string) {
+	s.askReviewWith(p, w, id, fmt.Sprintf("Please review request %s: read it with `request_read(%s)` and its pages with `book_read(page, [%s])`, and post your notes here for the approver.", id, id, id))
+}
+
+// askReviewWith is askReview with the text it asks in.
+func (s *BookRequests) askReviewWith(p Project, w BookWriter, id, body string) {
 	if s.Talk == nil || p.Books.Reviewer == "" {
 		return
 	}
@@ -768,7 +773,6 @@ func (s *BookRequests) askReview(p Project, w BookWriter, id string) {
 		s.log().Warn("books requests: calling the reviewer in failed", "project", p.Name, "request", id, "error", err.Error())
 		return
 	}
-	body := fmt.Sprintf("Please review request %s: read it with `request_read(%s)` and its pages with `book_read(page, [%s])`, and post your notes here for the approver.", id, id, id)
 	m := intercom.Squawk{ID: fmt.Sprintf("books:%s:review:%d", id, time.Now().UnixNano()), From: w.ID, Body: body, ContentType: intercom.ContentMarkdown,
 		Parts: []intercom.Part{intercom.MentionsPart([]ident.ID{reviewer})}}
 	if err := s.Talk.PostToUnit(u, m); err != nil {
