@@ -5,6 +5,7 @@ package tree
 
 import (
 	"fmt"
+	"html"
 	"reflect"
 	"regexp"
 	"strings"
@@ -17,7 +18,9 @@ import (
 // document pre-order. Label is left empty. A construct the schema can't hold
 // becomes an html_block holding its source, with an unsupported-markdown
 // error. With links non-nil, relative links are resolved as ResolveLinks does;
-// with nil, they stay as written.
+// with nil, they stay as written. Self links resolve against the id the page
+// takes here, so a caller that then sets p.ID must pass nil links and call
+// ResolveLinks afterwards.
 func FromMarkdown(book, path, src string, ids IDs, links LinkResolver) (*Page, []Problem) {
 	src = strings.TrimPrefix(src, "\uFEFF")
 	src = strings.ReplaceAll(src, "\r\n", "\n")
@@ -292,8 +295,36 @@ func withBody(n *Node) *Node {
 }
 
 // infoAlt reads a mermaid fence's alt="…" or alt='…', as the Books view's
-// diagrams.ts does: an alt holds the other kind of quote, never its own.
-var infoAlt = regexp.MustCompile(`(?:^|\s)alt=(?:"([^"]*)"|'([^']*)')`)
+// diagrams.ts altOf does: an alt holds the other kind of quote, never its
+// own, and a non-space character after the closing quote means it was cut.
+var infoAlt = regexp.MustCompile(`(?:^|\s)alt=(?:"([^"]*)"|'([^']*)')(\S?)`)
+
+var infoRef = regexp.MustCompile(`^&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});`)
+
+// decodeInfo reads a fence's info string as micromark does: a backslash
+// escape of ASCII punctuation, or a character reference, at each position.
+func decodeInfo(s string) string {
+	var sb strings.Builder
+	for i := 0; i < len(s); {
+		switch {
+		case s[i] == '\\' && i+1 < len(s) && strings.IndexByte("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~", s[i+1]) >= 0:
+			sb.WriteByte(s[i+1])
+			i += 2
+		case s[i] == '&':
+			if m := infoRef.FindString(s[i:]); m != "" {
+				sb.WriteString(html.UnescapeString(m))
+				i += len(m)
+				break
+			}
+			sb.WriteByte('&')
+			i++
+		default:
+			sb.WriteByte(s[i])
+			i++
+		}
+	}
+	return sb.String()
+}
 
 func (c *converter) block(b *anchors.Block) *Node {
 	switch b.Kind {
@@ -467,8 +498,11 @@ func (c *converter) code(b *anchors.Block) *Node {
 	}
 	if lang == "mermaid" {
 		alt := ""
-		if m := infoAlt.FindStringSubmatch(info); m != nil {
-			alt = m[1] + m[2]
+		if m := infoAlt.FindStringSubmatch(decodeInfo(info)); m != nil {
+			if m[3] != "" {
+				return c.unsupported(b, "a mermaid fence's alt can't hold its own quote: put a \" inside alt='…', or a ' inside alt=\"…\"")
+			}
+			alt = strings.TrimSpace(m[1] + m[2])
 		}
 		n := NewNode(TypeDiagram, map[string]any{"alt": alt}, content...)
 		setID(n, id)
@@ -476,6 +510,9 @@ func (c *converter) code(b *anchors.Block) *Node {
 	}
 	n := NewNode(TypeCodeBlock, map[string]any{"language": lang}, content...)
 	setID(n, id)
+	if len(fields) > 1 {
+		c.problem(n, "info", "code-info-dropped", "the words after the language in a code fence's info were dropped: %s", strings.Join(fields[1:], " "))
+	}
 	return n
 }
 
@@ -531,6 +568,7 @@ type inlineBuilder struct {
 	c      *converter
 	out    []*Node
 	failed bool
+	linked int // text written under a link mark
 }
 
 // inlines flattens inline nodes to text runs carrying their ancestors' marks.
@@ -544,6 +582,11 @@ func (c *converter) inlines(in []*anchors.InlineNode) ([]*Node, bool) {
 func (ib *inlineBuilder) text(s string, marks []Mark) {
 	if s == "" {
 		return
+	}
+	for _, m := range marks {
+		if m.Type == MarkLink {
+			ib.linked++
+		}
 	}
 	if len(marks) > 0 {
 		marks = append([]Mark(nil), marks...)
@@ -575,7 +618,20 @@ func marksEqual(a, b []Mark) bool {
 }
 
 func (ib *inlineBuilder) walk(in []*anchors.InlineNode, marks []Mark) {
-	with := func(m Mark) []Mark { return append(marks[:len(marks):len(marks)], m) }
+	with := func(m Mark) []Mark {
+		for _, have := range marks {
+			if have.Type != m.Type {
+				continue
+			}
+			switch m.Type {
+			case MarkEm, MarkStrong, MarkStrike, MarkInternalPhrase:
+				return marks // repeated: the schema holds one
+			case MarkDirective, MarkLink:
+				ib.failed = true
+			}
+		}
+		return append(marks[:len(marks):len(marks)], m)
+	}
 	for _, n := range in {
 		switch n.Kind {
 		case "text":
@@ -602,7 +658,15 @@ func (ib *inlineBuilder) walk(in []*anchors.InlineNode, marks []Mark) {
 				ib.out = append(ib.out, NewNode(TypeTitleLink, attrs))
 				break
 			}
+			if n.URL == "" {
+				ib.failed = true
+				break
+			}
+			before := ib.linked
 			ib.walk(n.Children, with(Mark{Type: MarkLink, Attrs: attrs}))
+			if ib.linked == before {
+				ib.failed = true // marks sit on text only: the link would vanish
+			}
 		case "footnoteReference":
 			ib.out = append(ib.out, NewNode(TypeFootnoteRef, map[string]any{"label": n.Label}))
 		case "textDirective":
@@ -610,7 +674,7 @@ func (ib *inlineBuilder) walk(in []*anchors.InlineNode, marks []Mark) {
 				ib.text(ib.c.src[n.Start:n.End], marks)
 				break
 			}
-			if !n.HasLabel {
+			if !n.HasLabel || len(n.Children) == 0 {
 				ib.failed = true
 				break
 			}

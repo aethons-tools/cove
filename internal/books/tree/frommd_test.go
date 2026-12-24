@@ -108,6 +108,10 @@ func TestFromMarkdown(t *testing.T) {
 		{"go code", "```go\nx := 1\n```\n", `[{"type":"code_block","attrs":{"id":"n2","language":"go"},"content":[{"type":"text","text":"x := 1"}]}]`},
 		{"mermaid", "```mermaid\ngraph TD\n```\n", `[{"type":"diagram","attrs":{"id":"n2","alt":""},"content":[{"type":"text","text":"graph TD"}]}]`},
 		{"mermaid with alt", "```mermaid alt=\"A flow\"\ngraph TD\n```\n", `[{"type":"diagram","attrs":{"id":"n2","alt":"A flow"},"content":[{"type":"text","text":"graph TD"}]}]`},
+		{"mermaid alt with escape", "```mermaid alt=\"a \\* b\"\ngraph TD\n```\n", `[{"type":"diagram","attrs":{"id":"n2","alt":"a * b"},"content":[{"type":"text","text":"graph TD"}]}]`},
+		{"mermaid alt with reference", "```mermaid alt=\"a &amp; b\"\ngraph TD\n```\n", `[{"type":"diagram","attrs":{"id":"n2","alt":"a & b"},"content":[{"type":"text","text":"graph TD"}]}]`},
+		{"mermaid alt trimmed", "```mermaid alt=\" Flow \"\ngraph TD\n```\n", `[{"type":"diagram","attrs":{"id":"n2","alt":"Flow"},"content":[{"type":"text","text":"graph TD"}]}]`},
+		{"repeated em", "*a *b* c*\n", `[{"type":"paragraph","attrs":{"id":"n2"},"content":[{"type":"text","text":"a b c","marks":[{"type":"em"}]}]}]`},
 		{"mermaid with single-quoted alt", "```mermaid alt='Say \"hi\"'\ngraph TD\n```\n", `[{"type":"diagram","attrs":{"id":"n2","alt":"Say \"hi\""},"content":[{"type":"text","text":"graph TD"}]}]`},
 		{"image", "![A](../images/x.png \"T\")\n", `[{"type":"image","attrs":{"id":"n2","src":"images/x.png","alt":"A","title":"T"}}]`},
 		{"external image", "![](https://x/y.png)\n", `[{"type":"image","attrs":{"id":"n2","src":"https://x/y.png","alt":null,"title":null}}]`},
@@ -165,6 +169,18 @@ func TestFromMarkdownProblems(t *testing.T) {
 		{"leaf directive", "::youtube[V]\n", "unsupported-markdown", "error", "n2", ""},
 		{"long row", "| a |\n|---|\n| 1 | 2 |\n", "unsupported-markdown", "error", "n2", ""},
 		{"table term", "| a |\n|---|\n| 1 |\n: d\n", "unsupported-markdown", "error", "n2", ""},
+		{"mermaid alt with escaped quote", "```mermaid alt=\"Say \\\"hi\\\"\"\ngraph TD\n```\n", "unsupported-markdown", "error", "n2",
+			"[{\"type\":\"html_block\",\"attrs\":{\"id\":\"n2\",\"raw\":\"```mermaid alt=\\\"Say \\\\\\\"hi\\\\\\\"\\\"\\ngraph TD\\n```\"}}]"},
+		{"mermaid alt with inner quote", "```mermaid alt=\"Say \"hi\"\"\ngraph TD\n```\n", "unsupported-markdown", "error", "n2", ""},
+		{"mermaid alt with quote reference", "```mermaid alt=\"&quot;x\"\ngraph TD\n```\n", "unsupported-markdown", "error", "n2", ""},
+		{"code info dropped", "```yaml title=\"x\"\na: 1\n```\n", "code-info-dropped", "info", "n2", ""},
+		{"link of an image", "[<img src=\"a.png\">](https://x)\n", "unsupported-markdown", "error", "n2", ""},
+		{"empty-label directive", "x :c[] y\n", "unsupported-markdown", "error", "n2", ""},
+		{"empty-label internal", "x :internal[] y\n", "unsupported-markdown", "error", "n2", ""},
+		{"empty-label directive with attrs", "x :c[]{k=v} y\n", "unsupported-markdown", "error", "n2", ""},
+		{"nested directives", ":c[:d[x]]\n", "unsupported-markdown", "error", "n2", ""},
+		{"link without href", "[x]()\n", "unsupported-markdown", "error", "n2", ""},
+		{"link with empty angle href", "[x](<>)\n", "unsupported-markdown", "error", "n2", ""},
 		{"attribute directive without label", ":c{k=v}\n", "unsupported-markdown", "error", "n2", ""},
 	}
 	for _, tt := range tests {
@@ -309,6 +325,15 @@ func TestFromMarkdownUntidyPages(t *testing.T) {
 		}
 		if v := Validate(p.Doc); len(v) > 0 {
 			t.Errorf("%s: %+v", name, v)
+		}
+	}
+}
+
+func TestFromMarkdownValidTrees(t *testing.T) {
+	for _, src := range []string{"*a *b* c*\n", "**a **b** c**\n", "~~a ~~b~~ c~~\n", ":c[:d[x]]\n", "[x]()\n", "[x](<>)\n", "[<img src=\"a.png\">](https://x)\n", "x :c[] y\n", "x :internal[] y\n", "x :c[]{k=v} y\n", "```mermaid alt=\"Say \\\"hi\\\"\"\ng\n```\n"} {
+		p, _ := FromMarkdown("book", "p.md", src, &Counter{}, nil)
+		if v := Validate(p.Doc); len(v) > 0 {
+			t.Errorf("%q: schema problems %+v", src, v)
 		}
 	}
 }
