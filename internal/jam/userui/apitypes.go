@@ -1004,6 +1004,7 @@ type BookCheck struct {
 // that the request changes, whose value has changed or is gone.
 type BookStale struct {
 	Page  string `json:"page"`
+	Node  string `json:"node,omitempty"` // a node id; the block model only
 	Field string `json:"field,omitempty"`
 }
 
