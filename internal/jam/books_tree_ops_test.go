@@ -507,6 +507,21 @@ func TestTreeDirectEditsFillBase(t *testing.T) {
 	wantRefusal(t, applyDirectEdits(s, w, []tree.Edit{{Op: tree.OpNav, Book: "nope"}}, ctr), 422, "no book")
 	wantRefusal(t, applyDirectEdits(s, w, []tree.Edit{{Op: tree.OpNav, Book: "help", Base: "1111111111111111"}}, ctr), 409, "nav of help")
 
+	// A direct move-page checks its path like add-page does.
+	s, w, start, ctr = setup()
+	for _, mv := range []tree.Edit{
+		{Op: tree.OpMovePage, Page: start.ID, Book: "help", Path: "../x.md"},
+		{Op: tree.OpMovePage, Page: start.ID, Book: "help", Path: "x.txt"},
+		{Op: tree.OpMovePage, Page: start.ID, Book: "nope", Path: "x.md"},
+	} {
+		if err := applyDirectEdits(s, w, []tree.Edit{mv}, ctr); err == nil {
+			t.Errorf("move-page to %s/%s was accepted", mv.Book, mv.Path)
+		}
+	}
+	if len(diffOf(w)) != 0 {
+		t.Errorf("a refused move-page changed the tree")
+	}
+
 	// add-file lands in w.Files, and a second on the path replaces it.
 	s, w, _, ctr = setup()
 	file := func(data string) tree.Edit {

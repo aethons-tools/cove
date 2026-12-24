@@ -778,6 +778,19 @@ func applyDirectEdit(s TreeSnap, w *treeWork, e tree.Edit, ids tree.IDs) error {
 			e.Label = books.PageLabel(b.Label, e.Path, "")
 		}
 		fillContentIDs(e.Content, ids)
+	case tree.OpMovePage:
+		book := e.Book
+		if p := w.Goal[e.Page]; book == "" && p != nil {
+			book = p.Book
+		}
+		if e.Path != "" {
+			if _, _, err := bookOf(s, book+"/"+e.Path); err != nil {
+				return err
+			}
+			if !strings.HasSuffix(e.Path, ".md") {
+				return unprocessable("a page's path ends in .md")
+			}
+		}
 	case tree.OpInsert:
 		fillContentIDs(e.Content, ids)
 	}
