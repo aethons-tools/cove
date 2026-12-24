@@ -291,7 +291,9 @@ func withBody(n *Node) *Node {
 	return n
 }
 
-var infoAlt = regexp.MustCompile(`\balt="([^"]*)"`)
+// infoAlt reads a mermaid fence's alt="…" or alt='…', as the Books view's
+// diagrams.ts does: an alt holds the other kind of quote, never its own.
+var infoAlt = regexp.MustCompile(`(?:^|\s)alt=(?:"([^"]*)"|'([^']*)')`)
 
 func (c *converter) block(b *anchors.Block) *Node {
 	switch b.Kind {
@@ -466,7 +468,7 @@ func (c *converter) code(b *anchors.Block) *Node {
 	if lang == "mermaid" {
 		alt := ""
 		if m := infoAlt.FindStringSubmatch(info); m != nil {
-			alt = m[1]
+			alt = m[1] + m[2]
 		}
 		n := NewNode(TypeDiagram, map[string]any{"alt": alt}, content...)
 		setID(n, id)
