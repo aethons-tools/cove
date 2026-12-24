@@ -27,6 +27,8 @@ const MaxBooksMapBytes = 1 << 20
 type BooksMap struct {
 	store Store
 	books books.Store
+	// Trees is the block model's store; nil: every project is on marks.
+	Trees books.TreeStore
 	bus   signal.Bus // nil: no books signal
 	locks *BooksLocks
 	log   *slog.Logger

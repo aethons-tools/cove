@@ -28,7 +28,8 @@ import (
 // BookReader serves the reading tools' routes from a books.Store.
 type BookReader struct {
 	Store books.Store
-	Units UnitStore // finds the unit an item names, for book_read's specs; nil: each is a request's id
+	Trees books.TreeStore // the block model's store; nil: every project is on marks
+	Units UnitStore       // finds the unit an item names, for book_read's specs; nil: each is a request's id
 	Log   *slog.Logger
 }
 

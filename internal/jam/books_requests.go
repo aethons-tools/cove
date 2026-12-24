@@ -29,10 +29,11 @@ import (
 type BookRequests struct {
 	Store Store
 	Books books.Store
-	Units UnitStore  // finds a request's parent unit; nil: none is found, so create is refused
-	Talk  BookTalk   // the conversation; nil: nothing is posted
-	Bus   signal.Bus // nil: no books signal
-	Repos RepoFiles  // reads the copies' manifests on the default branch (books_apply_merge.go); nil: no request applies on a merge
+	Trees books.TreeStore // the block model's store; nil: every project is on marks
+	Units UnitStore       // finds a request's parent unit; nil: none is found, so create is refused
+	Talk  BookTalk        // the conversation; nil: nothing is posted
+	Bus   signal.Bus      // nil: no books signal
+	Repos RepoFiles       // reads the copies' manifests on the default branch (books_apply_merge.go); nil: no request applies on a merge
 	// Health is the connections' signals' health, and Backstop
 	// runtime.dispatch.backstop-interval: the merge sweep runs every
 	// Backstop while the copies' connections' signals are healthy. Health
