@@ -120,7 +120,7 @@ const editOps = "Ops: {op: page, page, text} the whole page with the spec applie
 func addBookRequestTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "spec_read",
-		Description: "Read a work item's spec, by the item's tracker key or wrk_ id: its request.yml, its new files' paths under metafore/books/, its state (draft, proposed, approved, building, applied, removed) and version, its Check state, and its Check findings. Refused (404) when the item has no spec.",
+		Description: "Read a work item's spec, by the item's tracker key or wrk_ id: its request.yml, its new files' paths under metafore/books/, its state (draft, proposed, approved, building, applied, removed) and version, its Check state, and its Check findings. On the block model it answers changes and edits. Refused (404) when the item has no spec.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in specIn) (*mcp.CallToolResult, any, error) {
 		if cfgErr != nil {
 			return nil, nil, cfgErr
