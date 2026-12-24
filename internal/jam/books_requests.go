@@ -811,15 +811,21 @@ func (s *BookRequests) unitDone(ctx context.Context, u UnitState, tell bool) {
 // unitDoneIn is unitDone in u's project, p. It says in the request's
 // conversation what it did, once the project's lock is let go.
 func (s *BookRequests) unitDoneIn(ctx context.Context, p Project, u UnitState, tell bool) {
+	model, err := s.model(ctx, p)
+	if err != nil {
+		s.log().Error("books requests: reading the books' model failed", "project", p.Name, "error", err.Error())
+		return
+	}
 	id := RequestID(u)
-	if rq, ok, err := UnitSpec(ctx, s.Books, u); err == nil && ok {
+	if rq, ok, err := UnitSpec(ctx, s.specs(), u); err == nil && ok {
 		id = rq.ID
 	}
-	from := ident.ID(u.ID)
-	if u.Ref != nil {
-		from = ident.ID(u.Ref.Connection)
+	from := unitFrom(u)
+	apply := s.applyDone
+	if model == books.ModelTree {
+		apply = s.applyDoneTree
 	}
-	if say := s.applyDone(ctx, p, id, tell); say != "" {
+	if say := apply(ctx, p, id, tell); say != "" {
 		s.post(p, id, from, say)
 	}
 }

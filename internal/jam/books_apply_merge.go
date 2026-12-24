@@ -123,6 +123,9 @@ func merged(pr UnitPR) bool { return pr.State == PRMerged && pr.MergeCommit != "
 // but for the sweep's (due), which follows them itself, has Jam follow the
 // copies' manifests of u's project at once.
 func (s *BookRequests) unitMerges(ctx context.Context, u UnitState, due bool) {
+	if p, ok := s.Store.GetProject(string(u.Project)); ok && s.onTreeModel(ctx, p) {
+		return
+	}
 	now := time.Now()
 	fresh := false
 	for _, pr := range u.PRs {
@@ -159,6 +162,9 @@ func (s *BookRequests) sweepMerges(ctx context.Context) {
 	for _, name := range s.Store.ListProjects() {
 		p, ok := s.Store.GetProject(name)
 		if !ok {
+			continue
+		}
+		if s.onTreeModel(ctx, p) {
 			continue
 		}
 		s.followCopies(ctx, p, false)
@@ -253,7 +259,7 @@ func (s *BookRequests) buildsFor(ctx context.Context, specs RequestReader, u Uni
 // try again: the merge is settled, and that is said once, at once.
 func (s *BookRequests) checkMerge(ctx context.Context, u UnitState, pr UnitPR) {
 	p, ok := s.Store.GetProject(string(u.Project))
-	if !ok || p.Status == StatusRemoved || s.Repos == nil {
+	if !ok || p.Status == StatusRemoved || s.Repos == nil || s.onTreeModel(ctx, p) {
 		return
 	}
 	repo, n, ok := githubPull(pr.URL)
@@ -473,6 +479,19 @@ func (s *BookRequests) applyMerged(ctx context.Context, p Project, m *mergedCopi
 		body: fmt.Sprintf("Jam applied request %s, as %s: its text is the books' now.", id, what)}, nil
 }
 
+// onTreeModel reports whether p's books are on the block model, where a
+// copy's manifest and a merged pull request build nothing (phase 6 removes
+// this code): merge checks and copy following skip such a project. A model
+// that can't be read is logged and the project skipped this round.
+func (s *BookRequests) onTreeModel(ctx context.Context, p Project) bool {
+	model, err := s.model(ctx, p)
+	if err != nil {
+		s.log().Error("books requests: reading the books' model failed; the project's merges are skipped this round", "project", p.Name, "error", err.Error())
+		return true
+	}
+	return model == books.ModelTree
+}
+
 // copyFollow is where following a copy's manifest stands: the last commit
 // checked, the commit before it that changed the manifest ("" when Jam
 // doesn't know it), and its check; and the last pushed commit Jam listed
@@ -491,7 +510,7 @@ func copyKey(folder string, c BookCopy) string {
 
 // followCopies follows each of project p's copies' manifests (followCopy).
 func (s *BookRequests) followCopies(ctx context.Context, p Project, now bool) {
-	if s.Repos == nil || p.Status == StatusRemoved {
+	if s.Repos == nil || p.Status == StatusRemoved || s.onTreeModel(ctx, p) {
 		return
 	}
 	for _, folder := range slices.Sorted(maps.Keys(p.Books.Copies)) {
@@ -587,7 +606,7 @@ func (s *BookRequests) pushed(ctx context.Context, sig signal.Signal) {
 	}
 	for _, name := range s.Store.ListProjects() {
 		p, ok := s.Store.GetProject(name)
-		if !ok || p.Status == StatusRemoved {
+		if !ok || p.Status == StatusRemoved || s.onTreeModel(ctx, p) {
 			continue
 		}
 		for _, folder := range slices.Sorted(maps.Keys(p.Books.Copies)) {

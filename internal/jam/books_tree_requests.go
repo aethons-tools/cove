@@ -131,7 +131,18 @@ func (s *BookRequests) TreeEdit(ctx context.Context, p Project, w BookWriter, id
 	if err != nil {
 		return books.TreeRequest{}, err
 	}
-	return s.changedTree(ctx, p, w, id, move)
+	return s.editedTree(ctx, p, w, id, move)
+}
+
+// editedTree is changedTree after an edit: an edit that settles a building
+// request whose unit is done lands it at once (decision 4).
+func (s *BookRequests) editedTree(ctx context.Context, p Project, w BookWriter, id, move string) (books.TreeRequest, error) {
+	rq, err := s.changedTree(ctx, p, w, id, move)
+	if err != nil || rq.State != books.Building {
+		return rq, err
+	}
+	s.landDoneUnit(ctx, p, rq)
+	return s.treeRequest(ctx, p, id)
 }
 
 // treeEdit is TreeEdit's change, under the project's lock: it answers the
@@ -537,7 +548,7 @@ func (s *BookRequests) TreeSpecEdit(ctx context.Context, p Project, w BookWriter
 	if err != nil {
 		return books.TreeRequest{}, err
 	}
-	return s.changedTree(ctx, p, w, id, move)
+	return s.editedTree(ctx, p, w, id, move)
 }
 
 // treeCreateSpec makes request id, a draft, as u's spec and applies body to it
@@ -667,7 +678,13 @@ func (s *BookRequests) TreeApprove(ctx context.Context, p Project, w BookWriter,
 	if err != nil {
 		return books.TreeRequest{}, err
 	}
-	return s.changedTree(ctx, p, w, id, fmt.Sprintf("approved request %s", id))
+	rq, err := s.changedTree(ctx, p, w, id, fmt.Sprintf("approved request %s", id))
+	if err != nil {
+		return rq, err
+	}
+	// A spec whose unit is already done lands at once (decision 5).
+	s.landDoneUnit(ctx, p, rq)
+	return s.treeRequest(ctx, p, id)
 }
 
 // TreeRequestMoves is RequestMoves for a request on the block model: apply

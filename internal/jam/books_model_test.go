@@ -18,6 +18,12 @@ const treeStart = "# Start\n\nHello.\n\nSign in first.\n"
 // f.rq.Trees set.
 func newTreeFixture(t *testing.T) *reqFixture {
 	t.Helper()
+	return newTreeFixtureWith(t)
+}
+
+// newTreeFixtureWith is newTreeFixture with requests stored in the switch.
+func newTreeFixtureWith(t *testing.T, requests ...books.TreeRequest) *reqFixture {
+	t.Helper()
 	f := newReqFixture(t)
 	f.rq.Trees = f.books
 	pg, probs := tree.FromMarkdown("help", "start.md", treeStart, &tree.Counter{}, nil)
@@ -27,7 +33,7 @@ func newTreeFixture(t *testing.T) *reqFixture {
 	start := *pg
 	start.Label = "help/start"
 	bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help", Label: "help/", Nav: []books.NavEntry{{Page: start.ID, Title: "Start"}}}}
-	if err := f.books.SwitchToTree(context.Background(), string(f.project.ID), bk, []tree.Page{start}, nil, nil); err != nil {
+	if err := f.books.SwitchToTree(context.Background(), string(f.project.ID), bk, []tree.Page{start}, nil, requests); err != nil {
 		t.Fatal(err)
 	}
 	return f
