@@ -64,7 +64,7 @@ type Config struct {
 	IdentityFile  string
 	KnownHostsDir string
 	DNS           []string
-	Docker        bool
+	Docker        bool   // colima.docker: the manager can run docker inside the sandbox; a studio gets it only when its kit asks too (RaiseSpec.Docker)
 	Subscription  bool   // legacy-render fallback only: the supervisor always sets RaiseSpec.Connector, whose env carries the mode
 	WorkDir       string // JAM_WORKDIR; default /home/agent/workspace
 	// JamID labels the state volumes this Jam creates (JamLabel) and scopes
@@ -206,11 +206,16 @@ func (l *Launcher) Raise(ctx context.Context, spec jam.RaiseSpec, creds jam.Laun
 		// names the exact built image by its build-input digest.
 		image = l.imageTag(spec.Kit)
 	}
+	// Only a studio whose kit asks for docker runs under Sysbox, with the
+	// cache volume and systemd; Jam places it only where docker is enabled.
+	if spec.Docker && !l.cfg.Docker {
+		return "", fmt.Errorf("raise %s: %w", name, jam.ErrDockerNotEnabled)
+	}
 	mounts, err := l.stateMounts(spec, name)
 	if err != nil {
 		return "", fmt.Errorf("raise %s: %w", name, err)
 	}
-	if _, err := l.cfg.Ops.RunEphemeral(image, digest, name, l.raiseLabels(spec.ActorID), l.cfg.DNS, l.addHosts(spec), l.cfg.JamIP, l.cfg.Docker, mounts...); err != nil {
+	if _, err := l.cfg.Ops.RunEphemeral(image, digest, name, l.raiseLabels(spec.ActorID), l.cfg.DNS, l.addHosts(spec), l.cfg.JamIP, spec.Docker, mounts...); err != nil {
 		return "", fmt.Errorf("raise %s: run: %w", name, err)
 	}
 	// From here, clean up the container on any failure so a failed raise leaks nothing.

@@ -331,3 +331,63 @@ func TestRaiseOnCtxCancelledDuringRaiseStops(t *testing.T) {
 		t.Fatalf("b saw %d raises after the caller gave up", n)
 	}
 }
+
+// A raise whose kit asks for docker goes only to a manager with docker, named
+// or listed, whatever the strategy ranks first; one whose kit doesn't goes
+// anywhere.
+func TestRaiseOnDockerOnlyOnDockerManagers(t *testing.T) {
+	a, b := newFake("a"), newFake("b")
+	b.docker = true
+	r := placeRouter(t, a, b)
+	want := spec(0, "a", "b")
+	want.Docker = true
+	if p, err := r.RaiseOn(context.Background(), want, jam.LaunchCreds{}); err != nil || p.Manager != "b" {
+		t.Fatalf("named: got %+v, %v; want b", p, err)
+	}
+	listed := jam.RaiseSpec{Role: "r", Docker: true, Placement: jam.Placement{Role: []string{"a", "b"}}}
+	if p, err := r.RaiseOn(context.Background(), listed, jam.LaunchCreds{}); err != nil || p.Manager != "b" {
+		t.Fatalf("listed: got %+v, %v; want b", p, err)
+	}
+	if a.raiseCalls.Load() != 0 {
+		t.Fatalf("a was asked to raise %d times; it has no docker", a.raiseCalls.Load())
+	}
+	plain := spec(0, "a", "b")
+	if p, err := r.RaiseOn(context.Background(), plain, jam.LaunchCreds{}); err != nil || p.Manager != "a" {
+		t.Fatalf("no docker asked: got %+v, %v; want a", p, err)
+	}
+}
+
+// With no listed manager having docker, the raise fails with "docker not
+// enabled" as each such manager's reason; an unavailable one keeps its own.
+func TestRaiseOnDockerNoneHasIt(t *testing.T) {
+	a, b, c := newFake("a"), newFake("b"), newFake("c")
+	c.avail.Store(false)
+	r := placeRouter(t, a, b, c)
+	sp := jam.RaiseSpec{Role: "r", Docker: true, Placement: jam.Placement{Role: []string{"a", "b", "c"}}}
+	_, err := r.RaiseOn(context.Background(), sp, jam.LaunchCreds{})
+	var nm *jam.NoManagerError
+	if !errors.As(err, &nm) {
+		t.Fatalf("err = %v, want a NoManagerError", err)
+	}
+	want := []string{"a: docker not enabled", "b: docker not enabled", "c: unavailable"}
+	if !slices.Equal(nm.Reasons, want) {
+		t.Fatalf("reasons = %q, want %q", nm.Reasons, want)
+	}
+	if a.raiseCalls.Load()+b.raiseCalls.Load() != 0 {
+		t.Fatal("a manager without docker was asked to raise")
+	}
+}
+
+// LacksDocker holds only for a connected manager without docker: a
+// disconnected one's docker is unknown, and an unregistered one is not there.
+func TestLacksDocker(t *testing.T) {
+	a, b, c := newFake("a"), newFake("b"), newFake("c")
+	b.docker = true
+	c.avail.Store(false)
+	r := placeRouter(t, a, b, c)
+	for name, want := range map[string]bool{"a": true, "b": false, "c": false, "missing": false} {
+		if got := r.LacksDocker(name); got != want {
+			t.Errorf("LacksDocker(%s) = %v, want %v", name, got, want)
+		}
+	}
+}

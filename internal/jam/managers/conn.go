@@ -52,6 +52,9 @@ type conn struct {
 	// onStatus receives each assembled OpStatus payload; nil drops them.
 	// Set before the conn serves frames.
 	onStatus func(data []byte)
+	// docker is whether the manager can run docker inside the sandbox, from
+	// its Hello. Set before the conn is attached.
+	docker bool
 }
 
 func newConn(send func(*managerpb.ManagerDown) error) *conn {

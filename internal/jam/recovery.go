@@ -49,6 +49,17 @@ func (s *Supervisor) unplaced(inst Instance) bool {
 	return ok && inst.Manager != "" && pl.HasManager(inst.Manager) && !s.roleLists(inst)
 }
 
+// lacksKitDocker reports whether inst runs on a manager that is connected
+// without the docker its role's kit asks for: recovery moves it to one with
+// docker, its state left behind.
+func (s *Supervisor) lacksKitDocker(inst Instance) bool {
+	if inst.Manager == "" {
+		return false
+	}
+	role, ok := s.store.GetRole(inst.Project, inst.Role)
+	return ok && s.lacksDocker(inst.Project, role, inst.Manager)
+}
+
 // roleLists reports whether inst's role's placement lists its manager; a
 // missing role lists none.
 func (s *Supervisor) roleLists(inst Instance) bool {
@@ -163,7 +174,8 @@ func (s *Supervisor) recoverDue(ctx context.Context, inst Instance, now time.Tim
 // on its manager while that is still configured and its role's placement lists
 // it, then restores what the session had: its inbox cursor, focus, ticket
 // report, alarms and escalation category. One its role's placement no longer
-// lists is placed afresh by the role's placement (MovedFrom), with empty state.
+// lists, or whose manager lacks the docker its kit asks for, is placed afresh
+// by the role's placement (MovedFrom), with empty state.
 func (s *Supervisor) reraise(ctx context.Context, inst Instance) error {
 	spec := RaiseSpec{
 		ActorID: inst.ActorID, Project: inst.Project, Role: inst.Role, Unit: inst.Unit, UnitID: inst.UnitID, UnitTitle: inst.UnitTitle, UnitURL: inst.UnitURL,
@@ -171,9 +183,13 @@ func (s *Supervisor) reraise(ctx context.Context, inst Instance) error {
 		Owner: inst.Owner, OwnerID: inst.OwnerID, Name: inst.Name, SessionKind: inst.SessionKind,
 		recovering: true,
 	}
-	if s.unplaced(inst) {
+	switch pl, ok := s.launcher.(PlacingLauncher); {
+	case s.unplaced(inst):
 		spec.MovedFrom = inst.Manager
-	} else if pl, ok := s.launcher.(PlacingLauncher); ok && inst.Manager != "" && pl.HasManager(inst.Manager) {
+	case s.lacksKitDocker(inst):
+		spec.MovedFrom = inst.Manager
+		spec.moveReason = inst.Manager + " has no docker, which its kit asks for"
+	case ok && inst.Manager != "" && pl.HasManager(inst.Manager):
 		spec.Placement = Placement{Managers: []string{inst.Manager}}
 	}
 	raised, _, _, err := s.Raise(ctx, spec)
@@ -183,7 +199,7 @@ func (s *Supervisor) reraise(ctx context.Context, inst Instance) error {
 	s.patchInstance(inst.ActorID, recordOf(inst).restore)
 	if s.log != nil {
 		if spec.MovedFrom != "" {
-			s.log.Warn("recovery: session moved off a manager its role's placement no longer lists; its state stayed there",
+			s.log.Warn("recovery: session moved off a manager it can no longer run on; its state stayed there",
 				"id", inst.ActorID, "from", spec.MovedFrom, "to", raised.Manager)
 		} else {
 			s.log.Info("recovery: session re-raised", "id", inst.ActorID)

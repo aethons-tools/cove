@@ -65,6 +65,18 @@ type PlacingLauncher interface {
 	HasManager(name string) bool
 }
 
+// DockerChecker is optionally implemented by a PlacingLauncher that knows
+// which managers have docker inside the sandbox (fleet.Router).
+type DockerChecker interface {
+	// LacksDocker reports whether manager is connected and has no docker;
+	// false for one not registered or not connected.
+	LacksDocker(manager string) bool
+}
+
+// ErrDockerNotEnabled is a manager's reason for not hosting a studio whose
+// kit asks for docker: it has none.
+var ErrDockerNotEnabled = errors.New("docker not enabled")
+
 // KitNotReadyError: manager needs def prepared before it can raise. errors.Is(err, ErrKitNotReady) holds.
 type KitNotReadyError struct {
 	Manager string
