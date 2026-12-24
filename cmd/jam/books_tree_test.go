@@ -73,6 +73,23 @@ func TestBooksSwitchCommand(t *testing.T) {
 	if code, _, _ := runJam("books", "switch", "--project", "acme", "--admin-url", url, "--apply"); code != 1 {
 		t.Fatalf("again: code=%d, want 1", code)
 	}
+
+	// A conversion with an error problem fails the dry run as well as the apply.
+	url, mem, id, _ = booksAdminFixture(t, true)
+	if _, err := mem.CreateRequest(context.Background(), id, books.Request{ID: "COV-1", Unit: "ACME-7", Author: "user:ada", Config: []byte("- not\n- a mapping\n")}); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errs = runJam("books", "switch", "--project", "acme", "--admin-url", url)
+	if code != 1 || !strings.Contains(out, "error bad-request") {
+		t.Fatalf("dry run with errors: code=%d out=%q err=%q, want 1", code, out, errs)
+	}
+	code, out, errs = runJam("books", "switch", "--project", "acme", "--admin-url", url, "--apply")
+	if code != 1 || !strings.Contains(out, "error bad-request") {
+		t.Fatalf("apply with errors: code=%d out=%q err=%q, want 1", code, out, errs)
+	}
+	if m, _ := mem.Model(context.Background(), id); m != books.ModelMarks {
+		t.Fatalf("a conversion with errors switched the project: %q", m)
+	}
 }
 
 func TestBooksPutBookCommand(t *testing.T) {

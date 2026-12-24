@@ -67,6 +67,11 @@ func cmdBooksSwitch(args []string, stdout, stderr io.Writer) int {
 		end = "switched"
 	}
 	fmt.Fprintf(stdout, "%d pages, %d requests, %d edits; %s\n", rep.Pages, rep.Requests, rep.Edits, end)
+	for _, p := range rep.Problems {
+		if p.Level == "error" {
+			return 1 // the conversion has errors: an apply would be refused
+		}
+	}
 	return 0
 }
 
