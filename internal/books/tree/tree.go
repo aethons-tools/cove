@@ -10,7 +10,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Node is a ProseMirror JSON node.
+// Node is a ProseMirror JSON node (books-tree.md, "The node model").
 type Node struct {
 	Type    string         `json:"type"`
 	Attrs   map[string]any `json:"attrs,omitempty"` // a block's "id" is here
@@ -62,7 +62,7 @@ type Field struct {
 	Value string `json:"value"`
 }
 
-// Page is a book page.
+// Page is a book page (books-tree.md, "The node model").
 type Page struct {
 	ID    string  `json:"id"`    // "p…"
 	Book  string  `json:"book"`  // the book's folder
@@ -91,13 +91,13 @@ func (p *Page) frontBool(key string) bool {
 	return false
 }
 
-// Internal reports whether the front matter has "internal" as YAML true.
+// Internal reports whether the front matter has "internal" as YAML true (books-tree.md, "Front matter").
 func (p *Page) Internal() bool { return p.frontBool("internal") }
 
-// Normative reports whether the front matter has "normative" as YAML true.
+// Normative reports whether the front matter has "normative" as YAML true (books-tree.md, "Front matter").
 func (p *Page) Normative() bool { return p.frontBool("normative") }
 
-// IDs allocates node and page ids from a project's counter.
+// IDs allocates node and page ids from a project's counter (books-tree.md, "Ids").
 type IDs interface{ Next() string } // "n1a"; pages use "p" + Next()[1:]
 
 // Counter is an IDs held in memory: Next increments N and returns "n" + base 36 of N.
@@ -109,7 +109,7 @@ func (c *Counter) Next() string {
 	return "n" + strconv.FormatInt(c.N, 36)
 }
 
-// Problem is something a conversion or check reports.
+// Problem is something a conversion or check reports (books-tree.md, "Problems").
 type Problem struct {
 	Level   string `json:"level"` // error | decision | info
 	Code    string `json:"code"`
