@@ -105,7 +105,7 @@ var schema = map[string]spec{
 	TypeTableHeader: {kids: inlineTypes, attrs: map[string]any{"align": nil}, contents: "inline*"},
 	TypeTableCell:   {kids: inlineTypes, attrs: map[string]any{"align": nil}, contents: "inline*"},
 	TypeCodeBlock:   {block: true, kids: []string{TypeText}, attrs: map[string]any{"language": ""}, contents: "text*"},
-	TypeDiagram:     {block: true, kids: []string{TypeText}, contents: "text*"},
+	TypeDiagram:     {block: true, kids: []string{TypeText}, attrs: map[string]any{"alt": ""}, contents: "text*"},
 	TypeImage: {block: true, contents: "nothing",
 		attrs: map[string]any{"src": "", "alt": nil, "title": nil}, required: []string{"src"}},
 	TypeNote:                  {block: true, kids: blockTypes, min: 1, contents: "block+"},
