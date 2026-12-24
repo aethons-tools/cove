@@ -30,16 +30,24 @@ func isWordRune(r rune) bool {
 	return !isCJK(r) && (unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '\'')
 }
 
-// tokens splits inline nodes into tokens (books-edits.md, "Word diff").
+// tokens splits inline nodes into tokens (books-edits.md, "Word diff"). It
+// skips a nil node, which only a malformed edit holds.
 func tokens(runs []*Node) []token {
 	var out []token
 	for _, n := range runs {
+		if n == nil {
+			continue
+		}
 		if n.Type != TypeText {
 			b, _ := json.Marshal(n)
 			out = append(out, token{key: string(b), node: n, units: 1})
 			continue
 		}
-		mb, _ := json.Marshal(n.Marks)
+		var marks []Mark // an empty list keys as no marks
+		if len(n.Marks) > 0 {
+			marks = n.Marks
+		}
+		mb, _ := json.Marshal(marks)
 		suffix := "\x00" + string(mb)
 		rs := []rune(n.Text)
 		for i := 0; i < len(rs); {

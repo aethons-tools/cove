@@ -41,6 +41,8 @@ func TestWordDiff(t *testing.T) {
 		{"cjk", []*Node{txt("日本語です")}, []*Node{txt("日本語でした")},
 			[]Segment{seg("=", txt("日本語で")), seg("-", txt("す")), seg("+", txt("した"))}},
 		{"empty", nil, []*Node{txt("x")}, []Segment{seg("+", txt("x"))}},
+		{"empty marks are no marks", []*Node{txt("the red fox")}, []*Node{{Type: TypeText, Text: "the blue fox", Marks: []Mark{}}},
+			[]Segment{seg("=", txt("the ")), seg("-", txt("red")), seg("+", txt("blue")), seg("=", txt(" fox"))}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

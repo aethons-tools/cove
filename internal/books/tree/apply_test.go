@@ -2,6 +2,7 @@ package tree
 
 import (
 	"encoding/json"
+	"math"
 	"testing"
 )
 
@@ -20,6 +21,14 @@ func applyBase() Pages {
 }
 
 func hardBreak() *Node { return NewNode(TypeHardBreak, nil) }
+
+// kbd is a directive mark as FromMarkdown builds it for :kbd[...]{key=c}:
+// its attrs hold a nested map.
+func kbd() Mark {
+	return Mark{Type: MarkDirective, Attrs: map[string]any{"name": "kbd", "attrs": map[string]any{"key": "c"}}}
+}
+
+func kbdRuns(last string) []*Node { return []*Node{txt("Say "), txt("Ctrl", kbd()), txt(last)} }
 
 // applyCases is every edit TestApply and TestApplyLeavesBaseAlone use, by name.
 func applyCases() []struct {
@@ -90,6 +99,10 @@ func applyCases() []struct {
 		{"title follows delete", []Edit{{Op: OpDelete, Page: "p1", Node: "n1", Base: Hash(n1)}},
 			mod(func(p1, _ *Page) { p1.Doc.Content = p1.Doc.Content[1:]; p1.Title = "" })},
 		{"add-file", []Edit{{Op: OpAddFile, Path: "f.png", Data: "AAAA"}}, applyBase},
+		{"text with a directive's attrs", []Edit{{Op: OpText, Page: "p1", Node: "n2", Was: n2.Content, Now: kbdRuns(" now"), Base: hashRuns(n2.Content)}},
+			mod(func(p1, _ *Page) { p1.Doc.Content[1].Content = kbdRuns(" now") })},
+		{"insert a directive's attrs", []Edit{{Op: OpInsert, Page: "p1", Content: para("n7", kbdRuns(" now")...)}},
+			mod(func(p1, _ *Page) { p1.Doc.Content = append([]*Node{para("n7", kbdRuns(" now")...)}, p1.Doc.Content...) })},
 	}
 }
 
@@ -176,7 +189,12 @@ func TestApplyMalformedEdits(t *testing.T) {
 		{"insert nested no id", Edit{Op: OpInsert, Page: "p1", Content: bullets("n7", item("", ps("n8", "x")))}},
 		{"insert duplicate within", Edit{Op: OpInsert, Page: "p1", Content: bullets("n7", item("n7"))}},
 		{"insert inline", Edit{Op: OpInsert, Page: "p1", Content: txt("x")}},
-		{"insert bad attr", Edit{Op: OpInsert, Page: "p1", Content: blockOf("n7", TypeParagraph, map[string]any{"x": []any{1}})}},
+		{"insert bad attr", Edit{Op: OpInsert, Page: "p1", Content: blockOf("n7", TypeParagraph, map[string]any{"x": []any{make(chan int)}})}},
+		{"insert bad nested attr", Edit{Op: OpInsert, Page: "p1", Content: blockOf("n7", TypeParagraph, map[string]any{"x": map[string]any{"y": make(chan int)}})}},
+		{"insert NaN attr", Edit{Op: OpInsert, Page: "p1", Content: blockOf("n7", TypeParagraph, map[string]any{"x": math.NaN()})}},
+		{"insert null child", Edit{Op: OpInsert, Page: "p1", Content: blockOf("n7", TypeBlockquote, nil, nil)}},
+		{"add-page null child", Edit{Op: OpAddPage, Page: "p9", Book: "arch", Path: "b.md", Content: doc(heading("n9", 1, "B"), nil)}},
+		{"text null run", Edit{Op: OpText, Page: "p1", Node: "n2", Was: runs("one two"), Now: []*Node{nil}, Base: hashRuns(runs("one two"))}},
 		{"text paragraph in now", Edit{Op: OpText, Page: "p1", Node: "n2", Was: runs("one two"), Now: []*Node{ps("n7", "x")}, Base: hashRuns(runs("one two"))}},
 		{"text non-textblock", Edit{Op: OpText, Page: "p1", Node: "n3", Was: nil, Now: runs("x"), Base: hashRuns(nil)}},
 		{"attrs id", Edit{Op: OpAttrs, Page: "p1", Node: "n1", Attrs: map[string]any{"id": "n99"}}},
@@ -197,6 +215,7 @@ func TestApplyMalformedEdits(t *testing.T) {
 			if pagesJSON(t, got) != before {
 				t.Errorf("a refused edit changed the pages")
 			}
+			Changes(base, []Edit{c.e}) // a line from the edit's own data, and no panic
 		})
 	}
 }
@@ -227,5 +246,12 @@ func TestApplyLeavesBaseAlone(t *testing.T) {
 	got["p1"].Doc.Content[0].Content[0].Text = "changed"
 	if e.Content.Content[0].Text != "zero" {
 		t.Errorf("Apply shares the edit's content")
+	}
+	// So are a directive's nested attrs.
+	e = Edit{Op: OpInsert, Page: "p1", Content: para("n7", kbdRuns(" now")...)}
+	got, _ = Apply(base, []Edit{e})
+	got["p1"].Doc.Content[0].Content[1].Marks[0].Attrs["attrs"].(map[string]any)["key"] = "changed"
+	if k := e.Content.Content[1].Marks[0].Attrs["attrs"].(map[string]any)["key"]; k != "c" {
+		t.Errorf("Apply shares a directive's attrs with the edit: key = %v", k)
 	}
 }

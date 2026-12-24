@@ -478,6 +478,9 @@ func kindOfContainer(typ string) string {
 func quoteOf(n *Node) string {
 	var first func(*Node) string
 	first = func(n *Node) string {
+		if n == nil {
+			return ""
+		}
 		if n.Type == TypeImage || textblock(n) {
 			return strings.Join(strings.FieldsFunc(PlainText(n), unicode.IsSpace), " ")
 		}

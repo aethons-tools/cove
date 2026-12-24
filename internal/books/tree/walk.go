@@ -10,6 +10,9 @@ import (
 // inline HTML and a title link give "" (there are no pages here to look a
 // title up in); a block's children are joined by a space.
 func PlainText(n *Node) string {
+	if n == nil {
+		return ""
+	}
 	switch n.Type {
 	case TypeText:
 		return n.Text
@@ -75,16 +78,34 @@ func cloneNode(n *Node) *Node {
 	return &c
 }
 
-// cloneMap copies a map of attrs; attr values are scalars.
+// cloneMap deep-copies a map of attrs: nested map[string]any and []any
+// values are copied too, so a copy shares nothing with m.
 func cloneMap(m map[string]any) map[string]any {
 	if m == nil {
 		return nil
 	}
 	c := make(map[string]any, len(m))
 	for k, v := range m {
-		c[k] = v
+		c[k] = cloneValue(v)
 	}
 	return c
+}
+
+func cloneValue(v any) any {
+	switch v := v.(type) {
+	case map[string]any:
+		return cloneMap(v)
+	case []any:
+		if v == nil {
+			return v
+		}
+		out := make([]any, len(v))
+		for i, x := range v {
+			out[i] = cloneValue(x)
+		}
+		return out
+	}
+	return v
 }
 
 // clonePages returns a deep copy of ps.
@@ -144,11 +165,15 @@ func sortedPageIDs(ps Pages) []string {
 	return ids
 }
 
-// blockIDs lists the ids of n and its block descendants in preorder, n's own first.
+// blockIDs lists the ids of n and its block descendants in preorder, n's own
+// first; it skips a nil node, which only a malformed edit's content holds.
 func blockIDs(n *Node) []string {
 	var out []string
 	var walk func(*Node)
 	walk = func(n *Node) {
+		if n == nil {
+			return
+		}
 		if id := n.ID(); id != "" {
 			out = append(out, id)
 		}

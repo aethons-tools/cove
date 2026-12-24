@@ -119,6 +119,9 @@ func TestCheckBadEdits(t *testing.T) {
 		{"attrs no keys", Edit{Op: OpAttrs, Page: "p1", Node: "n1"}},
 		{"front no field", Edit{Op: OpFront, Page: "p1", Value: &one}},
 		{"add-page no .md", Edit{Op: OpAddPage, Page: "p9", Book: "arch", Path: "new.txt", Content: newDoc}},
+		{"text null run", Edit{Op: OpText, Page: "p1", Node: "n2", Was: []*Node{txt("the red fox")}, Now: []*Node{nil}, Base: hashRuns([]*Node{txt("the red fox")})}},
+		{"insert null child", Edit{Op: OpInsert, Page: "p1", Content: blockOf("n9", TypeBlockquote, nil, nil)}},
+		{"add-page null child", Edit{Op: OpAddPage, Page: "p9", Book: "arch", Path: "new.md", Content: doc(heading("n20", 1, "T"), nil)}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -147,6 +150,35 @@ func TestCheckBadEdits(t *testing.T) {
 			t.Errorf("problems: %v", probs)
 		}
 	})
+}
+
+// An edit is checked on the goal its request is written on: one that leans
+// on what a request it is after does is not malformed.
+func TestCheckBadEditsOnTheAfterGoal(t *testing.T) {
+	base := pagesOf(pg("p1", "a.md", doc(
+		heading("n1", 1, "Title"),
+		blockOf("n3", TypeBlockquote, nil, blockOf("n5", TypeBlockquote, nil, ps("n6", "x"))),
+		ps("n7", "seven"),
+	)))
+	n7 := base["p1"].Doc.Content[2]
+	cases := []struct {
+		name string
+		a, b Edit
+	}{
+		{"move under a node moved out", Edit{Op: OpMove, Page: "p1", Node: "n5", After: "n1"}, Edit{Op: OpMove, Page: "p1", Node: "n3", Parent: "n5", After: "n6"}},
+		{"reuse a deleted id", Edit{Op: OpDelete, Page: "p1", Node: "n7", Base: Hash(n7)}, Edit{Op: OpInsert, Page: "p1", After: "n1", Content: ps("n7", "new")}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			probs, st := Check(base, []RequestEdits{
+				{ID: "A", Edits: []Edit{c.a}},
+				{ID: "B", After: []string{"A"}, Edits: []Edit{c.b}},
+			})
+			if len(probs) != 0 || st["B"].Errors != 0 {
+				t.Errorf("problems: %v; B: %+v", probs, st["B"])
+			}
+		})
+	}
 }
 
 func TestCheckProblemsSorted(t *testing.T) {

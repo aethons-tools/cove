@@ -21,11 +21,13 @@ func cloneEdit(e Edit) Edit {
 // Rebase moves edits, written against the pages oldBase, onto the pages
 // newBase (books-edits.md, "Rebasing"). Each of oldBase and newBase is an
 // as-is plus a request's after. It returns every edit that still has an
-// effect: a clean edit rewritten against newBase (fresh Base, Was and After),
-// a stale edit unchanged, and one stale Problem per stale edit (the caller
-// sets Request). An edit whose effect newBase already has is dropped. A
-// malformed edit is kept unchanged with its bad-edit problem. Rebase changes
-// neither its arguments nor the edits it returns share anything with them.
+// effect: a clean edit, rewritten against newBase when needed (fresh Base,
+// Was and After), and a stale edit unchanged, with one stale Problem per
+// stale edit (the caller sets Request). An edit whose effect newBase already
+// has is dropped; a delete whose node has moved to another page is stale,
+// not dropped. A malformed edit is kept unchanged with its bad-edit problem.
+// Rebase never changes its arguments, and the edits it returns share nothing
+// with them.
 func Rebase(edits []Edit, oldBase, newBase Pages) ([]Edit, []Problem) {
 	o, w := clonePages(oldBase), clonePages(newBase)
 	var out []Edit
@@ -109,6 +111,11 @@ func rebaseOne(o, w Pages, e Edit) (kept Edit, drop bool, pr *Problem) {
 		return tryAgain(r)
 	case OpDelete:
 		if node == nil {
+			if _, moved := findNode(w, e.Node); moved {
+				// It moved to another page: deleting it there is a new decision.
+				s := stale(e, "the node has changed")
+				return Edit{}, false, &s
+			}
 			return Edit{}, true, nil
 		}
 	case OpRemovePage:

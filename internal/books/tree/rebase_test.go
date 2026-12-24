@@ -77,6 +77,12 @@ func TestRebase(t *testing.T) {
 		{"delete, already gone", []Edit{{Op: OpDelete, Page: "p1", Node: "n3", Base: Hash(n3)}},
 			change(func(p1, _ *Page) { p1.Doc.Content = slices.Delete(p1.Doc.Content, 2, 3) }),
 			func() []Edit { return nil }, nil},
+		{"delete, moved to another page", []Edit{{Op: OpDelete, Page: "p1", Node: "n8", Base: Hash(n8)}},
+			change(func(p1, p2 *Page) {
+				p2.Doc.Content = append(p2.Doc.Content, p1.Doc.Content[3])
+				p1.Doc.Content = slices.Delete(p1.Doc.Content, 3, 4)
+			}),
+			func() []Edit { return []Edit{{Op: OpDelete, Page: "p1", Node: "n8", Base: Hash(n8)}} }, []string{"n8"}},
 		{"attrs, other key", []Edit{attrsEdit("n8", n8, "language", "go")},
 			change(func(p1, _ *Page) { p1.Doc.Content[3].Content = []*Node{txt("y")} }),
 			func() []Edit { return []Edit{attrsEdit("n8", n8, "language", "go")} }, nil},

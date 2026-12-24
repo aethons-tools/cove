@@ -3,6 +3,7 @@ package tree
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
 	"sort"
@@ -53,7 +54,7 @@ func badEdit(e Edit, why string) Problem {
 }
 
 // jsonSafe reports whether every attr in n's subtree (and its marks) is a
-// scalar, so it can be hashed and stored.
+// JSON value, so it can be hashed and stored, and no child is null.
 func jsonSafe(n *Node) bool {
 	if n == nil {
 		return true
@@ -67,22 +68,44 @@ func jsonSafe(n *Node) bool {
 		}
 	}
 	for _, c := range n.Content {
-		if !jsonSafe(c) {
+		if c == nil || !jsonSafe(c) {
 			return false
 		}
 	}
 	return true
 }
 
+// attrsSafe reports whether every attr value is JSON-shaped: a scalar, or a
+// map[string]any or []any of them, nested to any depth, as a directive mark's
+// attrs are (books-edits.md, "Applying edits"). A NaN or infinite float is not.
 func attrsSafe(m map[string]any) bool {
 	for _, v := range m {
-		switch v.(type) {
-		case nil, bool, string, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64, json.Number:
-		default:
+		if !valueSafe(v) {
 			return false
 		}
 	}
 	return true
+}
+
+func valueSafe(v any) bool {
+	switch v := v.(type) {
+	case nil, bool, string, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, json.Number:
+		return true
+	case float32:
+		return !math.IsNaN(float64(v)) && !math.IsInf(float64(v), 0)
+	case float64:
+		return !math.IsNaN(v) && !math.IsInf(v, 0)
+	case map[string]any:
+		return attrsSafe(v)
+	case []any:
+		for _, x := range v {
+			if !valueSafe(x) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }
 
 // usedIDs is the set of block ids in use in ps.
@@ -301,6 +324,10 @@ func insertNode(ps Pages, p *Page, e Edit) *Problem {
 		b := badEdit(e, why)
 		return &b
 	}
+	if p.Doc == nil {
+		s := stale(e, "the page has changed")
+		return &s
+	}
 	parent := p.Doc
 	if e.Parent != "" {
 		var ok bool
@@ -331,6 +358,10 @@ func moveNode(ps Pages, p *Page, e Edit) (*Page, string, *Problem) {
 	if e.Parent != "" && slices.Contains(blockIDs(node), e.Parent) {
 		b := badEdit(e, "a node can't move under its own descendant")
 		return nil, "", &b
+	}
+	if p.Doc == nil {
+		s := stale(e, "the page has changed")
+		return nil, "", &s
 	}
 	parent := p.Doc
 	if e.Parent != "" {
