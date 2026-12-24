@@ -46,7 +46,7 @@ func newHubEnv(t *testing.T, mod func(*Config), pre func(jam.Store)) *hubEnv {
 	if pre != nil {
 		pre(store)
 	}
-	cfg := Config{Store: store, Router: fleet.New(nil), Version: testVersion, Log: slog.New(slog.DiscardHandler)}
+	cfg := Config{Store: store, Router: fleet.New(nil), Log: slog.New(slog.DiscardHandler)}
 	if mod != nil {
 		mod(&cfg)
 	}

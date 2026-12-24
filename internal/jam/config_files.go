@@ -1165,7 +1165,12 @@ func (f RoleFile) role() (Role, error) {
 		return r, err
 	}
 	r.Cache.Threshold = int(f.Cache.Threshold)
-	r.Placement = PlacementPolicy{Strategy: f.Placement.Strategy, Managers: f.Placement.Managers}.Canonical()
+	// Names are trimmed, as the admin UI's placement edit trims them.
+	r.Placement = PlacementPolicy{Strategy: f.Placement.Strategy}
+	for _, m := range f.Placement.Managers {
+		r.Placement.Managers = append(r.Placement.Managers, strings.TrimSpace(m))
+	}
+	r.Placement = r.Placement.Canonical()
 	if err := r.Placement.Validate(); err != nil {
 		return r, err
 	}

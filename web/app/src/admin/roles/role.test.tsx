@@ -138,9 +138,9 @@ describe("a role's page", () => {
 
   it("saves placement: the strategy and the ordered managers", async () => {
     tree(); serve(role({ placementManagers: ["gone"] }));
-    let sent: unknown;
+    const sent: unknown[] = [];
     server.use(http.post(api + "/placement", async ({ request }) => {
-      sent = await request.json();
+      sent.push(await request.json());
       return ok(role({ placementStrategy: "roomiest", placementManagers: ["mac-b", "gone"] }));
     }));
     const user = userEvent.setup();
@@ -149,9 +149,15 @@ describe("a role's page", () => {
     await user.selectOptions(screen.getByLabelText("Strategy"), "roomiest");
     await user.selectOptions(screen.getByLabelText("Manager to add"), "mac-b");
     await user.click(screen.getByRole("button", { name: "Add" }));
+    // Add only appends to the form's list: nothing is sent until Save.
+    const form = within(screen.getByRole("button", { name: "Save placement" }).closest("form")!);
+    expect(form.getByText(/1\. gone/)).toBeInTheDocument();
+    expect(form.getByText(/2\. mac-b/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Move mac-b up" }));
+    expect(form.getByText(/1\. mac-b/)).toBeInTheDocument();
+    expect(sent).toEqual([]);
     await user.click(screen.getByRole("button", { name: "Save placement" }));
-    await waitFor(() => expect(sent).toEqual({ placementStrategy: "roomiest", placementManagers: ["mac-b", "gone"] }));
+    await waitFor(() => expect(sent).toEqual([{ placementStrategy: "roomiest", placementManagers: ["mac-b", "gone"] }]));
     expect(await screen.findByText("roomiest", { selector: "p" })).toBeInTheDocument();
   });
 

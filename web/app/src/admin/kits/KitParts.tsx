@@ -62,6 +62,7 @@ function viewFacts(v: KitView, effective: boolean): Fact[] {
     ["Secret demands", kvList(v.secrets), "none"],
     ...(effective ? [["Notes", kvList(v.notes), "none"] as Fact] : []),
     ["Prompt", v.prompt ? <Text span style={{ whiteSpace: "pre-wrap" }}>{v.prompt}</Text> : null, "none"],
+    ["Docker", v.docker ? "inside the sandbox — runs only on a manager with docker" : null, "none"],
   ];
 }
 

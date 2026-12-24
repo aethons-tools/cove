@@ -105,6 +105,14 @@ func (r *Router) rank(names []string, strategy string) []string {
 	return out
 }
 
+var _ jam.ManagerRanker = (*Router)(nil)
+
+// RankManagers orders names by strategy, as a raise's candidates are
+// ranked (jam.ManagerRanker).
+func (r *Router) RankManagers(names []string, strategy string) []string {
+	return r.rank(names, strategy)
+}
+
 // RaiseOn places the raise on the first manager that accepts it, trying the
 // candidates in order each round. A manager that is unavailable or declines is
 // skipped (a decliner is retried after a doubling backoff, and a Kick makes it

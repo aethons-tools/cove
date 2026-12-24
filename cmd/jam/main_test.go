@@ -295,7 +295,7 @@ func TestProjectMemberAndRoomCommands(t *testing.T) {
 		"max-ephemeral=4",
 		"max-personal=3\tmax-personal-per-owner=1",
 		"idle-after=1h0m0s\tnag-every=2h0m0s\treclaim-after=72h0m0s",
-		"impl\tdests=", "\tobserve=none\tcache-ttl=default\tcache-keep-warm=0s\tcache-threshold=0\tplacement-strategy=ordered\tplacement-managers=all\n",
+		"impl\tdests=", "\tobserve=none\tcache-ttl=default\tcache-keep-warm=0s\tcache-threshold=0\tplacement-strategy=ordered\tplacement-managers=(any)\n",
 		"optimizer\tdests=", "\tobserve=all\t",
 		"editor\tdests=", "\tcache-ttl=1h0m0s\tcache-keep-warm=4h0m0s\tcache-threshold=30000\t",
 		"placed\tdests=", "\tplacement-strategy=spread\tplacement-managers=mac-b,mac-a\n",
