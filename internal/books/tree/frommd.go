@@ -6,6 +6,7 @@ package tree
 import (
 	"fmt"
 	"html"
+	"net/url"
 	"reflect"
 	"regexp"
 	"strings"
@@ -299,6 +300,9 @@ func withBody(n *Node) *Node {
 // own, and a non-space character after the closing quote means it was cut.
 var infoAlt = regexp.MustCompile(`(?:^|\s)alt=(?:"([^"]*)"|'([^']*)')(\S?)`)
 
+// asciiPunct is the ASCII punctuation a backslash escapes in CommonMark.
+const asciiPunct = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
+
 var infoRef = regexp.MustCompile(`^&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});`)
 
 // decodeInfo reads a fence's info string as micromark does: a backslash
@@ -307,7 +311,7 @@ func decodeInfo(s string) string {
 	var sb strings.Builder
 	for i := 0; i < len(s); {
 		switch {
-		case s[i] == '\\' && i+1 < len(s) && strings.IndexByte("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~", s[i+1]) >= 0:
+		case s[i] == '\\' && i+1 < len(s) && strings.IndexByte(asciiPunct, s[i+1]) >= 0:
 			sb.WriteByte(s[i+1])
 			i += 2
 		case s[i] == '&':
@@ -333,6 +337,7 @@ func (c *converter) block(b *anchors.Block) *Node {
 		if !ok {
 			return c.unsupported(b, "a heading can only hold text, links and the like, not an image")
 		}
+		content = oneLine(content)
 		return c.tagged(TypeHeading, map[string]any{"level": b.Level}, b.Inlines, content)
 	case "paragraph":
 		if n, ok := c.image(b); ok {
@@ -507,6 +512,11 @@ func (c *converter) code(b *anchors.Block) *Node {
 			}
 			alt = strings.TrimSpace(m[1] + m[2])
 			dec = strings.Replace(dec, m[0], " ", 1)
+			if probs := altProblems(alt); len(probs) > 0 {
+				n := c.unsupported(b, strings.Join(probs, "; "))
+				setID(n, id)
+				return n
+			}
 		}
 		n := NewNode(TypeDiagram, map[string]any{"alt": alt}, content...)
 		setID(n, id)
@@ -662,7 +672,8 @@ func (ib *inlineBuilder) walk(in []*anchors.InlineNode, marks []Mark) {
 			if n.Title != "" {
 				title = n.Title
 			}
-			attrs := map[string]any{"href": n.URL, "title": title, "fragment": nil}
+			href, frag := pageHref(n.URL)
+			attrs := map[string]any{"href": href, "title": title, "fragment": frag}
 			if len(n.Children) == 0 {
 				ib.out = append(ib.out, NewNode(TypeTitleLink, attrs))
 				break
@@ -711,4 +722,43 @@ func (ib *inlineBuilder) walk(in []*anchors.InlineNode, marks []Mark) {
 			ib.failed = true
 		}
 	}
+}
+
+// pageHref splits a page: href whose fragment isn't a node id into the page
+// link and its fragment, percent-decoded, as ResolveLinks keeps a fragment
+// that matches no heading; ToMarkdown's pageFragment writes it so. Any other
+// href is kept, with a nil fragment.
+func pageHref(u string) (string, any) {
+	rest, ok := strings.CutPrefix(u, "page:")
+	if !ok {
+		return u, nil
+	}
+	id, frag, ok := strings.Cut(rest, "#")
+	if !ok || frag == "" || idPattern.MatchString(frag) {
+		return u, nil
+	}
+	if d, err := url.PathUnescape(frag); err == nil {
+		frag = d
+	}
+	return "page:" + id, frag
+}
+
+// oneLine folds the soft and hard line breaks of a setext heading, which may
+// run over lines, to spaces: ToMarkdown writes one ATX line.
+func oneLine(content []*Node) []*Node {
+	var out []*Node
+	for _, n := range content {
+		if n.Type == TypeHardBreak {
+			n = &Node{Type: TypeText, Text: " "}
+		}
+		if n.Type == TypeText {
+			n.Text = strings.ReplaceAll(n.Text, "\n", " ")
+			if k := len(out); k > 0 && out[k-1].Type == TypeText && marksEqual(out[k-1].Marks, n.Marks) {
+				out[k-1].Text += n.Text
+				continue
+			}
+		}
+		out = append(out, n)
+	}
+	return out
 }

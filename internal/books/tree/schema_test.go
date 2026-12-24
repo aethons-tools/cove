@@ -143,6 +143,18 @@ func TestValidate(t *testing.T) {
 		{"marks out of order", NewNode(TypeDoc, nil, p("n1", &Node{Type: TypeText, Text: "x",
 			Marks: []Mark{{Type: MarkCode}, {Type: MarkStrong}}})), []string{"n1: the mark strong is out of order or repeated"}},
 		{"image without src", with(func(d *Node) { delete(d.Content[8].Attrs, "src") }), []string{`n19: an image needs the attr "src"`}},
+		{"diagram alt with both quotes", NewNode(TypeDoc, nil, NewNode(TypeDiagram, map[string]any{"id": "n1", "alt": `It's "x"`}, Text("graph TD"))),
+			[]string{`n1: a diagram's alt can't hold both " and ', the Books view reads it from alt="…" or alt='…'`}},
+		{"diagram alt with leading space", NewNode(TypeDoc, nil, NewNode(TypeDiagram, map[string]any{"id": "n1", "alt": " Flow"}, Text("graph TD"))),
+			[]string{"n1: a diagram's alt can't start or end with white space, the Books view trims it"}},
+		{"diagram alt with trailing tab", NewNode(TypeDoc, nil, NewNode(TypeDiagram, map[string]any{"id": "n1", "alt": "Flow\t"}, Text("graph TD"))),
+			[]string{"n1: a diagram's alt can't start or end with white space, the Books view trims it"}},
+		{"diagram alt with a newline", NewNode(TypeDoc, nil, NewNode(TypeDiagram, map[string]any{"id": "n1", "alt": "a\nb"}, Text("graph TD"))),
+			[]string{"n1: a diagram's alt can't hold a line break, it is written in the fence's info line"}},
+		{"diagram alt with a carriage return", NewNode(TypeDoc, nil, NewNode(TypeDiagram, map[string]any{"id": "n1", "alt": "a\rb"}, Text("graph TD"))),
+			[]string{"n1: a diagram's alt can't hold a line break, it is written in the fence's info line"}},
+		{"diagram alt with a backtick", NewNode(TypeDoc, nil, NewNode(TypeDiagram, map[string]any{"id": "n1", "alt": "a `b` c"}, Text("graph TD"))),
+			nil},
 		{"root not doc", p("n1"), []string{"the root must be a doc"}},
 	}
 	for _, tt := range tests {

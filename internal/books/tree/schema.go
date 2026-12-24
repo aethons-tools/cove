@@ -285,6 +285,10 @@ func (v *validator) attrs(n *Node, s spec, at string) {
 		if n.AttrInt("start") < 0 {
 			v.add(at, "an ordered_list's start can't be negative")
 		}
+	case TypeDiagram:
+		for _, msg := range altProblems(n.AttrString("alt")) {
+			v.add(at, "%s", msg)
+		}
 	case TypeTableHeader, TypeTableCell:
 		if !slices.Contains(alignments, n.Attr("align")) {
 			v.add(at, "align must be left, center, right or null, not %v", n.Attr("align"))
@@ -321,4 +325,20 @@ func (v *validator) text(n *Node, at string) {
 			}
 		}
 	}
+}
+
+// altProblems says why ToMarkdown can't write alt as a diagram's alt, if it
+// can't. Validate and FromMarkdown both use it.
+func altProblems(alt string) []string {
+	var out []string
+	if strings.Contains(alt, `"`) && strings.Contains(alt, "'") {
+		out = append(out, `a diagram's alt can't hold both " and ', the Books view reads it from alt="…" or alt='…'`)
+	}
+	if strings.TrimSpace(alt) != alt {
+		out = append(out, "a diagram's alt can't start or end with white space, the Books view trims it")
+	}
+	if strings.ContainsAny(alt, "\n\r") {
+		out = append(out, "a diagram's alt can't hold a line break, it is written in the fence's info line")
+	}
+	return out
 }
