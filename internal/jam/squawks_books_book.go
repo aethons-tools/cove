@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/aethons-tools/cove/internal/books"
 )
@@ -70,18 +71,18 @@ func (b *BooksBook) Handle(w http.ResponseWriter, r *http.Request, inst Instance
 		refuse(http.StatusBadRequest, "invalid book: %v", err)
 		return
 	}
-	if _, has := keys["public"]; has {
-		refuse(http.StatusForbidden, "only an operator may change a book's public or internalAreas: jam books put-book")
-		return
-	}
-	if _, has := keys["internalAreas"]; has {
-		refuse(http.StatusForbidden, "only an operator may change a book's public or internalAreas: jam books put-book")
-		return
+	// encoding/json matches field names without regard to case, so the check does too.
+	for k := range keys {
+		if strings.EqualFold(k, "public") || strings.EqualFold(k, "internalAreas") {
+			refuse(http.StatusForbidden, "only an operator may change a book's public or internalAreas: jam books put-book")
+			return
+		}
 	}
 	if err := json.Unmarshal(body, &put); err != nil {
 		refuse(http.StatusBadRequest, "invalid book: %v", err)
 		return
 	}
+	put.Public, put.InternalAreas = nil, nil
 	out, err := b.Settings.Put(r.Context(), p, put)
 	switch {
 	case err == nil:

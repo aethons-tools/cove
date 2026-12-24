@@ -133,6 +133,9 @@ func TestBooksBookPublicAndAreasAreOperators(t *testing.T) {
 		`{"folder":"help","public":false}`,
 		`{"folder":"help","public":true}`,
 		`{"folder":"help","internalAreas":[]}`,
+		`{"folder":"help","Public":false}`,
+		`{"folder":"help","INTERNALAREAS":[]}`,
+		`{"folder":"help","internalareas":[]}`,
 	} {
 		if code, out := f.post(body); code != 403 || !strings.Contains(out, "jam books put-book") {
 			t.Errorf("%s = %d %s, want 403 naming jam books put-book", body, code, out)
