@@ -28,7 +28,7 @@ func FromMarkdown(book, path, src string, ids IDs, links LinkResolver) (*Page, [
 	for _, f := range syn.Front {
 		p.Front = append(p.Front, Field{Key: f.Name, Value: f.Value})
 	}
-	p.Doc = &Node{Type: TypeDoc, Content: c.blocks(syn.Blocks)}
+	p.Doc = &Node{Type: TypeDoc, Content: c.blocks(syn.Blocks, nil)}
 	for i := 0; i < syn.Defs; i++ {
 		c.problem(nil, "info", "link-definition", "a link reference definition was inlined into its links and dropped")
 	}
@@ -38,6 +38,7 @@ func FromMarkdown(book, path, src string, ids IDs, links LinkResolver) (*Page, [
 			break
 		}
 	}
+	c.register(p.Doc, true)
 	c.assign(p.Doc, true)
 	for _, d := range c.pending {
 		if d.node != nil {
@@ -70,6 +71,23 @@ func (c *converter) problem(n *Node, level, code, format string, args ...any) {
 	c.pending = append(c.pending, pendingProblem{n, Problem{Level: level, Code: code, Page: c.page.ID, Message: fmt.Sprintf(format, args...)}})
 }
 
+// register walks the tree in document pre-order and keeps the first use of
+// each tagged id. A later block with the same id loses it, and gets a fresh one
+// in assign, plus a duplicate-id error (books-tree.md, "The Markdown form").
+func (c *converter) register(n *Node, root bool) {
+	if id := n.ID(); id != "" && !root {
+		if c.used[id] {
+			delete(n.Attrs, "id")
+			c.problem(n, "error", "duplicate-id", "the id %s is already used on this page", id)
+		} else {
+			c.used[id] = true
+		}
+	}
+	for _, k := range n.Content {
+		c.register(k, false)
+	}
+}
+
 // assign gives every node that needs an id one, in document pre-order.
 func (c *converter) assign(n *Node, root bool) {
 	if s, ok := schema[n.Type]; ok && !s.noID && !root && n.ID() == "" {
@@ -88,12 +106,161 @@ func (c *converter) assign(n *Node, root bool) {
 	}
 }
 
-func (c *converter) blocks(in []*anchors.Block) []*Node {
+// blocks converts siblings. A tag comment tags the next sibling that has no tag
+// of its own, and is dropped. With lead non-nil, the first block may be a
+// paragraph that starts with the container's own tag, which is stored in *lead.
+func (c *converter) blocks(in []*anchors.Block, lead *string) []*Node {
 	var out []*Node
-	for _, b := range in {
-		out = append(out, c.block(b))
+	pending := ""
+	for i, b := range in {
+		if b.Kind == "html" {
+			if m := tagComment.FindStringSubmatch(strings.TrimSpace(b.Text)); m != nil {
+				pending = m[1]
+				continue
+			}
+		}
+		var n *Node
+		if i == 0 && lead != nil && b.Kind == "paragraph" {
+			n = c.leadParagraph(b, lead)
+		} else {
+			n = c.block(b)
+		}
+		if n == nil {
+			continue
+		}
+		if pending != "" && n.ID() == "" {
+			setID(n, pending)
+		}
+		pending = ""
+		out = append(out, n)
 	}
 	return out
+}
+
+// IDPattern is what a node id looks like (books-tree.md, "The Markdown form").
+const IDPattern = "n[0-9a-z]+"
+
+const tagSrc = `\{#(` + IDPattern + `)\}`
+
+var (
+	trailingTag = regexp.MustCompile(`(?:^|[ \t])` + tagSrc + `$`)
+	leadingTag  = regexp.MustCompile(`^` + tagSrc + `(?:[ \t\n]|$)`)
+	tagComment  = regexp.MustCompile(`^<!--\s*` + tagSrc + `\s*-->$`)
+	tagWord     = regexp.MustCompile(`^` + tagSrc + `$`)
+	imageTag    = regexp.MustCompile(`^[ \t]+` + tagSrc + `$`)
+)
+
+func setID(n *Node, id string) {
+	if id == "" {
+		return
+	}
+	if n.Attrs == nil {
+		n.Attrs = map[string]any{}
+	}
+	n.Attrs["id"] = id
+}
+
+// takeTrailing removes a tag at the end of the last unmarked text run. inls are
+// the anchors inlines content was built from: the tag must be written as is,
+// not escaped or a character reference.
+func (c *converter) takeTrailing(inls []*anchors.InlineNode, content []*Node) ([]*Node, string) {
+	if len(content) == 0 || len(inls) == 0 {
+		return content, ""
+	}
+	last := content[len(content)-1]
+	if last.Type != TypeText || len(last.Marks) > 0 {
+		return content, ""
+	}
+	m := trailingTag.FindStringSubmatchIndex(last.Text)
+	if m == nil {
+		return content, ""
+	}
+	id := last.Text[m[2]:m[3]]
+	ln := inls[len(inls)-1]
+	if ln.Kind != "text" || ln.End > len(c.src) {
+		return content, ""
+	}
+	raw := c.src[ln.Start:ln.End]
+	rest, ok := strings.CutSuffix(raw, "{#"+id+"}")
+	if !ok || (rest != "" && rest[len(rest)-1] != ' ' && rest[len(rest)-1] != '\t') {
+		return content, ""
+	}
+	text := strings.TrimRight(last.Text[:m[0]], " \t")
+	out := content[: len(content)-1 : len(content)-1]
+	if text != "" {
+		t := *last
+		t.Text = text
+		out = append(out, &t)
+	}
+	return out, id
+}
+
+// takeLeading removes a tag at the start of the first unmarked text run.
+func (c *converter) takeLeading(inls []*anchors.InlineNode, content []*Node) ([]*Node, string) {
+	if len(content) == 0 || len(inls) == 0 {
+		return content, ""
+	}
+	first := content[0]
+	if first.Type != TypeText || len(first.Marks) > 0 {
+		return content, ""
+	}
+	m := leadingTag.FindStringSubmatchIndex(first.Text)
+	if m == nil {
+		return content, ""
+	}
+	id := first.Text[m[2]:m[3]]
+	tag := "{#" + id + "}"
+	if len(first.Text) == len(tag) && len(content) > 1 {
+		return content, ""
+	}
+	fi := inls[0]
+	if fi.Kind != "text" || fi.Start > len(c.src) || !strings.HasPrefix(c.src[fi.Start:], tag) {
+		return content, ""
+	}
+	text := strings.TrimLeft(first.Text[len(tag):], " \t\n")
+	out := append([]*Node(nil), content[1:]...)
+	if text != "" {
+		t := *first
+		t.Text = text
+		out = append([]*Node{&t}, out...)
+	}
+	return out, id
+}
+
+// leadParagraph converts a container's first paragraph, which may start with
+// the container's tag. A paragraph that held only that tag is dropped (nil).
+func (c *converter) leadParagraph(b *anchors.Block, lead *string) *Node {
+	if n, ok := c.image(b); ok {
+		return n
+	}
+	content, ok := c.inlines(b.Inlines)
+	if !ok {
+		return c.unsupported(b, "an image mixed with other inline content, or a directive with attributes and no label, isn't supported")
+	}
+	content, *lead = c.takeLeading(b.Inlines, content)
+	if *lead != "" && len(content) == 0 {
+		return nil
+	}
+	content, id := c.takeTrailing(b.Inlines, content)
+	n := NewNode(TypeParagraph, nil, content...)
+	setID(n, id)
+	return n
+}
+
+// tagged builds a node of inline content that carries a trailing tag.
+func (c *converter) tagged(typ string, attrs map[string]any, inls []*anchors.InlineNode, content []*Node) *Node {
+	content, id := c.takeTrailing(inls, content)
+	n := NewNode(typ, attrs, content...)
+	setID(n, id)
+	return n
+}
+
+// withLead builds a node whose first paragraph may carry its tag.
+func (c *converter) withLead(n *Node, kids []*anchors.Block) *Node {
+	var lead string
+	n.Content = c.blocks(kids, &lead)
+	setID(n, lead)
+	return n
 }
 
 // raw is a block's source.
@@ -123,7 +290,7 @@ func (c *converter) block(b *anchors.Block) *Node {
 		if !ok {
 			return c.unsupported(b, "a heading can only hold text, links and the like, not an image")
 		}
-		return NewNode(TypeHeading, map[string]any{"level": b.Level}, content...)
+		return c.tagged(TypeHeading, map[string]any{"level": b.Level}, b.Inlines, content)
 	case "paragraph":
 		if n, ok := c.image(b); ok {
 			return n
@@ -132,21 +299,21 @@ func (c *converter) block(b *anchors.Block) *Node {
 		if !ok {
 			return c.unsupported(b, "an image mixed with other inline content, or a directive with attributes and no label, isn't supported")
 		}
-		return NewNode(TypeParagraph, nil, content...)
+		return c.tagged(TypeParagraph, nil, b.Inlines, content)
 	case "blockquote":
-		return withBody(NewNode(TypeBlockquote, nil, c.blocks(b.Children)...))
+		return withBody(c.withLead(NewNode(TypeBlockquote, nil), b.Children))
 	case "list":
 		typ, attrs := TypeBulletList, map[string]any{"tight": b.Tight}
 		if b.Ordered {
 			typ, attrs = TypeOrderedList, map[string]any{"tight": b.Tight, "start": b.ListStart}
 		}
-		return NewNode(typ, attrs, c.blocks(b.Children)...)
+		return NewNode(typ, attrs, c.blocks(b.Children, nil)...)
 	case "listItem":
 		var checked any
 		if b.Checked != nil {
 			checked = *b.Checked
 		}
-		return NewNode(TypeListItem, map[string]any{"checked": checked}, c.blocks(b.Children)...)
+		return c.withLead(NewNode(TypeListItem, map[string]any{"checked": checked}), b.Children)
 	case "table":
 		return c.table(b)
 	case "code":
@@ -162,7 +329,10 @@ func (c *converter) block(b *anchors.Block) *Node {
 		if !ok {
 			return c.unsupported(b, "a footnote can only hold text, not an image")
 		}
-		return NewNode(TypeFootnoteDefinition, map[string]any{"label": b.Label}, NewNode(TypeParagraph, nil, content...))
+		content, lead := c.takeLeading(b.Inlines, content)
+		n := NewNode(TypeFootnoteDefinition, map[string]any{"label": b.Label}, c.tagged(TypeParagraph, nil, b.Inlines, content))
+		setID(n, lead)
+		return n
 	case "containerDirective":
 		return c.container(b)
 	case "leafDirective":
@@ -191,15 +361,8 @@ func (c *converter) container(b *anchors.Block) *Node {
 		}
 		id = v
 	}
-	n := withBody(NewNode(typ, nil, c.blocks(b.Children)...))
-	if id != "" {
-		if c.used[id] {
-			c.problem(n, "error", "duplicate-id", "the id %s is already used on this page", id)
-		} else {
-			c.used[id] = true
-			n.Attrs = map[string]any{"id": id}
-		}
-	}
+	n := withBody(NewNode(typ, nil, c.blocks(b.Children, nil)...))
+	setID(n, id)
 	return n
 }
 
@@ -213,10 +376,10 @@ func (c *converter) defList(b *anchors.Block) *Node {
 			if !ok {
 				return c.unsupported(b, "a definition term can only hold text, not an image")
 			}
-			kids = append(kids, NewNode(TypeDefinitionTerm, nil, content...))
+			kids = append(kids, c.tagged(TypeDefinitionTerm, nil, k.Inlines, content))
 			kinds = append(kinds, TypeDefinitionTerm)
 		case "defListDescription":
-			kids = append(kids, withBody(NewNode(TypeDefinitionDescription, nil, c.blocks(k.Children)...)))
+			kids = append(kids, withBody(c.withLead(NewNode(TypeDefinitionDescription, nil), k.Children)))
 			kinds = append(kinds, TypeDefinitionDescription)
 		default:
 			return c.unsupported(b, fmt.Sprintf("a %s as a definition term isn't supported", k.Kind))
@@ -232,8 +395,17 @@ var scheme = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:`)
 
 // image reads a paragraph that holds only one image. ok is false for any other paragraph.
 func (c *converter) image(b *anchors.Block) (*Node, bool) {
-	if len(b.Inlines) != 1 || b.Inlines[0].Kind != "image" {
+	if len(b.Inlines) == 0 || len(b.Inlines) > 2 || b.Inlines[0].Kind != "image" {
 		return nil, false
+	}
+	tag := ""
+	if len(b.Inlines) == 2 {
+		t := b.Inlines[1]
+		m := imageTag.FindStringSubmatch(t.Value)
+		if t.Kind != "text" || m == nil || !strings.HasSuffix(c.src[t.Start:t.End], "{#"+m[1]+"}") || strings.HasSuffix(c.src[t.Start:t.End], `\{#`+m[1]+"}") {
+			return nil, false
+		}
+		tag = m[1]
 	}
 	im := b.Inlines[0]
 	src := im.URL
@@ -252,11 +424,22 @@ func (c *converter) image(b *anchors.Block) (*Node, bool) {
 	if im.Title != "" {
 		title = im.Title
 	}
-	return NewNode(TypeImage, map[string]any{"src": src, "alt": alt, "title": title}), true
+	n := NewNode(TypeImage, map[string]any{"src": src, "alt": alt, "title": title})
+	setID(n, tag)
+	return n, true
 }
 
 func (c *converter) code(b *anchors.Block) *Node {
 	fields := strings.Fields(b.Info)
+	info := b.Info
+	id := ""
+	if n := len(fields); n > 0 {
+		if m := tagWord.FindStringSubmatch(fields[n-1]); m != nil {
+			id = m[1]
+			info = strings.TrimSuffix(strings.TrimSpace(info), fields[n-1])
+			fields = fields[:n-1]
+		}
+	}
 	lang := ""
 	if len(fields) > 0 {
 		lang = fields[0]
@@ -267,12 +450,16 @@ func (c *converter) code(b *anchors.Block) *Node {
 	}
 	if lang == "mermaid" {
 		alt := ""
-		if m := infoAlt.FindStringSubmatch(b.Info); m != nil {
+		if m := infoAlt.FindStringSubmatch(info); m != nil {
 			alt = m[1]
 		}
-		return NewNode(TypeDiagram, map[string]any{"alt": alt}, content...)
+		n := NewNode(TypeDiagram, map[string]any{"alt": alt}, content...)
+		setID(n, id)
+		return n
 	}
-	return NewNode(TypeCodeBlock, map[string]any{"language": lang}, content...)
+	n := NewNode(TypeCodeBlock, map[string]any{"language": lang}, content...)
+	setID(n, id)
+	return n
 }
 
 func (c *converter) table(b *anchors.Block) *Node {
@@ -297,15 +484,22 @@ func (c *converter) table(b *anchors.Block) *Node {
 				align = b.Align[j]
 			}
 			var content []*Node
+			var cellInls []*anchors.InlineNode
 			if j < len(row) {
 				var ok bool
 				if content, ok = c.inlines(row[j]); !ok {
 					return c.unsupported(b, "a table cell can only hold text, not an image")
 				}
+				cellInls = row[j]
 			} else {
 				padded = true
 			}
-			r.Content = append(r.Content, NewNode(typ, map[string]any{"align": align}, content...))
+			if j == 0 {
+				var lead string
+				content, lead = c.takeLeading(cellInls, content)
+				setID(r, lead)
+			}
+			r.Content = append(r.Content, c.tagged(typ, map[string]any{"align": align}, cellInls, content))
 		}
 		tbl.Content = append(tbl.Content, r)
 	}
