@@ -1,0 +1,926 @@
+package tree
+
+// tomd.go: ToMarkdown writes a page in cove's house style, with optional
+// {#id} tags (books-tree.md, "The Markdown form").
+
+import (
+	"path"
+	"reflect"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+// MarkdownOptions tunes ToMarkdown (books-tree.md, "The Markdown form").
+type MarkdownOptions struct {
+	// IDs writes a {#id} tag on every block, in the place FromMarkdown reads it.
+	IDs bool
+	// Links returns the relative path, with #slug, that reaches a page or one
+	// of its nodes. A page: href it can't resolve, or any page: href when Links
+	// is nil, is written as it is. RelativeLinks is the standard one.
+	Links func(pageID, nodeID string) (string, bool)
+}
+
+// ToMarkdown writes p as Markdown in cove's house style (books-tree.md,
+// "The Markdown form"). Text is escaped only where it would otherwise parse as
+// markup or as an id tag, so FromMarkdown reads back the same tree.
+func ToMarkdown(p *Page, o MarkdownOptions) string {
+	w := &writer{p: p, o: o}
+	var out []string
+	if len(p.Front) > 0 {
+		out = w.front()
+	}
+	var body []string
+	if p.Doc != nil {
+		body = w.blocks(p.Doc.Content, false, "")
+	}
+	// A leading rule would read back as front matter.
+	if len(p.Front) == 0 && len(body) > 0 && body[0] == "---" {
+		body[0] = "***"
+	}
+	if len(out) > 0 && len(body) > 0 {
+		out = append(out, "")
+	}
+	out = append(out, body...)
+	if len(out) == 0 {
+		return ""
+	}
+	return strings.Join(out, "\n") + "\n"
+}
+
+type writer struct {
+	p *Page
+	o MarkdownOptions
+}
+
+var mapLike = regexp.MustCompile(`^[^\s:]+:( |$)`)
+
+func (w *writer) front() []string {
+	out := []string{"---"}
+	indent := func(v string) []string {
+		var ls []string
+		for _, l := range strings.Split(v, "\n") {
+			if l != "" {
+				l = "  " + l
+			}
+			ls = append(ls, l)
+		}
+		return ls
+	}
+	for _, f := range w.p.Front {
+		first, _, _ := strings.Cut(f.Value, "\n")
+		switch {
+		case f.Value == "":
+			out = append(out, f.Key+":")
+		case strings.HasPrefix(f.Value, "- ") || mapLike.MatchString(first):
+			out = append(out, f.Key+":")
+			out = append(out, indent(f.Value)...)
+		default:
+			ls := indent(f.Value)
+			ls[0] = f.Key + ": " + strings.TrimPrefix(ls[0], "  ")
+			out = append(out, ls...)
+		}
+	}
+	return append(out, "---")
+}
+
+// ---- blocks ----
+
+func boolAttr(n *Node, key string, def bool) bool {
+	if b, ok := n.Attr(key).(bool); ok {
+		return b
+	}
+	return def
+}
+
+func startOf(n *Node) int {
+	if n.Attr("start") == nil {
+		return 1
+	}
+	return n.AttrInt("start")
+}
+
+// commentTagged are the blocks whose id goes in a tag comment before them.
+func commentTagged(typ string) bool {
+	switch typ {
+	case TypeBulletList, TypeOrderedList, TypeTable, TypeDefinitionList, TypeHorizontalRule, TypeHTMLBlock:
+		return true
+	}
+	return false
+}
+
+// interrupts reports whether n's first line can end a paragraph above it.
+func (w *writer) interrupts(n *Node) bool {
+	if w.o.IDs && n.ID() != "" && commentTagged(n.Type) {
+		return true
+	}
+	switch n.Type {
+	case TypeBulletList, TypeCodeBlock, TypeDiagram, TypeBlockquote, TypeHeading, TypeNote, TypeInternal:
+		return true
+	case TypeOrderedList:
+		return startOf(n) == 1
+	case TypeHTMLBlock:
+		return strings.HasPrefix(n.AttrString("raw"), "<!--")
+	}
+	return false
+}
+
+// endsOpen reports whether n ends in something a following line could continue:
+// a paragraph (or a table or HTML block), possibly inside a container, by lazy continuation.
+func endsOpen(n *Node) bool {
+	last := func(kids []*Node) bool { return len(kids) > 0 && endsOpen(kids[len(kids)-1]) }
+	switch n.Type {
+	case TypeParagraph, TypeImage, TypeTable, TypeHTMLBlock, TypeDefinitionList, TypeFootnoteDefinition:
+		return true
+	case TypeBlockquote, TypeBulletList, TypeOrderedList, TypeListItem, TypeDefinitionDescription:
+		return last(n.Content)
+	}
+	return false
+}
+
+func paraLike(n *Node) bool { return n.Type == TypeParagraph || n.Type == TypeImage }
+
+// blocks writes siblings. In a tight list there is no blank line between them
+// unless the next one would be read as part of the previous paragraph. lead is
+// the container's own tag, written right after its marker.
+func (w *writer) blocks(kids []*Node, tight bool, lead string) []string {
+	var out []string
+	if lead != "" && (len(kids) == 0 || !paraLike(kids[0])) {
+		out = append(out, lead)
+		if len(kids) > 0 && (!tight || !w.interrupts(kids[0])) {
+			out = append(out, "")
+		}
+		lead = ""
+	}
+	run := 0 // lists of the same type directly before this one
+	for i, k := range kids {
+		l := ""
+		if i == 0 {
+			l = lead
+		}
+		if i > 0 {
+			if kids[i-1].Type == k.Type && (k.Type == TypeBulletList || k.Type == TypeOrderedList) {
+				run++
+			} else {
+				run = 0
+			}
+			if !tight || (endsOpen(kids[i-1]) && !w.interrupts(k)) {
+				out = append(out, "")
+			}
+		}
+		out = append(out, w.block(k, run%2 == 1, l)...)
+	}
+	return out
+}
+
+func (w *writer) tag(n *Node) string {
+	if id := n.ID(); w.o.IDs && id != "" {
+		return "{#" + id + "}"
+	}
+	return ""
+}
+
+func joinSp(a, b string) string {
+	switch {
+	case a == "":
+		return b
+	case b == "":
+		return a
+	}
+	return a + " " + b
+}
+
+// prefix puts first before the first line and rest before the others; an empty line gets no trailing space.
+func prefix(lines []string, first, rest string) []string {
+	out := make([]string, len(lines))
+	for i, l := range lines {
+		p := rest
+		if i == 0 {
+			p = first
+		}
+		if l == "" {
+			out[i] = strings.TrimRight(p, " ")
+		} else {
+			out[i] = p + l
+		}
+	}
+	if len(out) == 0 {
+		out = []string{strings.TrimRight(first, " ")}
+	}
+	return out
+}
+
+func (w *writer) block(n *Node, alt bool, lead string) []string {
+	var lines []string
+	switch n.Type {
+	case TypeHeading:
+		lines = []string{w.heading(n)}
+	case TypeParagraph:
+		return w.paragraph(n, lead)
+	case TypeImage:
+		return strings.Split(joinSp(lead, joinSp(w.image(n), w.tag(n))), "\n")
+	case TypeBlockquote:
+		return prefix(w.blocks(n.Content, false, w.tag(n)), "> ", "> ")
+	case TypeBulletList, TypeOrderedList:
+		lines = w.list(n, alt)
+	case TypeTable:
+		lines = w.table(n)
+	case TypeCodeBlock, TypeDiagram:
+		return w.code(n)
+	case TypeNote, TypeInternal:
+		return w.container(n)
+	case TypeDefinitionList:
+		lines = w.defList(n)
+	case TypeHorizontalRule:
+		lines = []string{"---"}
+	case TypeHTMLBlock:
+		lines = strings.Split(n.AttrString("raw"), "\n")
+	case TypeFootnoteDefinition:
+		return prefix(w.blocks(n.Content, false, w.tag(n)), "[^"+n.AttrString("label")+"]: ", "    ")
+	default:
+		return nil
+	}
+	if w.o.IDs && n.ID() != "" && commentTagged(n.Type) {
+		lines = append([]string{"<!-- {#" + n.ID() + "} -->"}, lines...)
+	}
+	return lines
+}
+
+var trailingHashes = regexp.MustCompile(`(^|[ \t])(#+)$`)
+
+func (w *writer) heading(n *Node) string {
+	t := w.inline(n.Content, inlineCtx{single: true})
+	if m := trailingHashes.FindStringSubmatchIndex(t); m != nil {
+		t = t[:m[4]] + `\` + t[m[4]:] // a closing run of # would be dropped
+	}
+	level := min(max(n.AttrInt("level"), 1), 6)
+	return strings.TrimRight(joinSp(strings.Repeat("#", level), joinSp(t, w.tag(n))), " ")
+}
+
+func (w *writer) paragraph(n *Node, lead string) []string {
+	t := w.inline(n.Content, inlineCtx{lineStart: true})
+	return strings.Split(joinSp(lead, joinSp(t, w.tag(n))), "\n")
+}
+
+func (w *writer) list(n *Node, alt bool) []string {
+	tight := boolAttr(n, "tight", true)
+	ordered := n.Type == TypeOrderedList
+	var out []string
+	for i, it := range n.Content {
+		marker := "*"
+		if alt {
+			marker = "-"
+		}
+		if ordered {
+			d := "."
+			if alt {
+				d = ")"
+			}
+			marker = strconv.Itoa(startOf(n)+i) + d
+		}
+		box := ""
+		if c, ok := it.Attr("checked").(bool); ok {
+			box = "[ ] "
+			if c {
+				box = "[x] "
+			}
+		}
+		body := w.blocks(it.Content, tight, w.tag(it))
+		var lines []string
+		if len(body) == 0 {
+			lines = []string{strings.TrimRight(marker+" "+box, " ")}
+		} else {
+			lines = prefix(body, marker+" ", strings.Repeat(" ", len(marker)+1))
+			if box != "" {
+				lines[0] = marker + " " + box + body[0]
+			}
+		}
+		if i > 0 && !tight {
+			out = append(out, "")
+		}
+		out = append(out, lines...)
+	}
+	return out
+}
+
+func (w *writer) table(n *Node) []string {
+	var out []string
+	for ri, row := range n.Content {
+		var cells, delim []string
+		for ci, c := range row.Content {
+			t := w.inline(c.Content, inlineCtx{single: true, cell: true})
+			if ci == 0 {
+				t = joinSp(w.tag(row), t)
+			}
+			cells = append(cells, joinSp(t, w.tag(c)))
+			if ri == 0 {
+				switch c.Attr("align") {
+				case "left":
+					delim = append(delim, ":--")
+				case "right":
+					delim = append(delim, "--:")
+				case "center":
+					delim = append(delim, ":-:")
+				default:
+					delim = append(delim, "---")
+				}
+			}
+		}
+		out = append(out, "| "+strings.Join(cells, " | ")+" |")
+		if ri == 0 {
+			out = append(out, "| "+strings.Join(delim, " | ")+" |")
+		}
+	}
+	return out
+}
+
+func (w *writer) code(n *Node) []string {
+	var body strings.Builder
+	for _, c := range n.Content {
+		body.WriteString(c.Text)
+	}
+	lines := strings.Split(body.String(), "\n")
+	if body.Len() == 0 {
+		lines = nil
+	}
+	fence := 3
+	for _, l := range lines {
+		run := 0
+		for run < len(l) && l[run] == '`' {
+			run++
+		}
+		fence = max(fence, run+1)
+	}
+	f := strings.Repeat("`", fence)
+	info := n.AttrString("language")
+	if n.Type == TypeDiagram {
+		info = "mermaid"
+		if alt := n.AttrString("alt"); alt != "" {
+			info += ` alt="` + alt + `"`
+		}
+	}
+	out := []string{strings.TrimRight(f+fenceInfo(info, w.tag(n)), " ")}
+	out = append(out, lines...)
+	return append(out, f)
+}
+
+// fenceInfo is the text after a code fence: the info string, then the tag.
+func fenceInfo(info, tag string) string {
+	if info == "" && tag != "" {
+		return " " + tag
+	}
+	return joinSp(info, tag)
+}
+
+// colonRun is the longest run of colons at the start of a line of s.
+func colonRun(s string) int {
+	longest := 0
+	for _, l := range strings.Split(s, "\n") {
+		run := 0
+		for run < len(l) && l[run] == ':' {
+			run++
+		}
+		longest = max(longest, run)
+	}
+	return longest
+}
+
+// fenceNeed is the shortest colon fence a container around n's content needs:
+// longer than any container inside it, and than any line of code or HTML that
+// starts with colons.
+func fenceNeed(n *Node) int {
+	need := 0
+	switch n.Type {
+	case TypeCodeBlock, TypeDiagram:
+		for _, c := range n.Content {
+			need = max(need, colonRun(c.Text)+1)
+		}
+	case TypeHTMLBlock:
+		need = colonRun(n.AttrString("raw")) + 1
+	}
+	for _, c := range n.Content {
+		k := fenceNeed(c)
+		if c.Type == TypeNote || c.Type == TypeInternal {
+			k = max(3, k) + 1
+		}
+		need = max(need, k)
+	}
+	return need
+}
+
+func (w *writer) container(n *Node) []string {
+	colons := strings.Repeat(":", max(3, fenceNeed(n)))
+	open := colons + n.Type
+	if w.o.IDs && n.ID() != "" {
+		open += "{#" + n.ID() + "}"
+	}
+	out := []string{open}
+	out = append(out, w.blocks(n.Content, false, "")...)
+	return append(out, colons)
+}
+
+func (w *writer) defList(n *Node) []string {
+	var out []string
+	for i, k := range n.Content {
+		switch k.Type {
+		case TypeDefinitionTerm:
+			// a term line right under a description would continue its paragraph
+			if i > 0 && endsOpen(n.Content[i-1]) {
+				out = append(out, "")
+			}
+			t := w.inline(k.Content, inlineCtx{lineStart: true})
+			out = append(out, strings.Split(joinSp(t, w.tag(k)), "\n")...)
+		case TypeDefinitionDescription:
+			out = append(out, prefix(w.blocks(k.Content, false, w.tag(k)), ": ", "  ")...)
+		}
+	}
+	return out
+}
+
+// image writes an image node's own text, without its tag.
+func (w *writer) image(n *Node) string {
+	alt, _ := n.Attr("alt").(string)
+	title, _ := n.Attr("title").(string)
+	src := n.AttrString("src")
+	if src != "" && !scheme.MatchString(src) && !strings.HasPrefix(src, "/") && !strings.HasPrefix(src, "#") {
+		src = relPath(path.Dir(w.p.Path), src)
+	}
+	return "![" + escapeAlt(alt) + "](" + dest(src) + titleText(title) + ")"
+}
+
+// relPath is the path to target (under the book) from the directory dir.
+func relPath(dir, target string) string {
+	var from []string
+	if dir != "." && dir != "" {
+		from = strings.Split(dir, "/")
+	}
+	to := strings.Split(target, "/")
+	i := 0
+	for i < len(from) && i < len(to)-1 && from[i] == to[i] {
+		i++
+	}
+	return strings.Repeat("../", len(from)-i) + strings.Join(to[i:], "/")
+}
+
+func escapeAlt(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch r {
+		case '\\', '[', ']', '`', '*', '_', '<', '~':
+			b.WriteByte('\\')
+		case '\n':
+			r = ' '
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+func titleText(title string) string {
+	if title == "" {
+		return ""
+	}
+	title = strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(title)
+	return ` "` + title + `"`
+}
+
+var charRef = regexp.MustCompile(`^&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]*);`)
+
+// dest writes a link destination.
+func dest(h string) string {
+	depth, bad := 0, false
+	for _, r := range h {
+		switch r {
+		case '(':
+			depth++
+		case ')':
+			depth--
+			bad = bad || depth < 0
+		}
+	}
+	angle := h == "" || bad || depth != 0 || strings.ContainsAny(h, " \t\n<>")
+	var b strings.Builder
+	for i, r := range h {
+		switch {
+		case r == '\\' && (i+1 < len(h) && isPunct(rune(h[i+1])) || angle):
+			b.WriteByte('\\')
+		case r == '&' && charRef.MatchString(h[i:]):
+			b.WriteByte('\\')
+		case angle && (r == '<' || r == '>'):
+			b.WriteByte('\\')
+		}
+		b.WriteRune(r)
+	}
+	if angle {
+		return "<" + b.String() + ">"
+	}
+	return b.String()
+}
+
+// ---- inline ----
+
+type inlineCtx struct {
+	lineStart bool // the text starts a line of its block
+	single    bool // one line only: newlines become spaces (headings, cells)
+	cell      bool // a table cell: | is escaped
+}
+
+func isPunct(r rune) bool {
+	return r < 128 && strings.ContainsRune("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~", r)
+}
+
+func isAlnum(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
+
+func hasMark(ms []Mark, m Mark) bool {
+	for _, x := range ms {
+		if reflect.DeepEqual(x, m) {
+			return true
+		}
+	}
+	return false
+}
+
+func withoutMark(ms []Mark, typ string) []Mark {
+	var out []Mark
+	for _, m := range ms {
+		if m.Type != typ {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+type openMark struct {
+	m     Mark
+	close string
+}
+
+// inline writes inline nodes. Marks open and close as the runs need: a mark
+// that a later run still carries is reopened, longest runs outermost.
+func (w *writer) inline(nodes []*Node, c inlineCtx) string {
+	n := len(nodes)
+	eff := make([][]Mark, n) // the marks that write delimiters
+	code := make([]bool, n)
+	bare := make([]bool, n)
+	for i, nd := range nodes {
+		if nd.Type != TypeText {
+			continue
+		}
+		ms := nd.Marks
+		if hasType(ms, MarkCode) {
+			code[i] = true
+			ms = withoutMark(ms, MarkCode)
+		}
+		eff[i] = ms
+	}
+	for i, nd := range nodes {
+		if nd.Type != TypeText || code[i] || len(eff[i]) != 1 || eff[i][0].Type != MarkLink {
+			continue
+		}
+		l := eff[i][0]
+		same := func(j int) bool { return j >= 0 && j < n && nodes[j].Type == TypeText && hasMark(eff[j], l) }
+		if same(i-1) || same(i+1) {
+			continue
+		}
+		if t, _ := l.Attrs["title"].(string); t == "" && w.bareURL(l, nd.Text) {
+			bare[i] = true
+			eff[i] = nil
+		}
+	}
+	var b strings.Builder
+	var stack []openMark
+	runLen := func(m Mark, i int) int {
+		k := 0
+		for j := i; j < n && hasMark(eff[j], m); j++ {
+			k++
+		}
+		return k
+	}
+	for i, nd := range nodes {
+		want := eff[i]
+		cut := len(stack)
+		for j, o := range stack {
+			if !hasMark(want, o.m) {
+				cut = j
+				break
+			}
+		}
+		var again []Mark
+		for j := len(stack) - 1; j >= cut; j-- {
+			b.WriteString(stack[j].close)
+			if hasMark(want, stack[j].m) {
+				again = append([]Mark{stack[j].m}, again...)
+			}
+		}
+		stack = stack[:cut]
+		toOpen := again
+		for _, m := range want {
+			onStack := false
+			for _, o := range stack {
+				onStack = onStack || reflect.DeepEqual(o.m, m)
+			}
+			if !onStack && !hasMark(again, m) {
+				toOpen = append(toOpen, m)
+			}
+		}
+		sort.SliceStable(toOpen, func(a, z int) bool {
+			la, lz := runLen(toOpen[a], i), runLen(toOpen[z], i)
+			if la != lz {
+				return la > lz
+			}
+			return markRank[toOpen[a].Type] < markRank[toOpen[z].Type]
+		})
+		for _, m := range toOpen {
+			open, closer := w.delims(m, nodes, code, i, runLen(m, i), b.String())
+			b.WriteString(open)
+			stack = append(stack, openMark{m, closer})
+		}
+		more := i < n-1
+		switch {
+		case nd.Type != TypeText:
+			b.WriteString(w.other(nd, c))
+		case code[i]:
+			b.WriteString(codeSpan(nd.Text, c))
+		case bare[i]:
+			b.WriteString(nd.Text)
+		default:
+			s := b.String()
+			var prev rune
+			if s != "" {
+				prev, _ = utf8.DecodeLastRuneInString(s)
+			}
+			start := (s == "" && c.lineStart) || prev == '\n'
+			b.WriteString(escapeText(nd.Text, prev, more, start, c))
+		}
+	}
+	for j := len(stack) - 1; j >= 0; j-- {
+		b.WriteString(stack[j].close)
+	}
+	return b.String()
+}
+
+func hasType(ms []Mark, typ string) bool {
+	for _, m := range ms {
+		if m.Type == typ {
+			return true
+		}
+	}
+	return false
+}
+
+// bareURL reports whether a link with the text text can be written as the bare
+// URL, which GFM autolinks back into the same link.
+func (w *writer) bareURL(l Mark, text string) bool {
+	h, _ := l.Attrs["href"].(string)
+	if !strings.HasPrefix(h, "http://") && !strings.HasPrefix(h, "https://") || h != text {
+		return false
+	}
+	if f, _ := l.Attrs["fragment"].(string); f != "" {
+		return false
+	}
+	return !strings.ContainsAny(text, " \t\n<>") && !strings.ContainsRune("?!.,:*_~'\")", rune(text[len(text)-1]))
+}
+
+// delims returns the opening and closing delimiters of m, opened at run i and
+// carried by the next count runs; soFar is what has been written.
+func (w *writer) delims(m Mark, nodes []*Node, code []bool, i, count int, soFar string) (string, string) {
+	switch m.Type {
+	case MarkStrong:
+		return "**", "**"
+	case MarkStrike:
+		return "~~", "~~"
+	case MarkInternalPhrase:
+		return ":internal[", "]"
+	case MarkDirective:
+		name, _ := m.Attrs["name"].(string)
+		return ":" + name + "[", "]" + directiveAttrs(m.Attrs["attrs"])
+	case MarkLink:
+		href := w.href(m.Attrs)
+		title, _ := m.Attrs["title"].(string)
+		return "[", "](" + dest(href) + titleText(title) + ")"
+	case MarkEm:
+		var before, after rune
+		if soFar != "" {
+			before, _ = utf8.DecodeLastRuneInString(soFar)
+		}
+		// What follows the closing delimiter may be another mark's closer, but
+		// the mark can't be told from here, so any letter or digit counts.
+		if j := i + count; j < len(nodes) {
+			if nx := nodes[j]; nx.Type == TypeText && !code[j] {
+				after, _ = utf8.DecodeRuneInString(nx.Text)
+			}
+		}
+		if isAlnum(before) || isAlnum(after) {
+			return "*", "*"
+		}
+		return "_", "_"
+	}
+	return "", ""
+}
+
+func directiveAttrs(v any) string {
+	m, _ := v.(map[string]any)
+	if len(m) == 0 {
+		return ""
+	}
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var parts []string
+	for _, k := range keys {
+		val, _ := m[k].(string)
+		parts = append(parts, k+`="`+strings.ReplaceAll(val, `"`, "&quot;")+`"`)
+	}
+	return "{" + strings.Join(parts, " ") + "}"
+}
+
+// href is the target written for a link's attrs.
+func (w *writer) href(attrs map[string]any) string {
+	h, _ := attrs["href"].(string)
+	frag, _ := attrs["fragment"].(string)
+	rest, ok := strings.CutPrefix(h, "page:")
+	if !ok {
+		return h
+	}
+	id, node, _ := strings.Cut(rest, "#")
+	if w.o.Links != nil {
+		if rel, ok := w.o.Links(id, node); ok {
+			if frag != "" && !strings.Contains(rel, "#") {
+				rel += "#" + frag
+			}
+			return rel
+		}
+	}
+	if frag != "" && node == "" {
+		return h + "#" + frag
+	}
+	return h
+}
+
+// other writes an inline node that isn't text.
+func (w *writer) other(nd *Node, c inlineCtx) string {
+	switch nd.Type {
+	case TypeHardBreak:
+		if c.single {
+			return " "
+		}
+		return "\\\n"
+	case TypeFootnoteRef:
+		return "[^" + nd.AttrString("label") + "]"
+	case TypeInlineHTML:
+		return nd.AttrString("raw")
+	case TypeTitleLink:
+		title, _ := nd.Attr("title").(string)
+		return "[](" + dest(w.href(nd.Attrs)) + titleText(title) + ")"
+	}
+	return ""
+}
+
+func codeSpan(s string, c inlineCtx) string {
+	if c.single {
+		s = strings.ReplaceAll(s, "\n", " ")
+	}
+	if c.cell {
+		s = strings.ReplaceAll(s, "|", `\|`)
+	}
+	longest, run := 0, 0
+	for _, r := range s {
+		if r == '`' {
+			run++
+			longest = max(longest, run)
+		} else {
+			run = 0
+		}
+	}
+	f := strings.Repeat("`", longest+1)
+	if strings.HasPrefix(s, "`") || strings.HasSuffix(s, "`") ||
+		(strings.HasPrefix(s, " ") && strings.HasSuffix(s, " ") && strings.TrimSpace(s) != "") {
+		s = " " + s + " "
+	}
+	return f + s + f
+}
+
+var (
+	tagShaped   = regexp.MustCompile(`^\{#` + IDPattern + `\}`)
+	directiveAt = regexp.MustCompile(`^:[A-Za-z][A-Za-z0-9_-]*[\[{]`)
+	atxStart    = regexp.MustCompile(`^#{1,6}([ \t]|$)`)
+)
+
+// escapeText escapes s where it would otherwise parse as markup or as an id
+// tag. prev is the rune written before it, more tells whether anything follows
+// it in the block, and lineStart whether it begins a line.
+func escapeText(s string, prev rune, more, lineStart bool, c inlineCtx) string {
+	if c.single {
+		s = strings.ReplaceAll(s, "\n", " ")
+	}
+	var b strings.Builder
+	rs := []rune(s)
+	lineBegin := 0 // the rune index where the current line began
+	if !lineStart {
+		lineBegin = -1
+	}
+	for i, r := range rs {
+		p := prev
+		if i > 0 {
+			p = rs[i-1]
+		}
+		var nx rune
+		switch {
+		case i+1 < len(rs):
+			nx = rs[i+1]
+		case more:
+			nx = '*' // something follows; it may be punctuation
+		}
+		atLine := lineBegin == i
+		rest := string(rs[i:])
+		restLine, _, _ := strings.Cut(rest, "\n")
+		esc := false
+		switch r {
+		case '\\':
+			esc = isPunct(nx) || nx == '\n'
+		case '`', '*', '~', '[', ']':
+			esc = true
+		case '!':
+			esc = nx == '['
+			if i+1 == len(rs) && more {
+				esc = true
+			}
+		case '_':
+			esc = !(isAlnum(p) && isAlnum(nx))
+		case '<':
+			esc = unicode.IsLetter(nx) && nx < 128 || nx == '/' || nx == '!' || nx == '?'
+		case '&':
+			esc = charRef.MatchString(rest)
+		case ':':
+			esc = directiveAt.MatchString(rest) || (atLine && nx == ':') || urlColon(rs, i)
+		case '{':
+			esc = tagShaped.MatchString(rest)
+		case '|':
+			esc = c.cell
+		case '#':
+			esc = atLine && atxStart.MatchString(restLine)
+		case '>':
+			esc = atLine
+		case '+':
+			esc = atLine && (nx == ' ' || nx == '\t' || nx == '\n' || nx == 0)
+		case '-':
+			esc = atLine && (nx == ' ' || nx == '\t' || nx == '\n' || nx == 0 || allOf(restLine, '-'))
+		case '=':
+			esc = atLine && allOf(restLine, '=')
+		case '.', ')':
+			esc = numberedStart(rs, lineBegin, i) && (nx == ' ' || nx == '\t' || nx == '\n' || nx == 0)
+			if r == '.' && !esc {
+				esc = wwwDot(rs, i)
+			}
+		}
+		if esc {
+			b.WriteByte('\\')
+		}
+		b.WriteRune(r)
+		if r == '\n' {
+			lineBegin = i + 1
+		}
+	}
+	return b.String()
+}
+
+// allOf reports whether s (trailing blanks aside) is one or more of ch.
+func allOf(s string, ch byte) bool {
+	s = strings.TrimRight(s, " \t")
+	return s != "" && strings.Trim(s, string(ch)) == ""
+}
+
+// numberedStart reports whether rs[lineBegin:i] is 1 to 9 digits.
+func numberedStart(rs []rune, lineBegin, i int) bool {
+	if lineBegin < 0 || i-lineBegin < 1 || i-lineBegin > 9 {
+		return false
+	}
+	for _, r := range rs[lineBegin:i] {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// urlColon reports whether the colon at rs[i] is the one of http:// or https://.
+func urlColon(rs []rune, i int) bool {
+	if i+2 >= len(rs) || rs[i+1] != '/' || rs[i+2] != '/' {
+		return false
+	}
+	pre := strings.ToLower(string(rs[max(0, i-5):i]))
+	return strings.HasSuffix(pre, "http") || strings.HasSuffix(pre, "https")
+}
+
+// wwwDot reports whether the dot at rs[i] ends a "www".
+func wwwDot(rs []rune, i int) bool {
+	if i < 3 || strings.ToLower(string(rs[i-3:i])) != "www" {
+		return false
+	}
+	return i == 3 || !isAlnum(rs[i-4])
+}
