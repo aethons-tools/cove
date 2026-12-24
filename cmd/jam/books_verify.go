@@ -16,10 +16,10 @@ import (
 )
 
 // cmdBooks is `jam books`: its subcommands are verify (a checkout's copies),
-// and the operator's switch and put-book (books.md, "The block model").
+// and the operator's switch, put-book and publish (books.md, "The block model").
 func cmdBooks(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "jam books: expected verify|switch|put-book")
+		fmt.Fprintln(stderr, "jam books: expected verify|switch|put-book|publish")
 		return 2
 	}
 	switch args[0] {
@@ -29,8 +29,10 @@ func cmdBooks(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 		return cmdBooksSwitch(args[1:], stdout, stderr)
 	case "put-book":
 		return cmdBooksPutBook(args[1:], stdout, stderr)
+	case "publish":
+		return cmdBooksPublish(args[1:], stdout, stderr)
 	}
-	fmt.Fprintf(stderr, "jam books: unknown subcommand %q (want verify|switch|put-book)\n", args[0])
+	fmt.Fprintf(stderr, "jam books: unknown subcommand %q (want verify|switch|put-book|publish)\n", args[0])
 	return 2
 }
 

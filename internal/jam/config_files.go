@@ -692,10 +692,12 @@ func hasTopKey(data []byte, key string) bool {
 }
 
 // RepoFile is one of project.yml's repos: a GitHub repository, owner/name,
-// and its github connection by name.
+// its github connection by name, and optionally the github connection that
+// publishes the manual pre-release (publish:).
 type RepoFile struct {
 	Repo       string `yaml:"repo"`
 	Connection string `yaml:"connection"`
+	Publish    string `yaml:"publish,omitempty"`
 }
 
 // normalizeRepos checks repos: each repo owner/name (trimmed) and listed
@@ -704,7 +706,7 @@ func normalizeRepos(repos []RepoFile) error {
 	seen := map[string]bool{}
 	for i := range repos {
 		r := &repos[i]
-		r.Repo, r.Connection = strings.TrimSpace(r.Repo), strings.TrimSpace(r.Connection)
+		r.Repo, r.Connection, r.Publish = strings.TrimSpace(r.Repo), strings.TrimSpace(r.Connection), strings.TrimSpace(r.Publish)
 		if err := ticketkey.ValidRepo(r.Repo); err != nil {
 			return fmt.Errorf("repos[%d].repo: %w", i, err)
 		}

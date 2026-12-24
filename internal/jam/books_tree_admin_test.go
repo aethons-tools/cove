@@ -19,7 +19,7 @@ func booksAdminServer(t *testing.T, sw *BooksSwitch, set *BookSettings) *httptes
 	t.Helper()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	ts := httptest.NewServer(NewAdminHandler(sw.Store, nil, nil, LoopbackAuthenticator{}, func(string) bool { return false }, nil, log, nil,
-		WithBooksAdmin(sw.Store, sw, set)))
+		WithBooksAdmin(sw.Store, sw, set, nil)))
 	t.Cleanup(ts.Close)
 	return ts
 }
@@ -143,4 +143,98 @@ func mustProjectID(t *testing.T, store Store) string {
 		t.Fatal("no project acme")
 	}
 	return string(p.ID)
+}
+
+// reposStore is a Store whose projects have repos.
+type reposStore struct {
+	Store
+	repos []ProjectRepo
+}
+
+func (s reposStore) GetProject(name string) (Project, bool) {
+	p, ok := s.Store.GetProject(name)
+	p.Repos = s.repos
+	return p, ok
+}
+
+// publishAdmin is an admin server over the tree fixture, with help public, and its publisher's fake releases.
+func publishAdmin(t *testing.T, auth OperatorAuthenticator) (*httptest.Server, *fakeReleases) {
+	t.Helper()
+	f := newTreeFixture(t)
+	bk := f.treeBook()
+	bk.Public = true
+	if err := f.books.PutBook(t.Context(), string(f.project.ID), bk); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.books.PutBook(t.Context(), string(f.project.ID), books.TreeBook{Folder: "architecture", Name: "architecture", Title: "Architecture", Label: "arch/"}); err != nil {
+		t.Fatal(err)
+	}
+	st := reposStore{Store: f.store, repos: []ProjectRepo{{Repo: "acme/docs", Connection: "c-read", Publish: "c-pub"}}}
+	rel := &fakeReleases{}
+	pub := &ManualPublisher{Store: st, Trees: f.books, Releases: rel}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	ts := httptest.NewServer(NewAdminHandler(st, nil, nil, auth, func(string) bool { return false }, nil, log, nil,
+		WithBooksAdmin(st, &BooksSwitch{Store: st, Books: f.books, Trees: f.books}, &BookSettings{Trees: f.books}, pub)))
+	t.Cleanup(ts.Close)
+	return ts, rel
+}
+
+func TestAdminPublishBook(t *testing.T) {
+	ts, rel := publishAdmin(t, LoopbackAuthenticator{})
+	var out struct {
+		Asset string `json:"asset"`
+		Pages int    `json:"pages"`
+	}
+	if code := adminCall(t, "POST", ts.URL+"/admin/books/acme/books/help/publish", struct{}{}, &out); code != 200 || out.Asset != "acme/docs manual help.json" || out.Pages != 1 {
+		t.Fatalf("publish: %d %+v", code, out)
+	}
+	if calls := rel.puts(); len(calls) != 1 || calls[0].Name != "help.json" {
+		t.Fatalf("puts = %+v", calls)
+	}
+	if code := adminCall(t, "POST", ts.URL+"/admin/books/acme/books/architecture/publish", struct{}{}, nil); code != 409 {
+		t.Errorf("a book that isn't public: %d, want 409", code)
+	}
+	if code := adminCall(t, "POST", ts.URL+"/admin/books/acme/books/nope/publish", struct{}{}, nil); code != 404 {
+		t.Errorf("unknown book: %d, want 404", code)
+	}
+	if code := adminCall(t, "POST", ts.URL+"/admin/books/ghost/books/help/publish", struct{}{}, nil); code != 404 {
+		t.Errorf("unknown project: %d, want 404", code)
+	}
+	rel.err = &GitHubError{Status: 403, Message: "Resource not accessible by personal access token"}
+	req, _ := http.NewRequest("POST", ts.URL+"/admin/books/acme/books/help/publish", strings.NewReader("{}"))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 502 || !strings.Contains(string(body), "403") || !strings.Contains(string(body), "Resource not accessible") {
+		t.Errorf("GitHub's 403: %d %q, want 502 with its message", resp.StatusCode, body)
+	}
+
+	denied, _ := publishAdmin(t, denyAll{})
+	if code := adminCall(t, "POST", denied.URL+"/admin/books/acme/books/help/publish", struct{}{}, nil); code != 401 && code != 403 { // the admin gate answers 403
+		t.Errorf("no operator credentials: %d, want 401", code)
+	}
+}
+
+func TestAdminBookExport(t *testing.T) {
+	ts, rel := publishAdmin(t, LoopbackAuthenticator{})
+	var exp PublicBookExport
+	if code := adminCall(t, "GET", ts.URL+"/admin/books/acme/books/architecture/export", nil, &exp); code != 200 || exp.Book.Folder != "architecture" || exp.Pages == nil {
+		t.Fatalf("export: %d %+v", code, exp)
+	}
+	if code := adminCall(t, "GET", ts.URL+"/admin/books/acme/books/help/export", nil, &exp); code != 200 || len(exp.Pages) != 1 {
+		t.Fatalf("export of help: %d %+v", code, exp)
+	}
+	if code := adminCall(t, "GET", ts.URL+"/admin/books/acme/books/nope/export", nil, nil); code != 404 {
+		t.Errorf("unknown book: %d, want 404", code)
+	}
+	if n := len(rel.puts()); n != 0 {
+		t.Errorf("an export put %d assets", n)
+	}
+	denied, _ := publishAdmin(t, denyAll{})
+	if code := adminCall(t, "GET", denied.URL+"/admin/books/acme/books/help/export", nil, nil); code != 401 && code != 403 { // the admin gate answers 403
+		t.Errorf("no operator credentials: %d, want 401", code)
+	}
 }

@@ -13,6 +13,7 @@ import (
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/books/anchors"
+	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 )
 
@@ -42,7 +43,7 @@ func booksAdminFixture(t *testing.T, withBooks bool) (url string, mem *books.Mem
 	set := &jam.BookSettings{Trees: mem, Locks: locks}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	admin := jam.NewAdminHandler(store, nil, nil, jam.LoopbackAuthenticator{}, func(string) bool { return false }, nil, log, nil,
-		jam.WithBooksAdmin(store, sw, set))
+		jam.WithBooksAdmin(store, sw, set, nil))
 	seen = new([]string)
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPut {
@@ -99,5 +100,86 @@ func TestBooksPutBookCommand(t *testing.T) {
 	}
 	if code, _, _ := runJam("books", "put-book", "--project", "acme", "--admin-url", url, "--public"); code != 2 {
 		t.Fatalf("no --folder: code=%d, want 2", code)
+	}
+}
+
+// publishAdminFixture is an admin server over a tree project "acme" whose
+// books help (public) and notes hold a page each; published records the
+// asset puts that reach the fake GitHub.
+func publishAdminFixture(t *testing.T) (url string, published *[]string) {
+	t.Helper()
+	store := jam.NewMemStore()
+	if err := store.CreateProject("acme"); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := store.GetProject("acme")
+	mem := books.NewMem(anchors.StripMarks)
+	ctx := context.Background()
+	if err := mem.CreateBookSet(ctx, string(p.ID)); err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range []books.TreeBook{{Folder: "help", Name: "help", Title: "Help", Public: true}, {Folder: "notes", Name: "notes", Title: "Notes"}} {
+		if err := mem.PutBook(ctx, string(p.ID), b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	published = new([]string)
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == "GET":
+			_, _ = io.WriteString(w, `{"id":7,"assets":[]}`)
+		case r.Method == "POST":
+			*published = append(*published, r.URL.RequestURI())
+			w.WriteHeader(http.StatusCreated)
+			_, _ = io.WriteString(w, `{"id":1}`)
+		}
+	}))
+	t.Cleanup(gh.Close)
+	st := cmdReposStore{Store: store}
+	cs := cmdConns{Store: st}
+	rel := &jam.GitHubReleases{Store: cs, Creds: cmdCreds{}, API: gh.URL, Uploads: gh.URL}
+	pub := &jam.ManualPublisher{Store: st, Trees: mem, Releases: rel}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	admin := jam.NewAdminHandler(st, nil, nil, jam.LoopbackAuthenticator{}, func(string) bool { return false }, nil, log, nil,
+		jam.WithBooksAdmin(st, &jam.BooksSwitch{Store: st, Books: mem, Trees: mem}, &jam.BookSettings{Trees: mem}, pub))
+	ts := httptest.NewServer(admin)
+	t.Cleanup(ts.Close)
+	return ts.URL, published
+}
+
+type cmdReposStore struct{ jam.Store }
+
+func (s cmdReposStore) GetProject(name string) (jam.Project, bool) {
+	p, ok := s.Store.GetProject(name)
+	p.Repos = []jam.ProjectRepo{{Repo: "acme/docs", Connection: "c-read", Publish: "c-pub"}}
+	return p, ok
+}
+
+type cmdConns struct{ jam.Store }
+
+func (cmdConns) GetConnection(id ident.ID) (jam.Connection, bool) {
+	return jam.Connection{ID: id, Name: string(id), Kind: "github", Status: jam.StatusLive, CredName: "tok"}, true
+}
+
+type cmdCreds struct{}
+
+func (cmdCreds) Resolve(string) (string, error) { return "secret", nil }
+
+func TestBooksPublishCommand(t *testing.T) {
+	url, published := publishAdminFixture(t)
+	code, out, errs := runJam("books", "publish", "--project", "acme", "--admin-url", url, "--folder", "help")
+	if code != 0 || !strings.Contains(out, "published acme/docs manual help.json: 0 pages") || len(*published) != 1 {
+		t.Fatalf("publish: code=%d out=%q err=%q published=%v", code, out, errs, *published)
+	}
+	*published = nil
+	code, out, errs = runJam("books", "publish", "--project", "acme", "--admin-url", url, "--folder", "notes", "--dry-run")
+	if code != 0 || !strings.Contains(out, "0 pages, 0 files; dry run, nothing published") || len(*published) != 0 {
+		t.Fatalf("dry run: code=%d out=%q err=%q published=%v", code, out, errs, *published)
+	}
+	if code, _, errs := runJam("books", "publish", "--project", "acme", "--admin-url", url, "--folder", "notes"); code != 1 || !strings.Contains(errs, "409") && !strings.Contains(errs, "public") {
+		t.Errorf("a book that isn't public: code=%d err=%q, want 1", code, errs)
+	}
+	if code, _, _ := runJam("books", "publish", "--project", "acme", "--admin-url", url); code != 2 {
+		t.Errorf("no --folder: code=%d, want 2", code)
 	}
 }

@@ -903,3 +903,21 @@ func (c *Client) PutBook(project string, b jam.BookPut) (books.TreeBook, error) 
 	err := c.do(http.MethodPut, "/admin/books/"+url.PathEscape(project)+"/books/"+url.PathEscape(b.Folder), b, &out)
 	return out, err
 }
+
+// PublishBook asks Jam to publish project's public book folder to the manual
+// pre-release: the asset's description and how many pages it holds.
+func (c *Client) PublishBook(project, folder string) (asset string, pages int, err error) {
+	var out struct {
+		Asset string `json:"asset"`
+		Pages int    `json:"pages"`
+	}
+	err = c.do(http.MethodPost, "/admin/books/"+url.PathEscape(project)+"/books/"+url.PathEscape(folder)+"/publish", struct{}{}, &out)
+	return out.Asset, out.Pages, err
+}
+
+// BookExport reads what publishing project's book folder would send (any book): its export, team-only content removed.
+func (c *Client) BookExport(project, folder string) (jam.PublicBookExport, error) {
+	var out jam.PublicBookExport
+	err := c.do(http.MethodGet, "/admin/books/"+url.PathEscape(project)+"/books/"+url.PathEscape(folder)+"/export", nil, &out)
+	return out, err
+}

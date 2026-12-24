@@ -167,31 +167,32 @@ func notReadyReason(snap TreeSnap, rq books.TreeRequest) string {
 // whose Check isn't ready, or whose edits no longer apply, and then stores
 // nothing.
 func (s *BookRequests) landTree(ctx context.Context, p Project, id string) error {
-	_, err := s.landTreeSay(ctx, p, id)
+	_, _, err := s.landTreeSay(ctx, p, id)
 	return err
 }
 
 // landTreeSay is landTree, and what to say in the work log about what went
-// wrong after the pages were stored ("" for nothing).
-func (s *BookRequests) landTreeSay(ctx context.Context, p Project, id string) (string, error) {
+// wrong after the pages were stored ("" for nothing), and the folders of the
+// public books whose pages or nav it changed, in order.
+func (s *BookRequests) landTreeSay(ctx context.Context, p Project, id string) (string, []string, error) {
 	project := string(p.ID)
 	snap, err := s.readTreeSnap(ctx, p)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	rq, ok := snap.Requests[id]
 	if !ok {
 		stored, err := s.treeRequest(ctx, p, id)
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
-		return "", refuseRequest(http.StatusConflict, "it's %s, not approved", stored.State)
+		return "", nil, refuseRequest(http.StatusConflict, "it's %s, not approved", stored.State)
 	}
 	if rq.State != books.Approved && rq.State != books.Building {
-		return "", refuseRequest(http.StatusConflict, "it's %s, not approved", rq.State)
+		return "", nil, refuseRequest(http.StatusConflict, "it's %s, not approved", rq.State)
 	}
 	if why := notReadyReason(snap, rq); why != "" {
-		return "", &BookRequestError{Status: http.StatusConflict, Msg: why, Findings: rq.Findings}
+		return "", nil, &BookRequestError{Status: http.StatusConflict, Msg: why, Findings: rq.Findings}
 	}
 
 	nodes, navEdits := splitNav(rq.Edits)
@@ -213,7 +214,7 @@ func (s *BookRequests) landTreeSay(ctx context.Context, p Project, id string) (s
 		}
 	}
 	if len(stale) > 0 {
-		return "", refuseRequest(http.StatusConflict, "its edits are stale: %s", strings.Join(stale, ", "))
+		return "", nil, refuseRequest(http.StatusConflict, "its edits are stale: %s", strings.Join(stale, ", "))
 	}
 	var files []books.File
 	for _, e := range nodes {
@@ -222,22 +223,41 @@ func (s *BookRequests) landTreeSay(ctx context.Context, p Project, id string) (s
 		}
 		data, err := base64.StdEncoding.DecodeString(e.Data)
 		if err != nil {
-			return "", refuseRequest(http.StatusConflict, "its file %s isn't base64", e.Path)
+			return "", nil, refuseRequest(http.StatusConflict, "its file %s isn't base64", e.Path)
 		}
 		files = append(files, books.File{Path: e.Path, Data: data})
 	}
 	changed, removed := landedPages(snap.AsIs, now)
+	var touched []string
+	touch := func(book string) {
+		if i := slices.IndexFunc(snap.Books, func(b books.TreeBook) bool { return b.Folder == book }); i >= 0 &&
+			snap.Books[i].Public && !slices.Contains(touched, book) {
+			touched = append(touched, book)
+		}
+	}
+	for _, pg := range changed {
+		touch(pg.Book)
+		if o := snap.AsIs[pg.ID]; o != nil {
+			touch(o.Book)
+		}
+	}
+	for _, id := range removed {
+		touch(snap.AsIs[id].Book)
+	}
+	for _, e := range navEdits {
+		touch(e.Book)
+	}
 
 	landed, err := s.Trees.ApplyTree(ctx, project, id, changed, removed, files)
 	switch {
 	case errors.Is(err, books.ErrInvalid), errors.Is(err, books.ErrState):
-		return "", refuseRequest(http.StatusConflict, "the books refuse it: %v", err)
+		return "", nil, refuseRequest(http.StatusConflict, "the books refuse it: %v", err)
 	case err != nil:
-		return "", s.storeFailed(err, p.Name, "request "+id)
+		return "", nil, s.storeFailed(err, p.Name, "request "+id)
 	}
 	rev, err := s.Trees.AsIsRevision(ctx, project)
 	if err != nil {
-		return s.landedUnread(p, id, err), nil
+		return s.landedUnread(p, id, err), nil, nil
 	}
 	var notes []string
 	if rq.Standing {
@@ -302,9 +322,9 @@ func (s *BookRequests) landTreeSay(ctx context.Context, p Project, id string) (s
 		}
 	}
 	if len(notes) > 0 {
-		return strings.Join(notes, " "), nil
+		return strings.Join(notes, " "), touched, nil
 	}
-	return "", nil
+	return "", touched, nil
 }
 
 // landedUnread is the note for a landing whose new revision couldn't be read.
@@ -376,10 +396,48 @@ func (s *BookRequests) rebaseOnto(ctx context.Context, project string, old TreeS
 // answers what to say in its conversation ("" for nothing): that it applied,
 // or, with tell, why it didn't. A failure to read or store is logged.
 func (s *BookRequests) applyDoneTree(ctx context.Context, p Project, id string, tell bool) string {
+	say, touched := s.applyDoneTreeLocked(ctx, p, id, tell)
+	if len(touched) == 0 {
+		return say
+	}
+	if notes := s.publishLanded(ctx, p, touched); notes != "" {
+		say += " " + notes
+	}
+	return say
+}
+
+// publishLanded publishes the export of each public book in folders, once the
+// project's lock is let go, and answers what to say about each it couldn't
+// ("" for nothing): the landing stands either way, and an operator can run
+// jam books publish (books.md, "Publishing a public book").
+func (s *BookRequests) publishLanded(ctx context.Context, p Project, folders []string) string {
+	if s.Publish == nil {
+		return ""
+	}
+	var notes []string
+	for _, folder := range folders {
+		_, err := s.Publish.Publish(ctx, p, folder)
+		switch {
+		case err == nil:
+		case errors.Is(err, errNoPublish):
+			msg := fmt.Sprintf("%s has no publish connection: the %s book's export wasn't published; give its first repos: entry a publish: connection", p.Name, folder)
+			s.log().Warn("books requests: " + msg)
+			notes = append(notes, msg+".")
+		default:
+			s.log().Warn("books requests: publishing a public book's export failed", "project", p.Name, "book", folder, "error", err.Error())
+			notes = append(notes, fmt.Sprintf("The %s book's export wasn't published: %v; an operator runs jam books publish.", folder, err))
+		}
+	}
+	return strings.Join(notes, " ")
+}
+
+// applyDoneTreeLocked is applyDoneTree's landing, under the project's lock,
+// and the public books it changed.
+func (s *BookRequests) applyDoneTreeLocked(ctx context.Context, p Project, id string, tell bool) (string, []string) {
 	unlock, err := s.lock(ctx, p.ID)
 	if err != nil {
 		s.log().Warn("books requests: applying a done unit's request stopped", "project", p.Name, "request", id, "error", err.Error())
-		return ""
+		return "", nil
 	}
 	defer unlock()
 	rq, err := s.Trees.TreeRequest(ctx, string(p.ID), id)
@@ -387,34 +445,34 @@ func (s *BookRequests) applyDoneTree(ctx context.Context, p Project, id string, 
 		if !errors.Is(err, books.ErrNotFound) {
 			s.log().Error("books requests: reading the request failed", "project", p.Name, "request", id, "error", err.Error())
 		}
-		return ""
+		return "", nil
 	}
 	if !rq.State.Open() {
-		return ""
+		return "", nil
 	}
 	if rq.State != books.Approved && rq.State != books.Building {
 		if tell {
-			return fmt.Sprintf("Jam didn't apply request %s when %s was done: it's %s, not approved.", id, id, rq.State)
+			return fmt.Sprintf("Jam didn't apply request %s when %s was done: it's %s, not approved.", id, id, rq.State), nil
 		}
-		return ""
+		return "", nil
 	}
-	note, err := s.landTreeSay(ctx, p, id)
+	note, touched, err := s.landTreeSay(ctx, p, id)
 	if err != nil {
 		reason := err.Error()
 		if _, refused := errors.AsType[*BookRequestError](err); !refused {
 			s.log().Warn("books requests: applying a done unit's request failed", "project", p.Name, "request", id, "error", err.Error())
 		}
 		if tell {
-			return fmt.Sprintf("Jam didn't apply request %s when %s was done: %s.", id, id, strings.TrimSuffix(reason, "."))
+			return fmt.Sprintf("Jam didn't apply request %s when %s was done: %s.", id, id, strings.TrimSuffix(reason, ".")), nil
 		}
-		return ""
+		return "", nil
 	}
 	s.recheck(ctx, p)
 	say := fmt.Sprintf("Jam applied request %s, as %s is done: its changes are the books' now.", id, id)
 	if note != "" {
 		say += " " + note
 	}
-	return say
+	return say, touched
 }
 
 // landDoneUnit lands request id now when its unit is done, and says so in
@@ -445,6 +503,7 @@ func (s *BookRequests) TreeApply(ctx context.Context, p Project, w BookWriter, i
 		return books.TreeRequest{}, err
 	}
 	note := ""
+	var touched []string
 	err := s.locked(ctx, p, func() error {
 		rq, err := s.treeRequest(ctx, p, id)
 		if err != nil {
@@ -453,7 +512,7 @@ func (s *BookRequests) TreeApply(ctx context.Context, p Project, w BookWriter, i
 		if rq.State != books.Approved {
 			return refuseRequest(http.StatusConflict, "request %s is %s: Apply applies only an approved request", id, rq.State)
 		}
-		note, err = s.landTreeSay(ctx, p, id)
+		note, touched, err = s.landTreeSay(ctx, p, id)
 		if re, ok := errors.AsType[*BookRequestError](err); ok {
 			cp := *re
 			cp.Msg = fmt.Sprintf("request %s isn't ready to apply: %s", id, re.Msg)
@@ -467,6 +526,9 @@ func (s *BookRequests) TreeApply(ctx context.Context, p Project, w BookWriter, i
 	move := fmt.Sprintf("applied request %s: its changes are the books' now", id)
 	if note != "" {
 		move += ". " + strings.TrimSuffix(note, ".")
+	}
+	if notes := s.publishLanded(ctx, p, touched); notes != "" {
+		move += ". " + strings.TrimSuffix(notes, ".")
 	}
 	return s.changedTree(ctx, p, w, id, move)
 }

@@ -1,0 +1,391 @@
+package jam
+
+// books_export_public.go: the public export of a book on the block model, and
+// its publication as an asset of the manual pre-release (books.md, "Publishing
+// a public book"; roadmap decision 9). The export holds no team-only content.
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/url"
+	"path"
+	"strings"
+
+	"github.com/aethons-tools/cove/internal/books"
+	"github.com/aethons-tools/cove/internal/books/tree"
+)
+
+// PublicBookExport is a book as it is published: team-only content removed.
+type PublicBookExport struct {
+	Book  books.TreeBook    `json:"book"` // InternalAreas emptied
+	Pages []tree.Page       `json:"pages"`
+	Files map[string]string `json:"files"` // path in the book → base64
+}
+
+// stripTeamOnly is the export of book b with its pages and files, in this
+// order: it drops the internal pages (front internal: true, or under one of
+// b.InternalAreas); the internal nodes and internal_phrase text runs of the
+// rest; the links to dropped pages (a link keeps its text, a title link goes);
+// the containers that stripping left empty, up the tree; the nav entries of
+// dropped pages; and every file that no kept image or link names. Its input
+// isn't changed.
+func stripTeamOnly(b books.TreeBook, pages []tree.Page, files []books.File) PublicBookExport {
+	dropped := map[string]bool{}
+	for i := range pages {
+		if pages[i].Internal() || inInternalArea(pages[i].Path, b.InternalAreas) {
+			dropped[pages[i].ID] = true
+		}
+	}
+	out := PublicBookExport{Pages: []tree.Page{}, Files: map[string]string{}}
+	out.Book = b
+	out.Book.InternalAreas = nil
+	out.Book.Nav = stripNav(b.Nav, dropped)
+	if out.Book.Nav == nil {
+		out.Book.Nav = []books.NavEntry{}
+	}
+	named := map[string]bool{}
+	for _, p := range pages {
+		if dropped[p.ID] {
+			continue
+		}
+		s := &stripper{dropped: dropped}
+		kept := p
+		kept.Front = append([]tree.Field(nil), p.Front...)
+		kept.Doc = s.doc(p.Doc)
+		out.Pages = append(out.Pages, kept)
+		for _, ref := range fileRefs(kept.Doc, nil) {
+			if name, ok := fileRef(p.Path, ref); ok {
+				named[name] = true
+			}
+		}
+	}
+	for _, f := range files {
+		if named[f.Path] {
+			out.Files[f.Path] = base64.StdEncoding.EncodeToString(f.Data)
+		}
+	}
+	return out
+}
+
+// inInternalArea reports whether page path p is under one of areas.
+func inInternalArea(p string, areas []string) bool {
+	for _, a := range areas {
+		a = strings.Trim(a, "/")
+		if a != "" && strings.HasPrefix(p, a+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// stripNav is nav without the dropped pages: an entry whose page is dropped
+// loses its page and title and keeps its kept children, and an entry left
+// with no page, no url and no children goes, repeated up the nav.
+func stripNav(nav []books.NavEntry, dropped map[string]bool) []books.NavEntry {
+	var out []books.NavEntry
+	for _, e := range nav {
+		kids := stripNav(e.Children, dropped)
+		e.Children = kids
+		if e.Page != "" && dropped[e.Page] {
+			e.Page, e.Title = "", ""
+		}
+		if e.Page == "" && e.URL == "" && len(kids) == 0 {
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+// fileRef is the book path that href, as a page at pagePath links or embeds,
+// names: ok is false for an external, page: or fragment-only reference.
+func fileRef(pagePath, href string) (string, bool) {
+	if href == "" || strings.HasPrefix(href, "#") || strings.HasPrefix(href, "/") || strings.HasPrefix(href, "page:") {
+		return "", false
+	}
+	if i := strings.IndexAny(href, "#?"); i >= 0 {
+		href = href[:i]
+	}
+	if href == "" {
+		return "", false
+	}
+	if u, err := url.Parse(href); err == nil && u.Scheme != "" {
+		return "", false
+	}
+	if d, err := url.PathUnescape(href); err == nil {
+		href = d
+	}
+	p := path.Join(path.Dir(pagePath), href)
+	if p == "." || p == ".." || strings.HasPrefix(p, "../") {
+		return "", false
+	}
+	return p, true
+}
+
+// fileRefs appends to refs the src of each image and the href of each link under n.
+func fileRefs(n *tree.Node, refs []string) []string {
+	if n == nil {
+		return refs
+	}
+	switch n.Type {
+	case tree.TypeImage:
+		refs = append(refs, n.AttrString("src"))
+	case tree.TypeTitleLink:
+		refs = append(refs, n.AttrString("href"))
+	}
+	for _, m := range n.Marks {
+		if m.Type == tree.MarkLink {
+			refs = append(refs, attrString(m.Attrs, "href"))
+		}
+	}
+	for _, c := range n.Content {
+		refs = fileRefs(c, refs)
+	}
+	return refs
+}
+
+// stripper strips one page's doc.
+type stripper struct{ dropped map[string]bool }
+
+func (s *stripper) doc(d *tree.Node) *tree.Node {
+	if d == nil {
+		return nil
+	}
+	n, _ := s.node(d)
+	if n == nil {
+		n = &tree.Node{Type: d.Type, Attrs: d.Attrs}
+	}
+	return n
+}
+
+// droppedHref reports whether href is page:<id>[#…] for a dropped page.
+func (s *stripper) droppedHref(href string) bool {
+	id, ok := strings.CutPrefix(href, "page:")
+	if !ok {
+		return false
+	}
+	id, _, _ = strings.Cut(id, "#")
+	return s.dropped[id]
+}
+
+// node answers n stripped, or nil when it goes; changed reports whether
+// stripping removed anything under n.
+func (s *stripper) node(n *tree.Node) (out *tree.Node, changed bool) {
+	switch n.Type {
+	case tree.TypeInternal:
+		return nil, true
+	case tree.TypeTitleLink:
+		if s.droppedHref(n.AttrString("href")) {
+			return nil, true
+		}
+		return n, false
+	case tree.TypeImage:
+		return n, false
+	case tree.TypeText:
+		return s.text(n)
+	}
+	c := &tree.Node{Type: n.Type, Attrs: n.Attrs, Text: n.Text}
+	res := make([]*tree.Node, len(n.Content))
+	for i, k := range n.Content {
+		kn, kc := s.node(k)
+		changed = changed || kc
+		res[i] = kn
+		if kn != nil {
+			c.Content = append(c.Content, kn)
+		}
+	}
+	if !changed {
+		return n, false
+	}
+	switch n.Type {
+	case tree.TypeDoc, tree.TypeTableCell, tree.TypeTableHeader:
+		return c, true // a cell is emptied, never removed
+	case tree.TypeTableRow:
+		for _, k := range c.Content {
+			if len(k.Content) > 0 {
+				return c, true
+			}
+		}
+		return nil, true
+	case tree.TypeTable:
+		for _, r := range c.Content {
+			if len(r.Content) > 0 && r.Content[0].Type == tree.TypeTableCell {
+				return c, true
+			}
+		}
+		return nil, true
+	case tree.TypeDefinitionList:
+		return definitions(n, res), true
+	}
+	if len(n.Content) > 0 && len(c.Content) == 0 {
+		return nil, true
+	}
+	return c, true
+}
+
+// definitions is the definition list n with the kids that survived stripping
+// (res, parallel to n's, nil for one that went), without any entry (its terms,
+// then its descriptions) left with no term or no description.
+func definitions(n *tree.Node, res []*tree.Node) *tree.Node {
+	var out, group []*tree.Node
+	terms, descs := 0, 0
+	flush := func() {
+		if terms > 0 && descs > 0 {
+			out = append(out, group...)
+		}
+		group, terms, descs = nil, 0, 0
+	}
+	prev := ""
+	for i, k := range n.Content {
+		if k.Type == tree.TypeDefinitionTerm && prev == tree.TypeDefinitionDescription {
+			flush()
+		}
+		prev = k.Type
+		if res[i] == nil {
+			continue
+		}
+		group = append(group, res[i])
+		if k.Type == tree.TypeDefinitionTerm {
+			terms++
+		} else {
+			descs++
+		}
+	}
+	flush()
+	if len(out) == 0 {
+		return nil
+	}
+	return &tree.Node{Type: n.Type, Attrs: n.Attrs, Content: out}
+}
+
+// text answers a text run: gone with an internal_phrase mark, else without
+// its links to dropped pages (it keeps its own text).
+func (s *stripper) text(n *tree.Node) (*tree.Node, bool) {
+	var marks []tree.Mark
+	changed := false
+	for _, m := range n.Marks {
+		switch {
+		case m.Type == tree.MarkInternalPhrase:
+			return nil, true
+		case m.Type == tree.MarkLink && s.droppedHref(attrString(m.Attrs, "href")):
+			changed = true
+		default:
+			marks = append(marks, m)
+		}
+	}
+	if !changed {
+		return n, false
+	}
+	return &tree.Node{Type: n.Type, Text: n.Text, Marks: marks}, true
+}
+
+func attrString(attrs map[string]any, key string) string {
+	s, _ := attrs[key].(string)
+	return s
+}
+
+// ManualRelease is the tag of the pre-release a public book's export is published to.
+const ManualRelease = "manual"
+
+var (
+	errNotPublic = errors.New("the book isn't public")
+	errNoRepo    = errors.New("the project has no repos: entry to publish to")
+	errNoPublish = errors.New("the project has no publish connection: give its first repos: entry a publish: connection")
+)
+
+// ManualPublisher publishes a public book's export as the asset <folder>.json
+// of the manual pre-release, in the project's first repos: entry.
+type ManualPublisher struct {
+	Store    Store
+	Trees    books.TreeStore
+	Releases ReleaseAssets
+	Log      *slog.Logger // nil = slog.Default()
+}
+
+func (m *ManualPublisher) log() *slog.Logger {
+	if m.Log == nil {
+		return slog.Default()
+	}
+	return m.Log
+}
+
+// export reads one snapshot of p's book folder: the book and the export.
+func (m *ManualPublisher) export(ctx context.Context, p Project, folder string) (PublicBookExport, error) {
+	project := string(p.ID)
+	model, err := BooksModel(ctx, m.Trees, project)
+	if err != nil {
+		return PublicBookExport{}, err
+	}
+	if model != books.ModelTree {
+		return PublicBookExport{}, errNotTree
+	}
+	var out PublicBookExport
+	err = m.Trees.ViewTree(ctx, project, func(r books.TreeReader) error {
+		bs, err := r.TreeBooks(ctx, project)
+		if err != nil {
+			return err
+		}
+		var b *books.TreeBook
+		for i := range bs {
+			if bs[i].Folder == folder {
+				b = &bs[i]
+			}
+		}
+		if b == nil {
+			return books.ErrNotFound
+		}
+		pages, err := r.TreePages(ctx, project, folder)
+		if err != nil {
+			return err
+		}
+		files, err := r.TreeFiles(ctx, project, folder)
+		if err != nil {
+			return err
+		}
+		out = stripTeamOnly(*b, pages, files)
+		return nil
+	})
+	return out, err
+}
+
+// Export answers what Publish would send for any book of a project on the
+// block model: its export, team-only content removed.
+func (m *ManualPublisher) Export(ctx context.Context, p Project, folder string) (PublicBookExport, error) {
+	return m.export(ctx, p, folder)
+}
+
+// Publish puts the export of public book folder on the manual pre-release as
+// <folder>.json, and answers the asset's name.
+func (m *ManualPublisher) Publish(ctx context.Context, p Project, folder string) (string, error) {
+	asset, _, err := m.publish(ctx, p, folder)
+	return asset, err
+}
+
+// publish is Publish, and the number of pages it sent.
+func (m *ManualPublisher) publish(ctx context.Context, p Project, folder string) (string, int, error) {
+	exp, err := m.export(ctx, p, folder)
+	if err != nil {
+		return "", 0, err
+	}
+	switch {
+	case !exp.Book.Public:
+		return "", 0, errNotPublic
+	case len(p.Repos) == 0:
+		return "", 0, errNoRepo
+	case p.Repos[0].Publish == "":
+		return "", 0, errNoPublish
+	}
+	data, err := json.Marshal(exp)
+	if err != nil {
+		return "", 0, err
+	}
+	asset := folder + ".json"
+	if err := m.Releases.PutReleaseAsset(ctx, p.Repos[0], ManualRelease, asset, data); err != nil {
+		return "", 0, fmt.Errorf("publishing %s: %w", asset, err)
+	}
+	return asset, len(exp.Pages), nil
+}

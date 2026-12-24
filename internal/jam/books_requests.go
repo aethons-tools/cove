@@ -33,7 +33,9 @@ type BookRequests struct {
 	Units UnitStore       // finds a request's parent unit; nil: none is found, so create is refused
 	Talk  BookTalk        // the conversation; nil: nothing is posted
 	Bus   signal.Bus      // nil: no books signal
-	Repos RepoFiles       // reads the copies' manifests on the default branch (books_apply_merge.go); nil: no request applies on a merge
+	// Publish publishes a public book's export after a landing that changed it (books_export_public.go); nil: nothing is published.
+	Publish *ManualPublisher
+	Repos   RepoFiles // reads the copies' manifests on the default branch (books_apply_merge.go); nil: no request applies on a merge
 	// Health is the connections' signals' health, and Backstop
 	// runtime.dispatch.backstop-interval: the merge sweep runs every
 	// Backstop while the copies' connections' signals are healthy. Health

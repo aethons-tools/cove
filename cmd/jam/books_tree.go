@@ -127,3 +127,47 @@ func cmdBooksPutBook(args []string, stdout, stderr io.Writer) int {
 	fmt.Fprintf(stdout, "stored book %s (%s)\n", out.Folder, out.Title)
 	return 0
 }
+
+// cmdBooksPublish is `jam books publish`: it publishes a public book's export
+// to the project's manual pre-release on GitHub; with --dry-run it reads the
+// export instead and sends nothing. It exits 0 on success, 1 on a refusal or
+// failure, and 2 on usage.
+func cmdBooksPublish(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("books publish", flag.ContinueOnError)
+	af := addBooksAdminFlags(fs, stderr)
+	folder := fs.String("folder", "", "the book's folder")
+	dry := fs.Bool("dry-run", false, "read the export and publish nothing")
+	pos, code, ok := cli.ParseFlags(fs, args, stdout, stderr)
+	if !ok {
+		return code
+	}
+	if len(pos) != 0 {
+		fmt.Fprintln(stderr, "jam books publish: unexpected argument", pos[0])
+		return 2
+	}
+	if *folder == "" {
+		fmt.Fprintln(stderr, "jam books publish: --folder is required")
+		return 2
+	}
+	if err := validateApp(*af.app); err != nil {
+		fmt.Fprintln(stderr, "jam books publish:", err)
+		return 2
+	}
+	c, project := af.client(stderr), firstNonEmpty(*af.project, jam.DefaultProject)
+	if *dry {
+		exp, err := c.BookExport(project, *folder)
+		if err != nil {
+			fmt.Fprintln(stderr, "jam:", err)
+			return 1
+		}
+		fmt.Fprintf(stdout, "%d pages, %d files; dry run, nothing published\n", len(exp.Pages), len(exp.Files))
+		return 0
+	}
+	asset, pages, err := c.PublishBook(project, *folder)
+	if err != nil {
+		fmt.Fprintln(stderr, "jam:", err)
+		return 1
+	}
+	fmt.Fprintf(stdout, "published %s: %d pages\n", asset, pages)
+	return 0
+}

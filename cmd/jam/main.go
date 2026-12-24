@@ -174,7 +174,7 @@ func runWith(argv []string, getenv func(string) string, stdout, stderr io.Writer
 				return mintcmd.Run(a, version, os.LookupEnv, http.DefaultClient, out, errw)
 			}},
 			{Name: "update", Brief: "update the Jam installation (jam, jam-colima) to the latest release", Run: cmdUpdate(getenv)},
-			{Name: "books", Brief: "verify a checkout's book copies against their manifests, from the repository's root; switch a project's books onto the block model; put-book stores a book's settings", Run: cmdBooks},
+			{Name: "books", Brief: "verify a checkout's book copies against their manifests, from the repository's root; switch a project's books onto the block model; put-book stores a book's settings; publish sends a public book's export to the manual pre-release", Run: cmdBooks},
 			{Name: "vscode", Brief: "install the Jam VS Code extension this Jam serves (install), with `code --install-extension`; it then offers its own updates", Run: cmdVSCode},
 		},
 	}
@@ -2306,6 +2306,10 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// One lock per project over its books' writes, which the import,
 	// map_edit, the requests' moves, and the request builds share.
 	booksLocks := &jam.BooksLocks{}
+	// A public book's export goes to GitHub as an asset of the manual
+	// pre-release, with its repos: entry's publish connection.
+	ghReleases := &jam.GitHubReleases{Store: st, Creds: creds, Gates: trackerGates}
+	publisher := &jam.ManualPublisher{Store: st, Trees: bookStore, Releases: ghReleases, Log: log}
 	bookRequests := &jam.BookRequests{Store: st, Books: bookStore, Trees: bookStore, Units: units, Talk: ic, Bus: signalBus, Repos: ghCommits, Locks: booksLocks, Log: log}
 	// The one-time move of the store's books from protophor's format to
 	// self-contained marks (books-requests.md, "From protophor's format"),
@@ -2317,6 +2321,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		return 1
 	}
 	booksImport := jam.NewBooksImport(st, bookStore, ghCommits, signalBus, booksLocks, log)
+	bookRequests.Publish = publisher
 	booksImport.Requests = bookRequests
 	booksExport := jam.NewBooksExport(st, bookStore, log)
 	booksExport.Units = units
@@ -3233,7 +3238,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			jam.WithKitFetcher(st, kitFetcher, log),
 			jam.WithConfig(st, configFetcher, cfgEnv, log),
 			jam.WithSetupInspect(setupDeps, log),
-			jam.WithBooksAdmin(st, booksSwitch, bookSettings),
+			jam.WithBooksAdmin(st, booksSwitch, bookSettings, publisher),
 		}
 		if managerHub != nil {
 			adminOpts = append(adminOpts, managers.AdminRoutes(managerHub)...)
