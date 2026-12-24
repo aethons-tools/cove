@@ -340,8 +340,5 @@ func altProblems(alt string) []string {
 	if strings.ContainsAny(alt, "\n\r") {
 		out = append(out, "a diagram's alt can't hold a line break, it is written in the fence's info line")
 	}
-	if strings.Contains(alt, "`") {
-		out = append(out, "a diagram's alt can't hold a backtick, it is written in a backtick fence's info")
-	}
 	return out
 }

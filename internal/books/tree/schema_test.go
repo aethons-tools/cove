@@ -154,7 +154,7 @@ func TestValidate(t *testing.T) {
 		{"diagram alt with a carriage return", NewNode(TypeDoc, nil, NewNode(TypeDiagram, map[string]any{"id": "n1", "alt": "a\rb"}, Text("graph TD"))),
 			[]string{"n1: a diagram's alt can't hold a line break, it is written in the fence's info line"}},
 		{"diagram alt with a backtick", NewNode(TypeDoc, nil, NewNode(TypeDiagram, map[string]any{"id": "n1", "alt": "a `b` c"}, Text("graph TD"))),
-			[]string{"n1: a diagram's alt can't hold a backtick, it is written in a backtick fence's info"}},
+			nil},
 		{"root not doc", p("n1"), []string{"the root must be a doc"}},
 	}
 	for _, tt := range tests {

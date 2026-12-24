@@ -79,6 +79,14 @@ func TestToMarkdown(t *testing.T) {
 		{"delimiter row after a soft break", "a|b\n\\---|---\n", "a|b\n\\---|--- {#n2}\n"},
 		{"tilde fence for a backtick in the info", "~~~a`b\nx\n~~~\n", "~~~a`b {#n2}\nx\n~~~\n"},
 		{"image alt with a reference", "![\\&amp;](x.png)\n", "![\\&amp;](x.png) {#n2}\n"},
+		{"diagram alt with a backtick", "~~~mermaid alt=\"a`b\"\ng\n~~~\n", "~~~mermaid alt=\"a`b\" {#n2}\ng\n~~~\n"},
+		{"link title with a reference", "[t](u \"&amp;amp;\")\n", "[t](u \"&amp;amp;\") {#n2}\n"},
+		{"image title with a reference", "![a](x.png \"&amp;amp;\")\n", "![a](x.png \"&amp;amp;\") {#n2}\n"},
+		{"title link title with a reference", "[](u \"&amp;amp;\")\n", "[](u \"&amp;amp;\") {#n2}\n"},
+		{"em over two links before a letter", "[*a*](u)[*b*](v)c\n", "[*a*](u)[*b*](v)c {#n2}\n"},
+		{"strong over two links before a letter", "[**a**](u)[**b**](v)c\n", "[**a**](u)[**b**](v)c {#n2}\n"},
+		{"em over a link and text", "*[a](u) b*c\n", "*[a](u) b*c {#n2}\n"},
+		{"link target with a reference", "[t](a&amp;amp;b)\n\n![a](x&amp;amp;.png)\n", "[t](a&amp;amp;b) {#n2}\n\n![a](x&amp;amp;.png) {#n3}\n"},
 		{"directive attr with a reference", ":c[x]{k=\"&amp;amp;\"}\n", ":c[x]{k=\"&amp;amp;\"} {#n2}\n"},
 	}
 	for _, tt := range tests {
@@ -87,6 +95,7 @@ func TestToMarkdown(t *testing.T) {
 	// src isn't in house style: it is written md, which reads back the same tree.
 	normalised := []struct{ name, src, md, tagged string }{
 		{"link around underscore em before a letter", "[_a_](u)s\n", "[*a*](u)s\n", "[*a*](u)s {#n2}\n"},
+		{"em over two links after a letter", "x[*a*](u)[*b*](v)\n", "x[_a_](u)[_b_](v)\n", "x[_a_](u)[_b_](v) {#n2}\n"},
 	}
 	for _, tt := range normalised {
 		t.Run(tt.name, func(t *testing.T) { checkToMarkdown(t, tt.src, tt.md, tt.tagged) })
@@ -362,6 +371,24 @@ func TestToMarkdownRendersUnresolvedLinksVerbatim(t *testing.T) {
 		back := parse(t, ToMarkdown(p, MarkdownOptions{IDs: true}))
 		back.ID = p.ID
 		jsonEqual(t, back, pageJSON(t, p))
+	})
+	t.Run("page link with fragments shaped like node ids without Links", func(t *testing.T) {
+		for _, tt := range []struct{ frag, md string }{
+			{"notes", "page:p9#%6Eotes"},
+			{"n4", "page:p9#%6E4"},
+			{"a%20b", "page:p9#a%2520b"},
+			{"%6Eotes", "page:p9#%256Eotes"},
+		} {
+			p := handPage(para("n1", link("page:p9", map[string]any{"fragment": tt.frag})),
+				para("n2", NewNode(TypeTitleLink, map[string]any{"href": "page:p9", "title": nil, "fragment": tt.frag})))
+			md := ToMarkdown(p, MarkdownOptions{})
+			if want := "[t](" + tt.md + ")\n\n[](" + tt.md + ")\n"; md != want {
+				t.Fatalf("got %q, want %q", md, want)
+			}
+			back := parse(t, ToMarkdown(p, MarkdownOptions{IDs: true}))
+			back.ID = p.ID
+			jsonEqual(t, back, pageJSON(t, p))
+		}
 	})
 	t.Run("page link Links can't resolve", func(t *testing.T) {
 		p := handPage(para("n1", link("page:p9", nil)))

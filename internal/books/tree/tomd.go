@@ -7,6 +7,7 @@ import (
 	"path"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -424,7 +425,7 @@ func (w *writer) code(n *Node) []string {
 
 // altInfo writes a diagram's alt as the Books view's diagrams.ts altOf reads
 // it: alt="…", or alt='…' when the alt holds a ". Validate reports an alt
-// with both quotes, outer white space, a line break or a backtick. The fence
+// with both quotes, outer white space or a line break. The fence
 // info's backslash escapes and character references are decoded before the
 // alt is read, so a \ before ASCII punctuation (the closing quote too) and an
 // & that starts a reference are written \\ and \&.
@@ -580,8 +581,18 @@ func titleText(title string) string {
 	if title == "" {
 		return ""
 	}
-	title = strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(title)
-	return ` "` + title + `"`
+	var b strings.Builder
+	for i, r := range title {
+		switch {
+		case r == '\\' || r == '"':
+			b.WriteByte('\\')
+		case r == '&' && charRef.MatchString(title[i:]):
+			b.WriteString("&amp;") // anchors decodes references after escapes: \& won't do
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return ` "` + b.String() + `"`
 }
 
 var charRef = regexp.MustCompile(`^&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]*);`)
@@ -605,7 +616,8 @@ func dest(h string) string {
 		case r == '\\' && (i+1 < len(h) && isPunct(rune(h[i+1])) || angle):
 			b.WriteByte('\\')
 		case r == '&' && charRef.MatchString(h[i:]):
-			b.WriteByte('\\')
+			b.WriteString("&amp;") // anchors decodes references after escapes: \& won't do
+			continue
 		case angle && (r == '<' || r == '>'):
 			b.WriteByte('\\')
 		}
@@ -705,6 +717,25 @@ func (w *writer) inline(nodes []*Node, c inlineCtx) string {
 		}
 		return k
 	}
+	// linkTiled reports whether m is strong, em or strike and its run from i
+	// is whole links: every run carries a link, and the last link ends with it.
+	// It then opens inside each link, as in [*a*](u)[*b*](v)c, since
+	// *[a](u)[b](v)*c can't close before the c.
+	linkTiled := func(m Mark, i int) bool {
+		if m.Type != MarkStrong && m.Type != MarkEm && m.Type != MarkStrike {
+			return false
+		}
+		end := i + runLen(m, i)
+		var last Mark
+		for j := i; j < end; j++ {
+			k := slices.IndexFunc(eff[j], func(x Mark) bool { return x.Type == MarkLink })
+			if k < 0 {
+				return false
+			}
+			last = eff[j][k]
+		}
+		return end == n || !hasMark(eff[end], last)
+	}
 	for i, nd := range nodes {
 		want := eff[i]
 		cut := len(stack)
@@ -733,11 +764,18 @@ func (w *writer) inline(nodes []*Node, c inlineCtx) string {
 			}
 		}
 		sort.SliceStable(toOpen, func(a, z int) bool {
-			la, lz := runLen(toOpen[a], i), runLen(toOpen[z], i)
+			ma, mz := toOpen[a], toOpen[z]
+			if ma.Type == MarkLink && linkTiled(mz, i) {
+				return true
+			}
+			if mz.Type == MarkLink && linkTiled(ma, i) {
+				return false
+			}
+			la, lz := runLen(ma, i), runLen(mz, i)
 			if la != lz {
 				return la > lz
 			}
-			return writeRank[toOpen[a].Type] < writeRank[toOpen[z].Type]
+			return writeRank[ma.Type] < writeRank[mz.Type]
 		})
 		for _, m := range toOpen {
 			open, closer := w.delims(m, nodes, code, i, runLen(m, i), b.String())
@@ -891,12 +929,22 @@ func (w *writer) href(attrs map[string]any) string {
 			return rel
 		}
 	}
-	// FromMarkdown reads the fragment back from page:<id>#<fragment>, unless
-	// it looks like a node id.
 	if frag != "" && node == "" {
-		return h + "#" + frag
+		return h + "#" + pageFragment(frag)
 	}
 	return h
+}
+
+// pageFragment writes a fragment after page:<id>#, where FromMarkdown's
+// pageHref reads a node id as the link's node and decodes anything else back
+// into the fragment: its % is written %25, and the n of a fragment shaped like
+// a node id (notes, n4) is written %6E.
+func pageFragment(frag string) string {
+	frag = strings.ReplaceAll(frag, "%", "%25")
+	if idPattern.MatchString(frag) {
+		frag = "%6E" + frag[1:]
+	}
+	return frag
 }
 
 // other writes an inline node that isn't text.

@@ -187,7 +187,6 @@ func TestFromMarkdownProblems(t *testing.T) {
 		{"mermaid info words dropped", "```mermaid title=\"t\" alt=\"x\"\ng\n```\n", "code-info-dropped", "info", "n2", ""},
 		{"cut mermaid keeps its tag", "```mermaid alt=\"a\"b\" {#n31}\ng\n```\n", "unsupported-markdown", "error", "n31", ""},
 		{"attribute directive without label", ":c{k=v}\n", "unsupported-markdown", "error", "n2", ""},
-		{"mermaid alt with a backtick", "~~~mermaid alt=\"a`b\"\ng\n~~~\n", "unsupported-markdown", "error", "n2", ""},
 		{"mermaid alt with a line break", "```mermaid alt=\"a&#10;b\"\ng\n```\n", "unsupported-markdown", "error", "n2", ""},
 	}
 	for _, tt := range tests {

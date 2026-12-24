@@ -6,6 +6,7 @@ package tree
 import (
 	"fmt"
 	"html"
+	"net/url"
 	"reflect"
 	"regexp"
 	"strings"
@@ -336,10 +337,7 @@ func (c *converter) block(b *anchors.Block) *Node {
 		if !ok {
 			return c.unsupported(b, "a heading can only hold text, links and the like, not an image")
 		}
-		// A setext heading may run over lines; ToMarkdown writes one ATX line.
-		for _, t := range content {
-			t.Text = strings.ReplaceAll(t.Text, "\n", " ")
-		}
+		content = oneLine(content)
 		return c.tagged(TypeHeading, map[string]any{"level": b.Level}, b.Inlines, content)
 	case "paragraph":
 		if n, ok := c.image(b); ok {
@@ -727,9 +725,9 @@ func (ib *inlineBuilder) walk(in []*anchors.InlineNode, marks []Mark) {
 }
 
 // pageHref splits a page: href whose fragment isn't a node id into the page
-// link and its fragment, as ResolveLinks keeps a fragment that matches no
-// heading, so ToMarkdown's page:<id>#<fragment> reads back the same link.
-// Any other href is kept, with a nil fragment.
+// link and its fragment, percent-decoded, as ResolveLinks keeps a fragment
+// that matches no heading; ToMarkdown's pageFragment writes it so. Any other
+// href is kept, with a nil fragment.
 func pageHref(u string) (string, any) {
 	rest, ok := strings.CutPrefix(u, "page:")
 	if !ok {
@@ -739,5 +737,28 @@ func pageHref(u string) (string, any) {
 	if !ok || frag == "" || idPattern.MatchString(frag) {
 		return u, nil
 	}
+	if d, err := url.PathUnescape(frag); err == nil {
+		frag = d
+	}
 	return "page:" + id, frag
+}
+
+// oneLine folds the soft and hard line breaks of a setext heading, which may
+// run over lines, to spaces: ToMarkdown writes one ATX line.
+func oneLine(content []*Node) []*Node {
+	var out []*Node
+	for _, n := range content {
+		if n.Type == TypeHardBreak {
+			n = &Node{Type: TypeText, Text: " "}
+		}
+		if n.Type == TypeText {
+			n.Text = strings.ReplaceAll(n.Text, "\n", " ")
+			if k := len(out); k > 0 && out[k-1].Type == TypeText && marksEqual(out[k-1].Marks, n.Marks) {
+				out[k-1].Text += n.Text
+				continue
+			}
+		}
+		out = append(out, n)
+	}
+	return out
 }
