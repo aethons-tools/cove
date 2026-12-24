@@ -409,12 +409,39 @@ func (w *writer) code(n *Node) []string {
 	if n.Type == TypeDiagram {
 		info = "mermaid"
 		if alt := n.AttrString("alt"); alt != "" {
-			info += ` alt="` + alt + `"`
+			info += " " + altInfo(alt)
 		}
 	}
 	out := []string{strings.TrimRight(f+fenceInfo(info, w.tag(n)), " ")}
 	out = append(out, lines...)
 	return append(out, f)
+}
+
+// altInfo writes a diagram's alt as the Books view's diagrams.ts altOf reads
+// it: alt="…", or alt='…' when the alt holds a ". An alt can't hold both
+// (Validate reports it). The fence info's backslash escapes and character
+// references are decoded before the alt is read, so a \ before ASCII
+// punctuation (the closing quote too) and an & that starts a reference are
+// written \\ and \&.
+func altInfo(alt string) string {
+	q := byte('"')
+	if strings.IndexByte(alt, '"') >= 0 {
+		q = '\''
+	}
+	var sb strings.Builder
+	sb.WriteString("alt=")
+	sb.WriteByte(q)
+	for i := 0; i < len(alt); i++ {
+		switch {
+		case alt[i] == '\\' && (i+1 == len(alt) || strings.IndexByte(asciiPunct, alt[i+1]) >= 0):
+			sb.WriteByte('\\')
+		case alt[i] == '&' && infoRef.MatchString(alt[i:]):
+			sb.WriteByte('\\')
+		}
+		sb.WriteByte(alt[i])
+	}
+	sb.WriteByte(q)
+	return sb.String()
 }
 
 // fenceInfo is the text after a code fence: the info string, then the tag.

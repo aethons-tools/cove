@@ -65,6 +65,10 @@ func TestToMarkdown(t *testing.T) {
 		{"cell link pipe", "| a |\n| --- |\n| [l](http://x/a\\|b \"t\\|u\") |\n", "<!-- {#n2} -->\n| {#n3} a {#n4} |\n| --- |\n| {#n5} [l](http://x/a\\|b \"t\\|u\") {#n6} |\n"},
 		{"cell bare url pipe", "| a |\n| --- |\n| http://x/a\\|b |\n", "<!-- {#n2} -->\n| {#n3} a {#n4} |\n| --- |\n| {#n5} http://x/a\\|b {#n6} |\n"},
 		{"tight item with html", "* a\n  <div>x</div>\n* b\n", "<!-- {#n2} -->\n* {#n3} a {#n4}\n  <!-- {#n5} -->\n  <div>x</div>\n* {#n6} b {#n7}\n"},
+		{"diagram alt with a double quote", "```mermaid alt='Say \"hi\"'\nflowchart TD\n```\n", "```mermaid alt='Say \"hi\"' {#n2}\nflowchart TD\n```\n"},
+		{"diagram alt with a single quote", "```mermaid alt=\"It's a flow\"\nflowchart TD\n```\n", "```mermaid alt=\"It's a flow\" {#n2}\nflowchart TD\n```\n"},
+		{"diagram alt with a backslash", "```mermaid alt=\"C:\\dir \\\\* x \\\\\"\nflowchart TD\n```\n", "```mermaid alt=\"C:\\dir \\\\* x \\\\\" {#n2}\nflowchart TD\n```\n"},
+		{"diagram alt with a reference", "```mermaid alt=\"a \\&amp; b & c\"\nflowchart TD\n```\n", "```mermaid alt=\"a \\&amp; b & c\" {#n2}\nflowchart TD\n```\n"},
 		{"rule that is first", "***\n\na\n", "<!-- {#n2} -->\n---\n\na {#n3}\n"},
 	}
 	for _, tt := range tests {
@@ -83,6 +87,38 @@ func TestToMarkdown(t *testing.T) {
 			}
 			back.ID = p.ID // the replay's page id is arbitrary
 			jsonEqual(t, back, pageJSON(t, p))
+		})
+	}
+}
+
+func TestToMarkdownDiagramAlt(t *testing.T) {
+	tests := []struct{ alt, info string }{
+		{`A flow`, `alt="A flow"`},
+		{`Say "hi"`, `alt='Say "hi"'`},
+		{`It's`, `alt="It's"`},
+		{`a\b`, `alt="a\b"`},
+		{`a\*b`, `alt="a\\*b"`},
+		{`a\"b`, `alt='a\\"b'`},
+		{`end\`, `alt="end\\"`},
+		{`a\\b`, `alt="a\\\b"`},
+		{`a &amp; b`, `alt="a \&amp; b"`},
+		{`&#42; &xy; &x; & &;`, `alt="\&#42; \&xy; &x; & &;"`},
+		{`\&lt;`, `alt="\\\&lt;"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.alt, func(t *testing.T) {
+			p := handPage(withID("n1", NewNode(TypeDiagram, map[string]any{"alt": tt.alt}, Text("graph TD"))))
+			if probs := Validate(p.Doc); len(probs) > 0 {
+				t.Fatalf("Validate: %v", probs)
+			}
+			md := ToMarkdown(p, MarkdownOptions{})
+			if want := "```mermaid " + tt.info + "\ngraph TD\n```\n"; md != want {
+				t.Fatalf("got %q, want %q", md, want)
+			}
+			back := parse(t, md)
+			if got := back.Doc.Content[0].AttrString("alt"); got != tt.alt {
+				t.Fatalf("%q reads back as alt %q", md, got)
+			}
 		})
 	}
 }

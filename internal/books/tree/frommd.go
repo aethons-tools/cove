@@ -299,6 +299,9 @@ func withBody(n *Node) *Node {
 // own, and a non-space character after the closing quote means it was cut.
 var infoAlt = regexp.MustCompile(`(?:^|\s)alt=(?:"([^"]*)"|'([^']*)')(\S?)`)
 
+// asciiPunct is the ASCII punctuation a backslash escapes in CommonMark.
+const asciiPunct = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
+
 var infoRef = regexp.MustCompile(`^&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});`)
 
 // decodeInfo reads a fence's info string as micromark does: a backslash
@@ -307,7 +310,7 @@ func decodeInfo(s string) string {
 	var sb strings.Builder
 	for i := 0; i < len(s); {
 		switch {
-		case s[i] == '\\' && i+1 < len(s) && strings.IndexByte("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~", s[i+1]) >= 0:
+		case s[i] == '\\' && i+1 < len(s) && strings.IndexByte(asciiPunct, s[i+1]) >= 0:
 			sb.WriteByte(s[i+1])
 			i += 2
 		case s[i] == '&':
