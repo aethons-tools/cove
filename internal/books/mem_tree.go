@@ -392,7 +392,7 @@ func (m *Mem) ApplyTree(_ context.Context, project, id string, pages []tree.Page
 	case !CanMove(r.State, Applied):
 		return TreeRequest{}, ErrState
 	}
-	if err := p.checkLanding(pages, removed, files); err != nil {
+	if err := CheckLanding(p.tree.bookList(), p.tree.pageList(), pages, removed, files); err != nil {
 		return TreeRequest{}, err
 	}
 	p.revision++
@@ -417,33 +417,6 @@ func (m *Mem) ApplyTree(_ context.Context, project, id string, pages []tree.Page
 	return p.treeRequest(r), nil
 }
 
-// checkLanding refuses a landing the stores' tables would refuse: pages and
-// files in no book, a bad page id, or two pages at one path afterwards.
-func (p *memProject) checkLanding(pages []tree.Page, removed []string, files []File) error {
-	bs := make([]TreeBook, 0, len(p.tree.books))
-	for _, b := range p.tree.books {
-		bs = append(bs, TreeBook{Folder: b.Folder, Name: b.Name, Label: b.Label}) // no nav: a page may leave it
-	}
-	if err := ValidateTree(bs, pages, files, nil); err != nil {
-		return err
-	}
-	written := map[string]bool{}
-	for _, pg := range pages {
-		written[pg.ID] = true
-	}
-	for _, id := range removed {
-		written[id] = true
-	}
-	for _, pg := range pages {
-		for _, o := range p.tree.pages {
-			if !written[o.ID] && o.Book == pg.Book && o.Path == pg.Path {
-				return fmt.Errorf("%w: two pages at %s/%s", ErrInvalid, pg.Book, pg.Path)
-			}
-		}
-	}
-	return nil
-}
-
 // SetTreeCheck implements TreeStore.
 func (m *Mem) SetTreeCheck(_ context.Context, project string, findings []Finding, states map[string]status.Request) error {
 	m.mu.Lock()
@@ -455,6 +428,10 @@ func (m *Mem) SetTreeCheck(_ context.Context, project string, findings []Finding
 	p.tree.setCheck(findings, states)
 	return nil
 }
+
+// bookList and pageList are the books and pages, unordered, for CheckLanding.
+func (t *memTree) bookList() []TreeBook  { return slices.Collect(maps.Values(t.books)) }
+func (t *memTree) pageList() []tree.Page { return slices.Collect(maps.Values(t.pages)) }
 
 // setCheck stores the findings and each request's Check state.
 func (t *memTree) setCheck(findings []Finding, states map[string]status.Request) {

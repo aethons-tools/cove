@@ -1,0 +1,4 @@
+# Task 1 report
+Base a59310b4042da92965094444e485e85ca29bf573. Implemented tree_store.go (types, ErrModel/ErrInvalid, ValidateTree, ParseTreeID, MaxTreeID, FindingsFromProblems, StatusFromState, NavHash), tree.NavEntry/Edit.Nav/OpNav, Node on Finding and the three Stale types (placed after Page so conversions hold), types.ts regenerated, tree/edit_test.go (R19).
+Tests: go test ./internal/books/... ./internal/jam/userui/ ./internal/metafore/... pass; app-types-check passes after commit.
+Notes: doc comments follow R1 (no-row exemption is CreateBookSet only; SwitchToTree works on a marks row). ValidateTree also rejects a nav naming a missing page, a page with an unclean path, a duplicate file, empty request id. StatusFromState copies Ready as given (no recompute). Docs step (controller's): books.md block model/records, books-lifecycle.md, books-edits.md (op nav, NavHash base), operator note on switch/put-book.
