@@ -81,3 +81,16 @@
 .book-code { margin: 8px 0; }
 .book-code-lang { font-size: 11px; color: var(--mantine-color-dimmed); }
 .book-tree-menu { display: inline-flex; margin-left: 4px; vertical-align: middle; }
+
+/* Tree changes: a block a request adds, changes, removes or moves, drawn from the overlay's attrs.change (TreeDoc). */
+.book-doc .change-new, .book-doc .change-changed, .book-doc .change-old, .book-doc .change-moved { border-left: 3px solid var(--mantine-color-green-6); padding-left: 9px; }
+.book-doc .change-changed { border-left-color: var(--mantine-color-orange-6); }
+.book-doc .change-moved { border-left-color: var(--mantine-color-blue-6); }
+.book-doc .change-old { border-left-color: var(--mantine-color-red-6); color: var(--mantine-color-dimmed); text-decoration: line-through; }
+.book-doc tr.change-new, .book-doc li.change-new { background: var(--mantine-color-green-light); }
+.book-doc tr.change-changed, .book-doc li.change-changed { background: var(--mantine-color-orange-light); }
+.book-doc tr.change-old, .book-doc li.change-old { background: var(--mantine-color-red-light); }
+.book-doc tr.change-moved, .book-doc li.change-moved { background: var(--mantine-color-blue-light); }
+.book-doc ins.change-ins { text-decoration: none; background: var(--mantine-color-green-light); border-radius: 3px; padding: 0 2px; }
+.book-doc del.change-del { text-decoration: line-through; background: var(--mantine-color-red-light); border-radius: 3px; padding: 0 2px; }
+.book-doc pre.book-raw { white-space: pre-wrap; opacity: .8; }
