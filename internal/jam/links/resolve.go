@@ -432,6 +432,14 @@ func (r *Resolver) commitOf(ctx context.Context, repo Repo, ref string) (string,
 // page resolves a book page's path on the project's book site: the page in
 // the one book whose index has it ("" in none or in two).
 func (msg *message) page(ctx context.Context, key string) (string, error) {
+	if msg.m.Pages != nil {
+		if u, ok := msg.m.Pages(key); ok {
+			return u, nil
+		}
+		if msg.m.DocsSite == "" {
+			return "", errNotFound
+		}
+	}
 	site := strings.TrimRight(msg.m.DocsSite, "/")
 	stem, ext := pageStem(key)
 	if site == "" || ext == "" || !cleanPath(key) {

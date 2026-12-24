@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aethons-tools/cove/internal/books"
+	"github.com/aethons-tools/cove/internal/books/tree"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 )
@@ -194,7 +196,7 @@ func (h *handler) unitSpec(ctx context.Context, st jam.UnitState) *WorkSpec {
 	if h.d.Books == nil {
 		return nil
 	}
-	rq, ok, err := jam.UnitSpec(ctx, h.d.Books, st)
+	rq, ok, err := jam.UnitSpec(ctx, jam.ModelRequests{Marks: h.d.Books, Trees: h.d.Trees}, st)
 	if err != nil {
 		h.lg.Warn("work API: books store failed", "unit", st.ID, "err", err)
 		return nil
@@ -202,7 +204,16 @@ func (h *handler) unitSpec(ctx context.Context, st jam.UnitState) *WorkSpec {
 	if !ok {
 		return nil
 	}
-	spec := &WorkSpec{ID: rq.ID, Title: requestEntry(rq).Title, State: string(rq.State), Version: rq.Version}
+	spec := &WorkSpec{ID: rq.ID, Title: requestEntry(rq).Title, State: string(rq.State), Version: rq.Version, Changes: []tree.Change{}}
+	if proj, ok := h.d.Store.GetProject(string(st.Project)); ok {
+		if model, err := jam.BooksModel(ctx, h.d.Trees, string(proj.ID)); err == nil && model == books.ModelTree {
+			if snap, err := h.readTree(ctx, proj); err != nil {
+				h.lg.Warn("work API: books store failed", "unit", st.ID, "err", err)
+			} else {
+				spec.Changes = nonNil(snap.Changes(rq.ID))
+			}
+		}
+	}
 	if proj, ok := h.d.Store.GetProject(string(st.Project)); ok {
 		spec.URL = "/app/user/p/" + url.PathEscape(proj.Name) + "/books?v=" + url.QueryEscape(rq.ID)
 	}

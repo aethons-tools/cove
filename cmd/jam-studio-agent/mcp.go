@@ -726,6 +726,7 @@ func newMessagingServer(getenv func(string) string) *mcp.Server {
 	addBookReadTools(s, client, cfgErr)
 	addBookRequestTools(s, client, cfgErr)
 	addMapEditTool(s, client, cfgErr)
+	addBookPutTool(s, client, cfgErr)
 	addBookExportTool(s, client, cfgErr)
 	addTurnTools(s, getenv)
 	addKeepTools(s, getenv)

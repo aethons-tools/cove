@@ -18,6 +18,7 @@ const startText = "---\nid: start\n---\n# Start\n\n:::mf-del{req=COV-1}\nOld wor
   ":::mf-ins{req=COV-1}\nAdded words.\n:::\n";
 
 const view: BooksView = {
+  model: "marks",
   project: "jam", commit: "c1",
   books: [{
     folder: "help", name: "jam", title: "Jam manual", label: "",
@@ -47,7 +48,7 @@ const cov2: BookRequest = {
 };
 
 const status = { project: "jam", mapMissing: false, fetched: "2026-12-21T10:00:00Z", outside: [], agents: [], map: null,
-  tickets: [{ identifier: "COV-77", title: "Explain the stages", url: "", state: "Todo", status: "todo", district: "", pages: [], labels: [], waitsOn: [], blockers: [] }],
+  tickets: [{ identifier: "COV-77", title: "Explain the stages", url: "", state: "Todo", status: "todo", district: "", pages: [], changes: [], labels: [], waitsOn: [], blockers: [] }],
 } as unknown as StatusView;
 
 type Posted = { path: string; body: unknown };

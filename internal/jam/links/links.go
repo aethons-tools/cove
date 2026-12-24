@@ -60,6 +60,9 @@ type Map struct {
 	Tracker  *Tracker // nil: no tracker
 	Repos    []Repo   // the first is the default
 	DocsSite string   // the book site's base URL; "": no pages
+	// Pages resolves a book page's path to its URL (ok=false: none, or more
+	// than one); nil: DocsSite alone.
+	Pages func(path string) (url string, ok bool)
 	// Session is the session view path of the project's session labelled
 	// label (ok=false: none); nil: no sessions.
 	Session func(label string) (path string, ok bool)
@@ -93,7 +96,7 @@ func (m Map) Kinds() map[string]string {
 		k[KindPR] = "a pull request, owner/name#813 for a repo in [" + strings.Join(names, ", ") + "], or a bare #813"
 		k[KindCode] = "a file path in " + m.Repos[0].Name + ": path, path:line, path:start-end, any with @<commit or branch>"
 	}
-	if m.DocsSite != "" {
+	if m.DocsSite != "" || m.Pages != nil {
 		k[KindPage] = "a book page's path, such as usage/jam/wake-on.md"
 	}
 	if m.Session != nil {

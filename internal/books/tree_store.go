@@ -99,6 +99,7 @@ type TreeStore interface {
 	CreateTreeRequest(ctx context.Context, project string, r TreeRequest) (TreeRequest, error)
 	// UpdateTreeRequest edits an open request written against version; changes to ID, Unit, Version, Author, Standing, Check and Findings are dropped.
 	UpdateTreeRequest(ctx context.Context, project, id string, version int, edit func(*TreeRequest) error) (TreeRequest, error)
+	// SetTreeRequestState moves a request to a state CanSet allows, or to Removed (a request that may be removed; ErrState otherwise): the tree form of Remove.
 	SetTreeRequestState(ctx context.Context, project, id string, s State) (TreeRequest, error)
 	// ApplyTree writes pages and files (files' paths are <folder>/<path>) and removes pages
 	// by id, bumps the as-is revision, and sets the request Applied unless it is Standing.

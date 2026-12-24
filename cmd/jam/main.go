@@ -174,7 +174,7 @@ func runWith(argv []string, getenv func(string) string, stdout, stderr io.Writer
 				return mintcmd.Run(a, version, os.LookupEnv, http.DefaultClient, out, errw)
 			}},
 			{Name: "update", Brief: "update the Jam installation (jam, jam-colima) to the latest release", Run: cmdUpdate(getenv)},
-			{Name: "books", Brief: "verify a checkout's book copies against their manifests, from the repository's root; switch a project's books onto the block model; put-book stores a book's settings", Run: cmdBooks},
+			{Name: "books", Brief: "verify a checkout's book copies against their manifests, from the repository's root; switch a project's books onto the block model; put-book stores a book's settings; publish sends a public book's export to the manual pre-release", Run: cmdBooks},
 			{Name: "vscode", Brief: "install the Jam VS Code extension this Jam serves (install), with `code --install-extension`; it then offers its own updates", Run: cmdVSCode},
 		},
 	}
@@ -2302,11 +2302,16 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// (tracker-adapters.md#rate-limits).
 	trackerGates := &tracker.Gates{}
 	bookStore := jam.NewPgBookStore(pgPool, anchors.StripMarks)
+	ic.SetBooks(bookStore)
 	ghCommits := &jam.GitHubCommits{Store: st, Creds: creds, Gates: trackerGates}
 	// One lock per project over its books' writes, which the import,
 	// map_edit, the requests' moves, and the request builds share.
 	booksLocks := &jam.BooksLocks{}
-	bookRequests := &jam.BookRequests{Store: st, Books: bookStore, Units: units, Talk: ic, Bus: signalBus, Repos: ghCommits, Locks: booksLocks, Log: log}
+	// A public book's export goes to GitHub as an asset of the manual
+	// pre-release, with its repos: entry's publish connection.
+	ghReleases := &jam.GitHubReleases{Store: st, Creds: creds, Gates: trackerGates}
+	publisher := &jam.ManualPublisher{Store: st, Trees: bookStore, Releases: ghReleases, Log: log}
+	bookRequests := &jam.BookRequests{Store: st, Books: bookStore, Trees: bookStore, Units: units, Talk: ic, Bus: signalBus, Repos: ghCommits, Locks: booksLocks, Log: log}
 	// The one-time move of the store's books from protophor's format to
 	// self-contained marks (books-requests.md, "From protophor's format"),
 	// before anything reads them; a project already on marks is left alone.
@@ -2317,17 +2322,21 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		return 1
 	}
 	booksImport := jam.NewBooksImport(st, bookStore, ghCommits, signalBus, booksLocks, log)
+	bookRequests.Publish = publisher
 	booksImport.Requests = bookRequests
 	booksExport := jam.NewBooksExport(st, bookStore, log)
 	booksExport.Units = units
 	booksSwitch := &jam.BooksSwitch{Store: st, Books: bookStore, Trees: bookStore, Locks: booksLocks, Bus: signalBus, Log: log}
 	bookSettings := &jam.BookSettings{Trees: bookStore, Locks: booksLocks, Bus: signalBus}
+	booksMap := jam.NewBooksMap(st, bookStore, signalBus, booksLocks, log)
+	booksMap.Trees = bookStore
 	booksRoutes := &jam.BooksRoutes{
-		Read:     &jam.BookReader{Store: bookStore, Units: units, Log: log},
+		Read:     &jam.BookReader{Store: bookStore, Trees: bookStore, Units: units, Log: log},
 		Import:   booksImport,
-		Map:      jam.NewBooksMap(st, bookStore, signalBus, booksLocks, log),
+		Map:      booksMap,
 		Export:   booksExport,
 		Requests: &jam.BookRequestWrites{Requests: bookRequests},
+		Book:     &jam.BooksBook{Store: st, Trees: bookStore, Settings: bookSettings},
 	}
 	sup.SetUnits(units) // an alarm's unit entries name units
 	// Attachments (nil: no blobs block, off); pending uploads past 24h are
@@ -2468,10 +2477,11 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// below, once the legacy block's tracker is open); each block's
 	// max-concurrent is the Allocator's fallback for its (project, role).
 	reqs := newRequisitionerSet(st, trackers, units, sup, nil, serveTrackerOpener(st, trackers, cfg.demandSet(st), storeCreds, trackerGates), log)
-	reqs.signals, reqs.labels, reqs.requests = signalBus, labels, bookStore
+	reqs.signals, reqs.labels, reqs.requests = signalBus, labels, jam.ModelRequests{Marks: bookStore, Trees: bookStore}
+	reqs.briefs = bookRequests
 	// A request's build: its first unit to start moves it to building
 	// (usage/jam/books-lifecycle.md, "The states").
-	(&jam.RequestBuilds{Units: units, Books: bookStore, Locks: booksLocks, Log: log}).Follow(context.Background(), signalBus)
+	(&jam.RequestBuilds{Units: units, Books: jam.ModelRequests{Marks: bookStore, Trees: bookStore}, Trees: bookStore, Locks: booksLocks, Log: log}).Follow(context.Background(), signalBus)
 	alloc := allocator.New(jam.InstanceCounter{Store: st}, newRosterPolicy(st, reqs), ledger)
 	reqs.admit = alloc
 	alloc.SetProjectKey(func(ref string) string {
@@ -3086,6 +3096,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			Status:       statusBoards{st: st, units: units}, // the status view
 			Units:        units,                              // api/work
 			Books:        bookStore,                          // api/projects/{project}/books, and the status view's map
+			Trees:        bookStore,                          // a project on the block model: its requests
 			BookRequests: bookRequests,                       // the Books view's editor: api/projects/{project}/books/requests
 		}
 		if managerHub != nil {
@@ -3228,7 +3239,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			jam.WithKitFetcher(st, kitFetcher, log),
 			jam.WithConfig(st, configFetcher, cfgEnv, log),
 			jam.WithSetupInspect(setupDeps, log),
-			jam.WithBooksAdmin(st, booksSwitch, bookSettings),
+			jam.WithBooksAdmin(st, booksSwitch, bookSettings, publisher),
 		}
 		if managerHub != nil {
 			adminOpts = append(adminOpts, managers.AdminRoutes(managerHub)...)

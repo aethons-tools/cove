@@ -226,7 +226,7 @@ func TestBooksVerifyOneCopy(t *testing.T) {
 	}
 }
 
-// `jam books verify` reaches the check; `jam books` wants verify|switch|put-book.
+// `jam books verify` reaches the check; `jam books` wants verify|switch|put-book|publish.
 func TestBooksCommand(t *testing.T) {
 	t.Chdir(fixtureRepo(t))
 	env := func(string) string { return "" }
@@ -237,7 +237,7 @@ func TestBooksCommand(t *testing.T) {
 	for _, args := range [][]string{{"books"}, {"books", "check"}} {
 		out.Reset()
 		errb.Reset()
-		if code := run(args, env, &out, &errb); code != 2 || !strings.Contains(errb.String(), "verify|switch|put-book") {
+		if code := run(args, env, &out, &errb); code != 2 || !strings.Contains(errb.String(), "verify|switch|put-book|publish") {
 			t.Errorf("jam %v = %d, stderr %q", args, code, errb.String())
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/aethons-tools/cove/internal/books"
+	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 // WithBooksAdmin mounts the operator routes for the block model (books.md,
@@ -15,12 +16,22 @@ import (
 //	                                           409 + the report on ErrSwitchProblems or ErrModel; 404 on ErrNotFound
 //	PUT  /admin/books/{project}/books/{folder} body BookPut (the folder is the path's) → 200 TreeBook;
 //	                                           409 errNotTreeText on a marks project; 422 on ErrInvalid
-func WithBooksAdmin(store Store, sw *BooksSwitch, set *BookSettings) AdminOption {
+//	POST /admin/books/{project}/books/{folder}/publish → 200 {"asset": "<owner/repo> manual <folder>.json", "pages": n};
+//	                                           409 not on trees, not public, no repos: entry, or no publish: connection;
+//	                                           404 unknown project or book; 502 GitHub's refusal, its status and message
+//	GET  /admin/books/{project}/books/{folder}/export  → 200 PublicBookExport (what publish would send; any book);
+//	                                           409 not on trees; 404 unknown
+//
+// With a nil pub the two publishing routes aren't mounted.
+func WithBooksAdmin(store Store, sw *BooksSwitch, set *BookSettings, pub *ManualPublisher) AdminOption {
 	log := slog.Default()
 	if sw != nil && sw.Log != nil {
 		log = sw.Log
 	}
 	return func(mux *adminMux) {
+		if pub != nil {
+			mountBooksPublish(mux, store, pub, log)
+		}
 		mux.HandleFunc("POST /admin/books/{project}/switch", func(w http.ResponseWriter, r *http.Request) {
 			var body struct {
 				Apply bool `json:"apply"`
@@ -58,6 +69,12 @@ func WithBooksAdmin(store Store, sw *BooksSwitch, set *BookSettings) AdminOption
 			switch {
 			case err == nil:
 				log.Info("admin book put", "operator", OperatorID(r), "project", r.PathValue("project"), "folder", b.Folder)
+				// Whether a book is published, and its team-only areas, are an
+				// operator's alone: each change of either is logged.
+				if b.Public != nil || b.InternalAreas != nil {
+					log.Info("admin book visibility", "operator", OperatorID(r), "project", r.PathValue("project"), "folder", b.Folder,
+						"public", out.Public, "internalAreas", out.InternalAreas)
+				}
 				writeJSON(w, http.StatusOK, out)
 			case errors.Is(err, books.ErrModel):
 				http.Error(w, errNotTreeText, http.StatusConflict)
@@ -68,4 +85,54 @@ func WithBooksAdmin(store Store, sw *BooksSwitch, set *BookSettings) AdminOption
 			}
 		})
 	}
+}
+
+// mountBooksPublish mounts the publish and export routes of WithBooksAdmin.
+func mountBooksPublish(mux *adminMux, store Store, pub *ManualPublisher, log *slog.Logger) {
+	refuse := func(w http.ResponseWriter, err error) {
+		var ge *GitHubError
+		var rl *tracker.RateLimitError
+		var re *BookRequestError
+		switch {
+		case errors.Is(err, books.ErrNotFound):
+			http.Error(w, "no such book", http.StatusNotFound)
+		case errors.As(err, &re):
+			http.Error(w, re.Msg, re.Status)
+		case errors.Is(err, errNotPublic), errors.Is(err, errNoRepo), errors.Is(err, errNoPublish), errors.Is(err, errRepoConnection):
+			http.Error(w, err.Error(), http.StatusConflict)
+		case errors.As(err, &ge), errors.As(err, &rl):
+			http.Error(w, err.Error(), http.StatusBadGateway)
+		default:
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+		}
+	}
+	mux.HandleFunc("POST /admin/books/{project}/books/{folder}/publish", func(w http.ResponseWriter, r *http.Request) {
+		p, ok := store.GetProject(r.PathValue("project"))
+		if !ok {
+			http.Error(w, "project not found", http.StatusNotFound)
+			return
+		}
+		folder := r.PathValue("folder")
+		asset, n, err := pub.publish(r.Context(), p, folder)
+		if err != nil {
+			log.Info("admin book publish refused", "operator", OperatorID(r), "project", p.Name, "folder", folder, "error", err.Error())
+			refuse(w, err)
+			return
+		}
+		log.Info("admin book publish", "operator", OperatorID(r), "project", p.Name, "folder", folder, "pages", n)
+		writeJSON(w, http.StatusOK, map[string]any{"asset": p.Repos[0].Repo + " " + ManualRelease + " " + asset, "pages": n})
+	})
+	mux.HandleFunc("GET /admin/books/{project}/books/{folder}/export", func(w http.ResponseWriter, r *http.Request) {
+		p, ok := store.GetProject(r.PathValue("project"))
+		if !ok {
+			http.Error(w, "project not found", http.StatusNotFound)
+			return
+		}
+		exp, err := pub.Export(r.Context(), p, r.PathValue("folder"))
+		if err != nil {
+			refuse(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, exp)
+	})
 }

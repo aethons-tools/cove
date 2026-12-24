@@ -7,7 +7,9 @@ import (
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/books/anchors"
+	"github.com/aethons-tools/cove/internal/books/tree"
 	"github.com/aethons-tools/cove/internal/ident"
+	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/signal"
 )
 
@@ -262,5 +264,93 @@ func TestRequestBuildsStartedWaitsOnTheBooksLock(t *testing.T) {
 	}
 	if got := rig.state("COV-10"); got != books.Building {
 		t.Errorf("COV-10 is %s; want building", got)
+	}
+}
+
+// treeBuildsRig is a buildsRig whose project is on the block model, holding
+// approved tree requests COV-10 (no Check problem), COV-20 (one Check error),
+// COV-30 (one dead link) and COV-40 (a Check that is nothing but ready); the
+// marks copy of COV-10 stays approved.
+func treeBuildsRig(t *testing.T) *buildsRig {
+	t.Helper()
+	rig := newBuildsRig(t, nil)
+	ctx := context.Background()
+	if _, err := rig.books.SetRequestState(ctx, string(buildsProject), "COV-20", books.Approved); err != nil {
+		t.Fatal(err)
+	}
+	pg, probs := tree.FromMarkdown("help", "start.md", "# Start\n\nHello.\n", &tree.Counter{}, nil)
+	if pg == nil || len(probs) > 0 {
+		t.Fatalf("FromMarkdown: %v", probs)
+	}
+	pg.Label = "help/start"
+	bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help", Label: "help/", Nav: []books.NavEntry{{Page: pg.ID, Title: "Start"}}}}
+	rq := func(id string, st status.Request) books.TreeRequest {
+		return books.TreeRequest{ID: id, Title: id, Changelog: id, State: books.Approved, Version: 1, Check: &st}
+	}
+	reqs := []books.TreeRequest{
+		rq("COV-10", status.Request{Ready: true}),
+		rq("COV-20", status.Request{Errors: 1}),
+		rq("COV-30", status.Request{DeadLinks: []string{"page:p999"}}),
+		rq("COV-40", status.Request{Ready: true}),
+	}
+	if err := rig.books.SwitchToTree(ctx, string(buildsProject), bk, []tree.Page{*pg}, nil, reqs); err != nil {
+		t.Fatal(err)
+	}
+	rig.b.Books = ModelRequests{Marks: rig.books, Trees: rig.books}
+	rig.b.Trees = rig.books
+	return rig
+}
+
+func (rig *buildsRig) treeState(id string) books.State {
+	rig.t.Helper()
+	rq, err := rig.books.TreeRequest(context.Background(), string(buildsProject), id)
+	if err != nil {
+		rig.t.Fatal(err)
+	}
+	return rq.State
+}
+
+// An approved spec with a Check error or a dead link waits for it; with
+// neither it moves to building.
+func TestTreeBuildGatedOnCheck(t *testing.T) {
+	rig := treeBuildsRig(t)
+	ctx := context.Background()
+	for _, tc := range []struct {
+		spec string
+		want bool
+		then books.State
+	}{
+		{"COV-20", false, books.Approved},
+		{"COV-30", false, books.Approved},
+		{"COV-40", true, books.Building},
+	} {
+		parent := rig.unit(tc.spec, "", UnitBacklog)
+		u := rig.unit(tc.spec+"1", parent.ID, UnitInProgress)
+		if got, err := rig.b.Started(ctx, u); err != nil || got != tc.want {
+			t.Errorf("%s: Started = %v, %v; want %v", tc.spec, got, err, tc.want)
+		}
+		if got := rig.treeState(tc.spec); got != tc.then {
+			t.Errorf("%s is %s; want %s", tc.spec, got, tc.then)
+		}
+	}
+}
+
+// The marks copy a switched project still holds is never moved.
+func TestTreeBuildIgnoresMarksCopy(t *testing.T) {
+	rig := treeBuildsRig(t)
+	ctx := context.Background()
+	if rig.state("COV-10") != books.Approved {
+		t.Fatalf("marks COV-10 is %s; want the approved copy", rig.state("COV-10"))
+	}
+	parent := rig.unit("COV-10", "", UnitBacklog)
+	u := rig.unit("COV-11", parent.ID, UnitInProgress)
+	if got, err := rig.b.Started(ctx, u); err != nil || !got {
+		t.Fatalf("Started = %v, %v; want true", got, err)
+	}
+	if got := rig.treeState("COV-10"); got != books.Building {
+		t.Errorf("tree COV-10 is %s; want building", got)
+	}
+	if got := rig.state("COV-10"); got != books.Approved {
+		t.Errorf("marks COV-10 is %s; want it left approved", got)
 	}
 }

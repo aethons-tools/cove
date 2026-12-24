@@ -9,6 +9,7 @@ import type { BookPage, BookRequest, BooksView, StatusView } from "../api/types"
 const check = { ready: true, conflicts: [], stale: [], blockedBy: [], notAfter: [], deadLinks: [], errors: 0 };
 
 const books: BooksView = {
+  model: "marks",
   project: "jam", commit: "b86eb3b1",
   books: [
     {
@@ -53,7 +54,7 @@ const status = {
   },
   tickets: [{
     identifier: "COV-884", title: "The Books view", url: "", state: "In Progress", status: "progress", district: "books",
-    pages: [{ label: "arch/usage/books", title: "Books", url: "" }], labels: ["page:arch/usage/books"], waitsOn: [], blockers: [],
+    pages: [{ label: "arch/usage/books", title: "Books", url: "" }], changes: [], labels: ["page:arch/usage/books"], waitsOn: [], blockers: [],
   }],
 } as unknown as StatusView;
 

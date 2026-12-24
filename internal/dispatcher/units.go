@@ -32,6 +32,7 @@ type Units struct {
 	admitter Admitter
 	requests jam.RequestReader // the project's requests (nil: no request holds a unit)
 	signals  signal.Bus        // nil: the poll alone
+	briefs   SpecBriefer       // adds the unit's specs to its brief (nil: none)
 	log      *slog.Logger
 	now      func() time.Time // the clock (a test's fake)
 	settle   time.Duration    // how long a burst of unit signals gathers; 0: unitSignalSettle
@@ -40,6 +41,19 @@ type Units struct {
 	cfg        UnitsConfig
 	lastPoll   time.Time // when the last pass started; zero before the first
 	lastResult string    // "ok", or why the last pass failed
+}
+
+// SpecBriefer answers the part of a ticket session's brief that holds the
+// specs the unit builds ("" for none); satisfied by *jam.BookRequests.
+type SpecBriefer interface {
+	SpecBrief(ctx context.Context, u jam.UnitState) (string, error)
+}
+
+// SetBriefs has the Requisitioner add b's section to each brief it raises.
+func (u *Units) SetBriefs(b SpecBriefer) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.briefs = b
 }
 
 // Commenter reads an issue's comments, for a ticket session's brief
@@ -394,7 +408,18 @@ func (p unitsPass) raiseClaimed(ctx context.Context, unit jam.UnitState, session
 		return fmt.Errorf("comments: %w", err)
 	}
 	iss := scheduler.Issue{ID: unit.Ref.Issue, Identifier: key, Title: unit.Title, URL: unit.URL, Description: unit.Body, Class: unit.Class, DispatchLabeled: true}
-	prompt := scheduler.AssembleBrief(iss, comments) + "\n\n" + fmt.Sprintf(logHistory, key) + "\n\n" + turnEndProtocol
+	prompt := scheduler.AssembleBrief(iss, comments) + "\n\n"
+	p.mu.Lock()
+	briefs := p.briefs
+	p.mu.Unlock()
+	if briefs != nil {
+		if sec, err := briefs.SpecBrief(ctx, unit); err != nil {
+			p.log.Warn("requisitioner: the spec brief failed; left out", "issue", key, "error", err.Error())
+		} else if sec != "" {
+			prompt += sec + "\n\n"
+		}
+	}
+	prompt += fmt.Sprintf(logHistory, key) + "\n\n" + turnEndProtocol
 	_, _, _, err = p.raiser.Raise(ctx, jam.RaiseSpec{
 		ActorID: string(session), Role: p.cfg.Role, Project: p.cfg.Project, Unit: key, UnitID: unit.ID,
 		UnitTitle: unit.Title, UnitURL: unit.URL, Mission: unit.Title, Prompt: prompt,

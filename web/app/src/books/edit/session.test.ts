@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { BookRequest, BooksView } from "../../api/types";
 import { draftFor, imagePath, ops, refusedAt, relative, resolveSrc, unsaved, type EditSession } from "./session";
 
-const view = { project: "jam", commit: "", books: [], requests: [{ id: "COV-1", title: "One" }, { id: "COV-2", title: "Two" }, { id: "COV-3", title: "Three" }] } as BooksView;
+const view = { model: "marks", project: "jam", commit: "", books: [], requests: [{ id: "COV-1", title: "One" }, { id: "COV-2", title: "Two" }, { id: "COV-3", title: "Three" }] } as BooksView;
 const req = (id: string, config: string) => ({ id, config, files: [], findings: [], lifecycle: "draft", version: 1, title: "", moves: [] }) as BookRequest;
 const loaded = new Map([
   ["COV-1", req("COV-1", "title: One\nafter: [COV-2]\n")],

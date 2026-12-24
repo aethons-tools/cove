@@ -28,7 +28,8 @@ import (
 // BookReader serves the reading tools' routes from a books.Store.
 type BookReader struct {
 	Store books.Store
-	Units UnitStore // finds the unit an item names, for book_read's specs; nil: each is a request's id
+	Trees books.TreeStore // the block model's store; nil: every project is on marks
+	Units UnitStore       // finds the unit an item names, for book_read's specs; nil: each is a request's id
 	Log   *slog.Logger
 }
 
@@ -49,6 +50,7 @@ type BookPagesBook struct {
 // BookPageRef is one page: its path under metafore/books/ (what book_read
 // takes), its label, and its title.
 type BookPageRef struct {
+	ID    string `json:"id,omitempty"` // the page's id, on the block model
 	Path  string `json:"path"`
 	Label string `json:"label"`
 	Title string `json:"title"`
@@ -99,10 +101,25 @@ func (b *BookReader) ServeRead(w http.ResponseWriter, r *http.Request, project, 
 		return true
 	}
 	ctx := r.Context()
+	if rest != "/map" {
+		model, err := BooksModel(ctx, b.Trees, project)
+		if err != nil {
+			b.failed(w, err, "no books")
+			return true
+		}
+		if model == books.ModelTree {
+			b.serveTree(ctx, w, r, project, rest)
+			return true
+		}
+	}
 	switch {
 	case rest == "/pages":
 		b.pages(ctx, w, project, r.URL.Query().Get("book"))
 	case isPage:
+		if r.URL.Query().Get("ids") != "" {
+			http.Error(w, errNotTreeText, http.StatusConflict)
+			return true
+		}
 		b.page(ctx, w, project, page, r.URL.Query().Get("requests"))
 	case isRequest:
 		b.request(ctx, w, project, id)

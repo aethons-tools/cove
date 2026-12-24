@@ -410,6 +410,21 @@ func RunTree(t *testing.T, newStore func(t *testing.T) Stores) {
 		wantErr(t, "editing an applied request", err, books.ErrState)
 	})
 
+	t.Run("remove", func(t *testing.T) {
+		s := switched(t, nil)
+		if _, err := s.CreateTreeRequest(ctx, prj, books.TreeRequest{ID: "COV-8", Unit: "wrk_8"}); err != nil {
+			t.Fatal(err)
+		}
+		r, err := s.SetTreeRequestState(ctx, prj, "COV-8", books.Removed)
+		if err != nil || r.State != books.Removed {
+			t.Errorf("SetTreeRequestState(Removed) = %+v, %v; want Removed", r, err)
+		}
+		_, err = s.SetTreeRequestState(ctx, prj, "COV-8", books.Removed)
+		wantErr(t, "removing a removed request", err, books.ErrState)
+		_, err = s.UpdateTreeRequest(ctx, prj, "COV-8", 1, func(r *books.TreeRequest) error { r.Title = "late"; return nil })
+		wantErr(t, "editing a removed request", err, books.ErrState)
+	})
+
 	t.Run("apply", func(t *testing.T) {
 		s := switched(t, nil)
 		_, ps, _, _ := TreeFixture()

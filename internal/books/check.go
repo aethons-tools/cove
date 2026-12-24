@@ -653,9 +653,8 @@ func blankIns(text string, marks []anchors.Mark, holder int) string {
 // book's bad-label, and, when the project has a map, its bad-map findings,
 // each district that covers no page, and each page no district covers.
 func mapFindings(set Set) []Finding {
-	type page struct{ file, label string }
 	var fs []Finding
-	var pages []page
+	var pages []LabelledPage
 	for _, b := range set.Books {
 		dir := anchors.BooksDir + "/" + b.Folder + "/"
 		c, found := ParseBookConfig(dir+BookConfigFile, b.Config)
@@ -667,14 +666,27 @@ func mapFindings(set Set) []Finding {
 		isPage := BookPages(b.Book)
 		for _, f := range b.Files {
 			if isPage(f.Path) {
-				pages = append(pages, page{dir + f.Path, PageLabel(c.Label, f.Path, anchors.StripMarks(string(f.Data)))})
+				pages = append(pages, LabelledPage{File: dir + f.Path, Label: PageLabel(c.Label, f.Path, anchors.StripMarks(string(f.Data)))})
 			}
 		}
 	}
-	m := set.Map
-	if len(set.MapYAML) > 0 {
+	return append(fs, MapFindings(set.MapYAML, set.Map, pages)...)
+}
+
+// LabelledPage is a page the map's districts are checked against: its file
+// (a marks page's path, "metafore/books/...") or its id (a tree page's), and its label.
+type LabelledPage struct{ File, Page, Label string }
+
+// MapFindings is the map's own findings for either model (books-map.md,
+// "The findings"): its bad-map findings, each district that covers no page,
+// and each page no district covers. mapYAML, when set, is parsed and
+// replaces m; with neither there are none. A finding on a page names its
+// File, or its Page id when it has no file.
+func MapFindings(mapYAML []byte, m *status.Map, pages []LabelledPage) []Finding {
+	var fs []Finding
+	if len(mapYAML) > 0 {
 		var bad []Finding
-		m, bad = ParseMap(set.MapYAML)
+		m, bad = ParseMap(mapYAML)
 		fs = append(fs, bad...)
 	}
 	if m == nil {
@@ -686,9 +698,9 @@ func mapFindings(set Set) []Finding {
 			return ok
 		})
 	}
-	lines := districtLines(set.MapYAML)
+	lines := districtLines(mapYAML)
 	for i, d := range m.Districts {
-		if !slices.ContainsFunc(pages, func(p page) bool { return covers(d, p.label) }) {
+		if !slices.ContainsFunc(pages, func(p LabelledPage) bool { return covers(d, p.Label) }) {
 			line := 1
 			if i < len(lines) {
 				line = lines[i]
@@ -697,8 +709,8 @@ func mapFindings(set Set) []Finding {
 		}
 	}
 	for _, p := range pages {
-		if !slices.ContainsFunc(m.Districts, func(d status.District) bool { return covers(d, p.label) }) {
-			fs = append(fs, Finding{Level: "info", Code: "map-uncovered-page", File: p.file, Line: 1, Message: "no district covers " + p.label})
+		if !slices.ContainsFunc(m.Districts, func(d status.District) bool { return covers(d, p.Label) }) {
+			fs = append(fs, Finding{Level: "info", Code: "map-uncovered-page", File: p.File, Page: p.Page, Line: 1, Message: "no district covers " + p.Label})
 		}
 	}
 	return fs

@@ -29,10 +29,13 @@ import (
 type BookRequests struct {
 	Store Store
 	Books books.Store
-	Units UnitStore  // finds a request's parent unit; nil: none is found, so create is refused
-	Talk  BookTalk   // the conversation; nil: nothing is posted
-	Bus   signal.Bus // nil: no books signal
-	Repos RepoFiles  // reads the copies' manifests on the default branch (books_apply_merge.go); nil: no request applies on a merge
+	Trees books.TreeStore // the block model's store; nil: every project is on marks
+	Units UnitStore       // finds a request's parent unit; nil: none is found, so create is refused
+	Talk  BookTalk        // the conversation; nil: nothing is posted
+	Bus   signal.Bus      // nil: no books signal
+	// Publish publishes a public book's export after a landing that changed it (books_export_public.go); nil: nothing is published.
+	Publish *ManualPublisher
+	Repos   RepoFiles // reads the copies' manifests on the default branch (books_apply_merge.go); nil: no request applies on a merge
 	// Health is the connections' signals' health, and Backstop
 	// runtime.dispatch.backstop-interval: the merge sweep runs every
 	// Backstop while the copies' connections' signals are healthy. Health
@@ -465,7 +468,7 @@ func (s *BookRequests) Approve(ctx context.Context, p Project, w BookWriter, id 
 		// was proposed moves it to building now: approving sends no unit
 		// signal. The builds take no lock: this holds the project's.
 		if item, ok := s.specUnit(ctx, p, id); ok {
-			builds := &RequestBuilds{Units: s.Units, Books: s.Books, Log: s.Log}
+			builds := &RequestBuilds{Units: s.Units, Books: s.specs(), Trees: s.Trees, Log: s.Log}
 			if err := builds.StartedUnder(ctx, item); err != nil {
 				s.log().Warn("books: moving an approved request to building failed", "project", p.ID, "request", id, "err", err.Error())
 			}
@@ -669,17 +672,32 @@ func (s *BookRequests) changed(ctx context.Context, p Project, w BookWriter, id,
 }
 
 // recheck runs Check over the project's books, map, and open requests and
-// stores it, then sends a books signal. A failure is logged: the change
-// it follows is stored.
+// stores it, then sends a books signal: Check over trees on a project on
+// the block model (checkTree), Check over marks otherwise. A failure is
+// logged: the change it follows is stored.
 func (s *BookRequests) recheck(ctx context.Context, p Project) {
-	set, err := books.StoredSet(ctx, s.Books, string(p.ID))
+	model, err := s.model(ctx, p)
+	if err == nil && model == books.ModelTree {
+		if err := s.checkTree(ctx, p); err != nil {
+			s.log().Error("books requests: Check failed", "project", p.Name, "error", err.Error())
+		}
+		return
+	}
 	if err == nil {
-		findings, states := books.Check(set)
-		err = s.Books.SetCheck(ctx, string(p.ID), findings, states)
+		var set books.Set
+		if set, err = books.StoredSet(ctx, s.Books, string(p.ID)); err == nil {
+			findings, states := books.Check(set)
+			err = s.Books.SetCheck(ctx, string(p.ID), findings, states)
+		}
 	}
 	if err != nil {
 		s.log().Error("books requests: Check failed", "project", p.Name, "error", err.Error())
 	}
+	s.signalBooks(p)
+}
+
+// signalBooks sends the books signal for p.
+func (s *BookRequests) signalBooks(p Project) {
 	if s.Bus != nil {
 		now := time.Now()
 		s.Bus.Publish(signal.Signal{V: signal.Version, ID: fmt.Sprintf("books:%s:%d", p.ID, now.UnixNano()), At: now, Source: signal.SourceBooks,
@@ -736,6 +754,11 @@ func (s *BookRequests) postAs(p Project, id, msgID string, from ident.ID, body s
 // conversation and asks it for a review. With no reviewer, or a reviewer
 // role with no standing session, it asks no one.
 func (s *BookRequests) askReview(p Project, w BookWriter, id string) {
+	s.askReviewWith(p, w, id, fmt.Sprintf("Please review request %s: read it with `request_read(%s)` and its pages with `book_read(page, [%s])`, and post your notes here for the approver.", id, id, id))
+}
+
+// askReviewWith is askReview with the text it asks in.
+func (s *BookRequests) askReviewWith(p Project, w BookWriter, id, body string) {
 	if s.Talk == nil || p.Books.Reviewer == "" {
 		return
 	}
@@ -752,7 +775,6 @@ func (s *BookRequests) askReview(p Project, w BookWriter, id string) {
 		s.log().Warn("books requests: calling the reviewer in failed", "project", p.Name, "request", id, "error", err.Error())
 		return
 	}
-	body := fmt.Sprintf("Please review request %s: read it with `request_read(%s)` and its pages with `book_read(page, [%s])`, and post your notes here for the approver.", id, id, id)
 	m := intercom.Squawk{ID: fmt.Sprintf("books:%s:review:%d", id, time.Now().UnixNano()), From: w.ID, Body: body, ContentType: intercom.ContentMarkdown,
 		Parts: []intercom.Part{intercom.MentionsPart([]ident.ID{reviewer})}}
 	if err := s.Talk.PostToUnit(u, m); err != nil {
@@ -791,15 +813,21 @@ func (s *BookRequests) unitDone(ctx context.Context, u UnitState, tell bool) {
 // unitDoneIn is unitDone in u's project, p. It says in the request's
 // conversation what it did, once the project's lock is let go.
 func (s *BookRequests) unitDoneIn(ctx context.Context, p Project, u UnitState, tell bool) {
+	model, err := s.model(ctx, p)
+	if err != nil {
+		s.log().Error("books requests: reading the books' model failed", "project", p.Name, "error", err.Error())
+		return
+	}
 	id := RequestID(u)
-	if rq, ok, err := UnitSpec(ctx, s.Books, u); err == nil && ok {
+	if rq, ok, err := UnitSpec(ctx, s.specs(), u); err == nil && ok {
 		id = rq.ID
 	}
-	from := ident.ID(u.ID)
-	if u.Ref != nil {
-		from = ident.ID(u.Ref.Connection)
+	from := unitFrom(u)
+	apply := s.applyDone
+	if model == books.ModelTree {
+		apply = s.applyDoneTree
 	}
-	if say := s.applyDone(ctx, p, id, tell); say != "" {
+	if say := apply(ctx, p, id, tell); say != "" {
 		s.post(p, id, from, say)
 	}
 }

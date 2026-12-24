@@ -27,6 +27,8 @@ const MaxBooksMapBytes = 1 << 20
 type BooksMap struct {
 	store Store
 	books books.Store
+	// Trees is the block model's store; nil: every project is on marks.
+	Trees books.TreeStore
 	bus   signal.Bus // nil: no books signal
 	locks *BooksLocks
 	log   *slog.Logger
@@ -163,10 +165,15 @@ func (b *BooksMap) save(ctx context.Context, project string, yml []byte, version
 	if err != nil {
 		return storedMap{}, err
 	}
-	set, err := books.StoredSet(ctx, b.books, project)
-	if err == nil {
-		checked, states := books.Check(set)
-		err = b.books.SetCheck(ctx, project, checked, states)
+	model, err := BooksModel(ctx, b.Trees, project)
+	if err == nil && model == books.ModelTree {
+		err = checkTreeIn(ctx, b.Trees, b.books, project)
+	} else if err == nil {
+		var set books.Set
+		if set, err = books.StoredSet(ctx, b.books, project); err == nil {
+			checked, states := books.Check(set)
+			err = b.books.SetCheck(ctx, project, checked, states)
+		}
 	}
 	return storedMap{m: m, checkErr: err}, nil
 }

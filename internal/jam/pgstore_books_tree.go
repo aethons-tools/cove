@@ -563,7 +563,7 @@ func (s *PgBookStore) SetTreeRequestState(ctx context.Context, project, id strin
 		if err != nil {
 			return err
 		}
-		if !books.CanSet(r.State, state) {
+		if !books.CanSet(r.State, state) && !(state == books.Removed && books.CanMove(r.State, state)) {
 			return books.ErrState
 		}
 		if _, err := tx.Exec(ctx, `UPDATE book_tree_requests SET state = $3 WHERE project_id = $1 AND id = $2`, project, id, string(state)); err != nil {

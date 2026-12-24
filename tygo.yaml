@@ -11,6 +11,11 @@ packages:
       template.HTML: string
       time.Time: string
       intercom.AskOption: "{ id: string; label: string; detail?: string }"
+      tree.Page: TreePage
+      tree.Node: TreeNode
+      tree.Edit: TreeEdit
+      tree.Change: TreeChange
+    frontmatter: 'import type { TreeChange, TreeEdit, TreePage } from "./tree.js";'
   - path: github.com/aethons-tools/cove/internal/jam/adminui
     include_files: [apitypes.go]
     output_path: web/app/src/admin/api/types.ts

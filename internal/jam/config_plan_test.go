@@ -1237,3 +1237,55 @@ func TestPlanProjectBooksRefusals(t *testing.T) {
 		}
 	}
 }
+
+// A repos: entry's publish: connection is planned as a live github
+// connection, kept apart from connection:, and exported back.
+func TestPlanProjectRepoPublish(t *testing.T) {
+	project := func(repos string) map[string]string {
+		return map[string]string{
+			"projects/app/project.yml":   "kind: project\nversion: 1\nrepos: " + repos + "\n",
+			"connections/gh-read.yml":    "kind: connection\nversion: 1\nservice: github\ncred: gh-pat\n",
+			"connections/gh-release.yml": "kind: connection\nversion: 1\nservice: github\ncred: gh-release-pat\n",
+			"connections/lin.yml":        "kind: connection\nversion: 1\nservice: linear\ncred: lin-key\n",
+		}
+	}
+	st := NewMemStore()
+	applyPlan(t, st, planOn(t, st, treeOf(t, project("[{repo: aethons-tools/cove, connection: gh-read, publish: gh-release}]"))))
+	p, _ := st.GetProject("app")
+	read, _ := st.LookupName(ident.Connection, "gh-read")
+	rel, _ := st.LookupName(ident.Connection, "gh-release")
+	if len(p.Repos) != 1 || p.Repos[0].Connection != read || p.Repos[0].Publish != rel || read == rel {
+		t.Fatalf("Repos = %+v, want connection %s and publish %s", p.Repos, read, rel)
+	}
+	exp, err := ExportConfigTree(st.ExportConfig(), nil, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := exp.Files["projects/app/project.yml"]; !strings.Contains(got, "publish: gh-release") || !strings.Contains(got, "connection: gh-read") {
+		t.Fatalf("exported:\n%s", got)
+	}
+	if again := planOn(t, st, exportTree(t, exp)); len(again.Refusals) > 0 || again.Counts()[ConfigUnchanged] != len(again.Ops) {
+		t.Fatalf("re-plan of the export: %+v", again)
+	}
+
+	// An entry with no publish: exports none.
+	st2 := NewMemStore()
+	applyPlan(t, st2, planOn(t, st2, treeOf(t, project("[{repo: aethons-tools/cove, connection: gh-read}]"))))
+	if p, _ := st2.GetProject("app"); p.Repos[0].Publish != "" {
+		t.Errorf("Publish = %q, want none", p.Repos[0].Publish)
+	}
+	exp2, _ := ExportConfigTree(st2.ExportConfig(), nil, nil, true)
+	if strings.Contains(exp2.Files["projects/app/project.yml"], "publish") {
+		t.Errorf("exported a publish: %s", exp2.Files["projects/app/project.yml"])
+	}
+
+	for repos, want := range map[string]string{
+		"[{repo: aethons-tools/cove, connection: gh-read, publish: ghost}]": "publish connection ghost is not in the repo or Jam",
+		"[{repo: aethons-tools/cove, connection: gh-read, publish: lin}]":   "want a github connection",
+	} {
+		pl := planOn(t, NewMemStore(), treeOf(t, project(repos)))
+		if !slices.ContainsFunc(pl.Refusals, func(r string) bool { return strings.Contains(r, want) }) {
+			t.Errorf("%s: refusals %v, want %q", repos, pl.Refusals, want)
+		}
+	}
+}
