@@ -202,7 +202,14 @@ export function useTreeEdit(project: string, request?: TreeBookRequest) {
       begin(s);
     }
     if (!s.drafts.has(pageID)) {
-      const p = await qc.fetchQuery(treePageQuery(project, pageID, s.id));
+      let p: TreeBookPage;
+      try {
+        p = await qc.fetchQuery(treePageQuery(project, pageID, s.id));
+      } catch (e) {
+        // The page didn't load: say so where the editor shows refusals.
+        setRefused({ message: e instanceof Error ? e.message : "The page didn't load." });
+        return;
+      }
       const d = draftOf(p);
       if (!d) return;
       if (!s.drafts.has(pageID)) s.drafts.set(pageID, d);

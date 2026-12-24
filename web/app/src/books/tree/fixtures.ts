@@ -6,9 +6,9 @@ import type { BookCheck, TreeBookPage, TreeBookRequest, TreeBooksView, TreeReque
 // row on help/start.md and adds help/new.md. Used by the view's tests and the
 // shot mocks, so this file imports nothing from msw: serveTree is in serve.ts.
 
-export const check: BookCheck = { ready: true, conflicts: [], stale: [], blockedBy: [], notAfter: [], deadLinks: [], errors: 0 };
+const check: BookCheck = { ready: true, conflicts: [], stale: [], blockedBy: [], notAfter: [], deadLinks: [], errors: 0 };
 
-export const changes: TreeChange[] = [
+const changes: TreeChange[] = [
   { page: "p2", node: "n3", kind: "changed", line: "help/start.md: changed a paragraph" },
   { page: "p2", node: "n7", kind: "added", line: "help/start.md: added a table row" },
   { page: "p9", kind: "new-page", line: "help/new.md: new page" },
@@ -111,54 +111,51 @@ export const editorDoc: TreeNode = {
 };
 
 // The shot mocks' project, acme-tree: one book, help, with the page
-// help/concepts/books.md and the request COV-1000, which rewrites a
-// paragraph, adds a list item and drops a sentence. The page opens at
-// ?v=COV-1000 with green (new), orange (changed) and struck-through marks.
-const shotInfo = { id: "t2", book: "help", path: "concepts/books.md", label: "concepts/books", title: "Books" };
+// help/concepts/books.md and the request COV-1000, which drops a sentence
+// from a paragraph (n3, changed) and adds a list item (n10, new). The page
+// opens at ?v=COV-1000 with an orange mark on the changed paragraph, its
+// dropped sentence struck through, and a green mark on the new item.
+const shotInfo = { id: "p2", book: "help", path: "concepts/books.md", label: "concepts/books", title: "Books" };
 const shotReq = "COV-1000";
 const shotMark = (change: string) => ({ change, req: shotReq });
 const insText = (t: string): TreeNode => text(t, { type: "ins", attrs: { req: shotReq } });
 const delText = (t: string): TreeNode => text(t, { type: "del", attrs: { req: shotReq } });
 const item = (id: string, pid: string, t: TreeNode[], more?: Record<string, unknown>): TreeNode =>
   ({ type: "list_item", attrs: attrs(id, more), content: [para(pid, t)] });
-const bullets = (...items: TreeNode[]): TreeNode => ({ type: "bullet_list", attrs: attrs("t5", { tight: true }), content: items });
-const shotHead = { ...heading, attrs: attrs("t1", { level: 1 }), content: [text("Books")] };
-const shotLead = (...t: TreeNode[]) => para("t3", t);
-const shotNext = page(shotInfo, shotHead,
-  para("t2", [text("A book is a folder of pages. A page is a tree of blocks, and each block has an id.")]),
-  shotLead(text("Open a request to see what it changes. It is shown on the page.")),
-  para("t4", [text("Changes are marked on the page itself:")]),
-  bullets(item("t6", "t7", [text("green for what a request adds")]), item("t8", "t9", [text("orange for what it changes")])));
-const shotGoal = page(shotInfo, shotHead,
-  para("t2", [text("A book is a folder of pages. A page is a tree of blocks, and each block has an id.")]),
-  shotLead(text("Open a request to see what it changes.")),
-  para("t4", [text("Changes are marked on the page itself:")]),
-  bullets(item("t6", "t7", [text("green for what a request adds")]), item("t8", "t9", [text("orange for what it changes")]),
-    item("t10", "t11", [text("red and struck through for what it removes")])));
-const shotOverlay = page(shotInfo, shotHead,
-  para("t2", [text("A book is a folder of pages. A page is a tree of blocks, and each block has an id.")]),
-  shotLead(text("Open a request to see what it changes."), delText(" It is shown on the page.")),
-  para("t4", [text("Changes are marked on the page itself:")]),
-  bullets(item("t6", "t7", [text("green for what a request adds")]), item("t8", "t9", [text("orange for what it changes")], shotMark("changed")),
-    item("t10", "t11", [insText("red and struck through for what it removes")], shotMark("new"))));
+const bullets = (...items: TreeNode[]): TreeNode => ({ type: "bullet_list", attrs: attrs("n5", { tight: true }), content: items });
+const shotHead = { ...heading, attrs: attrs("n1", { level: 1 }), content: [text("Books")] };
+const shotIntro = para("n2", [text("A book is a folder of pages. A page is a tree of blocks, and each block has an id.")]);
+const shotLead = (t: TreeNode[], more?: Record<string, unknown>) => para("n3", t, more);
+const shotMarked = para("n4", [text("Changes are marked on the page itself:")]);
+const shotAdds = item("n6", "n7", [text("green for what a request adds")]);
+const shotChanged = item("n8", "n9", [text("orange for what it changes")]);
+const shotNext = page(shotInfo, shotHead, shotIntro,
+  shotLead([text("Open a request to see what it changes. It is shown on the page.")]),
+  shotMarked, bullets(shotAdds, shotChanged));
+const shotGoal = page(shotInfo, shotHead, shotIntro,
+  shotLead([text("Open a request to see what it changes.")]),
+  shotMarked, bullets(shotAdds, shotChanged, item("n10", "n11", [text("red and struck through for what it removes")])));
+const shotOverlay = page(shotInfo, shotHead, shotIntro,
+  shotLead([text("Open a request to see what it changes."), delText(" It is shown on the page.")], shotMark("changed")),
+  shotMarked, bullets(shotAdds, shotChanged, item("n10", "n11", [insText("red and struck through for what it removes")], shotMark("new"))));
 
 const shotChanges: TreeChange[] = [
-  { page: "t2", node: "t3", kind: "changed", line: "help/concepts/books.md: changed a paragraph" },
-  { page: "t2", node: "t10", kind: "added", line: "help/concepts/books.md: added a list item" },
+  { page: "p2", node: "n3", kind: "changed", line: "help/concepts/books.md: changed a paragraph" },
+  { page: "p2", node: "n10", kind: "added", line: "help/concepts/books.md: added a list item" },
 ];
 
 export const treeShotView: TreeBooksView = {
   model: "tree",
   project: "acme-tree",
-  books: [{ folder: "help", name: "acme", title: "Acme manual", label: "", nav: [{ page: "t2" }], internalAreas: [], public: true }],
+  books: [{ folder: "help", name: "acme", title: "Acme manual", label: "", nav: [{ page: "p2" }], internalAreas: [], public: true }],
   pages: [shotInfo],
   requests: [{ id: shotReq, title: "Show changes on the page", lifecycle: "approved", state: check, changes: shotChanges, added: [] }],
 };
 
 // treeShotPages are the pages the shot's API serves, by `${pageID}?v=${v}`.
 export const treeShotPages: Record<string, TreeBookPage> = {
-  "t2?v=next": { page: shotNext, requests: [] },
-  [`t2?v=${shotReq}`]: { page: shotNext, overlay: shotOverlay, goal: shotGoal, base: shotNext, requests: treeShotView.requests },
+  "p2?v=next": { page: shotNext, requests: [] },
+  [`p2?v=${shotReq}`]: { page: shotNext, overlay: shotOverlay, goal: shotGoal, base: shotNext, requests: treeShotView.requests },
 };
 
 export const treeShotRequest: TreeBookRequest = {

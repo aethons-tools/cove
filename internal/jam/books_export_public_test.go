@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -125,6 +126,30 @@ func TestStripTeamOnly(t *testing.T) {
 	}
 	if len(got.Book.Nav) != 1 || got.Book.Nav[0].Page != pages[0].ID {
 		t.Errorf("nav = %+v, want [a]", got.Book.Nav)
+	}
+}
+
+// A page in a folder: its image's stored src is relative to the book, its
+// link's href relative to the page; the export keeps the files both name.
+func TestStripTeamOnlyFilesFromSubfolder(t *testing.T) {
+	src := "# Books\n\n![Up](../img/a.png)\n\n![Here](pics/y.png)\n\nGet [the guide](../files/guide.pdf).\n"
+	pg, probs := tree.FromMarkdown("help", "concepts/books.md", src, &tree.Counter{}, nil)
+	if pg == nil {
+		t.Fatal(probs)
+	}
+	files := []books.File{
+		{Path: "img/a.png", Data: []byte("A")}, {Path: "concepts/pics/y.png", Data: []byte("Y")},
+		{Path: "files/guide.pdf", Data: []byte("G")}, {Path: "concepts/img/a.png", Data: []byte("wrong")},
+	}
+	got := stripTeamOnly(books.TreeBook{Folder: "help"}, []tree.Page{*pg}, files)
+	want := []string{"concepts/pics/y.png", "files/guide.pdf", "img/a.png"}
+	var names []string
+	for name := range got.Files {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, want) {
+		t.Errorf("files = %v, want %v", names, want)
 	}
 }
 

@@ -119,4 +119,73 @@ describe("TreeEditor", () => {
     fireEvent.click(screen.getByRole("button", { name: "Team-only block" }));
     expect(handle.current!.doc().content![1]!.type).toBe("internal");
   });
+
+  describe("Enter and paste", () => {
+    const endOf = (h: React.RefObject<TreeEditorHandle | null>, id: string) => {
+      const view = h.current!.view()!;
+      let at = -1;
+      view.state.doc.descendants((n, pos) => {
+        if (n.attrs.id === id) at = pos + n.nodeSize - 1;
+      });
+      act(() => view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, at))));
+      return view;
+    };
+    const paste = (h: React.RefObject<TreeEditorHandle | null>, data: Record<string, string>) => {
+      const view = h.current!.view()!;
+      act(() => {
+        fireEvent.paste(view.dom, {
+          clipboardData: { types: Object.keys(data), getData: (t: string) => data[t] ?? "" },
+        });
+      });
+      return h.current!.doc();
+    };
+    const blocks = (d: TreeNode) => d.content!.map((n) => [n.type, n.attrs?.id]);
+
+    it("makes a paragraph with no id on Enter at the end of a paragraph", () => {
+      const { handle } = mount();
+      const view = endOf(handle, "n2");
+      act(() => { fireEvent.keyDown(view.dom, { key: "Enter" }); });
+      expect(blocks(handle.current!.doc()).slice(0, 3)).toEqual([["heading", "n1"], ["paragraph", "n2"], ["paragraph", undefined]]);
+    });
+
+    it("pastes plain text as paragraphs", () => {
+      const { handle } = mount();
+      endOf(handle, "n2");
+      const d = paste(handle, { "text/plain": "hello\n\nworld" });
+      // "hello" joins the paragraph the cursor is in; "world" is a new paragraph.
+      expect(blocks(d)).toEqual([["heading", "n1"], ["paragraph", "n2"], ["paragraph", undefined], ["table", "n3"]]);
+      expect(d.content![1]!.content![0]!.text).toBe("Some words.hello");
+      expect(d.content![2]!.content![0]!.text).toBe("world");
+    });
+
+    it("pastes HTML keeping strong, em, links and lists", () => {
+      const { handle } = mount();
+      endOf(handle, "n2");
+      const html = '<p>a <strong>bold</strong> <em>it</em> <a href="https://x.test" title="X">link</a></p><ul><li><p>one</p></li><li><p>two</p></li></ul>';
+      const d = paste(handle, { "text/html": html, "text/plain": "a bold it link one two" });
+      const json = JSON.stringify(d);
+      expect(json).toContain('{"type":"strong"}');
+      expect(json).toContain('{"type":"em"}');
+      expect(json).toContain('"href":"https://x.test"');
+      const list = d.content!.find((n) => n.type === "bullet_list");
+      expect(list?.content).toHaveLength(2);
+      expect(d.content!.filter((n) => n.type === "heading")).toHaveLength(1);
+    });
+
+    it("keeps the id of a block cut from the page and pasted back, and drops another page's", () => {
+      const { handle } = mount();
+      const view = handle.current!.view()!;
+      // Cut n2: take it out of the doc.
+      let from = -1, size = 0;
+      view.state.doc.descendants((n, pos) => {
+        if (n.attrs.id === "n2") { from = pos; size = n.nodeSize; }
+      });
+      act(() => view.dispatch(view.state.tr.delete(from, from + size)));
+      endOf(handle, "n1");
+      const d = paste(handle, { "text/html": '<p data-pm-slice="0 0 []" data-id="n2">Some words.</p><p data-id="n99">Elsewhere.</p>', "text/plain": "" });
+      const ids = d.content!.filter((n) => n.type === "paragraph").map((n) => n.attrs?.id);
+      expect(ids).toContain("n2");
+      expect(ids).not.toContain("n99");
+    });
+  });
 });

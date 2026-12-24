@@ -4,6 +4,7 @@ import { addRowAfter } from "prosemirror-tables";
 import { TextSelection } from "prosemirror-state";
 import { describe, expect, it } from "vitest";
 import fixture from "../testdata/every-node.json";
+import { DOMParser, DOMSerializer } from "prosemirror-model";
 import { fromStored, MARK_ORDER, schema, toStored } from "./schema";
 
 const ids = (n: TreeNode, t: string): string[] => [...(n.type === t ? [n.attrs?.id as string] : []), ...(n.content ?? []).flatMap((c) => ids(c, t))];
@@ -55,5 +56,22 @@ describe("schema", () => {
     const run = { type: "text", text: "x", marks: [{ type: "strong" }, { type: "link", attrs: { href: "https://x", title: null, fragment: null } }] };
     const p = { type: "paragraph", attrs: { id: "n1" }, content: [run] };
     expect(toStored(fromStored({ type: "doc", content: [p] }))).toEqual({ type: "doc", content: [p] });
+  });
+  it("parses its own DOM back: every node, mark and id survives the clipboard", () => {
+    const doc = fromStored(fixture.doc as TreeNode);
+    const host = document.createElement("div");
+    host.appendChild(DOMSerializer.fromSchema(schema).serializeFragment(doc.content));
+    // The editor's own copy carries data-pm-slice, so its paste keeps whitespace.
+    const back = DOMParser.fromSchema(schema).parse(host, { preserveWhitespace: true });
+    // Only soft breaks change: whitespace-preserving parsing still reads a
+    // newline in text as a space, which renders the same.
+    const code = new Set(["code_block", "diagram"]);
+    const soft = (n: TreeNode): TreeNode => code.has(n.type) ? n : ({
+      ...n, ...(n.text ? { text: n.text.replace(/\n/g, " ") } : {}), ...(n.content ? { content: n.content.map(soft) } : {}),
+    });
+    expect(toStored(back)).toEqual(soft(fixture.doc as TreeNode));
+  });
+  it("makes a paragraph its default block", () => {
+    expect(schema.topNodeType.contentMatch.defaultType?.name).toBe("paragraph");
   });
 });

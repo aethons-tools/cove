@@ -96,7 +96,7 @@ export function TreeRequestPanel({ project, request, edit, href, onMoved }: {
                         Drop this change
                       </Button>
                       {edit && !building && page && (
-                        <Button size="compact-xs" variant="default" disabled={!!busy} onClick={() => edit.keepPage(page)}>Keep the page as shown</Button>
+                        <Button size="compact-xs" variant="default" disabled={!!busy} onClick={() => void edit.keepPage(page)}>Keep the page as shown</Button>
                       )}
                     </Group>
                   )}

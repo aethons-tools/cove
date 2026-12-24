@@ -59,7 +59,11 @@ func stripTeamOnly(b books.TreeBook, pages []tree.Page, files []books.File) Publ
 		kept.Doc = s.doc(p.Doc)
 		out.Pages = append(out.Pages, kept)
 		for _, ref := range fileRefs(kept.Doc, nil) {
-			if name, ok := fileRef(p.Path, ref); ok {
+			from := p.Path
+			if ref.bookRelative {
+				from = ""
+			}
+			if name, ok := fileRef(from, ref.href); ok {
 				named[name] = true
 			}
 		}
@@ -103,7 +107,8 @@ func stripNav(nav []books.NavEntry, dropped map[string]bool) []books.NavEntry {
 }
 
 // fileRef is the book path that href, as a page at pagePath links or embeds,
-// names: ok is false for an external, page: or fragment-only reference.
+// names: ok is false for an external, page: or fragment-only reference. An
+// empty pagePath reads href from the book's root.
 func fileRef(pagePath, href string) (string, bool) {
 	if href == "" || strings.HasPrefix(href, "#") || strings.HasPrefix(href, "/") || strings.HasPrefix(href, "page:") {
 		return "", false
@@ -127,20 +132,28 @@ func fileRef(pagePath, href string) (string, bool) {
 	return p, true
 }
 
+// ref is a file reference in a page's doc. A stored image's src is relative
+// to the book (tree.FromMarkdown resolves it); a link's href is kept as the
+// page wrote it, relative to the page.
+type ref struct {
+	href         string
+	bookRelative bool
+}
+
 // fileRefs appends to refs the src of each image and the href of each link under n.
-func fileRefs(n *tree.Node, refs []string) []string {
+func fileRefs(n *tree.Node, refs []ref) []ref {
 	if n == nil {
 		return refs
 	}
 	switch n.Type {
 	case tree.TypeImage:
-		refs = append(refs, n.AttrString("src"))
+		refs = append(refs, ref{n.AttrString("src"), true})
 	case tree.TypeTitleLink:
-		refs = append(refs, n.AttrString("href"))
+		refs = append(refs, ref{href: n.AttrString("href")})
 	}
 	for _, m := range n.Marks {
 		if m.Type == tree.MarkLink {
-			refs = append(refs, attrString(m.Attrs, "href"))
+			refs = append(refs, ref{href: attrString(m.Attrs, "href")})
 		}
 	}
 	for _, c := range n.Content {

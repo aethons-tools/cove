@@ -5,7 +5,7 @@ import { HttpResponse } from "msw";
 import type { TreeNode } from "../../api/tree";
 import type { BookRequestEdit } from "../../api/types";
 import { boot, renderApp } from "../../test/render";
-import { treeGoal, treeRequest } from "./fixtures";
+import { treeGoal, treePages, treeRequest } from "./fixtures";
 import { serveTree } from "./serve";
 
 // The tree view's editor: edit a request, save whole goal pages with ids kept,
@@ -212,5 +212,17 @@ describe("editing a spec on a tree project", () => {
     expect(body.pages).toHaveLength(1);
     expect(body.pages![0]!.id).toBe("p2");
     expect(body.pages![0]!.doc).toEqual(treeGoal.doc);
+  });
+
+  it("says so when the page to keep doesn't load", async () => {
+    const pages = Object.fromEntries(Object.entries(treePages).filter(([k]) => k !== "p3?v=COV-1"));
+    const onP3 = { ...stale, page: "p3", node: "n11", message: "Another change landed on n11." };
+    const { posted } = serveTree({ pages, request: request({ findings: [onP3] }) });
+    const user = userEvent.setup();
+    open(url);
+    await screen.findByLabelText("Spec state");
+    await user.click(await panel().findByRole("button", { name: "Keep the page as shown" }));
+    expect(await panel().findByRole("alert")).toHaveTextContent(/no such page/);
+    expect(posted).toHaveLength(0);
   });
 });
