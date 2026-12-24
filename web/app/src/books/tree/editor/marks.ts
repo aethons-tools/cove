@@ -30,7 +30,10 @@ export function wordDiff(a: string, b: string): DiffPart[] {
   let i = 0;
   let j = 0;
   while (i < x.length || j < y.length) {
-    if (i < x.length && j < y.length && x[i] === y[j]) push("same", x[i++]!), j++;
+    if (i < x.length && j < y.length && x[i] === y[j]) {
+      push("same", x[i++]!);
+      j++;
+    }
     else if (j >= y.length || (i < x.length && lcs[i + 1]![j]! >= lcs[i]![j + 1]!)) push("del", x[i++]!);
     else push("ins", y[j++]!);
   }
