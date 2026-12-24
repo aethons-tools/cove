@@ -328,3 +328,6 @@ func NavHash(nav []NavEntry) string {
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:8])
 }
+
+// MaxNextIDs is the most ids one NextIDs call gives.
+const MaxNextIDs = 10000

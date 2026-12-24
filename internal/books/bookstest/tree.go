@@ -281,7 +281,7 @@ func RunTree(t *testing.T, newStore func(t *testing.T) Stores) {
 		}
 		// The map is shared by both models.
 		m := mustMap(t, s)
-		if _, err := s.SetMap(ctx, prj, []byte(strings.Replace(MapYAML, "Cove", "Cove two", 1)), m.Version); err != nil {
+		if _, err := s.SetMap(ctx, prj, []byte("title: Other\ndistricts: []\n"), m.Version); err != nil {
 			t.Errorf("SetMap: %v; want it to stand", err)
 		}
 		wantErr(t, "a second SwitchToTree", s.SwitchToTree(ctx, prj, bs, ps, fs, rs), books.ErrModel)
