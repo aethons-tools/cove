@@ -199,6 +199,19 @@ describe("editing a spec on a tree project", () => {
     expect(document.querySelectorAll(".book-editor-doc tr")).toHaveLength(4);
   });
 
+  it("shows a refused drop while editing", async () => {
+    const { posted } = serveTree({
+      request: request({ findings: [stale] }),
+      answer: () => HttpResponse.json({ error: "version moved on", code: "conflict" }, { status: 409 }),
+    });
+    const user = userEvent.setup();
+    open(url);
+    await startEditing(user);
+    await user.click(await panel().findByRole("button", { name: "Drop this change" }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(await panel().findByRole("alert")).toBeInTheDocument();
+  });
+
   it("keeping a page resends it whole", async () => {
     const { posted } = serveTree({ request: request({ findings: [stale] }) });
     const user = userEvent.setup();

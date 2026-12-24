@@ -2,6 +2,7 @@ import { Anchor } from "@mantine/core";
 import { createElement, Fragment, useEffect, useRef, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import type { TreeMark, TreeNode, TreePage } from "../../api/tree";
 import { Mermaid } from "../Mermaid";
+import { external, resolve } from "../render/links";
 import { BooksLink, useWhere } from "../where";
 import { MARK_ORDER, pageLink, POINTABLE, textOf } from "./model";
 import { safeUrl } from "./url";
@@ -14,6 +15,8 @@ export type TreeContext = {
   pageTitle: (page: string) => string | undefined;
   fileUrl: (src: string) => string;
   titles: Map<string, string>;
+  /** the page's path in the book: TreeDoc sets it, for relative links to files */
+  path?: string;
 };
 
 // TreePointAt is what the viewer points at: a request's change, a range of
@@ -48,14 +51,15 @@ export function TreeDoc({ page, context, pointAt }: { page: TreePage; context: T
     el?.scrollIntoView?.();
   }, [hash, page]);
   const { change, req } = changeOf(page.doc);
+  const ctx: TreeContext = { ...context, path: page.path };
   const up = (e: MouseEvent<HTMLElement>) => {
     const at = pointAt && pointed(e.currentTarget, e.target);
     if (at) pointAt!(at);
   };
   return (
     <article ref={ref} onMouseUp={pointAt && up} className={cls("book-doc", change === "new" || change === "old" ? `change-${change}` : undefined)} style={{ whiteSpace: "normal" }}
-      data-req={change === "new" || change === "old" ? req : undefined} title={change === "new" || change === "old" ? titleOf(page.doc, context) : undefined}>
-      {(page.doc.content ?? []).map((c, i) => block(c, context, i))}
+      data-req={change === "new" || change === "old" ? req : undefined} title={change === "new" || change === "old" ? titleOf(page.doc, ctx) : undefined}>
+      {(page.doc.content ?? []).map((c, i) => block(c, ctx, i))}
     </article>
   );
 }
@@ -222,6 +226,17 @@ function mark(m: TreeMark, inner: ReactNode, ctx: TreeContext): ReactNode {
   }
 }
 
+// fileLink is a relative link to a file of the book (not a page): its URL, from
+// the page's folder, and its name; undefined for any other link.
+function fileLink(href: string, ctx: TreeContext): { url: string; name: string } | undefined {
+  if (ctx.path === undefined || external(href)) return;
+  const p = href.split(/[?#]/)[0]!;
+  if (p === "") return;
+  const target = resolve(ctx.path, p);
+  if (target === undefined) return;
+  return { url: ctx.fileUrl(target), name: target.split("/").pop()! };
+}
+
 // link is a link mark: a book link to its route (or broken, for a page that
 // isn't there), a URL that is safe, or plain text.
 function link(a: Record<string, unknown>, inner: ReactNode, ctx: TreeContext): ReactNode {
@@ -233,6 +248,8 @@ function link(a: Record<string, unknown>, inner: ReactNode, ctx: TreeContext): R
     return <Anchor component={BooksLink} to={r.to} title={title}>{inner}</Anchor>;
   }
   if (!safeUrl(href)) return <>{inner}</>;
+  const file = fileLink(href, ctx);
+  if (file) return <a className="book-download" href={file.url} download={file.name} title={title}>{inner}</a>;
   if (href.startsWith("#")) return <a href={href} title={title}>{inner}</a>;
   return <a href={href} title={title} target="_blank" rel="noreferrer">{inner}</a>;
 }

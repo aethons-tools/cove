@@ -30,6 +30,14 @@ describe("wordDiff", () => {
   });
 });
 
+describe("wordDiff size cap", () => {
+  it("marks a huge block wholly changed", () => {
+    const a = Array.from({ length: 1500 }, (_, i) => `a${i}`).join(" ");
+    const b = a + " more " + Array.from({ length: 600 }, (_, i) => `b${i}`).join(" ");
+    expect(wordDiff(a, b)).toEqual([{ op: "del", text: a }, { op: "ins", text: b }]);
+  });
+});
+
 describe("changeDecorations", () => {
   it("returns nothing without a base", () => {
     expect(changeDecorations(undefined, fromStored(docOf(p("n1", "a")))).find()).toEqual([]);

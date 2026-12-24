@@ -10,11 +10,16 @@ export type DiffPart = { op: "same" | "ins" | "del"; text: string };
 
 const tokens = (s: string) => s.match(/\s+|[^\s]+/g) ?? [];
 
+const MAX_TOKENS = 4000; // about 2,000 words and their spaces
+
 // wordDiff is a word-level diff of a to b: an LCS over words and the spaces
 // between them, adjacent parts of one op merged.
 export function wordDiff(a: string, b: string): DiffPart[] {
   const x = tokens(a);
   const y = tokens(b);
+  // The table is quadratic and this runs on every keystroke: a block over the
+  // cap is shown as wholly changed.
+  if (x.length + y.length > MAX_TOKENS) return [...(a ? [{ op: "del" as const, text: a }] : []), ...(b ? [{ op: "ins" as const, text: b }] : [])];
   const lcs: number[][] = Array.from({ length: x.length + 1 }, () => new Array<number>(y.length + 1).fill(0));
   for (let i = x.length - 1; i >= 0; i--) {
     for (let j = y.length - 1; j >= 0; j--) {

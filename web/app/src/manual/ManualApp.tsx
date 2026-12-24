@@ -47,7 +47,7 @@ function Manual({ brand }: { brand?: string }): ReactNode {
         return p ? hrefOf(p.path) + (node ? `#${node}` : "") : undefined;
       },
       pageTitle: (id) => byID.get(id)?.title,
-      fileUrl: (src) => `${BASE}/files/${src}`,
+      fileUrl: (src) => `${BASE}/files/${src.split("/").map(encodeURIComponent).join("/")}`,
       titles: new Map(),
     };
     return { navs, other, start, hrefOf, context, pages: data.pages };

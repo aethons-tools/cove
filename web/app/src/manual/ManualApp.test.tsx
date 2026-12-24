@@ -21,6 +21,8 @@ const p2: TreePage = {
     h1("n1", "Change a book"),
     { type: "paragraph", attrs: { id: "n2" }, content: [link("page:p1#n2"), text(" and "), link("page:p404")] },
     { type: "image", attrs: { id: "n3", src: "images/a.png", alt: "A shot", title: "" } },
+    { type: "paragraph", attrs: { id: "n4" }, content: [{ type: "text", text: "a file", marks: [{ type: "link", attrs: { href: "../attachments/x.html", title: null } }] }] },
+    { type: "image", attrs: { id: "n5", src: "attachments/a b#c?.pdf", alt: "odd", title: "" } },
   ),
 };
 const book: PublicBookExport = {
@@ -75,6 +77,14 @@ describe("ManualApp", () => {
     open("/projects/change-a-book");
     await screen.findByRole("heading", { name: "Change a book", level: 1 });
     expect(document.querySelector("img")?.getAttribute("src")).toBe("/app/manual/files/images/a.png");
+  });
+
+  it("links a file relative to the page's folder, and encodes file names", async () => {
+    open("/projects/change-a-book");
+    await screen.findByRole("heading", { name: "Change a book", level: 1 });
+    const a = [...document.querySelectorAll("article a.book-download")];
+    expect(a[0]?.getAttribute("href")).toBe("/app/manual/files/attachments/x.html");
+    expect(a[1]?.getAttribute("href")).toBe("/app/manual/files/attachments/a%20b%23c%3F.pdf");
   });
 
   it("says when a page isn't there", async () => {

@@ -223,4 +223,16 @@ describe("TreeDoc", () => {
       expect(at).not.toHaveBeenCalled();
     });
   });
+
+  it("links a book file relative to the page's folder as a download", () => {
+    const link = (href: string) => text("file", { type: "link", attrs: { href, title: null } });
+    const sub = { ...page(para("n1", link("../attachments/x.html"), link("y.pdf?a=1#b"), link("#top"))), path: "inbox/composer.md" };
+    const { container } = draw(sub);
+    const a = [...container.querySelectorAll("a")];
+    expect(a[0]!.getAttribute("href")).toBe("/files/attachments/x.html");
+    expect(a[0]!.classList.contains("book-download")).toBe(true);
+    expect(a[0]!.getAttribute("download")).toBe("x.html");
+    expect(a[1]!.getAttribute("href")).toBe("/files/inbox/y.pdf");
+    expect(a[2]!.getAttribute("href")).toBe("#top");
+  });
 });

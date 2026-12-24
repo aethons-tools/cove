@@ -157,9 +157,9 @@ export function TreeRequestPanel({ project, request, edit, href, onMoved }: {
                   onClick={() => void run(m, () => moveTreeRequest(project, request.id, m, request.version))}>{label}</Button>
               ))}
             </Group>
-            {failed && <Text size="sm" c="red" role="alert" mt={6}>{failed}</Text>}
           </section>
         )}
+      {failed && <Text size="sm" c="red" role="alert">{failed}</Text>}
     </Stack>
   );
 }
