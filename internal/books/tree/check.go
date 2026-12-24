@@ -40,8 +40,10 @@ func Check(base Pages, requests []RequestEdits) ([]Problem, map[string]State) {
 	all := []Problem{}
 	states := map[string]State{}
 	made := map[string]map[string]string{}
+	touched := map[string]touch{}
 	for _, id := range ids {
 		made[id] = insertedAt(byID[id])
+		touched[id] = touches(byID[id], base)
 	}
 	for _, id := range ids {
 		r := byID[id]
@@ -74,6 +76,24 @@ func Check(base Pages, requests []RequestEdits) ([]Problem, map[string]State) {
 						Message: fmt.Sprintf("%s is inserted by request %s too", nid, q),
 					})
 				}
+			}
+		}
+
+		// Edits on the same thing, by requests neither of which is after the other.
+		for _, q := range ids {
+			if q == id || isAfter(byID, id, q) || isAfter(byID, q, id) {
+				continue
+			}
+			cs := clashes(touched[id], touched[q])
+			if len(cs) == 0 {
+				continue
+			}
+			st.Conflicts = append(st.Conflicts, q)
+			for _, c := range cs {
+				probs = append(probs, Problem{
+					Level: "decision", Code: "conflict", Page: c.page, Node: c.node, Field: c.field, Request: id,
+					Message: fmt.Sprintf("%s is in conflict with %s: %s", id, q, c.why),
+				})
 			}
 		}
 
