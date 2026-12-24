@@ -124,7 +124,3 @@ func TestLCSOfLongListsThatDifferIsBounded(t *testing.T) {
 		t.Errorf("lcs = %d pairs, want %v", len(got), want)
 	}
 }
-
-// On cove's own books, converted to marks, a page op with each request's
-// view of a page it changes changes nothing; with a block of that view
-// edited, the request's view afterwards is the text written, or the op is

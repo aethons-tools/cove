@@ -62,7 +62,10 @@ func Check(base Pages, requests []RequestEdits) ([]Problem, map[string]State) {
 			})
 		}
 
-		bad, malformed := badEdits(r, base)
+		// Validate against the goal r is written on, its after-chain applied
+		// to as-is: an edit may lean on what a request it is after does.
+		goal, _ := afterGoal(base, requests, id)
+		bad, malformed := badEdits(r, goal)
 		probs = append(probs, bad...)
 		// The same new id inserted by two requests neither of which is after the other.
 		for _, q := range ids {
@@ -97,7 +100,6 @@ func Check(base Pages, requests []RequestEdits) ([]Problem, map[string]State) {
 			}
 		}
 
-		goal, _ := afterGoal(base, requests, id)
 		for i, e := range r.Edits {
 			if malformed[i] {
 				continue
@@ -225,15 +227,6 @@ func isAfter(requests map[string]RequestEdits, id, q string) bool {
 	return false
 }
 
-// inserted returns the node and page ids r creates.
-func inserted(r RequestEdits) map[string]bool {
-	out := map[string]bool{}
-	for id := range insertedAt(r) {
-		out[id] = true
-	}
-	return out
-}
-
 // insertedAt maps each node and page id r creates to the page it is on.
 func insertedAt(r RequestEdits) map[string]string {
 	out := map[string]string{}
@@ -259,16 +252,11 @@ func insertedAt(r RequestEdits) map[string]string {
 	return out
 }
 
-// validate returns a bad-edit problem, with Request set, for each malformed
-// edit of r (books-edits.md, "Applying edits"): what Apply refuses however
-// the tree is, and an add-page without a .md path or an add-file that is
-// not base64 or is over MaxFileSize.
-func validate(r RequestEdits, base Pages) []Problem {
-	probs, _ := badEdits(r, base)
-	return probs
-}
-
-// badEdits is validate, and the indexes of the edits it rejected.
+// badEdits returns a bad-edit problem, with Request set, for each malformed
+// edit of r (books-edits.md, "Applying edits"), and the indexes of the edits
+// it rejected. Malformed is what Apply refuses on base (r's goal before its
+// own edits), and an add-page without a .md path or an add-file that is not
+// base64 or is over MaxFileSize. base is not changed.
 func badEdits(r RequestEdits, base Pages) ([]Problem, map[int]bool) {
 	var probs []Problem
 	rejected := map[int]bool{}

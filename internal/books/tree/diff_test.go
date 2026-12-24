@@ -107,6 +107,11 @@ func diffCases() []diffCase {
 			copy(t.Content[2:], t.Content[1:])
 			t.Content[1] = row("n8", cell("n9", "new"))
 		}), []Edit{{Op: OpInsert, Page: "p1", Parent: "n3", After: "n4", Content: row("n8", cell("n9", "new"))}}},
+		{"directive with attrs", one(para("n1", kbdRuns(" now")...)), one(para("n1", kbdRuns(" here")...)),
+			[]Edit{{Op: OpText, Page: "p1", Node: "n1", Was: kbdRuns(" now"), Now: kbdRuns(" here"), Base: hashRuns(kbdRuns(" now"))}}},
+		{"page with a directive", two(), mutated(two(), func(g Pages) {
+			g["p9"] = pg("p9", "b.md", doc(heading("n9", 1, "B"), para("n10", kbdRuns(" now")...)))
+		}), []Edit{{Op: OpAddPage, Page: "p9", Book: "arch", Path: "b.md", Label: "arch/b", Content: doc(heading("n9", 1, "B"), para("n10", kbdRuns(" now")...))}}},
 		{"one word", one(ps("n1", "one two three")), one(ps("n1", "one TWO three")),
 			[]Edit{{Op: OpText, Page: "p1", Node: "n1", Was: runs("one two three"), Now: runs("one TWO three"), Base: hashRuns(runs("one two three"))}}},
 		{"delete subtree", tbl(), mutated(tbl(), func(g Pages) { g["p1"].Doc.Content = g["p1"].Doc.Content[:1] }),

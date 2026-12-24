@@ -229,6 +229,9 @@ func deadLinks(r RequestEdits, base, goal Pages) []Problem {
 		}
 	}
 	for _, pid := range sortedPageIDs(goal) {
+		if goal[pid].Doc == nil {
+			continue
+		}
 		for _, l := range pageLinks(goal[pid].Doc, "") {
 			tp, tn := linkTarget(l.href)
 			if dead(l.href) && (removed[tp] || tn != "" && removed[tn]) {

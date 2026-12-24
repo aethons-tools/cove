@@ -25,6 +25,7 @@ type touch struct {
 	moves   map[string]place             // node -> where it goes
 	front   map[string]string            // page+field -> new value ("\x00" for delete)
 	removed map[string]bool              // pages removed
+	from    map[string]bool              // pages a move takes a node off, as-is
 	onPage  map[string]bool              // pages an edit other than add-page/remove-page names
 	paths   map[string][]pathUse         // book+path -> the page ops claiming it
 	files   map[string]string            // path -> data
@@ -45,7 +46,7 @@ func touches(r RequestEdits, base Pages) touch {
 	t := touch{
 		text: map[string][]span{}, runs: map[string][2][]*Node{}, deleted: map[string]*Node{},
 		touched: map[string]bool{}, attrs: map[string]map[string]string{}, moves: map[string]place{},
-		front: map[string]string{}, removed: map[string]bool{}, onPage: map[string]bool{},
+		front: map[string]string{}, removed: map[string]bool{}, from: map[string]bool{}, onPage: map[string]bool{},
 		paths: map[string][]pathUse{}, files: map[string]string{}, links: map[string]bool{},
 		pageOf: map[string]string{},
 	}
@@ -94,6 +95,9 @@ func touches(r RequestEdits, base Pages) touch {
 			}
 		case OpMove:
 			t.moves[e.Node] = place{e.Page, e.Parent, e.After}
+			if pid, ok := findNode(base, e.Node); ok {
+				t.from[pid] = true
+			}
 			touch1(e.Page, e.Node)
 			touch1(e.Page, e.Parent)
 		case OpFront:
@@ -168,8 +172,8 @@ func (t *touch) addLinkNode(n *Node) {
 // field, and why.
 type clash struct{ page, node, field, why string }
 
-// conflicts returns the node or page ids a and b clash on, sorted; empty when
-// they can both land.
+// conflicts returns the node or page ids a and b clash on, in clashes' order
+// (one per clash, so an id can repeat); empty when they can both land.
 func conflicts(a, b touch) []string {
 	var ids []string
 	for _, c := range clashes(a, b) {
@@ -247,10 +251,10 @@ func clashes(a, b touch) []clash {
 		}
 	}
 
-	// A removed page against any edit on it.
+	// A removed page against any edit on it, or a move off it.
 	rem := func(x, y touch) {
 		for _, p := range sortedKeysOf(x.removed) {
-			if y.onPage[p] {
+			if y.onPage[p] || y.from[p] {
 				add(p, "", "", "one removes page "+p+" and the other edits it")
 			}
 		}
@@ -290,7 +294,7 @@ func clashes(a, b touch) []clash {
 				for _, d := range sortedKeysOf(x.deleted) {
 					for _, id := range subtreeIDs(x.deleted[d], d) {
 						if id == node {
-							add(pageFor(node), node, "", "one deletes "+node+" and the other links to it")
+							add(pageFor(d), node, "", "one deletes "+node+" and the other links to it")
 						}
 					}
 				}
