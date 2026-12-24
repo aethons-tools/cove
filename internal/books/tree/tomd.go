@@ -400,11 +400,6 @@ func (w *writer) code(n *Node) []string {
 	if body.Len() == 0 {
 		lines = nil
 	}
-	fence := 3
-	for _, l := range lines {
-		fence = max(fence, fenceRun(l, '`')+1)
-	}
-	f := strings.Repeat("`", fence)
 	info := n.AttrString("language")
 	if n.Type == TypeDiagram {
 		info = "mermaid"
@@ -412,6 +407,16 @@ func (w *writer) code(n *Node) []string {
 			info += " " + altInfo(alt)
 		}
 	}
+	// A backtick fence's info can't hold a backtick; a tilde fence's can.
+	ch := byte('`')
+	if strings.IndexByte(info, '`') >= 0 {
+		ch = '~'
+	}
+	fence := 3
+	for _, l := range lines {
+		fence = max(fence, fenceRun(l, ch)+1)
+	}
+	f := strings.Repeat(string(ch), fence)
 	out := []string{strings.TrimRight(f+fenceInfo(info, w.tag(n)), " ")}
 	out = append(out, lines...)
 	return append(out, f)
@@ -555,10 +560,14 @@ func relPath(dir, target string) string {
 
 func escapeAlt(s string) string {
 	var b strings.Builder
-	for _, r := range s {
+	for i, r := range s {
 		switch r {
 		case '\\', '[', ']', '`', '*', '_', '<', '~':
 			b.WriteByte('\\')
+		case '&':
+			if charRef.MatchString(s[i:]) {
+				b.WriteByte('\\')
+			}
 		case '\n':
 			r = ' '
 		}
@@ -641,6 +650,15 @@ func withoutMark(ms []Mark, typ string) []Mark {
 	return out
 }
 
+// writeRank is the order inline opens marks that cover the same runs,
+// outermost first. It is markRank with the link moved outside strong, em and
+// strike: their delimiters must touch the text to open and close next to a
+// letter or digit, as in [**a**](u)b, which **[a](u)**b can't write.
+var writeRank = map[string]int{
+	MarkInternalPhrase: 0, MarkDirective: 1, MarkLink: 2, MarkStrong: 3, MarkEm: 4,
+	MarkStrike: 5, MarkCode: 6,
+}
+
 type openMark struct {
 	m     Mark
 	close string
@@ -719,7 +737,7 @@ func (w *writer) inline(nodes []*Node, c inlineCtx) string {
 			if la != lz {
 				return la > lz
 			}
-			return markRank[toOpen[a].Type] < markRank[toOpen[z].Type]
+			return writeRank[toOpen[a].Type] < writeRank[toOpen[z].Type]
 		})
 		for _, m := range toOpen {
 			open, closer := w.delims(m, nodes, code, i, runLen(m, i), b.String())
@@ -833,9 +851,27 @@ func directiveAttrs(v any) string {
 	var parts []string
 	for _, k := range keys {
 		val, _ := m[k].(string)
-		parts = append(parts, k+`="`+strings.ReplaceAll(val, `"`, "&quot;")+`"`)
+		parts = append(parts, k+`="`+attrValue(val)+`"`)
 	}
 	return "{" + strings.Join(parts, " ") + "}"
+}
+
+// attrValue writes a directive attribute value in double quotes. The value's
+// character references are decoded, but not its backslash escapes, so a " and
+// an & that starts a reference are written as references.
+func attrValue(v string) string {
+	var b strings.Builder
+	for i, r := range v {
+		switch {
+		case r == '"':
+			b.WriteString("&quot;")
+		case r == '&' && charRef.MatchString(v[i:]):
+			b.WriteString("&amp;")
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 // href is the target written for a link's attrs.
@@ -855,6 +891,8 @@ func (w *writer) href(attrs map[string]any) string {
 			return rel
 		}
 	}
+	// FromMarkdown reads the fragment back from page:<id>#<fragment>, unless
+	// it looks like a node id.
 	if frag != "" && node == "" {
 		return h + "#" + frag
 	}
@@ -923,6 +961,9 @@ var (
 	tagShaped   = regexp.MustCompile(`^\{#` + IDPattern + `\}`)
 	directiveAt = regexp.MustCompile(`^:[A-Za-z][A-Za-z0-9_-]*[\[{]`)
 	atxStart    = regexp.MustCompile(`^#{1,6}([ \t]|$)`)
+	// delimRow is a line GFM reads as a table's delimiter row: cells of
+	// dashes, with optional colons, split by | (needed unless a colon is there).
+	delimRow = regexp.MustCompile(`^(\|[ \t]*)?:?-+:?[ \t]*(\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$`)
 )
 
 // escapeText escapes s where it would otherwise parse as markup or as an id
@@ -971,7 +1012,7 @@ func escapeText(s string, prev rune, more, lineStart bool, c inlineCtx) string {
 		case '&':
 			esc = charRef.MatchString(rest)
 		case ':':
-			esc = directiveAt.MatchString(rest) || (atLine && nx == ':') || urlColon(rs, i)
+			esc = directiveAt.MatchString(rest) || (atLine && (nx == ':' || nx == ' ' || nx == '\t')) || urlColon(rs, i)
 		case '{':
 			esc = tagShaped.MatchString(rest)
 		case '|':
@@ -991,6 +1032,9 @@ func escapeText(s string, prev rune, more, lineStart bool, c inlineCtx) string {
 			if r == '.' && !esc {
 				esc = wwwDot(rs, i)
 			}
+		}
+		if atLine && !esc && delimRow.MatchString(restLine) {
+			esc = true // a table's delimiter row, under a header row in the line above
 		}
 		if esc {
 			b.WriteByte('\\')

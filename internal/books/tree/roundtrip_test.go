@@ -87,6 +87,17 @@ func TestRoundTripReportsEachKind(t *testing.T) {
 			t.Errorf("problem = %+v", got[0])
 		}
 	})
+	t.Run("multi-line setext heading is a decision", func(t *testing.T) {
+		src := "Hi\nthere\n===\n\ntext\n"
+		got := roundTripOf(t, src, nil)
+		if c := codes(got); len(c) != 1 || c[0] != "round-trip-text" || got[0].Level != "decision" {
+			t.Fatalf("problems = %+v, want one round-trip-text decision", got)
+		}
+		p, _ := FromMarkdown("help", "a.md", src, &Counter{}, nil)
+		if p.Title != "Hi there" || p.Doc.Content[0].Content[0].Text != "Hi there" {
+			t.Errorf("title %q, heading text %q, want Hi there", p.Title, p.Doc.Content[0].Content[0].Text)
+		}
+	})
 	t.Run("a tree that drops a link title", func(t *testing.T) {
 		got := roundTripOf(t, "# T\n\n[x](https://e.com \"t\")\n", func(p *Page) {
 			for _, para := range p.Doc.Content {

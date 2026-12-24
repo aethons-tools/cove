@@ -71,25 +71,46 @@ func TestToMarkdown(t *testing.T) {
 		{"diagram alt with a backslash", "```mermaid alt=\"C:\\dir \\\\* x \\\\\"\nflowchart TD\n```\n", "```mermaid alt=\"C:\\dir \\\\* x \\\\\" {#n2}\nflowchart TD\n```\n"},
 		{"diagram alt with a reference", "```mermaid alt=\"a \\&amp; b & c\"\nflowchart TD\n```\n", "```mermaid alt=\"a \\&amp; b & c\" {#n2}\nflowchart TD\n```\n"},
 		{"rule that is first", "***\n\na\n", "<!-- {#n2} -->\n---\n\na {#n3}\n"},
+		{"link around em before a letter", "[*a*](u)b\n", "[*a*](u)b {#n2}\n"},
+		{"link around strong before a letter", "[**a**](u)b\n", "[**a**](u)b {#n2}\n"},
+		{"link around strong after a letter", "a[**b**](u)\n", "a[**b**](u) {#n2}\n"},
+		{"link around strike before a letter", "[~~a~~](u)b\n", "[~~a~~](u)b {#n2}\n"},
+		{"colon after a soft break", "x\n\\: y\n", "x\n\\: y {#n2}\n"},
+		{"delimiter row after a soft break", "a|b\n\\---|---\n", "a|b\n\\---|--- {#n2}\n"},
+		{"tilde fence for a backtick in the info", "~~~a`b\nx\n~~~\n", "~~~a`b {#n2}\nx\n~~~\n"},
+		{"image alt with a reference", "![\\&amp;](x.png)\n", "![\\&amp;](x.png) {#n2}\n"},
+		{"directive attr with a reference", ":c[x]{k=\"&amp;amp;\"}\n", ":c[x]{k=\"&amp;amp;\"} {#n2}\n"},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			p := parse(t, tt.md)
-			if got := ToMarkdown(p, MarkdownOptions{}); got != tt.md {
-				t.Fatalf("got:\n%s\nwant:\n%s", got, tt.md)
-			}
-			tagged := ToMarkdown(p, MarkdownOptions{IDs: true})
-			if tagged != tt.tagged {
-				t.Fatalf("tagged got:\n%s\nwant:\n%s", tagged, tt.tagged)
-			}
-			back, probs := FromMarkdown("b", "a/x.md", tagged, &failIDs{t: t}, nil)
-			if len(probs) > 0 {
-				t.Fatalf("problems reading the tagged form: %+v", probs)
-			}
-			back.ID = p.ID // the replay's page id is arbitrary
-			jsonEqual(t, back, pageJSON(t, p))
-		})
+		t.Run(tt.name, func(t *testing.T) { checkToMarkdown(t, tt.md, tt.md, tt.tagged) })
 	}
+	// src isn't in house style: it is written md, which reads back the same tree.
+	normalised := []struct{ name, src, md, tagged string }{
+		{"link around underscore em before a letter", "[_a_](u)s\n", "[*a*](u)s\n", "[*a*](u)s {#n2}\n"},
+	}
+	for _, tt := range normalised {
+		t.Run(tt.name, func(t *testing.T) { checkToMarkdown(t, tt.src, tt.md, tt.tagged) })
+	}
+}
+
+// checkToMarkdown parses src and checks that it is written md, and tagged with
+// IDs, and that both read back the same tree.
+func checkToMarkdown(t *testing.T, src, md, tagged string) {
+	t.Helper()
+	p := parse(t, src)
+	if got := ToMarkdown(p, MarkdownOptions{}); got != md {
+		t.Fatalf("got:\n%s\nwant:\n%s", got, md)
+	}
+	if got := ToMarkdown(p, MarkdownOptions{IDs: true}); got != tagged {
+		t.Fatalf("tagged got:\n%s\nwant:\n%s", got, tagged)
+	}
+	back, probs := FromMarkdown("b", "a/x.md", tagged, &failIDs{t: t}, nil)
+	if len(probs) > 0 {
+		t.Fatalf("problems reading the tagged form: %+v", probs)
+	}
+	back.ID = p.ID // the replay's page id is arbitrary
+	jsonEqual(t, back, pageJSON(t, p))
+	jsonEqual(t, parse(t, md), pageJSON(t, p))
 }
 
 func TestToMarkdownDiagramAlt(t *testing.T) {
@@ -167,6 +188,12 @@ func TestToMarkdownEscapesOnlyWhatWouldParse(t *testing.T) {
 		{"wow![x]", `wow\!\[x\]`},
 		{"http://x.y and www.x.y", `http\://x.y and www\.x.y`},
 		{"#hashtag and a # b", "#hashtag and a # b"},
+		{"x\n: y", "x\n\\: y"},
+		{"x\n:\ty", "x\n\\:\ty"},
+		{"x\n:y and a: b", "x\n:y and a: b"},
+		{"a|b\n---|---", "a|b\n\\---|---"},
+		{"a|b\n| --- | :-: |", "a|b\n\\| --- | :-: |"},
+		{"a|b\n:-|-:", "a|b\n\\:-|-:"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.text, func(t *testing.T) {
@@ -323,6 +350,18 @@ func TestToMarkdownRendersUnresolvedLinksVerbatim(t *testing.T) {
 		if m.Attrs["href"] != "page:p9#n4" {
 			t.Fatalf("reads back as %v", m.Attrs)
 		}
+	})
+	t.Run("page link with a fragment without Links", func(t *testing.T) {
+		attrs := map[string]any{"href": "page:p9", "title": nil, "fragment": "gone"}
+		p := handPage(para("n1", Text("t", Mark{Type: MarkLink, Attrs: attrs})),
+			para("n2", NewNode(TypeTitleLink, map[string]any{"href": "page:p9", "title": nil, "fragment": "gone"})))
+		md := ToMarkdown(p, MarkdownOptions{})
+		if md != "[t](page:p9#gone)\n\n[](page:p9#gone)\n" {
+			t.Fatalf("got %q", md)
+		}
+		back := parse(t, ToMarkdown(p, MarkdownOptions{IDs: true}))
+		back.ID = p.ID
+		jsonEqual(t, back, pageJSON(t, p))
 	})
 	t.Run("page link Links can't resolve", func(t *testing.T) {
 		p := handPage(para("n1", link("page:p9", nil)))

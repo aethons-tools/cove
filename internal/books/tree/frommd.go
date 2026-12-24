@@ -336,6 +336,10 @@ func (c *converter) block(b *anchors.Block) *Node {
 		if !ok {
 			return c.unsupported(b, "a heading can only hold text, links and the like, not an image")
 		}
+		// A setext heading may run over lines; ToMarkdown writes one ATX line.
+		for _, t := range content {
+			t.Text = strings.ReplaceAll(t.Text, "\n", " ")
+		}
 		return c.tagged(TypeHeading, map[string]any{"level": b.Level}, b.Inlines, content)
 	case "paragraph":
 		if n, ok := c.image(b); ok {
@@ -510,6 +514,11 @@ func (c *converter) code(b *anchors.Block) *Node {
 			}
 			alt = strings.TrimSpace(m[1] + m[2])
 			dec = strings.Replace(dec, m[0], " ", 1)
+			if probs := altProblems(alt); len(probs) > 0 {
+				n := c.unsupported(b, strings.Join(probs, "; "))
+				setID(n, id)
+				return n
+			}
 		}
 		n := NewNode(TypeDiagram, map[string]any{"alt": alt}, content...)
 		setID(n, id)
@@ -665,7 +674,8 @@ func (ib *inlineBuilder) walk(in []*anchors.InlineNode, marks []Mark) {
 			if n.Title != "" {
 				title = n.Title
 			}
-			attrs := map[string]any{"href": n.URL, "title": title, "fragment": nil}
+			href, frag := pageHref(n.URL)
+			attrs := map[string]any{"href": href, "title": title, "fragment": frag}
 			if len(n.Children) == 0 {
 				ib.out = append(ib.out, NewNode(TypeTitleLink, attrs))
 				break
@@ -714,4 +724,20 @@ func (ib *inlineBuilder) walk(in []*anchors.InlineNode, marks []Mark) {
 			ib.failed = true
 		}
 	}
+}
+
+// pageHref splits a page: href whose fragment isn't a node id into the page
+// link and its fragment, as ResolveLinks keeps a fragment that matches no
+// heading, so ToMarkdown's page:<id>#<fragment> reads back the same link.
+// Any other href is kept, with a nil fragment.
+func pageHref(u string) (string, any) {
+	rest, ok := strings.CutPrefix(u, "page:")
+	if !ok {
+		return u, nil
+	}
+	id, frag, ok := strings.Cut(rest, "#")
+	if !ok || frag == "" || idPattern.MatchString(frag) {
+		return u, nil
+	}
+	return "page:" + id, frag
 }
