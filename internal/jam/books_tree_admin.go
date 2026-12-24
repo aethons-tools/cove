@@ -58,6 +58,12 @@ func WithBooksAdmin(store Store, sw *BooksSwitch, set *BookSettings) AdminOption
 			switch {
 			case err == nil:
 				log.Info("admin book put", "operator", OperatorID(r), "project", r.PathValue("project"), "folder", b.Folder)
+				// Whether a book is published, and its team-only areas, are an
+				// operator's alone: each change of either is logged.
+				if b.Public != nil || b.InternalAreas != nil {
+					log.Info("admin book visibility", "operator", OperatorID(r), "project", r.PathValue("project"), "folder", b.Folder,
+						"public", out.Public, "internalAreas", out.InternalAreas)
+				}
 				writeJSON(w, http.StatusOK, out)
 			case errors.Is(err, books.ErrModel):
 				http.Error(w, errNotTreeText, http.StatusConflict)

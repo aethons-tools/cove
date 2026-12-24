@@ -101,6 +101,7 @@ type BooksRoutes struct {
 	Map      *BooksMap
 	Export   *BooksExport
 	Requests *BookRequestWrites
+	Book     *BooksBook
 }
 
 // SetBooks turns on the books' routes.
@@ -280,6 +281,8 @@ func (h *SquawksHandler) booksRoute(w http.ResponseWriter, r *http.Request, inst
 		}
 	}
 	switch {
+	case rest == "/book" && b.Book != nil:
+		b.Book.Handle(w, r, inst)
 	case rest == "/map" && r.Method == http.MethodPost && b.Map != nil:
 		b.Map.Handle(w, r, inst)
 	case b.Read.ServeRead(w, r, string(p.ID), rest):

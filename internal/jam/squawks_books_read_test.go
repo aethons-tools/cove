@@ -312,6 +312,7 @@ func TestSquawksRoutesBooks(t *testing.T) {
 		Map:      NewBooksMap(f.store, store, nil, nil, nil),
 		Export:   NewBooksExport(f.store, store, nil),
 		Requests: &BookRequestWrites{Requests: &BookRequests{Store: f.store, Books: store}},
+		Book:     &BooksBook{Store: f.store, Trees: store, Settings: &BookSettings{Trees: store, Locks: &BooksLocks{}}},
 	})
 	for _, id := range []string{"targets", "commit", "uploads"} {
 		rec := f.do(http.MethodGet, "/squawks/books/requests/"+id, f.ticket, "")
@@ -333,6 +334,7 @@ func TestSquawksRoutesBooks(t *testing.T) {
 	// The writing routes: impl isn't one of acme's writers.
 	for _, c := range []struct{ method, path, tool string }{
 		{http.MethodPost, "/squawks/books/map", "map_edit"},
+		{http.MethodPost, "/squawks/books/book", "book_put"},
 		{http.MethodGet, "/squawks/books/export?repo=acme/app", "book_export"},
 		{http.MethodPost, "/squawks/books/requests", "request_create"},
 		{http.MethodPost, "/squawks/books/requests/commit/edit", "request_edit"},

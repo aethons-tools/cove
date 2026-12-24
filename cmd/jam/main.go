@@ -2330,6 +2330,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		Map:      booksMap,
 		Export:   booksExport,
 		Requests: &jam.BookRequestWrites{Requests: bookRequests},
+		Book:     &jam.BooksBook{Store: st, Trees: bookStore, Settings: bookSettings},
 	}
 	sup.SetUnits(units) // an alarm's unit entries name units
 	// Attachments (nil: no blobs block, off); pending uploads past 24h are
