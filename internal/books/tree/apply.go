@@ -1,0 +1,441 @@
+package tree
+
+import (
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+)
+
+var idRE = regexp.MustCompile("^" + IDPattern + "$")
+
+// Apply applies edits to a copy of base, in order, and returns the copy and a
+// Problem for each edit that doesn't apply (books-edits.md, "Applying edits").
+// A malformed edit gives a bad-edit problem, an edit written against a tree
+// that has since changed gives a stale one; either way the later edits still
+// apply. Apply never changes base or edits.
+func Apply(base Pages, edits []Edit) (Pages, []Problem) {
+	ps := clonePages(base)
+	var probs []Problem
+	for _, e := range edits {
+		if p := applyOne(ps, e); p != nil {
+			probs = append(probs, *p)
+		}
+	}
+	return ps, probs
+}
+
+// subject names what an edit is about, for a message.
+func subject(e Edit) string {
+	if e.Node != "" {
+		return e.Node
+	}
+	return e.Page
+}
+
+// stale is the problem for an edit that no longer applies (books-edits.md,
+// "Applying edits"); why is one of the documented reasons.
+func stale(e Edit, why string) Problem {
+	return Problem{
+		Level: "decision", Code: "stale", Page: e.Page, Node: e.Node, Field: e.Field,
+		Message: fmt.Sprintf("%s of %s no longer applies: %s", e.Op, subject(e), why),
+	}
+}
+
+// badEdit is the problem for a malformed edit (books-edits.md, "Applying edits").
+func badEdit(e Edit, why string) Problem {
+	return Problem{
+		Level: "error", Code: "bad-edit", Page: e.Page, Node: e.Node, Field: e.Field,
+		Message: fmt.Sprintf("%s of %s is malformed: %s", e.Op, subject(e), why),
+	}
+}
+
+// jsonSafe reports whether every attr in n's subtree (and its marks) is a
+// scalar, so it can be hashed and stored.
+func jsonSafe(n *Node) bool {
+	if n == nil {
+		return true
+	}
+	if !attrsSafe(n.Attrs) {
+		return false
+	}
+	for _, m := range n.Marks {
+		if !attrsSafe(m.Attrs) {
+			return false
+		}
+	}
+	for _, c := range n.Content {
+		if !jsonSafe(c) {
+			return false
+		}
+	}
+	return true
+}
+
+func attrsSafe(m map[string]any) bool {
+	for _, v := range m {
+		switch v.(type) {
+		case nil, bool, string, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64, json.Number:
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// usedIDs is the set of block ids in use in ps.
+func usedIDs(ps Pages) map[string]bool {
+	used := map[string]bool{}
+	for _, p := range ps {
+		if p.Doc != nil {
+			for _, id := range blockIDs(p.Doc) {
+				used[id] = true
+			}
+		}
+	}
+	return used
+}
+
+// checkContent reports why content can't be added to ps: every block needs a
+// fresh, well-formed id, unused in ps and unique within content.
+func checkContent(ps Pages, content *Node) string {
+	if !jsonSafe(content) {
+		return "an attribute is not a plain value"
+	}
+	used := usedIDs(ps)
+	seen := map[string]bool{}
+	var why string
+	var walk func(n *Node)
+	walk = func(n *Node) {
+		if why != "" || isInline(n) {
+			return
+		}
+		if n.Type != TypeDoc {
+			id := n.ID()
+			switch {
+			case id == "":
+				why = "a block has no id"
+				return
+			case !idRE.MatchString(id):
+				why = "id " + id + " is not an id"
+				return
+			case used[id] || seen[id]:
+				why = "id " + id + " is already in use"
+				return
+			}
+			seen[id] = true
+		}
+		for _, c := range n.Content {
+			walk(c)
+		}
+	}
+	walk(content)
+	return why
+}
+
+// titleOf is the text of a doc's first top-level level-1 heading, or "".
+func titleOf(doc *Node) string {
+	if doc == nil {
+		return ""
+	}
+	for _, n := range doc.Content {
+		if n.Type == TypeHeading && n.AttrInt("level") == 1 {
+			return strings.TrimSpace(HeadingText(n))
+		}
+	}
+	return ""
+}
+
+// normRuns makes an empty list nil, so hashes of "no runs" agree.
+func normRuns(r []*Node) []*Node {
+	if len(r) == 0 {
+		return nil
+	}
+	return r
+}
+
+func cloneRuns(r []*Node) []*Node {
+	if len(r) == 0 {
+		return nil
+	}
+	out := make([]*Node, len(r))
+	for i, n := range r {
+		out[i] = cloneNode(n)
+	}
+	return out
+}
+
+func allInline(r []*Node) bool {
+	for _, n := range r {
+		if n == nil || !isInline(n) || !jsonSafe(n) {
+			return false
+		}
+	}
+	return true
+}
+
+// childIndex is the index after which a new child goes: 0 for after "", else
+// one past the child with id after; -1 when there is no such child.
+func childIndex(parent *Node, after string) int {
+	if after == "" {
+		return 0
+	}
+	for i, c := range parent.Content {
+		if c.ID() == after {
+			return i + 1
+		}
+	}
+	return -1
+}
+
+// applyOne applies e to ps in place and returns nil, or the problem that
+// stopped it, in which case ps is unchanged. The checks run in order:
+// well-formed, target present, Base matches, then the change.
+func applyOne(ps Pages, e Edit) *Problem {
+	fail := func(p Problem) *Problem { return &p }
+	switch e.Op {
+	case OpAddFile:
+		return nil
+	case OpAddPage:
+		return addPage(ps, e)
+	case OpInsert, OpDelete, OpMove, OpText, OpAttrs, OpRemovePage, OpMovePage, OpFront:
+	default:
+		return fail(badEdit(e, "unknown op "+e.Op))
+	}
+
+	// Well-formed.
+	switch e.Op {
+	case OpInsert:
+		if e.Content == nil || isInline(e.Content) || e.Content.Type == TypeDoc {
+			return fail(badEdit(e, "content is not a block"))
+		}
+	case OpText:
+		if !allInline(e.Was) || !allInline(e.Now) {
+			return fail(badEdit(e, "was and now must be inline content"))
+		}
+	case OpAttrs:
+		if len(e.Attrs) == 0 {
+			return fail(badEdit(e, "no attributes"))
+		}
+		if _, ok := e.Attrs["id"]; ok {
+			return fail(badEdit(e, "the id attribute can't be set"))
+		}
+		if !attrsSafe(e.Attrs) {
+			return fail(badEdit(e, "an attribute is not a plain value"))
+		}
+	case OpMove:
+		if e.Parent != "" && e.Parent == e.Node {
+			return fail(badEdit(e, "a node can't move under itself"))
+		}
+		if e.After != "" && e.After == e.Node {
+			return fail(badEdit(e, "a node can't follow itself"))
+		}
+	case OpMovePage:
+		if e.Path == "" {
+			return fail(badEdit(e, "no path"))
+		}
+	case OpFront:
+		if e.Field == "" {
+			return fail(badEdit(e, "no field"))
+		}
+	}
+
+	// Target present.
+	p := ps[e.Page]
+	if p == nil {
+		return fail(stale(e, "the page is gone"))
+	}
+	switch e.Op {
+	case OpRemovePage:
+		if e.Base != PageHash(p) {
+			return fail(stale(e, "the page has changed"))
+		}
+		delete(ps, e.Page)
+		return nil
+	case OpMovePage:
+		book := e.Book
+		if book == "" {
+			book = p.Book
+		}
+		for _, q := range ps {
+			if q != p && q.Book == book && q.Path == e.Path {
+				return fail(stale(e, book+"/"+e.Path+" is taken"))
+			}
+		}
+		p.Book, p.Path = book, e.Path
+		return nil
+	case OpFront:
+		return applyFront(p, e)
+	}
+
+	before := titleOf(p.Doc)
+	var src *Page
+	var srcBefore string
+	var pr *Problem
+	switch e.Op {
+	case OpInsert:
+		pr = insertNode(ps, p, e)
+	case OpMove:
+		src, srcBefore, pr = moveNode(ps, p, e)
+	default:
+		pr = editNode(p, e)
+	}
+	if pr != nil {
+		return pr
+	}
+	if after := titleOf(p.Doc); after != before {
+		p.Title = after
+	}
+	if src != nil && src != p {
+		if after := titleOf(src.Doc); after != srcBefore {
+			src.Title = after
+		}
+	}
+	return nil
+}
+
+func insertNode(ps Pages, p *Page, e Edit) *Problem {
+	if why := checkContent(ps, e.Content); why != "" {
+		b := badEdit(e, why)
+		return &b
+	}
+	parent := p.Doc
+	if e.Parent != "" {
+		var ok bool
+		if parent, _, _, ok = locate(p, e.Parent); !ok {
+			s := stale(e, "its parent is gone")
+			return &s
+		}
+	}
+	at := childIndex(parent, e.After)
+	if at < 0 {
+		s := stale(e, "the block it follows is gone")
+		return &s
+	}
+	parent.Content = slices.Insert(parent.Content, at, cloneNode(e.Content))
+	return nil
+}
+
+// moveNode moves e.Node under e.Parent of p; it returns the page the node
+// came from and that page's title before, for the caller to refresh.
+func moveNode(ps Pages, p *Page, e Edit) (*Page, string, *Problem) {
+	srcID, ok := findNode(ps, e.Node)
+	if !ok {
+		s := stale(e, "the node is gone")
+		return nil, "", &s
+	}
+	src := ps[srcID]
+	node, from, idx, _ := locate(src, e.Node)
+	if e.Parent != "" && slices.Contains(blockIDs(node), e.Parent) {
+		b := badEdit(e, "a node can't move under its own descendant")
+		return nil, "", &b
+	}
+	parent := p.Doc
+	if e.Parent != "" {
+		if parent, _, _, ok = locate(p, e.Parent); !ok {
+			s := stale(e, "its parent is gone")
+			return nil, "", &s
+		}
+	}
+	if childIndex(parent, e.After) < 0 {
+		s := stale(e, "the block it follows is gone")
+		return nil, "", &s
+	}
+	srcBefore := titleOf(src.Doc)
+	from.Content = slices.Delete(from.Content, idx, idx+1)
+	at := childIndex(parent, e.After) // after the detach, so indexes are right
+	parent.Content = slices.Insert(parent.Content, at, node)
+	return src, srcBefore, nil
+}
+
+// editNode applies delete, text and attrs.
+func editNode(p *Page, e Edit) *Problem {
+	node, parent, idx, ok := locate(p, e.Node)
+	if !ok {
+		s := stale(e, "the node is gone")
+		return &s
+	}
+	switch e.Op {
+	case OpDelete:
+		if e.Base != Hash(node) {
+			s := stale(e, "the node has changed")
+			return &s
+		}
+		parent.Content = slices.Delete(parent.Content, idx, idx+1)
+	case OpText:
+		if !textblock(node) {
+			b := badEdit(e, "the node holds no text")
+			return &b
+		}
+		if e.Base != hashRuns(e.Was) || hashRuns(normRuns(e.Was)) != hashRuns(normRuns(node.Content)) {
+			s := stale(e, "its text has changed")
+			return &s
+		}
+		node.Content = cloneRuns(e.Now)
+	case OpAttrs:
+		keys := make([]string, 0, len(e.Attrs))
+		for k := range e.Attrs {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		if e.Base != hashAttrs(node.Attrs, keys) {
+			s := stale(e, "its attribute "+strings.Join(keys, ", ")+" has changed")
+			return &s
+		}
+		if node.Attrs == nil {
+			node.Attrs = map[string]any{}
+		}
+		for k, v := range e.Attrs {
+			node.Attrs[k] = v
+		}
+	}
+	return nil
+}
+
+func applyFront(p *Page, e Edit) *Problem {
+	i := slices.IndexFunc(p.Front, func(f Field) bool { return f.Key == e.Field })
+	old := ""
+	if i >= 0 {
+		old = hashText(p.Front[i].Value)
+	}
+	if e.Base != old {
+		s := stale(e, "the field has changed")
+		return &s
+	}
+	switch {
+	case e.Value == nil && i >= 0:
+		p.Front = slices.Delete(p.Front, i, i+1)
+	case e.Value == nil:
+	case i >= 0:
+		p.Front[i].Value = *e.Value
+	default:
+		p.Front = append(p.Front, Field{Key: e.Field, Value: *e.Value})
+	}
+	return nil
+}
+
+func addPage(ps Pages, e Edit) *Problem {
+	if e.Page == "" || e.Path == "" || e.Book == "" || e.Content == nil || e.Content.Type != TypeDoc {
+		b := badEdit(e, "an added page needs an id, a book, a path and a doc")
+		return &b
+	}
+	if why := checkContent(ps, e.Content); why != "" {
+		b := badEdit(e, why)
+		return &b
+	}
+	if ps[e.Page] != nil {
+		s := stale(e, "the page has changed")
+		return &s
+	}
+	for _, q := range ps {
+		if q.Book == e.Book && q.Path == e.Path {
+			s := stale(e, e.Book+"/"+e.Path+" is taken")
+			return &s
+		}
+	}
+	doc := cloneNode(e.Content)
+	ps[e.Page] = &Page{ID: e.Page, Book: e.Book, Path: e.Path, Label: e.Label, Title: titleOf(doc), Doc: doc}
+	return nil
+}
