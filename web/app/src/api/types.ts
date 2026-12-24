@@ -1374,6 +1374,12 @@ export interface BookRequestCreate {
 export interface BookRequestEdit {
   version: number /* int */;
   ops: BookEditOp[];
+  /**
+   * Edits and Pages are the block model's: direct edits by node id, and the
+   * editor's whole goal pages, which Jam diffs against the request's base.
+   */
+  edits?: TreeEdit[];
+  pages?: TreePage[];
 }
 /**
  * BookRequestApprove is POST …/books/requests/{id}/approve: Version is the
@@ -1394,6 +1400,7 @@ export interface BookEditOp {
   page?: string;
   path?: string; // add-page's, remove-page's, and add-file's
   field?: string; // front's
+  node?: string; // drop's: the node whose edits go; the block model only
   find?: string;
   before?: boolean; // an insert before find, not after
   /**

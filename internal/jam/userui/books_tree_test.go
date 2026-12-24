@@ -6,12 +6,14 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/books/anchors"
 	"github.com/aethons-tools/cove/internal/books/tree"
+	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 )
 
@@ -205,5 +207,140 @@ func TestMarksBooksRoutesOnTree(t *testing.T) {
 	}
 	if v := decodeAs[BooksView](t, booksGet(mh, mp, "proj/books")); v.Model != "marks" {
 		t.Errorf("marks model = %q", v.Model)
+	}
+}
+
+// treeWriteEnv is treeBooksEnv with requests written through BookRequests:
+// alice is a member and an approver.
+func treeWriteEnv(t *testing.T) (jam.Participant, http.Handler, tree.Page) {
+	t.Helper()
+	e, alice, _, start := treeBooksEnv(t)
+	if err := e.st.SetProjectBooks("proj", jam.ProjectBooks{Approvers: []ident.ID{alice.UserID}}); err != nil {
+		t.Fatal(err)
+	}
+	proj, _ := e.st.GetProject("proj")
+	units := jam.NewMemUnitStore(nil, nil)
+	if _, err := units.Create(t.Context(), proj.ID, &jam.UnitRef{Connection: "con_lin", Key: "PROJ-1"}, false); err != nil {
+		t.Fatal(err)
+	}
+	e.Deps.BookRequests = &jam.BookRequests{Store: e.st, Books: e.Deps.Books, Trees: e.Deps.Trees, Units: units, Talk: e.Intercom}
+	return alice, Handler(e.Deps, nil), start
+}
+
+// pageCopy is a deep copy of pg, for an editor's goal page.
+func pageCopy(t *testing.T, pg tree.Page) tree.Page {
+	t.Helper()
+	raw, err := json.Marshal(pg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out tree.Page
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// savePages is the body of an edit of COV-9 at version with pages.
+func savePages(t *testing.T, version int, pages ...tree.Page) string {
+	t.Helper()
+	raw, err := json.Marshal(BookRequestEdit{Version: version, Pages: pages})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+func TestTreeAppEditPages(t *testing.T) {
+	alice, h, start := treeWriteEnv(t)
+	goal := pageCopy(t, start)
+	goal.Doc.Content[1].Content[0].Text = "Hello there."
+	got := decodeAs[TreeBookRequest](t, booksPost(h, alice, "proj/books/requests/COV-9/edit", savePages(t, 1, goal)))
+	if got.Version != 2 || got.Lifecycle != "draft" {
+		t.Fatalf("edit = %+v; want version 2, a draft", got)
+	}
+	var lines []tree.Change
+	for _, c := range got.Changes {
+		if c.Kind != tree.ChangeKindNewPage && c.Kind != tree.ChangeKindFront {
+			lines = append(lines, c)
+		}
+	}
+	if len(lines) != 1 || lines[0].Kind != tree.ChangeKindChanged {
+		t.Errorf("changes = %+v; want one changed line", got.Changes)
+	}
+}
+
+func TestTreeAppEditSplitParagraph(t *testing.T) {
+	alice, h, start := treeWriteEnv(t)
+	goal := pageCopy(t, start)
+	// the editor splits the last paragraph: both halves carry its id
+	last := goal.Doc.Content[len(goal.Doc.Content)-1]
+	second := pageCopy(t, goal).Doc.Content[len(goal.Doc.Content)-1]
+	last.Content[0].Text = "Sign in"
+	second.Content[0].Text = "first."
+	goal.Doc.Content = append(goal.Doc.Content, second)
+	if last.ID() == "" || last.ID() != second.ID() {
+		t.Fatalf("ids = %q, %q", last.ID(), second.ID())
+	}
+	got := decodeAs[TreeBookRequest](t, booksPost(h, alice, "proj/books/requests/COV-9/edit", savePages(t, 1, goal)))
+	var kinds []string
+	for _, c := range got.Changes {
+		if c.Kind == tree.ChangeKindChanged || c.Kind == tree.ChangeKindAdded {
+			kinds = append(kinds, c.Kind)
+		}
+	}
+	slices.Sort(kinds)
+	if !slices.Equal(kinds, []string{"added", "changed"}) {
+		t.Fatalf("changes = %+v; want one changed and one added", got.Changes)
+	}
+	ids := map[string]string{}
+	for _, c := range got.Changes {
+		ids[c.Kind] = c.Node
+	}
+	if ids["added"] == "" || ids["added"] == ids["changed"] || ids["changed"] != last.ID() {
+		t.Errorf("nodes = %v; the first half keeps %s, the second gets a fresh id", ids, last.ID())
+	}
+}
+
+func TestTreeAppEditConflict(t *testing.T) {
+	alice, h, start := treeWriteEnv(t)
+	r := booksRefused(t, booksPost(h, alice, "proj/books/requests/COV-9/edit", savePages(t, 7, start)), http.StatusConflict, "conflict")
+	if r.Version != 1 {
+		t.Errorf("refusal = %+v; want version 1", r)
+	}
+}
+
+func TestTreeAppMoves(t *testing.T) {
+	alice, h, _ := treeWriteEnv(t)
+	// COV-9 comes after a request of PROJ-1, so it isn't ready to apply.
+	if got := decodeAs[TreeBookRequest](t, booksPost(h, alice, "proj/books/requests", `{"unit":"PROJ-1","title":"First","changelog":"x"}`)); got.ID != "PROJ-1" {
+		t.Fatalf("create = %+v", got)
+	}
+	edit := `{"version":1,"ops":[{"op":"fields","after":["PROJ-1"]}]}`
+	if got := decodeAs[TreeBookRequest](t, booksPost(h, alice, "proj/books/requests/COV-9/edit", edit)); got.Version != 2 {
+		t.Fatalf("edit = %+v", got)
+	}
+	got := decodeAs[TreeBookRequest](t, booksPost(h, alice, "proj/books/requests/COV-9/propose", `{}`))
+	if got.Lifecycle != "proposed" {
+		t.Fatalf("propose = %+v", got)
+	}
+	booksRefused(t, booksPost(h, alice, "proj/books/requests/COV-9/approve", `{}`), http.StatusBadRequest, "bad_request")
+	got = decodeAs[TreeBookRequest](t, booksPost(h, alice, "proj/books/requests/COV-9/approve", `{"version":`+strconv.Itoa(got.Version)+`}`))
+	if got.Lifecycle != "approved" {
+		t.Fatalf("approve = %+v", got)
+	}
+	booksRefused(t, booksPost(h, alice, "proj/books/requests/COV-9/apply", `{}`), http.StatusConflict, "conflict")
+	got = decodeAs[TreeBookRequest](t, booksPost(h, alice, "proj/books/requests/COV-9/remove", `{}`))
+	if got.Lifecycle != "removed" {
+		t.Errorf("remove = %+v", got)
+	}
+}
+
+func TestMarksAppEditRefusesPages(t *testing.T) {
+	_, alice, _, h := booksWriteEnv(t)
+	pg := tree.Page{ID: "p1", Doc: &tree.Node{Type: "doc"}}
+	r := booksRefused(t, booksPost(h, alice, "proj/books/requests/COV-9/edit", savePages(t, 1, pg)), http.StatusConflict, "conflict")
+	if !strings.Contains(r.Error, "aren't on the block model yet") {
+		t.Errorf("refusal = %q", r.Error)
 	}
 }

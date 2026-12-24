@@ -1152,6 +1152,10 @@ type BookRequestCreate struct {
 type BookRequestEdit struct {
 	Version int          `json:"version"`
 	Ops     []BookEditOp `json:"ops"`
+	// Edits and Pages are the block model's: direct edits by node id, and the
+	// editor's whole goal pages, which Jam diffs against the request's base.
+	Edits []tree.Edit `json:"edits,omitempty"`
+	Pages []tree.Page `json:"pages,omitempty"`
 }
 
 // BookRequestApprove is POST …/books/requests/{id}/approve: Version is the
@@ -1170,6 +1174,7 @@ type BookEditOp struct {
 	Page   string `json:"page,omitempty"`
 	Path   string `json:"path,omitempty"`  // add-page's, remove-page's, and add-file's
 	Field  string `json:"field,omitempty"` // front's
+	Node   string `json:"node,omitempty"`  // drop's: the node whose edits go; the block model only
 	Find   string `json:"find,omitempty"`
 	Before bool   `json:"before,omitempty"` // an insert before find, not after
 	// In has change, insert, and delete find their text in the text that

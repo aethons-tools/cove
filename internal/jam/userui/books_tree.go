@@ -211,6 +211,47 @@ func (h *handler) apiTreeBookRequest(w http.ResponseWriter, r *http.Request, pro
 	h.writeJSON(w, r, http.StatusOK, v)
 }
 
+// treeMove is POST …/books/requests/{id}/{move} on a project on the block
+// model (books-lifecycle.md, "Editing a request"): the same moves as marks,
+// made through the tree request methods.
+func (h *handler) treeMove(w http.ResponseWriter, r *http.Request, proj jam.Project, writer jam.BookWriter, move, id string, edit BookRequestEdit, approve BookRequestApprove) {
+	ctx, br := r.Context(), h.d.BookRequests
+	var rq books.TreeRequest
+	var err error
+	switch move {
+	case "edit":
+		rq, err = br.TreeEdit(ctx, proj, writer, id, edit.Version,
+			jam.TreeEditBody{Ops: treeOps(edit.Ops), Edits: edit.Edits, Pages: edit.Pages})
+	case "propose":
+		rq, err = br.TreePropose(ctx, proj, writer, id)
+	case "approve":
+		rq, err = br.TreeApprove(ctx, proj, writer, id, approve.Version)
+	case "apply":
+		rq, err = br.TreeApply(ctx, proj, writer, id)
+	case "remove":
+		rq, err = br.TreeRemove(ctx, proj, writer, id)
+	}
+	h.treeMoved(w, r, proj, rq, err)
+}
+
+// treeMoved answers a write on the block model: the request as GET answers
+// it, or its refusal.
+func (h *handler) treeMoved(w http.ResponseWriter, r *http.Request, proj jam.Project, rq books.TreeRequest, err error) {
+	if err != nil {
+		h.bookRefused(w, r, err)
+		return
+	}
+	p, _ := jam.ParticipantFrom(r)
+	v, err := h.treeBookRequest(r.Context(), proj, rq.ID, func(q books.TreeRequest) []string {
+		return jam.TreeRequestMoves(proj, jam.PersonWriter(p.UserID, p.Name), q)
+	})
+	if err != nil {
+		h.booksFailed(w, proj.Name, "request", err)
+		return
+	}
+	h.writeJSON(w, r, http.StatusOK, v)
+}
+
 // treeBookFile is GET …/books/{book}/files/{path} on a project on the block
 // model: the stored file, or with ?v=<request id> that request's add-file.
 func (h *handler) treeBookFile(w http.ResponseWriter, r *http.Request, proj jam.Project) {

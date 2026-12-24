@@ -390,14 +390,19 @@ func applyPagesBody(w *treeWork, pages []tree.Page, ids tree.IDs) error {
 		if pg.Title == "" {
 			pg.Title = old.Title
 		}
-		if probs := tree.Validate(pg.Doc); len(probs) > 0 {
-			return unprocessable("%s isn't valid: %s", pg.Book+"/"+pg.Path, problemList(probs))
-		}
 		goal[pg.ID] = &pg
 		sent[pg.ID] = true
 	}
+	// Ids settle before the pages validate: the editor's duplicate ids (a
+	// split paragraph) are settled here, not refused.
 	if err := settleIDs(w.Base, goal, sent, false, ids); err != nil {
 		return err
+	}
+	for _, pid := range slices.Sorted(maps.Keys(sent)) {
+		pg := goal[pid]
+		if probs := tree.Validate(pg.Doc); len(probs) > 0 {
+			return unprocessable("%s isn't valid: %s", pg.Book+"/"+pg.Path, problemList(probs))
+		}
 	}
 	w.Goal = goal
 	w.touched = true
