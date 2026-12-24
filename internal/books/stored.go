@@ -13,13 +13,26 @@ func StoredSet(ctx context.Context, s Store, project string) (Set, error) {
 	var set Set
 	err := s.View(ctx, project, func(r Reader) error {
 		var err error
-		set, err = storedSet(ctx, r, project)
+		set, err = storedSet(ctx, r, project, true)
 		return err
 	})
 	return set, err
 }
 
-func storedSet(ctx context.Context, r Reader, project string) (Set, error) {
+// StoredSetAll is StoredSet with every request, open or not.
+func StoredSetAll(ctx context.Context, s Store, project string) (Set, error) {
+	var set Set
+	err := s.View(ctx, project, func(r Reader) error {
+		var err error
+		set, err = storedSet(ctx, r, project, false)
+		return err
+	})
+	return set, err
+}
+
+// storedSet reads the set in r, with the open requests only or, when
+// openOnly is false, all of them.
+func storedSet(ctx context.Context, r Reader, project string, openOnly bool) (Set, error) {
 	var set Set
 	var err error
 	if set.Commit, err = r.Commit(ctx, project); err != nil {
@@ -41,7 +54,7 @@ func storedSet(ctx context.Context, r Reader, project string) (Set, error) {
 		return Set{}, err
 	}
 	for _, rq := range reqs {
-		if rq.State.Open() {
+		if !openOnly || rq.State.Open() {
 			set.Requests = append(set.Requests, rq)
 		}
 	}
