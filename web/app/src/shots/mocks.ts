@@ -19,6 +19,7 @@ import { draftPage, draftView, kit, kitView } from "../admin/kits/fixtures";
 import type { KitsResponse } from "../admin/api/types";
 import type { ChannelLog, Dashboard, Health, SearchResult } from "../admin/api/types";
 import type { ChainRow, MemberRow, ProjectsResponse, SquawkRow, UserDetail, UserRow, UsersResponse } from "../admin/api/types";
+import { treeShotPages, treeShotRequest, treeShotView } from "../books/tree/fixtures";
 import { booksEditPage, booksEditRequests, booksEditView } from "../books/edit/fixtures";
 import { jamMap } from "../status/model/fixture";
 import type { StatusTicket, StatusView } from "../api/types";
@@ -681,7 +682,8 @@ const acmeStatus: StatusView = {
     statusTicket("COV-1003", "blocked", "studios", "Cache Go modules across studios", "Todo", ["AET-66"]),
     statusTicket("COV-1004", "progress", "studios", "Rebuild a kit from the admin app", "In Progress"),
     statusTicket("COV-1005", "done", "books", "Export a request's images", "Done"),
-    statusTicket("COV-1006", "review", "books", "Check a request's dead links", "In Review"),
+    { ...statusTicket("COV-1006", "review", "books", "Check a request's dead links", "In Review"),
+      specUrl: "/app/user/p/acme-tree/books?v=COV-1000", changes: treeShotRequest.changes },
     statusTicket("COV-1007", "plan", "books", "Diff two versions of a page", "Backlog"),
     statusTicket("COV-1008", "ready", "hub", "Replay missed signals after a restart", "Todo"),
     statusTicket("COV-1009", "plan", "config", "Validate a role's egress on save", "Backlog"),
@@ -784,5 +786,9 @@ export const mocks: Record<string, unknown> = {
   "GET /app/user/api/projects/acme/books": booksEditView,
   "GET /app/user/api/projects/acme/books/help/pages/concepts/books.md": booksEditPage,
   "GET /app/user/api/projects/acme/status": acmeStatus,
+  // A tree project's Books view (acme-tree: help/concepts/books.md at ?v=COV-1000).
+  "GET /app/user/api/projects/acme-tree/books": treeShotView,
+  ...Object.fromEntries(Object.entries(treeShotPages).map(([k, v]) => [`GET /app/user/api/projects/acme-tree/books/pages/${k}`, v])),
+  "GET /app/user/api/projects/acme-tree/books/requests/COV-1000": treeShotRequest,
   ...Object.fromEntries(booksEditRequests.map((r) => [`GET /app/user/api/projects/acme/books/requests/${r.id}`, r])),
 };

@@ -1,16 +1,14 @@
-import { http, HttpResponse } from "msw";
 import type { TreeChange, TreeNode, TreePage } from "../../api/tree";
-import type { BookCheck, BookRequestEdit, StatusView, TreeBookPage, TreeBookRequest, TreeBooksView, TreeRequestEntry } from "../../api/types";
-import { server } from "../../test/server";
+import type { BookCheck, TreeBookPage, TreeBookRequest, TreeBooksView, TreeRequestEntry } from "../../api/types";
 
 // Fixtures for the tree view: a project on the block model with two books and
 // one request, COV-1 "Say more", which changes a paragraph and adds a table
 // row on help/start.md and adds help/new.md. Used by the view's tests and the
-// shot mocks.
+// shot mocks, so this file imports nothing from msw: serveTree is in serve.ts.
 
-const check: BookCheck = { ready: true, conflicts: [], stale: [], blockedBy: [], notAfter: [], deadLinks: [], errors: 0 };
+export const check: BookCheck = { ready: true, conflicts: [], stale: [], blockedBy: [], notAfter: [], deadLinks: [], errors: 0 };
 
-const changes: TreeChange[] = [
+export const changes: TreeChange[] = [
   { page: "p2", node: "n3", kind: "changed", line: "help/start.md: changed a paragraph" },
   { page: "p2", node: "n7", kind: "added", line: "help/start.md: added a table row" },
   { page: "p9", kind: "new-page", line: "help/new.md: new page" },
@@ -93,33 +91,6 @@ export const treeRequest = (version = 1): TreeBookRequest => ({
   state: check, findings: [], moves: ["edit", "apply", "remove"], changes, edits: [],
 });
 
-const status = { project: "jam", mapMissing: true, fetched: "2026-12-21T10:00:00Z", outside: [], agents: [], tickets: [] } as unknown as StatusView;
-
-// serveTree answers the tree view's API for the test, and records the writes.
-export function serveTree(opts: { view?: TreeBooksView; pages?: Record<string, TreeBookPage>; request?: TreeBookRequest | (() => TreeBookRequest); answer?: (path: string, body: BookRequestEdit) => Response | undefined } = {}): { posted: { path: string; body: unknown }[] } {
-  const posted: { path: string; body: unknown }[] = [];
-  const { view = treeView, pages = treePages, request: given = treeRequest(), answer } = opts;
-  const current = () => (typeof given === "function" ? given() : given);
-  server.use(
-    http.get("/app/user/api/rail", () => HttpResponse.json({ unreadTotal: 0, me: [], work: [], agents: [], history: [] })),
-    http.get("/app/user/api/projects/jam/books", () => HttpResponse.json(view)),
-    http.get("/app/user/api/projects/jam/books/pages/:id", ({ params, request: r }) => {
-      const p = pages[`${String(params.id)}?v=${new URL(r.url).searchParams.get("v") ?? "next"}`];
-      return p ? HttpResponse.json(p) : HttpResponse.json({ error: "no such page" }, { status: 404 });
-    }),
-    http.get("/app/user/api/projects/jam/books/requests/:id", ({ params }) =>
-      params.id === current().id ? HttpResponse.json(current()) : HttpResponse.json({ error: "no" }, { status: 404 })),
-    http.post("/app/user/api/projects/jam/books/requests/:id/:move", async ({ request: r, params }) => {
-      const body = (await r.json().catch(() => ({}))) as BookRequestEdit;
-      const path = `/${String(params.id)}/${String(params.move)}`;
-      posted.push({ path, body });
-      return answer?.(path, body) ?? HttpResponse.json(current());
-    }),
-    http.get("/app/user/api/projects/jam/status", () => HttpResponse.json(status)),
-  );
-  return { posted };
-}
-
 // editorDoc is a small page for the editor's tests: a heading, a paragraph and
 // a table whose rows are n5 and n6.
 const txt = (t: string): TreeNode[] => [{ type: "text", text: t }];
@@ -137,4 +108,60 @@ export const editorDoc: TreeNode = {
       ],
     },
   ],
+};
+
+// The shot mocks' project, acme-tree: one book, help, with the page
+// help/concepts/books.md and the request COV-1000, which rewrites a
+// paragraph, adds a list item and drops a sentence. The page opens at
+// ?v=COV-1000 with green (new), orange (changed) and struck-through marks.
+const shotInfo = { id: "t2", book: "help", path: "concepts/books.md", label: "concepts/books", title: "Books" };
+const shotReq = "COV-1000";
+const shotMark = (change: string) => ({ change, req: shotReq });
+const insText = (t: string): TreeNode => text(t, { type: "ins", attrs: { req: shotReq } });
+const delText = (t: string): TreeNode => text(t, { type: "del", attrs: { req: shotReq } });
+const item = (id: string, pid: string, t: TreeNode[], more?: Record<string, unknown>): TreeNode =>
+  ({ type: "list_item", attrs: attrs(id, more), content: [para(pid, t)] });
+const bullets = (...items: TreeNode[]): TreeNode => ({ type: "bullet_list", attrs: attrs("t5", { tight: true }), content: items });
+const shotHead = { ...heading, attrs: attrs("t1", { level: 1 }), content: [text("Books")] };
+const shotLead = (...t: TreeNode[]) => para("t3", t);
+const shotNext = page(shotInfo, shotHead,
+  para("t2", [text("A book is a folder of pages. A page is a tree of blocks, and each block has an id.")]),
+  shotLead(text("Open a request to see what it changes. It is shown on the page.")),
+  para("t4", [text("Changes are marked on the page itself:")]),
+  bullets(item("t6", "t7", [text("green for what a request adds")]), item("t8", "t9", [text("orange for what it changes")])));
+const shotGoal = page(shotInfo, shotHead,
+  para("t2", [text("A book is a folder of pages. A page is a tree of blocks, and each block has an id.")]),
+  shotLead(text("Open a request to see what it changes.")),
+  para("t4", [text("Changes are marked on the page itself:")]),
+  bullets(item("t6", "t7", [text("green for what a request adds")]), item("t8", "t9", [text("orange for what it changes")]),
+    item("t10", "t11", [text("red and struck through for what it removes")])));
+const shotOverlay = page(shotInfo, shotHead,
+  para("t2", [text("A book is a folder of pages. A page is a tree of blocks, and each block has an id.")]),
+  shotLead(text("Open a request to see what it changes."), delText(" It is shown on the page.")),
+  para("t4", [text("Changes are marked on the page itself:")]),
+  bullets(item("t6", "t7", [text("green for what a request adds")]), item("t8", "t9", [text("orange for what it changes")], shotMark("changed")),
+    item("t10", "t11", [insText("red and struck through for what it removes")], shotMark("new"))));
+
+const shotChanges: TreeChange[] = [
+  { page: "t2", node: "t3", kind: "changed", line: "help/concepts/books.md: changed a paragraph" },
+  { page: "t2", node: "t10", kind: "added", line: "help/concepts/books.md: added a list item" },
+];
+
+export const treeShotView: TreeBooksView = {
+  model: "tree",
+  project: "acme-tree",
+  books: [{ folder: "help", name: "acme", title: "Acme manual", label: "", nav: [{ page: "t2" }], internalAreas: [], public: true }],
+  pages: [shotInfo],
+  requests: [{ id: shotReq, title: "Show changes on the page", lifecycle: "approved", state: check, changes: shotChanges, added: [] }],
+};
+
+// treeShotPages are the pages the shot's API serves, by `${pageID}?v=${v}`.
+export const treeShotPages: Record<string, TreeBookPage> = {
+  "t2?v=next": { page: shotNext, requests: [] },
+  [`t2?v=${shotReq}`]: { page: shotNext, overlay: shotOverlay, goal: shotGoal, base: shotNext, requests: treeShotView.requests },
+};
+
+export const treeShotRequest: TreeBookRequest = {
+  id: shotReq, unit: shotReq, title: "Show changes on the page", changelog: "Show changes on the page.", after: [], lifecycle: "approved",
+  version: 1, base: 1, state: check, findings: [], moves: ["edit", "apply", "remove"], changes: shotChanges, edits: [],
 };

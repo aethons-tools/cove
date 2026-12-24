@@ -4,7 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { server } from "../../test/server";
 import { boot, renderApp } from "../../test/render";
-import { serveTree, treeRequest, treeView } from "./fixtures";
+import { treeRequest, treeView } from "./fixtures";
+import { serveTree } from "./serve";
 
 const tabs = [...boot.tabs, { key: "books", label: "Books", href: "/app/user/p/jam/books", badge: 0, badgeRed: false, badgeTitle: "" }];
 const open = (path: string) => renderApp({ ...boot, tabs, projects: ["jam"] }, path);

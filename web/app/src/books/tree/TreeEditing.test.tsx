@@ -5,7 +5,8 @@ import { HttpResponse } from "msw";
 import type { TreeNode } from "../../api/tree";
 import type { BookRequestEdit } from "../../api/types";
 import { boot, renderApp } from "../../test/render";
-import { serveTree, treeGoal, treeRequest } from "./fixtures";
+import { treeGoal, treeRequest } from "./fixtures";
+import { serveTree } from "./serve";
 
 // The tree view's editor: edit a request, save whole goal pages with ids kept,
 // the 409 and the refusals, pages added and removed, and Keep the page as shown.

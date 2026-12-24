@@ -11,7 +11,7 @@ import type { BookPage, BookRequest, BooksView, Conversation, RailResponse, Sess
 import { Status } from "../routes/Status";
 import { BootContext } from "../BootContext";
 import { boot } from "../test/render";
-import { serveTree } from "../books/tree/fixtures";
+import { serveTree } from "../books/tree/serve";
 
 const ticket = (identifier: string, status: string, over: Partial<StatusTicket> = {}): StatusTicket => ({
   identifier, title: `Title of ${identifier}`, url: `https://linear.app/acme/issue/${identifier}`, state: "Todo", status,
