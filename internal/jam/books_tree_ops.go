@@ -9,6 +9,7 @@ package jam
 
 import (
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -772,7 +773,9 @@ func applyDirectEdit(s TreeSnap, w *treeWork, e tree.Edit, ids tree.IDs) error {
 			return unprocessable("a page's path ends in .md")
 		}
 		if e.Page == "" {
-			e.Page = "p" + ids.Next()[1:]
+			if e.Page, err = newPageID(ids); err != nil {
+				return err
+			}
 		}
 		if e.Label == "" {
 			e.Label = books.PageLabel(b.Label, e.Path, "")
@@ -874,4 +877,17 @@ func directNav(s TreeSnap, w *treeWork, e tree.Edit) error {
 	}
 	w.Nav = append(w.Nav, e)
 	return nil
+}
+
+// newPageID is a fresh page id, "p" + Next()[1:], or the allocation's error
+// when ids couldn't give one.
+func newPageID(ids tree.IDs) (string, error) {
+	id := ids.Next()
+	if len(id) < 2 {
+		if e, ok := ids.(interface{ Err() error }); ok && e.Err() != nil {
+			return "", e.Err()
+		}
+		return "", errors.New("no page id could be allocated")
+	}
+	return "p" + id[1:], nil
 }

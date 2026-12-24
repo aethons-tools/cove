@@ -3,6 +3,7 @@ package jam
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -197,6 +198,46 @@ func TestTreeLandStaleBlocks(t *testing.T) {
 	}
 	if !f.posted("Jam applied request ACME-7") {
 		t.Errorf("work log = %+v", f.log())
+	}
+}
+
+// A drop on a building request that leaves another stale edit unsettled is
+// refused, naming it, and loses nothing (decision 3).
+func TestTreeBuildingDropKeepsOtherStale(t *testing.T) {
+	f := newTreeFixture(t)
+	hello := f.nodeOf("start.md", "Hello.")
+	sign := f.nodeOf("start.md", "Sign in first.")
+	both := func(a, b string) []tree.Edit {
+		return f.treeEdits("start.md", func(d *tree.Node) {
+			d.Content[1].Content = []*tree.Node{tree.Text(a)}
+			d.Content[2].Content = []*tree.Node{tree.Text(b)}
+		})
+	}
+	f.sevenReq(nil, both("Hi.", "Log in first.")...)
+	f.treeReq("B", nil, both("Howdy.", "Sign in second."))
+	f.landDirect("B")
+	f.setTreeState("ACME-7", books.Building)
+	before := f.treeRequest("ACME-7")
+	if len(before.Edits) != 2 {
+		t.Fatalf("ACME-7 edits = %+v; want 2", before.Edits)
+	}
+
+	w := SessionWriter(f.ticket)
+	_, err := f.rq.TreeEdit(context.Background(), f.project, w, "ACME-7", before.Version, TreeEditBody{Ops: []TreeOp{{Op: "drop", Node: sign}}})
+	var re *BookRequestError
+	if !errors.As(err, &re) || re.Status != http.StatusConflict || !strings.Contains(re.Msg, "node "+hello) {
+		t.Fatalf("err = %v; want a 409 naming node %s", err, hello)
+	}
+	if got := f.treeRequest("ACME-7"); got.Version != before.Version || len(got.Edits) != 2 {
+		t.Errorf("ACME-7 version %d, edits %+v; want it untouched", got.Version, got.Edits)
+	}
+
+	// Dropping both settles them.
+	if _, err := f.rq.TreeEdit(context.Background(), f.project, w, "ACME-7", before.Version, TreeEditBody{Ops: []TreeOp{{Op: "drop", Node: sign}, {Op: "drop", Node: hello}}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.treeRequest("ACME-7"); len(got.Edits) != 0 {
+		t.Errorf("ACME-7 edits = %+v; want none", got.Edits)
 	}
 }
 

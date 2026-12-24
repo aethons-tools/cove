@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/books/tree"
@@ -200,6 +201,65 @@ func TestManualPublisherPublishes(t *testing.T) {
 	b, _ := json.Marshal(want)
 	if string(a) != string(b) || len(got.Pages) != 1 {
 		t.Errorf("sent %s, want %s", a, b)
+	}
+}
+
+// gateReleases holds its first put until release is closed.
+type gateReleases struct {
+	fakeReleases
+	once    sync.Once
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (g *gateReleases) PutReleaseAsset(ctx context.Context, repo ProjectRepo, tag, name string, data []byte) error {
+	first := false
+	g.once.Do(func() { first = true })
+	if first {
+		close(g.entered)
+		<-g.release
+	}
+	return g.fakeReleases.PutReleaseAsset(ctx, repo, tag, name, data)
+}
+
+// Two publishes of one book finish in order: the last put carries the latest
+// snapshot, not the older one that was slow to upload.
+func TestManualPublisherSerializes(t *testing.T) {
+	ctx := context.Background()
+	f, pub, _ := publishFixture(t, true)
+	rel := &gateReleases{entered: make(chan struct{}), release: make(chan struct{})}
+	pub.Releases = rel
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		if _, err := pub.Publish(ctx, f.project, "help"); err != nil {
+			t.Error(err)
+		}
+	}()
+	<-rel.entered
+	bk := f.treeBook()
+	bk.Title = "Newer title"
+	if err := f.books.PutBook(ctx, string(f.project.ID), bk); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		defer wg.Done()
+		if _, err := pub.Publish(ctx, f.project, "help"); err != nil {
+			t.Error(err)
+		}
+	}()
+	time.Sleep(50 * time.Millisecond) // without the lock, the second publish finishes here
+	close(rel.release)
+	wg.Wait()
+
+	calls := rel.puts()
+	if len(calls) != 2 {
+		t.Fatalf("puts = %d, want 2", len(calls))
+	}
+	if !strings.Contains(string(calls[1].Data), "Newer title") || strings.Contains(string(calls[0].Data), "Newer title") {
+		t.Errorf("puts out of order: first %s, last %s", calls[0].Data, calls[1].Data)
 	}
 }
 

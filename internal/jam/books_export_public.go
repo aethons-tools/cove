@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"path"
 	"strings"
+	"sync"
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/books/tree"
@@ -304,6 +305,28 @@ type ManualPublisher struct {
 	Trees    books.TreeStore
 	Releases ReleaseAssets
 	Log      *slog.Logger // nil = slog.Default()
+
+	// mu guards locks: one lock per (project, folder), held around a
+	// publish's snapshot read and upload, so two publishes of one book
+	// can't finish in the wrong order and leave the older export up.
+	mu    sync.Mutex
+	locks map[string]*sync.Mutex
+}
+
+// bookLock is the lock of p's book folder.
+func (m *ManualPublisher) bookLock(p Project, folder string) *sync.Mutex {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.locks == nil {
+		m.locks = map[string]*sync.Mutex{}
+	}
+	key := string(p.ID) + "\x00" + folder
+	l := m.locks[key]
+	if l == nil {
+		l = &sync.Mutex{}
+		m.locks[key] = l
+	}
+	return l
 }
 
 func (m *ManualPublisher) log() *slog.Logger {
@@ -365,8 +388,13 @@ func (m *ManualPublisher) Publish(ctx context.Context, p Project, folder string)
 	return asset, err
 }
 
-// publish is Publish, and the number of pages it sent.
+// publish is Publish, and the number of pages it sent. It holds the book's
+// lock from the snapshot read to the upload: the last publish to finish
+// carries the latest snapshot.
 func (m *ManualPublisher) publish(ctx context.Context, p Project, folder string) (string, int, error) {
+	l := m.bookLock(p, folder)
+	l.Lock()
+	defer l.Unlock()
 	exp, err := m.export(ctx, p, folder)
 	if err != nil {
 		return "", 0, err

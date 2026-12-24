@@ -188,6 +188,9 @@ func (s *BookRequests) treeEdit(ctx context.Context, p Project, id string, versi
 			return "", s.storeFailed(err, p.Name, "request "+id)
 		}
 		if err := s.rebaseAfterEdit(ctx, p, snap, id); err != nil {
+			// The edit is stored: check the books again before refusing,
+			// as locked won't, so its stored Check isn't left out of date.
+			s.recheck(ctx, p)
 			return "", err
 		}
 		if state != rq.State {
@@ -315,10 +318,10 @@ func (s *BookRequests) treeEditWork(snap TreeSnap, rq books.TreeRequest, body Tr
 		return treeEdited{}, err
 	}
 
-	if rq.State != books.Building {
-		if err := s.staleRefusal(snap, w, id, problems); err != nil {
-			return treeEdited{}, err
-		}
+	// A building request takes only drops, so this refuses one that leaves
+	// a stale edit unsettled rather than losing it (decisions 3 and 4).
+	if err := s.staleRefusal(snap, w, id, problems); err != nil {
+		return treeEdited{}, err
 	}
 	edits := slices.Concat(tree.Diff(w.Base, w.Goal), w.Files, w.Nav)
 	return treeEdited{Title: w.Title, Changelog: w.Changelog, After: w.After, Edits: edits}, nil

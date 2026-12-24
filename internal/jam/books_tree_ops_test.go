@@ -685,3 +685,30 @@ func TestWithoutTags(t *testing.T) {
 		})
 	}
 }
+
+// failedIDs is an allocator whose store failed: Next answers "".
+type failedIDs struct{}
+
+func (failedIDs) Next() string { return "" }
+func (failedIDs) Err() error   { return errors.New("store down") }
+
+// A failed id allocation is an error, not a panic.
+func TestTreeAddPageFailedIDs(t *testing.T) {
+	s, w, _, _ := opsFixture(t, "# Start\n\nHello.\n")
+	err := applyDirectEdits(s, w, []tree.Edit{{Op: tree.OpAddPage, Book: "help", Path: "new.md"}}, failedIDs{})
+	if err == nil || !strings.Contains(err.Error(), "store down") {
+		t.Errorf("direct add-page = %v; want the store's error", err)
+	}
+	s, w, _, _ = opsFixture(t, "# Start\n\nHello.\n")
+	_ = applyTreeOps(s, w, []TreeOp{{Op: "add-page", Path: "help/new.md", Text: strp("# New\n\nBody.\n")}}, failedIDs{}) // the caller checks Err
+}
+
+// A direct insert whose content reuses a block's id is refused (decision 9).
+func TestTreeDirectInsertReusedID(t *testing.T) {
+	s, w, pages, ctr := opsFixture(t, "# Start\n\nHello.\n")
+	start := pages[0]
+	head := start.Doc.Content[0].ID()
+	hello := start.Doc.Content[1].ID()
+	err := applyDirectEdits(s, w, []tree.Edit{{Op: tree.OpInsert, Page: start.ID, After: hello, Content: idPara(head, "Again.")}}, ctr)
+	wantRefusal(t, err, 422, "already in use")
+}

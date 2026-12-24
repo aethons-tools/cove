@@ -15,19 +15,20 @@ import (
 	"github.com/aethons-tools/cove/internal/books/tree"
 )
 
-// TreeSnap is one read of a tree project (books.TreeStore.ViewTree): its books, as-is pages, revision, files, and open requests.
+// TreeSnap is one read of a tree project (books.TreeStore.ViewTree): its
+// books, as-is pages, revision, and open requests. It holds no files: their
+// bytes are read only where they're served (books.TreeReader.TreeFiles).
 type TreeSnap struct {
 	Books    []books.TreeBook
 	AsIs     tree.Pages
 	Revision int
-	Files    map[string][]books.File      // by book folder
 	Requests map[string]books.TreeRequest // open ones, by id
 }
 
-// ReadTree reads project's books, as-is pages, files and open requests from r.
+// ReadTree reads project's books, as-is pages and open requests from r.
 // Pass the reader ViewTree hands its callback so the parts agree.
 func ReadTree(ctx context.Context, r books.TreeReader, project string) (TreeSnap, error) {
-	s := TreeSnap{AsIs: tree.Pages{}, Files: map[string][]books.File{}, Requests: map[string]books.TreeRequest{}}
+	s := TreeSnap{AsIs: tree.Pages{}, Requests: map[string]books.TreeRequest{}}
 	var err error
 	if s.Books, err = r.TreeBooks(ctx, project); err != nil {
 		return TreeSnap{}, err
@@ -41,11 +42,6 @@ func ReadTree(ctx context.Context, r books.TreeReader, project string) (TreeSnap
 	}
 	for i := range pages {
 		s.AsIs[pages[i].ID] = &pages[i]
-	}
-	for _, b := range s.Books {
-		if s.Files[b.Folder], err = r.TreeFiles(ctx, project, b.Folder); err != nil {
-			return TreeSnap{}, err
-		}
 	}
 	reqs, err := r.TreeRequests(ctx, project)
 	if err != nil {

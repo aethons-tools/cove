@@ -27,7 +27,11 @@ func FromMarkdown(book, path, src string, ids IDs, links LinkResolver) (*Page, [
 	src = strings.ReplaceAll(src, "\r\n", "\n")
 	syn := anchors.ParseSyntax(src)
 	c := &converter{book: book, path: path, src: src, ids: ids, used: map[string]bool{}}
-	p := &Page{ID: "p" + ids.Next()[1:], Book: book, Path: path}
+	pid := ids.Next() // "" when ids failed: the caller checks its error
+	if pid != "" {
+		pid = "p" + pid[1:]
+	}
+	p := &Page{ID: pid, Book: book, Path: path}
 	c.page = p
 	for _, f := range syn.Front {
 		p.Front = append(p.Front, Field{Key: f.Name, Value: f.Value})
@@ -96,7 +100,7 @@ func (c *converter) register(n *Node, root bool) {
 func (c *converter) assign(n *Node, root bool) {
 	if s, ok := schema[n.Type]; ok && !s.noID && !root && n.ID() == "" {
 		id := c.ids.Next()
-		for c.used[id] {
+		for id != "" && c.used[id] { // "" when ids failed: the caller checks its error
 			id = c.ids.Next()
 		}
 		c.used[id] = true

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"mime"
 	"net/http"
 	"path"
@@ -253,42 +254,71 @@ func (h *handler) treeMoved(w http.ResponseWriter, r *http.Request, proj jam.Pro
 }
 
 // treeBookFile is GET …/books/{book}/files/{path} on a project on the block
-// model: the stored file, or with ?v=<request id> that request's add-file.
+// model: the stored file, or with ?v=<request id> that request's add-file. It
+// reads only the book's own files, in one view with its books and requests.
 func (h *handler) treeBookFile(w http.ResponseWriter, r *http.Request, proj jam.Project) {
-	snap, err := h.readTree(r.Context(), proj)
+	ctx, project := r.Context(), string(proj.ID)
+	folder, p, v := r.PathValue("book"), r.PathValue("path"), r.URL.Query().Get("v")
+	var (
+		bs    []books.TreeBook
+		q     books.TreeRequest
+		files []books.File
+		noVer bool
+	)
+	err := h.d.Trees.ViewTree(ctx, project, func(rd books.TreeReader) error {
+		var err error
+		if bs, err = rd.TreeBooks(ctx, project); err != nil {
+			return err
+		}
+		if !slices.ContainsFunc(bs, func(b books.TreeBook) bool { return b.Folder == folder }) {
+			return nil
+		}
+		if v != "" {
+			q, err = rd.TreeRequest(ctx, project, v)
+			switch {
+			case errors.Is(err, books.ErrNotFound):
+				noVer = true
+				return nil
+			case err != nil:
+				return err
+			}
+			noVer = !q.State.Open() // only open requests are versions
+			if noVer {
+				return nil
+			}
+		}
+		files, err = rd.TreeFiles(ctx, project, folder)
+		return err
+	})
 	if err != nil {
 		h.booksFailed(w, proj.Name, "file", err)
 		return
 	}
-	folder, p := r.PathValue("book"), r.PathValue("path")
-	var data []byte
-	found := false
-	if !slices.ContainsFunc(snap.Books, func(b books.TreeBook) bool { return b.Folder == folder }) {
+	if !slices.ContainsFunc(bs, func(b books.TreeBook) bool { return b.Folder == folder }) {
 		writeAPIError(w, http.StatusNotFound, "not_found", "no such book")
 		return
 	}
-	if v := r.URL.Query().Get("v"); v != "" {
-		q, ok := snap.Requests[v]
-		if !ok {
-			writeAPIError(w, http.StatusNotFound, "not_found", "no such version")
-			return
+	if noVer {
+		writeAPIError(w, http.StatusNotFound, "not_found", "no such version")
+		return
+	}
+	var data []byte
+	found := false
+	for _, e := range q.Edits {
+		if e.Op != tree.OpAddFile || e.Path != folder+"/"+p {
+			continue
 		}
-		for _, e := range q.Edits {
-			if e.Op != tree.OpAddFile || e.Path != folder+"/"+p {
-				continue
-			}
-			if b, err := base64.StdEncoding.DecodeString(e.Data); err == nil {
-				data, found = b, true
-			}
+		if b, err := base64.StdEncoding.DecodeString(e.Data); err == nil {
+			data, found = b, true
 		}
 	}
 	if !found {
-		i := slices.IndexFunc(snap.Files[folder], func(f books.File) bool { return f.Path == p })
+		i := slices.IndexFunc(files, func(f books.File) bool { return f.Path == p })
 		if i < 0 {
 			writeAPIError(w, http.StatusNotFound, "not_found", "no such file")
 			return
 		}
-		data = snap.Files[folder][i].Data
+		data = files[i].Data
 	}
 	h.serveBookFile(w, r, p, data)
 }
