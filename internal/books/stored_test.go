@@ -51,3 +51,31 @@ func TestStoredSet(t *testing.T) {
 		t.Errorf("map = %+v %q (%v)", got.Map, got.MapYAML, err)
 	}
 }
+
+// StoredSetAll keeps the closed requests StoredSet drops.
+func TestStoredSetAll(t *testing.T) {
+	ctx := context.Background()
+	s := books.NewMem(bookstest.AsIs)
+	set := books.Set{
+		Commit: "c1",
+		Books: []books.BookFiles{{Book: books.Book{Name: "help", Folder: "help", Config: []byte("name: help\n")},
+			Files: []books.File{{Path: "a.md", Data: []byte("# A\n")}}}},
+		Requests: []books.Request{{ID: "COV-1", Config: []byte("title: One\n")}, {ID: "COV-2", Config: []byte("title: Two\n")}},
+	}
+	if _, err := s.Replace(ctx, "prj", set); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Remove(ctx, "prj", "COV-2", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, err := books.StoredSetAll(ctx, s, "prj")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Requests) != 2 {
+		t.Errorf("requests = %+v; want both", got.Requests)
+	}
+	if _, err := books.StoredSetAll(ctx, s, "none"); !errors.Is(err, books.ErrNotFound) {
+		t.Errorf("no import: err = %v; want ErrNotFound", err)
+	}
+}
