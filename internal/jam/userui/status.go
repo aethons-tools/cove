@@ -219,7 +219,7 @@ func (h *handler) heldBySpecs(ctx context.Context, proj jam.Project, issues []tr
 		}
 	}
 	units := &unitCache{UnitStore: h.d.Units, units: map[ident.ID]unitRead{}}
-	reqs := &specCache{RequestReader: h.d.Books, specs: map[[2]string]specRead{}, requests: map[[2]string]specRead{}}
+	reqs := &specCache{RequestReader: jam.ModelRequests{Marks: h.d.Books, Trees: h.d.Trees}, specs: map[[2]string]specRead{}, requests: map[[2]string]specRead{}}
 	out := map[string]bool{}
 	for _, u := range h.d.Units.List(jam.UnitFilter{Project: proj.ID}) {
 		key := jam.RequestID(u)

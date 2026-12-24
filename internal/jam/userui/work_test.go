@@ -357,3 +357,18 @@ func TestWorkUnitAPIByProjectTracker(t *testing.T) {
 		t.Errorf("COV-9 events: status %d, want 200", rec.Code)
 	}
 }
+
+// A unit's spec on the block model is read from the tree store, its title
+// from the request's title.
+func TestWorkUnitAPITreeSpec(t *testing.T) {
+	c, cov1, _ := unitsEnv(t)
+	proj, _ := c.st.GetProject("proj")
+	st := books.NewMem(anchors.StripMarks)
+	switchTree(t, st, string(proj.ID), books.TreeRequest{ID: "COV-1", Unit: string(cov1.ID), Title: "Say more", Changelog: "More", State: books.Draft, Version: 1})
+	c.Deps.Books, c.Deps.Trees = st, st
+	got := decodeAs[WorkUnit](t, workAs(c, c.p, false, string(cov1.ID)))
+	want := &WorkSpec{ID: "COV-1", Title: "Say more", State: "draft", Version: 1, URL: "/app/user/p/proj/books?v=COV-1"}
+	if !reflect.DeepEqual(got.Spec, want) {
+		t.Errorf("spec = %+v, want %+v", got.Spec, want)
+	}
+}

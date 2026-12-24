@@ -2306,7 +2306,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// One lock per project over its books' writes, which the import,
 	// map_edit, the requests' moves, and the request builds share.
 	booksLocks := &jam.BooksLocks{}
-	bookRequests := &jam.BookRequests{Store: st, Books: bookStore, Units: units, Talk: ic, Bus: signalBus, Repos: ghCommits, Locks: booksLocks, Log: log}
+	bookRequests := &jam.BookRequests{Store: st, Books: bookStore, Trees: bookStore, Units: units, Talk: ic, Bus: signalBus, Repos: ghCommits, Locks: booksLocks, Log: log}
 	// The one-time move of the store's books from protophor's format to
 	// self-contained marks (books-requests.md, "From protophor's format"),
 	// before anything reads them; a project already on marks is left alone.
@@ -2322,10 +2322,12 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	booksExport.Units = units
 	booksSwitch := &jam.BooksSwitch{Store: st, Books: bookStore, Trees: bookStore, Locks: booksLocks, Bus: signalBus, Log: log}
 	bookSettings := &jam.BookSettings{Trees: bookStore, Locks: booksLocks, Bus: signalBus}
+	booksMap := jam.NewBooksMap(st, bookStore, signalBus, booksLocks, log)
+	booksMap.Trees = bookStore
 	booksRoutes := &jam.BooksRoutes{
-		Read:     &jam.BookReader{Store: bookStore, Units: units, Log: log},
+		Read:     &jam.BookReader{Store: bookStore, Trees: bookStore, Units: units, Log: log},
 		Import:   booksImport,
-		Map:      jam.NewBooksMap(st, bookStore, signalBus, booksLocks, log),
+		Map:      booksMap,
 		Export:   booksExport,
 		Requests: &jam.BookRequestWrites{Requests: bookRequests},
 	}
@@ -2468,7 +2470,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// below, once the legacy block's tracker is open); each block's
 	// max-concurrent is the Allocator's fallback for its (project, role).
 	reqs := newRequisitionerSet(st, trackers, units, sup, nil, serveTrackerOpener(st, trackers, cfg.demandSet(st), storeCreds, trackerGates), log)
-	reqs.signals, reqs.labels, reqs.requests = signalBus, labels, bookStore
+	reqs.signals, reqs.labels, reqs.requests = signalBus, labels, jam.ModelRequests{Marks: bookStore, Trees: bookStore}
 	// A request's build: its first unit to start moves it to building
 	// (usage/jam/books-lifecycle.md, "The states").
 	(&jam.RequestBuilds{Units: units, Books: jam.ModelRequests{Marks: bookStore, Trees: bookStore}, Trees: bookStore, Locks: booksLocks, Log: log}).Follow(context.Background(), signalBus)
@@ -3086,6 +3088,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			Status:       statusBoards{st: st, units: units}, // the status view
 			Units:        units,                              // api/work
 			Books:        bookStore,                          // api/projects/{project}/books, and the status view's map
+			Trees:        bookStore,                          // a project on the block model: its requests
 			BookRequests: bookRequests,                       // the Books view's editor: api/projects/{project}/books/requests
 		}
 		if managerHub != nil {

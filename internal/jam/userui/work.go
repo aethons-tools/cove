@@ -194,7 +194,7 @@ func (h *handler) unitSpec(ctx context.Context, st jam.UnitState) *WorkSpec {
 	if h.d.Books == nil {
 		return nil
 	}
-	rq, ok, err := jam.UnitSpec(ctx, h.d.Books, st)
+	rq, ok, err := jam.UnitSpec(ctx, jam.ModelRequests{Marks: h.d.Books, Trees: h.d.Trees}, st)
 	if err != nil {
 		h.lg.Warn("work API: books store failed", "unit", st.ID, "err", err)
 		return nil

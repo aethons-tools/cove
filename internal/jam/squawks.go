@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam/sessionevents"
@@ -264,6 +265,20 @@ func (h *SquawksHandler) booksRoute(w http.ResponseWriter, r *http.Request, inst
 		return
 	}
 	b := h.books
+	if rest == "/import" || rest == "/export" {
+		// The block model has no import or export: its books are the store's.
+		if b.Read != nil {
+			model, err := BooksModel(r.Context(), b.Read.Trees, string(p.ID))
+			if err != nil {
+				WriteBookRequestError(w, err)
+				return
+			}
+			if model == books.ModelTree {
+				WriteBookRequestError(w, onTree("use the book tools"))
+				return
+			}
+		}
+	}
 	switch {
 	case rest == "/map" && r.Method == http.MethodPost && b.Map != nil:
 		b.Map.Handle(w, r, inst)
