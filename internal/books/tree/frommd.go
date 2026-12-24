@@ -16,7 +16,8 @@ import (
 // Markdown form"). The page takes its id first, then its blocks take theirs in
 // document pre-order. Label is left empty. A construct the schema can't hold
 // becomes an html_block holding its source, with an unsupported-markdown
-// error. links is accepted for ResolveLinks; with nil, links stay as written.
+// error. With links non-nil, relative links are resolved as ResolveLinks does;
+// with nil, they stay as written.
 func FromMarkdown(book, path, src string, ids IDs, links LinkResolver) (*Page, []Problem) {
 	src = strings.TrimPrefix(src, "\uFEFF")
 	src = strings.ReplaceAll(src, "\r\n", "\n")
@@ -43,6 +44,9 @@ func FromMarkdown(book, path, src string, ids IDs, links LinkResolver) (*Page, [
 			d.p.Node = d.node.ID()
 		}
 		c.problems = append(c.problems, d.p)
+	}
+	if links != nil {
+		c.problems = append(c.problems, ResolveLinks(p, links)...)
 	}
 	return p, c.problems
 }
