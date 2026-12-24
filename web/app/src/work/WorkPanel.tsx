@@ -1,6 +1,7 @@
 import { Anchor, Badge, Group, Text } from "@mantine/core";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
+import { ChangeList, changeHref } from "../books/ChangeList";
 import type { CardState, UnitCI, UnitWorker, WorkUnit, WorkWorker } from "../api/types";
 
 // when is a worker's start or stop: a local date and time of day.
@@ -33,13 +34,16 @@ export function WorkPanel({ unit: u, status }: { unit: WorkUnit; status?: WorkWo
       <Heading>Spec</Heading>
       {u.spec
         ? (
-          <List label="Spec">
-            <Item side={<Badge size="xs" variant="outline" tt="none" color={SPEC_COLOR[u.spec.state] ?? "gray"} aria-label="Spec state">{u.spec.state}</Badge>}>
-              {u.spec.url
-                ? <Anchor component={Link} to={u.spec.url} size="sm" title="Open the spec in the Books view">{u.spec.title || u.spec.id}</Anchor>
-                : <Text span size="sm">{u.spec.title || u.spec.id}</Text>}
-            </Item>
-          </List>
+          <>
+            <List label="Spec">
+              <Item side={<Badge size="xs" variant="outline" tt="none" color={SPEC_COLOR[u.spec.state] ?? "gray"} aria-label="Spec state">{u.spec.state}</Badge>}>
+                {u.spec.url
+                  ? <Anchor component={Link} to={u.spec.url} size="sm" title="Open the spec in the Books view">{u.spec.title || u.spec.id}</Anchor>
+                  : <Text span size="sm">{u.spec.title || u.spec.id}</Text>}
+              </Item>
+            </List>
+            {u.spec.changes.length > 0 && <ChangeList changes={u.spec.changes} href={(c) => changeHref(u.spec!.url, c)} label="Spec changes" />}
+          </>
         )
         : <Text size="sm" c="dimmed">No spec: it changes no books.</Text>}
       <Heading>Agents</Heading>

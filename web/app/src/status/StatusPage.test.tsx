@@ -189,6 +189,29 @@ describe("the status view", () => {
     expect(within(c).getByText("request: stale")).toBeInTheDocument();
   });
 
+  it("lists a ticket's spec changes on its card, each opening the Books view at its node", async () => {
+    const line = 'added row "Blocked" to the table under Statuses';
+    serve(view({ tickets: [ticket("COV-1", "ready", { specUrl: "/app/user/p/jam/books?v=COV-1", changes: [{ page: "p2", node: "n9", kind: "added", line }] })] }));
+    const user = userEvent.setup();
+    renderStatus();
+    await screen.findByRole("group", { name: "Jam map" });
+    await user.click(marker("COV-1")!);
+    const c = screen.getByRole("dialog", { name: "COV-1" });
+    const list = within(c).getByRole("list", { name: "Changes" });
+    expect(within(list).getByRole("link", { name: line })).toHaveAttribute("href", "/app/user/p/jam/books/-/p2?v=COV-1#n9");
+  });
+
+  it("shows no Changes on a ticket without them", async () => {
+    serve();
+    const user = userEvent.setup();
+    renderStatus();
+    await screen.findByRole("group", { name: "Jam map" });
+    await user.click(marker("COV-2")!);
+    const c = screen.getByRole("dialog", { name: "COV-2" });
+    expect(within(c).queryByRole("list", { name: "Changes" })).toBeNull();
+    expect(within(c).queryByText("Changes")).toBeNull();
+  });
+
   it("shows a planned ticket's open blockers on its card, though it waits on nothing", async () => {
     serve(view({ tickets: [ticket("COV-1", "plan", { state: "Backlog", blockers: [aet66] })] }));
     const user = userEvent.setup();

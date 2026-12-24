@@ -1,4 +1,5 @@
 import type { StatusBlocker, StatusTicket } from "../api/types";
+import { ChangeList, changeHref } from "../books/ChangeList";
 import { trackerName } from "../work/WorkPage";
 import { FloatWindow, PageLink } from "./DrillWindow";
 import { BLOCKER_COLOR, STATUS, statusOf } from "./statuses";
@@ -31,6 +32,12 @@ export function TicketCard({ t, district, onAsk, onClose }: { t: StatusTicket; d
       {t.pages.length > 0
         ? <ul className="pages">{t.pages.map((p) => <li key={p.label}><PageLink p={p} /></li>)}</ul>
         : <i className="dim">none: this ticket isn't placed in a book</i>}
+      {t.changes.length > 0 && (
+        <>
+          <div className="kv">Changes</div>
+          <ChangeList changes={t.changes} href={(c) => changeHref(t.specUrl, c)} label="Changes" />
+        </>
+      )}
       <div className="kv">Labels</div>
       {labels.length > 0 ? labels.map((l) => <span key={l} className="chip">{l}</span>) : "—"}
       <div className="acts">

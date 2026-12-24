@@ -121,6 +121,14 @@ describe("a unit of work's page", () => {
     expect(screen.queryByRole("list", { name: "Spec" })).toBeNull();
   });
 
+  it("lists the spec's changes under it", async () => {
+    const line = 'added row "Blocked" to the table under Statuses';
+    serve(unit({ spec: { id: "ACME-42", title: "Say more", state: "proposed", version: 3, url: "/app/user/p/acme/books?v=ACME-42", changes: [{ page: "p2", node: "n9", kind: "added", line }] } }));
+    renderApp(boot, "/app/user/w/ACME-42");
+    const list = await screen.findByRole("list", { name: "Spec changes" });
+    expect(within(list).getByRole("link", { name: line })).toHaveAttribute("href", "/app/user/p/acme/books/-/p2?v=ACME-42#n9");
+  });
+
   it("shows each pull request's CI as a chip linked to its checks, with a failing one's failed checks", async () => {
     const ci = (result: string, failed: string[] = []) => ({ result, sha: "abc123", failed, link: `https://ci.example/${result}`, changedAt: "2026-11-16T12:30:00Z" });
     const pr = (n: number, c?: ReturnType<typeof ci>) => ({ url: `https://github.com/acme/web/pull/${n}`, number: n, title: `PR ${n}`, state: "open", reportedAt: "2026-11-16T12:00:00Z", ...(c && { ci: c }) });
