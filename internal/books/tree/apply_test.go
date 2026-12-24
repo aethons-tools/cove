@@ -3,6 +3,7 @@ package tree
 import (
 	"encoding/json"
 	"math"
+	"strings"
 	"testing"
 )
 
@@ -203,6 +204,9 @@ func TestApplyMalformedEdits(t *testing.T) {
 		{"move under itself", Edit{Op: OpMove, Page: "p1", Node: "n3", Parent: "n3"}},
 		{"add-page not doc", Edit{Op: OpAddPage, Page: "p9", Book: "arch", Path: "b.md", Content: ps("n9", "x")}},
 		{"front no field", Edit{Op: OpFront, Page: "p1", Value: strp("x")}},
+		{"add-page only a null child", Edit{Op: OpAddPage, Page: "p9", Book: "arch", Path: "x.md", Content: doc(nil)}},
+		{"insert empty type", Edit{Op: OpInsert, Page: "p1", Content: &Node{}}},
+		{"insert empty type with id", Edit{Op: OpInsert, Page: "p1", Content: &Node{Attrs: map[string]any{"id": "n70"}}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -253,5 +257,24 @@ func TestApplyLeavesBaseAlone(t *testing.T) {
 	got["p1"].Doc.Content[0].Content[1].Marks[0].Attrs["attrs"].(map[string]any)["key"] = "changed"
 	if k := e.Content.Content[1].Marks[0].Attrs["attrs"].(map[string]any)["key"]; k != "c" {
 		t.Errorf("Apply shares a directive's attrs with the edit: key = %v", k)
+	}
+}
+
+func TestApplyNullChildMessage(t *testing.T) {
+	_, probs := Apply(applyBase(), []Edit{{Op: OpInsert, Page: "p1", Content: blockOf("n7", TypeBlockquote, nil, nil)}})
+	if len(probs) != 1 || !strings.Contains(probs[0].Message, "null") {
+		t.Errorf("problems = %+v", probs)
+	}
+}
+
+func TestApplyRemovedAttrDeletesKey(t *testing.T) {
+	base := pagesOf(pg("p1", "a.md", doc(codeBlock("n1", "go", "x"))))
+	got, probs := Apply(base, []Edit{{Op: OpAttrs, Page: "p1", Node: "n1", Attrs: map[string]any{"language": nil},
+		Base: hashAttrs(map[string]any{"language": "go"}, []string{"language"})}})
+	if len(probs) > 0 {
+		t.Fatal(probs)
+	}
+	if _, ok := got["p1"].Doc.Content[0].Attrs["language"]; ok {
+		t.Errorf("attrs = %v", got["p1"].Doc.Content[0].Attrs)
 	}
 }

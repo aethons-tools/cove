@@ -212,3 +212,24 @@ func TestRebaseLeavesInputsAlone(t *testing.T) {
 		t.Errorf("result shares memory with inputs")
 	}
 }
+
+func TestRebaseMergedTextSharesNoMarks(t *testing.T) {
+	old := rbOld()
+	nw := rbOld()
+	nw["p1"].Doc.Content[1].Content = []*Node{txt("A b c d")}
+	was := []*Node{txt("a b c d")}
+	now := []*Node{txt("a b c "), txt("d", link("https://x"))}
+	edits := []Edit{{Op: OpText, Page: "p1", Node: "n2", Was: was, Now: now, Base: hashRuns(was)}}
+	got, probs := Rebase(edits, old, nw)
+	if len(probs) > 0 || len(got) != 1 {
+		t.Fatalf("got %v, problems %v", got, probs)
+	}
+	last := got[0].Now[len(got[0].Now)-1]
+	if PlainText(&Node{Type: TypeParagraph, Content: got[0].Now}) != "A b c d" || len(last.Marks) != 1 {
+		t.Fatalf("now = %s", mustJSON(t, got[0].Now))
+	}
+	last.Marks[0].Attrs["href"] = "https://changed"
+	if h := edits[0].Now[1].Marks[0].Attrs["href"]; h != "https://x" {
+		t.Errorf("Rebase shares mark attrs with its input: href = %v", h)
+	}
+}

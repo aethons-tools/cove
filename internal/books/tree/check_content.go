@@ -148,7 +148,8 @@ func linkTarget(href string) (page, node string) {
 
 // deadLinks reports the page: links that point at nothing in goal (r applied)
 // and are r's doing: links r adds, and links that r left dangling by removing
-// their target (a page, or a node or an ancestor). base is the tree before r.
+// their target (a page, or a node or an ancestor) or moving it to another
+// page. base is the tree before r.
 func deadLinks(r RequestEdits, base, goal Pages) []Problem {
 	dead := func(href string) bool {
 		pid, nid := linkTarget(href)
@@ -192,7 +193,7 @@ func deadLinks(r RequestEdits, base, goal Pages) []Problem {
 		}
 	}
 
-	removed := map[string]bool{}
+	removed, moved := map[string]bool{}, map[string]bool{}
 	for _, e := range r.Edits {
 		switch e.Op {
 		case OpInsert:
@@ -219,6 +220,13 @@ func deadLinks(r RequestEdits, base, goal Pages) []Problem {
 			}
 		case OpRemovePage:
 			removed[e.Page] = true
+		case OpMove:
+			if src, ok := findNode(base, e.Node); ok && src != e.Page {
+				n, _, _, _ := locate(base[src], e.Node)
+				for _, id := range blockIDs(n) {
+					moved[id] = true
+				}
+			}
 		case OpDelete:
 			removed[e.Node] = true
 			if n, _, _, ok := locate(base[e.Page], e.Node); ok {
@@ -234,8 +242,12 @@ func deadLinks(r RequestEdits, base, goal Pages) []Problem {
 		}
 		for _, l := range pageLinks(goal[pid].Doc, "") {
 			tp, tn := linkTarget(l.href)
-			if dead(l.href) && (removed[tp] || tn != "" && removed[tn]) {
+			switch {
+			case !dead(l.href):
+			case removed[tp] || tn != "" && removed[tn]:
 				report(pid, l.block, l.href, fmt.Sprintf("%s links to %s, which request %s removes", title(pid), l.href, r.ID))
+			case tn != "" && moved[tn]:
+				report(pid, l.block, l.href, fmt.Sprintf("%s links to %s, which request %s moves to another page", title(pid), l.href, r.ID))
 			}
 		}
 	}

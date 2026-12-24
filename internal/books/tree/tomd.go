@@ -387,7 +387,9 @@ func (w *writer) table(n *Node) []string {
 		for ci, c := range row.Content {
 			t := w.inline(c.Content, inlineCtx{single: true, cell: true})
 			if ci == 0 {
-				t = joinSp(w.tag(row), t)
+				// The row's mark goes in its first cell, after its tag, so
+				// the row still reads back as a row.
+				t = joinSp(joinSp(w.tag(row), w.comment(row)), t)
 			}
 			cells = append(cells, joinSp(t, w.tag(c)))
 			if ri == 0 {
@@ -403,7 +405,7 @@ func (w *writer) table(n *Node) []string {
 				}
 			}
 		}
-		out = append(out, joinSp(w.comment(row), "| "+strings.Join(cells, " | ")+" |"))
+		out = append(out, "| "+strings.Join(cells, " | ")+" |")
 		if ri == 0 {
 			out = append(out, "| "+strings.Join(delim, " | ")+" |")
 		}
@@ -1222,6 +1224,7 @@ func pageMarkOf(p *Page) string {
 // markKind is the suffix of the mf- mark that shows n's change: ins, del,
 // move or attrs; "" for a node with no change to show. A changed node whose
 // own text carries its request's ins or del runs shows those runs instead.
+// A changed raw block is "replace": its old form whole, then its new.
 func (w *writer) markKind(n *Node) string {
 	if w.o.Marks == nil {
 		return ""
@@ -1235,6 +1238,9 @@ func (w *writer) markKind(n *Node) string {
 	case ChangeMoved:
 		return "move"
 	case ChangeChanged:
+		if rawBlock(n) {
+			return markReplace
+		}
 		for _, c := range n.Content {
 			for _, m := range c.Marks {
 				if r, _ := m.Attrs[AttrReq].(string); (m.Type == MarkIns || m.Type == MarkDel) && r == req {
@@ -1286,14 +1292,60 @@ func colonLines(lines []string) int {
 	return longest
 }
 
+// markReplace is markKind's kind for a changed raw block.
+const markReplace = "replace"
+
 // wrap puts the lines of block n in its mf- container, when it has a change.
+// A raw block is written plain, without its ins and del runs; a changed one
+// is its old form in mf-del, then its new form in mf-ins.
 func (w *writer) wrap(n *Node, lines []string) []string {
 	k := w.wrapKind(n)
 	if k == "" {
 		return lines
 	}
 	req, _ := n.Attr(AttrReq).(string)
+	if rawBlock(n) {
+		lines = w.block(rawSide(n, false), false, "")
+		if k == markReplace {
+			old := wrapLines(MarkDel, req, w.block(rawSide(n, true), false, ""))
+			return append(append(old, ""), wrapLines(MarkIns, req, lines)...)
+		}
+	}
+	return wrapLines(k, req, lines)
+}
+
+// wrapLines puts lines in an mf-k container for req.
+func wrapLines(k, req string, lines []string) []string {
 	colons := strings.Repeat(":", max(3, colonLines(lines)+1))
 	out := append([]string{colons + "mf-" + k + reqAttr(req)}, lines...)
 	return append(out, colons)
+}
+
+// rawSide is raw block n as it was (old) or is now, without overlay attrs
+// or marks: the old side has n's attrs before its change and no id, and
+// leaves out ins runs; the new side leaves out del runs.
+func rawSide(n *Node, old bool) *Node {
+	c := &Node{Type: n.Type, Attrs: map[string]any{}}
+	attrs := n.Attrs
+	if was, ok := n.Attr(AttrWas).(map[string]any); ok && old {
+		attrs = was
+	}
+	for k, v := range attrs {
+		switch k {
+		case AttrChange, AttrReq, AttrWas:
+		case "id":
+			if !old {
+				c.Attrs[k] = v
+			}
+		default:
+			c.Attrs[k] = v
+		}
+	}
+	for _, t := range n.Content {
+		if old && hasType(t.Marks, MarkIns) || !old && hasType(t.Marks, MarkDel) {
+			continue
+		}
+		c.Content = append(c.Content, &Node{Type: t.Type, Text: t.Text})
+	}
+	return c
 }

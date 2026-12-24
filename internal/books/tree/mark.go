@@ -15,7 +15,38 @@ const (
 	ChangeMoved   = "moved"
 	MarkIns       = "ins" // an inline mark, with attrs.req
 	MarkDel       = "del" // an inline mark, with attrs.req
+	// AttrWas holds a raw block's attrs before its first change, so the
+	// marked Markdown can show the old block whole.
+	AttrWas = "was"
 )
+
+// rawBlock reports whether n's text is written raw (a fence or HTML), so ins
+// and del marks can't show inside it: the marked Markdown shows the old
+// block whole, then the new.
+func rawBlock(n *Node) bool {
+	switch n.Type {
+	case TypeCodeBlock, TypeDiagram, TypeHTMLBlock:
+		return true
+	}
+	return false
+}
+
+// keepWas records a raw block's attrs in AttrWas before its first change.
+func keepWas(n *Node) {
+	if !rawBlock(n) || n.Attr(AttrWas) != nil || n.Attr(AttrChange) != nil {
+		return
+	}
+	was := map[string]any{}
+	for k, v := range cloneMap(n.Attrs) {
+		if k != "id" {
+			was[k] = v
+		}
+	}
+	if n.Attrs == nil {
+		n.Attrs = map[string]any{}
+	}
+	n.Attrs[AttrWas] = was
+}
 
 // Overlay is a goal tree with its changes marked (books-edits.md, "Marking a
 // goal tree"): a changed node carries attrs.change and attrs.req, changed
@@ -225,17 +256,17 @@ func mirror(m, g Pages, e Edit, req string) {
 		setChange(n, ChangeOld, req)
 	case OpText:
 		if n, _, _, ok := locate(p, e.Node); ok {
+			keepWas(n)
 			n.Content = markRuns(n.Content, e.Was, e.Now, req)
 			setChange(n, ChangeChanged, req)
 		}
 	case OpAttrs:
 		if n, _, _, ok := locate(p, e.Node); ok {
+			keepWas(n)
 			if n.Attrs == nil {
 				n.Attrs = map[string]any{}
 			}
-			for k, v := range e.Attrs {
-				n.Attrs[k] = v
-			}
+			setAttrs(n, e.Attrs)
 			setChange(n, ChangeChanged, req)
 		}
 	}

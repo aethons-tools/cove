@@ -119,6 +119,10 @@ func TestChanges(t *testing.T) {
 		{"delete row", []Edit{deleteEdit(b, "p1", "n14")},
 			[]Change{{"p1", "n14", "removed", `removed row "Done" from the table under Statuses`}}},
 		{"add file", []Edit{{Op: OpAddFile, Path: "x.png"}}, nil},
+		{"quote with quotes", []Edit{{Op: OpInsert, Page: "p1", After: "n5", Content: ps("n63", `say "hi"`)}},
+			[]Change{{"p1", "n63", "added", `added paragraph "say "hi"" under Statuses`}}},
+		{"map attr", []Edit{attrsEdit(b, "p1", "n9", map[string]any{"meta": map[string]any{"a": 1}})},
+			[]Change{{"p1", "n9", "changed", `changed a code block under Setup: meta {"a":1}`}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

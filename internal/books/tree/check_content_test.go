@@ -54,6 +54,12 @@ func TestCheckDeadLinks(t *testing.T) {
 		{"remove page linked from as-is", dlBase(linkPara("n31", "page:p2")), func(b Pages) []Edit { return []Edit{removeP2(b)} }, "p3", "n31"},
 		{"remove page linked by title_link", dlBase(titlePara("n31", "page:p2")), func(b Pages) []Edit { return []Edit{removeP2(b)} }, "p3", "n31"},
 		{"delete heading linked from as-is", dlBase(linkPara("n31", "page:p1#n9")), func(b Pages) []Edit { return []Edit{delN9(b)} }, "p3", "n31"},
+		{"move linked heading to another page", dlBase(linkPara("n31", "page:p1#n9")), func(Pages) []Edit {
+			return []Edit{{Op: OpMove, Page: "p2", Node: "n9", After: "n21"}}
+		}, "p3", "n31"},
+		{"move linked heading within its page", dlBase(linkPara("n31", "page:p1#n9")), func(Pages) []Edit {
+			return []Edit{{Op: OpMove, Page: "p1", Node: "n9", After: "n1"}}
+		}, "", ""},
 		{"as-is dead link not this request's", dlBase(linkPara("n31", "page:p404")), func(Pages) []Edit { return []Edit{dlInsert(ps("n40", "x"))} }, "", ""},
 		{"title_link inserted dead", dlBase(), func(Pages) []Edit { return []Edit{dlInsert(titlePara("n40", "page:p404"))} }, "p1", "n40"},
 		{"title_link inserted live", dlBase(), func(Pages) []Edit { return []Edit{dlInsert(titlePara("n40", "page:p2"))} }, "", ""},

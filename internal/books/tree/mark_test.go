@@ -215,7 +215,9 @@ func TestToMarkdownMarks(t *testing.T) {
 		{"inline", one(textEdit("p1", "n2", []*Node{txt("the red fox")}, []*Node{txt("the blue fox")})), false,
 			"# Title\n\nthe :mf-del[red]{req=R1}:mf-ins[blue]{req=R1} fox\n\n| x |\n| --- |\n\ngone\n"},
 		{"table row", one(Edit{Op: OpInsert, Page: "p1", Parent: "n3", After: "n4", Content: row("n8", cell("n80", "y"))}), false,
-			"# Title\n\nthe red fox\n\n| x |\n| --- |\n<!-- mf-ins req=R1 --> | y |\n\ngone\n"},
+			"# Title\n\nthe red fox\n\n| x |\n| --- |\n| <!-- mf-ins req=R1 --> y |\n\ngone\n"},
+		{"table row with ids", one(Edit{Op: OpInsert, Page: "p1", Parent: "n3", After: "n4", Content: row("n8", cell("n80", "y"))}), true,
+			"# Title {#n1}\n\nthe red fox {#n2}\n\n<!-- {#n3} -->\n| {#n4} x {#n40} |\n| --- |\n| {#n8} <!-- mf-ins req=R1 --> y {#n80} |\n\ngone {#n5}\n"},
 		{"new block with ids", one(Edit{Op: OpInsert, Page: "p1", After: "n5", Content: ps("n7", "fresh")}), true,
 			"# Title {#n1}\n\nthe red fox {#n2}\n\n<!-- {#n3} -->\n| {#n4} x {#n40} |\n| --- |\n\ngone {#n5}\n\n:::mf-ins{req=R1}\nfresh {#n7}\n:::\n"},
 		{"inline with ids", one(textEdit("p1", "n2", []*Node{txt("the red fox")}, []*Node{txt("the blue fox")})), true,
@@ -293,4 +295,80 @@ func TestToMarkdownMarksListItem(t *testing.T) {
 	if got, w := ToMarkdown(ov.Pages["p1"], MarkdownOptions{}), "* a\n* b\n"; got != w {
 		t.Errorf("plain: %q", got)
 	}
+}
+
+func TestToMarkdownMarkedRowReparsesAsOneTable(t *testing.T) {
+	base := mkBase()
+	ov := MarkPages(base, []RequestEdits{{ID: "R1", Edits: []Edit{
+		{Op: OpInsert, Page: "p1", Parent: "n3", After: "n4", Content: row("n8", cell("n80", "y"))},
+		{Op: OpInsert, Page: "p1", Parent: "n3", After: "n8", Content: row("n9", cell("n90", "z"))},
+		{Op: OpDelete, Page: "p1", Node: "n4", Base: Hash(base["p1"].Doc.Content[2].Content[0])},
+	}}})
+	for _, ids := range []bool{false, true} {
+		md := ToMarkdown(ov.Pages["p1"], MarkdownOptions{IDs: ids, Marks: ov})
+		p, _ := FromMarkdown("arch", "a.md", md, &Counter{N: 1000}, nil)
+		var tables, rows int
+		for _, n := range p.Doc.Content {
+			if n.Type == TypeTable {
+				tables++
+				rows += len(n.Content)
+			}
+		}
+		if tables != 1 || rows != 3 || len(p.Doc.Content) != 4 {
+			t.Errorf("ids=%v: %d tables, %d rows, %d blocks from\n%s", ids, tables, rows, len(p.Doc.Content), md)
+		}
+	}
+}
+
+func TestToMarkdownMarksRawBlocks(t *testing.T) {
+	render := func(base Pages, e Edit) string {
+		ov := MarkPages(base, []RequestEdits{{ID: "R1", Edits: []Edit{e}}})
+		if len(ov.Problems) > 0 {
+			t.Fatal(ov.Problems)
+		}
+		return ToMarkdown(ov.Pages["p1"], MarkdownOptions{Marks: ov})
+	}
+	one := func(n *Node) Pages { return pagesOf(pg("p1", "a.md", doc(n))) }
+	html := func(raw string) *Node { return blockOf("n1", TypeHTMLBlock, map[string]any{"raw": raw}) }
+	tests := []struct {
+		name string
+		base Pages
+		e    Edit
+		want string
+	}{
+		{"code text", one(codeBlock("n1", "sh", "rm -rf build")),
+			textEdit("p1", "n1", []*Node{txt("rm -rf build")}, []*Node{txt("rm -rf dist")}),
+			":::mf-del{req=R1}\n```sh\nrm -rf build\n```\n:::\n\n:::mf-ins{req=R1}\n```sh\nrm -rf dist\n```\n:::\n"},
+		{"diagram text", one(diagram("n1", "flow", "A-->B")),
+			textEdit("p1", "n1", []*Node{txt("A-->B")}, []*Node{txt("A-->C")}),
+			":::mf-del{req=R1}\n```mermaid alt=\"flow\"\nA-->B\n```\n:::\n\n:::mf-ins{req=R1}\n```mermaid alt=\"flow\"\nA-->C\n```\n:::\n"},
+		{"code language", one(codeBlock("n1", "sh", "ls")),
+			Edit{Op: OpAttrs, Page: "p1", Node: "n1", Attrs: map[string]any{"language": "bash"}, Base: hashAttrs(map[string]any{"language": "sh"}, []string{"language"})},
+			":::mf-del{req=R1}\n```sh\nls\n```\n:::\n\n:::mf-ins{req=R1}\n```bash\nls\n```\n:::\n"},
+		{"html raw", one(html("<div>a</div>")),
+			Edit{Op: OpAttrs, Page: "p1", Node: "n1", Attrs: map[string]any{"raw": "<div>b</div>"}, Base: hashAttrs(map[string]any{"raw": "<div>a</div>"}, []string{"raw"})},
+			":::mf-del{req=R1}\n<div>a</div>\n:::\n\n:::mf-ins{req=R1}\n<div>b</div>\n:::\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := render(tt.base, tt.e); got != tt.want {
+				t.Errorf("\n got  %q\n want %q", got, tt.want)
+			}
+		})
+	}
+
+	t.Run("a changed then deleted code block shows its last text", func(t *testing.T) {
+		base := one(codeBlock("n1", "sh", "rm -rf build"))
+		ov := MarkPages(base, []RequestEdits{
+			{ID: "R1", Edits: []Edit{textEdit("p1", "n1", []*Node{txt("rm -rf build")}, []*Node{txt("rm -rf dist")})}},
+			{ID: "R2", Edits: []Edit{{Op: OpDelete, Page: "p1", Node: "n1", Base: Hash(codeBlock("n1", "sh", "rm -rf dist"))}}},
+		})
+		if len(ov.Problems) > 0 {
+			t.Fatal(ov.Problems)
+		}
+		want := ":::mf-del{req=R2}\n```sh\nrm -rf dist\n```\n:::\n"
+		if got := ToMarkdown(ov.Pages["p1"], MarkdownOptions{Marks: ov}); got != want {
+			t.Errorf("\n got  %q\n want %q", got, want)
+		}
+	})
 }

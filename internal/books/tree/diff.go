@@ -3,6 +3,7 @@ package tree
 import (
 	"slices"
 	"sort"
+	"strconv"
 )
 
 // AssignIDs gives every block in goal that lacks an id a fresh one from ids,
@@ -14,9 +15,12 @@ import (
 // page whose parent matches; else the first on that page; an id base never
 // had keeps its first occurrence. Blocks are judged in preorder, in page-id
 // order, and a block under a copy sees its parent's fresh id, so a pasted
-// subtree is wholly new. AssignIDs changes goal only.
+// subtree is wholly new. A block whose id fails IDPattern, or whose type
+// differs from the type of base's block with that id, gets a fresh id too:
+// no edit changes a block's type, so it is a new block. AssignIDs changes
+// goal only.
 func AssignIDs(goal, base Pages, ids IDs) {
-	type where struct{ page, parent, prev string }
+	type where struct{ page, parent, prev, typ string }
 	baseAt := map[string]where{}
 	for _, pid := range sortedPageIDs(base) {
 		if base[pid].Doc == nil {
@@ -30,7 +34,7 @@ func AssignIDs(goal, base Pages, ids IDs) {
 					continue
 				}
 				if id := c.ID(); id != "" {
-					baseAt[id] = where{pid, parentID, prev}
+					baseAt[id] = where{pid, parentID, prev, c.Type}
 					prev = id
 				}
 				walk(c, pid, c.ID())
@@ -47,6 +51,15 @@ func AssignIDs(goal, base Pages, ids IDs) {
 	}
 	var order []*occ
 	byID := map[string][]*occ{}
+	bad := map[*Node]bool{} // an id goal can't keep, whatever its copies
+	badID := func(c *Node) bool {
+		id := c.ID()
+		if id == "" {
+			return false
+		}
+		b, ok := baseAt[id]
+		return !idRE.MatchString(id) || ok && b.typ != c.Type
+	}
 	for _, pid := range sortedPageIDs(goal) {
 		if goal[pid].Doc == nil {
 			continue
@@ -60,7 +73,9 @@ func AssignIDs(goal, base Pages, ids IDs) {
 				}
 				o := &occ{node: c, page: pid, parent: up, prev: prev}
 				order = append(order, o)
-				if id := c.ID(); id != "" {
+				if badID(c) {
+					bad[c] = true
+				} else if id := c.ID(); id != "" {
 					byID[id] = append(byID[id], o)
 				}
 				prev = c
@@ -120,7 +135,7 @@ func AssignIDs(goal, base Pages, ids IDs) {
 		id := n.ID()
 		var v bool
 		switch {
-		case id == "":
+		case id == "" || bad[n]:
 		case len(byID[id]) == 1:
 			v = true
 		default:
@@ -150,7 +165,8 @@ func AssignIDs(goal, base Pages, ids IDs) {
 // goes and emits it only when Apply's rules accept it, so Base hashes are
 // taken from the tree the edit meets and Apply(base, Diff(base, goal)) is
 // goal. An edit that no tree can accept is left out; a page added or moved onto the
-// path of a page that is removed waits for the removal. Diff changes neither argument.
+// path of a page that is removed waits for the removal; pages that swap paths
+// go by way of a free path. Diff changes neither argument.
 func Diff(base, goal Pages) []Edit {
 	d := &differ{w: clonePages(base), goal: goal, fresh: map[string]bool{}, freshDoc: map[string]bool{}, inGoal: map[string]bool{}}
 	d.index()
@@ -200,6 +216,22 @@ func Diff(base, goal Pages) []Edit {
 		d.page(g, &deferred)
 	}
 	retry()
+	// Moves left waiting go round a cycle (two pages swap paths): move a
+	// page in the way to a free path, so the waiting move can go, then its own.
+	for len(deferred) > 0 {
+		q := d.holder(deferred[0])
+		if q == nil || goal[q.ID] == nil {
+			break
+		}
+		if !d.emit(Edit{Op: OpMovePage, Page: q.ID, Book: q.Book, Path: d.freePath(q.Book, q.Path)}) {
+			break
+		}
+		n := len(deferred)
+		retry()
+		if len(deferred) >= n {
+			break
+		}
+	}
 	d.deletes()
 	return d.edits
 }
@@ -223,37 +255,96 @@ type differ struct {
 	pending  []*Page // goal pages whose add-page waits for a removed page's path
 }
 
-// index rebuilds at from the working copy.
+// index builds at from the working copy.
 func (d *differ) index() {
 	d.at = map[string]spot{}
 	for pid, p := range d.w {
-		if p.Doc == nil {
+		if p.Doc != nil {
+			d.indexKids(pid, p.Doc, "")
+		}
+	}
+}
+
+// indexKids records where the block descendants of n (id parentID, "" for
+// a doc) are: on page pid.
+func (d *differ) indexKids(pid string, n *Node, parentID string) {
+	for _, c := range n.Content {
+		if isInline(c) {
 			continue
 		}
-		var walk func(n *Node, parentID string)
-		walk = func(n *Node, parentID string) {
-			for _, c := range n.Content {
-				if isInline(c) {
-					continue
-				}
-				d.at[c.ID()] = spot{pid, parentID, c}
-				walk(c, c.ID())
-			}
+		d.at[c.ID()] = spot{pid, parentID, c}
+		d.indexKids(pid, c, c.ID())
+	}
+}
+
+// unindex forgets n's block subtree.
+func (d *differ) unindex(n *Node) {
+	for _, id := range blockIDs(n) {
+		delete(d.at, id)
+	}
+}
+
+// holder is the page of the working copy at move-page e's book and path.
+func (d *differ) holder(e Edit) *Page {
+	for _, pid := range sortedPageIDs(d.w) {
+		if q := d.w[pid]; pid != e.Page && q.Book == e.Book && q.Path == e.Path {
+			return q
 		}
-		walk(p.Doc, "")
+	}
+	return nil
+}
+
+// freePath is a path in book, made from path, that no page of the working
+// copy holds.
+func (d *differ) freePath(book, path string) string {
+	taken := map[string]bool{}
+	for _, q := range d.w {
+		if q.Book == book {
+			taken[q.Path] = true
+		}
+	}
+	for i := 1; ; i++ {
+		p := path + ".swap"
+		if i > 1 {
+			p += strconv.Itoa(i)
+		}
+		if !taken[p] {
+			return p
+		}
 	}
 }
 
 // emit applies e to the working copy and records it; false when Apply's
 // rules refuse it.
 func (d *differ) emit(e Edit) bool {
+	var gone *Node // what a delete or remove-page takes out
+	switch e.Op {
+	case OpDelete:
+		gone = d.at[e.Node].node
+	case OpRemovePage:
+		if p := d.w[e.Page]; p != nil {
+			gone = p.Doc
+		}
+	}
 	if applyOne(d.w, e) != nil {
 		return false
 	}
 	d.edits = append(d.edits, e)
+	// Keep at up to date with the working copy.
 	switch e.Op {
-	case OpInsert, OpDelete, OpMove, OpAddPage, OpRemovePage:
-		d.index()
+	case OpDelete, OpRemovePage:
+		d.unindex(gone)
+	case OpInsert:
+		if n, _, _, ok := locate(d.w[e.Page], e.Content.ID()); ok {
+			d.at[n.ID()] = spot{e.Page, e.Parent, n}
+			d.indexKids(e.Page, n, n.ID())
+		}
+	case OpMove:
+		n := d.at[e.Node].node
+		d.at[e.Node] = spot{e.Page, e.Parent, n}
+		d.indexKids(e.Page, n, e.Node)
+	case OpAddPage:
+		d.indexKids(e.Page, d.w[e.Page].Doc, "")
 	}
 	return true
 }

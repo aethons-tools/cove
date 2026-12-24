@@ -1,6 +1,7 @@
 package tree
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"sort"
@@ -325,7 +326,7 @@ func (g *changeGroup) nodeChange(base, goal Pages) Change {
 	var b strings.Builder
 	b.WriteString(verb + " ")
 	if quote != "" {
-		fmt.Fprintf(&b, "%s %q", noun, quote)
+		fmt.Fprintf(&b, "%s \"%s\"", noun, quote)
 	} else {
 		b.WriteString(aOrAn(noun) + " " + noun)
 	}
@@ -386,8 +387,13 @@ func attrsSuffix(noun string, attrs map[string]any) string {
 	parts := make([]string, len(keys))
 	for i, k := range keys {
 		v := "none"
-		if attrs[k] != nil {
-			v = cutQuote(fmt.Sprint(attrs[k]))
+		switch a := attrs[k].(type) {
+		case nil:
+		case map[string]any, []any:
+			j, _ := json.Marshal(a) // attrs are JSON values; a map's keys sort
+			v = cutQuote(string(j))
+		default:
+			v = cutQuote(fmt.Sprint(a))
 		}
 		parts[i] = k + " " + v
 	}
@@ -441,6 +447,9 @@ func nounOf(typ string) string {
 
 // aOrAn is "a" or "an" for noun.
 func aOrAn(noun string) string {
+	if noun == "" {
+		return "a"
+	}
 	if strings.HasPrefix(noun, "HTML") || strings.ContainsRune("aeiou", rune(noun[0])) {
 		return "an"
 	}

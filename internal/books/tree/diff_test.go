@@ -3,6 +3,7 @@ package tree
 import (
 	"fmt"
 	"io/fs"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -132,8 +133,10 @@ func diffCases() []diffCase {
 		{"attrs", one(heading("n1", 1, "A")), pagesOf(pg("p1", "a.md", doc(heading("n1", 2, "A")))),
 			[]Edit{{Op: OpAttrs, Page: "p1", Node: "n1", Attrs: map[string]any{"level": 2}, Base: hashAttrs(map[string]any{"level": 1}, []string{"level"})}}},
 		{"removed attr", one(bullets("n1", blockOf("n2", TypeListItem, map[string]any{"checked": true}, ps("n3", "a")))),
-			one(bullets("n1", blockOf("n2", TypeListItem, map[string]any{"checked": nil}, ps("n3", "a")))),
+			one(bullets("n1", blockOf("n2", TypeListItem, nil, ps("n3", "a")))),
 			[]Edit{{Op: OpAttrs, Page: "p1", Node: "n2", Attrs: map[string]any{"checked": nil}, Base: hashAttrs(map[string]any{"checked": true}, []string{"checked"})}}},
+		{"removed code language", one(codeBlock("n1", "go", "x")), one(&Node{Type: TypeCodeBlock, Attrs: map[string]any{"id": "n1"}, Content: []*Node{txt("x")}}),
+			[]Edit{{Op: OpAttrs, Page: "p1", Node: "n1", Attrs: map[string]any{"language": nil}, Base: hashAttrs(map[string]any{"language": "go"}, []string{"language"})}}},
 		{"text and attrs", one(heading("n1", 2, "A")), one(heading("n1", 3, "B")),
 			[]Edit{{Op: OpAttrs, Page: "p1", Node: "n1", Attrs: map[string]any{"level": 3}, Base: hashAttrs(map[string]any{"level": 2}, []string{"level"})},
 				{Op: OpText, Page: "p1", Node: "n1", Was: runs("A"), Now: runs("B"), Base: hashRuns(runs("A"))}}},
@@ -369,4 +372,76 @@ func TestDiffRoundTripOntoRemovedPagePath(t *testing.T) {
 			samePages(t, got, c.goal)
 		})
 	}
+}
+
+func TestAssignIDsTypeChangeIsANewBlock(t *testing.T) {
+	for _, c := range []struct {
+		name       string
+		base, goal *Node
+	}{
+		{"paragraph to heading", ps("n2", "Setup steps"), heading("n2", 2, "Setup steps")},
+		{"bullet to ordered list", bullets("n1", item("n2", ps("n3", "a"))),
+			blockOf("n1", TypeOrderedList, map[string]any{"start": 1}, item("n2", ps("n3", "a")))},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			base := pagesOf(pg("p1", "a.md", doc(c.base)))
+			goal := pagesOf(pg("p1", "a.md", doc(c.goal)))
+			AssignIDs(goal, base, &seqIDs{})
+			top := goal["p1"].Doc.Content[0]
+			if top.ID() == c.base.ID() {
+				t.Errorf("the %s kept base's %s id %s", top.Type, c.base.Type, top.ID())
+			}
+			got, probs := Apply(base, Diff(base, goal))
+			if len(probs) > 0 {
+				t.Errorf("problems: %v", probs)
+			}
+			samePages(t, got, goal)
+		})
+	}
+}
+
+func TestAssignIDsReplacesMalformedIDs(t *testing.T) {
+	base := pagesOf(pg("p1", "a.md", doc(ps("n1", "a"))))
+	goal := pagesOf(pg("p1", "a.md", doc(ps("n1", "a"), ps("has space", "b"))))
+	AssignIDs(goal, base, &seqIDs{})
+	if id := goal["p1"].Doc.Content[1].ID(); !idRE.MatchString(id) {
+		t.Fatalf("id = %q", id)
+	}
+	got, probs := Apply(base, Diff(base, goal))
+	if len(probs) > 0 {
+		t.Errorf("problems: %v", probs)
+	}
+	samePages(t, got, goal)
+}
+
+func TestDiffSwapsPagePaths(t *testing.T) {
+	base := pagesOf(pg("p1", "a.md", doc(ps("n1", "one"))), pg("p2", "b.md", doc(ps("n2", "two"))))
+	goal := mutated(base, func(g Pages) { g["p1"].Path, g["p2"].Path = "b.md", "a.md" })
+	edits := Diff(base, goal)
+	got, probs := Apply(base, edits)
+	if len(probs) > 0 {
+		t.Errorf("problems: %v", probs)
+	}
+	samePages(t, got, goal)
+	for _, p := range []string{"p1", "p2", "p3"} {
+		if q := goal[p]; q != nil && got[p].Path != q.Path {
+			t.Errorf("%s at %s, want %s; edits %s", p, got[p].Path, q.Path, mustJSON(t, edits))
+		}
+	}
+}
+
+func TestDiffReversesManyBlocks(t *testing.T) {
+	var blocks []*Node
+	for i := range 600 {
+		blocks = append(blocks, ps(fmt.Sprintf("n%d", i+1), fmt.Sprintf("b%d", i)))
+	}
+	base := pagesOf(pg("p1", "a.md", doc(blocks...)))
+	rev := slices.Clone(blocks)
+	slices.Reverse(rev)
+	goal := pagesOf(pg("p1", "a.md", doc(rev...)), pg("p2", "b.md", doc(ps("n9999", "new"))))
+	got, probs := Apply(base, Diff(base, goal))
+	if len(probs) > 0 {
+		t.Errorf("problems: %v", probs)
+	}
+	samePages(t, got, goal)
 }

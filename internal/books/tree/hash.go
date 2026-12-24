@@ -24,14 +24,20 @@ func hashOf(v any) string {
 // Hash is the hash of a node's whole subtree (books-edits.md, "Base hashes").
 func Hash(n *Node) string { return hashOf(n) }
 
-// PageHash is the hash of a page's book, path, front matter and doc (books-edits.md, "Base hashes").
+// PageHash is the hash of a page's book, path, front matter and doc
+// (books-edits.md, "Base hashes"). An empty front hashes as a nil one, as
+// JSON reloads it.
 func PageHash(p *Page) string {
+	front := p.Front
+	if len(front) == 0 {
+		front = nil
+	}
 	return hashOf(struct {
 		Book  string
 		Path  string
 		Front []Field
 		Doc   *Node
-	}{p.Book, p.Path, p.Front, p.Doc})
+	}{p.Book, p.Path, front, p.Doc})
 }
 
 // hashRuns hashes a list of inline nodes.

@@ -40,8 +40,7 @@ func Rebase(edits []Edit, oldBase, newBase Pages) ([]Edit, []Problem) {
 			out = append(out, cloneEdit(e))
 		case drop:
 		default:
-			out = append(out, kept)
-			applyOne(w, kept)
+			out = append(out, kept) // rebaseOne applied it to w
 		}
 		applyOne(o, e) // the old tree keeps following the original edits
 	}
@@ -50,18 +49,19 @@ func Rebase(edits []Edit, oldBase, newBase Pages) ([]Edit, []Problem) {
 
 // rebaseOne decides one edit against the working trees: the edit to keep
 // (rewritten when needed), whether to drop it, or the problem that keeps it
-// unchanged.
+// unchanged. It applies the kept edit to w; applyOne leaves w as it was
+// when it refuses an edit, so a refused try needs no copy of w.
 func rebaseOne(o, w Pages, e Edit) (kept Edit, drop bool, pr *Problem) {
-	if applyOne(clonePages(w), e) == nil {
+	failed := applyOne(w, e)
+	if failed == nil {
 		return cloneEdit(e), false, nil
 	}
 	tryAgain := func(r Edit) (Edit, bool, *Problem) {
-		if pr := applyOne(clonePages(w), r); pr != nil {
+		if pr := applyOne(w, r); pr != nil {
 			return Edit{}, false, pr
 		}
 		return r, false, nil
 	}
-	failed := applyOne(clonePages(w), e)
 	if failed.Code == "bad-edit" {
 		return Edit{}, false, failed
 	}
@@ -106,7 +106,7 @@ func rebaseOne(o, w Pages, e Edit) (kept Edit, drop bool, pr *Problem) {
 			return Edit{}, false, &s
 		}
 		r := cloneEdit(e)
-		r.Was, r.Now = cloneRuns(cur), normRuns(merged)
+		r.Was, r.Now = cloneRuns(cur), cloneRuns(merged) // merged shares marks with e
 		r.Base = hashRuns(r.Was)
 		return tryAgain(r)
 	case OpDelete:

@@ -47,3 +47,12 @@ func TestPageHash(t *testing.T) {
 		}
 	}
 }
+
+func TestPageHashEmptyFrontIsNil(t *testing.T) {
+	a := pg("p1", "a.md", doc(heading("n1", 1, "A")))
+	b := clonePages(pagesOf(a))["p1"]
+	a.Front, b.Front = []Field{}, nil
+	if PageHash(a) != PageHash(b) {
+		t.Error("an empty front hashes unlike a nil one")
+	}
+}

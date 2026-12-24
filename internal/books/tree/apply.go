@@ -108,6 +108,22 @@ func valueSafe(v any) bool {
 	return false
 }
 
+// shapeOf reports a null child or a node with no type in n's subtree.
+func shapeOf(n *Node) string {
+	if n.Type == "" {
+		return "a node has no type"
+	}
+	for _, c := range n.Content {
+		if c == nil {
+			return "a child is null"
+		}
+		if why := shapeOf(c); why != "" {
+			return why
+		}
+	}
+	return ""
+}
+
 // usedIDs is the set of block ids in use in ps.
 func usedIDs(ps Pages) map[string]bool {
 	used := map[string]bool{}
@@ -124,6 +140,9 @@ func usedIDs(ps Pages) map[string]bool {
 // checkContent reports why content can't be added to ps: every block needs a
 // fresh, well-formed id, unused in ps and unique within content.
 func checkContent(ps Pages, content *Node) string {
+	if why := shapeOf(content); why != "" {
+		return why
+	}
 	if !jsonSafe(content) {
 		return "an attribute is not a plain value"
 	}
@@ -164,7 +183,7 @@ func titleOf(doc *Node) string {
 		return ""
 	}
 	for _, n := range doc.Content {
-		if n.Type == TypeHeading && n.AttrInt("level") == 1 {
+		if n != nil && n.Type == TypeHeading && n.AttrInt("level") == 1 {
 			return strings.TrimSpace(HeadingText(n))
 		}
 	}
@@ -418,11 +437,22 @@ func editNode(p *Page, e Edit) *Problem {
 		if node.Attrs == nil {
 			node.Attrs = map[string]any{}
 		}
-		for k, v := range e.Attrs {
-			node.Attrs[k] = v
-		}
+		setAttrs(node, e.Attrs)
 	}
 	return nil
+}
+
+// setAttrs sets each of attrs on n. A nil value deletes the key, except a
+// key the schema gives n's type with a null default (a list item's
+// checked), which it sets to null, as NewNode does.
+func setAttrs(n *Node, attrs map[string]any) {
+	for k, v := range attrs {
+		if d, ok := schema[n.Type].attrs[k]; v == nil && !(ok && d == nil) {
+			delete(n.Attrs, k)
+		} else {
+			n.Attrs[k] = cloneValue(v)
+		}
+	}
 }
 
 func applyFront(p *Page, e Edit) *Problem {
