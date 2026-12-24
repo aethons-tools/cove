@@ -42,16 +42,18 @@ func (s *BookSettings) Put(ctx context.Context, p Project, b BookPut) (books.Tre
 	}
 	defer unlock()
 
-	if _, err := s.Trees.Model(ctx, id); errors.Is(err, books.ErrNotFound) {
-		if err := s.Trees.CreateBookSet(ctx, id); err != nil && !errors.Is(err, books.ErrExists) {
-			return books.TreeBook{}, err
-		}
-	} else if err != nil {
+	// A project with no book set gets one, but only once the put is known
+	// good: a refused put changes nothing (CreateBookSet can't be undone).
+	var all []books.TreeBook
+	_, err = s.Trees.Model(ctx, id)
+	fresh := errors.Is(err, books.ErrNotFound)
+	if err != nil && !fresh {
 		return books.TreeBook{}, err
 	}
-	all, err := s.Trees.TreeBooks(ctx, id)
-	if err != nil {
-		return books.TreeBook{}, err
+	if !fresh {
+		if all, err = s.Trees.TreeBooks(ctx, id); err != nil {
+			return books.TreeBook{}, err
+		}
 	}
 	out := books.TreeBook{Folder: b.Folder}
 	found := false
@@ -80,6 +82,14 @@ func (s *BookSettings) Put(ctx context.Context, p Project, b BookPut) (books.Tre
 	}
 	if !found && (out.Name == "" || out.Title == "") {
 		return books.TreeBook{}, fmt.Errorf("%w: a new book %q needs a name and a title", books.ErrInvalid, b.Folder)
+	}
+	if fresh {
+		if err := books.ValidateTree([]books.TreeBook{out}, nil, nil, nil); err != nil {
+			return books.TreeBook{}, err
+		}
+		if err := s.Trees.CreateBookSet(ctx, id); err != nil && !errors.Is(err, books.ErrExists) {
+			return books.TreeBook{}, err
+		}
 	}
 	if err := s.Trees.PutBook(ctx, id, out); err != nil {
 		return books.TreeBook{}, err

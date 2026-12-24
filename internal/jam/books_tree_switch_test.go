@@ -192,3 +192,36 @@ func TestBooksSwitchHoldsTheLock(t *testing.T) {
 		t.Errorf("model = %q", m)
 	}
 }
+
+// A conversion the store would refuse (here a label ValidateTree refuses)
+// is an error problem in the dry run, and the apply is ErrSwitchProblems.
+func TestBooksSwitchInvalidTree(t *testing.T) {
+	f := newSwitchFixture(t, switchReq)
+	ctx := context.Background()
+	set := books.Set{Commit: c1, Books: []books.BookFiles{{
+		Book:  books.Book{Name: "help", Folder: "help", Label: "help", Config: []byte("name: help\ntitle: Help\n")},
+		Files: []books.File{{Path: "start.md", Data: []byte(reqStart)}},
+	}}}
+	if _, err := f.books.Replace(ctx, string(f.project.ID), set); err != nil {
+		t.Fatal(err)
+	}
+	invalid := func(rep TreeSwitchReport) bool {
+		for _, p := range rep.Problems {
+			if p.Code == "invalid-tree" && p.Level == "error" {
+				return true
+			}
+		}
+		return false
+	}
+	rep, err := f.sw.Switch(ctx, "acme", false)
+	if err != nil || !invalid(rep) {
+		t.Fatalf("dry run = %+v, %v; want an invalid-tree error problem", rep, err)
+	}
+	rep, err = f.sw.Switch(ctx, "acme", true)
+	if !errors.Is(err, ErrSwitchProblems) || !invalid(rep) || rep.Switched {
+		t.Fatalf("apply = %+v, %v; want ErrSwitchProblems with invalid-tree", rep, err)
+	}
+	if m := f.model(t); m != books.ModelMarks {
+		t.Errorf("model = %q; want marks", m)
+	}
+}

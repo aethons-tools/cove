@@ -89,7 +89,7 @@ func treeBooksQ(ctx context.Context, q pgQuerier, project string) ([]books.TreeB
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (books.TreeBook, error) {
+	return orNil(pgx.CollectRows(rows, func(r pgx.CollectableRow) (books.TreeBook, error) {
 		var b books.TreeBook
 		var nav, areas []byte
 		if err := r.Scan(&b.Folder, &b.Name, &b.Title, &b.Label, &nav, &areas, &b.Public); err != nil {
@@ -105,7 +105,16 @@ func treeBooksQ(ctx context.Context, q pgQuerier, project string) ([]books.TreeB
 			b.InternalAreas = nil
 		}
 		return b, nil
-	})
+	}))
+}
+
+// orNil is CollectRows' result with an empty list as nil, as the TreeReader
+// contract reads it back (pgx collects into an empty, non-nil slice).
+func orNil[T any](out []T, err error) ([]T, error) {
+	if len(out) == 0 {
+		return nil, err
+	}
+	return out, err
 }
 
 // TreeBooks implements books.TreeReader.
@@ -126,14 +135,14 @@ func treePagesQ(ctx context.Context, q pgQuerier, project, where string, args ..
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (tree.Page, error) {
+	return orNil(pgx.CollectRows(rows, func(r pgx.CollectableRow) (tree.Page, error) {
 		var p tree.Page
 		var front, doc []byte
 		if err := r.Scan(&p.ID, &p.Book, &p.Path, &p.Label, &p.Title, &front, &doc); err != nil {
 			return p, err
 		}
 		return unmarshalPage(p, front, doc)
-	})
+	}))
 }
 
 // unmarshalPage fills in p's front matter and doc from their JSON.
@@ -210,7 +219,7 @@ func (r pgBookReader) TreePagesAt(ctx context.Context, project string, revision 
 		if err != nil {
 			return err
 		}
-		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (tree.Page, error) {
+		out, err = orNil(pgx.CollectRows(rows, func(r pgx.CollectableRow) (tree.Page, error) {
 			var j []byte
 			var p tree.Page
 			if err := r.Scan(&j); err != nil {
@@ -223,7 +232,7 @@ func (r pgBookReader) TreePagesAt(ctx context.Context, project string, revision 
 				p.Front = nil
 			}
 			return p, nil
-		})
+		}))
 		return err
 	})
 	return out, err
@@ -249,14 +258,14 @@ func (r pgBookReader) TreeFiles(ctx context.Context, project, folder string) ([]
 		if err != nil {
 			return err
 		}
-		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (books.File, error) {
+		out, err = orNil(pgx.CollectRows(rows, func(r pgx.CollectableRow) (books.File, error) {
 			var f books.File
 			err := r.Scan(&f.Path, &f.Data)
 			if len(f.Data) == 0 {
 				f.Data = nil
 			}
 			return f, err
-		})
+		}))
 		return err
 	})
 	return out, err

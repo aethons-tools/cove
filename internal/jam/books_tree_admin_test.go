@@ -3,6 +3,7 @@ package jam
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -88,6 +89,16 @@ func TestAdminPutBook(t *testing.T) {
 	url := ts.URL + "/admin/books/acme/books/help"
 	s := func(v string) *string { return &v }
 	yes := true
+
+	// A refused put on a project with no books leaves it with none.
+	for _, bad := range []BookPut{{Name: s("help")}, {Name: s("help"), Title: s("Help"), Label: s("help")}} {
+		if code := adminCall(t, "PUT", url, bad, nil); code != 422 {
+			t.Fatalf("bad first put %+v: %d, want 422", bad, code)
+		}
+		if _, err := b.Model(t.Context(), mustProjectID(t, store)); !errors.Is(err, books.ErrNotFound) {
+			t.Fatalf("after a refused put, Model err = %v, want ErrNotFound", err)
+		}
+	}
 
 	var got books.TreeBook
 	full := BookPut{Name: s("help"), Title: s("Help"), Label: s("help/"), InternalAreas: &[]string{"ops"},

@@ -158,8 +158,9 @@ func RunTree(t *testing.T, newStore func(t *testing.T) Stores) {
 		if rev, err := s.AsIsRevision(ctx, prj); err != nil || rev != 0 {
 			t.Errorf("AsIsRevision = %d, %v; want 0", rev, err)
 		}
-		if bs, err := s.TreeBooks(ctx, prj); err != nil || len(bs) != 0 {
-			t.Errorf("TreeBooks = %+v, %v; want none", bs, err)
+		// An empty list reads back as nil (same can't tell nil from empty).
+		if bs, err := s.TreeBooks(ctx, prj); err != nil || bs != nil {
+			t.Errorf("TreeBooks = %#v, %v; want nil", bs, err)
 		}
 		if c, err := s.Commit(ctx, prj); err != nil || c != "" {
 			t.Errorf("Commit = %q, %v; want none", c, err)
@@ -180,6 +181,12 @@ func RunTree(t *testing.T, newStore func(t *testing.T) Stores) {
 			t.Fatal(err)
 		}
 		same(t, "TreeBooks", mustTreeBooks(t, s), []books.TreeBook{help})
+		if ps, err := s.TreePages(ctx, prj, "help"); err != nil || ps != nil {
+			t.Errorf("TreePages(help) = %#v, %v; want nil", ps, err)
+		}
+		if fs, err := s.TreeFiles(ctx, prj, "help"); err != nil || fs != nil {
+			t.Errorf("TreeFiles(help) = %#v, %v; want nil", fs, err)
+		}
 		help.Title = "Help two"
 		if err := s.PutBook(ctx, prj, help); err != nil {
 			t.Fatal(err)

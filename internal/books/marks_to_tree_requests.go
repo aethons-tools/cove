@@ -322,7 +322,7 @@ func requestEdits(id string, marks anchors.Books, asIs tree.Pages, asIsNav map[s
 				continue
 			}
 			seen = true
-			entries, _ := navEntries(folder, navPath, anchors.StripMarks(raw), goalResolver)
+			entries, _ := navEntries(folder, navPath, anchors.StripMarks(raw), goalResolver, goal)
 			nav = append(nav, entries...)
 		}
 		if seen && NavHash(nav) != NavHash(baseNav[folder]) {
