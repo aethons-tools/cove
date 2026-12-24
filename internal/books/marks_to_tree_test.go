@@ -233,3 +233,30 @@ func TestMarksToTreeBadBook(t *testing.T) {
 		t.Errorf("bad-book = %+v", got)
 	}
 }
+
+// A nav entry naming another book's page is dropped with an info, so the
+// conversion passes ValidateTree, which a switch's store runs.
+func TestMarksToTreeNavOtherBook(t *testing.T) {
+	set := treeSet("name: jam\ntitle: Jam\nnav: [nav.md]\n", map[string]string{
+		"nav.md":   "* [Start](start.md)\n* [Arch](../architecture/index.md)\n",
+		"start.md": "# Start\n",
+	})
+	set.Books = append(set.Books, books.BookFiles{
+		Book:  books.Book{Name: "arch", Folder: "architecture", Config: []byte("name: arch\ntitle: Architecture\n")},
+		Files: []books.File{{Path: "index.md", Data: []byte("# Architecture\n")}},
+	})
+	ts, problems := books.MarksToTree(set, &tree.Counter{})
+	start := pageAt(t, ts, "help", "start.md")
+	if len(ts.Books) != 2 || ts.Books[1].Folder != "help" {
+		t.Fatalf("books = %+v, want architecture then help", ts.Books)
+	}
+	if nav := ts.Books[1].Nav; len(nav) != 1 || nav[0].Page != start.ID {
+		t.Errorf("help nav = %+v, want only Start", nav)
+	}
+	if got := codes(problems, "nav-entry"); len(got) != 1 || !strings.Contains(got[0].Message, "Arch") {
+		t.Errorf("nav-entry problems = %+v, want one naming Arch", got)
+	}
+	if err := books.ValidateTree(ts.Books, ts.Pages, ts.Files, ts.Requests); err != nil {
+		t.Errorf("ValidateTree: %v", err)
+	}
+}

@@ -48,7 +48,8 @@ func (s *BooksSwitch) log() *slog.Logger {
 // set and the conversion has no error problems, stores it. An unknown
 // project, or one with no books, is books.ErrNotFound; one already on the
 // block model is books.ErrModel; a conversion with errors is
-// ErrSwitchProblems, with the report.
+// ErrSwitchProblems, with the report; so is a set the store refuses as
+// invalid (ValidateTree's failure is one of the report's error problems).
 func (s *BooksSwitch) Switch(ctx context.Context, project string, apply bool) (TreeSwitchReport, error) {
 	p, ok := s.Store.GetProject(project)
 	if !ok {
@@ -74,6 +75,10 @@ func (s *BooksSwitch) Switch(ctx context.Context, project string, apply bool) (T
 	// A marks project holds no tree ids, so the counter starts at zero;
 	// SwitchToTree sets the project's next id past the result's.
 	ts, problems := books.MarksToTree(set, &tree.Counter{})
+	// The store refuses what ValidateTree refuses: the dry run reports it.
+	if err := books.ValidateTree(ts.Books, ts.Pages, ts.Files, ts.Requests); err != nil {
+		problems = append(problems, tree.Problem{Level: "error", Code: "invalid-tree", Message: err.Error()})
+	}
 	rep.Problems = problems
 	rep.Pages = len(ts.Pages)
 	var findings []books.Finding
@@ -97,6 +102,10 @@ func (s *BooksSwitch) Switch(ctx context.Context, project string, apply bool) (T
 		}
 	}
 	if err := s.Trees.SwitchToTree(ctx, id, ts.Books, ts.Pages, ts.Files, ts.Requests); err != nil {
+		if errors.Is(err, books.ErrInvalid) || errors.Is(err, books.ErrExists) {
+			rep.Problems = append(rep.Problems, tree.Problem{Level: "error", Code: "invalid-tree", Message: err.Error()})
+			return rep, fmt.Errorf("%w: %w", ErrSwitchProblems, err)
+		}
 		return rep, err
 	}
 	rep.Switched = true

@@ -111,8 +111,10 @@ func cmdBooksPutBook(args []string, stdout, stderr io.Writer) int {
 			b.Public = public
 		case "internal-areas":
 			list := []string{}
-			if *areas != "" {
-				list = strings.Split(*areas, ",")
+			for _, a := range strings.Split(*areas, ",") {
+				if a = strings.TrimSpace(a); a != "" {
+					list = append(list, a)
+				}
 			}
 			b.InternalAreas = &list
 		}
