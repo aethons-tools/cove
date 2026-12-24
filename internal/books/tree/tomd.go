@@ -418,11 +418,11 @@ func (w *writer) code(n *Node) []string {
 }
 
 // altInfo writes a diagram's alt as the Books view's diagrams.ts altOf reads
-// it: alt="…", or alt='…' when the alt holds a ". An alt can't hold both
-// (Validate reports it). The fence info's backslash escapes and character
-// references are decoded before the alt is read, so a \ before ASCII
-// punctuation (the closing quote too) and an & that starts a reference are
-// written \\ and \&.
+// it: alt="…", or alt='…' when the alt holds a ". Validate reports an alt
+// with both quotes, outer white space, a line break or a backtick. The fence
+// info's backslash escapes and character references are decoded before the
+// alt is read, so a \ before ASCII punctuation (the closing quote too) and an
+// & that starts a reference are written \\ and \&.
 func altInfo(alt string) string {
 	q := byte('"')
 	if strings.IndexByte(alt, '"') >= 0 {

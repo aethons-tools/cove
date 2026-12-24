@@ -286,8 +286,18 @@ func (v *validator) attrs(n *Node, s spec, at string) {
 			v.add(at, "an ordered_list's start can't be negative")
 		}
 	case TypeDiagram:
-		if alt := n.AttrString("alt"); strings.Contains(alt, `"`) && strings.Contains(alt, "'") {
+		alt := n.AttrString("alt")
+		if strings.Contains(alt, `"`) && strings.Contains(alt, "'") {
 			v.add(at, `a diagram's alt can't hold both " and ', the Books view reads it from alt="…" or alt='…'`)
+		}
+		if strings.TrimSpace(alt) != alt {
+			v.add(at, "a diagram's alt can't start or end with white space, the Books view trims it")
+		}
+		if strings.ContainsAny(alt, "\n\r") {
+			v.add(at, "a diagram's alt can't hold a line break, it is written in the fence's info line")
+		}
+		if strings.Contains(alt, "`") {
+			v.add(at, "a diagram's alt can't hold a backtick, it is written in a backtick fence's info")
 		}
 	case TypeTableHeader, TypeTableCell:
 		if !slices.Contains(alignments, n.Attr("align")) {
