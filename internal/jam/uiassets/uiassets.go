@@ -58,8 +58,19 @@ func ManualFS() fs.FS { return manual }
 
 // ManualBuilt reports whether this binary carries the customer manual.
 func ManualBuilt() bool {
-	_, err := fs.Stat(manual, "index.html")
-	return err == nil
+	if _, err := fs.Stat(manual, "index.html"); err == nil {
+		return true
+	}
+	_, ok := ManualBook()
+	return ok
+}
+
+// ManualBook is the embedded help export (manual/book.json, a
+// jam.PublicBookExport as JSON), which the release build writes; ok is false
+// when this binary has none.
+func ManualBook() ([]byte, bool) {
+	b, err := fs.ReadFile(manual, "book.json")
+	return b, err == nil
 }
 
 var static = func() fs.FS {
