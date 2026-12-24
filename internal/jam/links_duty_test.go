@@ -14,6 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aethons-tools/cove/internal/books"
+	"github.com/aethons-tools/cove/internal/books/anchors"
+	"github.com/aethons-tools/cove/internal/books/tree"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam/assistant"
@@ -313,5 +316,61 @@ func TestLinkMapOwnPR(t *testing.T) {
 	m := f.ic.LinkMap(f.ticket)
 	if m.OwnPR != "https://github.com/acme/app/pull/4" || m.Tracker == nil || m.Tracker.Kind != "linear" || m.Tracker.Cred != "lin" {
 		t.Fatalf("map %+v", m)
+	}
+}
+
+// A switched project's pages link to the Books view: "<folder>/<path>" or a
+// path within a book, when it names one page.
+func TestLinkMapTreePages(t *testing.T) {
+	st := NewMemStore()
+	must(t, st.CreateProject("acme"))
+	p, _ := st.GetProject("acme")
+	must(t, st.PutInstance(Instance{ActorID: "s1", Name: "j.editor", Project: "acme", Phase: PhaseLive}))
+	bm := books.NewMem(anchors.StripMarks)
+	var pages []tree.Page
+	var bks []books.TreeBook
+	c := &tree.Counter{}
+	for _, f := range []struct{ folder, path string }{{"help", "start.md"}, {"help", "guides/only.md"}, {"dev", "start.md"}} {
+		pg, probs := tree.FromMarkdown(f.folder, f.path, "# T\n\nBody.\n", c, nil)
+		if pg == nil || len(probs) > 0 {
+			t.Fatal(probs)
+		}
+		pg.Label = f.folder + "/" + strings.TrimSuffix(f.path, ".md")
+		pages = append(pages, *pg)
+	}
+	for _, f := range []string{"help", "dev"} {
+		b := books.TreeBook{Folder: f, Name: f, Title: f, Label: f + "/"}
+		for _, pg := range pages {
+			if pg.Book == f {
+				b.Nav = append(b.Nav, books.NavEntry{Page: pg.ID})
+			}
+		}
+		bks = append(bks, b)
+	}
+	ic := NewIntercom(st, nil, intercom.NewMemLog(nil), func() int64 { return 0 }, nil)
+	ic.SetBooks(bm)
+	inst := Instance{ActorID: "s1", Project: "acme"}
+	if m := ic.LinkMap(inst); m.Pages != nil {
+		t.Fatal("a marks project has Pages")
+	}
+	_, err := bm.Replace(context.Background(), string(p.ID), books.Set{Commit: "c1"})
+	must(t, err)
+	must(t, bm.SwitchToTree(context.Background(), string(p.ID), bks, pages, nil, nil))
+	m := ic.LinkMap(inst)
+	if m.Pages == nil {
+		t.Fatal("a tree project has no Pages")
+	}
+	for path, want := range map[string]string{
+		"help/start.md":       "/app/user/p/acme/books/help/start",
+		"help/guides/only.md": "/app/user/p/acme/books/help/guides/only",
+		"guides/only.md":      "/app/user/p/acme/books/help/guides/only",
+		"dev/start.md":        "/app/user/p/acme/books/dev/start",
+		"start.md":            "", // in two books
+		"nothing.md":          "",
+	} {
+		got, ok := m.Pages(path)
+		if got != want || ok != (want != "") {
+			t.Errorf("Pages(%q) = %q, %v; want %q", path, got, ok, want)
+		}
 	}
 }

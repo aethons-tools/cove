@@ -2302,6 +2302,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// (tracker-adapters.md#rate-limits).
 	trackerGates := &tracker.Gates{}
 	bookStore := jam.NewPgBookStore(pgPool, anchors.StripMarks)
+	ic.SetBooks(bookStore)
 	ghCommits := &jam.GitHubCommits{Store: st, Creds: creds, Gates: trackerGates}
 	// One lock per project over its books' writes, which the import,
 	// map_edit, the requests' moves, and the request builds share.
