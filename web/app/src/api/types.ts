@@ -163,6 +163,11 @@ export interface WorkSpec {
   state: string;
   version: number /* int */;
   url: string; // the spec in the Books view
+  /**
+   * Changes is the spec's change list on the block model (never null);
+   * empty on marks or when it has none.
+   */
+  changes: TreeChange[];
 }
 /**
  * UnitWorker is one session's turn as a unit's worker.
@@ -1097,6 +1102,11 @@ export interface StatusTicket {
    */
   district: string;
   pages: StatusPage[];
+  /**
+   * Changes is the change list of the ticket's own open spec on the block
+   * model (never null).
+   */
+  changes: TreeChange[];
   labels: string[];
   waitsOn: string[]; // readable reasons; empty unless blocked or waiting
   blockers: StatusBlocker[];

@@ -1,16 +1,17 @@
 package userui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/books/anchors"
+	"github.com/aethons-tools/cove/internal/books/tree"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/metafore/status"
@@ -66,7 +67,7 @@ func (h *handler) apiStatus(w http.ResponseWriter, r *http.Request) {
 		h.statusFailed(w, name, "tracker", err)
 		return
 	}
-	m, reqs, pages, err := h.statusBooks(r.Context(), proj)
+	m, reqs, pages, snap, err := h.statusBooks(r.Context(), proj)
 	if err != nil {
 		h.lg.Error("status view: books store failed", "project", name, "err", err)
 		writeAPIError(w, http.StatusInternalServerError, "internal", "books unavailable")
@@ -84,7 +85,7 @@ func (h *handler) apiStatus(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusInternalServerError, "internal", "books unavailable")
 		return
 	}
-	v := statusView(proj, m, reqs, parents, held, pages, issues, ownTeam, now)
+	v := statusView(proj, m, reqs, parents, held, pages, treeChanges(snap, issues, now), issues, ownTeam, now)
 	agents := h.statusAgents(r, p, proj.Name)
 	v.Agents = make([]string, len(agents))
 	for i, inst := range agents {
@@ -122,11 +123,12 @@ func (h *handler) statusFailed(w http.ResponseWriter, project, source string, er
 // its map (nil when it has none), its requests by request id, and its pages
 // by label, each with its title and its route in the Books view. A book a
 // re-import removes while it reads is left out. With no books store, it is
-// all empty.
-func (h *handler) statusBooks(ctx context.Context, proj jam.Project) (*status.Map, map[string]books.Request, map[string]StatusPage, error) {
+// all empty. A project on the block model reads its requests and pages
+// from its trees, and answers the one snapshot it read (nil on marks).
+func (h *handler) statusBooks(ctx context.Context, proj jam.Project) (*status.Map, map[string]books.Request, map[string]StatusPage, *jam.TreeSnap, error) {
 	reqs, pages := map[string]books.Request{}, map[string]StatusPage{}
 	if h.d.Books == nil {
-		return nil, reqs, pages, nil
+		return nil, reqs, pages, nil, nil
 	}
 	id := string(proj.ID)
 	var m *status.Map
@@ -134,18 +136,29 @@ func (h *handler) statusBooks(ctx context.Context, proj jam.Project) (*status.Ma
 	case err == nil:
 		m = &got.Map
 	case !errors.Is(err, books.ErrNotFound):
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
+	}
+	model, err := jam.BooksModel(ctx, h.d.Trees, id)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	if model == books.ModelTree {
+		snap, err := h.statusTree(ctx, proj, reqs, pages)
+		if err != nil {
+			return nil, nil, nil, nil, err
+		}
+		return m, reqs, pages, &snap, nil
 	}
 	rqs, err := h.d.Books.Requests(ctx, id)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 	for _, rq := range rqs {
 		reqs[rq.ID] = rq
 	}
 	bs, err := h.d.Books.Books(ctx, id)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 	for _, b := range bs {
 		files, err := h.d.Books.Pages(ctx, id, b.Folder)
@@ -153,7 +166,7 @@ func (h *handler) statusBooks(ctx context.Context, proj jam.Project) (*status.Ma
 			continue
 		}
 		if err != nil {
-			return nil, nil, nil, err
+			return nil, nil, nil, nil, err
 		}
 		for _, f := range files {
 			if !isBookPage(f.Path) {
@@ -171,7 +184,74 @@ func (h *handler) statusBooks(ctx context.Context, proj jam.Project) (*status.Ma
 			pages[label] = StatusPage{Label: label, Title: title, URL: bookPageRoute(proj.Name, b.Folder, f.Path)}
 		}
 	}
-	return m, reqs, pages, nil
+	return m, reqs, pages, nil, nil
+}
+
+// statusTree fills reqs (every request, as the marks-shaped readers take it)
+// and pages (by each page's stored label, the first book, then path, having
+// it) from proj's trees, in one read, and answers the snapshot of that read.
+func (h *handler) statusTree(ctx context.Context, proj jam.Project, reqs map[string]books.Request, pages map[string]StatusPage) (jam.TreeSnap, error) {
+	id := string(proj.ID)
+	var snap jam.TreeSnap
+	err := h.d.Trees.ViewTree(ctx, id, func(r books.TreeReader) error {
+		var err error
+		if snap, err = jam.ReadTree(ctx, r, id); err != nil {
+			return err
+		}
+		all, err := r.TreeRequests(ctx, id)
+		if err != nil {
+			return err
+		}
+		for _, q := range all {
+			reqs[q.ID] = jam.TreeRequestAsRequest(q)
+		}
+		return nil
+	})
+	if err != nil {
+		return jam.TreeSnap{}, err
+	}
+	rank := map[string]int{}
+	for i, b := range snap.Books {
+		rank[b.Folder] = i
+	}
+	ps := make([]*tree.Page, 0, len(snap.AsIs))
+	for _, pg := range snap.AsIs {
+		if pg != nil {
+			ps = append(ps, pg)
+		}
+	}
+	slices.SortFunc(ps, func(a, b *tree.Page) int {
+		if c := cmp.Compare(rank[a.Book], rank[b.Book]); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.Path, b.Path)
+	})
+	for _, pg := range ps {
+		if _, ok := pages[pg.Label]; ok || pg.Label == "" {
+			continue
+		}
+		title := pg.Title
+		if title == "" {
+			title = pg.Label
+		}
+		pages[pg.Label] = StatusPage{Label: pg.Label, Title: title, URL: bookPageRoute(proj.Name, pg.Book, pg.Path)}
+	}
+	return snap, nil
+}
+
+// treeChanges is, by ticket identifier, the change list of each shown
+// ticket that is the unit of an open request in snap (nil snap: none).
+func treeChanges(snap *jam.TreeSnap, issues []tracker.BoardIssue, now time.Time) map[string][]tree.Change {
+	if snap == nil {
+		return nil
+	}
+	out := map[string][]tree.Change{}
+	for _, i := range issues {
+		if _, ok := snap.Requests[i.Identifier]; ok && shown(i, now) {
+			out[i.Identifier] = snap.Changes(i.Identifier)
+		}
+	}
+	return out
 }
 
 // parentRequests is the requests of the issues' parent units that are in
@@ -183,6 +263,7 @@ func (h *handler) parentRequests(ctx context.Context, proj jam.Project, issues [
 	if h.d.Books == nil {
 		return out, nil
 	}
+	reqs := jam.ModelRequests{Marks: h.d.Books, Trees: h.d.Trees}
 	for _, i := range issues {
 		if i.Parent == "" || !foreignParent(proj, i) {
 			continue
@@ -190,7 +271,7 @@ func (h *handler) parentRequests(ctx context.Context, proj jam.Project, issues [
 		if _, ok := out[i.Parent]; ok {
 			continue
 		}
-		rq, err := h.d.Books.Request(ctx, i.ParentProject, i.Parent)
+		rq, err := reqs.Request(ctx, i.ParentProject, i.Parent)
 		switch {
 		case errors.Is(err, books.ErrNotFound):
 			continue
@@ -295,24 +376,17 @@ func foreignParent(proj jam.Project, i tracker.BoardIssue) bool {
 	return i.ParentProject != "" && i.ParentProject != string(proj.ID)
 }
 
-// bookPageRoute is a page's route in the Jam app's Books view, as the app's
-// booksPath builds it: the page's path in its book, without .md
-// (metafore/books/architecture/usage/jam/books-view.md).
-func bookPageRoute(project, folder, p string) string {
-	segs := strings.Split(strings.TrimSuffix(p, ".md"), "/")
-	for i, s := range segs {
-		segs[i] = url.PathEscape(s)
-	}
-	return "/app/user/p/" + url.PathEscape(project) + "/books/" + url.PathEscape(folder) + "/" + strings.Join(segs, "/")
-}
+// bookPageRoute is a page's route in the Jam app's Books view
+// (jam.BookPageRoute).
+func bookPageRoute(project, folder, p string) string { return jam.BookPageRoute(project, folder, p) }
 
 // statusView joins a project's board with its map, its requests, its
 // tickets' parent units' requests in other projects (parentRequests), whether
-// a spec holds each (heldBySpecs) and its pages (statusBooks). A nil map is a project with no map: every ticket is on the
+// a spec holds each (heldBySpecs) and its pages (statusBooks); changes are the change lists of the tickets that are a tree request's unit. A nil map is a project with no map: every ticket is on the
 // Unplaced lot. A canceled ticket, or one done before the window, isn't
 // shown.
 func statusView(proj jam.Project, m *status.Map, reqs, parents map[string]books.Request, held map[string]bool, pages map[string]StatusPage,
-	issues []tracker.BoardIssue, ownTeam string, now time.Time) StatusView {
+	changes map[string][]tree.Change, issues []tracker.BoardIssue, ownTeam string, now time.Time) StatusView {
 	v := StatusView{Project: proj.Name, MapMissing: m == nil,
 		Tickets: []StatusTicket{}, Outside: []StatusBlocker{}, Fetched: now}
 	var placing status.Map
@@ -332,7 +406,7 @@ func statusView(proj jam.Project, m *status.Map, reqs, parents map[string]books.
 		req := ticketRequest(proj, i, reqs, parents, held, board)
 		t := StatusTicket{Identifier: i.Identifier, Title: i.Title, URL: i.URL, State: i.State,
 			Status: string(status.Classify(i, req)), District: status.Place(placing, ownTeam, i),
-			Pages: []StatusPage{}, Labels: nonNil(i.Labels), WaitsOn: nonNil(status.WaitsOn(i, req)), Blockers: []StatusBlocker{}}
+			Pages: []StatusPage{}, Changes: nonNil(changes[i.Identifier]), Labels: nonNil(i.Labels), WaitsOn: nonNil(status.WaitsOn(i, req)), Blockers: []StatusBlocker{}}
 		for _, l := range i.Labels {
 			label, ok := strings.CutPrefix(l, "page:")
 			if !ok {

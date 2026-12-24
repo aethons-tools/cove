@@ -109,7 +109,7 @@ describe("a unit of work's page", () => {
   });
 
   it("shows its spec with its state, linked to it in the Books view, or says it has none", async () => {
-    serve(unit({ spec: { id: "ACME-42", title: "Say more", state: "proposed", version: 3, url: "/app/user/p/acme/books?v=ACME-42" } }));
+    serve(unit({ spec: { id: "ACME-42", title: "Say more", state: "proposed", version: 3, url: "/app/user/p/acme/books?v=ACME-42", changes: [] } }));
     const { unmount } = renderApp(boot, "/app/user/w/ACME-42");
     const spec = await screen.findByRole("list", { name: "Spec" });
     expect(within(spec).getByRole("link", { name: "Say more" })).toHaveAttribute("href", "/app/user/p/acme/books?v=ACME-42");

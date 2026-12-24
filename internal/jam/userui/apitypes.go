@@ -135,6 +135,9 @@ type WorkSpec struct {
 	State   string `json:"state"`
 	Version int    `json:"version"`
 	URL     string `json:"url"` // the spec in the Books view
+	// Changes is the spec's change list on the block model (never null);
+	// empty on marks or when it has none.
+	Changes []tree.Change `json:"changes"`
 }
 
 // UnitWorker is one session's turn as a unit's worker.
@@ -911,8 +914,11 @@ type StatusTicket struct {
 	// Status is done, review, progress, ready, waiting, blocked or plan.
 	Status string `json:"status"`
 	// District is the district id it stands on, or "_unplaced".
-	District string          `json:"district"`
-	Pages    []StatusPage    `json:"pages"`
+	District string       `json:"district"`
+	Pages    []StatusPage `json:"pages"`
+	// Changes is the change list of the ticket's own open spec on the block
+	// model (never null).
+	Changes  []tree.Change   `json:"changes"`
 	Labels   []string        `json:"labels"`
 	WaitsOn  []string        `json:"waitsOn"` // readable reasons; empty unless blocked or waiting
 	Blockers []StatusBlocker `json:"blockers"`

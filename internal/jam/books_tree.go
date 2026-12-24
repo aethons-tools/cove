@@ -6,6 +6,7 @@ package jam
 
 import (
 	"context"
+	"net/url"
 	"slices"
 	"sort"
 	"strings"
@@ -275,3 +276,14 @@ func (s TreeSnap) FindPage(pages tree.Pages, ref string) (*tree.Page, bool) {
 
 // PagePath is a page's "<folder>/<path>".
 func (s TreeSnap) PagePath(p *tree.Page) string { return p.Book + "/" + p.Path }
+
+// BookPageRoute is a page's route in the Jam app's Books view, as the app's
+// booksPath builds it: the page's path in its book, without .md
+// (metafore/books/architecture/usage/jam/books-view.md).
+func BookPageRoute(project, folder, path string) string {
+	segs := strings.Split(strings.TrimSuffix(path, ".md"), "/")
+	for i, s := range segs {
+		segs[i] = url.PathEscape(s)
+	}
+	return "/app/user/p/" + url.PathEscape(project) + "/books/" + url.PathEscape(folder) + "/" + strings.Join(segs, "/")
+}
