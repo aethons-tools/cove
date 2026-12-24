@@ -1,0 +1,209 @@
+package userui
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/aethons-tools/cove/internal/books"
+	"github.com/aethons-tools/cove/internal/books/anchors"
+	"github.com/aethons-tools/cove/internal/books/tree"
+	"github.com/aethons-tools/cove/internal/jam"
+)
+
+// treeBooksEnv is fixture() with proj's books switched to the block model:
+// book help holds a page start.md (listed in its nav, after an outside link)
+// and an image img/shot.png, and the open request COV-9 rewords a line of
+// the page and adds img/new.png.
+func treeBooksEnv(t *testing.T) (*env, jam.Participant, http.Handler, tree.Page) {
+	t.Helper()
+	e, p := fixture()
+	st := books.NewMem(anchors.StripMarks)
+	proj, _ := e.st.GetProject("proj")
+	id := string(proj.ID)
+	if _, err := st.Replace(context.Background(), id, books.Set{Commit: "c0"}); err != nil {
+		t.Fatal(err)
+	}
+	pg, probs := tree.FromMarkdown("help", "start.md", "# Start\n\nHello.\n\nSign in first.\n", &tree.Counter{}, nil)
+	if pg == nil || len(probs) > 0 {
+		t.Fatalf("FromMarkdown: %v", probs)
+	}
+	start := *pg
+	start.Label = "help/start"
+	// the goal: the last paragraph reworded
+	var goal tree.Page
+	raw, _ := json.Marshal(start)
+	if err := json.Unmarshal(raw, &goal); err != nil {
+		t.Fatal(err)
+	}
+	last := goal.Doc.Content[len(goal.Doc.Content)-1]
+	last.Content[0].Text = "Sign in at once."
+	edits := tree.Diff(tree.Pages{start.ID: &start}, tree.Pages{goal.ID: &goal})
+	if len(edits) != 1 {
+		t.Fatalf("diff = %+v", edits)
+	}
+	edits = append(edits, tree.Edit{Op: tree.OpAddFile, Path: "help/img/new.png", Data: base64.StdEncoding.EncodeToString([]byte("newpng"))})
+	bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help", Label: "help/",
+		Nav: []books.NavEntry{{URL: "https://example.com", Title: "Site"}, {Page: start.ID, Title: "Start"}}}}
+	files := []books.File{{Path: "help/img/shot.png", Data: []byte{0x89, 'P', 'N', 'G'}}}
+	reqs := []books.TreeRequest{{ID: "COV-9", Unit: "COV-9", Title: "Reword", Changelog: "x", Edits: edits, State: books.Draft, Version: 1, Base: 1, Author: "user:alice"}}
+	if err := st.SwitchToTree(context.Background(), id, bk, []tree.Page{start}, files, reqs); err != nil {
+		t.Fatal(err)
+	}
+	e.Deps.Books, e.Deps.Trees = st, st
+	return e, p, Handler(e.Deps, nil), start
+}
+
+func TestTreeBooksView(t *testing.T) {
+	_, p, h, start := treeBooksEnv(t)
+	v := decodeAs[TreeBooksView](t, booksGet(h, p, "proj/books"))
+	if v.Model != "tree" || v.Project != "proj" {
+		t.Fatalf("view = %+v", v)
+	}
+	if len(v.Books) != 1 || len(v.Books[0].Nav) != 2 || v.Books[0].Nav[1].Page != start.ID {
+		t.Fatalf("books = %+v", v.Books)
+	}
+	if n := v.Books[0].Nav[0]; n.URL != "https://example.com" || n.Title != "Site" || n.Page != "" {
+		t.Errorf("url entry = %+v", n)
+	}
+	if v.Books[0].InternalAreas == nil {
+		t.Error("internalAreas is null")
+	}
+	want := TreePageEntry{ID: start.ID, Book: "help", Path: "start.md", Label: "help/start", Title: "Start"}
+	if len(v.Pages) != 1 || v.Pages[0] != want {
+		t.Errorf("pages = %+v; want %+v", v.Pages, want)
+	}
+	if len(v.Requests) != 1 || v.Requests[0].ID != "COV-9" || v.Requests[0].Title != "Reword" || v.Requests[0].Lifecycle != "draft" {
+		t.Fatalf("requests = %+v", v.Requests)
+	}
+	n := 0
+	for _, c := range v.Requests[0].Changes {
+		if c.Kind == tree.ChangeKindChanged {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("changes = %+v; want one changed line", v.Requests[0].Changes)
+	}
+}
+
+// changedAttr reports whether some node of n has attrs.change == "changed".
+func changedAttr(n *tree.Node) bool {
+	if n == nil {
+		return false
+	}
+	if n.AttrString("change") == "changed" {
+		return true
+	}
+	return slices.ContainsFunc(n.Content, changedAttr)
+}
+
+func TestTreeBookPageVersions(t *testing.T) {
+	_, p, h, start := treeBooksEnv(t)
+	base := "proj/books/pages/" + start.ID
+	next := decodeAs[TreeBookPage](t, booksGet(h, p, base))
+	if next.Page.ID != start.ID || next.Overlay != nil {
+		t.Errorf("next = %+v", next)
+	}
+	if len(next.Requests) != 1 || next.Requests[0].ID != "COV-9" {
+		t.Errorf("requests = %+v", next.Requests)
+	}
+	for _, v := range []string{"goal", "COV-9"} {
+		got := decodeAs[TreeBookPage](t, booksGet(h, p, base+"?v="+v))
+		if got.Overlay == nil || !changedAttr(got.Overlay.Doc) {
+			t.Errorf("v=%s: overlay = %+v; want a changed paragraph", v, got.Overlay)
+		}
+		if changedAttr(got.Page.Doc) {
+			t.Errorf("v=%s: page is marked", v)
+		}
+	}
+	if rec := booksGet(h, p, base+"?v=COV-404"); rec.Code != http.StatusNotFound {
+		t.Errorf("unknown version = %d", rec.Code)
+	}
+	if rec := booksGet(h, p, "proj/books/pages/pzzz"); rec.Code != http.StatusNotFound {
+		t.Errorf("unknown page = %d", rec.Code)
+	}
+}
+
+func TestTreeBookRequest(t *testing.T) {
+	_, p, h, _ := treeBooksEnv(t)
+	rec := booksGet(h, p, "proj/books/requests/COV-9")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body)
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"id", "unit", "title", "changelog", "after", "lifecycle", "version", "base", "findings", "moves", "changes", "edits"} {
+		if _, ok := raw[k]; !ok {
+			t.Errorf("key %q missing in %s", k, rec.Body)
+		}
+	}
+	v := decodeAs[TreeBookRequest](t, rec)
+	if v.ID != "COV-9" || v.Unit != "COV-9" || v.Version != 1 || v.Base != 1 || len(v.Changes) == 0 {
+		t.Errorf("request = %+v", v)
+	}
+	for _, e := range v.Edits {
+		if e.Op == tree.OpAddFile && e.Data != "" {
+			t.Error("an add-file edit carries its data")
+		}
+	}
+	if !slices.ContainsFunc(v.Edits, func(e tree.Edit) bool { return e.Op == tree.OpAddFile }) {
+		t.Error("add-file edit left out")
+	}
+	if rec := booksGet(h, p, "proj/books/requests/COV-404"); rec.Code != http.StatusNotFound {
+		t.Errorf("unknown request = %d", rec.Code)
+	}
+}
+
+func TestTreeBookRequestMoves(t *testing.T) {
+	e, p, _, _ := treeBooksEnv(t)
+	e.Deps.BookRequests = &jam.BookRequests{Store: e.st, Books: e.Deps.Books, Trees: e.Deps.Trees}
+	h := Handler(e.Deps, nil)
+	v := decodeAs[TreeBookRequest](t, booksGet(h, p, "proj/books/requests/COV-9"))
+	if !slices.Equal(v.Moves, []string{"edit", "propose", "remove"}) {
+		t.Errorf("moves = %v", v.Moves)
+	}
+}
+
+func TestTreeBookFile(t *testing.T) {
+	_, p, h, _ := treeBooksEnv(t)
+	rec := booksGet(h, p, "proj/books/help/files/img/shot.png")
+	if rec.Code != http.StatusOK || rec.Body.String() != "\x89PNG" || rec.Header().Get("Content-Type") != "image/png" {
+		t.Fatalf("shot.png = %d %q %v", rec.Code, rec.Body, rec.Header())
+	}
+	if rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Errorf("headers = %v", rec.Header())
+	}
+	if rec := booksGet(h, p, "proj/books/help/files/img/new.png"); rec.Code != http.StatusNotFound {
+		t.Errorf("new.png as-is = %d", rec.Code)
+	}
+	rec = booksGet(h, p, "proj/books/help/files/img/new.png?v=COV-9")
+	if rec.Code != http.StatusOK || rec.Body.String() != "newpng" {
+		t.Errorf("new.png at COV-9 = %d %q", rec.Code, rec.Body)
+	}
+	if rec := booksGet(h, p, "proj/books/help/files/img/new.png?v=COV-404"); rec.Code != http.StatusNotFound {
+		t.Errorf("unknown version = %d", rec.Code)
+	}
+}
+
+func TestMarksBooksRoutesOnTree(t *testing.T) {
+	_, p, h, _ := treeBooksEnv(t)
+	rec := booksGet(h, p, "proj/books/help/pages/start")
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"conflict"`) {
+		t.Errorf("marks page on tree = %d %s", rec.Code, rec.Body)
+	}
+	_, mp, mh := booksEnv(t)
+	rec = booksGet(mh, mp, "proj/books/pages/p1")
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"conflict"`) {
+		t.Errorf("pages route on marks = %d %s", rec.Code, rec.Body)
+	}
+	if v := decodeAs[BooksView](t, booksGet(mh, mp, "proj/books")); v.Model != "marks" {
+		t.Errorf("marks model = %q", v.Model)
+	}
+}

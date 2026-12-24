@@ -18,6 +18,7 @@ const startText = "---\nid: start\n---\n# Start\n\n:::mf-del{req=COV-1}\nOld wor
   ":::mf-ins{req=COV-1}\nAdded words.\n:::\n";
 
 const view: BooksView = {
+  model: "marks",
   project: "jam", commit: "c1",
   books: [{
     folder: "help", name: "jam", title: "Jam manual", label: "",

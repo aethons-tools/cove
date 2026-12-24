@@ -462,6 +462,7 @@ describe("the status view's Board", () => {
   const check = { ready: true, conflicts: [], stale: [], blockedBy: [], notAfter: [], deadLinks: [], errors: 0 };
   const cardText = "# Session cards\n\n:::mf-del{req=COV-9}\nOld words.\n:::\n:::mf-ins{req=COV-9}\nNew words.\n:::\n\nMore.\n";
   const books: BooksView = {
+    model: "marks",
     project: "jam", commit: "b86eb3b1",
     books: [{
       folder: "architecture", name: "architecture", title: "Architecture", label: "arch/",

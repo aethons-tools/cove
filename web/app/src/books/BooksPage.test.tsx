@@ -9,6 +9,7 @@ import type { BookPage, BookRequest, BooksView, StatusView } from "../api/types"
 const check = { ready: true, conflicts: [], stale: [], blockedBy: [], notAfter: [], deadLinks: [], errors: 0 };
 
 const books: BooksView = {
+  model: "marks",
   project: "jam", commit: "b86eb3b1",
   books: [
     {

@@ -1,14 +1,10 @@
 package userui
 
 import (
-	"bytes"
 	"errors"
-	"mime"
 	"net/http"
-	"path"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/books/anchors"
@@ -22,6 +18,7 @@ import (
 
 func (h *handler) booksRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /app/user/api/projects/{project}/books", h.apiBooks)
+	mux.HandleFunc("GET /app/user/api/projects/{project}/books/pages/{pageID}", h.apiBookTreePage)
 	mux.HandleFunc("GET /app/user/api/projects/{project}/books/{book}/pages/{path...}", h.apiBookPage)
 	mux.HandleFunc("GET /app/user/api/projects/{project}/books/{book}/files/{path...}", h.bookFile)
 	mux.HandleFunc("GET /app/user/api/projects/{project}/books/requests/{id}", h.apiBookRequest)
@@ -65,7 +62,13 @@ func (h *handler) apiBooks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, id := r.Context(), string(proj.ID)
-	v := BooksView{Project: proj.Name, Books: []BookEntry{}, Requests: []BookRequestEntry{}}
+	if isTree, ok := h.isTree(w, ctx, proj); !ok {
+		return
+	} else if isTree {
+		h.apiTreeBooks(w, r, proj)
+		return
+	}
+	v := BooksView{Model: books.ModelMarks, Project: proj.Name, Books: []BookEntry{}, Requests: []BookRequestEntry{}}
 	commit, err := h.d.Books.Commit(ctx, id)
 	if err != nil && !errors.Is(err, books.ErrNotFound) {
 		h.booksFailed(w, proj.Name, "books", err)
@@ -170,6 +173,12 @@ func (h *handler) apiBookPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, id, folder := r.Context(), string(proj.ID), r.PathValue("book")
+	if isTree, ok := h.isTree(w, ctx, proj); !ok {
+		return
+	} else if isTree {
+		onTreeConflict(w, "use GET …/books/pages/{pageID}")
+		return
+	}
 	p := r.PathValue("path")
 	if !strings.HasSuffix(p, ".md") {
 		p += ".md"
@@ -235,24 +244,19 @@ func (h *handler) bookFile(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if isTree, ok := h.isTree(w, r.Context(), proj); !ok {
+		return
+	} else if isTree {
+		h.treeBookFile(w, r, proj)
+		return
+	}
 	p := r.PathValue("path")
 	f, err := h.d.Books.File(r.Context(), string(proj.ID), r.PathValue("book"), p)
 	if err != nil {
 		h.booksFailed(w, proj.Name, "file", err)
 		return
 	}
-	ext := strings.ToLower(path.Ext(p))
-	ct, ok := rasterTypes[ext]
-	if !ok {
-		if ct = mime.TypeByExtension(ext); ct == "" {
-			ct = "application/octet-stream"
-		}
-	}
-	hd := w.Header()
-	jam.SafeFileHeaders(hd, ct, path.Base(p))
-	hd.Set("Cache-Control", "private, no-cache")
-	hd.Set("ETag", `"`+books.Hash(f.Data)+`"`)
-	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(f.Data))
+	h.serveBookFile(w, r, p, f.Data)
 }
 
 // apiBookRequest is GET api/projects/{project}/books/requests/{id}: a
@@ -260,6 +264,12 @@ func (h *handler) bookFile(w http.ResponseWriter, r *http.Request) {
 func (h *handler) apiBookRequest(w http.ResponseWriter, r *http.Request) {
 	proj, ok := h.booksProject(w, r)
 	if !ok {
+		return
+	}
+	if isTree, ok := h.isTree(w, r.Context(), proj); !ok {
+		return
+	} else if isTree {
+		h.apiTreeBookRequest(w, r, proj)
 		return
 	}
 	rq, err := h.d.Books.Request(r.Context(), string(proj.ID), r.PathValue("id"))
@@ -425,7 +435,7 @@ func refusalCode(status int) string {
 func bookFindings(fs []books.Finding) []BookFinding {
 	out := []BookFinding{}
 	for _, f := range fs {
-		out = append(out, BookFinding{Level: f.Level, Code: f.Code, File: f.File, Line: f.Line, Message: f.Message})
+		out = append(out, BookFinding{Level: f.Level, Code: f.Code, File: f.File, Line: f.Line, Page: f.Page, Node: f.Node, Message: f.Message})
 	}
 	return out
 }
