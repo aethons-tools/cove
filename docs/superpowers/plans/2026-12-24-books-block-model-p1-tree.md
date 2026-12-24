@@ -61,7 +61,7 @@ The schema follows ProseMirror's model. Every block node has `attrs.id` except `
 | `table_row` | `table_header* \| table_cell*` | `id` | a row; the first row holds `table_header` cells |
 | `table_header`, `table_cell` | `inline*` | `id`, `align`: null (`"left"`, `"center"`, `"right"`) | a cell, with its column's alignment |
 | `code_block` | `text*` (no marks) | `id`, `language`: `""` | a fenced or indented code block; `language` is the info string's first word |
-| `diagram` | `text*` (no marks) | `id` | a code block whose language is `mermaid` |
+| `diagram` | `text*` (no marks) | `id`, `alt`: `""` | a code block whose language is `mermaid`; `alt` is the info string's `alt="…"` (or `alt='…'`), the image's alt text |
 | `image` | atom | `id`, `src`, `alt`: null, `title`: null | a paragraph holding only one image |
 | `note`, `internal` | `block+` | `id` | `:::note`, `:::internal` (any fence length) |
 | `definition_list` | `(definition_term+ definition_description+)+` | `id` | remark-definition-list |
@@ -110,6 +110,8 @@ These aren't errors:
 
 `IDs.Next()` returns `n` + base 36. A page takes its id first, as `"p" + Next()[1:]`, then its blocks take theirs in **document pre-order**: a parent before its children, children in order. `RoundTrip` replays ids in this order, so `FromMarkdown` must allocate them exactly this way.
 
+`FromMarkdown` always makes that one call for the page id, even when every block carries a tag; a caller that knows the page's id sets `p.ID` afterwards (phase 3 and `RoundTrip` do). So "no fresh id" means exactly one `Next()` call, the page's: the tests and `RoundTrip`'s check 2 allow that one and no other.
+
 `Counter` is the in-memory `IDs` for tests and for the conversion's dry runs.
 
 ### The Markdown form, with id tags
@@ -126,7 +128,7 @@ A tag is `{#` + id + `}`, where an id matches `n[0-9a-z]+`. `ToMarkdown` with `I
 | `definition_description` | right after `: ` | `: {#n15} An outside service. {#n16}` |
 | `footnote_definition` | right after `[^1]: ` | `[^1]: {#n17} See there. {#n18}` |
 | `note`, `internal` | as the directive's id attribute | `:::note{#n9}` |
-| `code_block`, `diagram` | as the info string's last word | ```` ```yaml {#n30} ```` · ```` ``` {#n30} ```` |
+| `code_block`, `diagram` | as the info string's last word | ```` ```yaml {#n30} ```` · ```` ``` {#n30} ```` · ```` ```mermaid alt="Flow" {#n31} ```` |
 | `image` | after the image, as its paragraph's last text | `![Alt](../images/x.png) {#n31}` |
 | `bullet_list`, `ordered_list`, `table`, `definition_list`, `horizontal_rule`, `html_block` | a tag comment on the line directly before the block | `<!-- {#n9} -->` |
 
@@ -171,7 +173,7 @@ Rules for reading tags:
   - Content is indented by the marker's width plus one space.
   - A task box is `[ ] ` or `[x] `.
 - **Headings** are ATX: `#` × level, a space, then the text.
-- **Code** uses a backtick fence one longer than the longest backtick run at the start of any content line, and at least three. A diagram's info string is `mermaid`.
+- **Code** uses a backtick fence one longer than the longest backtick run at the start of any content line, and at least three. A diagram's info string is `mermaid alt="<alt>"`, or `mermaid alt='<alt>'` when the alt holds a `"`, or `mermaid` alone when the alt is `""`. An alt can't hold both quotes: `FromMarkdown` never makes one (today's reader refuses it too), and `Validate` reports one as a `schema` error, so no stored tree holds one.
 - **A container** uses a colon fence 3 + the depth of the containers nested in it (`::::internal` around a `:::note`).
 - **A table** is `| a | b |` with no padding. The delimiter row is `---`, `:--`, `--:` or `:-:`, taken from the header cells' `align`. A `|` in a cell is written `\|`, and a `"\n"` in a cell becomes a space.
 - **A definition list** is written tight: each term on its own line, then each description as `: ` with its continuation lines indented by two spaces.
@@ -353,6 +355,7 @@ func Validate(doc *Node) []Problem                                   // code "sc
 - a child type its parent's content expression doesn't allow (for example a `paragraph` in a `table_row`);
 - `heading.level` 0 or 7;
 - `align: "middle"`;
+- a `diagram` whose `alt` holds both `"` and `'`;
 - a marked text inside `code_block`;
 - an unknown node type;
 - an unknown mark type;
@@ -575,7 +578,7 @@ Commit `syntax.go` and `syntax_test.go` with the message `books/anchors: ParseSy
 - a table with alignment → `table_header` cells in row 1, `align` copied to every cell of the column;
 - a short row → padded, plus a `table-cells` info problem;
 - ```` ```go ```` → `code_block` `language "go"`, with its text;
-- ```` ```mermaid ```` → `diagram`;
+- ```` ```mermaid alt="Flow" ```` → `diagram` with `alt "Flow"`; ```` ```mermaid alt='Say "hi"' ```` → `alt 'Say "hi"'`; ```` ```mermaid ```` → `alt ""`;
 - `![A](../images/x.png "T")` on page `usage/p.md` → `image` with `src "images/x.png"`, `alt "A"`, `title "T"`;
 - an image mixed with text → an `unsupported-markdown` error and an `html_block` holding the paragraph's source;
 - `:::note` and `::::internal` holding a `:::note`;
@@ -696,12 +699,13 @@ Commit with the message `books/tree: links to page and node ids`, plus the trail
 
 - [ ] **Step 1: Write the failing tests**
 
-`TestFromMarkdownReadsTags` is a table with one row per row of the tag table. Each row is the example Markdown, and asserts that the tagged nodes have exactly those ids, that the tags are gone from the text, and that a `failIDs` (whose `Next` calls `t.Fatal`) is never called when every block is tagged. Extra rows:
+`TestFromMarkdownReadsTags` is a table with one row per row of the tag table. Each row is the example Markdown, and asserts that the tagged nodes have exactly those ids, that the tags are gone from the text, and that a `pageIDOnly` (an `IDs` whose first `Next` gives the page's id and whose every later call runs `t.Fatal`) is called exactly once when every block is tagged: the page id, and no block id. Extra rows:
 - `* {#n12}` → an empty `list_item`;
 - `* {#n12}\n\n      code` → an item whose first child is the code;
 - `| {#n23} {#n24} | b {#n25} |` → an empty first cell;
 - `:::note{#n9}`;
 - ```` ``` {#n30} ```` → `language ""`;
+- ```` ```mermaid alt="Flow" {#n31} ```` → a `diagram` `n31` with `alt "Flow"`;
 - a tag comment before a table;
 - a tag comment as the last child → dropped;
 - a heading whose text ends in `` `{#n5}` `` (code) → not a tag.
@@ -823,7 +827,7 @@ func RoundTrip(src string, p *Page, links LinkResolver, o MarkdownOptions) []Pro
 
 `RoundTrip` makes three checks, and reports at most one problem for each:
 1. **Text.** `NormalizeMarkdown(ToMarkdown(p, o without IDs))` must equal `NormalizeMarkdown(src)`. Otherwise it reports `round-trip-text`, a decision, naming the first differing line.
-2. **Ids.** It reparses `ToMarkdown(p, o with IDs)` with an `IDs` that records any call, sets `q.ID = p.ID`, and runs `ResolveLinks(q, links)`. The JSON of `q.Doc`, `q.Front` and `q.Title` must equal `p`'s, and no id may have been allocated. Otherwise it reports `round-trip-ids`, an error.
+2. **Ids.** It reparses `ToMarkdown(p, o with IDs)` with an `IDs` that records every call, sets `q.ID = p.ID`, and runs `ResolveLinks(q, links)`. The JSON of `q.Doc`, `q.Front` and `q.Title` must equal `p`'s, and exactly one id may have been allocated: the page's (see "Ids"), which `q.ID = p.ID` replaces. A second call means a block lost its tag. Otherwise it reports `round-trip-ids`, an error.
 3. **Tree.** It reparses the untagged text with an `IDs` that replays `p`'s ids in pre-order (page id first), sets `q.ID`, and runs `ResolveLinks`. The JSON must be equal. Otherwise it reports `round-trip-tree`, an error.
 
 - [ ] **Step 1: Write the failing tests**
@@ -917,4 +921,5 @@ Title: `<unit>: books/tree ToMarkdown and the round trip over cove's books (bloc
 6. **Soft line breaks stay `"\n"`: resolved** (roadmap decision 17): phase 2's word diff treats them as whitespace, and phase 5 shows them as spaces (Tasks 2 and 8).
 7. **`Page.Title` is the H1's rendered text (`HeadingText`): resolved.** Phases 2 and 3 take titles from the tree with the same rule.
 8. **The snapshot: resolved.** Task 9 copies it to `internal/books/tree/testdata/cove-metafore.tar.gz` (roadmap decision 15); Task 4's anchors test keeps reading `anchors`' copy.
-9. **`diagram` and `html_block`: resolved.** A diagram's source is its text child, like `code_block`; `html_block` keeps `attrs.raw` (roadmap decision 6).
+9. **`diagram` and `html_block`: resolved.** A diagram's source is its text child, like `code_block`, and its alt text is `attrs.alt`, read from and written to the fence's info string as `alt="…"`, since today's books require it (`web/app/src/books/render/diagrams.ts` makes a fence without one an error); `html_block` keeps `attrs.raw` (roadmap decision 6). Phase 2's Check reports a diagram without alt, and phase 5 renders and edits it.
+10. **One `Next()` call for the page id: resolved.** `FromMarkdown` takes no page-id parameter and always allocates the page's id first ("Ids"); tests that forbid fresh ids allow that one call.

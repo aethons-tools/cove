@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** On a project switched to the block model, every server path over the books (the squawk routes and MCP tools, book create and settings, the Jam app's books API, approval, building, landing, Check, the status card, the work page, the implementer's brief, the public help export, and chat page links) reads and writes trees and edits; on an unswitched project nothing changes.
+**Goal:** On a project switched to the block model, every server path over the books (the squawk routes and MCP tools, book create and settings, the Jam app's books API, approval, building, landing, Check, the status card, the work page, the implementer's brief, publishing a public book's export to GitHub, and chat page links) reads and writes trees and edits; on an unswitched project nothing changes.
 
 **Architecture:** Each entry point asks the project's model (`books.TreeReader.Model`) once and dispatches: `"marks"` keeps today's code path untouched, `"tree"` goes to new code in `internal/jam/books_tree_*.go` that reads one consistent snapshot (`ViewTree`), works on `tree.Pages` with phase 2's `Apply`/`Diff`/`Rebase`/`Mark`/`Changes`/`Check`, and writes through `books.TreeStore`. A model-aware `ModelRequests` adapter answers the existing `RequestReader`/`RequestMover` interfaces from either store, so the Requisitioner's hold, the request builds, and the status view need no tree knowledge. Agents keep Markdown: whole pages and find-text conveniences are resolved to node ids on the server.
 
@@ -14,7 +14,7 @@
 
 - Every change is test-first and hermetic: `books.Mem` for store users, `httptest` for routes. No Postgres in this phase (the Pg tree store is phase 3's).
 - Nothing changes for a project that isn't switched. Every new route, and every new body field (`edits`, `pages`, `ids`, `node`), refuses with **409 and the text `this project's books aren't on the block model yet`** on an unswitched project; every marks-only route or op refuses with **409 and `this project's books are on the block model: <what to use instead>`** on a switched one.
-- The Shared Contract's names are fixed (`tree.*`, `books.TreeStore`/`TreeReader`/`TreeBook`/`TreeRequest`/`NavEntry`, `book_read`'s `{page, label, title, text}`, `request_edit`'s `{version, edits}`, `changes: []tree.Change`, `TreeBooksView`, `GET …/books/pages/{pageID}?v=next|goal|<id>`, `POST …/books/requests/{id}/edit` with `{version, pages}` or `{version, edits}`, `GET /books-export/{project}/{book}`). This plan only adds names.
+- The Shared Contract's names are fixed (`tree.*`, `books.TreeStore`/`TreeReader`/`TreeBook`/`TreeRequest`/`NavEntry`, `book_read`'s `{page, label, title, text}`, `request_edit`'s `{version, edits}`, `changes: []tree.Change`, `TreeBooksView`, `GET …/books/pages/{pageID}?v=next|goal|<id>`, `POST …/books/requests/{id}/edit` with `{version, pages}` or `{version, edits}`, `PublicBookExport`). This plan only adds names.
 - New Go code: plain English doc comments citing the owner doc by section (`books-lifecycle.md, "Editing a request"`); plain `testing` table tests, no testify.
 - Generated TS types: edit `internal/jam/userui/apitypes.go`, run `go generate ./internal/jam/userui/`, commit `web/app/src/api/types.ts`; `scripts/app-types-check.sh` must pass.
 - Edit bodies keep the cap `jam.MaxBookEditBytes` (32 MiB); an add-file's bytes stay under `anchors.MaxFileSize` (10 MiB).
@@ -26,7 +26,7 @@
 
 1. **The editor saves a page whose ids are duplicated** (ProseMirror copies `attrs.id` when a paragraph is split; a block pasted from another page carries that page's id). Expected: the occurrence where the id already was keeps it, every other gets a fresh id, and no block is moved or deleted from the page it was copied from. Pinned in Task 6 (`TestSettleIDsDuplicates`) and Task 15 (`TestTreeAppEditSplitParagraph`).
 2. **An agent's whole-page Markdown drops an id tag, or carries one that names no block.** Expected: a dropped tag shows in `request_read`'s `changes` as one `removed` and one `added` line (never silently matched); an unknown tag is a 422 naming it. Pinned in Task 6 (`TestTreeOpsPageUnknownID`) and Task 7 (`TestTreeEditPageDroppedTag`).
-3. **The public help export leaks team-only content.** Expected: no internal page (front `internal: true`, or under one of the book's `InternalAreas` folders), no `internal` block, no `internal_phrase` text, no link to a dropped page, no file only dropped content used, no `InternalAreas` in the book; a non-public or missing book and an unswitched project are 404 to an anonymous caller. Pinned in Task 17 (`TestPublicExportStripsTeamOnly`, `TestPublicExportRefuses`).
+3. **The published help export leaks team-only content.** Expected: no internal page (front `internal: true`, or under one of the book's `InternalAreas` folders), no `internal` block, no `internal_phrase` text, no link or title link to a dropped page and no dropped page's title anywhere (a link keeps only its own text), no container left empty, no file only dropped content used, no `InternalAreas` in the book; a non-public book is never published, and no route serves books without sign-in. Pinned in Task 17 (`TestStripTeamOnly`, `TestManualPublisherRefuses`).
 4. **Another request lands while one is open.** Expected: edits on other nodes rebase silently (version and `base` move on); an edit on a node whose text changed shows as `stale`, blocks that request's landing with a plain reason in its work log, and an agent's next edit is refused (409, naming the node) until it drops the edit or resends the page. Pinned in Task 7 (`TestTreeEditRefusedOnStale`) and Task 10 (`TestTreeLandRebasesOthers`, `TestTreeLandStaleBlocks`).
 5. **A switched project still holds its old marks requests** (the read-only rollback copy). Expected: the Requisitioner's hold, the request builds, the status card, the work page, and unit-done landing read only the tree request; a marks request of the same id is never moved to building or applied. Pinned in Task 1 (`TestModelRequestsReadsTheModel`) and Task 9 (`TestTreeBuildIgnoresMarksCopy`).
 
@@ -35,13 +35,13 @@
 These add to the roadmap's decisions; each is the planner's call.
 
 1. **One store object, two interfaces.** `*books.Mem` and `*jam.PgBookStore` implement both `books.Store` and `books.TreeStore` (phase 3). Phase 4 adds explicit `Trees books.TreeStore` fields wherever a `books.Store` is held; `nil` means every project is on marks.
-2. **Polymorphic routes.** The existing reading and editing routes keep their paths and answer the tree shape on a switched project (`GET /squawks/books/requests/{id}` answers `TreeRequestRead`; the app's `GET …/books` answers `TreeBooksView`). Only `GET …/books/pages/{pageID}` and `GET /books-export/…` are new paths. Book create and settings are phase 3's `BookSettings.Put`/`BookPut` and its admin route; phase 4 adds the session path, `POST /squawks/books/book` (`BooksBook`) and the MCP tool `book_put`, with decision 8's `public` rule (Task 12, in PR 4c after the wiring). Routes that only make sense on marks (`GET …/books/{book}/pages/{path...}`, `book_import`, `book_export`) refuse on a switched project.
+2. **Polymorphic routes.** The existing reading and editing routes keep their paths and answer the tree shape on a switched project (`GET /squawks/books/requests/{id}` answers `TreeRequestRead`; the app's `GET …/books` answers `TreeBooksView`). Only `GET …/books/pages/{pageID}` and the admin publish and export routes (Task 17) are new paths. Book create and settings are phase 3's `BookSettings.Put`/`BookPut` and its admin route; phase 4 adds the session path, `POST /squawks/books/book` (`BooksBook`) and the MCP tool `book_put`, with decision 8's rules (Task 12, in PR 4c after the wiring). Routes that only make sense on marks (`GET …/books/{book}/pages/{path...}`, `book_import`, `book_export`) refuse on a switched project.
 3. **A save recomputes the whole edit list** against the request's base: the as-is pages now, plus its open `after` requests applied in order. The request's `Base` becomes the current as-is revision. Existing edits that no longer apply (stale) are never silently dropped: an edit is refused with 409 unless every stale edit is settled in the same call. You settle a stale edit with `{op: "drop", node}`, or by resending its page in full (a `page` op, or the app's `pages`).
 4. **A building request takes only `drop` ops** (the tree equivalent of today's "a building request takes only reanchor"), so a stale edit found at landing can be settled without unapproving it. After a settling edit, if its unit is done, it lands at once.
 5. **Approving a spec whose unit is already done lands it at once**, so "settle, re-approve, land" works without a second unit-done signal.
 6. **Landing rebases every other open request** in the same lock, storing the result with the new `Base`. Each other open request q is rebased with `tree.Rebase(q's node edits, old.Base(q), now.Base(q))`, phase 2's contract: each base is the as-is pages (the old ones, or the landed ones) with q's open after-chain applied, never the bare as-is, so a request written after another open request keeps edits on that request's nodes. The requests go in `AllOpen` order, and each rebased request replaces its old edits in the new snapshot before the next is rebased, so a later request's after-chain is read already rebased. An open request written `after` an edited request is rebased the same way when that request is edited (Task 7's `rebaseAfter`, over the old and new snapshots).
 7. **Nav: phase 3's `nav` edit, plus nav following pages.** Phase 3 adds op `nav` to `tree.Edit` (`Book`, `Nav`, `Base` = the hash of the old nav's JSON), and its conversion stores one in every converted request that changes a `nav.md`. Phase 2's `Apply`, `Check`, `Changes` and `Rebase` don't know the op, so phase 4 never hands them a nav edit: `splitNav` takes nav edits out first, and phase 4 handles them itself (Task 2's `TreeSnap`, Task 3's `navProblems`, Task 7's edit path, Task 10's landing). A request holds at most one nav edit per book (a later one replaces it). `Changes` gets one line of kind `nav` per nav edit. Two open requests' nav edits on one book are a `conflict` unless one is after the other; a nav edit whose `Base` isn't the hash of its base nav is `stale`; a nav naming a page id that isn't one of the book's pages in the request's goal is `bad-edit`. `Diff` and the editor never make nav edits: a save keeps the request's nav edits as they are, an agent sets one with a direct `{op: nav, book, nav}` edit, and `{op: drop, book}` takes it out. At landing, after `ApplyTree`, each touched book's nav is the request's nav edit's `Nav` if it has one, else the stored nav; then each `add-page` page not already listed is appended at the top level, and a removed page's entry is dropped. A move keeps its entry (nav is by page id). If the result differs from the stored nav, `PutBook` stores it (after `ApplyTree`, not before as phase 3's note 1 suggests, because `PutBook` refuses a nav naming a page that isn't stored yet). `book_put` can still replace a book's `Nav` wholesale.
-8. **Setting `public`** (which publishes a book unauthenticated) is a person's call. A session may create a book and change its other settings with `book_put`, but a session's `book_put` that would turn `public` on (`public: true` on a book that isn't public yet, or on a new book) is a 403. A session's `book_put` exists only from PR 4c (Task 12). People publish through phase 3's admin route (`PUT /admin/books/{project}/books/{folder}`, `jam books put-book --public`), as phase 6 does for cove's help book. There is no app route for book settings in phases 3–6, so the operator path is the only person path (roadmap decision 9).
+8. **`public` and `internalAreas` are operators' settings.** `public` publishes a book's export as a GitHub release asset (Task 17), and `internalAreas` decides what that export strips, so a session changing either could publish team-only content with no request or approval, or stop a published book. A session's `book_put` may add a book and change its name, title, label and nav, and only on a project already on the block model: an operator switches a project (phase 3's `jam books switch`) or starts its books (`jam books put-book`), so a session can't put a project on the block model before phase 5 renders it, and nothing a person sees changes before phase 6. A body that carries `public` or `internalAreas` at all is a 403, and a field the body leaves out keeps its stored value. A session's `book_put` exists only from PR 4c (Task 12). Operators set both through phase 3's admin route (`PUT /admin/books/{project}/books/{folder}`, `jam books put-book --public --internal-areas …`), as phase 6 does for cove's help book. There is no app route for book settings in phases 3–6, so the operator path is the only person path (roadmap decision 9).
 9. **Ids an agent or the editor sends.** An id must be unique in the resulting goal pages. When an id appears twice, the occurrence on the page where it already was keeps it and the others get fresh ids (a copy). An id that names no block in the base or the current goal is a 422 for agent Markdown, and gets a fresh id silently in the editor's `pages`.
 
 ---
@@ -58,8 +58,10 @@ These add to the roadmap's decisions; each is the planner's call.
 | `internal/jam/books_tree_ops.go` (new) | `TreeOp` and `applyTreeOps`: the find-text and page-Markdown conveniences, `drop`, `front`, pages, files, `fields`; `settleIDs` |
 | `internal/jam/books_tree_requests.go` (new) | The tree lifecycle on `BookRequests`: create, edit, propose, approve, apply, remove, the spec moves, `TreeRequestMoves` |
 | `internal/jam/books_tree_land.go` (new) | Landing on unit done (`applyDoneTree`), the rebase of other requests, the nav update, standing requests |
-| `internal/jam/squawks_books_book.go` (new), `internal/jam/setup_config.go`, `internal/jam/testdata/setup/*.golden` (modify) | `BooksBook` (`POST /squawks/books/book`) with decision 8's `public` rule; `book_put` in `IntercomTools` |
-| `internal/jam/books_export_public.go` (new) | `BooksPublicExport`: `GET /books-export/{project}/{book}`, `stripTeamOnly` |
+| `internal/jam/squawks_books_book.go` (new), `internal/jam/setup_config.go`, `internal/jam/testdata/setup/*.golden` (modify) | `BooksBook` (`POST /squawks/books/book`) with decision 8's rules; `book_put` in `IntercomTools` |
+| `internal/jam/books_export_public.go` (new) | `PublicBookExport`, `stripTeamOnly`, `ManualPublisher`: publish a public book's export |
+| `internal/jam/github_releases.go` (new) | `ReleaseAssets`, `GitHubReleases`: put an asset on a GitHub pre-release through a `repos:` entry's connection |
+| `internal/jam/books_tree_admin.go`, `internal/jam/adminclient/adminclient.go`, `cmd/jam/books_tree.go` (modify) | The admin publish and export routes, `jam books publish` |
 | `internal/jam/books_brief.go` (new) | `(*BookRequests).SpecBrief`: the implementer's brief |
 | `internal/books/check.go` (modify) | `MapFindings` extracted from `mapFindings`, so Check over trees reuses it |
 | `internal/jam/books_requests.go`, `books_specs.go`, `squawks_books_requests.go`, `squawks_books_read.go`, `squawks_books_map.go`, `squawks.go`, `request_builds.go`, `specs.go` (modify) | Model dispatch, `Trees` fields, the building gate |
@@ -94,7 +96,9 @@ These add to the roadmap's decisions; each is the planner's call.
   func (m ModelRequests) Request(ctx context.Context, project, id string) (books.Request, error)
   func (m ModelRequests) Spec(ctx context.Context, project, unit string) (books.Request, error)
   func (m ModelRequests) SetRequestState(ctx context.Context, project, id string, s books.State) (books.Request, error)
-  // TreeRequestAsRequest is tr as the marks-shaped readers take it: ID, Unit, State, Version, Author, Check, Findings; Config and Files empty.
+  // TreeRequestAsRequest is tr as the marks-shaped readers take it: ID, Unit, State, Version, Author, Check, Findings, and a Config that
+  // anchors.WriteMarkRequest makes from tr's Title, Changelog and After, so readers that parse Config (userui's requestEntry, the work
+  // page's and status card's spec title) see tr's title; Files empty.
   func TreeRequestAsRequest(tr books.TreeRequest) books.Request
   // treeIDs allocates node ids from project's counter in batches of treeIDBatch (64); call it under the project's books lock.
   type treeIDs struct { ctx context.Context; store books.TreeStore; project string; next []string; err error }
@@ -114,6 +118,7 @@ These add to the roadmap's decisions; each is the planner's call.
       // Request(…, "ACME-7").State == books.Draft; Spec(…, f.unit.ID) answers ACME-7;
       // SetRequestState(…, "ACME-7", books.Proposed) moves the tree request; the marks COV-1 is unchanged.
   }
+  func TestTreeRequestAsRequestKeepsTitle(t *testing.T) // anchors.ParseMarkRequest(rq.ID, string(TreeRequestAsRequest(tr).Config)) gives tr's Title, Changelog and After
   func TestTreeIDsBatches(t *testing.T) // 65 Next() calls give 65 distinct ids, all "n…", and call NextIDs twice
   ```
 
@@ -506,6 +511,7 @@ git commit -m "feat(books): resolve request_edit's Markdown conveniences to tree
 
 **`TreeEdit`'s order of work**, under `s.locked` with up to `maxEditTries`:
 ```
+refuse a role not in books.writers (mayWrite, books_requests.go:157: 403), as the marks writes do
 rq := TreeRequest(id); refuse: not open (409); Version != version (409 with Version);
      Building and any op other than drop, or any edits/pages (409 "request X is building: it takes only drop");
      any field of body on a marks project never reaches here (route dispatch)
@@ -549,7 +555,10 @@ rebaseAfter(old snap, new snap, id); then recheck (locked does it)
                                                             // Changes ends with the "nav" line; {op: drop, book: help} removes it
   func TestMarksRoutesRefuseTreeFields(t *testing.T)        // newReqFixture: edit with "edits" or "pages" → 409 "…aren't on the block model yet"; with ops only → today's answer
   func TestTreeRoutesRefuseMarksOps(t *testing.T)           // newTreeFixture: ops [{op: change, in: "B", …}] → 422 naming in
+  func TestTreeWritesNeedWriters(t *testing.T)              // a session whose role isn't in books.writers: create, edit (ops, edits and pages), propose, remove,
+                                                            // spec_edit and spec_remove on the tree routes each → 403 naming books.writers, nothing stored
   ```
+  `TreeCreate`, `TreeEdit`, `TreePropose`, `TreeRemove` and the spec forms each call `mayWrite(p, w)` first, as their marks counterparts do.
 
 - [ ] **Step 2: Run them to verify they fail**
 
@@ -580,7 +589,7 @@ git commit -m "feat(books): create, edit, propose and remove requests as tree ed
 - Consumes: Task 7's routes.
 - Produces:
   - `requestEditOp` gains `Node string \`json:"node,omitempty"\`` and `Book string \`json:"book,omitempty"\``.
-  - `requestEditIn` and `specEditIn` gain `Edits []json.RawMessage \`json:"edits,omitempty"\`` (forwarded as they are, so the tool doesn't pin `tree.Edit`'s schema twice). Each needs ops or edits, not neither.
+  - `requestEditIn` and `specEditIn` gain `Edits []json.RawMessage \`json:"edits,omitempty"\`` (forwarded as they are, so the tool doesn't pin `tree.Edit`'s schema twice), and their `Ops` field becomes `json:"ops,omitempty"` (`mcp_books_requests.go:29,56`): the SDK makes every field without `omitempty` required in the input schema, so without it a call with only `edits` is refused before the handler runs. Each needs ops or edits, not neither (the handler's check).
   - `editOps` gains a block-model paragraph: edits by node id (`insert {page, parent, after, content}`, `delete {page, node}`, `move {page, node, parent, after}`, `text {page, node, now}`, `attrs {page, node, attrs}`), and `nav {book, nav}`, which sets a book's whole nav when the request lands (`base` may be left out: Jam fills it); `{op: page}` takes Markdown with `ids: true` tags, where an untagged block is new and a missing tag is a delete; `{op: drop, node}` takes a node's edits out and `{op: drop, book}` the book's nav edit; `in` isn't used. A page the request adds joins the end of its book's nav at landing without a nav edit.
   - New helper `treeRequestsJam(t)`, like `requestsJam` but on a switched project.
 
@@ -590,6 +599,7 @@ git commit -m "feat(books): create, edit, propose and remove requests as tree ed
       // treeRequestsJam: spec_edit {item: ACME-7, version: 0, ops: [{op: change, page: help/start.md, find: "Sign in", text: "Log in"}]} → text has "\"changes\"" and "\"version\":2".
       // spec_edit {item: ACME-7, version: 2, edits: [{"op":"delete","page":…,"node":…}]} → version 3.
       // spec_edit with neither ops nor edits → tool error "spec_edit needs ops or edits".
+      // request_edit {id, version, edits: […]} with no ops key passes the tool's input-schema validation (ops isn't required) and reaches Jam.
   }
   ```
 
@@ -751,7 +761,8 @@ git commit -m "feat(books): land a ready tree request when its unit is done, reb
 - [ ] **Step 1: Write the failing tests**
   ```go
   func TestStatusHeldByTreeSpec(t *testing.T)    // statusEnv on a switched project with a draft tree spec on COV-1: the ticket's status is "waiting" and WaitsOn names the spec, as for marks
-  func TestWorkUnitAPITreeSpec(t *testing.T)     // unitsEnv + a tree spec on COV-1: WorkUnit.Spec == {ID: COV-1, Title, State: draft, Version: 1, URL: "/app/user/p/<proj>/books?v=COV-1"}
+  func TestWorkUnitAPITreeSpec(t *testing.T)     // unitsEnv + a tree spec on COV-1 titled "Say more": WorkUnit.Spec == {ID: COV-1, Title: "Say more", State: draft, Version: 1, URL: "/app/user/p/<proj>/books?v=COV-1"}
+                                                 // (the title comes through TreeRequestAsRequest's Config: work.go:205 reads it with requestEntry)
   func TestBooksImportRefusedOnTree(t *testing.T) // POST /squawks/books/import on a switched project → 409 "this project's books are on the block model: use the book tools"
   ```
 
@@ -774,9 +785,9 @@ git add cmd/jam/main.go internal/jam/userui internal/jam/squawks.go internal/jam
 git commit -m "feat(books): read specs from a project's own model everywhere, and wire the tree store"
 ```
 
-### Task 12: `book_put` for writers, and publishing a person's call
+### Task 12: `book_put` for writers; `public` and `internalAreas` stay operators'
 
-Phase 3 ships book create and settings for operators only: `BookSettings.Put`, `BookPut` (JSON `folder`, `name`, `title`, `label`, `nav`, `internalAreas`, `public`), and the admin route `PUT /admin/books/{project}/books/{folder}` with `jam books put-book`. Phase 3's `PutBook` already refuses a bad folder, label or nav (`ErrInvalid` → 422). This task gives writer sessions the same path, `POST /squawks/books/book` and the MCP tool `book_put`, with decision 8's `public` rule. It lands here, after Task 11's wiring, because `Put` puts a project with no books on the block model: a session must not be able to do that before the tree routes answer (phase 3, Contract note 12).
+Phase 3 ships book create and settings for operators only: `BookSettings.Put`, `BookPut` (JSON `folder`, and the optional `name`, `title`, `label`, `nav`, `internalAreas`, `public`, each kept as stored when left out), and the admin route `PUT /admin/books/{project}/books/{folder}` with `jam books put-book`. Phase 3's `PutBook` already refuses a bad folder, label or nav (`ErrInvalid` → 422). This task gives writer sessions a narrower path, `POST /squawks/books/book` and the MCP tool `book_put`, with decision 8's rules. It lands here, after Task 11's wiring, and it refuses a project that has no book set, because `Put` would put such a project on the block model (phase 3, Contract note 12).
 
 **Files:**
 - Create: `internal/jam/squawks_books_book.go`, `internal/jam/squawks_books_book_test.go`, `cmd/jam-studio-agent/mcp_books_book.go`, `cmd/jam-studio-agent/mcp_books_book_test.go`
@@ -784,15 +795,25 @@ Phase 3 ships book create and settings for operators only: `BookSettings.Put`, `
 
 **Interfaces:**
 - Consumes: phase 3's `BookSettings.Put`, `BookPut`, `errNotTreeText` and `TreeBooks`; `ProjectBooks.Writers`; and the `BooksMap.Handle` shape (`squawks_books_map.go:73-100`).
-- Produces: `type BooksBook struct{ Store Store; Settings *BookSettings }` with `Handle(w, r, inst Instance)`, and the MCP tool `book_put` (in: `folder`, `name`, `title`, `label`, optional `nav`, `internalAreas`, `public`; out: the `TreeBook`). `BooksBook.Handle` refuses a role not in `books.writers` (403 naming `books.writers`), a marks project (409 `errNotTreeText`), and a bad setting (422). It refuses, with 403 `only a person may publish a book: an operator runs jam books put-book --public`, a body whose `public` is `true` when the stored book (read with `TreeBooks` under the same call) isn't public, or there is no such book yet. `public: true` on a book that is already public, and `public: false`, pass. The admin route is unchanged: operators may publish. Turning `public` on or off is logged at Info with the writer (session or operator).
+- Produces: `type BooksBook struct{ Store Store; Trees books.TreeReader; Settings *BookSettings }` with `Handle(w, r, inst Instance)`, and the MCP tool `book_put` (in: `folder`, and optional `name`, `title`, `label`, `nav`; no `public` or `internalAreas`; out: the `TreeBook`). The body is phase 3's `BookPut`, so a field left out keeps its stored value. `BooksBook.Handle` refuses, in this order:
+  - a role not in `books.writers`: 403 naming `books.writers`;
+  - a project with no book set: 409 `this project has no books in Jam yet: an operator starts them with jam books put-book`; a marks project: 409 `errNotTreeText`;
+  - a body that carries the key `public` or `internalAreas`, whatever its value: 403 `only an operator may change a book's public or internalAreas: jam books put-book`;
+  - a new book without `name` and `title`, or a bad setting: 422.
+
+  The admin route is unchanged: operators set `public` and `internalAreas`, and each change of either is logged at Info with the operator.
 
 - [ ] **Step 1: Write the failing tests**
   ```go
-  func TestBooksBookPut(t *testing.T)     // a writer's POST → 200 TreeBook and Model "tree"; a role not in books.writers → 403 naming books.writers; marks project → 409 errNotTreeText; label "x" → 422; GET → 405
-  func TestBooksBookPublicIsAPersonsCall(t *testing.T) {
-      // a writer session's POST /squawks/books/book {folder: "guide", name, title, public: true} on a new book → 403 naming jam books put-book; nothing stored.
-      // the same without public → 200; then {…, public: true} → 403; the admin PUT with public: true → 200, public.
-      // the session's POST {…, public: true} on the now-public book → 200; {…, public: false} → 200, not public.
+  func TestBooksBookPut(t *testing.T)     // on newTreeFixture: a writer's POST {folder: "guide", name, title} → 200 TreeBook; a role not in books.writers → 403 naming books.writers;
+                                          // a marks project → 409 errNotTreeText; a project with no book set → 409 naming jam books put-book, and Model is still ErrNotFound;
+                                          // label "x" → 422; a new book with no title → 422; GET → 405
+  func TestBooksBookKeepsWhatItLeavesOut(t *testing.T) // help has label "help/", nav [Start] and public true (set by the admin PUT): a session's {folder: "help", title: "Help!"}
+                                                      // → title changed, label, nav, internalAreas and public unchanged
+  func TestBooksBookPublicAndAreasAreOperators(t *testing.T) {
+      // a writer session's POST {folder: "guide", name, title, public: true} → 403 naming jam books put-book; nothing stored.
+      // on the public book help: {folder: "help", public: false} → 403; {folder: "help", internalAreas: []} → 403; {…, public: true} (no change) → 403 too;
+      // help stays public with its internal areas. The admin PUT with public and internalAreas → 200, both set.
   }
   func TestMCPBookPut(t *testing.T)       // fake Jam (as mapEditSession in mcp_books_map_test.go): the tool posts BookPut to /squawks/books/book and returns the book
   func TestMCPBookPutRefused(t *testing.T) // 403, 409 and 422 reach the session with "(403)" / "(409)" / "(422)" and Jam's reason; no folder → "folder is required"
@@ -804,7 +825,7 @@ Phase 3 ships book create and settings for operators only: `BookSettings.Put`, `
 Run: `go test ./internal/jam/ ./cmd/jam-studio-agent/ -run 'BooksBook|MCPBookPut|IntercomTools' -v`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement** the handler, with the `public` check before it calls `Settings.Put`, the route, the tool and the wiring. The tool description reads: "Create or change a book of your project on the block model: folder, name, title, label (empty or a prefix ending in /), and optionally its nav (entries by page id), internalAreas and public; a field you leave out keeps its value. Creates the project's books when it has none. `public` (publishing the book without a token) can't be turned on from a session: ask a person. Refused for a project whose books aren't on the block model yet (409), a bad setting (422), and a role not in books.writers (403)."
+- [ ] **Step 3: Implement** the handler, with its refusals before it calls `Settings.Put` (decode the body once into a `map[string]json.RawMessage` to see which keys it carries, then into `BookPut`), the route, the tool and the wiring. The tool description reads: "Add or change a book of your project on the block model: folder, and any of name, title, label (empty or a prefix ending in /) and nav (entries by page id); a field you leave out keeps its value. A new book needs name and title. Whether a book is published (public) and which folders are team-only (internalAreas) are an operator's settings: ask a person. Refused for a project with no books in Jam or whose books aren't on the block model yet (409), a bad setting (422), and a role not in books.writers (403)."
 
 - [ ] **Step 4: Regenerate the setup goldens.** `role.golden` and `studio.golden` list the intercom tools, so `TestRoleSetupGolden` and `TestInstanceSetupGolden` fail once `IntercomTools` has `book_put`. Run `go test ./internal/jam -run 'RoleSetupGolden|InstanceSetupGolden' -update-setup`, then review the diff: the only change is `book_put` after `book_pages` on each file's `intercom` line.
 
@@ -817,7 +838,7 @@ Expected: PASS, phase 3's `TestAdminPutBook` included.
 
 ```bash
 git add internal/jam/squawks_books_book.go internal/jam/squawks_books_book_test.go internal/jam/squawks.go internal/jam/squawks_books_read_test.go internal/jam/setup_config.go internal/jam/testdata/setup/role.golden internal/jam/testdata/setup/studio.golden cmd/jam-studio-agent/ cmd/jam/main.go
-git commit -m "feat(books): book_put for writers; only a person publishes a book"
+git commit -m "feat(books): book_put for writers; public and internal areas stay operators'"
 ```
 
 ### Task 13: The implementer's brief
@@ -1012,7 +1033,7 @@ git commit -m "feat(app): save a tree request from the editor's whole goal pages
 ### Task 16: Status card and work page changes
 
 **Files:**
-- Modify: `internal/jam/userui/status.go:126-176,314-361` (`statusBooks` on trees: pages by stored label, URL `jam.BookPageRoute`; `statusView` fills `Changes` for a ticket that is a tree request's unit), `internal/jam/userui/work.go:193-210` (`WorkSpec.Changes`), `internal/jam/userui/apitypes.go:132,905` (`WorkSpec` and `StatusTicket` gain `Changes []tree.Change \`json:"changes"\``, never null), `internal/jam/books_tree.go` (`BookPageRoute`, moved from `userui.bookPageRoute`, which now calls it)
+- Modify: `internal/jam/userui/status.go:126-200,314-425` (`statusBooks` on trees: pages by stored label, URL `jam.BookPageRoute`, and its `reqs` map filled from `TreeRequests` through `jam.TreeRequestAsRequest`, never from the frozen marks rows; `parentRequests` reads each parent's project through `jam.ModelRequests` the same way; so `ticketRequest` and `holdingSpec` (:373-425) see the tree request's lifecycle and Check state; `statusView` fills `Changes` for a ticket that is a tree request's unit), `internal/jam/userui/work.go:193-210` (`WorkSpec.Changes`), `internal/jam/userui/apitypes.go:132,905` (`WorkSpec` and `StatusTicket` gain `Changes []tree.Change \`json:"changes"\``, never null), `internal/jam/books_tree.go` (`BookPageRoute`, moved from `userui.bookPageRoute`, which now calls it)
 - Test: `internal/jam/userui/status_test.go`, `internal/jam/userui/work_test.go`
 
 **Interfaces:**
@@ -1025,11 +1046,14 @@ git commit -m "feat(app): save a tree request from the editor's whole goal pages
   func TestStatusMarksTicketChangesEmpty(t *testing.T) // marks statusEnv: every ticket's Changes is [] (not null)
   func TestWorkUnitAPITreeSpecChanges(t *testing.T)    // WorkUnit.Spec.Changes has the spec's lines
   func TestStatusPageLabelAfterMove(t *testing.T)      // Task 10's move: after help/start.md lands at help/guides/start.md, COV-1's page:help/start resolves to BookPageRoute(acme, "help", "guides/start.md")
+  func TestStatusTreeSpecStateIsLive(t *testing.T)     // switched statusEnv whose marks rows still hold COV-1's spec as draft: the tree spec is approved and Check ready →
+                                                       // the card shows the spec approved and its Check ready, and the ticket isn't held; a tree spec on a parent in another
+                                                       // project (parentRequests) is read from that project's tree store too
   ```
 
 - [ ] **Step 2: Run them to verify they fail**
 
-Run: `go test ./internal/jam/userui/ -run 'TestStatusTreeTicketChanges|TestStatusMarksTicketChangesEmpty|TestWorkUnitAPITreeSpecChanges|TestStatusPageLabelAfterMove' -v`
+Run: `go test ./internal/jam/userui/ -run 'TestStatusTreeTicketChanges|TestStatusMarksTicketChangesEmpty|TestWorkUnitAPITreeSpecChanges|TestStatusPageLabelAfterMove|TestStatusTreeSpecStateIsLive' -v`
 Expected: FAIL.
 
 - [ ] **Step 3: Implement.** Read the snapshot once per status call (`ViewTree`), and compute changes only for tickets with their own open tree request. Then regenerate the types.
@@ -1048,58 +1072,110 @@ git commit -m "feat(app): a work item's card and page list its spec's changes"
 
 ---
 
-# PR 4e — public export, chat links, docs
+# PR 4e — publishing, chat links, docs
 
-### Task 17: The public help-book export
+### Task 17: Publishing a public book's export to GitHub
+
+Roadmap decision 9: the release must not depend on reaching Jam, which may sit on a private network that GitHub-hosted runners can't reach. So Jam pushes: it publishes a public book's export as an asset of a fixed GitHub pre-release, `manual`, in the project's first `repos:` entry, and phase 6's release downloads it from GitHub. There is no unauthenticated books route.
 
 **Files:**
-- Create: `internal/jam/books_export_public.go`
-- Modify: `cmd/jam/main.go` near `:3211` (`browser.Handle("GET /books-export/{project}/{book}", &jam.BooksPublicExport{Store: st, Trees: bookStore, Log: log})`, outside the `/app` gate like `/me/vscode`)
-- Test: `internal/jam/books_export_public_test.go`
+- Create: `internal/jam/books_export_public.go`, `internal/jam/github_releases.go`
+- Modify: `internal/jam/books_tree_land.go` (publish after a landing that touched a public book), `internal/jam/books_tree_admin.go` (phase 3's `WithBooksAdmin` gains the publish and export routes), `internal/jam/adminclient/adminclient.go` (`PublishBook`, `BookExport`), `cmd/jam/books_tree.go` (`jam books publish`; `cmdBooks` says `expected verify|switch|put-book|publish`, and the `books` entry's `Brief` at `cmd/jam/main.go:177` names `publish`), `cmd/jam/books_verify_test.go` (`TestBooksCommand`'s usage wants), `cmd/jam/main.go` (build `GitHubReleases` and `ManualPublisher`; `BookRequests.Publish`; pass the publisher to `WithBooksAdmin`)
+- Test: `internal/jam/books_export_public_test.go`, `internal/jam/github_releases_test.go`, `internal/jam/books_tree_admin_test.go`, `cmd/jam/books_tree_test.go`
 
 **Interfaces:**
-- Consumes: `TreeBooks`, `TreePages`, `TreeFiles`, `Model`.
+- Consumes: `TreeBooks`, `TreePages`, `TreeFiles`, `Model`, `ViewTree`; `Project.Repos` (the first entry's `Repo` and `Connection`); `Store.GetConnection`, `CredResolver`, `tracker.Gates` (the same connection, credential and rate-limit gate as `GitHubCommits` uses, without sharing its code: PR 6h deletes `squawks_books_import.go`).
 - Produces:
   ```go
-  type BooksPublicExport struct { Store Store; Trees books.TreeReader; Log *slog.Logger }
-  func (e *BooksPublicExport) ServeHTTP(w http.ResponseWriter, r *http.Request)
   type PublicBookExport struct {
       Book  books.TreeBook    `json:"book"`  // InternalAreas emptied
       Pages []tree.Page       `json:"pages"`
       Files map[string]string `json:"files"` // path in the book → base64
   }
   func stripTeamOnly(b books.TreeBook, pages []tree.Page, files []books.File) PublicBookExport
+
+  // ReleaseAssets puts a file on a release of a project's repository.
+  type ReleaseAssets interface {
+      // PutReleaseAsset makes sure repo has a pre-release tagged tag (creating it on the default branch,
+      // with a body saying Jam publishes it), and replaces its asset name with data.
+      PutReleaseAsset(ctx context.Context, repo ProjectRepo, tag, name string, data []byte) error
+  }
+  // GitHubReleases is ReleaseAssets on GitHub's API, with the repos: entry's connection's credential, through its gate.
+  type GitHubReleases struct {
+      Store Store; Creds CredResolver; Gates *tracker.Gates
+      API     string       // "" = https://api.github.com
+      Uploads string       // "" = https://uploads.github.com
+      HTTP    *http.Client // nil = a client with a 30s timeout
+  }
+  const ManualRelease = "manual" // the pre-release's tag
+  // ManualPublisher publishes a public book's export as the asset <folder>.json of the manual pre-release.
+  type ManualPublisher struct { Store Store; Trees books.TreeStore; Releases ReleaseAssets; Log *slog.Logger }
+  func (m *ManualPublisher) Export(ctx context.Context, p Project, folder string) (PublicBookExport, error)  // any book on a tree project, stripped
+  func (m *ManualPublisher) Publish(ctx context.Context, p Project, folder string) (asset string, err error) // public books only
+  var errNotPublic = errors.New("the book isn't public")
+  var errNoRepo = errors.New("the project has no repos: entry to publish to")
+  // BookRequests gains: Publish *ManualPublisher // nil: nothing is published
+  //   POST /admin/books/{project}/books/{folder}/publish → 200 {"asset": "<owner/repo> manual <folder>.json", "pages": n};
+  //        409 not on trees, not public, or no repos: entry; 404 unknown project or book; 502 GitHub's refusal, its status and message
+  //   GET  /admin/books/{project}/books/{folder}/export  → 200 PublicBookExport (what Publish would send; any book); 409 not on trees; 404 unknown
+  func (c *Client) PublishBook(project, folder string) (asset string, pages int, err error)
+  func (c *Client) BookExport(project, folder string) (jam.PublicBookExport, error)
   ```
-  `stripTeamOnly` drops: pages whose front has `internal: true`; pages whose path is under one of `b.InternalAreas`; `internal` nodes and their subtrees; text runs carrying an `internal_phrase` mark; the nav entries of dropped pages; `link` marks whose `href` is `page:<dropped page>[#…]` (the text stays); and `title_link` nodes whose `attrs.href` names a dropped page, each replaced by a plain text node holding that page's title. It keeps only files that a kept `image` node's `src`, or a kept `link`'s relative `href`, names. Every refusal is a plain 404 `no such book`: an unknown or removed project, a project not on trees, an unknown book, a book that isn't `public`. Only GET is allowed. Headers: `Content-Type: application/json`, `Cache-Control: public, max-age=300`.
+  `stripTeamOnly` drops, in this order:
+  1. pages whose front has `internal: true`, and pages whose path is under one of `b.InternalAreas`;
+  2. `internal` nodes and their subtrees, and text runs carrying an `internal_phrase` mark;
+  3. `link` marks whose `href` is `page:<dropped page>[#…]`, keeping the run's own text, and `title_link` nodes whose `attrs.href` names a dropped page, which go entirely: a title link has no text of its own, and the export never looks up a dropped page's title or path;
+  4. containers left empty by steps 2–3, repeated up the tree: a textblock that had inline content and has none, and a block that had children and has none (a list item, a list, a blockquote, a note, a definition description and its term, a table row whose cells were all emptied, a table left with no body row). A table cell is emptied, never removed, so rows keep their shape. A node that was empty before stripping stays;
+  5. the nav entries of dropped pages (an entry with children keeps them and loses its page);
+  6. every file but those a kept `image` node's `src`, or a kept `link`'s relative `href`, names.
+
+  `Publish` reads one `ViewTree` snapshot, refuses a book that isn't `public` (`errNotPublic`) or a project with no `repos:` entry (`errNoRepo`), marshals `stripTeamOnly`'s answer, and calls `Releases.PutReleaseAsset(ctx, p.Repos[0], ManualRelease, folder+".json", data)`. `GitHubReleases.PutReleaseAsset` works in this order: `GET /repos/{repo}/releases/tags/manual`; on 404, `POST /repos/{repo}/releases` with `{tag_name: "manual", name: "Help manual (published by Jam)", prerelease: true, body}`, so `releases/latest` (which `install.sh` reads) never answers it; `DELETE` the release's existing asset of that name; `POST {Uploads}/repos/{repo}/releases/{id}/assets?name=<name>` with `Content-Type: application/json`. A connection that isn't a live github connection is an error naming the `repos:` entry; GitHub's refusals keep their status and message (a token without `contents: write` is a 403).
+
+  After a landing (Task 10's `landTree`, once the lock is released), when the landed request changed a page or the nav of a public book, `applyDoneTree` calls `s.Publish.Publish` for each such book. A failure is logged at Warn and said in the work log (`…the <book> book's export wasn't published: <why>; an operator runs jam books publish`); the landing stands. `jam books publish --project p --folder f [--dry-run]` posts the publish route and prints `published <asset>: <n> pages`; with `--dry-run` it reads the export route instead and prints `<n> pages, <n> files; dry run, nothing published`. It exits 0 on success, 1 on a refusal, 2 on usage.
 
 - [ ] **Step 1: Write the failing tests**
   ```go
-  func TestPublicExportStripsTeamOnly(t *testing.T) {
-      // a public book "help" with: page a (a :::internal block, an :internal[…] phrase, a link and a title link to page b, an image img/a.png),
-      // page b (front internal: true), page c under internal area "team/", file img/b.png used only by b, InternalAreas ["team"].
-      // GET /books-export/acme/help with no credentials → 200; Pages == [a]; a has no internal node and no internal_phrase text;
-      // the link to b is plain text; a title link to b is a text node holding b's title; Files has img/a.png only; Book.InternalAreas is empty; Book.Nav lists only a.
+  func TestStripTeamOnly(t *testing.T) {
+      // book "help", InternalAreas ["team"], with: page a (a :::internal block, a paragraph holding only an :internal[…] phrase, a list whose only item holds only an
+      // :internal[…] phrase, a link [see b](b.md) and a title link to page b, an image img/a.png, an empty table cell), page b (front internal: true, title "Secret plans"),
+      // page c under "team/", file img/b.png used only by b; nav [a, b, {title: "Team", children: [c]}].
+      // Pages == [a]; a has no internal node and no internal_phrase text; the link to b is the plain text "see b"; the title link is gone;
+      // the paragraph and the list that held only team-only phrases are gone; the empty table cell is still there;
+      // the JSON holds neither "Secret plans" nor b's id nor "b.md"; Files has img/a.png only; Book.InternalAreas is empty; Book.Nav is [a].
   }
-  func TestPublicExportRefuses(t *testing.T) // a non-public book, an unknown book, a marks project, a removed project: each 404 "no such book"; POST → 405
+  func TestManualPublisherPublishes(t *testing.T) // a fake ReleaseAssets records calls: Publish(acme, "help") puts tag "manual", name "help.json", the repo acme's first repos: entry,
+                                                  // and data that decodes to stripTeamOnly's answer
+  func TestManualPublisherRefuses(t *testing.T)   // a book that isn't public → errNotPublic, nothing put; no repos: entry → errNoRepo; a marks project → errNotTree; an unknown book → books.ErrNotFound
+  func TestTreeLandPublishesPublicBook(t *testing.T) // newTreeFixture with help public and a fake ReleaseAssets: a request on help lands → one put of help.json;
+                                                     // a request on a non-public book lands → none; a failing put → the landing stands and the work log says "jam books publish"
+  // github_releases_test.go: an httptest server as GitHub's API and uploads host, a live github connection and a credential in the Store
+  func TestGitHubReleasesCreatesThePreRelease(t *testing.T) // tags/manual 404 → POST /releases with tag_name manual and prerelease true, then the upload with the token and Content-Type application/json
+  func TestGitHubReleasesReplacesTheAsset(t *testing.T)    // an existing release holding help.json → DELETE that asset, then upload; no POST /releases
+  func TestGitHubReleasesRefusals(t *testing.T)            // a 403 from the upload → an error carrying 403 and GitHub's message; a connection that isn't github → an error naming the repos: entry
+  // books_tree_admin_test.go
+  func TestAdminPublishBook(t *testing.T)  // operator POST …/books/help/publish → 200 with the asset; a non-public book → 409; GitHub's 403 → 502 with its message; no operator credentials → 401
+  func TestAdminBookExport(t *testing.T)   // operator GET …/books/architecture/export (not public) → 200, stripped; no credentials → 401
+  // cmd/jam/books_tree_test.go
+  func TestBooksPublishCommand(t *testing.T) // exit 0 and "published"; --dry-run → "dry run, nothing published" and no publish request; a 409 → exit 1; no --folder → 2
   ```
 
 - [ ] **Step 2: Run them to verify they fail**
 
-Run: `go test ./internal/jam/ -run TestPublicExport -v`
+Run: `go test ./internal/jam/ ./cmd/jam/ -run 'TestStripTeamOnly|TestManualPublisher|TestTreeLandPublishes|TestGitHubReleases|TestAdminPublishBook|TestAdminBookExport|TestBooksPublishCommand|TestBooksCommand' -v`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement**, and mount it in `main.go`.
+- [ ] **Step 3: Implement**, and wire it in `main.go`: `ghReleases := &jam.GitHubReleases{Store: st, Creds: creds, Gates: trackerGates}`, `publisher := &jam.ManualPublisher{Store: st, Trees: bookStore, Releases: ghReleases, Log: log}`, `bookRequests.Publish = publisher`, and `jam.WithBooksAdmin(st, booksSwitch, bookSettings, publisher)`.
 
 - [ ] **Step 4: Run the tests to verify they pass**
 
-Run: `go test ./internal/jam/ -run TestPublicExport -v && go build ./cmd/jam/`
+Run: `go test ./internal/jam/ ./cmd/jam/ -run 'Strip|ManualPublisher|TreeLand|GitHubReleases|AdminPublish|AdminBook|BooksPublish|BooksCommand' -v && go build ./cmd/jam/`
 Expected: PASS.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add internal/jam/books_export_public.go internal/jam/books_export_public_test.go cmd/jam/main.go
-git commit -m "feat(books): export a public book's trees, team-only content removed, without a token"
+git add internal/jam/books_export_public.go internal/jam/books_export_public_test.go internal/jam/github_releases.go internal/jam/github_releases_test.go internal/jam/books_tree_land.go internal/jam/books_tree_admin.go internal/jam/books_tree_admin_test.go internal/jam/adminclient/adminclient.go cmd/jam/books_tree.go cmd/jam/books_tree_test.go cmd/jam/books_verify_test.go cmd/jam/main.go
+git commit -m "feat(books): publish a public book's export, team-only content removed, as a GitHub release asset"
 ```
 
 ### Task 18: Chat page links to the Books view
@@ -1144,8 +1220,8 @@ git commit -m "feat(links): link a switched project's book pages to the Books vi
 - Modify (through Jam, then `book_export`): pages under `metafore/books/architecture/usage/jam/`
 
 - [ ] **Step 1: Write the request.** With `spec_edit` on this phase's work item (marks-model tools, since cove isn't switched yet), change each owner page in the section that owns the subject:
-  - `books.md` ("The reading tools", "The books API"): on the block model, `book_pages` lists each page's `id`. `book_read` takes a path or a page id, `ids: true` adds `{#n…}` tags, and `specs` shows changes as marks. `request_read`/`spec_read` answer `changes`, `pages` and `edits`. New: `TreeBooksView`, `GET …/books/pages/{pageID}?v=`, and the unauthenticated `GET /books-export/{project}/{book}` for public books, with what it strips. New too: `book_put` and `POST /squawks/books/book`, by which a writer session creates or changes a book on the block model (and puts a project with no books on it); a session can't turn `public` on (an operator runs `jam books put-book --public`). Add them next to phase 3's operator path in "The block model".
-  - `books-lifecycle.md` ("Editing a request", "The states", "Applying", "Who may do what"): the edit table, the conveniences, page Markdown with id tags (untagged means new, a missing tag means deleted, an unknown tag is refused), and the rule that a save recomputes the list against the base. It also covers stale edits and how to settle them (`drop`, or resending the page), that a building request takes only `drop`, landing on unit done only when Check is ready, the rebase of other requests, the nav (a `nav` edit sets a book's whole nav at landing, `{op: drop, book}` removes it, and a new page joins the end of the nav without one), a standing request staying open after it lands, approving a done unit's spec landing it, and that only a person publishes a book.
+  - `books.md` ("The reading tools", "The books API"): on the block model, `book_pages` lists each page's `id`. `book_read` takes a path or a page id, `ids: true` adds `{#n…}` tags, and `specs` shows changes as marks. `request_read`/`spec_read` answer `changes`, `pages` and `edits`. New: `TreeBooksView` and `GET …/books/pages/{pageID}?v=`. New too: publishing (a public book's export, with what it strips, uploaded as the asset `<folder>.json` of the `manual` pre-release in the project's first `repos:` entry on every landing on the book, and by `jam books publish`; the admin publish and export routes; no unauthenticated books route), and `book_put` and `POST /squawks/books/book`, by which a writer session adds or changes a book on a project already on the block model, a field left out keeping its value; `public` and `internalAreas` are an operator's (`jam books put-book --public --internal-areas …`). Add them next to phase 3's operator path in "The block model".
+  - `books-lifecycle.md` ("Editing a request", "The states", "Applying", "Who may do what"): the edit table, the conveniences, page Markdown with id tags (untagged means new, a missing tag means deleted, an unknown tag is refused), and the rule that a save recomputes the list against the base. It also covers stale edits and how to settle them (`drop`, or resending the page), that a building request takes only `drop`, landing on unit done only when Check is ready, the rebase of other requests, the nav (a `nav` edit sets a book's whole nav at landing, `{op: drop, book}` removes it, and a new page joins the end of the nav without one), a standing request staying open after it lands, approving a done unit's spec landing it, that a landing on a public book publishes its export, and that only an operator sets `public` and `internalAreas`.
   - `books-edits.md` (phase 2's owner page for edits and Check over trees; "The edits", "Check over trees"): the `nav` op as phase 4 handles it (its `Base` is `books.NavHash`, a `nav` change line, nav conflicts and stale navs), and that a direct edit may leave `Base` empty for Jam to fill.
   - `books-requests.md` ("A request's Check state", "Check in Go"): Check over trees, with findings by page and node id and `Stale.Node`, pointing at `books-edits.md` for the codes. A dead link blocks approval as well as landing.
   - `specs.md` ("The spec tools", "The approval gate"): the spec tools on trees, Check errors and dead links blocking approval and the move to building, and the implementer's brief in the ticket session's prompt.
@@ -1168,9 +1244,9 @@ git commit -m "docs(books): the server on trees (request <item>)"
 
 Phase 4 adds these names; later phases may rely on them.
 
-- **Go, package `jam`:** `BooksModel`, `ModelRequests`, `TreeRequestAsRequest`, `TreeOp` (with `node` and `book`), `TreeEditBody`, `TreeRequestRead`, `TreePageText`, `BooksPublicExport`, `PublicBookExport`, `BookPageRoute`, `ReadTree`/`TreeSnap` (`Order`, `AllOpen`, `Edits`, `Base`, `Goal`, `BaseNav`, `Changes`, `FindPage`, `PagePath`), `TreeRequestMoves`. Methods on `BookRequests`: `TreeCreate`, `TreeEdit`, `TreePropose`, `TreeApprove`, `TreeApply`, `TreeRemove`, `TreeSpec`, `TreeSpecEdit`, `TreeSpecPropose`, `TreeSpecRemove`, `SpecBrief`. The model names (`books.ModelMarks`/`ModelTree`), the findings mapping (`books.FindingsFromProblems`, `books.StatusFromState`), the 409 text (`errNotTreeText`) and book settings (`BookSettings`, `BookPut`) are phase 3's and aren't redeclared. `BooksBook` is this phase's (Task 12). Fields: `BookRequests.Trees`, `BookReader.Trees`, `BooksMap.Trees`, `RequestBuilds.Trees`. `BookRequestEdit` becomes `{version, ops []TreeOp, edits, pages}`. `BookPageRef.ID`.
+- **Go, package `jam`:** `BooksModel`, `ModelRequests`, `TreeRequestAsRequest`, `TreeOp` (with `node` and `book`), `TreeEditBody`, `TreeRequestRead`, `TreePageText`, `PublicBookExport`, `ManualPublisher`, `ManualRelease`, `ReleaseAssets`, `GitHubReleases`, `BookPageRoute`, `ReadTree`/`TreeSnap` (`Order`, `AllOpen`, `Edits`, `Base`, `Goal`, `BaseNav`, `Changes`, `FindPage`, `PagePath`), `TreeRequestMoves`. Methods on `BookRequests`: `TreeCreate`, `TreeEdit`, `TreePropose`, `TreeApprove`, `TreeApply`, `TreeRemove`, `TreeSpec`, `TreeSpecEdit`, `TreeSpecPropose`, `TreeSpecRemove`, `SpecBrief`. The model names (`books.ModelMarks`/`ModelTree`), the findings mapping (`books.FindingsFromProblems`, `books.StatusFromState`), the 409 text (`errNotTreeText`) and book settings (`BookSettings`, `BookPut`) are phase 3's and aren't redeclared. `BooksBook` is this phase's (Task 12). Fields: `BookRequests.Trees`, `BookRequests.Publish`, `BookReader.Trees`, `BooksMap.Trees`, `RequestBuilds.Trees`. `BookRequestEdit` becomes `{version, ops []TreeOp, edits, pages}`. `BookPageRef.ID`.
 - **Go, other packages:** `books.MapFindings` and `books.LabelledPage` (`books.NavHash` is phase 3's); `tree.FillBase`; `dispatcher.SpecBriefer` and `(*Units).SetBriefs`; `links.Map.Pages`; `(*Intercom).SetBooks`; `userui.Deps.Trees`.
-- **Wire:** `POST /squawks/books/book` and the MCP tool `book_put` (Task 12, with decision 8's 403; `IntercomTools` gains `book_put`); `book_read`'s `ids` and page-id form; `edits` on `spec_edit`/`request_edit`, including `{op: nav, book, nav}`; `{op: drop, node}` and `{op: drop, book}`; `{op: move-page, page, path}`; a change line of kind `nav`. `book_read`'s tree answer is `{page, id, label, title, text, applied?}`.
+- **Wire:** `POST /squawks/books/book` and the MCP tool `book_put` (Task 12, with decision 8's rules; `IntercomTools` gains `book_put`); the admin routes `POST /admin/books/{project}/books/{folder}/publish` and `GET …/export`, and `jam books publish` (Task 17); the `manual` pre-release's `<folder>.json` asset; `book_read`'s `ids` and page-id form; `edits` on `spec_edit`/`request_edit`, including `{op: nav, book, nav}`; `{op: drop, node}` and `{op: drop, book}`; `{op: move-page, page, path}`; a change line of kind `nav`. `book_read`'s tree answer is `{page, id, label, title, text, applied?}`.
 - **App JSON:** `BooksView.model` (`"marks"`); `TreeBooksView{model, project, books: []TreeBook, pages: []TreePageEntry, requests: []TreeRequestEntry{id, title, lifecycle, state, changes}}`; `TreeBook{folder, name, title, label, nav, internalAreas, public}`; `TreeNavEntry{page?, url?, title?, children?}`; `TreeBookPage{page, overlay?, requests}` (phase 5 adds `goal?`, `base?`); `TreeBookRequest{id, unit, title, changelog, after, lifecycle, version, base, state?, findings, moves, changes, edits}`; `BookFinding.page/node`; `BookEditOp.node`; `BookRequestEdit.edits/pages`; `StatusTicket.changes`; `WorkSpec.changes`.
 - **TS:** `web/app/src/api/tree.ts` with `TreeNode`, `TreeMark`, `TreeField`, `TreePage`, `TreeEdit`, `TreeChange`. Phase 5 extends this file rather than redeclaring the types.
 
@@ -1186,5 +1262,6 @@ Phase 4 adds these names; later phases may rely on them.
 8. **`status.Request.DeadLinks` is `[]string`,** while `tree.State.DeadLinks` is `[]Problem`. Phase 3's `books.StatusFromState` stores each problem's `Message`; the node ids stay in the findings. Dead links also block approval (Task 9), though phase 2 files them at `decision`.
 9. **Direct edits' `Base`.** An agent's edit may leave `Base` empty, in which case `tree.FillBase` sets it per op against the current goal, exactly as phase 2's "Each edit's `Base`" table says (`hashRuns(Was)` for text, the old values of the keys for attrs, `Hash(node)` for delete, `hashText(old value)` for front, `PageHash` for remove-page, `""` for the rest); a nav edit's empty `Base` becomes `NavHash` of its base nav. A given `Base` that doesn't match is a 409 naming the node. After the direct edits apply, the stored list is rebuilt with `tree.Diff(w.Base, w.Goal)` anyway, so every stored edit carries phase 2's `Base`. `FillBase` lives in `tree` because `hashRuns` and the rest are unexported there.
 10. **`request_read` on a tree project** answers `TreeRequestRead`. It carries the contract's `changes` but not `request_yml`/`files`, which have no meaning on trees; `pages` and `edits` take their place.
-11. **Book create and settings: phase 3's operator path, phase 4's session path** (roadmap decision 11): phase 3 ships `BookSettings.Put`, `BookPut` and the admin route with `jam books put-book`. Phase 4 adds `BooksBook` (`POST /squawks/books/book`) and `book_put` in PR 4c, after the tree routes are wired, with decision 8's rule (Task 12). Phase 6's "phase 3's book settings path" (`jam books put-book --public`) is the operator path the rule leaves open.
+11. **Book create and settings: phase 3's operator path, phase 4's session path** (roadmap decision 11): phase 3 ships `BookSettings.Put`, `BookPut` and the admin route with `jam books put-book`. Phase 4 adds `BooksBook` (`POST /squawks/books/book`) and `book_put` in PR 4c, after the tree routes are wired, with decision 8's rules (Task 12). Phase 6's "phase 3's book settings path" (`jam books put-book --public`) is the operator path the rules leave open.
+13. **Publishing, not serving: resolved** (roadmap decision 9). Phase 6's release can't count on reaching Jam from a GitHub-hosted runner, so Jam uploads each public book's export to the `manual` pre-release (Task 17) and phase 6 downloads it with `gh release download`. No books route answers without sign-in; operators read the export through the admin API.
 12. **A standing request stays open when it lands: resolved.** Phase 3's `ApplyTree` leaves a `Standing` request's state alone (its contract suite pins it); Task 10 then clears its edits with `UpdateTreeRequest`.

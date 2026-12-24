@@ -40,7 +40,7 @@
 | --- | --- |
 | `internal/books/tree_store.go` (new) | The contract's store types and interfaces, plus `ErrModel`, `ErrInvalid`, `ModelMarks`/`ModelTree`, `ValidateTree`, `ParseTreeID`, `MaxTreeID`, `FindingsFromProblems`, `StatusFromState` |
 | `internal/books/check.go` | `Finding` gains `Page`, `Node` |
-| `internal/metafore/status/status.go` | `Stale` gains `Node` |
+| `internal/metafore/status/status.go`, `internal/books/anchors/model.go`, `internal/jam/userui/apitypes.go` | `status.Stale`, `anchors.Stale` and `userui.BookStale` each gain `Node` (code converts between them by struct type, so they change together) |
 | `internal/books/tree/edit.go` (phase 2's file declaring `Edit`) | `NavEntry`, `Edit.Nav` (op `nav`; `Edit.Book` is phase 2's) |
 | `internal/books/bookstest/tree.go` (new) | `RunTree`, the `TreeStore` contract suite, and `TreeFixture` |
 | `internal/books/mem_tree.go` (new), `internal/books/mem.go` | `Mem` as a `TreeStore`, and marks writes refused on a tree project |
@@ -66,7 +66,7 @@ Phases 1–2 (`internal/books/tree`) must be merged first.
 
 **Files:**
 - Create: `internal/books/tree_store.go`, `internal/books/tree_store_test.go`
-- Modify: `internal/books/check.go:23-30` (`Finding`), `internal/metafore/status/status.go:51-54` (`Stale`), and phase 2's file declaring `tree.Edit` (plus its test)
+- Modify: `internal/books/check.go:23-30` (`Finding`), `internal/metafore/status/status.go:51-54` (`Stale`), `internal/books/anchors/model.go:42` (`anchors.Stale`), `internal/jam/userui/apitypes.go:1005` (`BookStale`), `web/app/src/api/types.ts` (regenerated), and phase 2's file declaring `tree.Edit` (plus its test)
 
 **Interfaces:**
 - Consumes: `tree.Page`, `tree.Node`, `tree.Edit`, `tree.Problem`, `tree.State`, `tree.IDs`, `tree.Counter`, `tree.Edit.Book` (phases 1–2); `status.Request`; `CleanName` (`bundle.go:122`); the `label` regexp (`check.go:45`).
@@ -85,7 +85,7 @@ Phases 1–2 (`internal/books/tree`) must be merged first.
     - `func FindingsFromProblems(ps []tree.Problem) []Finding`
     - `func StatusFromState(s tree.State) status.Request`
     - `func NavHash(nav []NavEntry) string`: a nav edit's `Base`, the first 16 hex digits of SHA-256 over `json.Marshal(nav)`, a nil nav marshalled as `[]`. The conversion writes it (Task 6) and phase 4 checks and fills nav `Base`s with it.
-  - `Finding` gets `Page string \`json:"page,omitempty"\`` and `Node string \`json:"node,omitempty"\``. `status.Stale` gets `Node string \`json:"node,omitempty"\``.
+  - `Finding` gets `Page string \`json:"page,omitempty"\`` and `Node string \`json:"node,omitempty"\``. `status.Stale` gets `Node string \`json:"node,omitempty"\``, and so do `anchors.Stale` and `userui.BookStale`, in the same task: `books.Check` converts `status.Stale(x)` from an `anchors.Stale` (`check.go:421`), and `userui.bookCheck` converts `BookStale(st)` from a `status.Stale` (`userui/books.go:160`). A Go conversion between struct types needs identical fields, so adding `Node` to one alone breaks the build. The marks code never sets it.
   - `tree.Edit` gets `Nav []NavEntry \`json:"nav,omitempty"\``. Op `nav` means "set book `Book`'s whole nav to `Nav`", with `Base` = `NavHash(old nav)`. `Edit.Book` is phase 2's field (the page's book for `add-page` and `move-page`); op `nav` reuses it, and this phase doesn't declare it again.
   - Ids come from phase 1's `tree.Counter` (`N` is the last id given; `Next` increments it). This phase adds no counter of its own. A counter that continues a set already holding ids starts at `&tree.Counter{N: MaxTreeID(pages, requests)}`; the stores keep `next_id = MaxTreeID+1` for the same reason (Tasks 3 and 4).
 
@@ -145,12 +145,12 @@ Write each interface method's doc comment with the contract rules that Task 2 te
 
 - [ ] **Step 4: Run the tests and see them pass**
 
-Run: the Step 2 command. Expected: PASS. Then run `go build ./...` (the `Finding` and `Stale` fields are additive).
+Run: the Step 2 command. Expected: PASS. Then run `go build ./... && go vet ./internal/books/... ./internal/jam/userui/` (the three `Stale` types still convert), `go generate ./internal/jam/userui/` (`BookStale` gains `node?` in `types.ts`) and `./scripts/app-types-check.sh`.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add internal/books/tree_store.go internal/books/tree_store_test.go internal/books/check.go internal/metafore/status/status.go internal/books/tree/
+git add internal/books/tree_store.go internal/books/tree_store_test.go internal/books/check.go internal/metafore/status/status.go internal/books/anchors/model.go internal/jam/userui/apitypes.go web/app/src/api/types.ts internal/books/tree/
 git commit -m "books: the tree store's types, errors and id helpers"
 ```
 
@@ -179,7 +179,7 @@ git commit -m "books: the tree store's types, errors and id helpers"
 | `ids after a switch` | `NextIDs(1)` after the switch gives an id whose `ParseTreeID` is greater than `MaxTreeID` of the fixture (that is, > 71) |
 | `a bad switch changes nothing` | For each `ValidateTree` refusal (two cases are enough: page id twice, and two requests on one unit), the switch gives `ErrInvalid`/`ErrExists`, `Model` stays `"marks"`, and `TreeBooks` gives `ErrModel`. A switch of a project with no row gives `ErrNotFound` |
 | `tree requests` | `CreateTreeRequest` gives `Draft` v1 with the author kept. A duplicate id and a second request on a unit each give `ErrExists`. `TreeSpec("")` gives `ErrNotFound`. `UpdateTreeRequest` setting `Title` and `Edits` gives v2. An older version gives `ErrVersion`. The edit's own `errBoom` gives `errBoom` with nothing changed. An edit to `Proposed` stands, and an edit to `Applied` gives `ErrState`. An edit's changes to `ID`, `Unit`, `Version`, `Author`, `Check`, and `Findings` are dropped. Editing an applied request gives `ErrState`. `SetTreeRequestState(Approved)` keeps the version, and a move `CanSet` refuses gives `ErrState` |
-| `apply` | `ApplyTree("COV-1", [p1 with a new doc], ["p2"], [help/images/b.png])` gives the request `Applied` and `AsIsRevision` = 2. `TreePage("p1")` is the new doc, `TreePage("p2")` gives `ErrNotFound`, and `TreeFiles` has both images. `TreePagesAt(1)` gives the old p1, p2, and p3. `TreePagesAt(2)` gives the new p1 and p3. `TreePagesAt(0)` and `TreePagesAt(3)` give `ErrNotFound`. `ApplyTree` on a `Draft` gives `ErrState`, with the revision unchanged. `ApplyTree` on an approved request with `Standing` set stores its pages and bumps the revision, but leaves its state `Approved` (and a building one `Building`): phase 4 then clears its edits |
+| `apply` | `ApplyTree("COV-1", [p1 with a new doc], ["p2"], [help/images/b.png])` gives the request `Applied` and `AsIsRevision` = 2. `TreePage("p1")` is the new doc, `TreePage("p2")` gives `ErrNotFound`, and `TreeFiles` has both images. `TreePagesAt(1)` gives the old p1, p2, and p3. `TreePagesAt(2)` gives the new p1 and p3, and no p2 (removed at 2). After a third landing that changes only p3, `TreePagesAt(3)` still has no p2. `TreePagesAt(0)` and `TreePagesAt(3)` give `ErrNotFound`. `ApplyTree` on a `Draft` gives `ErrState`, with the revision unchanged. `ApplyTree` on an approved request with `Standing` set stores its pages and bumps the revision, but leaves its state `Approved` (and a building one `Building`): phase 4 then clears its edits |
 | `check` | `SetTreeCheck(findings, {"COV-1": ready})` → `TreeRequest("COV-1").Check` = ready, `.Findings` = its findings, and `TreeFindings` = all. A second call without COV-1 sets its `Check` to nil |
 | `view tree` | Inside `ViewTree`, a `PutBook` made from another goroutine isn't seen. After the read it is |
 
@@ -311,7 +311,7 @@ Expected: FAIL to compile (`*PgBookStore` doesn't implement `books.TreeStore`).
   - Tree reads run in `r.snapshot`. Each first checks the model (`treeModelQ`).
   - `NextIDs` runs `UPDATE book_sets SET next_id = next_id + $2 … RETURNING next_id - $2`.
   - `ApplyTree` sets the request `applied` unless `standing` is true (then its state is left alone), bumps `tree_revision`, upserts pages with the new revision, writes a `book_tree_page_revisions` row per written page and a NULL row per removed page, and splits each file path at its first `/`.
-  - `TreePagesAt(r)` reads, per page, the latest revision row ≤ r that isn't NULL. It answers `ErrNotFound` when `r < 1` or `r > tree_revision`.
+  - `TreePagesAt(r)` reads, per page, the latest revision row ≤ r (`DISTINCT ON (page_id) … WHERE revision <= r ORDER BY page_id, revision DESC`), and leaves the page out when that row's `page` is NULL: a page removed at or before r stays removed. Skipping NULL rows instead would bring a removed page back from an older revision. It answers `ErrNotFound` when `r < 1` or `r > tree_revision`.
   - Map 23505 on `book_tree_requests_unit` or `book_tree_requests_pkey` to `ErrExists` (as `isSpecViolation` does).
   - `SwitchToTree`, in one `writeTx`-style transaction on a `marks` row:
     1. Run `ValidateTree`.
@@ -665,14 +665,17 @@ git commit -m "jam: BooksSwitch moves a project's books onto trees"
 - Produces:
 
 ```go
-// BookPut is a book's settings as the admin route (and phase 4's book_put) take them. A nil Nav,
-// InternalAreas or Public keeps what is stored.
+// BookPut is a book's settings as the admin route (and phase 4's book_put) take them. Every field
+// but Folder is optional: a nil field keeps what is stored. A new book needs Name and Title (422).
 type BookPut struct {
-	Folder, Name, Title, Label string
+	Folder        string            `json:"folder"`
+	Name          *string           `json:"name,omitempty"`
+	Title         *string           `json:"title,omitempty"`
+	Label         *string           `json:"label,omitempty"`
 	Nav           *[]books.NavEntry `json:"nav,omitempty"`
 	InternalAreas *[]string         `json:"internalAreas,omitempty"`
 	Public        *bool             `json:"public,omitempty"`
-} // JSON: folder, name, title, label
+}
 type BookSettings struct { Trees books.TreeStore; Locks *BooksLocks; Bus signal.Bus }
 // Put stores b for project p under its books lock, creating p's book set (on the block model) when it has none.
 func (s *BookSettings) Put(ctx context.Context, p Project, b BookPut) (books.TreeBook, error)
@@ -686,7 +689,7 @@ func (c *Client) PutBook(project string, b jam.BookPut) (books.TreeBook, error)
 
   CLI:
   - `jam books switch [--project p] [--apply]` (the `--app`, `--admin-url`, and `--token` flags as `cmdStanding`): prints `<level> <code>: <message>` per problem, then `<n> pages, <n> requests, <n> edits; switched` or `…; dry run, nothing stored`. It exits 0 when clean or switched, 1 on error problems or failure, and 2 on usage.
-  - `jam books put-book --project p --folder f --name n --title t [--label l] [--public]`
+  - `jam books put-book --project p --folder f [--name n] [--title t] [--label l] [--public[=false]] [--internal-areas a,b]`: it sends only the flags given (`flag.Visit`), so a flag left out keeps the stored value: `--public` alone doesn't clear the label. `--label ""` and `--internal-areas ""` clear them.
   - `jam books` with no subcommand says `expected verify|switch|put-book`.
 
 - [ ] **Step 1: Write the failing tests.**
@@ -695,10 +698,11 @@ func (c *Client) PutBook(project string, b jam.BookPut) (books.TreeBook, error)
 // internal/jam/books_tree_admin_test.go: NewAdminHandler(..., WithBooksAdmin(store, sw, set)) with LoopbackAuthenticator, as cmd/jam/modelspec_test.go:44 does
 func TestAdminBooksSwitch(t *testing.T)       // dry run → 200, switched false; apply → 200 switched; again → 409; unknown project → 404
 func TestAdminBooksSwitchProblems(t *testing.T) // a broken request → 409 whose body decodes to a report listing bad-request
-func TestAdminPutBook(t *testing.T)           // a project with no books: PUT → 200, Model "tree"; PUT with no nav keeps the stored nav; label "x" → 422; an imported (marks) project → 409 with errNotTreeText
+func TestAdminPutBook(t *testing.T)           // a project with no books: PUT → 200, Model "tree"; a PUT with only {public: true} keeps the stored name, title, label, nav
+                                              // and internalAreas; a new book with no title → 422; label "x" → 422; an imported (marks) project → 409 with errNotTreeText
 // cmd/jam/books_tree_test.go (runJam against an httptest admin server)
 func TestBooksSwitchCommand(t *testing.T)     // dry run: exit 0, "dry run, nothing stored"; --apply: exit 0, "switched"; again: exit 1
-func TestBooksPutBookCommand(t *testing.T)    // exit 0 and the book stored; no --folder → 2
+func TestBooksPutBookCommand(t *testing.T)    // exit 0 and the book stored; then `put-book --folder help --public` posts only {folder, public} and the label stays; no --folder → 2
 ```
 
 - [ ] **Step 2: Run them and see them fail.** Run `go test ./internal/jam/ ./cmd/jam/ -run 'AdminBooks|AdminPutBook|BooksSwitchCommand|BooksPutBookCommand|TestBooksCommand'`. Expected: FAIL.
@@ -706,7 +710,7 @@ func TestBooksPutBookCommand(t *testing.T)    // exit 0 and the book stored; no 
 - [ ] **Step 3: Implement it.** `Put` works in this order:
   1. Lock the project.
   2. On `Model` → `ErrNotFound`, run `CreateBookSet`.
-  3. Read `TreeBooks` and merge the nil fields from the stored book.
+  3. Read `TreeBooks` and fill each nil field from the stored book. A new book with no name or title is `ErrInvalid` (422).
   4. Run `PutBook`, then publish the books signal.
 
   The handlers log the operator (`OperatorID(r)`), as `standing.go:206-209` does.
@@ -766,4 +770,4 @@ git commit -m "docs: the block model's store and the switch"
 9. **`FindingsFromProblems` and `StatusFromState` live in `books`: resolved.** Phase 4's recheck calls them; it has no second mapping.
 10. **A stale front edit's field: resolved.** Phase 2 adds `Problem.Field`, and `StatusFromState` maps it to `status.Stale.Field`.
 11. **`RoundTrip`'s `round-trip-text` is an error in the conversion.** Phase 1 makes it a `decision` (a reformat a person may accept). The switch raises it to `error`, keeping the code, because the spec's "Conversion" step 3 requires every page to render back. Phase 6's dry run therefore sees it as an error.
-12. **Book settings: operator path only in this phase.** Phase 3 ships `BookSettings`/`BookPut`, the admin route `PUT /admin/books/{project}/books/{folder}` and `jam books put-book`, and no session path. `BookSettings.Put` creates a tree book set on a project with none, so a session tool here would put projects on the block model before phase 4's tree routes are wired, and let a session publish a book before phase 4's `public` rule. `BooksBook`, `POST /squawks/books/book`, the MCP tool `book_put` and its `IntercomTools` entry are phase 4's (PR 4c, after the tree routes are wired), with the `public` rule (roadmap decision 11).
+12. **Book settings: operator path only in this phase.** Phase 3 ships `BookSettings`/`BookPut`, the admin route `PUT /admin/books/{project}/books/{folder}` and `jam books put-book`, and no session path. `BookSettings.Put` creates a tree book set on a project with none, so a session tool here would put projects on the block model before phase 4's tree routes are wired, and let a session publish a book or change what its export strips. `BooksBook`, `POST /squawks/books/book`, the MCP tool `book_put` and its `IntercomTools` entry are phase 4's (PR 4c, after the tree routes are wired), with its rules: a project already on the block model only, and no `public` or `internalAreas` from a session (roadmap decision 11).

@@ -43,9 +43,9 @@ All in `internal/books/tree/` (the package phase 1 creates).
 | `apply.go` | `Apply`, unexported `applyOne`, `stale` |
 | `diff.go` | `AssignIDs`, `Diff` |
 | `rebase.go` | `Rebase` |
-| `mark.go` | `Goal`, `Overlay`, `MarkPages`, mark constants, unexported `markRuns` |
+| `mark.go` | `Goal`, `Overlay`, `MarkPages`, mark constants, unexported `markRuns`, `afterOrder` |
 | `changes.go` | `Changes`, unexported `noun`, `quote`, `under` |
-| `check.go` | `Check`, `State`, unexported `validate`, `afterOrder`, `isAfter` |
+| `check.go` | `Check`, `State`, unexported `validate`, `isAfter` (it reuses `mark.go`'s `afterOrder`) |
 | `check_conflicts.go` | unexported `touches`, `conflicts` |
 | `check_content.go` | `ValidFront`, unexported `deadLinks`, `noAlt`, `badFront` |
 | the file holding `ToMarkdown` (phase 1) | marks rendering for `MarkdownOptions.Marks` |
@@ -61,7 +61,8 @@ const (
 	OpInsert = "insert"; OpDelete = "delete"; OpMove = "move"; OpText = "text"; OpAttrs = "attrs"
 	OpAddPage = "add-page"; OpRemovePage = "remove-page"; OpMovePage = "move-page"; OpFront = "front"; OpAddFile = "add-file"
 )
-// Edit gains one field:
+// Edit is the roadmap's Edit less its Nav field: Nav's type, NavEntry, is phase 3's, and phase 3 adds
+// both (as phase 1's MarkdownOptions leaves out Marks for this phase). Edit gains one field:
 //   Book string `json:"book,omitempty"` // add-page, move-page: the page's book folder
 // RequestEdits gains one field:
 //   After []string // the request's after, as the request has it
@@ -122,7 +123,7 @@ Problem codes this phase produces: `stale`, `not-after`, `after-cycle`, `conflic
 
 **Interfaces:**
 - Consumes (phase 1): `Node`, `Mark`, `Field`, `Page`, `Pages`, `IDs`, `Problem`, `FromMarkdown`, `LinkResolver`, `HeadingText`, `(*Node).ID`.
-- Produces: `Edit` (with `Book`), op constants, `RequestEdits` (with `After`), `MaxFileSize`, `Hash(n *Node) string`, `PageHash(p *Page) string`, `PlainText(n *Node) string`; unexported `hashRuns(runs []*Node) string`, `hashAttrs(attrs map[string]any, keys []string) string`, `hashText(s string) string`, `clonePages(ps Pages) Pages`, `cloneNode(n *Node) *Node`, `locate(p *Page, id string) (node, parent *Node, index int, ok bool)` (parent of a doc child is `p.Doc`), `findNode(ps Pages, id string) (pageID string, ok bool)`, `isInline(n *Node) bool`, `textblock(n *Node) bool`, `blockIDs(n *Node) []string` (preorder, the node's own id first).
+- Produces: `Edit` (with `Book`, and without `Nav`: phase 3 adds it with `NavEntry`, so this task declares neither), op constants, `RequestEdits` (with `After`), `MaxFileSize`, `Hash(n *Node) string`, `PageHash(p *Page) string`, `PlainText(n *Node) string`; unexported `hashRuns(runs []*Node) string`, `hashAttrs(attrs map[string]any, keys []string) string`, `hashText(s string) string`, `clonePages(ps Pages) Pages`, `cloneNode(n *Node) *Node`, `locate(p *Page, id string) (node, parent *Node, index int, ok bool)` (parent of a doc child is `p.Doc`), `findNode(ps Pages, id string) (pageID string, ok bool)`, `isInline(n *Node) bool`, `textblock(n *Node) bool`, `blockIDs(n *Node) []string` (preorder, the node's own id first).
 - Produces (tests): the builders below, used by every later task.
 
 `Pages` is phase 1's (`tree.go`); don't redeclare it. `Overlay` is declared in Task 6 and `MarkdownOptions.Marks` is added in Task 7; phase 1 declares neither. If phase 1's tests already declare a helper of the same name as one below, use phase 1's and drop this one.
@@ -146,6 +147,7 @@ func header(id, s string) *Node                      // table_header with conten
 func cell(id, s string) *Node                        // table_cell with content txt(s): cells of the later rows
 func codeBlock(id, lang, src string) *Node           // attrs.language, content txt(src)
 func image(id, src, alt string) *Node
+func diagram(id, alt, src string) *Node              // attrs.alt, content txt(src)
 func titleLink(href string) *Node                    // {type: title_link, attrs.href}: inline, no id
 func pg(id, path string, d *Node, front ...Field) *Page // Book "arch", Label "arch/"+path without .md, Title = strings.TrimSpace(HeadingText(h)) of the first top-level level-1 heading h, as phase 1's FromMarkdown sets it
 func pagesOf(ps ...*Page) Pages
@@ -157,11 +159,12 @@ type seqIDs struct{ n int }                           // Next() = "n" + strconv.
 
 ```go
 func TestBuildersMatchFromMarkdown(t *testing.T)
-// FromMarkdown("arch", "t.md", "# T\n\nHello *you*\n\n- a\n\n| A |\n| - |\n| b |\n\n![Alt](x.png)\n\n```go\nx\n```\n", &seqIDs{}, noLinks{})
+// FromMarkdown("arch", "t.md", "# T\n\nHello *you*\n\n- a\n\n| A |\n| - |\n| b |\n\n![Alt](x.png)\n\n```go\nx\n```\n", &seqIDs{}, nil) (nil: links stay as written)
 // with every attrs.id removed equals, ids removed:
 // doc(heading("",1,"T"), para("", txt("Hello "), txt("you", em())), bullets("", item("", ps("","a"))),
 //     table("", row("", header("","A")), row("", cell("","b"))), image("","x.png","Alt"), codeBlock("","go","x"))
-// and FromMarkdown of "See [](x.md) now\n" (with a resolver that knows x.md) gives para("", txt("See "), titleLink("page:<x's id>"), txt(" now")).
+// and FromMarkdown of "See [](x.md) now\n" with PagesResolver(pagesOf(pg("p9", "x.md", doc(heading("n90", 1, "X"))))) gives
+// para("", txt("See "), titleLink("page:p9"), txt(" now")).
 
 func TestHash(t *testing.T)
 // rows: same node twice → equal; Attrs nil vs map{} → equal; attrs.level int 2 vs float64 2 → equal;
@@ -208,7 +211,9 @@ Expected: PASS.
 
 ```bash
 git add internal/books/tree/
-git commit -m "books/tree: edit types, hashes, and tree helpers"
+git commit -m "books/tree: edit types, hashes, and tree helpers
+
+Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 ```
 
 ### Task 2: Word-level diff
@@ -282,7 +287,9 @@ Expected: PASS.
 
 ```bash
 git add internal/books/tree/lcs.go internal/books/tree/lcs_test.go internal/books/tree/words.go internal/books/tree/words_test.go
-git commit -m "books/tree: word-level diff of inline runs"
+git commit -m "books/tree: word-level diff of inline runs
+
+Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 ```
 
 ### Task 3: Apply
@@ -300,7 +307,8 @@ git commit -m "books/tree: word-level diff of inline runs"
 ```go
 func TestApply(t *testing.T)
 // One base: pg("p1","a.md", doc(heading("n1",1,"A"), ps("n2","one two"), table("n3", row("n4", header("n5","x"))),
-//            para("n6", txt("See "), titleLink("page:p1"), txt(" now"))))
+//            para("n6", txt("See "), titleLink("page:p1"), txt(" now")))),
+//       and pg("p2","two.md", doc(heading("n20",1,"Two")))
 // Table of {name, edits, want Pages}:
 // "insert row"   : {insert, Page p1, Parent n3, After n4, Content row("n7", cell("n8","y"))}
 // "text in cell" : {text, p1, n5, Was [txt("x")], Now [txt("y")], Base hashRuns(Was)} → the cell's own text changes
@@ -308,7 +316,7 @@ func TestApply(t *testing.T)
 // "insert first" : {insert, Page p1, Parent "", After "", Content ps("n7","zero")} → before n1
 // "delete"       : {delete, p1, n2, Base Hash(n2)}
 // "move"         : {move, p1, n2, Parent "", After n3}
-// "move to page" : {move, Page p2, Node n2, Parent "", After ""} → n2 leaves p1, first on p2
+// "move to page" : {move, Page p2, Node n2, Parent "", After ""} → n2 leaves p1, first on p2 (before n20)
 // "text"         : {text, p1, n2, Was [txt("one two")], Now [txt("one three")], Base hashRuns(Was)}
 // "attrs"        : {attrs, p1, n1, Attrs {level: 2}, Base hashAttrs(n1.Attrs, [level])}
 // "front set"    : {front, p1, Field summary, Value "S", Base ""} → Front gains summary at the end
@@ -319,7 +327,7 @@ func TestApply(t *testing.T)
 // "move page"    : {move-page, p1, Book arch, Path c/a.md} → Path changes, Label and ID don't
 // "title follows": text edit on n1 to "AA" → Page.Title "AA"; to [txt("A"), {hard_break}, txt("B")] → Title "AB" (HeadingText, not PlainText)
 // "add-file"     : passes through: pages unchanged, no problem
-// Each row: got Pages equals want (samePages); problems empty.
+// Each row: got Pages equals want (samePages; p2 is unchanged except in "move to page"); problems empty.
 
 func TestApplyStale(t *testing.T)
 // Each edit doesn't apply, gives one Problem{Level "decision", Code "stale", Page, Node}, and the later edits still apply:
@@ -354,7 +362,9 @@ Expected: PASS.
 
 ```bash
 git add internal/books/tree/apply.go internal/books/tree/apply_test.go
-git commit -m "books/tree: apply edits to pages"
+git commit -m "books/tree: apply edits to pages
+
+Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 ```
 
 ### Task 4: AssignIDs and Diff
@@ -443,7 +453,9 @@ Expected: PASS.
 
 ```bash
 git add internal/books/tree/diff.go internal/books/tree/diff_test.go
-git commit -m "books/tree: diff pages by id into edits"
+git commit -m "books/tree: diff pages by id into edits
+
+Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 ```
 
 ### Task 5: Rebase, and the owner page
@@ -512,7 +524,9 @@ Leave the request in draft: don't propose or export it here. PR 2c does both, on
 
 ```bash
 git add internal/books/tree/rebase.go internal/books/tree/rebase_test.go
-git commit -m "books/tree: rebase edits onto a new as-is"
+git commit -m "books/tree: rebase edits onto a new as-is
+
+Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -527,7 +541,7 @@ git commit -m "books/tree: rebase edits onto a new as-is"
 
 **Interfaces:**
 - Consumes: `Apply`, `applyOne`, `WordDiff` (Tasks 2–3).
-- Produces: `Goal(base Pages, requests []RequestEdits, id string) (Pages, []Problem)`: the pages with the requests in id's after closure applied in after order (`afterOrder`, Task 9's helper; define it here in `mark.go` and Task 9 reuses it), then id's own; problems are id's own stale and bad edits, with `Request` set. `MarkPages(base Pages, requests []RequestEdits) *Overlay` (the roadmap's `Mark`, renamed; see Contract note 11): requests in the order given (the caller's after order). `Overlay{Pages, Problems}`. The constants in "Additions to the Shared Contract". Unexported `afterOrder(ids []string, before func(string) []string) (sorted, cycle []string)` (copied from `internal/books/anchors/overlay.go:76`).
+- Produces: `Goal(base Pages, requests []RequestEdits, id string) (Pages, []Problem)`: the pages with the requests in id's after closure applied in after order (`afterOrder`, declared here in `mark.go`; Task 9's `check.go` reuses it and doesn't declare it again), then id's own; problems are id's own stale and bad edits, with `Request` set. `MarkPages(base Pages, requests []RequestEdits) *Overlay` (the roadmap's `Mark`, renamed; see Contract note 11): requests in the order given (the caller's after order). `Overlay{Pages, Problems}`. The constants in "Additions to the Shared Contract". Unexported `afterOrder(ids []string, before func(string) []string) (sorted, cycle []string)` (copied from `internal/books/anchors/overlay.go:76`).
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -589,7 +603,9 @@ Expected: PASS.
 
 ```bash
 git add internal/books/tree/mark.go internal/books/tree/mark_test.go
-git commit -m "books/tree: a request's goal and the marked overlay"
+git commit -m "books/tree: a request's goal and the marked overlay
+
+Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 ```
 
 ### Task 7: Marks in `ToMarkdown`
@@ -638,7 +654,9 @@ Expected: PASS (phase 1's round-trip tests included).
 
 ```bash
 git add internal/books/tree/
-git commit -m "books/tree: render a request's marks in Markdown"
+git commit -m "books/tree: render a request's marks in Markdown
+
+Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 ```
 
 ### Task 8: Changes, and the owner page
@@ -714,7 +732,9 @@ Expected: PASS.
 
 ```bash
 git add internal/books/tree/changes.go internal/books/tree/changes_test.go
-git commit -m "books/tree: a request's change list"
+git commit -m "books/tree: a request's change list
+
+Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -773,7 +793,9 @@ Expected: PASS.
 
 ```bash
 git add internal/books/tree/check.go internal/books/tree/check_test.go
-git commit -m "books/tree: Check's after, stale, not-after, and bad edits"
+git commit -m "books/tree: Check's after, stale, not-after, and bad edits
+
+Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 ```
 
 ### Task 10: Check — conflicts
@@ -827,7 +849,9 @@ Expected: PASS.
 
 ```bash
 git add internal/books/tree/check.go internal/books/tree/check_conflicts.go internal/books/tree/check_conflicts_test.go
-git commit -m "books/tree: Check's conflicts, by node"
+git commit -m "books/tree: Check's conflicts, by node
+
+Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 ```
 
 ### Task 11: Check — dead links, alt text, front matter, and the owner page
@@ -840,7 +864,7 @@ git commit -m "books/tree: Check's conflicts, by node"
 
 **Interfaces:**
 - Consumes: `Goal`, `findNode`, `locate`, `PlainText`.
-- Produces: `ValidFront(f Field) error`; unexported `deadLinks(r RequestEdits, base, goal Pages) []Problem`, `noAlt(r RequestEdits, goal Pages) []Problem`, `badFront(r RequestEdits) []Problem`. `Check` puts dead links in `State.DeadLinks`.
+- Produces: `ValidFront(f Field) error`; unexported `deadLinks(r RequestEdits, base, goal Pages) []Problem`, `noAlt(r RequestEdits, goal Pages) []Problem` (an `image` or a `diagram` the request adds, or whose alt it sets, with a blank `alt`), `badFront(r RequestEdits) []Problem`. `Check` puts dead links in `State.DeadLinks`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -856,8 +880,9 @@ func TestCheckDeadLinks(t *testing.T)
 // title_link targets → dead).
 
 func TestCheckNoAlt(t *testing.T)
-// Problem{error, no-alt}: an inserted image with alt "" or "  "; an add-page doc holding one; attrs setting alt "".
-// An as-is image without alt isn't the request's.
+// Problem{error, no-alt}: an inserted image, or an inserted diagram (diagram("n9", "", "graph TD")), with alt "" or "  ";
+// an add-page doc holding one; attrs setting an image's or a diagram's alt to "".
+// An as-is image or diagram without alt isn't the request's.
 
 func TestValidFront(t *testing.T)
 // ok: {summary, "One line"}, {owns, "- a\n- b"} (a dedented block list, as phase 1 stores it), {internal, "true"}, {x, ""}
@@ -891,7 +916,9 @@ Expected: PASS, no vet output.
 
 ```bash
 git add internal/books/tree/ metafore/
-git commit -m "books/tree: Check's dead links, alt text, and front matter"
+git commit -m "books/tree: Check's dead links, alt text, and front matter
+
+Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 ```
 
 ---
@@ -909,4 +936,5 @@ git commit -m "books/tree: Check's dead links, alt text, and front matter"
 9. **The owner page for edits is `architecture/usage/jam/books-edits.md`: resolved.** The roadmap's owner list includes it.
 10. **The snapshot: resolved.** Tests read phase 1's copy, `internal/books/tree/testdata/cove-metafore.tar.gz` (roadmap decision 15).
 11. **`MarkPages`, not `Mark`: resolved.** The roadmap's contract and phase 4 say `MarkPages` (a func can't share phase 1's type name `Mark`).
-12. **`title_link` hrefs are links: resolved.** This plan's `deadLinks` reads them, and phase 4's `stripTeamOnly` replaces a `title_link` to a dropped page with the page's title as plain text.
+12. **`title_link` hrefs are links: resolved.** This plan's `deadLinks` reads them, and phase 4's `stripTeamOnly` removes a `title_link` to a dropped page (it has no text of its own, and the export never looks up a dropped page's title).
+13. **Diagrams need alt text: resolved.** Phase 1's `diagram` has `attrs.alt`; `noAlt` reports a diagram the request adds without one, as it does an image.

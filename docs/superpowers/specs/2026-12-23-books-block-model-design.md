@@ -4,7 +4,7 @@ Issue: COV-1017.
 Agreed with the user in chat on 2026-12-23.
 Builds on the protophor-in-Jam design (`2026-12-21-protophor-in-jam-design.md`)
 and on specs (COV-977, COV-978: a request is a work item's spec, gated by approval).
-Replaces protophor's Markdown-and-anchors format inside Jam.
+Replaces the Markdown-and-marks format inside Jam (and protophor's anchors format, which it replaced).
 
 ## Intent
 
@@ -12,12 +12,14 @@ A request (a work item's spec) should be a clear delta to the books:
 small enough to see at a glance, exact enough to agree on,
 and precise enough for an implementer to build from.
 
-Today it isn't. Pages are Markdown, and a request is anchors in the page text plus slots in `request.yml`.
+Today it isn't. Pages are Markdown, and a request is marks in the page text
+(`:::mf-ins{req=…}` around added blocks, `:mf-del[…]{req=…}` around removed text) plus a `request.yml` of its fields (`anchors.MarkRequest`).
+(The earlier protophor format, anchors in the page text plus slots in `request.yml`, survives only as input to a one-time conversion.)
 The editor (MDXEditor) saves whole pages, and the `page` op (`internal/books/anchors/diff.go`)
 recovers the request by an LCS over **top-level blocks**, comparing tables and code exactly.
 So adding one row marks the whole table changed, one word marks the whole paragraph,
 and the editor's re-serialising (table padding, escapes) turns unchanged text into changes.
-Anchors can't sit inside a table row or list item, so no diff could do better within this format.
+A request's change is still worked out afterwards from two copies of the page, and a mark can't wrap a table row on its own, so no diff could do much better within this format.
 Reviewers can't see the real change, and implementers can't tell what to build.
 
 The books are now Jam's data. Nobody edits them by hand, and the git copy exists only so agents can read them.
@@ -48,7 +50,7 @@ So nothing holds us to Markdown as the storage format.
 - Two requests that touch different blocks never conflict. Two that touch the same block conflict
   only where they actually overlap, and say so precisely.
 - The git copy of the books (`metafore/`), `book_export`, `book_import`, the manifest following,
-  and the team site are **removed**. The help manual built into the binary stays, exported from Jam at release.
+  and the team site are **removed**. The help manual built into the binary stays: Jam publishes the help book's export, and the release embeds it.
 - Book checks (links resolve, images have alt text, and the rest of today's Check) run in Jam
   and gate **approval**, not CI.
 
@@ -187,8 +189,16 @@ Once the conversion has run for every project:
 ### The built-in help manual
 
 Every Jam installation serves the help book at `/app/manual/`, embedded in the `jam` binary (`scripts/manual.sh`, `uiassets.go`), including installations that don't hold cove's books.
-That stays (decided with the user): the release build exports the help book from cove's Jam store and embeds it, as it embeds the build from `metafore/books/help/` today.
-My call: Jam gets an authenticated export of one book, rendered to what `manual.sh` builds from (Markdown, with images), and `release.yml` fetches it from cove's Jam with a CI token in place of reading the checkout.
+That stays (decided with the user): the release build embeds cove's help book from Jam, as it embeds the build from `metafore/books/help/` today.
+
+Decided while planning (roadmap decision 9):
+
+- **The export is tree JSON**, not Markdown: the book's settings, its pages as stored, and its images, with team-only content removed (internal pages and areas, `internal` blocks, `internal_phrase` text, and links to dropped pages, which become their own text).
+  The web app renders `/app/manual/` from it with the Books view's renderer, read-only. Protophor's HTML build goes.
+- **Jam publishes it; the release doesn't reach Jam.** Only books an operator marks `public` are published. Whenever a request lands on a public book, and when an operator asks (`jam books publish`), Jam uploads the export as the asset `<book folder>.json` (`help.json` for the help book) of a fixed GitHub pre-release named `manual` in the project's first `repos:` entry, through the repository connection Jam already holds.
+  `release.yml` and `scripts/manual.sh` download that asset with `gh release download` and the workflow's `GITHUB_TOKEN`, so a GitHub-hosted runner never needs to reach Jam, which may sit on a private network.
+- **Why publishing is safe.** The export holds only content that every installation already ships in its binary: public books, with everything team-only removed. That's the reason it may sit in a release asset.
+  It isn't a reason to serve it from Jam without sign-in: `/app/manual/` stays behind sign-in (`RequireSignedIn`), as today, and Jam serves no unauthenticated books route.
 
 ### Readers outside Jam
 
@@ -210,7 +220,11 @@ A one-time conversion per project, run by Jam:
 2. For each open request, build its goal pages with today's overlay, parse them, and compute its edits by comparing with the as-is tree.
    The comparison for this one step can't rely on ids, so it matches blocks by content as today's diff does, but at every level (rows, items, words).
    A request whose edits come out coarse after conversion stays correct; its author can refine it.
-3. Check the result: rendering each converted page back to Markdown must match the original, apart from normalised whitespace and table padding.
+3. Check the result: rendering each converted page back to Markdown must match the original, apart from normalised syntax.
+   Decided while planning (phase 1, "The normalisation the round trip tolerates"): the text check tolerates a closed list of nine syntax variants that parse to the same tree
+   (emphasis delimiters, list markers, table padding, self links by file name, line endings and BOM, escapes and character references, container fence length, line-end whitespace, blank lines).
+   That is wider than whitespace and table padding, so the editor's and agents' Markdown can differ in those spellings without counting as a change.
+   The tree checks are exact: the reparsed tree, ids included, must equal the converted one, so no normalisation can hide lost content.
 
 ## Left to the builder
 

@@ -2,11 +2,11 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Switch cove's books to the block model, build `/app/manual/` from Jam's help export at release, and then remove everything that served the git copy of the books and the marks model: `metafore/`, `book_export`/`book_import`, the manifest and merge following, protophor and its copy, the team site, Vale and the books gate jobs, MDXEditor, and the marks engine.
+**Goal:** Switch cove's books to the block model, build `/app/manual/` at release from the help export Jam publishes on GitHub, and then remove everything that served the git copy of the books and the marks model: `metafore/`, `book_export`/`book_import`, the manifest and merge following, protophor and its copy, the team site, Vale and the books gate jobs, MDXEditor, and the marks engine.
 
-**Architecture:** Eleven pull requests, merged in order (6a–6k). 6a is operational: an operator switches cove with phase 3's switch and checks the result. 6b and 6c move the release build and the release PR off `metafore/`, onto `GET /books-export/cove/help`. 6d switches any project still on the marks model when Jam starts, so every project is on the block model before anything it relied on is removed (spec, "Removals": once the conversion has run for every project). 6e–6i then each remove one coupling to the git copy, ordered so each removal deletes the last caller of what it removes; none of them can strand a project on marks with a copy or an import, whatever release is cut between them. 6j (web) and 6k (Go) are safe for the same reason: they delete the marks model's serving code and keep only what the conversion reads.
+**Architecture:** Eleven pull requests, merged in order (6a–6k). 6a is mostly operational: an operator switches cove with phase 3's switch, marks its help book public, publishes it, and checks the result; its one file change is `AGENTS.md`. 6b and 6c move the release build and the release PR off `metafore/`, onto the `help.json` asset of the `manual` pre-release, which Jam publishes (phase 4 Task 17), so no workflow reaches Jam. 6d switches any project still on the marks model when Jam starts, so every project is on the block model before anything it relied on is removed (spec, "Removals": once the conversion has run for every project). 6e–6i then each remove one coupling to the git copy, ordered so each removal deletes the last caller of what it removes; none of them can strand a project on marks with a copy or an import, whatever release is cut between them. 6j (web) and 6k (Go) are safe for the same reason: they delete the marks model's serving code and keep only what the conversion reads.
 
-**Tech Stack:** Go (`jam`, pgx, `books.Mem`), bash (hermetic shell tests with `ok`/`bad`/`assert_*` helpers), GitHub Actions, React 19 + Vite + Vitest (`web/app`), `jq` and `curl` in scripts.
+**Tech Stack:** Go (`jam`, pgx, `books.Mem`), bash (hermetic shell tests with `ok`/`bad`/`assert_*` helpers), GitHub Actions, React 19 + Vite + Vitest (`web/app`), `jq` and `gh` in scripts.
 
 **Spec:** `docs/superpowers/specs/2026-12-23-books-block-model-design.md` (sections "Removals", "The built-in help manual", "Readers outside Jam", "Cutover"), and the roadmap `docs/superpowers/plans/2026-12-24-books-block-model.md` (decisions 9, 11, 13; Global Constraints; Shared Contract). Read both first.
 
@@ -18,12 +18,12 @@
 - Every shell script passes `STRICT=1 ./scripts/lint.sh` (shellcheck covers `scripts/*.sh` and `scripts/release/*.sh`).
 - Generated TS types: after any change to `internal/jam/userui/apitypes.go` or `internal/jam/adminui/apitypes.go`, run `go generate ./internal/jam/userui/` and commit `web/app/src/api/types.ts` and `web/app/src/admin/api/types.ts`. `scripts/app-types-check.sh` fails the gate when they are stale.
 - The gate's job name `gate` stays (`.github/workflows/gate.yml`, the branch-protection check).
-- The help export URL is `${JAM_URL}/books-export/cove/help`, where `JAM_URL` is the repository variable `vars.JAM_URL` (cove's Jam base URL, no trailing slash). The endpoint is unauthenticated (roadmap decision 9).
+- The help export is the asset `help.json` of the pre-release `manual` on `aethons-tools/cove`, which Jam uploads whenever a request lands on the help book and when an operator runs `jam books publish` (phase 4 Task 17; roadmap decision 9). Workflows download it with `gh release download manual --repo "$GITHUB_REPOSITORY" --pattern help.json` and the workflow's `GITHUB_TOKEN`. Nothing in CI reaches Jam, whose address may be private. `vars.JAM_URL` (a GitHub repository variable on `aethons-tools/cove`: cove's Jam base URL, no trailing slash) is used only to build links into the Books view; unset, the links are left out.
 - Commits end with `Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>`. PR bodies end with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
 
 ## Review Focus
 
-1. **The release cut can't reach Jam, or gets an empty or malformed export.** The release must fail, not ship a Jam without a manual. Snapshot builds (PR, main, `just build`) embed an empty manual and warn. Pinned by `scripts/manual.test.sh` (Task 3).
+1. **The release cut can't download the `manual` asset, or gets an empty or malformed one.** The release must fail, not ship a Jam without a manual. Snapshot builds (PR, main, `just build`) embed an empty manual and warn. Pinned by `scripts/manual.test.sh` (Task 3), with a fake `gh`.
 2. **The export carries team-only content** (a bug in phase 4's stripping, or a page added as `internal: true` after it). `manual.sh` refuses to embed it, on every build. Pinned by `scripts/manual.test.sh` "leak" cases (Task 3).
 3. **A `project.yml` or a stored project still has `books.importers` or `books.copies`** (cove's own config until the operator cleans it up). The config applies with a warning and refuses nothing. The export omits the keys, and the stored JSON still loads. Pinned by `TestPlanProjectBooksRetiredKeysIgnored` and `TestProjectBooksRetiredFieldsDecode` (Task 18).
 4. **The first release after the switch.** The previous release has no `help.json` asset, so the release PR body must say the help changes aren't known, not "No user-visible changes." Pinned in `scripts/release/pr-body.test.sh` (Task 6).
@@ -33,52 +33,75 @@
 
 ## PR 6a: Switch cove
 
-Operational, no code. Run by an operator, or by a session with admin access to cove's Jam, at a quiet time (no request mid-edit).
+Operational, plus one file: `AGENTS.md` (Step 8). Run by an operator, or by a session with admin access to cove's Jam, at a quiet time (no request mid-edit).
 
 ### Task 1: Dry run, switch, and verify cove
 
-**Files:** none in the repository.
+**Files:** `AGENTS.md` (Step 8); nothing else in the repository.
 
 **Interfaces:**
-- Consumes: phase 3's switch, `jam books switch [--project p] [--apply]` (over `POST /admin/books/{project}/switch`, which runs `(*jam.BooksSwitch).Switch(ctx, project, apply)` and answers a `TreeSwitchReport`). Without `--apply` it is a dry run that stores nothing. Also phase 3's `jam books put-book`, phase 4's tree tools (`book_pages`, `book_read`, `request_read`, `request_edit`), and `GET /books-export/{project}/{book}`.
-- Produces: cove at `book_sets.model = 'tree'`, its help book `Public: true`, and a frozen `metafore/` in the repository that later PRs delete.
+- Consumes: phase 3's switch, `jam books switch [--project p] [--apply]` (over `POST /admin/books/{project}/switch`, which runs `(*jam.BooksSwitch).Switch(ctx, project, apply)` and answers a `TreeSwitchReport`). Without `--apply` it is a dry run that stores nothing. Also phase 3's `jam books put-book`, phase 4's `jam books publish` and tree tools (`book_pages`, `book_read`, `request_read`, `request_edit`).
+- Produces: cove at `book_sets.model = 'tree'`, its help book `Public: true`, the `manual` pre-release on `aethons-tools/cove` holding `help.json`, `AGENTS.md` pointing sessions at the book tools, and a frozen `metafore/` in the repository that later PRs delete.
 
 - [ ] **Step 1: Dry run.** Run `jam books switch --project cove`. Expected: exit 0, no `error`-level problem, and the last line ends `dry run, nothing stored`. List each `link-fragment` problem (info: a fragment link that matched no heading, kept in `attrs.fragment`; roadmap decision 7) in the PR 6a work log, with its page and node, and any `warning`-level problem with it. A request whose converted edits come out coarse is fine (spec, "Conversion" step 2). Record the report's `pages`, `requests` and `edits` counts.
 - [ ] **Step 2: Freeze writes.** Post in cove's editor channel that book writes pause. Check that `request_read` on every open request shows no edit newer than the dry run (`version` unchanged). If one moved, repeat Step 1.
 - [ ] **Step 3: Switch.** Run `jam books switch --project cove --apply`. Expected: exit 0, the same counts as Step 1, and a last line ending `switched`. `Model(cove)` is now `"tree"`. A 409 (exit 1) with `error` problems means a request moved since Step 1: go back to Step 1. The marks store is read-only from here on, and stays as the rollback (spec, "Cutover"; see "Rollback" below).
-- [ ] **Step 4: Mark the help book public.** Run `jam books put-book --project cove --folder help --name <name> --title <title> --public`, with the name and title (and `--label`, if set) that `book_pages` shows for `help`, so nothing else changes. Run `curl -fsS "$JAM_URL/books-export/cove/help" | jq '.pages | length'`. Expected: the same page count as `metafore/books/help/**/*.md` minus `nav.md` files and minus pages with `internal: true`. Run `curl -fsS "$JAM_URL/books-export/cove/architecture" -o /dev/null -w '%{http_code}'`. Expected: `404` (not public).
+- [ ] **Step 4: Mark the help book public, and publish it.**
+  - Run `jam books put-book --project cove --folder help --public`. Only `public` changes: put-book keeps every field it isn't given.
+  - Run `jam books publish --project cove --folder help --dry-run`. Expected: the same page count as `metafore/books/help/**/*.md` minus `nav.md` files and minus pages with `internal: true`.
+  - Run `jam books publish --project cove --folder help`. Expected: exit 0, `published aethons-tools/cove manual help.json: <n> pages`. A 502 naming 403 means cove's `repos:` connection token can't write releases: give it `contents: write` on `aethons-tools/cove` and run it again.
+  - Run `gh release download manual --repo aethons-tools/cove --pattern help.json --output - | jq '.pages | length'`. Expected: the same count. `gh release view manual --repo aethons-tools/cove --json isPrerelease` says `true`, so `releases/latest` (which `install.sh` reads) is still the last real release.
+  - Run `jam books publish --project cove --folder architecture`. Expected: exit 1, not public.
 - [ ] **Step 5: Verify reads and writes.**
   - `book_pages` lists both books, with the same page count as `metafore/books/<book>/` (minus `nav.md`).
   - `book_read("architecture/usage/jam/books.md", ids: true)` returns Markdown with `{#n…}` tags.
   - The status page shows each open spec's change list.
   - A throwaway request on a scratch unit, created, edited by one table row, read back (`changes` has exactly one `added` line), then removed.
   - `book_export` on cove answers phase 4's refusal for a tree project.
+  - A throwaway request on a scratch unit that changes one help page lands (unit done), and the `manual` release's `help.json` then holds the change (`gh release download …` again). Revert it the same way.
 - [ ] **Rollback (only if Step 5 fails, or a switched-project fault shows before PR 6d ships).** Phase 3 keeps the marks rows untouched, so a manual rollback is possible. In one transaction on cove's Jam database:
 
+  `book_sets.project_id` holds the project's id (`prj_…`, as units hold it; `0039_books.sql`), not its name, so the statements look the id up by name. `\gset` stores it, and the transaction stops if cove has no live row:
+
   ```sql
+  SELECT id AS cove FROM projects WHERE name = 'cove' AND status = 'live' \gset
+  \if :{?cove}
   BEGIN;
-  DELETE FROM book_tree_requests       WHERE project_id = 'cove';
-  DELETE FROM book_tree_page_revisions WHERE project_id = 'cove';
-  DELETE FROM book_tree_books          WHERE project_id = 'cove';  -- cascades to book_tree_pages and book_tree_files
+  DELETE FROM book_tree_requests       WHERE project_id = :'cove';
+  DELETE FROM book_tree_page_revisions WHERE project_id = :'cove';
+  DELETE FROM book_tree_books          WHERE project_id = :'cove';  -- cascades to book_tree_pages and book_tree_files
   UPDATE book_sets SET model = 'marks', next_id = 1, tree_revision = 0, tree_findings = '[]'
-   WHERE project_id = 'cove';
+   WHERE project_id = :'cove' AND model = 'tree';                    -- must say UPDATE 1
+  SELECT model FROM book_sets WHERE project_id = :'cove';             -- must say marks
   COMMIT;
+  \else
+  \echo 'no live project named cove: nothing rolled back'
+  \endif
   ```
 
-  Then publish a books signal for cove (restart Jam if there's no tool for it), and check that `book_pages` and the status page show the marks books again. What a rollback loses: every tree request created, every edit made, and every landing (unit done applying a tree request) since Step 3, because none of it is in the marks rows. The marks books and requests come back exactly as they were at Step 3. Before rolling back, list those requests from `request_read` in the work log so they can be rewritten. The help export answers 404 again, since cove isn't on trees, so once PR 6b is merged no release can be cut (`MANUAL_REQUIRED=1` fails it) until cove is switched again. Rollback stops being possible once PR 6d is deployed: `SwitchRemaining` switches cove back at the next start. After 6j and 6k the marks UI and serving code are gone too. Rolled back, rerun this task from Step 1 once the fault is fixed.
-- [ ] **Step 6: Config follow-ups, in the config repository (jam-config, not this repository).**
-  - Set repository variable `JAM_URL` on `aethons-tools/cove`.
-  - Leave `books.copies` and `books.importers` in cove's `project.yml` until PR 6h ships its tolerant read, then delete them.
-  - Remove cove's `docs-site:`, since chat links now resolve against the Books view (roadmap decision 13).
-  - Remove `protophor@aethons-tools` from cove roles' model-spec plugins. The plugin reads `metafore/`, which no longer changes.
+  Run it with `psql -v ON_ERROR_STOP=1`. If the `UPDATE` says `UPDATE 0`, or the check doesn't say `marks`, run `ROLLBACK` instead of `COMMIT` and find out why. Then publish a books signal for cove (restart Jam if there's no tool for it), and check that `book_pages` and the status page show the marks books again. What a rollback loses: every tree request created, every edit made, and every landing (unit done applying a tree request) since Step 3, because none of it is in the marks rows. The marks books and requests come back exactly as they were at Step 3. Before rolling back, list those requests from `request_read` in the work log so they can be rewritten. Jam stops publishing the help book, since cove isn't on trees; the `manual` release keeps the last `help.json` it had, so releases still embed that until cove is switched again. Rollback stops being possible once PR 6d is deployed: `SwitchRemaining` switches cove back at the next start. After 6j and 6k the marks UI and serving code are gone too. Rolled back, rerun this task from Step 1 once the fault is fixed.
+- [ ] **Step 6: Follow-ups outside this repository.**
+  - In GitHub's settings for `aethons-tools/cove` (not the config repository): set the repository variable `JAM_URL` to cove's Jam base URL. Only the release PR's links into the Books view use it (Task 7); no workflow fetches from it.
+  - In the config repository (jam-config):
+    - Leave `books.copies` and `books.importers` in cove's `project.yml` until PR 6h ships its tolerant read, then delete them.
+    - Remove cove's `docs-site:`, since chat links now resolve against the Books view (roadmap decision 13).
+    - Remove `protophor@aethons-tools` from cove roles' model-spec plugins. The plugin reads `metafore/`, which no longer changes.
 - [ ] **Step 7: Docs request.** On PR 6a's work item, with the tree tools:
   - `books-copy.md`: cove's copy is frozen at the switch, and nothing exports to it any more.
   - `books.md`: cove's books are on the block model.
   - `help/projects/change-a-book.md`: no step mentions `book_export`, the checkout, or the PR carrying pages.
+- [ ] **Step 8: Rewrite `AGENTS.md`, and open PR 6a with it.** From here `book_export` refuses on cove, so `AGENTS.md` must stop telling sessions to use it now, not in 6f. `CLAUDE.md` stays `@AGENTS.md`. The rewrite must say:
+  - **Start here** with `book_read("architecture/OVERVIEW.md")`, and route from `book_read("architecture/INDEX.md")`. The architecture and help books live in Jam and are read with the book tools (`book_pages`, `book_read`). The repository's `metafore/` is a frozen copy that is going away: don't read or edit it. There is no team site.
+  - **Docs rule.** No task is complete until its docs are updated. A docs change is a Jam request on the PR's work item: `request_create`, then `request_edit` (edits by node id, or a whole page with its `{#n…}` tags), then `request_propose`. It lands when the work item is done. A change a Jam user can see also changes its page in the help book. If a page goes stale and no request covers it, ask the editor (`j.editor`).
+  - Remove the team site, docs-audit flags, `markdown-books.md` (a page that doesn't exist), `jam books verify`, `.manifest`, `book_export` and `books-copy.md` lines.
+  - Each `metafore/books/architecture/X.md` link becomes "the architecture book's `X.md` (`book_read`)", including `DEVELOPMENT.md#a-fast-local-test-loop` and the package map in `OVERVIEW.md`.
+  - The sandbox-payload, merging, `just`, TDD, hardening, secrets, toolchain and design-history paragraphs stay as they are.
+
+  Check: `git grep -n 'metafore/books\|book_export\|manifest' AGENTS.md` prints nothing. Commit with `git commit -m "AGENTS.md: the books live in Jam; read them with the book tools"` and open PR 6a.
 
 ---
 
-## PR 6b: The manual from Jam's export
+## PR 6b: The manual from the help export Jam publishes
 
 ### Task 2: The embedded manual is the help export
 
@@ -89,7 +112,7 @@ Operational, no code. Run by an operator, or by a session with admin access to c
 
 **Interfaces:**
 - Consumes: phase 5 Task 12's `/app/manual/` renderer: `uiassets.ManualBook() ([]byte, bool)` reads `manual/book.json`, and `appui.manualTree` serves it at `GET /app/manual/book.json` (and its files at `/app/manual/files/`), which phase 5's `ManualApp` fetches.
-- Produces: the embed file `internal/jam/uiassets/manual/book.json` (phase 5's name), holding the body of `GET /books-export/cove/help` verbatim. `scripts/manual.sh` writes it (Task 3). `manualBuilt(m fs.FS) bool` and `uiassets.ManualBuilt() bool` are true only when `book.json` is present: no build writes a protophor `index.html` after this PR, so phase 5's "`index.html` or `book.json`" narrows to `book.json`. The title bar's `Manual` flag follows. `help.json` is only the release asset's name (Task 4).
+- Produces: the embed file `internal/jam/uiassets/manual/book.json` (phase 5's name), holding the `manual` pre-release's `help.json` verbatim. `scripts/manual.sh` writes it (Task 3). `manualBuilt(m fs.FS) bool` and `uiassets.ManualBuilt() bool` are true only when `book.json` is present: no build writes a protophor `index.html` after this PR, so phase 5's "`index.html` or `book.json`" narrows to `book.json`. The title bar's `Manual` flag follows. `help.json` is only the release asset's name (Task 4).
 
 - [ ] **Step 1: Write the failing tests.** In `internal/jam/appui/manual_test.go`:
 
@@ -133,23 +156,24 @@ Rewrite the fixtures in `TestManualNotBuilt`, `TestManualCSP` and `TestManualPat
 - [ ] **Step 4: Run it.** `go test ./internal/jam/appui ./internal/jam/uiassets`. Expected: PASS.
 - [ ] **Step 5: Commit.** `git commit -m "appui: the embedded manual is only the help export (book.json)"`
 
-### Task 3: `scripts/manual.sh` fetches the export
+### Task 3: `scripts/manual.sh` downloads the published export
 
 **Files:**
 - Rewrite: `scripts/manual.sh`
 - Create: `scripts/manual.test.sh`
-- Modify: `scripts/build.sh:38-40` (comment: no npm needed for the manual), `justfile` (add `test-manual: bash scripts/manual.test.sh`), `.github/workflows/gate.yml` (go leg: step "manual script test", `bash scripts/manual.test.sh`, after "release legs test")
+- Modify: `scripts/manual-books.test.sh` (delete its customer-manual cases, l.143-150 and l.162-163, and drop `scripts/manual.sh` from its wiring loop, l.176: the gate's "Markdown books build test" step, `gate.yml:276-279`, still runs this test until PR 6e deletes it, and it expects the old `manual.sh` to build `uiassets/manual/jam/released/index.html`), `scripts/build.sh:38-40` (comment: no npm needed for the manual), `justfile` (add `test-manual: bash scripts/manual.test.sh`), `.github/workflows/gate.yml` (go leg: step "manual script test", `bash scripts/manual.test.sh`, after "release legs test")
 
 **Interfaces:**
-- Consumes: `GET /books-export/{project}/{book}`, which returns `{book, pages: []tree.Page, files: {path: base64}}`.
+- Consumes: the `manual` pre-release's `help.json` asset (phase 4 Task 17), which holds `{book, pages: []tree.Page, files: {path: base64}}`.
 - Produces: `manual.sh` reads these environment variables:
-  - `MANUAL_EXPORT_URL`: the export's URL. `file://` works, which the test uses.
-  - `MANUAL_REQUIRED=1`: a missing URL, failed fetch, or invalid export exits 1.
+  - `MANUAL_REPO`: the `owner/repo` whose `manual` pre-release to download from (the workflows set `${{ github.repository }}`). It runs `gh release download manual --repo "$MANUAL_REPO" --pattern help.json --output "$tmp/book.json"`, so `gh` authenticates with `GH_TOKEN` (the workflows pass their `GITHUB_TOKEN`).
+  - `MANUAL_FILE`: a local export to embed instead, with no download (tests, and a local build from a file an operator downloaded).
+  - `MANUAL_REQUIRED=1`: no source, a failed download, or an invalid export exits 1.
   - `MANUAL_OUT`: the output dir. Default `$root/internal/jam/uiassets/manual`.
 
   It writes `$MANUAL_OUT/book.json` (the name phase 5's `uiassets.ManualBook` reads, Task 2) and keeps `.keep`. It swaps through `$out.tmp` and `$out.old` as today.
 
-- [ ] **Step 1: Write the failing test** `scripts/manual.test.sh`, in `pr-body.test.sh`'s style (`ok`, `bad`, `assert_eq`, `assert_contains`, temp dir, `trap`). Each case runs `bash scripts/manual.sh` with `MANUAL_OUT="$WORK/out"`, where `$WORK/out/.keep` exists. Fixtures are written with heredocs:
+- [ ] **Step 1: Write the failing test** `scripts/manual.test.sh`, in `pr-body.test.sh`'s style (`ok`, `bad`, `assert_eq`, `assert_contains`, temp dir, `trap`). Each case runs `bash scripts/manual.sh` with `MANUAL_OUT="$WORK/out"`, where `$WORK/out/.keep` exists. A fake `gh` first on `PATH` (`$WORK/bin/gh`) appends its arguments to `$WORK/gh.args` and copies `$FAKE_GH_ASSET` to the `--output` path, or exits 1 when `FAKE_GH_ASSET` is unset. Fixtures are written with heredocs:
   - `good.json`: two pages, one with a `table` and an `image`, no internal content.
   - `leak-block.json`: a node of type `internal`.
   - `leak-phrase.json`: a text node with mark `internal_phrase`.
@@ -158,67 +182,68 @@ Rewrite the fixtures in `TestManualNotBuilt`, `TestManualCSP` and `TestManualPat
   - `bad.json`: `not json`.
 
   Cases and assertions:
-  - "fetches the export": with `MANUAL_EXPORT_URL=file://$WORK/good.json`, the exit is 0, `out/book.json` is byte-identical to `good.json`, and `out/.keep` exists.
-  - "no URL, snapshot": with the URL unset and `MANUAL_REQUIRED` unset, the exit is 0, stderr contains `manual: no MANUAL_EXPORT_URL; embedding no manual`, `out/` holds only `.keep`, and a `book.json` left by an earlier run is gone.
-  - "no URL, release": with `MANUAL_REQUIRED=1`, the exit is 1, stderr contains `MANUAL_EXPORT_URL`, and `out/` is unchanged.
-  - "fetch fails": with a URL `file://$WORK/missing.json`, the exit is 0 with a warning and only `.keep` when not required. When required, the exit is 1 and `out/` is unchanged.
+  - "downloads the export": with `MANUAL_REPO=aethons-tools/cove` and `FAKE_GH_ASSET=$WORK/good.json`, the exit is 0, `out/book.json` is byte-identical to `good.json`, `out/.keep` exists, and `gh.args` is `release download manual --repo aethons-tools/cove --pattern help.json --output …`.
+  - "a local file": with `MANUAL_FILE=$WORK/good.json` and no `MANUAL_REPO`, the exit is 0, `out/book.json` equals it, and `gh` wasn't run.
+  - "no source, snapshot": with neither set and `MANUAL_REQUIRED` unset, the exit is 0, stderr contains `manual: no MANUAL_REPO or MANUAL_FILE; embedding no manual`, `out/` holds only `.keep`, and a `book.json` left by an earlier run is gone.
+  - "no source, release": with `MANUAL_REQUIRED=1`, the exit is 1, stderr contains `MANUAL_REPO`, and `out/` is unchanged.
+  - "download fails": `MANUAL_REPO` set and `FAKE_GH_ASSET` unset. The exit is 0 with a warning and only `.keep` when not required. When required, the exit is 1 and `out/` is unchanged.
   - "bad export": `bad.json` and `empty.json` each exit 1 when required, and exit 0 with only `.keep` and a warning naming the reason when not.
   - "leak": each `leak-*.json` exits 1 **whether or not required**. Stderr contains `team-only content`, and `out/` is unchanged.
-  - "wiring": `.goreleaser.yaml` still runs `bash scripts/manual.sh`, and `scripts/manual.sh` no longer mentions `npm` or `manual-books.sh`.
+  - "wiring": `.goreleaser.yaml` still runs `bash scripts/manual.sh`, and `scripts/manual.sh` no longer mentions `npm`, `manual-books.sh`, `curl` or `books-export`.
   - "the name the server reads": `internal/jam/uiassets/uiassets.go` contains `"book.json"` (what `ManualBook` and `ManualBuilt` stat), and a default run (no `MANUAL_OUT`) targets `internal/jam/uiassets/manual/book.json` (check with `grep -F 'internal/jam/uiassets/manual' scripts/manual.sh` and `grep -F 'book.json' scripts/manual.sh`). `TestManualBookReadsTheExportName` (Task 2) pins the Go side.
 - [ ] **Step 2: Run it.** `bash scripts/manual.test.sh`. Expected: FAIL. Today's script needs npm and runs `manual-books.sh`.
-- [ ] **Step 3: Rewrite `scripts/manual.sh`.** Steps in order:
-  1. When `MANUAL_EXPORT_URL` is unset, write an empty manual (only `.keep`) and warn, or exit 1 if required.
-  2. Fetch with `curl -fsS --retry 3 -o "$tmp/book.json"`.
+- [ ] **Step 3: Rewrite `scripts/manual.sh`, and trim `manual-books.test.sh`.** Steps in order:
+  1. When neither `MANUAL_FILE` nor `MANUAL_REPO` is set, write an empty manual (only `.keep`) and warn, or exit 1 if required.
+  2. Copy `MANUAL_FILE`, or download with `gh release download` as above.
   3. Validate with `jq -e '.pages | type == "array" and length > 0'`.
   4. Run the leak check (below), which exits 1 even when the manual isn't required.
   5. Copy `.keep`, then swap into place.
 
-  The header comment says what the script embeds, where it comes from, and its variables. Leak check (the one non-obvious line):
+  The header comment says what the script embeds, where it comes from (the `manual` pre-release Jam publishes), and its variables. Leak check (the one non-obvious line):
 
 ```bash
 jq -e '[.pages[] | (.front // [])[] | select(.key == "internal" and .value == "true")] + [.. | objects | select(.type == "internal" or .type == "internal_phrase")] | length == 0' "$tmp/book.json" >/dev/null
 ```
 
-- [ ] **Step 4: Run it.** `bash scripts/manual.test.sh && STRICT=1 ./scripts/lint.sh`. Expected: all ok, and lint clean.
-- [ ] **Step 5: Commit.** `git commit -m "scripts/manual.sh: embed the help book from Jam's export"`
+- [ ] **Step 4: Run it.** `bash scripts/manual.test.sh && bash scripts/manual-books.test.sh && STRICT=1 ./scripts/lint.sh`. Expected: all ok, and lint clean. `manual-books.test.sh` still covers the team site and `manual-books.sh check`, which 6e removes.
+- [ ] **Step 5: Commit.** `git commit -m "scripts/manual.sh: embed the help book Jam publishes on GitHub"`
 
 ### Task 4: Release wiring
 
 **Files:**
 - Modify: `.github/workflows/release.yml`:
   - l.249-252: drop `third_party/protophor/package-lock.json` from the cache paths.
-  - l.271-276, "Build binaries (PR — no publish)": add env `MANUAL_EXPORT_URL: ${{ vars.JAM_URL && format('{0}/books-export/cove/help', vars.JAM_URL) || '' }}`.
-  - l.287-292, "Build binaries (release)": add the same `MANUAL_EXPORT_URL`, plus `MANUAL_REQUIRED: "1"`.
+  - l.271-276, "Build binaries (PR — no publish)": add env `MANUAL_REPO: ${{ github.repository }}` and `GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}`.
+  - l.287-292, "Build binaries (release)": add the same two, plus `MANUAL_REQUIRED: "1"`.
   - "Publish release": delete the `sed -i 's#/jam/next/#/jam/released/#g'` line and its comment. Add `cp internal/jam/uiassets/manual/book.json dist/help.json` before `gh release create` (the embed is `book.json`; the asset is named `help.json`), and add `dist/help.json` to its asset list.
 - Modify: `.github/release-filters.yml:13-14`: delete the `third_party/protophor/**` and `protophor.yml` lines.
 - Test: `scripts/manual.test.sh` (wiring cases)
 
 **Interfaces:**
-- Produces: each release carries the asset `help.json`, the export it embedded. PR 6c's release PR body diffs against it.
+- Produces: each release carries the asset `help.json`, the export it embedded. PR 6c's release PR body diffs against it. The binaries job runs on `ubuntu-latest` and reaches only GitHub: the workflow's `permissions: contents: write` already covers reading a release.
 
 - [ ] **Step 1: Write the failing wiring assertions** in `scripts/manual.test.sh`:
   - `release.yml`'s release goreleaser step sets `MANUAL_REQUIRED: "1"`. Find it with `sed -n '/Build binaries (release)/,/^      - /p'`.
-  - Both goreleaser steps set `MANUAL_EXPORT_URL`.
+  - Both goreleaser steps set `MANUAL_REPO` and `GH_TOKEN`.
   - `gh release create` lists `dist/help.json`, and the step copies it from `internal/jam/uiassets/manual/book.json`.
-  - `release.yml` has no `/jam/released/` sed and no `third_party/protophor`.
+  - `release.yml` has no `/jam/released/` sed, no `third_party/protophor`, no `books-export` and no `JAM_URL`.
   - `release-filters.yml` has no `protophor`.
 - [ ] **Step 2: Run it.** `bash scripts/manual.test.sh`. Expected: FAIL on the wiring cases.
 - [ ] **Step 3: Edit the workflow and filters** as listed under Files.
 - [ ] **Step 4: Run it.** `bash scripts/manual.test.sh && bash scripts/jam-image.test.sh`. Expected: PASS. `jam-image.test.sh` also greps `release.yml` and must stay green.
-- [ ] **Step 5: Commit.** `git commit -m "release: fetch the help export at the cut and attach it"`
+- [ ] **Step 5: Commit.** `git commit -m "release: embed the published help export at the cut and attach it"`
 
 ### Task 5: Docs request for PR 6b
 
 - [ ] **Step 1:** On PR 6b's work item, write a request changing:
-  - `manual.md`: the built-in manual is cove's help book, exported from Jam at release. `scripts/manual.sh` fetches it, and snapshot builds embed none. The binary embeds it as `manual/book.json`, and the release attaches the same file as `help.json`.
+  - `manual.md`: the built-in manual is cove's help book, which Jam publishes as `help.json` on the `manual` pre-release whenever a request lands on it (and on `jam books publish`). `scripts/manual.sh` downloads it with `gh`, and snapshot builds that can't embed none. The binary embeds it as `manual/book.json`, and each release attaches the same file as `help.json`.
   - `web-app.md`: `/app/manual/` renders the embedded `book.json` with the Books view's renderer, and shows the not-built page when there is none (no static-site fallback).
-  - `DEVELOPMENT.md`: the release needs repository variable `JAM_URL`, and `just build` without it embeds no manual.
+  - `DEVELOPMENT.md`: the release downloads the `manual` pre-release's `help.json` (nothing in CI reaches Jam), and `just build` embeds no manual unless `MANUAL_REPO` (with a `gh` login) or `MANUAL_FILE` is set.
   - `protophor.md`: the customer build row goes from "Cove's builds of its books".
 
 ---
 
-## PR 6c: The release PR body from Jam
+## PR 6c: The release PR body from the published exports
 
 ### Task 6: `pr-body.sh` lists help changes from two exports
 
@@ -227,10 +252,10 @@ jq -e '[.pages[] | (.front // [])[] | select(.key == "internal" and .value == "t
 - Test: `scripts/release/pr-body.test.sh`
 
 **Interfaces:**
-- Consumes: the release asset `help.json` (Task 4) and the live export.
+- Consumes: the last release's asset `help.json` (Task 4) and the `manual` pre-release's `help.json` (Jam's latest publish).
 - Produces: `pr-body.sh <base> <head> <legs-json>`, unchanged arguments. New environment:
   - `HELP_BEFORE`: path to the last release's export.
-  - `HELP_AFTER`: path to Jam's current export.
+  - `HELP_AFTER`: path to the `manual` pre-release's `help.json`, what the next release will embed.
   - `HELP_LINK`: the Books view's base for the help book, e.g. `$JAM_URL/app/user/p/cove/books/help`. Unset means no links.
 
   `MANUAL_SITE` and the git-diff of `manual/` and `metafore/books/help/` go.
@@ -245,38 +270,39 @@ jq -e '[.pages[] | (.front // [])[] | select(.key == "internal" and .value == "t
   - p1 moved to `begin.md` with the same doc: `- changed: [Start](…/begin)`. A move is a change, linked at the new path.
   - Identical exports, apart from key order inside objects: `No user-visible changes.` Compare with `jq -S`.
   - `HELP_BEFORE` unset, or naming a missing file: `The help book's changes aren't known: no export from the last release.` Never `No user-visible changes.`
-  - `HELP_AFTER` missing: `The help book's changes aren't known: Jam's export couldn't be read.`
+  - `HELP_AFTER` missing: `The help book's changes aren't known: the published export couldn't be read.`
   - `HELP_LINK` unset: `- new: New`, with no link.
 - [ ] **Step 2: Run it.** `bash scripts/release/pr-body.test.sh`. Expected: FAIL.
 - [ ] **Step 3: Implement.** Read both exports into `{id: {path, title, doc, front}}` maps with `jq`. Emit new, removed and changed lines sorted by the page's path (the after path, or the before path for a removed page). Keep the "What it rebuilds" and "Merged" sections unchanged. Update the header comment.
 - [ ] **Step 4: Run it.** `bash scripts/release/pr-body.test.sh && STRICT=1 ./scripts/lint.sh`. Expected: PASS.
-- [ ] **Step 5: Commit.** `git commit -m "release: the release PR lists help changes from Jam's exports"`
+- [ ] **Step 5: Commit.** `git commit -m "release: the release PR lists help changes from the published exports"`
 
-### Task 7: `release-pr.yml` fetches both exports
+### Task 7: `release-pr.yml` downloads both exports
 
 **Files:**
 - Modify: `.github/workflows/release-pr.yml`:
-  - Header comment: help changes come from Jam's export against the last release's `help.json`.
+  - Header comment: help changes come from the `manual` pre-release's `help.json` against the last release's.
   - l.36,44: the comment links become "DEVELOPMENT.md (architecture book), First-time setup".
   - New step "Help exports", before "Create, update or close the release PR".
 - Test: `scripts/release/pr-body.test.sh` (wiring)
 
 - [ ] **Step 1: Write the failing wiring assertions** in `pr-body.test.sh`:
-  - `release-pr.yml` runs `gh release download` with `--pattern help.json`.
-  - It curls `/books-export/cove/help`.
+  - `release-pr.yml` runs `gh release download` with `--pattern help.json` twice: once for the latest release, once for the tag `manual`.
+  - It has no `curl` and no `books-export`: no workflow reaches Jam.
   - It passes `HELP_BEFORE`, `HELP_AFTER` and `HELP_LINK` to `pr-body.sh`.
   - It has no `metafore/`.
 - [ ] **Step 2: Run it.** Expected: FAIL.
 - [ ] **Step 3: Add the step:**
-  - `gh release download --pattern help.json --output "$RUNNER_TEMP/help-before.json" || true` (latest release).
-  - `curl -fsS "$JAM_URL/books-export/cove/help" -o "$RUNNER_TEMP/help-after.json" || true`, with `JAM_URL: ${{ vars.JAM_URL }}`.
-  - Then set `HELP_BEFORE`, `HELP_AFTER` and `HELP_LINK: ${{ vars.JAM_URL }}/app/user/p/cove/books/help` on the body step.
+  - `gh release download --pattern help.json --output "$RUNNER_TEMP/help-before.json" || true` (the latest release; a pre-release is never "latest").
+  - `gh release download manual --pattern help.json --output "$RUNNER_TEMP/help-after.json" || true`.
+  - Both with `GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}`.
+  - Then set `HELP_BEFORE`, `HELP_AFTER` and `HELP_LINK: ${{ vars.JAM_URL && format('{0}/app/user/p/cove/books/help', vars.JAM_URL) || '' }}` on the body step (no `JAM_URL`, no links).
 - [ ] **Step 4: Run it.** `bash scripts/release/pr-body.test.sh`. Expected: PASS.
 - [ ] **Step 5: Commit.** `git commit -m "release-pr: help exports for the release PR body"`
 
 ### Task 8: Docs request for PR 6c
 
-- [ ] **Step 1:** On PR 6c's work item, change `DEVELOPMENT.md`'s release section. The release PR's "What changes for users" diffs Jam's help export against the last release's `help.json`, and links into cove's Books view. The release notes keep those links as they are.
+- [ ] **Step 1:** On PR 6c's work item, change `DEVELOPMENT.md`'s release section. The release PR's "What changes for users" diffs the `manual` pre-release's `help.json` against the last release's, and links into cove's Books view when the repository variable `JAM_URL` is set. The release notes keep those links as they are.
 
 ---
 
@@ -337,7 +363,7 @@ Deletes the CI and local tooling that read `metafore/` or build it with protopho
   - `scripts/manual-books.sh`, `scripts/manual-books.test.sh`, `scripts/manual-browser.sh`
   - `scripts/vale.sh`, `scripts/vale.test.sh`, `.vale.ini`, `styles/`, `standards/` (its only users are Vale, the diagrams browser and the Antora extensions)
   - `scripts/books-roundtrip-check.sh`, `scripts/books-roundtrip-check.test.sh`
-  - `web/app/scripts/books-roundtrip.ts`, `web/app/scripts/books-roundtrip-compare.ts`, `web/app/scripts/books-roundtrip-compare.test.ts`
+  - `web/app/scripts/books-roundtrip.ts`, `web/app/scripts/books-roundtrip-compare.ts`, `web/app/scripts/books-roundtrip-compare.test.ts`, `web/app/books-roundtrip-report.md` (the script's report)
   - `protophor.yml`
 - Modify: `.github/workflows/gate.yml`:
   - Delete the `books` output, the `books` filter and the whole `books` job.
@@ -351,9 +377,10 @@ Deletes the CI and local tooling that read `metafore/` or build it with protopho
   - Keep `request` until 6i.
   - `manual-shot`'s comment: shoot into a temp file, then add it to the help book with a request's `add-file` edit.
 - Modify: `scripts/manual-shot.sh` (same comment change)
+- Modify: the comments naming `web/app/scripts/books-roundtrip.ts` in `web/app/src/books/edit/markdown.ts:4` and `web/app/src/books/edit/plugins.tsx:10`: they say the round trip that checked MDXEditor's serialiser is gone. PR 6j deletes both files.
 - Modify: `.gitignore`: delete `/manual/build/`, `/.vale/` and its note, and `/.specboard/` and its note.
 
-- [ ] **Step 1: Verify nothing else calls what goes.** Run `grep -rnE 'manual-books\.sh|manual-browser|vale\.sh|\.vale\.ini|books-roundtrip|standards/|protophor\.yml' --exclude-dir=node_modules --exclude-dir=third_party --exclude-dir=docs --exclude-dir=metafore --exclude-dir=testdata .`. Expected: hits only in the files listed above. (`testdata` is excluded because `internal/books/anchors/testdata/convert/cove-metafore.json`, a snapshot of the books that stays, quotes `standards/` paths in page text.)
+- [ ] **Step 1: Verify nothing else calls what goes.** Run `grep -rnE 'manual-books\.sh|manual-browser|vale\.sh|\.vale\.ini|books-roundtrip|standards/|protophor\.yml' --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=third_party --exclude-dir=docs --exclude-dir=metafore --exclude-dir=testdata .`. Expected: hits only in the files listed above (`standards/` holds many; PR 6b already rewrote `scripts/manual.sh` and dropped `protophor.yml` from `release-filters.yml`). (`testdata` is excluded because `internal/books/anchors/testdata/convert/cove-metafore.json`, a snapshot of the books that stays, quotes `standards/` paths in page text.)
 - [ ] **Step 2: Delete and edit** as listed under Files.
 - [ ] **Step 3: Verify.**
   - Run `STRICT=1 ./scripts/lint.sh`, `bash scripts/manual.test.sh`, `bash scripts/release/pr-body.test.sh` and `(cd web/app && npm run check)`. Expected: all pass.
@@ -362,7 +389,7 @@ Deletes the CI and local tooling that read `metafore/` or build it with protopho
 - [ ] **Step 4: Commit.** `git commit -m "gate: drop the books leg, Vale, the team site and the MDXEditor round trip"`
 - [ ] **Step 5: Operator follow-up (outside the repository).** Delete secret `CLOUDFLARE_API_TOKEN` and variable `CLOUDFLARE_ACCOUNT_ID`, the Cloudflare Pages project `aethons-tools-jam`, and its Access policy.
 - [ ] **Step 6: Docs request.** On PR 6e's work item:
-  - Remove `manual-books.md`, `manual-vale.md` and `manual-mdxeditor.md` with `remove-page`, and drop their nav entries and `INDEX.md` rows. `decisions/0003-markdown-books.md` stays: it is a decision record, and records are kept as history. Add one line under its status saying the books moved into Jam (the block model spec), and drop any link from it to a removed page. (AGENTS.md cites a `markdown-books.md` "Auditing the architecture book" page that doesn't exist; Task 13's rewrite drops that line.)
+  - Remove `manual-books.md`, `manual-vale.md` and `manual-mdxeditor.md` with `remove-page`, and drop their nav entries and `INDEX.md` rows. `decisions/0003-markdown-books.md` stays: it is a decision record, and records are kept as history. Add one line under its status saying the books moved into Jam (the block model spec), and drop any link from it to a removed page. (AGENTS.md cited a `markdown-books.md` "Auditing the architecture book" page that doesn't exist; PR 6a's rewrite, Task 1 Step 8, dropped that line.)
   - `DEVELOPMENT.md`: the gate has two legs, go and web, and no books checks.
   - `manual.md`: no team site. Screenshots go in through `add-file`.
   - `protophor.md`: `protophor.yml` and the team site are gone.
@@ -387,53 +414,55 @@ Deletes the CI and local tooling that read `metafore/` or build it with protopho
 
 **Files:**
 - Delete: `cmd/jam/books_verify.go`, `cmd/jam/books_verify_test.go`, after moving phase 3's `cmdBooks` dispatch (`books_verify.go:18-29`) and `TestBooksCommand` into `cmd/jam/books_tree.go` and `books_tree_test.go`
-- Modify: `cmd/jam/main.go:177` (the `books` entry's `Brief`: `switch|put-book`). The `books` command stays for phase 3's `jam books switch` and `jam books put-book`, which Task 1's rerun and Task 9's retries need.
+- Modify: `cmd/jam/main.go:177` (the `books` entry's `Brief`: `switch|put-book|publish`). The `books` command stays for phase 3's `jam books switch` and `jam books put-book` and phase 4's `jam books publish`, which Task 1's rerun, Task 9's retries and a failed publish need.
 - Test: `cmd/jam/books_tree_test.go`
 
 - [ ] **Step 1: Write the failing test**
 
 ```go
 // jam books verify is gone with the books' git copy (books-copy.md);
-// switch and put-book stay.
+// switch, put-book and publish stay.
 func TestBooksVerifyGone(t *testing.T) {
 	var out, errb bytes.Buffer
 	if code := run([]string{"books", "verify"}, func(string) string { return "" }, &out, &errb); code != 2 {
 		t.Fatalf("jam books verify = %d, stdout %q; want 2 (usage)", code, out.String())
 	}
-	if !strings.Contains(errb.String(), "expected switch|put-book") {
-		t.Errorf("stderr %q: want the usage naming switch|put-book", errb.String())
+	if !strings.Contains(errb.String(), "expected switch|put-book|publish") {
+		t.Errorf("stderr %q: want the usage naming switch|put-book|publish", errb.String())
 	}
 }
 ```
 
 - [ ] **Step 2: Run it.** `go test ./cmd/jam -run BooksVerifyGone`. Expected: FAIL.
-- [ ] **Step 3: Delete** `verify`, its file and its tests; `cmdBooks` (moved) answers `expected switch|put-book`. `TestBooksCommand`'s usage wants follow. `internal/books/manifest.go` stays until 6h.
-- [ ] **Step 4: Run it.** `go test ./cmd/jam`. Expected: PASS, including `TestBooksSwitchCommand` and `TestBooksPutBookCommand`.
+- [ ] **Step 3: Delete** `verify`, its file and its tests; `cmdBooks` (moved) answers `expected switch|put-book|publish`. `TestBooksCommand`'s usage wants follow. `internal/books/manifest.go` stays until 6h.
+- [ ] **Step 4: Run it.** `go test ./cmd/jam`. Expected: PASS, including `TestBooksSwitchCommand`, `TestBooksPutBookCommand` and `TestBooksPublishCommand`.
 - [ ] **Step 5: Commit.** `git commit -m "jam: remove books verify"`
 
-### Task 13: Delete `metafore/`, and rewrite `AGENTS.md`
+### Task 13: Delete `metafore/`, and the links into it
+
+`AGENTS.md` was rewritten in PR 6a (Task 1, Step 8) and names no `metafore/` path.
 
 **Files:**
 - Delete: `metafore/` (the whole tree)
-- Rewrite: `AGENTS.md` (`CLAUDE.md` stays `@AGENTS.md`)
 - Modify: `renamed_test.go:48-51,58` (drop the `metafore/books/...` entries)
 - Modify: `.github/workflows/gate.yml`:
-  - Drop the `go_reads` filter and its use in the `go` output.
+  - Drop the `go_reads` filter (it names `metafore/books/architecture/usage/jam/credentials.md`, which Task 11 replaced with a fixture) and its use in the `go` output.
   - Drop `'!metafore/books/**'` from `rest`, and `metafore/**`, `cmd/jam/**` and `internal/books/**` (with their comment) from `web`.
-- Modify comment links that name `metafore/books/...` in: `justfile:131-134,312`, `scripts/lint.sh:47`, `scripts/app.sh:5`, `scripts/release/release-exists.sh:4`, `tygo.yaml:1`, `renovate.json:86`, `web/app/package.json` "description". The form is `<page>.md (architecture book)`.
+  - The comments that still name `metafore/books/` above steps PR 6e kept.
+- Modify the links and comments that name a page by its `metafore/books/...` path. The form is `<page>.md (architecture book)` in a comment, and `the architecture book's <page>.md` in prose. The files, as `git grep` finds them today less what 6b, 6c and 6e already rewrote or deleted:
+  - `README.md:34-47`, `deploy/monitoring/README.md:4`, `dev/README.md:38-136`, `dev/examples/jam.container.yml.example:67,87`, `dev/examples/jam.dev.yml.example:10,36,85,123`, `web/vscode/README.md:5`;
+  - `install.sh:207,210`: two messages a user sees, so they name the page in words ("see renamed-from-at.md in Jam's architecture book"); `install.test.sh:148,158` pin them and follow;
+  - comments: `justfile` (what 6e left of l.131-214, and l.312), `scripts/lint.sh:47`, `scripts/app.sh:5`, `scripts/manual-shot.sh:3`, `scripts/release/release-exists.sh:4`, `.github/workflows/release-pr.yml:36,44`, `tygo.yaml:1`, `renovate.json:86`, `web/app/package.json` "description", `web/app/eslint.config.js:15` (a lint message), `web/app/scripts/shot.mjs:2`, `web/vscode/src/admin/api.ts:1,3`, `web/vscode/src/admin/branch.ts:2`, `web/vscode/src/extension.ts:624`, `web/vscode/src/kits/build.ts:1`, `web/vscode/src/kits/fs.ts:2-3`, `web/vscode/src/kits/problems.ts:1`, `web/vscode/src/kits/view.ts:1`, `web/vscode/src/open.ts:42`, `internal/jam/attach/proto/attach.proto:5`, `internal/books/testdata/cove-map.yml:2`.
 
-- [ ] **Step 1: Write the `AGENTS.md` rewrite.** It must say:
-  - **Start here** with `book_read("architecture/OVERVIEW.md")`, and route from `book_read("architecture/INDEX.md")`. The architecture and help books live in Jam and are read with the book tools (`book_pages`, `book_read`). There is no copy in the repository and no team site.
-  - **Docs rule.** No task is complete until its docs are updated. A docs change is a Jam request on the PR's work item: `request_create`, then `request_edit` (edits by node id, or a whole page with its `{#n…}` tags), then `request_propose`. It lands when the work item is done. A change a Jam user can see also changes its page in the help book. If a page goes stale and no request covers it, ask the editor (`j.editor`).
-  - Remove the team site, docs-audit flags, `markdown-books.md`, `jam books verify`, `.manifest`, `book_export` and `books-copy.md` lines.
-  - Each `metafore/books/architecture/X.md` link becomes "the architecture book's `X.md` (`book_read`)", including `DEVELOPMENT.md#a-fast-local-test-loop` and the package map in `OVERVIEW.md`.
-  - The sandbox-payload, merging, `just`, TDD, hardening, secrets, toolchain and design-history paragraphs stay as they are.
-- [ ] **Step 2: Delete `metafore/` and edit the files listed above.**
-- [ ] **Step 3: Verify.**
-  - `go test ./...` and `STRICT=1 ./scripts/lint.sh` pass.
-  - `git grep -n 'metafore/' -- ':!docs/' ':!*.go' ':!internal/books/anchors/testdata/' ':!web/app/src/'` prints nothing. Go comments and the web app are 6j and 6k's sweep. The anchors testdata snapshot stays.
-  - `git grep -n 'metafore/books' AGENTS.md` prints nothing.
-- [ ] **Step 4: Commit.** `git commit -m "remove metafore/: the books live in Jam; AGENTS.md points at the book tools"`
+  Left alone, on purpose: applied migrations (`**/migrations/*.sql`; an applied migration is never edited), `docs/` (design history), `experiments/` (a findings record), `third_party/` (PR 6i deletes it), Go files and `web/app/src/` (PRs 6j and 6k sweep them), and the tree and anchors testdata snapshots.
+
+- [ ] **Step 1: Delete `metafore/` and edit the files listed above.**
+- [ ] **Step 2: Verify.**
+  - `go test ./...`, `bash install.test.sh` and `STRICT=1 ./scripts/lint.sh` pass.
+  - `git grep -nE 'metafore/(books|requests)/|metafore/map\.yml' -- ':!docs/' ':!experiments/' ':!third_party/' ':!**/migrations/**' ':!*.go' ':!web/app/src/' ':!internal/books/anchors/testdata/' ':!internal/books/tree/testdata/'` prints nothing. The grep looks for paths into the removed copy, not every mention of the word `metafore`.
+  - `git grep -n 'metafore/books' AGENTS.md` prints nothing (PR 6a's rewrite).
+- [ ] **Step 3: Commit.** `git commit -m "remove metafore/: the books live in Jam"`
+- [ ] **Step 4: Open PR 6f.**
 - [ ] **Step 5: Docs request.** On PR 6f's work item:
   - `OVERVIEW.md` and `DEVELOPMENT.md`: coding sessions read the books with `book_read`, and the repository holds no copy.
   - `books-copy.md`: cove's copy is gone from the repository.
@@ -449,6 +478,7 @@ Removes build-PR-merge landing and manifest following. Unit done becomes the onl
 
 **Files:**
 - Delete: `internal/jam/books_apply_merge.go`, `internal/jam/books_apply_merge_test.go`
+- Modify: `internal/jam/specs_test.go:146-161`: delete `TestBuildsForFindsSpecsOnTheirUnits`, which calls `buildsFor` (`books_apply_merge.go:233`, deleted here): a merged pull request builds nothing any more. Fix the comment at `specs.go:69`, which names `buildsFor`.
 - Modify: `internal/jam/books_requests.go`:
   - Delete the fields `Repos`, `Health`, `Backstop`, `merges`, `follows`, `branches`, `waiting` and `following` (l.29-55).
   - Delete the copy refusal in `apply` (l.538-540), `requestPaths` (l.575), `copiedBooks` (l.602), the `BookRequestError.copied` field (l.120) and its uses, and the copy early-return in `applyDone` (l.832).
@@ -456,7 +486,7 @@ Removes build-PR-merge landing and manifest following. Unit done becomes the onl
   - In `workUnits`, delete `sweepMerges` and its timer.
   - In `unitChanged`, delete the `unitMerges` call (l.1054).
 - Modify: `cmd/jam/main.go:2309` (drop `Repos: ghCommits`), `:2459` (drop the `Health`/`Backstop` line). `ghCommits` stays for the import until 6h.
-- Test: `internal/jam/books_requests_test.go`
+- Test: `internal/jam/books_requests_test.go`, `internal/jam/specs_test.go`
 
 **Interfaces:**
 - Produces: `BookRequests` with no git fields. `WatchUnits(ctx, bus)` subscribes to `signal.SourceUnit` only.
@@ -528,6 +558,8 @@ func TestBookRequestWatchUnitsIgnoresPushes(t *testing.T) {
   - `internal/jam/registry.go:316-325` (`ImportersFor`)
   - `internal/books/books.go`: `Store.ReplaceChecked`, whose only non-test caller was the import. Also delete it from `mem.go`, `pgstore_books.go` and `bookstest/view.go`.
   - `internal/jam/squawks_books_read_test.go:300-360` (`TestSquawksRoutesBooks`, `TestSquawksBooksOff`)
+  - `internal/jam/books_lock_test.go`: delete `gatedBooks` (l.122-145, a `ReplaceChecked` wrapper), `TestBooksImportAndMapEditTakeTurns` (l.148, `NewBooksImport` and `/squawks/books/import`) and `TestBooksImportChecksAgainWhenAnotherLands` (l.240). Keep `TestBooksLocks` and `TestBooksMapStopsWaitingForTheLock`.
+  - `internal/jam/pgstore_books_test.go` (`//go:build integration`): delete `TestPgBookStoreReplaceCheckedIsOneStep` (l.26-83). The hermetic build doesn't compile it, so check it with `go vet -tags integration ./internal/jam/`.
 - Test: `internal/jam/squawks_books_read_test.go`, `cmd/jam-studio-agent/mcp_test.go` (`TestIntercomToolsMatchJam`), `internal/jam/setup_render_test.go` goldens
 
 - [ ] **Step 1: Write the failing test**
@@ -551,7 +583,7 @@ func TestSquawksBooksExportImportGone(t *testing.T) {
   Edit `TestSquawksRoutesBooks` to drop the `Import`/`Export` fields, the importers case and the `book_export` writer case. Edit `TestSquawksBooksOff` to drop the import and export rows.
 - [ ] **Step 2: Run it.** `go test ./internal/jam -run 'SquawksBooks'`. Expected: FAIL to compile once the fields go, or 403/400 before.
 - [ ] **Step 3: Delete and edit** as listed under Files. Regenerate the goldens with `go test ./internal/jam -run 'RoleSetupGolden|InstanceSetupGolden' -update-setup`, and review the diff: only `book_export, book_import` go.
-- [ ] **Step 4: Run it.** `go test ./internal/jam/... ./internal/books/... ./cmd/...`. Expected: PASS, including `TestIntercomToolsMatchJam`.
+- [ ] **Step 4: Run it.** `go test ./internal/jam/... ./internal/books/... ./cmd/... && go vet -tags integration ./internal/jam/...`. Expected: PASS, including `TestIntercomToolsMatchJam`, and the integration tests compile.
 - [ ] **Step 5: Commit.** `git commit -m "books: remove book_export and book_import"`
 
 ### Task 18: Retire `books.importers` and `books.copies`, with tolerant reads
@@ -687,16 +719,17 @@ go run golang.org/x/tools/cmd/deadcode@latest -test ./... | grep internal/books/
 ### Task 23: The Books view is tree-only
 
 **Files:**
-- Modify: `web/app/src/books/BooksPage.tsx` (delete the `model !== "tree"` branch and its marks `View`/`Page`), `web/app/src/books/api.ts` (marks queries), `web/app/src/books/version.ts` (`applyVersion`, `applyRequests`), `web/app/src/books/point.ts` (the line-range `pointLabel` form, if phase 5 kept it beside the node-id form), `web/app/src/status/StatusPage.tsx`, `status/BoardView.tsx`, `web/app/src/shots/mocks.ts` (marks fixtures)
-- Delete: every module under `web/app/src/books/edit/` and `web/app/src/books/render/` that phase 5's tree view doesn't import. Expected to go:
-  - `edit/`: `PageEditor.tsx`, `plugins.tsx`, `LockedBlock.tsx`, `TeamOnlyBlock.tsx`, `ChangeMarks.tsx`, `markdown.ts`, `markdown.test.ts`, `directives.test.ts`, `session.ts`, `session.test.ts`
-  - `render/`: `apply.ts`, `overlay.ts`, `requests.ts`, `tree.ts`, `model.ts`, `render.test.ts`
+- Modify: `web/app/src/books/BooksPage.tsx` (delete the `model !== "tree"` branch and its marks `View`/`Page`), `web/app/src/books/api.ts` (marks queries), `web/app/src/books/VersionSwitch.tsx` (drop the `left` prop, which only the marks view passed), `web/app/src/books/point.ts` (the line-range `pointLabel` form, if phase 5 kept it beside the node-id form), `web/app/src/status/StatusPage.tsx`, `status/BoardView.tsx`, `web/app/src/shots/mocks.ts` (marks fixtures)
+- Delete: the marks view. Phase 5's tree view and manual import nothing from `books/render/` but `render/path.ts`, and nothing from `books/edit/` but `edit/PageMenu.tsx` (phase 5's Global Constraints, checked by its Task 12 grep), and keep their own `safeUrl` (`books/tree/url.ts`), `NavItem` (`PageTree.tsx`) and `AddedFile` (`useTreeEdit.ts`). So:
+  - `edit/`: every file but `PageMenu.tsx` (`PageEditor.tsx`, `plugins.tsx`, `LockedBlock.tsx`, `TeamOnlyBlock.tsx`, `ChangeMarks.tsx`, `EditPage.tsx`, `NewRequest.tsx`, `RequestPanel.tsx`, `useEdit.ts`, `context.ts`, `fixtures.ts`, `markdown.ts`, `session.ts`, and their tests, `Editing.test.tsx` included)
+  - `render/`: every file but `path.ts` (`apply.ts`, `blocks.ts`, `diagrams.ts`, `images.ts`, `index.ts`, `internal.ts`, `links.ts`, `model.ts`, `overlay.ts`, `requests.ts`, `tree.ts`, `render.test.ts`)
+  - `books/nav.ts` (the marks nav) and `books/version.ts` (`applyVersion`, `applyRequests`; the tree view takes `GOAL` and `NEXT` from `where.tsx`), with their tests
 - Modify: `web/app/package.json` and `package-lock.json`. Remove `@mdxeditor/editor`, and each of `remark-directive`, `remark-frontmatter`, `remark-definition-list`, `remark-gfm`, `remark-parse`, `remark-rehype`, `unified`, `rehype-slug`, `github-slugger`, `hast-util-raw`, `hast-util-to-jsx-runtime`, `vfile`, `yaml`, `@types/mdast`, `@types/hast` and `hast-util-to-html` that nothing imports any more. `react-markdown` stays (`admin/ui/MarkdownView.tsx`).
 - Test: `web/app/src/books/BooksPage.test.tsx`
 
 - [ ] **Step 1: Write the failing test.** In `BooksPage.test.tsx`, `it("renders a book with no marks-model code path")`: MSW answers `GET …/books` with `{model: "tree", …}`. The test expects the page title to render from `tree.Page`. A second `it` answers `{model: "marks"}` (no project can be there after 6d) and expects the view to show `This project's books are being moved; try again shortly.` rather than the marks view. Delete the marks-view tests.
 - [ ] **Step 2: Run it.** `(cd web/app && npx vitest run src/books)`. Expected: FAIL on the second case.
-- [ ] **Step 3: Delete and edit** as listed under Files. Find orphans with `npx --yes madge --orphans --extensions ts,tsx src`, run in `web/app`. Then remove each dependency whose `grep -rl 'from "<dep>' src` is empty, with `npm uninstall`.
+- [ ] **Step 3: Delete and edit** as listed under Files. Before deleting, check that nothing kept imports a file that goes: in `web/app`, `grep -rnE 'from "(\.\.?/)+(books/)?(render|edit)/' src | grep -vE 'render/path"|edit/PageMenu"'` and `grep -nE 'from "\./(nav|version)"' src/books/*.ts src/books/*.tsx` list only files that go. Find orphans with `npx --yes madge --orphans --extensions ts,tsx src`, run in `web/app`. Then remove each dependency whose `grep -rl 'from "<dep>' src` is empty, with `npm uninstall`.
 - [ ] **Step 4: Verify.** `(cd web/app && npm run check && npm run build && npm run size)` passes, with the initial JS under 350 KB gzipped. `grep -rn '@mdxeditor' web/app/src web/app/package.json` prints nothing.
 - [ ] **Step 5: Commit.** `git commit -m "web/app: remove MDXEditor and the marks-model Books view"`
 - [ ] **Step 6: Docs request.** On PR 6j's work item:
@@ -758,10 +791,11 @@ func TestNoBookPathsInMessages(t *testing.T) {
 
 ## Contract notes
 
-1. **The switch is phase 3's: resolved** (roadmap decision 11): Task 1 runs `jam books switch` and `jam books put-book`, Task 9 loops over `(*BooksSwitch).Switch(ctx, project, true)`, and Task 12 keeps `jam books switch|put-book`.
-2. **The manual's embed path: resolved** (roadmap decision 9): `internal/jam/uiassets/manual/book.json` (phase 5's `ManualBook`), written verbatim by `manual.sh`; the release asset with the same bytes is `help.json`.
+1. **The switch is phase 3's: resolved** (roadmap decision 11): Task 1 runs `jam books switch` and `jam books put-book`, Task 9 loops over `(*BooksSwitch).Switch(ctx, project, true)`, and Task 12 keeps `jam books switch|put-book|publish`.
+2. **The manual's embed path: resolved** (roadmap decision 9): `internal/jam/uiassets/manual/book.json` (phase 5's `ManualBook`), written verbatim by `manual.sh` from the `manual` pre-release's `help.json`; each release's asset with the same bytes is `help.json`.
 3. **`Finding.File`/`Line` outlive phase 6: resolved.** The roadmap now says map findings keep them; Task 24 only stops page findings from using them.
-4. **"Released" help.** The release cut embeds Jam's as-is help book at the moment of the cut (NEXT), not a snapshot tied to the `release` branch. Help changes for work merged to main but not yet released could show early. The spec accepts this (no Released version of the books). The release PR body (Task 6) makes the delta visible before the merge.
+4. **"Released" help.** The release cut embeds Jam's as-is help book as of its last publish, which follows every landing on it (NEXT), not a snapshot tied to the `release` branch. Help changes for work merged to main but not yet released could show early. The spec accepts this (no Released version of the books). The release PR body (Task 6) makes the delta visible before the merge.
 5. **The marks store outlives phase 6.** "Except what the conversion needs" means the marks tables, `books.Reader`, `Store.Replace`, `books.MarkTree`, `stored.go` (`storedSet`, `StoredSetAll`) and the anchors parser and overlay stay, so an installation that upgrades with unswitched projects can still convert (Task 9). Dropping them needs a later release, once no supported upgrade path starts from the marks model. That isn't planned here.
+6. **No workflow reaches Jam: resolved** (roadmap decision 9). Cove's Jam may sit on a private address that GitHub-hosted runners can't reach, so Jam publishes the help export to the `manual` pre-release (phase 4 Task 17) and every workflow here downloads it from GitHub with the workflow's token. A release cut while Jam's last publish failed embeds the last good `help.json`; the landing's work log says the publish failed, and `jam books publish` redoes it.
 
-Additions to the Shared Contract made by this plan: the embed path `internal/jam/uiassets/manual/book.json`, phase 5's, written by `manual.sh` (note 2); `manual.sh`'s environment `MANUAL_EXPORT_URL`, `MANUAL_REQUIRED` and `MANUAL_OUT`; `pr-body.sh`'s `HELP_BEFORE`, `HELP_AFTER` and `HELP_LINK`; the release asset `help.json`; `func (s *BooksSwitch) SwitchRemaining(ctx context.Context) error`.
+Additions to the Shared Contract made by this plan: the embed path `internal/jam/uiassets/manual/book.json`, phase 5's, written by `manual.sh` (note 2); `manual.sh`'s environment `MANUAL_REPO`, `MANUAL_FILE`, `MANUAL_REQUIRED` and `MANUAL_OUT`; `pr-body.sh`'s `HELP_BEFORE`, `HELP_AFTER` and `HELP_LINK`; each release's asset `help.json` (the `manual` pre-release and its `help.json` are phase 4's, Task 17); `func (s *BooksSwitch) SwitchRemaining(ctx context.Context) error`.

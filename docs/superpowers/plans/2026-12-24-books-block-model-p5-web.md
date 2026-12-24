@@ -19,6 +19,7 @@ The roadmap's Global Constraints apply to every task. These are the ones this ph
 - Ids: every block the editor keeps holds its `attrs.id`. A block the editor creates has no `id` attribute in what it saves; the server assigns one. A save never sends one id twice.
 - The editor library loads lazily: `npm run build && npm run size` stays under 350 KB gzipped initial JS (`web/app/scripts/size-budget.mjs`). No file outside `web/app/src/books/tree/editor/` imports a `prosemirror-*` package at runtime; `import type` is fine.
 - Generated TS types: change `internal/jam/userui/apitypes.go`, then `go generate ./internal/jam/userui/`; never edit `web/app/src/api/types.ts` by hand. `./scripts/app-types-check.sh` must pass.
+- The tree view and the manual import nothing from `web/app/src/books/render/` but `render/path.ts` (pure, no dependencies), and nothing from `web/app/src/books/edit/` but `edit/PageMenu.tsx`. The rest of both folders is the marks view, which pulls in unified and remark at load (`render/tree.ts`) and which phase 6's PR 6j deletes. Task 12 checks this with a grep.
 - Web tests: MSW handlers through `server.use(...)` (`web/app/src/test/server.ts`), full-app renders through `renderApp` (`web/app/src/test/render.tsx`), pure logic under `// @vitest-environment node`.
 - Go tests: plain `testing` table tests, `httptest`, no testify. Run Go with `GOPROXY=direct GOSUMDB=off GOFLAGS=-mod=mod`.
 - Commits end with `Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>`; PR bodies end with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
@@ -40,6 +41,7 @@ The roadmap's Global Constraints apply to every task. These are the ones this ph
 | --- | --- |
 | `web/app/src/books/tree/api.ts` | Tree queries and writes: `isTree`, `useTreePage`, `editTreeRequest`, `moveTreeRequest` |
 | `web/app/src/books/tree/model.ts` | Pure helpers over tree JSON: `textOf`, `walkTree`, `byId`, `pageLink`, `sameTree` |
+| `web/app/src/books/tree/url.ts` | `safeUrl`, the tree view's own copy (the marks renderer's, in `render/blocks.ts`, pulls in unified and remark, and phase 6 deletes it) |
 | `web/app/src/books/tree/TreeDoc.tsx` | The read-only renderer: tree JSON to React, with change marks and `data-node` |
 | `web/app/src/books/tree/TreeView.tsx` | The Books view on a tree project: nav, version switch, page, panels, edit mode |
 | `web/app/src/books/tree/nav.ts` | `treeNav`: `TreeBook.nav` to `PageTree`'s `NavItem`s |
@@ -77,7 +79,7 @@ The roadmap's Global Constraints apply to every task. These are the ones this ph
 - Produces (Go, in `apitypes.go`, and so in TS):
   - `TreeRequestEntry.Added []TreePageEntry \`json:"added"\``: the pages the request's `add-page` edits add, with the ids, paths and labels the server gave them, and the title from the added doc.
   - `TreeBookPage` gains `Goal *tree.Page \`json:"goal,omitempty"\`` and `Base *tree.Page \`json:"base,omitempty"\``. With `?v=<request id>`, `goal` is the request's goal page unmarked, and `base` is the page with only the requests in its `after` applied. `base` is absent for a page the request adds. `page` stays as phase 4 defines it (contract note 7 there): the as-is page, or, for a page only the version has, the version's page.
-  - `PublicBookExport {Book TreeBook \`json:"book"\`; Pages []tree.Page \`json:"pages"\`; Files map[string]string \`json:"files"\`}`: a userui mirror of `jam.PublicBookExport` (which lives in package `jam`, so tygo never sees it), so the manual (Task 12) has a generated type. Nothing serves it from userui; it is the shape of `GET /books-export/…` and of `manual/book.json`.
+  - `PublicBookExport {Book TreeBook \`json:"book"\`; Pages []tree.Page \`json:"pages"\`; Files map[string]string \`json:"files"\`}`: a userui mirror of `jam.PublicBookExport` (which lives in package `jam`, so tygo never sees it), so the manual (Task 12) has a generated type. Nothing serves it from userui; it is the shape of the `<folder>.json` asset Jam publishes (phase 4 Task 17) and of `manual/book.json`.
   - No change to `BookRequestEdit`: phase 4's body already takes `ops`, `edits` and `pages` together. The editor sets `after` with a `fields` op and adds or removes a page with the `add-page` and `remove-page` ops, which phase 4's `applyTreeOps` gives a page id, a label, ids for the new blocks, and a `Base`.
   - `StatusTicket.SpecURL string \`json:"specUrl"\``: the ticket's spec in the Books view (`/app/user/p/<project>/books?v=<id>`, the project the spec lives in), or `""`.
 - Produces (fixture): `web/app/src/books/tree/testdata/every-node.json`, a `TreePage` with every block type, mark and inline node in roadmap decision 6, with ids `n1`…, made by `tree.FromMarkdown` from `every-node.md`.
@@ -101,7 +103,7 @@ Expected: FAIL, because the fields don't exist yet.
 
 - [ ] **Step 4: Write the golden fixture test**
 
-`every-node.md` holds one of each node, mark and attr in phase 1's "The schema" tables: headings 1–3; a paragraph with em, strong, code, strike, a book link and a URL link, `:internal[…]`, `:c[…]`, a hard break, a soft break (`"a\nb"`), a footnote ref and `<name>`; a run carrying two marks (`**[bold link](https://x)**`), so the mark order is checked; a title link `[](every-node.md)`; a book link with a fragment that matches no heading (`[x](every-node.md#gone)`, kept in `attrs.fragment`); a blockquote; a tight bullet list, a loose bullet list, and an ordered list (start 3), with a task item, an empty item, and an item that starts with a code block; a table with header, alignment and two rows; a code block with a language and one without; a mermaid diagram; a standalone image with alt and one without; `:::note`; `:::internal`; a definition list with two terms before one description; a horizontal rule; an HTML block; a footnote definition.
+`every-node.md` holds one of each node, mark and attr in phase 1's "The schema" tables: headings 1–3; a paragraph with em, strong, code, strike, a book link and a URL link, `:internal[…]`, `:c[…]`, a hard break, a soft break (`"a\nb"`), a footnote ref and `<name>`; a run carrying two marks (`**[bold link](https://x)**`), so the mark order is checked; a title link `[](every-node.md)`; a book link with a fragment that matches no heading (`[x](every-node.md#gone)`, kept in `attrs.fragment`); a blockquote; a tight bullet list, a loose bullet list, and an ordered list (start 3), with a task item, an empty item, and an item that starts with a code block; a table with header, alignment and two rows; a code block with a language and one without; a mermaid diagram with `alt="…"`; a standalone image with alt and one without; `:::note`; `:::internal`; a definition list with two terms before one description; a horizontal rule; an HTML block; a footnote definition.
 
 ```go
 var update = flag.Bool("update", false, "rewrite the web fixture")
@@ -133,7 +135,7 @@ git commit -m "feat(books): tree JSON for the web: added pages, goal and base, e
 - Test: `web/app/src/books/tree/model.test.ts`, `web/app/src/books/tree/TreeDoc.test.tsx`
 
 **Interfaces:**
-- Consumes: `TreeNode`, `TreePage`, `TreePageEntry` (types.ts); `Mermaid` (`books/Mermaid.tsx`); `safeUrl` (`books/render/blocks.ts:151`); `BooksLink` (`books/where.tsx`).
+- Consumes: `TreeNode`, `TreePage`, `TreePageEntry` (types.ts); `Mermaid` (`books/Mermaid.tsx`); `BooksLink` (`books/where.tsx`). Not `render/blocks.ts`'s `safeUrl`: it imports `render/tree.ts`, which loads unified and remark, and phase 6 deletes it.
 - Produces:
   - `model.ts`:
     - `textOf(n: TreeNode): string`: plain text, with atoms as `""`.
@@ -141,6 +143,7 @@ git commit -m "feat(books): tree JSON for the web: added pages, goal and base, e
     - `byId(doc: TreeNode): Map<string, TreeNode>`.
     - `pageLink(href: string): { page: string; node?: string } | undefined`: parses `page:<id>[#<node>]`.
     - `sameTree(a: TreeNode, b: TreeNode): boolean`: deep equality where an absent attr equals `null`.
+    - `url.ts`: `safeUrl(url: unknown): boolean`, a copy of `render/blocks.ts:151`'s (relative, or `http`, `https` or `mailto`, read as a browser reads it), with its own test.
     - `const POINTABLE: ReadonlySet<string>`: heading, paragraph, list_item, table_row, code_block, diagram, image, html_block, definition_term, definition_description, footnote_definition, horizontal_rule, note, internal, blockquote.
   - `TreeDoc.tsx`:
     - `type TreeContext = { pageHref: (page: string, node?: string) => string | undefined; pageTitle: (page: string) => string | undefined; fileUrl: (src: string) => string; titles: Map<string, string> }`. `pageHref` and `pageTitle` give `undefined` for a page that isn't there, and `titles` maps request ids to titles.
@@ -148,9 +151,9 @@ git commit -m "feat(books): tree JSON for the web: added pages, goal and base, e
     - `type TreePointAt = { request?: string; nodes?: [string, string]; text?: string }`.
 
 Rendering rules (the tests pin each):
-- Every block renders to its HTML element: `heading`→`h1`–`h6`, `bullet_list`→`ul`, `ordered_list`→`ol start`, `list_item`→`li` (a `checked` item gets a disabled checkbox), `table`→`table>tbody`, `table_header`→`th`, `table_cell`→`td` with `style.textAlign` from `align`, `code_block`→`pre>code` with `data-lang`, `diagram`→`Mermaid` with `alt="Diagram"` (phase 1's `diagram` has no alt attr), `image`→`figure>img` (raster, `src` = `context.fileUrl(attrs.src)`) or a download link for `.svg` and other files (as `books/render/images.ts`), `note`→`div.note`, `internal`→`div.internal`, `definition_list`→`dl/dt/dd`, `horizontal_rule`→`hr`, `blockquote`→`blockquote`, `footnote_definition`→`div.footnote#fn-<label>`, `html_block`→`pre.book-raw` showing the raw text (never parsed as HTML).
+- Every block renders to its HTML element: `heading`→`h1`–`h6`, `bullet_list`→`ul`, `ordered_list`→`ol start`, `list_item`→`li` (a `checked` item gets a disabled checkbox), `table`→`table>tbody`, `table_header`→`th`, `table_cell`→`td` with `style.textAlign` from `align`, `code_block`→`pre>code` with `data-lang`, `diagram`→`Mermaid` with `alt={attrs.alt}` (phase 1's `diagram.alt`, the fence's `alt="…"`; never a made-up text), `image`→`figure>img` (raster, `src` = `context.fileUrl(attrs.src)`) or a download link for `.svg` and other files (the same rule as `books/render/images.ts`, written here, not imported), `note`→`div.note`, `internal`→`div.internal`, `definition_list`→`dl/dt/dd`, `horizontal_rule`→`hr`, `blockquote`→`blockquote`, `footnote_definition`→`div.footnote#fn-<label>`, `html_block`→`pre.book-raw` showing the raw text (never parsed as HTML).
 - A block in `POINTABLE` gets `data-node=<id>`. A paragraph that is the first child of a `list_item` doesn't: its item is what's pointed at. A heading also gets `id=<id>`.
-- Marks: `em`, `strong`, `code`, `strike`→`s`, `internal_phrase`→`span.internal`, `directive`→`span` with `data-directive=<name>`, and `link`→`BookLink`. A `page:` href resolves through `pageHref` and renders as `BooksLink`, or as `span.broken-link` when `pageHref` gives `undefined`. Any other href goes through `safeUrl`, else it renders as plain text. Inline nodes: `hard_break`→`br`, `footnote_ref`→`sup>a[href="#fn-<label>"]`, `inline_html`→its raw text, and `title_link`→a link whose text is the target page's title: a `page:` href renders as `BooksLink` with `pageTitle(page)` as its text, or as `span.broken-link` showing the href when `pageHref` gives `undefined`; any other href (a dead `.md` link) renders as text showing the href. A link's or title link's `attrs.fragment` (a fragment that matched no heading) is appended to the page route as `#<fragment>`.
+- Marks: `em`, `strong`, `code`, `strike`→`s`, `internal_phrase`→`span.internal`, `directive`→`span` with `data-directive=<name>`, and `link`→`BookLink`. A `page:` href resolves through `pageHref` and renders as `BooksLink`, or as `span.broken-link` when `pageHref` gives `undefined`. Any other href goes through `safeUrl` (`url.ts`), else it renders as plain text. Inline nodes: `hard_break`→`br`, `footnote_ref`→`sup>a[href="#fn-<label>"]`, `inline_html`→its raw text, and `title_link`→a link whose text is the target page's title: a `page:` href renders as `BooksLink` with `pageTitle(page)` as its text, or as `span.broken-link` showing the href when `pageHref` gives `undefined`; any other href (a dead `.md` link) renders as text showing the href. A link's or title link's `attrs.fragment` (a fragment that matched no heading) is appended to the page route as `#<fragment>`.
 - A soft break (`"\n"` inside a text node, phase 1 contract note 6) renders as a space: `article.book-doc` keeps `white-space: normal`.
 - Change marks (from the overlay): a block with `attrs.change` gets `className="change-<change>"`, `data-req=<attrs.req>`, and `title` set to that request's title from `titles`. `attrs.change` takes four values: `new`, `old`, `changed` and `moved` (a block at its new place; phase 2 leaves no copy at the old place). Text marked `ins` renders as `ins.change-ins[data-req]`, and text marked `del` as `del.change-del[data-req]`. A doc with `attrs.change` `"new"` or `"old"` gets the class on the `article`.
 - A `#<node id>` hash (from `useWhere().hash`) that matches `/^n[0-9a-z]+$/` scrolls `[data-node="<id>"]` (or `#<id>`) into view once drawn.
@@ -170,6 +173,8 @@ it("gives pointable blocks data-node and headings their id", ...)  // document.g
 it("renders a book link to its route with its node", ...)    // pageHref("p1","n4") → "/app/user/p/jam/books/help/a#n4"; the <a> has that href
 it("renders a link to an unknown page as a broken link", ...) // pageHref → undefined: span.broken-link with the link text, no <a>
 it("renders a javascript: URL as text", ...)
+it("gives a diagram its alt text", ...)                        // the fixture's diagram renders Mermaid with alt equal to its attrs.alt; no element has alt "Diagram"
+// url.test.ts (node env): safeUrl's cases, copied from render's tests for it: relative, https, mailto pass; javascript:, " javascript:", "java\tscript:" fail
 it("renders a title link with the target page's title", ...) // title_link href "page:p1", pageTitle("p1") → "Start": an <a> with text "Start"; unknown page → span.broken-link
 it("shows a soft break as a space", ...)                     // paragraph text "a\nb": textContent "a\nb", no <br>, article style white-space normal
 it("marks a request's changes", ...)                         // overlay with paragraph change="new" req="COV-1" → p.change-new[data-req="COV-1"][title="Say more"]; ins.change-ins, del.change-del; tr.change-old
@@ -200,11 +205,11 @@ git commit -m "feat(books): render tree pages with change marks"
 
 **Files:**
 - Create: `web/app/src/books/tree/api.ts`, `web/app/src/books/tree/nav.ts`, `web/app/src/books/tree/TreeView.tsx`, `web/app/src/books/tree/fixtures.ts`
-- Modify: `web/app/src/books/BooksPage.tsx:42-57` (`Books` branches), `web/app/src/books/api.ts` (`useBooks` type, export `write`), `web/app/src/books/VersionSwitch.tsx` (`requests: { id: string; title: string }[]`), `web/app/src/books/PagePanel.tsx` (`revisions?`: hide Revisions when undefined), `web/app/src/paths.ts` (add `booksPagePath`)
+- Modify: `web/app/src/books/BooksPage.tsx:42-57` (`Books` branches), `web/app/src/books/api.ts` (`useBooks` type, export `write`), `web/app/src/books/VersionSwitch.tsx` (`requests: { id: string; title: string }[]`; its `left` prop becomes optional, and its type is declared in the file instead of `import type { Left } from "./render/apply"`), `web/app/src/books/PageTree.tsx` (the `NavItem` type moves here from `books/nav.ts`, which now imports it from `PageTree`), `web/app/src/books/PagePanel.tsx` (`revisions?`: hide Revisions when undefined), `web/app/src/paths.ts` (add `booksPagePath`)
 - Test: `web/app/src/books/tree/TreeView.test.tsx`, `web/app/src/books/tree/nav.test.ts`, `web/app/src/paths.test.ts`
 
 **Interfaces:**
-- Consumes: `TreeDoc`, `TreeContext` (Task 2); `PageTree`, `NavItem` (`books/PageTree.tsx`, `books/nav.ts`); `VersionSwitch`; `PagePanel`; `useWhere`, `useGo`, `useEmbed`, `NEXT`, `GOAL` (`books/where.tsx`); `fileUrl` (`books/api.ts`).
+- Consumes: `TreeDoc`, `TreeContext`, `safeUrl` (`tree/url.ts`) (Task 2); `PageTree`, `NavItem` (both `books/PageTree.tsx`; not `books/nav.ts`, the marks nav, which imports `render/tree`); `VersionSwitch`; `PagePanel`; `useWhere`, `useGo`, `useEmbed`, `NEXT`, `GOAL` (`books/where.tsx`); `fileUrl` (`books/api.ts`).
 - Produces:
   - `api.ts`:
     - `isTree(v: BooksView | TreeBooksView): v is TreeBooksView`
@@ -214,7 +219,7 @@ git commit -m "feat(books): render tree pages with change marks"
     - `moveTreeRequest(p, id, move, version): Promise<TreeBookRequest>`
   - `books/api.ts`: `useBooks(p)` is typed `BooksView | TreeBooksView`; `write<T = BookRequest>(p, path, body): Promise<T>` is exported.
   - `paths.ts`: `booksPagePath(project: string, pageID: string, v?: string, node?: string): string` gives `/app/user/p/<project>/books/-/<pageID>[?v=<v>][#<node>]`.
-  - `nav.ts`: `treeNav(book: TreeBook, pages: TreePageEntry[], marks: Map<string, "new" | "old">): { navs: NavItem[][]; other: NavItem[] }`. `NavItem.path` is the page's path in the book, with `.md`. An entry's `title` falls back to the page's title. Pages that no entry lists go under `other`, sorted by path. `marks` maps page ids to their nav mark. An entry with `url` (phase 3's `NavEntry.url`, a link outside the books) becomes a `NavItem` with `url` (the URL through `safeUrl`) and no `path`, which `PageTree` already renders as an external link (`PageTree.tsx:41`); an unsafe URL is dropped, leaving a plain heading.
+  - `nav.ts`: `treeNav(book: TreeBook, pages: TreePageEntry[], marks: Map<string, "new" | "old">): { navs: NavItem[][]; other: NavItem[] }`. `NavItem.path` is the page's path in the book, with `.md`. An entry's `title` falls back to the page's title. Pages that no entry lists go under `other`, sorted by path. `marks` maps page ids to their nav mark. An entry with `url` (phase 3's `NavEntry.url`, a link outside the books) becomes a `NavItem` with `url` (the URL through `tree/url.ts`'s `safeUrl`) and no `path`, which `PageTree` already renders as an external link (`PageTree.tsx:41`); an unsafe URL is dropped, leaving a plain heading.
   - `TreeView.tsx`: `function TreeView({ project, view }: { project: string; view: TreeBooksView }): ReactNode`.
   - `fixtures.ts`:
     - `treeView: TreeBooksView`: project `jam`, books `help` and `architecture`, and request `COV-1` "Say more", which changes a paragraph and adds a table row on `help/start.md` and adds `help/new.md`.
@@ -405,7 +410,7 @@ The schema, node by node. It is phase 1's "The schema" tables exactly: the same 
 | `list_item` | `block*` | `checked` (default null) |
 | `table`, `table_row`, `table_header`, `table_cell` | from `tableNodes({ tableGroup: "block", cellContent: "inline*", cellAttributes: { id: {default: ""}, align: {default: null} } })`; the cells get `id` through `cellAttributes`; the `table` and `table_row` specs `tableNodes` returns each get `id: { default: "" }` added to their `attrs` (ProseMirror drops an attr its spec doesn't declare, so without it every table and row would lose its id on load), and `table_row`'s content is set to `(table_header* \| table_cell*)` | none |
 | `code_block` | `text*`, `code: true`, `marks: ""` | `language` (default `""`) |
-| `diagram` | `text*`, `code: true`, `marks: ""` | none |
+| `diagram` | `text*`, `code: true`, `marks: ""` | `alt` (default `""`) |
 | `image` | atom, no content | `src`, `alt` (default null), `title` (default null) |
 | `definition_list` | `(definition_term+ definition_description+)+` | none |
 | `definition_term` | `inline*` | none |
@@ -556,7 +561,9 @@ git commit -m "feat(books): keep node ids through edits and mark changes live"
   6. `pasteIds()`
   7. a decorations plugin that recomputes `changeDecorations(base, doc)` on each doc change, plus `Decoration.node(…, { class: "book-refused" })` on `refusedNode`
   8. `softBreaks()`: an inline decoration `Decoration.inline(pos, pos + 1, { class: "soft-break" })` over each `"\n"` in a textblock's text (phase 1 keeps soft breaks as `"\n"`, contract note 6 there). CSS `.book-editor-doc .soft-break { white-space: normal; }` makes it show as a space, as in `TreeDoc`, while the editor keeps ProseMirror's `white-space: pre-wrap` everywhere else. The text is never rewritten, so a save keeps the `"\n"`.
-- Node views: `image` renders `<img src={context.fileUrl(src)} alt>`.
+- Node views:
+  - `image` renders `<img src={context.fileUrl(src)} alt>` and, under it, a text input labelled "Alt text" bound to `attrs.alt` (it dispatches `setNodeMarkup` on change). Phase 2's Check refuses an image without alt, so an image added from the toolbar must be able to get one here.
+  - `diagram` renders its source as code (the editable content) and, under it, the same "Alt text" input bound to `attrs.alt`. The read-only view draws the diagram with that alt (Task 2).
 - The toolbar buttons have these accessible names, and each is one command:
   - "Paragraph"; "Heading 1", "Heading 2", "Heading 3" (`setBlockType`)
   - "Bold", "Italic", "Code", "Team only" (`toggleMark(internal_phrase)`)
@@ -577,6 +584,7 @@ it("marks the new row as new", ...)                        // container has tr.c
 it("tells onChange after typing, debounced", ...)          // vi.useFakeTimers; view.dispatch(insertText); advance 250 ms; onChange called once
 it("outlines the refused node", ...)                       // refusedNode "n3" → [data-node... ] element has class book-refused
 it("shows a soft break as a space and saves it unchanged", ...) // initial paragraph "a\nb": the "\n" sits in span.soft-break (white-space normal); no <br>; handle.doc() toEqual initial
+it("edits a diagram's and an image's alt text", ...)       // type "Flow" into the diagram's "Alt text" input → handle.doc()'s diagram has attrs.alt "Flow"; the same for the image
 ```
 
 - [ ] **Step 2: Run them to verify they fail**
@@ -609,7 +617,7 @@ git commit -m "feat(books): the tree page editor"
 - Consumes: `TreeEditor`, `TreeEditorHandle` (Task 8, through `lazy(() => import("./editor/TreeEditor"))`); `editTreeRequest` (Task 3); `TreeBookPage.goal`, `.base` (Task 1); `sameTree` (Task 2); `PageMenu` (`books/edit/PageMenu.tsx`); `RequestRefused` (`books/api.ts`).
 - Produces:
   - `type TreeDraft = { page: TreePage; loaded: TreeNode; doc: TreeNode; base?: TreeNode }`. `page` is the goal page as loaded, and `loaded` is its doc as the editor first gave it back.
-  - `type TreeSession = { id: string; version: number; after: string[]; drafts: Map<string, TreeDraft>; files: Map<string, AddedFile>; keep: Set<string> }`. `drafts` is keyed by page id, and `files` by path under the books. `AddedFile` comes from `books/edit/session.ts`. `keep` holds the page ids the person chose to keep as shown (Task 4's "Keep the page as shown"), which settles their stale edits.
+  - `type TreeSession = { id: string; version: number; after: string[]; drafts: Map<string, TreeDraft>; files: Map<string, AddedFile>; keep: Set<string> }`. `drafts` is keyed by page id, and `files` by path under the books. `AddedFile` (`{ data: string; url: string }`) is declared here, as `books/edit/session.ts` declares its own: the tree view doesn't import the marks session, which phase 6 deletes. `keep` holds the page ids the person chose to keep as shown (Task 4's "Keep the page as shown"), which settles their stale edits.
   - `treeImagePath(book: string, name: string, taken: (path: string) => boolean): { path: string; src: string }`. `path` is `"<book>/images/<file>"` and `src` is `"images/<file>"`. The name is made safe as `imagePath` (`session.ts:118`) does.
   - `saveBody(s: TreeSession): BookRequestEdit | undefined`. `pages` holds every draft where `!sameTree(doc, loaded)` or whose page id is in `keep`, as `{ ...page, doc }`. `edits` holds an `add-file` for each added file whose `src` an `image` node in any draft still holds. `ops` is `[]`. It is `undefined` when `pages` and `edits` are both empty.
   - `type TreeEditing = ReturnType<typeof useTreeEdit>` (not `TreeEdit`, which is the generated edit-op type), with `{ session, gen, handle, saving, refused, conflict, dirty, start(r: TreeBookRequest), cancel, draft(pageID, make), edited(pageID, doc), save, addPage(book, path, title), removePage(pageID), writeAfter(id), keepPage(pageID), reload }`. `keepPage` starts the session if it isn't started, opens the page's draft from its goal (`GET …/books/pages/{pageID}?v=<id>`) if there is none, adds the id to `keep`, and sets `dirty`.
@@ -810,8 +818,8 @@ Expected: FAIL
 
 - [ ] **Step 4: Run them to verify they pass, and check the budget**
 
-Run: `cd web/app && npx vitest run src/manual && npm run build && npm run size`
-Expected: PASS, with the budget unchanged (the manual is a lazy chunk).
+Run: `cd web/app && npx vitest run src/manual && npm run build && npm run size && grep -rnE 'from "(\.\./)+(render|edit)/' src/books/tree src/manual src/books/ChangeList.tsx src/books/PageTree.tsx src/books/VersionSwitch.tsx | grep -vE 'render/path"|edit/PageMenu"'`
+Expected: PASS, with the budget unchanged (the manual is a lazy chunk), and the grep prints nothing: the tree view and the manual reach no marks-view module, so neither loads unified or remark, and phase 6's PR 6j can delete them.
 
 - [ ] **Step 5: Commit**
 
@@ -904,7 +912,7 @@ Expected: PASS. Then open PR 5c.
 3. **Added to the contract (Task 1):** `TreeRequestEntry.added`; `TreeBookPage.goal` and `.base`; the userui `PublicBookExport`; `StatusTicket.specUrl`. `TreeBookPage.page` stays as phase 4 defines it (phase 4 contract note 7: for a page only the version has, the version's page). Without `added`, the nav can't list or route to a page a request adds, because `TreeBooksView.pages` is as-is only. Without `goal` and `base`, the editor would have to undo the overlay's marks client-side, and the overlay can't give back the attributes a request changed. Nothing is added to `BookRequestEdit`: phase 4 already takes `ops`, `edits` and `pages` in one body, and the editor sets `after` with the `fields` op.
 4. **Attribute equality:** phase 1 writes every attr with its default, `null`-valued ones included, so a stored tree's JSON equals ProseMirror's `toJSON` (phase 1, "The schema"). `toStored` keeps every attr and drops only the empty `id` of a block the editor created and `prosemirror-tables`' `colspan`/`rowspan`/`colwidth`. `sameTree` still treats an absent attr as `null`, so a tree from an older writer compares equal. Task 6's round trip over the Go fixture enforces this.
 5. **Inline normal form:** ProseMirror merges adjacent text nodes with the same marks and orders marks by the schema. `MARK_ORDER` is phase 1's rank (internal_phrase, directive, strong, em, strike, link, code), the order `tree.SortMarks` sorts in, so an untouched paragraph with two marks saves exactly as stored and `Diff` sees no edit. Task 6's fixture test (which holds a two-mark run) catches a mismatch.
-6. **The schema is phase 1's.** Task 6's table copies phase 1's "The schema" tables: `doc` is `block*`; `list_item` is `block*`; `definition_list` is `(definition_term+ definition_description+)+`; `bullet_list`/`ordered_list` have `tight`; `link` and `title_link` have `fragment`; `code_block.language` defaults to `""` and `image.alt` to `null`; `diagram` has no `alt`; `title_link` is an inline atom; `code_block` and `diagram` hold their source as a text child; `html_block` and `inline_html` keep `attrs.raw`; cells hold `inline*`; a whole-page overlay marks `doc.attrs.change`. When phase 1's tables change, Task 6's table and Task 2's rules follow them; this plan never changes phase 1's schema.
+6. **The schema is phase 1's.** Task 6's table copies phase 1's "The schema" tables: `doc` is `block*`; `list_item` is `block*`; `definition_list` is `(definition_term+ definition_description+)+`; `bullet_list`/`ordered_list` have `tight`; `link` and `title_link` have `fragment`; `code_block.language` defaults to `""` and `image.alt` to `null`; `diagram.alt` defaults to `""` (the fence's `alt="…"`); `title_link` is an inline atom; `code_block` and `diagram` hold their source as a text child; `html_block` and `inline_html` keep `attrs.raw`; cells hold `inline*`; a whole-page overlay marks `doc.attrs.change`. When phase 1's tables change, Task 6's table and Task 2's rules follow them; this plan never changes phase 1's schema.
 7. **Page adds and removes go through phase 4's ops.** `tree.Edit` has `Book`, and `tree.Apply` wants an `add-page` edit to carry a page id, `Book`, a `Path` in the book, a label, and block ids, and a `remove-page` edit to carry `Base` (phase 2). Phase 4 passes direct `edits` to `tree.Apply` unchanged. So the editor sends `{op: "add-page", path: "<book folder>/<path>.md", text}` and `{op: "remove-page", page}` in `ops`, where phase 4's `applyTreeOps` fills all of that in. Direct `edits` carry only `add-file`.
 8. **Pointing by id: resolved.** Phase 1's `ToMarkdown` with `IDs` tags every block (roadmap decision 8), so every `POINTABLE` type's id shows in `book_read`; `POINTABLE` stays a subset (a list item, not its first paragraph).
 9. **Libraries: resolved.** The roadmap's stack now lists `prosemirror-commands`, `prosemirror-keymap` and `prosemirror-history` too (Task 6).
