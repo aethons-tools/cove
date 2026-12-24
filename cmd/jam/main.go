@@ -174,7 +174,7 @@ func runWith(argv []string, getenv func(string) string, stdout, stderr io.Writer
 				return mintcmd.Run(a, version, os.LookupEnv, http.DefaultClient, out, errw)
 			}},
 			{Name: "update", Brief: "update the Jam installation (jam, jam-colima) to the latest release", Run: cmdUpdate(getenv)},
-			{Name: "books", Brief: "check each book's generated copy in this checkout against its manifest (verify), from the repository's root", Run: cmdBooks},
+			{Name: "books", Brief: "verify a checkout's book copies against their manifests, from the repository's root; switch a project's books onto the block model; put-book stores a book's settings", Run: cmdBooks},
 			{Name: "vscode", Brief: "install the Jam VS Code extension this Jam serves (install), with `code --install-extension`; it then offers its own updates", Run: cmdVSCode},
 		},
 	}
@@ -2320,6 +2320,8 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	booksImport.Requests = bookRequests
 	booksExport := jam.NewBooksExport(st, bookStore, log)
 	booksExport.Units = units
+	booksSwitch := &jam.BooksSwitch{Store: st, Books: bookStore, Trees: bookStore, Locks: booksLocks, Bus: signalBus, Log: log}
+	bookSettings := &jam.BookSettings{Trees: bookStore, Locks: booksLocks, Bus: signalBus}
 	booksRoutes := &jam.BooksRoutes{
 		Read:     &jam.BookReader{Store: bookStore, Units: units, Log: log},
 		Import:   booksImport,
@@ -3226,6 +3228,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			jam.WithKitFetcher(st, kitFetcher, log),
 			jam.WithConfig(st, configFetcher, cfgEnv, log),
 			jam.WithSetupInspect(setupDeps, log),
+			jam.WithBooksAdmin(st, booksSwitch, bookSettings),
 		}
 		if managerHub != nil {
 			adminOpts = append(adminOpts, managers.AdminRoutes(managerHub)...)
