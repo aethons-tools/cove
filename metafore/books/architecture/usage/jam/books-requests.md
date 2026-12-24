@@ -169,7 +169,7 @@ Jam doesn't apply a request with one.
 | `stale` | decision | A page the request removes, or a field its `front` changes, has changed or is gone since the request was written. |
 | `not-after` | decision | See [After](#after). |
 | `after-cycle` | decision | See [After](#after). |
-| `dead-link` | decision | A link in the request's text or new pages to a page that isn't in the books with the request applied. |
+| `dead-link` | decision | A link in the request's text or new pages to a page that isn't in the books with the request applied. A new page is one that the book's catalog counts: as in protophor, a link in a new nav file (a `nav.md`, or the file a `book.yml`'s `nav` names) or in a new file in an `exclude` folder isn't checked. |
 
 Check also reports the map's findings ([](books-map.md#the-findings)).
 After-blocked isn't a finding: it settles itself when the earlier request is applied.
