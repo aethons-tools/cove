@@ -670,17 +670,32 @@ func (s *BookRequests) changed(ctx context.Context, p Project, w BookWriter, id,
 }
 
 // recheck runs Check over the project's books, map, and open requests and
-// stores it, then sends a books signal. A failure is logged: the change
-// it follows is stored.
+// stores it, then sends a books signal: Check over trees on a project on
+// the block model (checkTree), Check over marks otherwise. A failure is
+// logged: the change it follows is stored.
 func (s *BookRequests) recheck(ctx context.Context, p Project) {
-	set, err := books.StoredSet(ctx, s.Books, string(p.ID))
+	model, err := s.model(ctx, p)
+	if err == nil && model == books.ModelTree {
+		if err := s.checkTree(ctx, p); err != nil {
+			s.log().Error("books requests: Check failed", "project", p.Name, "error", err.Error())
+		}
+		return
+	}
 	if err == nil {
-		findings, states := books.Check(set)
-		err = s.Books.SetCheck(ctx, string(p.ID), findings, states)
+		var set books.Set
+		if set, err = books.StoredSet(ctx, s.Books, string(p.ID)); err == nil {
+			findings, states := books.Check(set)
+			err = s.Books.SetCheck(ctx, string(p.ID), findings, states)
+		}
 	}
 	if err != nil {
 		s.log().Error("books requests: Check failed", "project", p.Name, "error", err.Error())
 	}
+	s.signalBooks(p)
+}
+
+// signalBooks sends the books signal for p.
+func (s *BookRequests) signalBooks(p Project) {
 	if s.Bus != nil {
 		now := time.Now()
 		s.Bus.Publish(signal.Signal{V: signal.Version, ID: fmt.Sprintf("books:%s:%d", p.ID, now.UnixNano()), At: now, Source: signal.SourceBooks,
