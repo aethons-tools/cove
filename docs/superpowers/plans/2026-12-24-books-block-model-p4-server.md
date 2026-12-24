@@ -795,7 +795,7 @@ Phase 3 ships book create and settings for operators only: `BookSettings.Put`, `
 
 **Interfaces:**
 - Consumes: phase 3's `BookSettings.Put`, `BookPut`, `errNotTreeText` and `TreeBooks`; `ProjectBooks.Writers`; and the `BooksMap.Handle` shape (`squawks_books_map.go:73-100`).
-- Produces: `type BooksBook struct{ Store Store; Trees books.TreeReader; Settings *BookSettings }` with `Handle(w, r, inst Instance)`, and the MCP tool `book_put` (in: `folder`, and optional `name`, `title`, `label`, `nav`; no `public` or `internalAreas`; out: the `TreeBook`). The body is phase 3's `BookPut`, so a field left out keeps its stored value. `BooksBook.Handle` refuses, in this order:
+- Produces: `type BooksBook struct{ Store Store; Trees books.TreeReader; Settings *BookSettings }` with `Handle(w, r, inst Instance)`, and the MCP tool `book_put` (in: `folder`, and optional `name`, `title`, `label`, `nav`; no `public` or `internalAreas`; out: the `TreeBook`). The tool's input struct holds the optional fields as pointers with `omitempty` (`Name, Title, Label *string`, `Nav *[]json.RawMessage`), so the schema doesn't require them and the tool forwards only the keys the session sent: a left-out `label` stays absent, while `label: ""` is sent and clears it. The body is phase 3's `BookPut`, so a field left out keeps its stored value. `BooksBook.Handle` refuses, in this order:
   - a role not in `books.writers`: 403 naming `books.writers`;
   - a project with no book set: 409 `this project has no books in Jam yet: an operator starts them with jam books put-book`; a marks project: 409 `errNotTreeText`;
   - a body that carries the key `public` or `internalAreas`, whatever its value: 403 `only an operator may change a book's public or internalAreas: jam books put-book`;
@@ -815,7 +815,8 @@ Phase 3 ships book create and settings for operators only: `BookSettings.Put`, `
       // on the public book help: {folder: "help", public: false} → 403; {folder: "help", internalAreas: []} → 403; {…, public: true} (no change) → 403 too;
       // help stays public with its internal areas. The admin PUT with public and internalAreas → 200, both set.
   }
-  func TestMCPBookPut(t *testing.T)       // fake Jam (as mapEditSession in mcp_books_map_test.go): the tool posts BookPut to /squawks/books/book and returns the book
+  func TestMCPBookPut(t *testing.T)       // fake Jam (as mapEditSession in mcp_books_map_test.go): the tool posts BookPut to /squawks/books/book and returns the book;
+                                          // {folder: "help", title: "T"} posts exactly the keys folder and title; {folder: "help", label: ""} posts label ""
   func TestMCPBookPutRefused(t *testing.T) // 403, 409 and 422 reach the session with "(403)" / "(409)" / "(422)" and Jam's reason; no folder → "folder is required"
   ```
   `TestIntercomToolsMatchJam` already fails until `IntercomTools` lists `book_put`.
@@ -1080,13 +1081,24 @@ Roadmap decision 9: the release must not depend on reaching Jam, which may sit o
 
 **Files:**
 - Create: `internal/jam/books_export_public.go`, `internal/jam/github_releases.go`
-- Modify: `internal/jam/books_tree_land.go` (publish after a landing that touched a public book), `internal/jam/books_tree_admin.go` (phase 3's `WithBooksAdmin` gains the publish and export routes), `internal/jam/adminclient/adminclient.go` (`PublishBook`, `BookExport`), `cmd/jam/books_tree.go` (`jam books publish`; `cmdBooks` says `expected verify|switch|put-book|publish`, and the `books` entry's `Brief` at `cmd/jam/main.go:177` names `publish`), `cmd/jam/books_verify_test.go` (`TestBooksCommand`'s usage wants), `cmd/jam/main.go` (build `GitHubReleases` and `ManualPublisher`; `BookRequests.Publish`; pass the publisher to `WithBooksAdmin`)
-- Test: `internal/jam/books_export_public_test.go`, `internal/jam/github_releases_test.go`, `internal/jam/books_tree_admin_test.go`, `cmd/jam/books_tree_test.go`
+- Modify: `internal/jam/identity.go:505-510` (`ProjectRepo` gains `Publish`, and its doc comment changes, below), `internal/jam/config_files.go:694-700` (`RepoFile` gains `Publish string \`yaml:"publish,omitempty"\``), `internal/jam/config_plan.go:862-875` (`resolveRepos` resolves `publish:` to a live github connection, as it does `connection:`), `internal/jam/config_export.go:259-260` (exports it), `internal/jam/books_tree_land.go` (publish after a landing that touched a public book), `internal/jam/books_tree_admin.go` (phase 3's `WithBooksAdmin` gains the publish and export routes), `internal/jam/adminclient/adminclient.go` (`PublishBook`, `BookExport`), `cmd/jam/books_tree.go` (`jam books publish`; `cmdBooks` says `expected verify|switch|put-book|publish`, and the `books` entry's `Brief` at `cmd/jam/main.go:177` names `publish`), `cmd/jam/books_verify_test.go` (`TestBooksCommand`'s usage wants), `cmd/jam/main.go` (build `GitHubReleases` and `ManualPublisher`; `BookRequests.Publish`; pass the publisher to `WithBooksAdmin`)
+- Test: `internal/jam/books_export_public_test.go`, `internal/jam/github_releases_test.go`, `internal/jam/books_tree_admin_test.go`, `cmd/jam/books_tree_test.go`, `internal/jam/config_plan_test.go`
+
+**The credential.** Uploading a release asset needs a token with `contents: write` on the repository, and on GitHub that permission also allows pushing commits and tags. Today a `repos:` entry's connection only reads (`GitHubCommits`). So publishing uses its own connection: a `repos:` entry may name `publish:`, a github connection whose token is meant only for publishing the manual, and the entry's `connection:` stays read-only. Branch protection on `main` and `release` is the backstop if the publish token leaks. Without `publish:`, `GitHubReleases` falls back to `connection:` and logs a Warn once per project (`publishing <repo>'s manual with its read connection: give the repos: entry a publish: connection`), which works only if an operator gives the read token write access; the docs (Task 19) and phase 6a recommend against that.
 
 **Interfaces:**
-- Consumes: `TreeBooks`, `TreePages`, `TreeFiles`, `Model`, `ViewTree`; `Project.Repos` (the first entry's `Repo` and `Connection`); `Store.GetConnection`, `CredResolver`, `tracker.Gates` (the same connection, credential and rate-limit gate as `GitHubCommits` uses, without sharing its code: PR 6h deletes `squawks_books_import.go`).
+- Consumes: `TreeBooks`, `TreePages`, `TreeFiles`, `Model`, `ViewTree`; `Project.Repos` (the first entry's `Repo`, `Publish` and `Connection`); `Store.GetConnection`, `CredResolver`, `tracker.Gates` (the same connection, credential and rate-limit gate as `GitHubCommits` uses, without sharing its code: PR 6h deletes `squawks_books_import.go`).
 - Produces:
   ```go
+  // ProjectRepo is one of a project's GitHub repositories: owner/name, the github connection whose
+  // credential reads it (Connection, read-only), and optionally the github connection whose credential
+  // publishes the manual pre-release (Publish: contents: write, which also allows pushing commits and
+  // tags, so it is kept apart from Connection; "" falls back to Connection).
+  type ProjectRepo struct {
+      Repo       string   `json:"repo"`
+      Connection ident.ID `json:"connection"`
+      Publish    ident.ID `json:"publish,omitempty"`
+  }
   type PublicBookExport struct {
       Book  books.TreeBook    `json:"book"`  // InternalAreas emptied
       Pages []tree.Page       `json:"pages"`
@@ -1129,7 +1141,7 @@ Roadmap decision 9: the release must not depend on reaching Jam, which may sit o
   5. the nav entries of dropped pages (an entry with children keeps them and loses its page);
   6. every file but those a kept `image` node's `src`, or a kept `link`'s relative `href`, names.
 
-  `Publish` reads one `ViewTree` snapshot, refuses a book that isn't `public` (`errNotPublic`) or a project with no `repos:` entry (`errNoRepo`), marshals `stripTeamOnly`'s answer, and calls `Releases.PutReleaseAsset(ctx, p.Repos[0], ManualRelease, folder+".json", data)`. `GitHubReleases.PutReleaseAsset` works in this order: `GET /repos/{repo}/releases/tags/manual`; on 404, `POST /repos/{repo}/releases` with `{tag_name: "manual", name: "Help manual (published by Jam)", prerelease: true, body}`, so `releases/latest` (which `install.sh` reads) never answers it; `DELETE` the release's existing asset of that name; `POST {Uploads}/repos/{repo}/releases/{id}/assets?name=<name>` with `Content-Type: application/json`. A connection that isn't a live github connection is an error naming the `repos:` entry; GitHub's refusals keep their status and message (a token without `contents: write` is a 403).
+  `GitHubReleases` resolves the token from `repo.Publish` when it is set, else from `repo.Connection` (with the Warn above). `Publish` reads one `ViewTree` snapshot, refuses a book that isn't `public` (`errNotPublic`) or a project with no `repos:` entry (`errNoRepo`), marshals `stripTeamOnly`'s answer, and calls `Releases.PutReleaseAsset(ctx, p.Repos[0], ManualRelease, folder+".json", data)`. `GitHubReleases.PutReleaseAsset` works in this order: `GET /repos/{repo}/releases/tags/manual`; on 404, `POST /repos/{repo}/releases` with `{tag_name: "manual", name: "Help manual (published by Jam)", prerelease: true, body}`, so `releases/latest` (which `install.sh` reads) never answers it; `DELETE` the release's existing asset of that name; `POST {Uploads}/repos/{repo}/releases/{id}/assets?name=<name>` with `Content-Type: application/json`. A connection that isn't a live github connection is an error naming the `repos:` entry; GitHub's refusals keep their status and message (a token without `contents: write` is a 403).
 
   After a landing (Task 10's `landTree`, once the lock is released), when the landed request changed a page or the nav of a public book, `applyDoneTree` calls `s.Publish.Publish` for each such book. A failure is logged at Warn and said in the work log (`…the <book> book's export wasn't published: <why>; an operator runs jam books publish`); the landing stands. `jam books publish --project p --folder f [--dry-run]` posts the publish route and prints `published <asset>: <n> pages`; with `--dry-run` it reads the export route instead and prints `<n> pages, <n> files; dry run, nothing published`. It exits 0 on success, 1 on a refusal, 2 on usage.
 
@@ -1152,6 +1164,11 @@ Roadmap decision 9: the release must not depend on reaching Jam, which may sit o
   func TestGitHubReleasesCreatesThePreRelease(t *testing.T) // tags/manual 404 → POST /releases with tag_name manual and prerelease true, then the upload with the token and Content-Type application/json
   func TestGitHubReleasesReplacesTheAsset(t *testing.T)    // an existing release holding help.json → DELETE that asset, then upload; no POST /releases
   func TestGitHubReleasesRefusals(t *testing.T)            // a 403 from the upload → an error carrying 403 and GitHub's message; a connection that isn't github → an error naming the repos: entry
+  func TestGitHubReleasesUsesThePublishConnection(t *testing.T) // an entry with publish: sends the publish credential's token, never the read one; without it, the read
+                                                                // connection's token and one Warn record naming publish:
+  // config_plan_test.go
+  func TestPlanProjectRepoPublish(t *testing.T) // repos: [{repo, connection: gh-read, publish: gh-release}] stores Publish = gh-release's id and exports it back;
+                                                // a publish: naming no live github connection is refused like a bad connection:
   // books_tree_admin_test.go
   func TestAdminPublishBook(t *testing.T)  // operator POST …/books/help/publish → 200 with the asset; a non-public book → 409; GitHub's 403 → 502 with its message; no operator credentials → 401
   func TestAdminBookExport(t *testing.T)   // operator GET …/books/architecture/export (not public) → 200, stripped; no credentials → 401
@@ -1174,7 +1191,7 @@ Expected: PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add internal/jam/books_export_public.go internal/jam/books_export_public_test.go internal/jam/github_releases.go internal/jam/github_releases_test.go internal/jam/books_tree_land.go internal/jam/books_tree_admin.go internal/jam/books_tree_admin_test.go internal/jam/adminclient/adminclient.go cmd/jam/books_tree.go cmd/jam/books_tree_test.go cmd/jam/books_verify_test.go cmd/jam/main.go
+git add internal/jam/identity.go internal/jam/config_files.go internal/jam/config_plan.go internal/jam/config_export.go internal/jam/config_plan_test.go internal/jam/books_export_public.go internal/jam/books_export_public_test.go internal/jam/github_releases.go internal/jam/github_releases_test.go internal/jam/books_tree_land.go internal/jam/books_tree_admin.go internal/jam/books_tree_admin_test.go internal/jam/adminclient/adminclient.go cmd/jam/books_tree.go cmd/jam/books_tree_test.go cmd/jam/books_verify_test.go cmd/jam/main.go
 git commit -m "feat(books): publish a public book's export, team-only content removed, as a GitHub release asset"
 ```
 
@@ -1220,7 +1237,7 @@ git commit -m "feat(links): link a switched project's book pages to the Books vi
 - Modify (through Jam, then `book_export`): pages under `metafore/books/architecture/usage/jam/`
 
 - [ ] **Step 1: Write the request.** With `spec_edit` on this phase's work item (marks-model tools, since cove isn't switched yet), change each owner page in the section that owns the subject:
-  - `books.md` ("The reading tools", "The books API"): on the block model, `book_pages` lists each page's `id`. `book_read` takes a path or a page id, `ids: true` adds `{#n…}` tags, and `specs` shows changes as marks. `request_read`/`spec_read` answer `changes`, `pages` and `edits`. New: `TreeBooksView` and `GET …/books/pages/{pageID}?v=`. New too: publishing (a public book's export, with what it strips, uploaded as the asset `<folder>.json` of the `manual` pre-release in the project's first `repos:` entry on every landing on the book, and by `jam books publish`; the admin publish and export routes; no unauthenticated books route), and `book_put` and `POST /squawks/books/book`, by which a writer session adds or changes a book on a project already on the block model, a field left out keeping its value; `public` and `internalAreas` are an operator's (`jam books put-book --public --internal-areas …`). Add them next to phase 3's operator path in "The block model".
+  - `books.md` ("The reading tools", "The books API"): on the block model, `book_pages` lists each page's `id`. `book_read` takes a path or a page id, `ids: true` adds `{#n…}` tags, and `specs` shows changes as marks. `request_read`/`spec_read` answer `changes`, `pages` and `edits`. New: `TreeBooksView` and `GET …/books/pages/{pageID}?v=`. New too: publishing (a public book's export, with what it strips, uploaded as the asset `<folder>.json` of the `manual` pre-release in the project's first `repos:` entry on every landing on the book, and by `jam books publish`; the entry's `publish:` connection, kept apart from its read-only `connection:` because `contents: write` also allows pushing commits and tags, with branch protection on `main` and `release` as the backstop; the admin publish and export routes; no unauthenticated books route), and `book_put` and `POST /squawks/books/book`, by which a writer session adds or changes a book on a project already on the block model, a field left out keeping its value; `public` and `internalAreas` are an operator's (`jam books put-book --public --internal-areas …`). Add them next to phase 3's operator path in "The block model".
   - `books-lifecycle.md` ("Editing a request", "The states", "Applying", "Who may do what"): the edit table, the conveniences, page Markdown with id tags (untagged means new, a missing tag means deleted, an unknown tag is refused), and the rule that a save recomputes the list against the base. It also covers stale edits and how to settle them (`drop`, or resending the page), that a building request takes only `drop`, landing on unit done only when Check is ready, the rebase of other requests, the nav (a `nav` edit sets a book's whole nav at landing, `{op: drop, book}` removes it, and a new page joins the end of the nav without one), a standing request staying open after it lands, approving a done unit's spec landing it, that a landing on a public book publishes its export, and that only an operator sets `public` and `internalAreas`.
   - `books-edits.md` (phase 2's owner page for edits and Check over trees; "The edits", "Check over trees"): the `nav` op as phase 4 handles it (its `Base` is `books.NavHash`, a `nav` change line, nav conflicts and stale navs), and that a direct edit may leave `Base` empty for Jam to fill.
   - `books-requests.md` ("A request's Check state", "Check in Go"): Check over trees, with findings by page and node id and `Stale.Node`, pointing at `books-edits.md` for the codes. A dead link blocks approval as well as landing.

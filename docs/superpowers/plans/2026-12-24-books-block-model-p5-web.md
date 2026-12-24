@@ -205,7 +205,7 @@ git commit -m "feat(books): render tree pages with change marks"
 
 **Files:**
 - Create: `web/app/src/books/tree/api.ts`, `web/app/src/books/tree/nav.ts`, `web/app/src/books/tree/TreeView.tsx`, `web/app/src/books/tree/fixtures.ts`
-- Modify: `web/app/src/books/BooksPage.tsx:42-57` (`Books` branches), `web/app/src/books/api.ts` (`useBooks` type, export `write`), `web/app/src/books/VersionSwitch.tsx` (`requests: { id: string; title: string }[]`; its `left` prop becomes optional, and its type is declared in the file instead of `import type { Left } from "./render/apply"`), `web/app/src/books/PageTree.tsx` (the `NavItem` type moves here from `books/nav.ts`, which now imports it from `PageTree`), `web/app/src/books/PagePanel.tsx` (`revisions?`: hide Revisions when undefined), `web/app/src/paths.ts` (add `booksPagePath`)
+- Modify: `web/app/src/books/BooksPage.tsx:42-57` (`Books` branches), `web/app/src/books/api.ts` (`useBooks` type, export `write`), `web/app/src/books/VersionSwitch.tsx` (`requests: { id: string; title: string }[]`; its `left` prop becomes optional, and its type is declared in the file instead of `import type { Left } from "./render/apply"`; it imports `GOAL` and `NEXT` from `./where` (`where.tsx:7-8`) instead of `./version`, whose `render/apply` and `render/model` imports load `render/tree` and so unified and remark), `web/app/src/books/PageTree.tsx` (the `NavItem` type moves here from `books/nav.ts`, which now imports it from `PageTree`), `web/app/src/books/PagePanel.tsx` (`revisions?`: hide Revisions when undefined), `web/app/src/paths.ts` (add `booksPagePath`)
 - Test: `web/app/src/books/tree/TreeView.test.tsx`, `web/app/src/books/tree/nav.test.ts`, `web/app/src/paths.test.ts`
 
 **Interfaces:**
@@ -818,8 +818,8 @@ Expected: FAIL
 
 - [ ] **Step 4: Run them to verify they pass, and check the budget**
 
-Run: `cd web/app && npx vitest run src/manual && npm run build && npm run size && grep -rnE 'from "(\.\./)+(render|edit)/' src/books/tree src/manual src/books/ChangeList.tsx src/books/PageTree.tsx src/books/VersionSwitch.tsx | grep -vE 'render/path"|edit/PageMenu"'`
-Expected: PASS, with the budget unchanged (the manual is a lazy chunk), and the grep prints nothing: the tree view and the manual reach no marks-view module, so neither loads unified or remark, and phase 6's PR 6j can delete them.
+Run: `cd web/app && npx vitest run src/manual && npm run build && npm run size && grep -rnE 'from "(\.\./)+(render|edit)/|from "\./(nav|version)"' src/books/tree src/manual src/books/ChangeList.tsx src/books/PageTree.tsx src/books/VersionSwitch.tsx | grep -vE 'render/path"|edit/PageMenu"|src/books/tree/.*from "\./nav"'`
+Expected: PASS, with the budget unchanged (the manual is a lazy chunk), and the grep prints nothing: the tree view and the manual reach no marks-view module, directly or through `books/nav.ts` or `books/version.ts` (`tree/nav.ts`, the tree's own, is allowed), so neither loads unified or remark, and phase 6's PR 6j can delete them.
 
 - [ ] **Step 5: Commit**
 
