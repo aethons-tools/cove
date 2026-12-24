@@ -277,6 +277,35 @@ func ValidateTree(books []TreeBook, pages []tree.Page, files []File, requests []
 	return nil
 }
 
+// CheckLanding refuses a landing the stores' tables would refuse: pages and
+// files in no book, a bad page id, or two pages at one path afterwards. It
+// takes the project's books and pages as held (ids, folders and paths are
+// all it reads), and wraps ErrInvalid.
+func CheckLanding(held []TreeBook, existing, pages []tree.Page, removed []string, files []File) error {
+	bs := make([]TreeBook, 0, len(held))
+	for _, b := range held {
+		bs = append(bs, TreeBook{Folder: b.Folder, Name: b.Name, Label: b.Label}) // no nav: a page may leave it
+	}
+	if err := ValidateTree(bs, pages, files, nil); err != nil {
+		return err
+	}
+	written := map[string]bool{}
+	for _, pg := range pages {
+		written[pg.ID] = true
+	}
+	for _, id := range removed {
+		written[id] = true
+	}
+	for _, pg := range pages {
+		for _, o := range existing {
+			if !written[o.ID] && o.Book == pg.Book && o.Path == pg.Path {
+				return fmt.Errorf("%w: two pages at %s/%s", ErrInvalid, pg.Book, pg.Path)
+			}
+		}
+	}
+	return nil
+}
+
 // splitFolder splits "<folder>/<path>" at the first slash.
 func splitFolder(p string) (folder, rest string) {
 	for i := 0; i < len(p); i++ {

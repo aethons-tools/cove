@@ -1,0 +1,759 @@
+# Review package: a59310b4042da92965094444e485e85ca29bf573..9e8ad8846193785552f20036ce6bae764de794bc
+
+## Commits
+9e8ad884 books: the tree store's types, errors and id helpers
+
+## Files changed
+ internal/books/anchors/model.go    |   1 +
+ internal/books/check.go            |   2 +
+ internal/books/tree/edit.go        |  16 +-
+ internal/books/tree/edit_test.go   |  26 +++
+ internal/books/tree_store.go       | 330 +++++++++++++++++++++++++++++++++++++
+ internal/books/tree_store_test.go  | 176 ++++++++++++++++++++
+ internal/jam/userui/apitypes.go    |   1 +
+ internal/metafore/status/status.go |   1 +
+ web/app/src/api/types.ts           |   1 +
+ 9 files changed, 551 insertions(+), 3 deletions(-)
+
+## Diff
+diff --git a/internal/books/anchors/model.go b/internal/books/anchors/model.go
+index f8a546b4..f7f06a4f 100644
+--- a/internal/books/anchors/model.go
++++ b/internal/books/anchors/model.go
+@@ -34,20 +34,21 @@ type State struct {
+ 	NotAfter  []string `json:"notAfter"`
+ 	Errors    int      `json:"errors"`
+ 	Ready     bool     `json:"ready"`
+ }
+ 
+ // Stale is a page a request removes that has changed or is gone since
+ // the request was written, or, with Field, a front-matter field of Page
+ // that its front entry changes, whose value has changed or is gone.
+ type Stale struct {
+ 	Page  string `json:"page"`
++	Node  string `json:"node,omitempty"` // a node id; the block model only
+ 	Field string `json:"field,omitempty"`
+ }
+ 
+ // RevisionID returns the id of the revision of a page whose as-is text is
+ // asIs, as a removes entry holds it: the hex SHA-256 of the text with each
+ // run of blank lines outside fenced code one blank line, and none at its
+ // ends. A page's id changes exactly when the page gets a new revision,
+ // which a change of its as-is text but for the blank lines between blocks
+ // makes (books.SameAsIs).
+ func RevisionID(asIs string) string {
+diff --git a/internal/books/check.go b/internal/books/check.go
+index 4a602c51..f4a3a533 100644
+--- a/internal/books/check.go
++++ b/internal/books/check.go
+@@ -19,20 +19,22 @@ import (
+ 
+ // Finding is one problem an import or Check found in a book.yml, a
+ // map.yml, or a request, as protophor reports its findings (level, code,
+ // file, line, message), with the request it is about.
+ type Finding struct {
+ 	Level   string `json:"level"`
+ 	Code    string `json:"code,omitempty"`
+ 	Request string `json:"request,omitempty"` // the request's id; "" for the map or a book
+ 	File    string `json:"file"`
+ 	Line    int    `json:"line"`
++	Page    string `json:"page,omitempty"` // a page id (the block model)
++	Node    string `json:"node,omitempty"` // a node id (the block model)
+ 	Message string `json:"message"`
+ }
+ 
+ // MapFile is the map's path in a checkout.
+ const MapFile = "metafore/map.yml"
+ 
+ // BookConfig is what a book.yml says that Jam keeps.
+ type BookConfig struct {
+ 	Name  string
+ 	Title string
+diff --git a/internal/books/tree/edit.go b/internal/books/tree/edit.go
+index 9ec5ebdd..92e514fe 100644
+--- a/internal/books/tree/edit.go
++++ b/internal/books/tree/edit.go
+@@ -5,42 +5,52 @@ const (
+ 	OpInsert     = "insert"
+ 	OpDelete     = "delete"
+ 	OpMove       = "move"
+ 	OpText       = "text"
+ 	OpAttrs      = "attrs"
+ 	OpAddPage    = "add-page"
+ 	OpRemovePage = "remove-page"
+ 	OpMovePage   = "move-page"
+ 	OpFront      = "front"
+ 	OpAddFile    = "add-file"
++	OpNav        = "nav"
+ )
+ 
+ // MaxFileSize is the largest add-file, as anchors.MaxFileSize.
+ const MaxFileSize = 10 << 20
+ 
+-// Edit is one change to a page tree (books-edits.md, "The edit ops"). It is
+-// the roadmap's Edit without Nav, which phase 3 adds with NavEntry.
++// NavEntry is one entry of a book's nav: a page, or a link outside the
++// books, with its children (books-tree.md, "Books").
++type NavEntry struct {
++	Page     string     `json:"page,omitempty"`
++	URL      string     `json:"url,omitempty"` // an entry linking outside the books
++	Title    string     `json:"title,omitempty"`
++	Children []NavEntry `json:"children,omitempty"`
++}
++
++// Edit is one change to a page tree (books-edits.md, "The edit ops").
+ type Edit struct {
+ 	Op      string         `json:"op"`                // insert | delete | move | text | attrs | add-page | remove-page | move-page | front | add-file
+ 	Page    string         `json:"page,omitempty"`    // page id
+-	Book    string         `json:"book,omitempty"`    // add-page, move-page: the page's book folder
++	Book    string         `json:"book,omitempty"`    // add-page, move-page: the page's book folder; nav: the book
+ 	Node    string         `json:"node,omitempty"`    // the node the edit is about
+ 	Parent  string         `json:"parent,omitempty"`  // insert, move: the new parent; "" is the page's doc
+ 	After   string         `json:"after,omitempty"`   // sibling id; "" = first
+ 	Content *Node          `json:"content,omitempty"` // insert: the subtree; add-page: the doc
+ 	Was     []*Node        `json:"was,omitempty"`     // text: the inline content before
+ 	Now     []*Node        `json:"now,omitempty"`     // text: the inline content after
+ 	Attrs   map[string]any `json:"attrs,omitempty"`   // attrs: the keys to set
+ 	Base    string         `json:"base,omitempty"`    // hash of what the edit was written against
+ 	Path    string         `json:"path,omitempty"`    // add-page, move-page, add-file
+ 	Label   string         `json:"label,omitempty"`   // add-page
+ 	Field   string         `json:"field,omitempty"`   // front
+ 	Value   *string        `json:"value,omitempty"`   // front: raw YAML, nil deletes
+ 	Data    string         `json:"data,omitempty"`    // add-file: base64
++	Nav     []NavEntry     `json:"nav,omitempty"`     // nav: the book's whole new nav; Base = books.NavHash(old nav)
+ }
+ 
+ // RequestEdits is one open request's edits (books-edits.md, "Requests as edit lists").
+ type RequestEdits struct {
+ 	ID    string
+ 	After []string // the request's after, as the request has it
+ 	Edits []Edit
+ }
+diff --git a/internal/books/tree/edit_test.go b/internal/books/tree/edit_test.go
+new file mode 100644
+index 00000000..b06dab3c
+--- /dev/null
++++ b/internal/books/tree/edit_test.go
+@@ -0,0 +1,26 @@
++package tree
++
++import (
++	"encoding/json"
++	"reflect"
++	"testing"
++)
++
++func TestEditNavJSON(t *testing.T) {
++	e := Edit{Op: OpNav, Book: "help", Nav: []NavEntry{{Page: "p1", Title: "Start", Children: []NavEntry{{URL: "https://x"}}}}}
++	const want = `{"op":"nav","book":"help","nav":[{"page":"p1","title":"Start","children":[{"url":"https://x"}]}]}`
++	got, err := json.Marshal(e)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if string(got) != want {
++		t.Fatalf("marshal = %s; want %s", got, want)
++	}
++	var back Edit
++	if err := json.Unmarshal(got, &back); err != nil {
++		t.Fatal(err)
++	}
++	if !reflect.DeepEqual(back, e) {
++		t.Fatalf("round trip = %+v; want %+v", back, e)
++	}
++}
+diff --git a/internal/books/tree_store.go b/internal/books/tree_store.go
+new file mode 100644
+index 00000000..111d40b8
+--- /dev/null
++++ b/internal/books/tree_store.go
+@@ -0,0 +1,330 @@
++package books
++
++import (
++	"context"
++	"crypto/sha256"
++	"encoding/hex"
++	"encoding/json"
++	"errors"
++	"fmt"
++	"strconv"
++
++	"github.com/aethons-tools/cove/internal/books/tree"
++	"github.com/aethons-tools/cove/internal/metafore/status"
++)
++
++// The two models a project's books can be on (books.md, "The block model").
++const (
++	ModelMarks = "marks" // pages are Markdown text holding the requests' marks
++	ModelTree  = "tree"  // pages are block trees and requests are edit lists
++)
++
++// ErrModel is a call for one model on a project whose books are on the other.
++var ErrModel = errors.New("books: the project's books are on the other model")
++
++// ErrInvalid is a write of a set that breaks the tree model's rules
++// (ValidateTree); the error wrapping it says which.
++var ErrInvalid = errors.New("books: invalid")
++
++// NavEntry is one entry of a book's nav (books-tree.md, "Books").
++type NavEntry = tree.NavEntry
++
++// TreeBook is a book of a project on the block model: its settings and nav.
++type TreeBook struct {
++	Folder        string     `json:"folder"`
++	Name          string     `json:"name"`
++	Title         string     `json:"title"`
++	Label         string     `json:"label"`
++	Nav           []NavEntry `json:"nav"` // the book's tree of nav entries, by page id
++	InternalAreas []string   `json:"internalAreas,omitempty"`
++	Public        bool       `json:"public"`
++}
++
++// TreeRequest is a request on the block model: a list of edits written
++// against a revision of the as-is pages (books-edits.md).
++type TreeRequest struct {
++	ID, Unit, Title, Changelog string
++	After                      []string
++	Base                       int // the as-is revision it's written against
++	Edits                      []tree.Edit
++	State                      State
++	Version                    int
++	Author                     string
++	Standing                   bool // the standing Fixes request: stays open when it lands
++	Check                      *status.Request
++	Findings                   []Finding
++}
++
++// TreeReader reads a project's books on the block model (books.md, "The
++// records"). Every list comes sorted: books by folder, pages and files by
++// path, requests by id, and an empty one reads back as nil. On a project
++// with no book set every method answers ErrNotFound, and on a marks project
++// every method but Model answers ErrModel.
++type TreeReader interface {
++	// Model answers ModelMarks or ModelTree.
++	Model(ctx context.Context, project string) (string, error)
++	TreeBooks(ctx context.Context, project string) ([]TreeBook, error)
++	TreePages(ctx context.Context, project, folder string) ([]tree.Page, error)
++	TreePage(ctx context.Context, project, pageID string) (tree.Page, error)
++	// TreePagesAt answers every page as the as-is revision had it, for a request's Base.
++	TreePagesAt(ctx context.Context, project string, revision int) ([]tree.Page, error)
++	AsIsRevision(ctx context.Context, project string) (int, error)
++	// TreeFiles answers the book's files with paths inside the book.
++	TreeFiles(ctx context.Context, project, folder string) ([]File, error)
++	TreeRequests(ctx context.Context, project string) ([]TreeRequest, error)
++	TreeRequest(ctx context.Context, project, id string) (TreeRequest, error)
++	// TreeSpec answers the request on a unit.
++	TreeSpec(ctx context.Context, project, unit string) (TreeRequest, error)
++	// TreeFindings answers the project's findings, sorted by request, page and node.
++	TreeFindings(ctx context.Context, project string) ([]Finding, error)
++}
++
++// TreeStore reads and writes a project's books on the block model. Each
++// read sees one moment, and each write is one transaction. On a project with
++// no book set every method but CreateBookSet answers ErrNotFound. On a
++// marks project Model answers ModelMarks, CreateBookSet answers ErrExists
++// (as on any existing set), SwitchToTree is the one write that works, and
++// every other method answers ErrModel.
++type TreeStore interface {
++	TreeReader
++	// ViewTree runs read on one snapshot.
++	ViewTree(ctx context.Context, project string, read func(TreeReader) error) error
++	// CreateBookSet makes a tree set with no books; ErrExists when the project has a set.
++	CreateBookSet(ctx context.Context, project string) error
++	// PutBook creates the book or replaces its settings and nav.
++	PutBook(ctx context.Context, project string, b TreeBook) error
++	// NextIDs answers n new node ids, never used before.
++	NextIDs(ctx context.Context, project string, n int) ([]string, error)
++	// CreateTreeRequest stores a draft (Version 1, not Standing, no Check or Findings).
++	CreateTreeRequest(ctx context.Context, project string, r TreeRequest) (TreeRequest, error)
++	// UpdateTreeRequest edits an open request written against version; changes to ID, Unit, Version, Author, Standing, Check and Findings are dropped.
++	UpdateTreeRequest(ctx context.Context, project, id string, version int, edit func(*TreeRequest) error) (TreeRequest, error)
++	SetTreeRequestState(ctx context.Context, project, id string, s State) (TreeRequest, error)
++	// ApplyTree writes pages and files (files' paths are <folder>/<path>) and removes pages
++	// by id, bumps the as-is revision, and sets the request Applied unless it is Standing.
++	// The request must be approved or building (ErrState); pages and files are validated
++	// (ErrInvalid) and nothing changes on an error.
++	ApplyTree(ctx context.Context, project, id string, pages []tree.Page, removed []string, files []File) (TreeRequest, error)
++	// SetTreeCheck stores the findings and each request's Check state.
++	SetTreeCheck(ctx context.Context, project string, findings []Finding, states map[string]status.Request) error
++	// SwitchToTree turns a marks project into a tree project in one write
++	// (files' paths are <folder>/<path>); ErrModel when it is already one.
++	SwitchToTree(ctx context.Context, project string, books []TreeBook, pages []tree.Page, files []File, requests []TreeRequest) error
++}
++
++// ParseTreeID reads a node or page id: "n" or "p" and a base 36 number in lowercase digits.
++func ParseTreeID(id string) (int64, bool) {
++	if len(id) < 2 || (id[0] != 'n' && id[0] != 'p') {
++		return 0, false
++	}
++	for _, c := range id[1:] {
++		if (c < '0' || c > '9') && (c < 'a' || c > 'z') {
++			return 0, false
++		}
++	}
++	n, err := strconv.ParseInt(id[1:], 36, 64)
++	return n, err == nil
++}
++
++// MaxTreeID is the largest id the pages and requests use: page ids, node
++// ids in each doc, and the ids in each edit.
++func MaxTreeID(pages []tree.Page, requests []TreeRequest) int64 {
++	var m int64
++	see := func(id string) {
++		if n, ok := ParseTreeID(id); ok {
++			m = max(m, n)
++		}
++	}
++	var walk func(n *tree.Node)
++	walk = func(n *tree.Node) {
++		if n == nil {
++			return
++		}
++		see(n.ID())
++		for _, c := range n.Content {
++			walk(c)
++		}
++	}
++	for _, p := range pages {
++		see(p.ID)
++		walk(p.Doc)
++	}
++	for _, r := range requests {
++		for _, e := range r.Edits {
++			for _, id := range []string{e.Page, e.Node, e.Parent, e.After} {
++				see(id)
++			}
++			walk(e.Content)
++			for _, n := range e.Was {
++				walk(n)
++			}
++			for _, n := range e.Now {
++				walk(n)
++			}
++		}
++	}
++	return m
++}
++
++// ValidateTree checks a set the way a store takes it: the books' folders,
++// names and labels, the pages' ids and paths and their node ids, the nav's
++// pages, the files' paths (<folder>/<path>) and the requests' ids. It wraps
++// ErrInvalid, or ErrExists for two requests on one unit.
++func ValidateTree(books []TreeBook, pages []tree.Page, files []File, requests []TreeRequest) error {
++	bad := func(format string, a ...any) error {
++		return fmt.Errorf("%w: "+format, append([]any{ErrInvalid}, a...)...)
++	}
++	folders := map[string]bool{}
++	for _, b := range books {
++		switch {
++		case !CleanName(b.Folder):
++			return bad("book folder %q isn't one name", b.Folder)
++		case b.Name == "":
++			return bad("book %s has no name", b.Folder)
++		case !label.MatchString(b.Label):
++			return bad("book %s: label %q isn't a prefix ending in /", b.Folder, b.Label)
++		case folders[b.Folder]:
++			return bad("book folder %s twice", b.Folder)
++		}
++		folders[b.Folder] = true
++	}
++	pageBook := map[string]string{}
++	paths := map[[2]string]bool{}
++	nodes := map[string]bool{}
++	for _, p := range pages {
++		if n, ok := ParseTreeID(p.ID); !ok || p.ID[0] != 'p' || n < 1 {
++			return bad("page id %q isn't p followed by a base 36 number", p.ID)
++		}
++		if _, dup := pageBook[p.ID]; dup {
++			return bad("page id %s twice", p.ID)
++		}
++		if !folders[p.Book] {
++			return bad("page %s is in no book (%q)", p.ID, p.Book)
++		}
++		if !CleanPath(p.Path) {
++			return bad("page %s has the path %q", p.ID, p.Path)
++		}
++		at := [2]string{p.Book, p.Path}
++		if paths[at] {
++			return bad("two pages at %s/%s", p.Book, p.Path)
++		}
++		paths[at] = true
++		pageBook[p.ID] = p.Book
++		var dup string
++		var walk func(n *tree.Node)
++		walk = func(n *tree.Node) {
++			if n == nil || dup != "" {
++				return
++			}
++			if id := n.ID(); id != "" {
++				if nodes[id] {
++					dup = id
++				}
++				nodes[id] = true
++			}
++			for _, c := range n.Content {
++				walk(c)
++			}
++		}
++		walk(p.Doc)
++		if dup != "" {
++			return bad("node id %s twice (page %s)", dup, p.ID)
++		}
++	}
++	for _, b := range books {
++		var check func(es []NavEntry) error
++		check = func(es []NavEntry) error {
++			for _, e := range es {
++				if e.Page != "" {
++					if got, ok := pageBook[e.Page]; !ok || got != b.Folder {
++						return bad("book %s's nav names %s, which isn't a page of the book", b.Folder, e.Page)
++					}
++				}
++				if err := check(e.Children); err != nil {
++					return err
++				}
++			}
++			return nil
++		}
++		if err := check(b.Nav); err != nil {
++			return err
++		}
++	}
++	seenFile := map[string]bool{}
++	for _, f := range files {
++		folder, rest := splitFolder(f.Path)
++		if !CleanPath(f.Path) || !folders[folder] || !CleanPath(rest) {
++			return bad("file path %q isn't <folder>/<path> of a book", f.Path)
++		}
++		if seenFile[f.Path] {
++			return bad("file %s twice", f.Path)
++		}
++		seenFile[f.Path] = true
++	}
++	ids, units := map[string]bool{}, map[string]string{}
++	for _, r := range requests {
++		if r.ID == "" || ids[r.ID] {
++			return bad("request id %q twice or empty", r.ID)
++		}
++		ids[r.ID] = true
++		if r.Unit != "" {
++			if other, ok := units[r.Unit]; ok {
++				return fmt.Errorf("%w: requests %s and %s are on unit %s", ErrExists, other, r.ID, r.Unit)
++			}
++			units[r.Unit] = r.ID
++		}
++	}
++	return nil
++}
++
++// splitFolder splits "<folder>/<path>" at the first slash.
++func splitFolder(p string) (folder, rest string) {
++	for i := 0; i < len(p); i++ {
++		if p[i] == '/' {
++			return p[:i], p[i+1:]
++		}
++	}
++	return p, ""
++}
++
++// FindingsFromProblems maps a tree check's problems to findings (books-edits.md, "Check").
++func FindingsFromProblems(ps []tree.Problem) []Finding {
++	var fs []Finding
++	for _, p := range ps {
++		fs = append(fs, Finding{Level: p.Level, Code: p.Code, Request: p.Request, Page: p.Page, Node: p.Node, Message: p.Message})
++	}
++	return fs
++}
++
++// StatusFromState maps a tree check's state for a request to the status the
++// marks Check gives: no nil lists, each stale entry's page, node and field,
++// and each dead link's message.
++func StatusFromState(s tree.State) status.Request {
++	st := status.Request{Ready: s.Ready, Conflicts: orEmpty(s.Conflicts), Stale: make([]status.Stale, len(s.Stale)),
++		BlockedBy: orEmpty(s.BlockedBy), NotAfter: orEmpty(s.NotAfter), DeadLinks: make([]string, len(s.DeadLinks)), Errors: s.Errors}
++	for i, p := range s.Stale {
++		st.Stale[i] = status.Stale{Page: p.Page, Node: p.Node, Field: p.Field}
++	}
++	for i, p := range s.DeadLinks {
++		st.DeadLinks[i] = p.Message
++	}
++	return st
++}
++
++func orEmpty(l []string) []string {
++	if l == nil {
++		return []string{}
++	}
++	return l
++}
++
++// NavHash is a nav edit's Base: the first 16 hex digits of the SHA-256 of
++// the nav's JSON, a nil nav as [] (books-edits.md, "The edit ops").
++func NavHash(nav []NavEntry) string {
++	if nav == nil {
++		nav = []NavEntry{}
++	}
++	b, _ := json.Marshal(nav) // plain strings and slices: can't fail
++	sum := sha256.Sum256(b)
++	return hex.EncodeToString(sum[:8])
++}
+diff --git a/internal/books/tree_store_test.go b/internal/books/tree_store_test.go
+new file mode 100644
+index 00000000..e2c85294
+--- /dev/null
++++ b/internal/books/tree_store_test.go
+@@ -0,0 +1,176 @@
++package books_test
++
++import (
++	"errors"
++	"reflect"
++	"regexp"
++	"testing"
++
++	"github.com/aethons-tools/cove/internal/books"
++	"github.com/aethons-tools/cove/internal/books/tree"
++	"github.com/aethons-tools/cove/internal/metafore/status"
++)
++
++func TestParseTreeID(t *testing.T) {
++	for _, c := range []struct {
++		id   string
++		want int64
++		ok   bool
++	}{
++		{"n1", 1, true}, {"p10", 36, true}, {"nz", 35, true},
++		{"", 0, false}, {"n", 0, false}, {"x1", 0, false}, {"n-1", 0, false}, {"nA", 0, false}, {"n+1", 0, false},
++	} {
++		got, ok := books.ParseTreeID(c.id)
++		if got != c.want || ok != c.ok {
++			t.Errorf("ParseTreeID(%q) = %d, %v; want %d, %v", c.id, got, ok, c.want, c.ok)
++		}
++	}
++}
++
++func para(id, text string) *tree.Node {
++	return &tree.Node{Type: "paragraph", Attrs: map[string]any{"id": id}, Content: []*tree.Node{{Type: "text", Text: text}}}
++}
++
++func TestMaxTreeID(t *testing.T) {
++	pages := []tree.Page{{ID: "p1", Doc: &tree.Node{Type: "doc", Content: []*tree.Node{para("n2", "a")}}}}
++	if got := books.MaxTreeID(pages, nil); got != 2 {
++		t.Fatalf("pages only = %d; want 2", got)
++	}
++	reqs := []books.TreeRequest{{ID: "COV-1", Edits: []tree.Edit{
++		{Op: tree.OpInsert, Page: "p1", Parent: "n3", After: "n4", Content: &tree.Node{Type: "list", Content: []*tree.Node{para("n1z", "x")}}},
++		{Op: tree.OpText, Node: "n5", Was: []*tree.Node{{Type: "text", Text: "a"}}, Now: []*tree.Node{{Type: "text", Text: "b"}}},
++	}}}
++	if got := books.MaxTreeID(pages, reqs); got != 71 {
++		t.Fatalf("with an insert's content = %d; want 71", got)
++	}
++	reqs = []books.TreeRequest{{ID: "COV-1", Edits: []tree.Edit{
++		{Op: tree.OpText, Node: "n5", Was: []*tree.Node{{Type: "text", Attrs: map[string]any{"id": "n20"}}}, Now: []*tree.Node{{Type: "text", Attrs: map[string]any{"id": "n21"}}}},
++		{Op: tree.OpMove, Node: "n3", Parent: "n22", After: "n23"},
++	}}}
++	if got := books.MaxTreeID(pages, reqs); got != 75 {
++		t.Fatalf("was, now, parent, after = %d; want 75", got)
++	}
++	if got := books.MaxTreeID([]tree.Page{{ID: "p9"}}, nil); got != 9 {
++		t.Fatalf("page id = %d; want 9", got)
++	}
++}
++
++func treeFixture() ([]books.TreeBook, []tree.Page, []books.File, []books.TreeRequest) {
++	bs := []books.TreeBook{
++		{Folder: "help", Name: "help", Title: "Help", Label: "help/", Nav: []books.NavEntry{{Page: "p1", Title: "Start", Children: []books.NavEntry{{URL: "https://x"}}}}},
++		{Folder: "arch", Name: "arch", Title: "Arch"},
++	}
++	ps := []tree.Page{
++		{ID: "p1", Book: "help", Path: "start.md", Doc: &tree.Node{Type: "doc", Content: []*tree.Node{para("n2", "a")}}},
++		{ID: "p3", Book: "arch", Path: "start.md", Doc: &tree.Node{Type: "doc", Content: []*tree.Node{para("n4", "b")}}},
++	}
++	fs := []books.File{{Path: "help/img/a.png", Data: []byte("x")}}
++	rs := []books.TreeRequest{{ID: "COV-1", Unit: "COV-1"}, {ID: "COV-2", Unit: "COV-2"}}
++	return bs, ps, fs, rs
++}
++
++func TestValidateTree(t *testing.T) {
++	if err := books.ValidateTree(treeFixture()); err != nil {
++		t.Fatalf("clean fixture: %v", err)
++	}
++	for name, mut := range map[string]func(bs *[]books.TreeBook, ps *[]tree.Page, fs *[]books.File, rs *[]books.TreeRequest){
++		"book folder with /": func(bs *[]books.TreeBook, _ *[]tree.Page, _ *[]books.File, _ *[]books.TreeRequest) {
++			(*bs)[0].Folder = "a/b"
++		},
++		"book with no name": func(bs *[]books.TreeBook, _ *[]tree.Page, _ *[]books.File, _ *[]books.TreeRequest) {
++			(*bs)[0].Name = ""
++		},
++		"label not a prefix": func(bs *[]books.TreeBook, _ *[]tree.Page, _ *[]books.File, _ *[]books.TreeRequest) {
++			(*bs)[0].Label = "x"
++		},
++		"folder twice": func(bs *[]books.TreeBook, _ *[]tree.Page, _ *[]books.File, _ *[]books.TreeRequest) {
++			(*bs)[1].Folder = "help"
++		},
++		"page id twice": func(_ *[]books.TreeBook, ps *[]tree.Page, _ *[]books.File, _ *[]books.TreeRequest) {
++			(*ps)[1].ID = "p1"
++		},
++		"page in no book": func(_ *[]books.TreeBook, ps *[]tree.Page, _ *[]books.File, _ *[]books.TreeRequest) {
++			(*ps)[1].Book = "nope"
++		},
++		"two pages at one path": func(_ *[]books.TreeBook, ps *[]tree.Page, _ *[]books.File, _ *[]books.TreeRequest) {
++			(*ps)[1].Book, (*ps)[1].Path = "help", "start.md"
++		},
++		"node id twice across pages": func(_ *[]books.TreeBook, ps *[]tree.Page, _ *[]books.File, _ *[]books.TreeRequest) {
++			(*ps)[1].Doc.Content[0] = para("n2", "b")
++		},
++		"page id not p": func(_ *[]books.TreeBook, ps *[]tree.Page, _ *[]books.File, _ *[]books.TreeRequest) {
++			(*ps)[1].ID = "n3"
++		},
++		"nav names a page of another book": func(bs *[]books.TreeBook, _ *[]tree.Page, _ *[]books.File, _ *[]books.TreeRequest) {
++			(*bs)[1].Nav = []books.NavEntry{{Page: "p1"}}
++		},
++		"nav names no page": func(bs *[]books.TreeBook, _ *[]tree.Page, _ *[]books.File, _ *[]books.TreeRequest) {
++			(*bs)[1].Nav = []books.NavEntry{{Page: "p99"}}
++		},
++		"file path not folder/path": func(_ *[]books.TreeBook, _ *[]tree.Page, fs *[]books.File, _ *[]books.TreeRequest) {
++			(*fs)[0].Path = "img/a.png"
++		},
++		"file in a folder that isn't a book": func(_ *[]books.TreeBook, _ *[]tree.Page, fs *[]books.File, _ *[]books.TreeRequest) {
++			(*fs)[0].Path = "nope/a.png"
++		},
++		"request id twice": func(_ *[]books.TreeBook, _ *[]tree.Page, _ *[]books.File, rs *[]books.TreeRequest) {
++			(*rs)[1].ID = "COV-1"
++		},
++	} {
++		t.Run(name, func(t *testing.T) {
++			bs, ps, fs, rs := treeFixture()
++			mut(&bs, &ps, &fs, &rs)
++			if err := books.ValidateTree(bs, ps, fs, rs); !errors.Is(err, books.ErrInvalid) {
++				t.Fatalf("err = %v; want ErrInvalid", err)
++			}
++		})
++	}
++	t.Run("two requests on one unit", func(t *testing.T) {
++		bs, ps, fs, rs := treeFixture()
++		rs[1].Unit = "COV-1"
++		if err := books.ValidateTree(bs, ps, fs, rs); !errors.Is(err, books.ErrExists) {
++			t.Fatalf("err = %v; want ErrExists", err)
++		}
++	})
++}
++
++func TestFindingsFromProblems(t *testing.T) {
++	got := books.FindingsFromProblems([]tree.Problem{{Level: "decision", Code: "stale", Page: "p1", Node: "n4", Request: "COV-1", Message: "m"}})
++	want := []books.Finding{{Level: "decision", Code: "stale", Request: "COV-1", Page: "p1", Node: "n4", Message: "m"}}
++	if !reflect.DeepEqual(got, want) {
++		t.Fatalf("got %+v; want %+v", got, want)
++	}
++	if got := books.FindingsFromProblems(nil); got != nil {
++		t.Fatalf("nil problems = %#v; want nil", got)
++	}
++}
++
++func TestNavHash(t *testing.T) {
++	if a, b := books.NavHash(nil), books.NavHash([]books.NavEntry{}); a != b {
++		t.Fatalf("nil %s and empty %s differ", a, b)
++	}
++	x, y := books.NavEntry{Page: "p1"}, books.NavEntry{Page: "p2"}
++	h := books.NavHash([]books.NavEntry{x, y})
++	if h == books.NavHash([]books.NavEntry{y, x}) {
++		t.Fatal("reordering didn't change the hash")
++	}
++	if !regexp.MustCompile(`^[0-9a-f]{16}$`).MatchString(h) {
++		t.Fatalf("hash %q isn't 16 lowercase hex digits", h)
++	}
++}
++
++func TestStatusFromState(t *testing.T) {
++	got := books.StatusFromState(tree.State{Ready: true, Conflicts: []string{"COV-2"}, Stale: []tree.Problem{{Page: "p1", Node: "n4"}, {Page: "p1", Field: "summary"}},
++		DeadLinks: []tree.Problem{{Message: "x.md"}}})
++	want := status.Request{Ready: true, Conflicts: []string{"COV-2"},
++		Stale:     []status.Stale{{Page: "p1", Node: "n4"}, {Page: "p1", Field: "summary"}},
++		BlockedBy: []string{}, NotAfter: []string{}, DeadLinks: []string{"x.md"}}
++	if !reflect.DeepEqual(got, want) {
++		t.Fatalf("got %+v; want %+v", got, want)
++	}
++	got = books.StatusFromState(tree.State{})
++	want = status.Request{Conflicts: []string{}, Stale: []status.Stale{}, BlockedBy: []string{}, NotAfter: []string{}, DeadLinks: []string{}}
++	if !reflect.DeepEqual(got, want) {
++		t.Fatalf("empty: got %+v; want %+v", got, want)
++	}
++}
+diff --git a/internal/jam/userui/apitypes.go b/internal/jam/userui/apitypes.go
+index 9ef0663c..acfb93a7 100644
+--- a/internal/jam/userui/apitypes.go
++++ b/internal/jam/userui/apitypes.go
+@@ -997,20 +997,21 @@ type BookCheck struct {
+ 	NotAfter  []string    `json:"notAfter"`
+ 	DeadLinks []string    `json:"deadLinks"` // the links, as written, that name no page
+ 	Errors    int         `json:"errors"`
+ }
+ 
+ // BookStale is a page a request removes that has changed or is gone since
+ // the request was written, or, with field, a front-matter field of page
+ // that the request changes, whose value has changed or is gone.
+ type BookStale struct {
+ 	Page  string `json:"page"`
++	Node  string `json:"node,omitempty"` // a node id; the block model only
+ 	Field string `json:"field,omitempty"`
+ }
+ 
+ // BookPage is GET …/books/{book}/pages/{path}: a page of a book.
+ type BookPage struct {
+ 	Book  string `json:"book"` // its book's folder
+ 	Path  string `json:"path"` // in the book, with .md
+ 	Label string `json:"label"`
+ 	Title string `json:"title"`
+ 	// Text is the page as imported, with the open requests' anchors in it;
+diff --git a/internal/metafore/status/status.go b/internal/metafore/status/status.go
+index 068a6b19..6e57d4d0 100644
+--- a/internal/metafore/status/status.go
++++ b/internal/metafore/status/status.go
+@@ -44,20 +44,21 @@ type Request struct {
+ 	DeadLinks  []string `json:"deadLinks"`
+ 	Errors     int      `json:"errors"`
+ 	Unapproved bool     `json:"-"`
+ }
+ 
+ // Stale is a page a request removes that has changed or is gone since the
+ // request was written, or, with Field, a front-matter field of Page that
+ // the request changes, whose value has changed or is gone.
+ type Stale struct {
+ 	Page  string `json:"page"`
++	Node  string `json:"node,omitempty"` // a node id; the block model only
+ 	Field string `json:"field,omitempty"`
+ }
+ 
+ // Requests is requests.json: Check's state for each open request, by
+ // request id.
+ type Requests struct {
+ 	Requests map[string]Request `json:"requests"`
+ }
+ 
+ // Map is map.json: metafore/map.yml, as the book build publishes it.
+diff --git a/web/app/src/api/types.ts b/web/app/src/api/types.ts
+index b2187502..f56cc64e 100644
+--- a/web/app/src/api/types.ts
++++ b/web/app/src/api/types.ts
+@@ -1201,20 +1201,21 @@ export interface BookCheck {
+   deadLinks: string[]; // the links, as written, that name no page
+   errors: number /* int */;
+ }
+ /**
+  * BookStale is a page a request removes that has changed or is gone since
+  * the request was written, or, with field, a front-matter field of page
+  * that the request changes, whose value has changed or is gone.
+  */
+ export interface BookStale {
+   page: string;
++  node?: string; // a node id; the block model only
+   field?: string;
+ }
+ /**
+  * BookPage is GET …/books/{book}/pages/{path}: a page of a book.
+  */
+ export interface BookPage {
+   book: string; // its book's folder
+   path: string; // in the book, with .md
+   label: string;
+   title: string;
