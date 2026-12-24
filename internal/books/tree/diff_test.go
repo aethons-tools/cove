@@ -337,3 +337,31 @@ func TestDiffOnCovesBooks(t *testing.T) {
 		}
 	}
 }
+
+func TestDiffRoundTripOntoRemovedPagePath(t *testing.T) {
+	base := func() Pages {
+		return pagesOf(pg("p1", "a.md", doc(ps("n1", "one"))), pg("p2", "b.md", doc(ps("n2", "two"))))
+	}
+	for _, c := range []struct {
+		name string
+		goal Pages
+	}{
+		{"delete and re-add at the same path", pagesOf(pg("p9", "a.md", doc(ps("n9", "new"), ps("n2", "two")), Field{Key: "summary", Value: "s"}), pg("p2", "b.md", doc(ps("n2", "two"))))},
+		{"rename onto a removed page's path", pagesOf(pg("p2", "a.md", doc(ps("n2", "two"), ps("n3", "more")), Field{Key: "summary", Value: "s"}))},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b := base()
+			if g := c.goal["p2"]; g.Path == "a.md" {
+				g.Label = "arch/b" // a move keeps the page's label
+			}
+			if c.name != "rename onto a removed page's path" {
+				c.goal["p9"].Doc.Content = c.goal["p9"].Doc.Content[:1]
+			}
+			got, probs := Apply(b, Diff(b, c.goal))
+			if len(probs) > 0 {
+				t.Errorf("problems: %v", probs)
+			}
+			samePages(t, got, c.goal)
+		})
+	}
+}
