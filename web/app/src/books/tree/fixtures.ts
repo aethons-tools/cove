@@ -111,3 +111,22 @@ export function serveTree(opts: { view?: TreeBooksView; pages?: Record<string, T
   );
   return { posted };
 }
+
+// editorDoc is a small page for the editor's tests: a heading, a paragraph and
+// a table whose rows are n5 and n6.
+const txt = (t: string): TreeNode[] => [{ type: "text", text: t }];
+const tcell = (id: string, t: string, type = "table_cell"): TreeNode => ({ type, attrs: { id, align: null }, content: txt(t) });
+export const editorDoc: TreeNode = {
+  type: "doc",
+  content: [
+    { type: "heading", attrs: { id: "n1", level: 1 }, content: txt("Title") },
+    { type: "paragraph", attrs: { id: "n2" }, content: txt("Some words.") },
+    {
+      type: "table", attrs: { id: "n3" },
+      content: [
+        { type: "table_row", attrs: { id: "n5" }, content: [tcell("n7", "A", "table_header"), tcell("n8", "B", "table_header")] },
+        { type: "table_row", attrs: { id: "n6" }, content: [tcell("n9", "1"), tcell("n10", "2")] },
+      ],
+    },
+  ],
+};

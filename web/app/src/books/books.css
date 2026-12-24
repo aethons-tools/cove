@@ -94,3 +94,14 @@
 .book-doc ins.change-ins { text-decoration: none; background: var(--mantine-color-green-light); border-radius: 3px; padding: 0 2px; }
 .book-doc del.change-del { text-decoration: line-through; background: var(--mantine-color-red-light); border-radius: 3px; padding: 0 2px; }
 .book-doc pre.book-raw { white-space: pre-wrap; opacity: .8; }
+
+/* The tree page editor (tree/editor/TreeEditor.tsx). */
+.book-editor-doc .soft-break { white-space: normal; }
+.book-editor-doc .book-refused { outline: 2px solid var(--mantine-color-red-6); outline-offset: 2px; border-radius: 3px; }
+.book-editor-doc .book-image img { max-width: 100%; display: block; }
+.book-editor-doc input.book-alt { width: 100%; font-size: 12px; border: 1px solid var(--mantine-color-default-border); border-radius: 3px; padding: 2px 6px; margin-top: 2px; }
+.book-editor-doc .book-diagram pre { margin-bottom: 0; }
+.book-editor-doc table { border-collapse: collapse; }
+.book-editor-doc td, .book-editor-doc th { border: 1px solid var(--mantine-color-default-border); padding: 2px 6px; min-width: 3em; }
+.book-editor .book-toolbar { position: sticky; top: 0; z-index: 2; background: var(--mantine-color-body); border-bottom: 1px solid var(--mantine-color-default-border); flex-wrap: wrap; }
+.book-editor-doc .ProseMirror-selectednode { outline: 2px solid var(--mantine-primary-color-filled); }
