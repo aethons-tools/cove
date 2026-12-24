@@ -1,5 +1,5 @@
 import { Anchor } from "@mantine/core";
-import { createElement, Fragment, useEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { createElement, Fragment, useEffect, useRef, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import type { TreeMark, TreeNode, TreePage } from "../../api/tree";
 import { Mermaid } from "../Mermaid";
 import { BooksLink, useWhere } from "../where";
@@ -38,7 +38,7 @@ function rank(m: TreeMark): number {
 
 // TreeDoc is a page, drawn from its tree JSON: read-only, with a request's
 // change marks, and each pointable block's id in data-node.
-export function TreeDoc({ page, context }: { page: TreePage; context: TreeContext; pointAt?: (at: TreePointAt) => void }): ReactNode {
+export function TreeDoc({ page, context, pointAt }: { page: TreePage; context: TreeContext; pointAt?: (at: TreePointAt) => void }): ReactNode {
   const { hash } = useWhere();
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -48,12 +48,37 @@ export function TreeDoc({ page, context }: { page: TreePage; context: TreeContex
     el?.scrollIntoView?.();
   }, [hash, page]);
   const { change, req } = changeOf(page.doc);
+  const up = (e: MouseEvent<HTMLElement>) => {
+    const at = pointAt && pointed(e.currentTarget, e.target);
+    if (at) pointAt!(at);
+  };
   return (
-    <article ref={ref} className={cls("book-doc", change === "new" || change === "old" ? `change-${change}` : undefined)} style={{ whiteSpace: "normal" }}
+    <article ref={ref} onMouseUp={pointAt && up} className={cls("book-doc", change === "new" || change === "old" ? `change-${change}` : undefined)} style={{ whiteSpace: "normal" }}
       data-req={change === "new" || change === "old" ? req : undefined} title={change === "new" || change === "old" ? titleOf(page.doc, context) : undefined}>
       {(page.doc.content ?? []).map((c, i) => block(c, context, i))}
     </article>
   );
+}
+
+// pointed is what a mouse up at target on the page in article points at: the
+// text selected in it, by the nodes it starts and ends in, else the change
+// target is in, by its node, else nothing.
+function pointed(article: HTMLElement, target: EventTarget): TreePointAt | undefined {
+  const node = (n: Node | null) => {
+    const el = (n instanceof Element ? n : n?.parentElement)?.closest<HTMLElement>("[data-node]");
+    return el && article.contains(el) ? el.dataset.node : undefined;
+  };
+  const sel = window.getSelection();
+  if (sel && !sel.isCollapsed && sel.rangeCount) {
+    const r = sel.getRangeAt(0);
+    const first = node(r.startContainer);
+    const last = node(r.endContainer);
+    if (first && last) return { nodes: [first, last], text: sel.toString() };
+  }
+  const change = target instanceof Element ? target.closest<HTMLElement>("[data-req]") : null;
+  if (!change || !article.contains(change)) return;
+  const n = change.dataset.node ?? node(change);
+  return n ? { request: change.dataset.req, nodes: [n, n] } : undefined;
 }
 
 const cls = (...names: (string | undefined | false)[]) => names.filter(Boolean).join(" ") || undefined;

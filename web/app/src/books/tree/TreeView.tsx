@@ -14,7 +14,7 @@ import { VersionSwitch } from "../VersionSwitch";
 import { GOAL, NEXT, useEmbed, useGo, useWhere } from "../where";
 import { useTreePage, useTreeRequest } from "./api";
 import { firstPath, treeNav } from "./nav";
-import { TreeDoc, type TreeContext } from "./TreeDoc";
+import { TreeDoc, type TreeContext, type TreePointAt } from "./TreeDoc";
 import { TreeRequestPanel } from "./TreeRequestPanel";
 
 // TreeView is a project's Books view on the block model: the book switcher and
@@ -91,6 +91,7 @@ function Page({ project, view, book, entry, version, shown, pages, here, to }: {
   const key = `${book.folder}/${entry.path}`;
   const pointPage = useEffectEvent(() => onPoint?.({ request: shown?.id, page: key }));
   useEffect(() => pointPage(), [shown?.id, key]);
+  const pointAt = useMemo(() => onPoint && ((at: TreePointAt) => onPoint({ request: shown?.id, ...at, page: key })), [onPoint, shown?.id, key]);
   const context = useMemo((): TreeContext => ({
     pageHref: (id, node) => {
       const p = pages.find((e) => e.id === id);
@@ -105,7 +106,7 @@ function Page({ project, view, book, entry, version, shown, pages, here, to }: {
   const { page, overlay } = q.data;
   return (
     <div className="books-page">
-      <TreeDoc page={version === NEXT ? page : overlay ?? page} context={context} />
+      <TreeDoc page={version === NEXT ? page : overlay ?? page} context={context} pointAt={pointAt} />
       {shown
         ? <SpecPanel project={project} entry={shown} onMoved={(r) => {
           qc.setQueryData(["books", project, "request", r.id], r);

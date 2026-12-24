@@ -1,5 +1,5 @@
 import { MantineProvider } from "@mantine/core";
-import { render } from "@testing-library/react";
+import { fireEvent, render } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import type { TreeNode, TreePage } from "../../api/tree";
@@ -176,5 +176,51 @@ describe("TreeDoc", () => {
     Element.prototype.scrollIntoView = scroll;
     draw(fixture, context(), "#gone");
     expect(scroll).not.toHaveBeenCalled();
+  });
+
+  describe("pointing", () => {
+    const drawPointing = (pointAt: (at: unknown) => void, ...content: TreeNode[]) =>
+      render(
+        <MantineProvider env="test">
+          <MemoryRouter><TreeDoc page={page(...content)} context={context()} pointAt={pointAt} /></MemoryRouter>
+        </MantineProvider>,
+      );
+
+    it("points at a clicked change by its node", () => {
+      const at = vi.fn();
+      const { container } = drawPointing(at, para("n7", text("Old", { type: "del", attrs: { req: "COV-1" } }), text("New", { type: "ins", attrs: { req: "COV-1" } })));
+      fireEvent.mouseUp(container.querySelector("ins.change-ins")!);
+      expect(at).toHaveBeenCalledWith({ request: "COV-1", nodes: ["n7", "n7"] });
+    });
+
+    it("points at a block that is a change by its own node", () => {
+      const at = vi.fn();
+      const { container } = drawPointing(at, { ...para("n7", text("Row")), attrs: { id: "n7", change: "new", req: "COV-1" } });
+      fireEvent.mouseUp(container.querySelector("p.change-new")!);
+      expect(at).toHaveBeenCalledWith({ request: "COV-1", nodes: ["n7", "n7"] });
+    });
+
+    it("points at a selection by its first and last nodes", () => {
+      const at = vi.fn();
+      const { container } = drawPointing(at, para("n7", text("Each release")), para("n8", text("middle")), para("n9", text("Ends here")));
+      const ps = container.querySelectorAll("p");
+      const range = document.createRange();
+      range.setStart(ps[0]!.firstChild!, 5);
+      range.setEnd(ps[2]!.firstChild!, 4);
+      window.getSelection()!.removeAllRanges();
+      window.getSelection()!.addRange(range);
+      fireEvent.mouseUp(ps[2]!);
+      window.getSelection()!.removeAllRanges();
+      expect(at).toHaveBeenCalledOnce();
+      expect(at.mock.calls[0]![0]).toMatchObject({ nodes: ["n7", "n9"] });
+      expect((at.mock.calls[0]![0] as { text: string }).text).toContain("release");
+    });
+
+    it("points at nothing for a click outside a change", () => {
+      const at = vi.fn();
+      const { container } = drawPointing(at, para("n7", text("Plain")));
+      fireEvent.mouseUp(container.querySelector("p")!);
+      expect(at).not.toHaveBeenCalled();
+    });
   });
 });

@@ -11,6 +11,7 @@ import type { BookPage, BookRequest, BooksView, Conversation, RailResponse, Sess
 import { Status } from "../routes/Status";
 import { BootContext } from "../BootContext";
 import { boot } from "../test/render";
+import { serveTree } from "../books/tree/fixtures";
 
 const ticket = (identifier: string, status: string, over: Partial<StatusTicket> = {}): StatusTicket => ({
   identifier, title: `Title of ${identifier}`, url: `https://linear.app/acme/issue/${identifier}`, state: "Todo", status,
@@ -627,5 +628,26 @@ describe("the status view's Board", () => {
     expect(within(chats()).queryByText("architecture/index.md")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Board" }));
     expect(within(chats()).getByText("architecture/index.md")).toBeInTheDocument();
+  });
+
+  it("sends a node point to the agent chats", async () => {
+    serveTree();
+    const sent = serve();
+    const user = userEvent.setup();
+    renderStatus();
+    await screen.findByRole("group", { name: "Jam map" });
+    await user.click(screen.getByRole("button", { name: "Board" }));
+    await within(board()).findByText("Old words.");
+    await user.selectOptions(within(board()).getByRole("combobox", { name: "Spec" }), "COV-1");
+    const row = await waitFor(() => {
+      const el = board().querySelector<HTMLElement>("tr.change-new");
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    fireEvent.mouseUp(within(row).getByText("two"));
+    expect(within(chats()).getByText("COV-1 help/start.md#n7")).toBeInTheDocument();
+    await user.type(within(chats()).getByRole("textbox", { name: "Message j.editor" }), "Is this close?");
+    await user.click(within(chats()).getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(sent).toEqual([{ to: "session:j.editor", body: "Is this close?\n\nPointing at: COV-1 help/start.md#n7" }]));
   });
 });
