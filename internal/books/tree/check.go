@@ -132,6 +132,18 @@ func Check(base Pages, requests []RequestEdits) ([]Problem, map[string]State) {
 		}
 		sort.Strings(st.NotAfter)
 
+		// Content checks run on the edits that applied or went stale, not the malformed ones.
+		ok := RequestEdits{ID: id, After: r.After}
+		for i, e := range r.Edits {
+			if !malformed[i] {
+				ok.Edits = append(ok.Edits, e)
+			}
+		}
+		st.DeadLinks = append(st.DeadLinks, deadLinks(ok, base, goal)...)
+		probs = append(probs, st.DeadLinks...)
+		probs = append(probs, noAlt(ok, goal)...)
+		probs = append(probs, badFront(ok)...)
+
 		for _, p := range probs {
 			if p.Level == "error" {
 				st.Errors++
