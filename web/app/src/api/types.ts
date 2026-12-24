@@ -1103,6 +1103,10 @@ export interface StatusTicket {
   district: string;
   pages: StatusPage[];
   /**
+   * SpecURL is the ticket's own open spec in the Books view, or "".
+   */
+  specUrl: string;
+  /**
    * Changes is the change list of the ticket's own open spec on the block
    * model (never null).
    */
@@ -1206,6 +1210,11 @@ export interface TreeRequestEntry {
   lifecycle: string;
   state?: BookCheck;
   changes: TreeChange[];
+  /**
+   * Added is the pages its add-page edits add, with the ids, paths and
+   * labels the server gave them, and the title of the added doc (never null).
+   */
+  added: TreePageEntry[];
 }
 /**
  * TreeBookPage is GET …/books/pages/{pageID}?v=next|goal|<request id>: a page on the block model.
@@ -1214,6 +1223,25 @@ export interface TreeBookPage {
   page: TreePage; // the as-is page; for a page only the version has, the version's
   overlay?: TreePage; // v=goal or v=<id>: the marked page (tree.MarkPages)
   requests: TreeRequestEntry[]; // open requests that change this page
+  /**
+   * Goal and Base are set with v=<request id>: Goal is the request's goal
+   * page unmarked, Base the page with only the requests in its after
+   * applied (absent for a page the request adds). Page stays the as-is
+   * page (the version's for a page only the version has).
+   */
+  goal?: TreePage;
+  base?: TreePage;
+}
+/**
+ * PublicBookExport is the shape of the <folder>.json asset Jam publishes for
+ * a public book, and of the app's manual/book.json: a mirror of
+ * jam.PublicBookExport, which lives in package jam, so the app's types have it.
+ * Nothing in userui serves it.
+ */
+export interface PublicBookExport {
+  book: TreeBook;
+  pages: TreePage[];
+  files: { [key: string]: string};
 }
 /**
  * TreeBookRequest is GET …/books/requests/{id} on a project on the block

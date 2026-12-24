@@ -9,6 +9,7 @@ import { unmark } from "../render/apply";
 import { parseRequest, strip } from "../render/model";
 import { dirname, join } from "../render/path";
 import { parsePage, walk } from "../render/tree";
+import { treeImagePath } from "../tree/useTreeEdit";
 import { applyRequests } from "../version";
 import { splitFront } from "./markdown";
 
@@ -116,12 +117,8 @@ export function relative(from: string, to: string): string {
 // the book's images/, by its name made safe, kept apart from those taken;
 // and the src the page links it by.
 export function imagePath(book: string, page: string, name: string, taken: (path: string) => boolean): { path: string; src: string } {
-  const safe = name.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^[-.]+/, "") || "image.png";
-  const dot = safe.lastIndexOf(".");
-  const [stem, ext] = dot > 0 ? [safe.slice(0, dot), safe.slice(dot)] : [safe, ""];
-  let file = safe;
-  for (let n = 2; taken(`${book}/images/${file}`); n++) file = `${stem}-${n}${ext}`;
-  return { path: `${book}/images/${file}`, src: relative(dirname(page), `images/${file}`) };
+  const { path } = treeImagePath(book, name, taken);
+  return { path, src: relative(dirname(page), path.slice(book.length + 1)) };
 }
 
 // resolveSrc is the path in its book of an image page (its path in the book)

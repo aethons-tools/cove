@@ -1,6 +1,10 @@
 import type { ReactNode } from "react";
 import { BooksLink } from "./where";
-import type { NavItem } from "./nav";
+
+// NavItem is an entry of a book's nav: a link to a page (path, in the book),
+// or a heading over the items under it. mark says a request adds it ("new")
+// or removes it ("old") in the version shown.
+export type NavItem = { title: string; path?: string; url?: string; items: NavItem[]; mark?: "new" | "old" };
 
 type Menu = (path: string, title: string) => ReactNode;
 

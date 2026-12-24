@@ -2,6 +2,14 @@
 import { describe, expect, it } from "vitest";
 import { cleanPoint, linesOf, pointLabel } from "./point";
 
+describe("node points", () => {
+  it("names a node", () => expect(pointLabel({ request: "COV-1", page: "help/start.md", nodes: ["n7", "n7"] })).toBe("COV-1 help/start.md#n7"));
+  it("names a run of nodes and the text", () => expect(pointLabel({ page: "help/start.md", nodes: ["n7", "n9"], text: "Each release" })).toBe('help/start.md#n7..n9 "Each release"'));
+  it("drops malformed node ids", () => expect(cleanPoint({ page: "a.md", nodes: ["n7", "x y"] })).toEqual({ page: "a.md" }));
+  it("keeps nodes with their text, cleaned", () =>
+    expect(cleanPoint({ request: "COV-1", page: "a.md", nodes: ["n7", "n9"], text: " Each\n release " })).toEqual({ request: "COV-1", page: "a.md", nodes: ["n7", "n9"], text: "Each release" }));
+});
+
 describe("cleanPoint", () => {
   it("keeps lines in order, with their text", () => {
     expect(cleanPoint({ request: "COV-700", page: "help/a.md", lines: [12, 14], text: "  Each\n release " }))

@@ -101,3 +101,12 @@ func TestIcon(t *testing.T) {
 		t.Error("Icon(nope.png): no error")
 	}
 }
+
+func TestManualBookAbsentInThePlaceholder(t *testing.T) {
+	if _, ok := uiassets.ManualBook(); ok {
+		t.Skip("a built export is embedded")
+	}
+	if uiassets.ManualBuilt() {
+		t.Fatal("ManualBuilt without index.html or book.json")
+	}
+}

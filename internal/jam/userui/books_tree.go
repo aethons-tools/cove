@@ -94,7 +94,28 @@ func treeNav(nav []books.NavEntry) []TreeNavEntry {
 // treeRequestEntry is open request id of snap as a list row.
 func treeRequestEntry(snap jam.TreeSnap, id string) TreeRequestEntry {
 	q := snap.Requests[id]
-	return TreeRequestEntry{ID: id, Title: q.Title, Lifecycle: string(q.State), State: bookCheck(q.Check), Changes: nonNil(snap.Changes(id))}
+	return TreeRequestEntry{ID: id, Title: q.Title, Lifecycle: string(q.State), State: bookCheck(q.Check), Changes: nonNil(snap.Changes(id)),
+		Added: addedPages(snap, q)}
+}
+
+// addedPages is the pages q's add-page edits add, titled from the added doc.
+func addedPages(snap jam.TreeSnap, q books.TreeRequest) []TreePageEntry {
+	out := []TreePageEntry{}
+	var goal tree.Pages
+	for _, e := range q.Edits {
+		if e.Op != tree.OpAddPage {
+			continue
+		}
+		if goal == nil {
+			_, goal, _ = snap.Goal(q.ID)
+		}
+		title := ""
+		if pg := goal[e.Page]; pg != nil {
+			title = pg.Title
+		}
+		out = append(out, TreePageEntry{ID: e.Page, Book: e.Book, Path: e.Path, Label: e.Label, Title: title})
+	}
+	return out
 }
 
 // goalOf is the marked pages of version v: "goal" marks every open request, a
@@ -153,6 +174,10 @@ func (h *handler) apiBookTreePage(w http.ResponseWriter, r *http.Request) {
 	}
 	if marked != nil && marked[id] != nil {
 		out.Overlay = marked[id]
+	}
+	if _, isReq := snap.Requests[v]; isReq && v != "goal" && v != "next" {
+		base, goal, _ := snap.Goal(v)
+		out.Goal, out.Base = goal[id], base[id]
 	}
 	for _, rid := range snap.AllOpen() {
 		if slices.ContainsFunc(snap.Changes(rid), func(c tree.Change) bool { return c.Page == id }) {

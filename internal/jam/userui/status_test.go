@@ -784,3 +784,21 @@ func TestStatusTreeSpecStateIsLive(t *testing.T) {
 		t.Errorf("COV-9 = %s, want waiting on its proposed tree spec", tk.Status)
 	}
 }
+
+func TestStatusTicketSpecURL(t *testing.T) {
+	reqs := map[string]books.Request{
+		"COV-9": {ID: "COV-9", State: books.Draft},
+		"COV-8": {ID: "COV-8", State: books.Applied},
+	}
+	issues := []tracker.BoardIssue{
+		{Identifier: "COV-9", Role: tracker.RoleReady},
+		{Identifier: "COV-7", Role: tracker.RoleReady},
+		{Identifier: "COV-8", Role: tracker.RoleReady},
+	}
+	v := statusView(jam.Project{ID: "prj_jam", Name: "jam"}, nil, reqs, map[string]books.Request{}, nil, map[string]StatusPage{}, nil, issues, "COV", time.Now())
+	for id, want := range map[string]string{"COV-9": "/app/user/p/jam/books?v=COV-9", "COV-7": "", "COV-8": ""} {
+		if got := ticketOf(t, v, id).SpecURL; got != want {
+			t.Errorf("%s specUrl = %q, want %q", id, got, want)
+		}
+	}
+}

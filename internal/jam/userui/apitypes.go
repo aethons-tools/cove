@@ -916,6 +916,8 @@ type StatusTicket struct {
 	// District is the district id it stands on, or "_unplaced".
 	District string       `json:"district"`
 	Pages    []StatusPage `json:"pages"`
+	// SpecURL is the ticket's own open spec in the Books view, or "".
+	SpecURL string `json:"specUrl"`
 	// Changes is the change list of the ticket's own open spec on the block
 	// model (never null).
 	Changes  []tree.Change   `json:"changes"`
@@ -1004,6 +1006,9 @@ type TreeRequestEntry struct {
 	Lifecycle string        `json:"lifecycle"`
 	State     *BookCheck    `json:"state,omitempty"`
 	Changes   []tree.Change `json:"changes"`
+	// Added is the pages its add-page edits add, with the ids, paths and
+	// labels the server gave them, and the title of the added doc (never null).
+	Added []TreePageEntry `json:"added"`
 }
 
 // TreeBookPage is GET …/books/pages/{pageID}?v=next|goal|<request id>: a page on the block model.
@@ -1011,6 +1016,22 @@ type TreeBookPage struct {
 	Page     tree.Page          `json:"page"`              // the as-is page; for a page only the version has, the version's
 	Overlay  *tree.Page         `json:"overlay,omitempty"` // v=goal or v=<id>: the marked page (tree.MarkPages)
 	Requests []TreeRequestEntry `json:"requests"`          // open requests that change this page
+	// Goal and Base are set with v=<request id>: Goal is the request's goal
+	// page unmarked, Base the page with only the requests in its after
+	// applied (absent for a page the request adds). Page stays the as-is
+	// page (the version's for a page only the version has).
+	Goal *tree.Page `json:"goal,omitempty"`
+	Base *tree.Page `json:"base,omitempty"`
+}
+
+// PublicBookExport is the shape of the <folder>.json asset Jam publishes for
+// a public book, and of the app's manual/book.json: a mirror of
+// jam.PublicBookExport, which lives in package jam, so the app's types have it.
+// Nothing in userui serves it.
+type PublicBookExport struct {
+	Book  TreeBook          `json:"book"`
+	Pages []tree.Page       `json:"pages"`
+	Files map[string]string `json:"files"`
 }
 
 // TreeBookRequest is GET …/books/requests/{id} on a project on the block
