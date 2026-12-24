@@ -2,6 +2,7 @@ package tree
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -187,5 +188,109 @@ func TestMarkPagesLeavesBaseAlone(t *testing.T) {
 	Goal(base, edits, "R1")
 	if after := jsonOf(t, base); after != before {
 		t.Errorf("base changed")
+	}
+}
+
+func TestToMarkdownMarks(t *testing.T) {
+	base := mkBase()
+	one := func(e ...Edit) *Overlay { return MarkPages(base, []RequestEdits{{ID: "R1", Edits: e}}) }
+	render := func(ov *Overlay, ids bool) string {
+		return ToMarkdown(ov.Pages["p1"], MarkdownOptions{IDs: ids, Marks: ov})
+	}
+	tests := []struct {
+		name string
+		ov   *Overlay
+		ids  bool
+		want string
+	}{
+		{"new block", one(Edit{Op: OpInsert, Page: "p1", After: "n5", Content: ps("n7", "fresh")}), false,
+			"# Title\n\nthe red fox\n\n| x |\n| --- |\n\ngone\n\n:::mf-ins{req=R1}\nfresh\n:::\n"},
+		{"old block", one(Edit{Op: OpDelete, Page: "p1", Node: "n5", Base: Hash(base["p1"].Doc.Content[3])}), false,
+			"# Title\n\nthe red fox\n\n| x |\n| --- |\n\n:::mf-del{req=R1}\ngone\n:::\n"},
+		{"moved block", one(Edit{Op: OpMove, Page: "p1", Node: "n2", After: "n5"}), false,
+			"# Title\n\n| x |\n| --- |\n\ngone\n\n:::mf-move{req=R1}\nthe red fox\n:::\n"},
+		{"attrs only", one(Edit{Op: OpAttrs, Page: "p1", Node: "n1", Attrs: map[string]any{"level": 2},
+			Base: hashAttrs(base["p1"].Doc.Content[0].Attrs, []string{"level"})}), false,
+			":::mf-attrs{req=R1}\n## Title\n:::\n\nthe red fox\n\n| x |\n| --- |\n\ngone\n"},
+		{"inline", one(textEdit("p1", "n2", []*Node{txt("the red fox")}, []*Node{txt("the blue fox")})), false,
+			"# Title\n\nthe :mf-del[red]{req=R1}:mf-ins[blue]{req=R1} fox\n\n| x |\n| --- |\n\ngone\n"},
+		{"table row", one(Edit{Op: OpInsert, Page: "p1", Parent: "n3", After: "n4", Content: row("n8", cell("n80", "y"))}), false,
+			"# Title\n\nthe red fox\n\n| x |\n| --- |\n<!-- mf-ins req=R1 --> | y |\n\ngone\n"},
+		{"new block with ids", one(Edit{Op: OpInsert, Page: "p1", After: "n5", Content: ps("n7", "fresh")}), true,
+			"# Title {#n1}\n\nthe red fox {#n2}\n\n<!-- {#n3} -->\n| {#n4} x {#n40} |\n| --- |\n\ngone {#n5}\n\n:::mf-ins{req=R1}\nfresh {#n7}\n:::\n"},
+		{"inline with ids", one(textEdit("p1", "n2", []*Node{txt("the red fox")}, []*Node{txt("the blue fox")})), true,
+			"# Title {#n1}\n\nthe :mf-del[red]{req=R1}:mf-ins[blue]{req=R1} fox {#n2}\n\n<!-- {#n3} -->\n| {#n4} x {#n40} |\n| --- |\n\ngone {#n5}\n"},
+		{"new page", MarkPages(base, []RequestEdits{{ID: "R1", Edits: []Edit{
+			{Op: OpAddPage, Page: "p2", Book: "arch", Path: "b.md", Content: doc(heading("n9", 1, "B"))}}}}), false, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.name == "new page" {
+				got := ToMarkdown(tt.ov.Pages["p2"], MarkdownOptions{Marks: tt.ov})
+				if want := "<!-- mf-ins-page req=R1 -->\n# B\n"; got != want {
+					t.Errorf("\n got  %q\n want %q", got, want)
+				}
+				return
+			}
+			if got := render(tt.ov, tt.ids); got != tt.want {
+				t.Errorf("\n got  %q\n want %q", got, tt.want)
+			}
+		})
+	}
+
+	t.Run("removed page", func(t *testing.T) {
+		ov := one(Edit{Op: OpRemovePage, Page: "p1", Base: PageHash(base["p1"])})
+		got := render(ov, false)
+		if want := "<!-- mf-del-page req=R1 -->\n# Title\n\nthe red fox\n\n| x |\n| --- |\n\ngone\n"; got != want {
+			t.Errorf("\n got  %q\n want %q", got, want)
+		}
+	})
+
+	t.Run("wrapped blocks nest", func(t *testing.T) {
+		note := blockOf("n7", TypeNote, nil, ps("n8", "inside"))
+		ov := one(Edit{Op: OpInsert, Page: "p1", After: "n5", Content: note})
+		got := render(ov, false)
+		if want := "::::mf-ins{req=R1}\n:::note\ninside\n:::\n::::\n"; !strings.HasSuffix(got, want) {
+			t.Errorf("got %q", got)
+		}
+	})
+
+	t.Run("without marks it is the plain goal", func(t *testing.T) {
+		del := Edit{Op: OpDelete, Page: "p1", Node: "n5", Base: Hash(base["p1"].Doc.Content[3])}
+		edits := []Edit{
+			textEdit("p1", "n2", []*Node{txt("the red fox")}, []*Node{txt("the blue fox")}),
+			{Op: OpInsert, Page: "p1", Parent: "n3", After: "n4", Content: row("n8", cell("n80", "y"))},
+			{Op: OpInsert, Page: "p1", After: "n5", Content: ps("n7", "fresh")},
+			{Op: OpAttrs, Page: "p1", Node: "n1", Attrs: map[string]any{"level": 2}, Base: hashAttrs(base["p1"].Doc.Content[0].Attrs, []string{"level"})},
+			del,
+		}
+		ov := one(edits...)
+		goal, probs := Goal(base, []RequestEdits{{ID: "R1", Edits: edits}}, "R1")
+		if len(probs) != 0 {
+			t.Fatal(probs)
+		}
+		for _, ids := range []bool{false, true} {
+			got := ToMarkdown(ov.Pages["p1"], MarkdownOptions{IDs: ids})
+			if want := ToMarkdown(goal["p1"], MarkdownOptions{IDs: ids}); got != want {
+				t.Errorf("ids=%v\n got  %q\n want %q", ids, got, want)
+			}
+		}
+		// the overlay page itself is left as it was
+		if !strings.Contains(ToMarkdown(ov.Pages["p1"], MarkdownOptions{Marks: ov}), "mf-del") {
+			t.Errorf("marks lost")
+		}
+	})
+}
+
+func TestToMarkdownMarksListItem(t *testing.T) {
+	base := pagesOf(pg("p1", "a.md", doc(bullets("n2", item("n3", ps("n4", "a"))))))
+	ov := MarkPages(base, []RequestEdits{{ID: "R1", Edits: []Edit{
+		{Op: OpInsert, Page: "p1", Parent: "n2", After: "n3", Content: item("n5", ps("n6", "b"))}}}})
+	want := "* a\n* <!-- mf-ins req=R1 --> b\n"
+	if got := ToMarkdown(ov.Pages["p1"], MarkdownOptions{Marks: ov}); got != want {
+		t.Errorf("\n got  %q\n want %q", got, want)
+	}
+	if got, w := ToMarkdown(ov.Pages["p1"], MarkdownOptions{}), "* a\n* b\n"; got != w {
+		t.Errorf("plain: %q", got)
 	}
 }
