@@ -23,12 +23,28 @@ type MarkdownOptions struct {
 	// of its nodes. A page: href it can't resolve, or any page: href when Links
 	// is nil, is written as it is. RelativeLinks is the standard one.
 	Links func(pageID, nodeID string) (string, bool)
+	// Marks renders the page's changes as text, from the overlay's page of the
+	// same id (books-edits.md, "Marking a goal tree"). Nil renders the plain
+	// goal: old blocks and del runs left out, ins runs as plain text.
+	Marks *Overlay
 }
 
 // ToMarkdown writes p as Markdown in cove's house style (books-tree.md,
 // "The Markdown form"). Text is escaped only where it would otherwise parse as
 // markup or as an id tag, so FromMarkdown reads back the same tree.
 func ToMarkdown(p *Page, o MarkdownOptions) string {
+	var pageMark string
+	if o.Marks != nil {
+		if q := o.Marks.Pages[p.ID]; q != nil {
+			p = q
+		}
+		pageMark = pageMarkOf(p)
+	} else if hasOverlay(p.Doc) {
+		var gone bool
+		if p, gone = plainGoal(p); gone {
+			return ""
+		}
+	}
 	w := &writer{p: p, o: o}
 	var out []string
 	if len(p.Front) > 0 {
@@ -46,6 +62,9 @@ func ToMarkdown(p *Page, o MarkdownOptions) string {
 		out = append(out, "")
 	}
 	out = append(out, body...)
+	if pageMark != "" {
+		out = append([]string{pageMark}, out...)
+	}
 	if len(out) == 0 {
 		return ""
 	}
@@ -203,7 +222,7 @@ func paraLike(n *Node) bool { return n.Type == TypeParagraph || n.Type == TypeIm
 // the container's own tag, written right after its marker.
 func (w *writer) blocks(kids []*Node, tight bool, lead string) []string {
 	var out []string
-	if lead != "" && (len(kids) == 0 || !paraLike(kids[0])) {
+	if lead != "" && (len(kids) == 0 || !paraLike(kids[0]) || w.wrapKind(kids[0]) != "") {
 		out = append(out, lead)
 		if len(kids) > 0 && (!tight || !w.interrupts(kids[0])) {
 			out = append(out, "")
@@ -222,11 +241,11 @@ func (w *writer) blocks(kids []*Node, tight bool, lead string) []string {
 			} else {
 				run = 0
 			}
-			if !tight || (endsOpen(kids[i-1]) && !w.interrupts(k)) {
+			if !tight || w.wrapKind(kids[i-1]) != "" || w.wrapKind(k) != "" || (endsOpen(kids[i-1]) && !w.interrupts(k)) {
 				out = append(out, "")
 			}
 		}
-		out = append(out, w.block(k, run%2 == 1, l)...)
+		out = append(out, w.wrap(k, w.block(k, run%2 == 1, l))...)
 	}
 	return out
 }
@@ -343,7 +362,7 @@ func (w *writer) list(n *Node, alt bool) []string {
 				box = "[x] "
 			}
 		}
-		body := w.blocks(it.Content, tight, w.tag(it))
+		body := w.blocks(it.Content, tight, joinSp(w.comment(it), w.tag(it)))
 		var lines []string
 		if len(body) == 0 {
 			lines = []string{strings.TrimRight(marker+" "+box, " ")}
@@ -368,7 +387,9 @@ func (w *writer) table(n *Node) []string {
 		for ci, c := range row.Content {
 			t := w.inline(c.Content, inlineCtx{single: true, cell: true})
 			if ci == 0 {
-				t = joinSp(w.tag(row), t)
+				// The row's mark goes in its first cell, after its tag, so
+				// the row still reads back as a row.
+				t = joinSp(joinSp(w.tag(row), w.comment(row)), t)
 			}
 			cells = append(cells, joinSp(t, w.tag(c)))
 			if ri == 0 {
@@ -506,13 +527,14 @@ func fenceNeed(n *Node) int {
 }
 
 func (w *writer) container(n *Node) []string {
-	colons := strings.Repeat(":", max(3, fenceNeed(n)))
+	inner := w.blocks(n.Content, false, "")
+	colons := strings.Repeat(":", max(3, fenceNeed(n), colonLines(inner)+1))
 	open := colons + n.Type
 	if w.o.IDs && n.ID() != "" {
 		open += "{#" + n.ID() + "}"
 	}
 	out := []string{open}
-	out = append(out, w.blocks(n.Content, false, "")...)
+	out = append(out, inner...)
 	return append(out, colons)
 }
 
@@ -526,9 +548,9 @@ func (w *writer) defList(n *Node) []string {
 				out = append(out, "")
 			}
 			t := w.inline(k.Content, inlineCtx{lineStart: true})
-			out = append(out, strings.Split(joinSp(t, w.tag(k)), "\n")...)
+			out = append(out, strings.Split(joinSp(w.comment(k), joinSp(t, w.tag(k))), "\n")...)
 		case TypeDefinitionDescription:
-			out = append(out, prefix(w.blocks(k.Content, false, w.tag(k)), ": ", "  ")...)
+			out = append(out, prefix(w.blocks(k.Content, false, joinSp(w.comment(k), w.tag(k))), ": ", "  ")...)
 		}
 	}
 	return out
@@ -849,6 +871,9 @@ func (w *writer) delims(m Mark, nodes []*Node, code []bool, i, count int, soFar 
 		return "~~", "~~"
 	case MarkInternalPhrase:
 		return ":internal[", "]"
+	case MarkIns, MarkDel:
+		req, _ := m.Attrs[AttrReq].(string)
+		return ":mf-" + m.Type + "[", "]" + reqAttr(req)
 	case MarkDirective:
 		name, _ := m.Attrs["name"].(string)
 		return ":" + name + "[", "]" + directiveAttrs(m.Attrs["attrs"])
@@ -1129,4 +1154,198 @@ func wwwDot(rs []rune, i int) bool {
 		return false
 	}
 	return i == 3 || !isAlnum(rs[i-4])
+}
+
+// ---- marks ----
+
+// reqAttr is the directive attribute naming a request: {req=R1}.
+func reqAttr(req string) string {
+	for _, r := range req {
+		if !(r < 128 && (unicode.IsLetter(r) || unicode.IsDigit(r) || r == '-' || r == '_' || r == '.')) {
+			return `{req="` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(req) + `"}`
+		}
+	}
+	return "{req=" + req + "}"
+}
+
+// hasOverlay reports whether n or a descendant carries overlay attrs or
+// ins/del marks.
+func hasOverlay(n *Node) bool {
+	if n == nil {
+		return false
+	}
+	if n.Attr(AttrChange) != nil || hasType(n.Marks, MarkIns) || hasType(n.Marks, MarkDel) {
+		return true
+	}
+	for _, c := range n.Content {
+		if hasOverlay(c) {
+			return true
+		}
+	}
+	return false
+}
+
+// plainGoal returns a copy of p as its goal: old blocks and del runs gone,
+// ins marks dropped. gone is true when the page itself is removed.
+func plainGoal(p *Page) (q *Page, gone bool) {
+	if p.Doc.Attr(AttrChange) == ChangeOld {
+		return p, true
+	}
+	q = clonePages(Pages{p.ID: p})[p.ID]
+	var strip func(n *Node)
+	strip = func(n *Node) {
+		kept := n.Content[:0]
+		for _, c := range n.Content {
+			if c.Attr(AttrChange) == ChangeOld || hasType(c.Marks, MarkDel) {
+				continue
+			}
+			c.Marks = withoutMark(c.Marks, MarkIns)
+			strip(c)
+			kept = append(kept, c)
+		}
+		n.Content = kept
+	}
+	strip(q.Doc)
+	return q, false
+}
+
+// pageMarkOf is the comment that opens a new or removed page.
+func pageMarkOf(p *Page) string {
+	req, _ := p.Doc.Attr(AttrReq).(string)
+	switch p.Doc.Attr(AttrChange) {
+	case ChangeNew:
+		return "<!-- mf-ins-page req=" + req + " -->"
+	case ChangeOld:
+		return "<!-- mf-del-page req=" + req + " -->"
+	}
+	return ""
+}
+
+// markKind is the suffix of the mf- mark that shows n's change: ins, del,
+// move or attrs; "" for a node with no change to show. A changed node whose
+// own text carries its request's ins or del runs shows those runs instead.
+// A changed raw block is "replace": its old form whole, then its new.
+func (w *writer) markKind(n *Node) string {
+	if w.o.Marks == nil {
+		return ""
+	}
+	req, _ := n.Attr(AttrReq).(string)
+	switch n.Attr(AttrChange) {
+	case ChangeNew:
+		return MarkIns
+	case ChangeOld:
+		return MarkDel
+	case ChangeMoved:
+		return "move"
+	case ChangeChanged:
+		if rawBlock(n) {
+			return markReplace
+		}
+		for _, c := range n.Content {
+			for _, m := range c.Marks {
+				if r, _ := m.Attrs[AttrReq].(string); (m.Type == MarkIns || m.Type == MarkDel) && r == req {
+					return ""
+				}
+			}
+		}
+		return "attrs"
+	}
+	return ""
+}
+
+// unwrappable are the nodes a ::: container can't wrap inside their parent.
+func unwrappable(typ string) bool {
+	switch typ {
+	case TypeTableRow, TypeListItem, TypeDefinitionTerm, TypeDefinitionDescription:
+		return true
+	}
+	return false
+}
+
+// wrapKind is markKind for a block that a container wraps.
+func (w *writer) wrapKind(n *Node) string {
+	if unwrappable(n.Type) {
+		return ""
+	}
+	return w.markKind(n)
+}
+
+// comment is the comment form of a mark, for the nodes a container can't wrap.
+func (w *writer) comment(n *Node) string {
+	if !unwrappable(n.Type) {
+		return ""
+	}
+	k := w.markKind(n)
+	if k == "" {
+		return ""
+	}
+	req, _ := n.Attr(AttrReq).(string)
+	return "<!-- mf-" + k + " req=" + req + " -->"
+}
+
+// colonLines is the longest colon fence that starts a line of lines.
+func colonLines(lines []string) int {
+	longest := 0
+	for _, l := range lines {
+		longest = max(longest, fenceRun(l, ':'))
+	}
+	return longest
+}
+
+// markReplace is markKind's kind for a changed raw block.
+const markReplace = "replace"
+
+// wrap puts the lines of block n in its mf- container, when it has a change.
+// A raw block is written plain, without its ins and del runs; a changed one
+// is its old form in mf-del, then its new form in mf-ins.
+func (w *writer) wrap(n *Node, lines []string) []string {
+	k := w.wrapKind(n)
+	if k == "" {
+		return lines
+	}
+	req, _ := n.Attr(AttrReq).(string)
+	if rawBlock(n) {
+		lines = w.block(rawSide(n, false), false, "")
+		if k == markReplace {
+			old := wrapLines(MarkDel, req, w.block(rawSide(n, true), false, ""))
+			return append(append(old, ""), wrapLines(MarkIns, req, lines)...)
+		}
+	}
+	return wrapLines(k, req, lines)
+}
+
+// wrapLines puts lines in an mf-k container for req.
+func wrapLines(k, req string, lines []string) []string {
+	colons := strings.Repeat(":", max(3, colonLines(lines)+1))
+	out := append([]string{colons + "mf-" + k + reqAttr(req)}, lines...)
+	return append(out, colons)
+}
+
+// rawSide is raw block n as it was (old) or is now, without overlay attrs
+// or marks: the old side has n's attrs before its change and no id, and
+// leaves out ins runs; the new side leaves out del runs.
+func rawSide(n *Node, old bool) *Node {
+	c := &Node{Type: n.Type, Attrs: map[string]any{}}
+	attrs := n.Attrs
+	if was, ok := n.Attr(AttrWas).(map[string]any); ok && old {
+		attrs = was
+	}
+	for k, v := range attrs {
+		switch k {
+		case AttrChange, AttrReq, AttrWas:
+		case "id":
+			if !old {
+				c.Attrs[k] = v
+			}
+		default:
+			c.Attrs[k] = v
+		}
+	}
+	for _, t := range n.Content {
+		if old && hasType(t.Marks, MarkIns) || !old && hasType(t.Marks, MarkDel) {
+			continue
+		}
+		c.Content = append(c.Content, &Node{Type: t.Type, Text: t.Text})
+	}
+	return c
 }
