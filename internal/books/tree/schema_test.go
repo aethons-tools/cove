@@ -25,7 +25,7 @@ func TestNewNodeFillsDefaults(t *testing.T) {
 		{TypeTableHeader, map[string]any{"id": "n1"}, map[string]any{"id": "n1", "align": nil}},
 		{TypeTableCell, map[string]any{"id": "n1"}, map[string]any{"id": "n1", "align": nil}},
 		{TypeCodeBlock, map[string]any{"id": "n1"}, map[string]any{"id": "n1", "language": ""}},
-		{TypeDiagram, map[string]any{"id": "n1"}, map[string]any{"id": "n1"}},
+		{TypeDiagram, map[string]any{"id": "n1"}, map[string]any{"id": "n1", "alt": ""}},
 		{TypeImage, map[string]any{"id": "n1", "src": "a.png"}, map[string]any{"id": "n1", "src": "a.png", "alt": nil, "title": nil}},
 		{TypeNote, map[string]any{"id": "n1"}, map[string]any{"id": "n1"}},
 		{TypeInternal, map[string]any{"id": "n1"}, map[string]any{"id": "n1"}},
