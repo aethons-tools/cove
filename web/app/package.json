@@ -27,7 +27,7 @@
     "github-slugger": "2.0.0",
     "hast-util-raw": "9.2.2",
     "hast-util-to-jsx-runtime": "2.3.7",
-    "mermaid": "11.17.2",
+    "mermaid": "13.0.0",
     "prosemirror-commands": "1.7.3",
     "prosemirror-history": "1.5.3",
     "prosemirror-keymap": "1.2.3",
