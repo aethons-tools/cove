@@ -25,8 +25,9 @@ type TreeSet struct {
 // every request, open or closed. ids gives every id. Error-level problems mean
 // the set mustn't be switched.
 //
-// This part converts the books: their settings, as-is pages, nav and files,
-// and checks that every page renders back to the text it came from.
+// It converts the books (their settings, as-is pages, nav and files), checks
+// that every page renders back to the text it came from, and turns each
+// request into a TreeRequest (requestsToTree).
 func MarksToTree(set Set, ids tree.IDs) (TreeSet, []tree.Problem) {
 	var out TreeSet
 	var problems []tree.Problem
@@ -111,6 +112,11 @@ func MarksToTree(set Set, ids tree.IDs) (TreeSet, []tree.Problem) {
 	for _, p := range list {
 		out.Pages = append(out.Pages, *p)
 	}
+
+	// 7. Requests.
+	reqs, found2 := requestsToTree(set, out, ids)
+	out.Requests = reqs
+	problems = append(problems, found2...)
 	return out, problems
 }
 
