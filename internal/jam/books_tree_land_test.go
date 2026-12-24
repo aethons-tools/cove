@@ -239,9 +239,22 @@ func TestTreeLandRebasesAfterChain(t *testing.T) {
 	}
 	f.treeReq("B", []string{"A"}, tree.Diff(withA, goal))
 	f.sevenReq(nil, f.reword(2, "Log in first.")...) // C lands
+	bEdits, before := f.treeRequest("B").Edits, f.snap()
 	f.landTree("ACME-7")
 
 	b := f.treeRequest("B")
+	// Rebasing B's edits from before the landing to after it, over the
+	// after-chain (A's insert, itself rebased), is clean. Over the bare as-is
+	// (the mistake decision 6 rules out) A's node is missing and B is stale.
+	after := f.snap()
+	oldBase, _ := before.Base("B")
+	newBase, _ := after.Base("B")
+	if _, probs := tree.Rebase(bEdits, oldBase, newBase); len(probs) > 0 {
+		t.Errorf("rebasing B over its after-chain: problems %+v", probs)
+	}
+	if _, probs := tree.Rebase(bEdits, before.AsIs, after.AsIs); len(probs) == 0 {
+		t.Error("rebasing B over the bare as-is is clean; the test no longer tells the two apart")
+	}
 	if b.Check == nil || len(b.Check.Stale) > 0 {
 		t.Errorf("B's Check = %+v; want no stale", b.Check)
 	}
