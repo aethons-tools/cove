@@ -2472,6 +2472,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// max-concurrent is the Allocator's fallback for its (project, role).
 	reqs := newRequisitionerSet(st, trackers, units, sup, nil, serveTrackerOpener(st, trackers, cfg.demandSet(st), storeCreds, trackerGates), log)
 	reqs.signals, reqs.labels, reqs.requests = signalBus, labels, jam.ModelRequests{Marks: bookStore, Trees: bookStore}
+	reqs.briefs = bookRequests
 	// A request's build: its first unit to start moves it to building
 	// (usage/jam/books-lifecycle.md, "The states").
 	(&jam.RequestBuilds{Units: units, Books: jam.ModelRequests{Marks: bookStore, Trees: bookStore}, Trees: bookStore, Locks: booksLocks, Log: log}).Follow(context.Background(), signalBus)
