@@ -291,7 +291,11 @@ func withBody(n *Node) *Node {
 	return n
 }
 
-var infoAlt = regexp.MustCompile(`\balt="([^"]*)"`)
+// infoAlt is a diagram's alt in its fence info: alt="…", where \" and \\
+// stand for " and \.
+var infoAlt = regexp.MustCompile(`\balt="((?:[^"\\]|\\.)*)"`)
+
+var altEscape = regexp.MustCompile(`\\(.)`)
 
 func (c *converter) block(b *anchors.Block) *Node {
 	switch b.Kind {
@@ -466,7 +470,7 @@ func (c *converter) code(b *anchors.Block) *Node {
 	if lang == "mermaid" {
 		alt := ""
 		if m := infoAlt.FindStringSubmatch(info); m != nil {
-			alt = m[1]
+			alt = altEscape.ReplaceAllString(m[1], "$1")
 		}
 		n := NewNode(TypeDiagram, map[string]any{"alt": alt}, content...)
 		setID(n, id)

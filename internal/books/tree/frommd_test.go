@@ -108,6 +108,7 @@ func TestFromMarkdown(t *testing.T) {
 		{"go code", "```go\nx := 1\n```\n", `[{"type":"code_block","attrs":{"id":"n2","language":"go"},"content":[{"type":"text","text":"x := 1"}]}]`},
 		{"mermaid", "```mermaid\ngraph TD\n```\n", `[{"type":"diagram","attrs":{"id":"n2","alt":""},"content":[{"type":"text","text":"graph TD"}]}]`},
 		{"mermaid with alt", "```mermaid alt=\"A flow\"\ngraph TD\n```\n", `[{"type":"diagram","attrs":{"id":"n2","alt":"A flow"},"content":[{"type":"text","text":"graph TD"}]}]`},
+		{"mermaid with quoted alt", "```mermaid alt=\"say \\\"hi\\\"\"\ngraph TD\n```\n", `[{"type":"diagram","attrs":{"id":"n2","alt":"say \"hi\""},"content":[{"type":"text","text":"graph TD"}]}]`},
 		{"image", "![A](../images/x.png \"T\")\n", `[{"type":"image","attrs":{"id":"n2","src":"images/x.png","alt":"A","title":"T"}}]`},
 		{"external image", "![](https://x/y.png)\n", `[{"type":"image","attrs":{"id":"n2","src":"https://x/y.png","alt":null,"title":null}}]`},
 		{"note in internal", "::::internal\n:::note\nx\n:::\n::::\n", `[{"type":"internal","attrs":{"id":"n2"},"content":[

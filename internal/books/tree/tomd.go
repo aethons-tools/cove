@@ -123,7 +123,61 @@ func (w *writer) interrupts(n *Node) bool {
 	case TypeOrderedList:
 		return startOf(n) == 1
 	case TypeHTMLBlock:
-		return strings.HasPrefix(n.AttrString("raw"), "<!--")
+		return htmlInterrupts(n.AttrString("raw"))
+	}
+	return false
+}
+
+// htmlBlockTags are the tag names that start a CommonMark HTML block of type 6.
+var htmlBlockTags = map[string]bool{}
+
+func init() {
+	for _, t := range strings.Fields(`address article aside base basefont blockquote body caption center col
+		colgroup dd details dialog dir div dl dt fieldset figcaption figure footer form frame frameset
+		h1 h2 h3 h4 h5 h6 head header hr html iframe legend li link main menu menuitem nav noframes ol
+		optgroup option p param search section summary table tbody td tfoot th thead title tr track ul`) {
+		htmlBlockTags[t] = true
+	}
+}
+
+// htmlInterrupts reports whether raw starts a CommonMark HTML block of type 1
+// to 6, the types that can interrupt a paragraph.
+func htmlInterrupts(raw string) bool {
+	low := strings.ToLower(raw)
+	for _, p := range []string{"<!--", "<?", "<![cdata["} {
+		if strings.HasPrefix(low, p) {
+			return true
+		}
+	}
+	if len(low) > 2 && low[1] == '!' && low[2] >= 'a' && low[2] <= 'z' {
+		return low[0] == '<'
+	}
+	if !strings.HasPrefix(low, "<") {
+		return false
+	}
+	name := strings.TrimPrefix(low[1:], "/")
+	end := 0
+	for end < len(name) && (name[end] >= 'a' && name[end] <= 'z' || name[end] >= '0' && name[end] <= '9') {
+		end++
+	}
+	rest := name[end:]
+	tag := name[:end]
+	ends := func(cs ...string) bool {
+		if rest == "" || rest[0] == ' ' || rest[0] == '\t' || rest[0] == '\n' || rest[0] == '>' {
+			return true
+		}
+		for _, c := range cs {
+			if strings.HasPrefix(rest, c) {
+				return true
+			}
+		}
+		return false
+	}
+	switch {
+	case !strings.HasPrefix(low, "</") && (tag == "script" || tag == "pre" || tag == "style" || tag == "textarea"):
+		return ends()
+	case htmlBlockTags[tag]:
+		return ends("/>")
 	}
 	return false
 }
@@ -348,18 +402,14 @@ func (w *writer) code(n *Node) []string {
 	}
 	fence := 3
 	for _, l := range lines {
-		run := 0
-		for run < len(l) && l[run] == '`' {
-			run++
-		}
-		fence = max(fence, run+1)
+		fence = max(fence, fenceRun(l, '`')+1)
 	}
 	f := strings.Repeat("`", fence)
 	info := n.AttrString("language")
 	if n.Type == TypeDiagram {
 		info = "mermaid"
 		if alt := n.AttrString("alt"); alt != "" {
-			info += ` alt="` + alt + `"`
+			info += ` alt="` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(alt) + `"`
 		}
 	}
 	out := []string{strings.TrimRight(f+fenceInfo(info, w.tag(n)), " ")}
@@ -375,15 +425,26 @@ func fenceInfo(info, tag string) string {
 	return joinSp(info, tag)
 }
 
-// colonRun is the longest run of colons at the start of a line of s.
+// fenceRun is the run of ch that starts l after up to 3 spaces of indent: a
+// fence line may be indented that far and still close a fence.
+func fenceRun(l string, ch byte) int {
+	i := 0
+	for i < 3 && i < len(l) && l[i] == ' ' {
+		i++
+	}
+	run := 0
+	for i+run < len(l) && l[i+run] == ch {
+		run++
+	}
+	return run
+}
+
+// colonRun is the longest run of colons at the start of a line of s, after up
+// to 3 spaces of indent.
 func colonRun(s string) int {
 	longest := 0
 	for _, l := range strings.Split(s, "\n") {
-		run := 0
-		for run < len(l) && l[run] == ':' {
-			run++
-		}
-		longest = max(longest, run)
+		longest = max(longest, fenceRun(l, ':'))
 	}
 	return longest
 }
@@ -635,17 +696,18 @@ func (w *writer) inline(nodes []*Node, c inlineCtx) string {
 		})
 		for _, m := range toOpen {
 			open, closer := w.delims(m, nodes, code, i, runLen(m, i), b.String())
+			closer = cellPipes(closer, c)
 			b.WriteString(open)
 			stack = append(stack, openMark{m, closer})
 		}
 		more := i < n-1
 		switch {
 		case nd.Type != TypeText:
-			b.WriteString(w.other(nd, c))
+			b.WriteString(cellPipes(w.other(nd, c), c))
 		case code[i]:
 			b.WriteString(codeSpan(nd.Text, c))
 		case bare[i]:
-			b.WriteString(nd.Text)
+			b.WriteString(cellPipes(nd.Text, c))
 		default:
 			s := b.String()
 			var prev rune
@@ -660,6 +722,16 @@ func (w *writer) inline(nodes []*Node, c inlineCtx) string {
 		b.WriteString(stack[j].close)
 	}
 	return b.String()
+}
+
+// cellPipes escapes the | in syntax written inside a table cell (inline HTML,
+// link targets and titles, directive attrs): GFM splits the row at a bare |
+// before it reads the inlines, and turns \| back into |.
+func cellPipes(s string, c inlineCtx) string {
+	if !c.cell {
+		return s
+	}
+	return strings.ReplaceAll(s, "|", `\|`)
 }
 
 func hasType(ms []Mark, typ string) bool {

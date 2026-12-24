@@ -61,6 +61,11 @@ func TestToMarkdown(t *testing.T) {
 		{"inline html", "a <b>c</b>\n", "a <b>c</b> {#n2}\n"},
 		{"image", "![Alt](../images/x.png \"T\")\n\n![](https://x.com/y.png)\n", "![Alt](../images/x.png \"T\") {#n2}\n\n![](https://x.com/y.png) {#n3}\n"},
 		{"empty item", "*\n* a\n", "<!-- {#n2} -->\n* {#n3}\n* {#n4} a {#n5}\n"},
+		{"cell inline html pipe", "| a |\n| --- |\n| <span title=\"x\\|y\">z</span> |\n", "<!-- {#n2} -->\n| {#n3} a {#n4} |\n| --- |\n| {#n5} <span title=\"x\\|y\">z</span> {#n6} |\n"},
+		{"cell link pipe", "| a |\n| --- |\n| [l](http://x/a\\|b \"t\\|u\") |\n", "<!-- {#n2} -->\n| {#n3} a {#n4} |\n| --- |\n| {#n5} [l](http://x/a\\|b \"t\\|u\") {#n6} |\n"},
+		{"cell bare url pipe", "| a |\n| --- |\n| http://x/a\\|b |\n", "<!-- {#n2} -->\n| {#n3} a {#n4} |\n| --- |\n| {#n5} http://x/a\\|b {#n6} |\n"},
+		{"tight item with html", "* a\n  <div>x</div>\n* b\n", "<!-- {#n2} -->\n* {#n3} a {#n4}\n  <!-- {#n5} -->\n  <div>x</div>\n* {#n6} b {#n7}\n"},
+		{"diagram alt with quotes", "```mermaid alt=\"say \\\"hi\\\" \\\\o/\"\nflowchart TD\n```\n", "```mermaid alt=\"say \\\"hi\\\" \\\\o/\" {#n2}\nflowchart TD\n```\n"},
 		{"rule that is first", "***\n\na\n", "<!-- {#n2} -->\n---\n\na {#n3}\n"},
 	}
 	for _, tt := range tests {
@@ -204,6 +209,32 @@ func TestToMarkdownFencesOutlastTheirContent(t *testing.T) {
 		back := parse(t, want)
 		if got := back.Doc.Content[0].Content[0].Text; got != "a\n```\nb\n````x" {
 			t.Fatalf("reads back as %q", got)
+		}
+	})
+	t.Run("indented backticks", func(t *testing.T) {
+		for _, text := range []string{"a\n   ```\nb", "a\n  ````\nb", " ```"} {
+			p := handPage(code("n1", text))
+			md := ToMarkdown(p, MarkdownOptions{})
+			back := parse(t, md)
+			if len(back.Doc.Content) != 1 || back.Doc.Content[0].Content[0].Text != text {
+				t.Fatalf("%q written as %q reads back as %s", text, md, pageJSON(t, back))
+			}
+		}
+		md := ToMarkdown(handPage(code("n1", "   ```")), MarkdownOptions{})
+		if want := "````\n   ```\n````\n"; md != want {
+			t.Fatalf("got %q, want %q", md, want)
+		}
+	})
+	t.Run("indented colons in code in a note", func(t *testing.T) {
+		p := handPage(withID("n1", NewNode(TypeNote, nil, code("n2", "x\n   :::\ny"))))
+		want := "::::note\n```\nx\n   :::\ny\n```\n::::\n"
+		if got := ToMarkdown(p, MarkdownOptions{}); got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+		back := parse(t, want)
+		n := back.Doc.Content[0]
+		if len(back.Doc.Content) != 1 || n.Type != TypeNote || len(n.Content) != 1 || n.Content[0].Content[0].Text != "x\n   :::\ny" {
+			t.Fatalf("reads back as %s", pageJSON(t, back))
 		}
 	})
 	t.Run("internal around note", func(t *testing.T) {
