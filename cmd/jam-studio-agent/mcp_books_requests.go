@@ -26,7 +26,8 @@ type requestCreateIn struct {
 type requestEditIn struct {
 	ID      string          `json:"id" jsonschema:"the request's id, such as COV-1000"`
 	Version int             `json:"version" jsonschema:"the request's version you read, from request_read; Jam refuses the edit when the request has moved on"`
-	Ops     []requestEditOp `json:"ops" jsonschema:"the ops, applied in order: all of them, or none"`
+	Ops     []requestEditOp `json:"ops,omitempty" jsonschema:"the ops, applied in order: all of them, or none; each call needs ops or edits"`
+	Edits   []treeEdit      `json:"edits,omitempty" jsonschema:"block model: edits by node id, as editOps describes them, forwarded as they are; applied after ops"`
 }
 
 // requestEditOp is one op, as books-lifecycle.md's ops table has it; Jam
@@ -34,6 +35,8 @@ type requestEditIn struct {
 type requestEditOp struct {
 	Op        string    `json:"op" jsonschema:"page, change, insert, delete, drop, front, add-page, remove-page, add-file, or fields"`
 	Page      string    `json:"page,omitempty" jsonschema:"page, change, insert, delete, drop, front: the page's path under metafore/books/"`
+	Node      string    `json:"node,omitempty" jsonschema:"block model, drop: the node whose edits to take out"`
+	Book      string    `json:"book,omitempty" jsonschema:"block model, drop: the book whose nav edit to take out"`
 	Field     string    `json:"field,omitempty" jsonschema:"front: the front-matter field to set or delete"`
 	Path      string    `json:"path,omitempty" jsonschema:"add-page, remove-page, add-file: the path under metafore/books/"`
 	Find      string    `json:"find,omitempty" jsonschema:"change, insert, delete, drop: text that occurs once in the page's text (with in: once in the text that request adds)"`
@@ -46,6 +49,12 @@ type requestEditOp struct {
 	After     *[]string `json:"after,omitempty" jsonschema:"fields: the requests this one is written after"`
 }
 
+// treeEdit is one block-model edit, forwarded as the agent wrote it (Jam's
+// tree.Edit validates it, so the tool doesn't pin its schema twice). It is a
+// map, not a json.RawMessage, because the SDK infers a []byte schema for the
+// latter and refuses an object.
+type treeEdit map[string]any
+
 type specIn struct {
 	Item string `json:"item" jsonschema:"the work item: its tracker key, such as COV-1000, or its wrk_ id"`
 }
@@ -53,7 +62,8 @@ type specIn struct {
 type specEditIn struct {
 	Item    string          `json:"item" jsonschema:"the work item: its tracker key, such as COV-1000, or its wrk_ id"`
 	Version int             `json:"version" jsonschema:"the spec's version you read, from spec_read; 0 for an item with no spec yet. Jam refuses the edit when the spec has moved on"`
-	Ops     []requestEditOp `json:"ops" jsonschema:"the ops, applied in order: all of them, or none"`
+	Ops     []requestEditOp `json:"ops,omitempty" jsonschema:"the ops, applied in order: all of them, or none; each call needs ops or edits"`
+	Edits   []treeEdit      `json:"edits,omitempty" jsonschema:"block model: edits by node id, as editOps describes them, forwarded as they are; applied after ops"`
 }
 
 type requestIDIn struct {
@@ -88,6 +98,15 @@ func (c *messagingClient) booksPost(ctx context.Context, tool, path string, body
 	return textResult(string(resp)), nil, nil
 }
 
+// editBody is an edit's body on the wire.
+func editBody(version int, ops []requestEditOp, edits []treeEdit) any {
+	return struct {
+		Version int             `json:"version"`
+		Ops     []requestEditOp `json:"ops,omitempty"`
+		Edits   []treeEdit      `json:"edits,omitempty"`
+	}{version, ops, edits}
+}
+
 // requestPath is /squawks/books/requests/{id}/{verb}, or an error the agent
 // reads.
 func requestPath(id, verb string) (string, error) {
@@ -115,7 +134,12 @@ const editOps = "Ops: {op: page, page, text} the whole page with the spec applie
 	"change, insert, and delete take in: <request> for a request in after, to edit the text it adds; " +
 	"{op: drop, page, find} drops the spec's mark that find is in (an mf-del's text stays, an mf-ins goes with its text); " +
 	"{op: front, page, field, text} sets a front-matter field to text, a YAML value, or deletes it when text is null or left out (change, insert, and delete refuse front matter); " +
-	"{op: add-page, path, text}; {op: remove-page, path}; {op: add-file, path, data (base64)}; {op: fields, title?, changelog?, after?}."
+	"{op: add-page, path, text}; {op: remove-page, path}; {op: add-file, path, data (base64)}; {op: fields, title?, changelog?, after?}. " +
+	"On the block model, edits go by node id: insert {page, parent, after, content}, delete {page, node}, move {page, node, parent, after}, text {page, node, now}, attrs {page, node, attrs}, " +
+	"and nav {book, nav}, which sets a book's whole nav when the request lands (base may be left out: Jam fills it). " +
+	"{op: page} takes Markdown with ids: true tags, where an untagged block is new and a missing tag is a delete. " +
+	"{op: drop, node} takes a node's edits out and {op: drop, book} the book's nav edit; in isn't used. " +
+	"A page the request adds joins the end of its book's nav at landing without a nav edit."
 
 func addBookRequestTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 	mcp.AddTool(s, &mcp.Tool{
@@ -146,13 +170,10 @@ func addBookRequestTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 		if err != nil {
 			return nil, nil, err
 		}
-		if len(in.Ops) == 0 {
-			return nil, nil, errors.New("spec_edit needs ops")
+		if len(in.Ops) == 0 && len(in.Edits) == 0 {
+			return nil, nil, errors.New("spec_edit needs ops or edits")
 		}
-		return client.booksPost(ctx, "spec_edit", path, struct {
-			Version int             `json:"version"`
-			Ops     []requestEditOp `json:"ops"`
-		}{in.Version, in.Ops})
+		return client.booksPost(ctx, "spec_edit", path, editBody(in.Version, in.Ops, in.Edits))
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "spec_propose",
@@ -203,13 +224,10 @@ func addBookRequestTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 		if err != nil {
 			return nil, nil, err
 		}
-		if len(in.Ops) == 0 {
-			return nil, nil, errors.New("request_edit needs ops")
+		if len(in.Ops) == 0 && len(in.Edits) == 0 {
+			return nil, nil, errors.New("request_edit needs ops or edits")
 		}
-		return client.booksPost(ctx, "request_edit", path, struct {
-			Version int             `json:"version"`
-			Ops     []requestEditOp `json:"ops"`
-		}{in.Version, in.Ops})
+		return client.booksPost(ctx, "request_edit", path, editBody(in.Version, in.Ops, in.Edits))
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "request_propose",
