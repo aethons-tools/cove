@@ -1,0 +1,254 @@
+package books
+
+import (
+	"fmt"
+	"slices"
+	"sort"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/aethons-tools/cove/internal/books/anchors"
+	"github.com/aethons-tools/cove/internal/books/tree"
+)
+
+// TreeSet is a project's books as MarksToTree gives them, what SwitchToTree stores.
+type TreeSet struct {
+	Books    []TreeBook
+	Pages    []tree.Page   // sorted by book, then path
+	Files    []File        // Path is "<folder>/<path in the book>"
+	Requests []TreeRequest // sorted by id
+}
+
+// MarksToTree is the one-time move of a marks set onto block trees
+// (books.md, "The block model"; the design's "Conversion"). set.Requests holds
+// every request, open or closed. ids gives every id. Error-level problems mean
+// the set mustn't be switched.
+//
+// It converts the books (their settings, as-is pages, nav and files), checks
+// that every page renders back to the text it came from, and turns each
+// request into a TreeRequest (requestsToTree).
+func MarksToTree(set Set, ids tree.IDs) (TreeSet, []tree.Problem) {
+	var out TreeSet
+	var problems []tree.Problem
+	bookFiles := slices.Clone(set.Books)
+	sort.SliceStable(bookFiles, func(i, j int) bool { return bookFiles[i].Folder < bookFiles[j].Folder })
+
+	// 1. Books.
+	for _, b := range bookFiles {
+		file := b.Folder + "/" + BookConfigFile
+		cfg, findings := ParseBookConfig(file, b.Config)
+		for _, f := range findings {
+			problems = append(problems, tree.Problem{Level: "error", Code: "bad-book", Message: file + ": " + f.Message})
+		}
+		out.Books = append(out.Books, TreeBook{
+			Folder: b.Folder, Name: cfg.Name, Title: BookTitle(b.Book), Label: b.Label,
+			InternalAreas: internalAreas(b.Book),
+		})
+	}
+
+	// 2. Pages, pass 1: each as-is page, its links as written.
+	var srcs []pageText
+	for _, b := range bookFiles {
+		isPage, files := BookPages(b.Book), sortedFiles(b.Files)
+		for _, f := range files {
+			if isPage(f.Path) {
+				srcs = append(srcs, pageText{b.Folder, f.Path, b.Label, anchors.StripMarks(string(f.Data))})
+			}
+		}
+	}
+	list, pages, found := parseTreePages(srcs, ids)
+	problems = append(problems, found...)
+
+	// 3. Pages, pass 2: links to page ids.
+	resolver := tree.PagesResolver(pages)
+	for _, p := range list {
+		problems = append(problems, prefixed(p, tree.ResolveLinks(p, resolver))...)
+	}
+
+	for i, b := range bookFiles {
+		// 4. Nav.
+		navs := NavFiles(b.Book)
+		byPath := map[string]File{}
+		for _, f := range b.Files {
+			byPath[f.Path] = f
+		}
+		for _, f := range sortedFiles(b.Files) {
+			if IsNav(f.Path) && !slices.Contains(navs, f.Path) {
+				problems = append(problems, tree.Problem{Level: "info", Code: "nav-entry",
+					Message: fmt.Sprintf("%s/%s: book.yml doesn't name this nav file, so it is dropped", b.Folder, f.Path)})
+			}
+		}
+		for _, navPath := range navs {
+			f, ok := byPath[navPath]
+			if !ok {
+				continue
+			}
+			entries, navProblems := navEntries(b.Folder, navPath, anchors.StripMarks(string(f.Data)), resolver, pages)
+			out.Books[i].Nav = append(out.Books[i].Nav, entries...)
+			problems = append(problems, navProblems...)
+		}
+
+		// 5. Files.
+		isPage := BookPages(b.Book)
+		for _, f := range sortedFiles(b.Files) {
+			switch {
+			case f.Path == BookConfigFile || f.Path == ".manifest" || IsNav(f.Path) || slices.Contains(navs, f.Path):
+				continue
+			case IsPage(f.Path) && !isPage(f.Path):
+				problems = append(problems, tree.Problem{Level: "info", Code: "excluded-page",
+					Message: fmt.Sprintf("%s/%s: the book excludes this page, so it is kept as a file", b.Folder, f.Path)})
+			case isPage(f.Path):
+				continue
+			}
+			out.Files = append(out.Files, File{Path: b.Folder + "/" + f.Path, Data: f.Data})
+		}
+	}
+
+	// 6. Round trip.
+	for i, p := range list {
+		problems = append(problems, roundTripErrors(p, srcs[i].text, resolver, pages)...)
+	}
+	for _, p := range list {
+		out.Pages = append(out.Pages, *p)
+	}
+
+	// 7. Requests.
+	reqs, found2 := requestsToTree(set, out, ids)
+	out.Requests = reqs
+	problems = append(problems, found2...)
+	return out, problems
+}
+
+// pageText is one as-is page's text: the source of a tree page.
+type pageText struct {
+	book, path, label, text string
+}
+
+// parseTreePages converts each page's text, in order, with its links as
+// written, and gives the pages their frozen labels. It returns them in
+// order and by id, with FromMarkdown's problems.
+func parseTreePages(srcs []pageText, ids tree.IDs) ([]*tree.Page, tree.Pages, []tree.Problem) {
+	var list []*tree.Page
+	pages := tree.Pages{}
+	var problems []tree.Problem
+	for _, s := range srcs {
+		p, found := tree.FromMarkdown(s.book, s.path, s.text, ids, nil)
+		p.Label = PageLabel(s.label, s.path, s.text)
+		list = append(list, p)
+		pages[p.ID] = p
+		problems = append(problems, prefixed(p, found)...)
+	}
+	return list, pages, problems
+}
+
+// roundTripErrors renders p back and compares it with text (the design's
+// "Conversion", step 3). Each problem tree.RoundTrip gives keeps its code,
+// is raised to an error, and starts its message with the page's
+// <folder>/<path>: a reformat a person may accept elsewhere (round-trip-text)
+// blocks the switch here.
+func roundTripErrors(p *tree.Page, text string, resolver tree.LinkResolver, pages tree.Pages) []tree.Problem {
+	found := tree.RoundTrip(text, p, resolver, tree.MarkdownOptions{Links: tree.RelativeLinks(p, pages)})
+	for i := range found {
+		found[i].Level = "error"
+	}
+	return prefixed(p, found)
+}
+
+// prefixed starts each problem's message with the page's <folder>/<path>.
+func prefixed(p *tree.Page, found []tree.Problem) []tree.Problem {
+	for i := range found {
+		found[i].Message = p.Book + "/" + p.Path + ": " + found[i].Message
+	}
+	return found
+}
+
+// sortedFiles is files in path order.
+func sortedFiles(files []File) []File {
+	out := slices.Clone(files)
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Path < out[j].Path })
+	return out
+}
+
+// internalAreas is book.yml's internal_areas.
+func internalAreas(b Book) []string {
+	var y struct {
+		Areas []string `yaml:"internal_areas"`
+	}
+	_ = yaml.Unmarshal(b.Config, &y)
+	return y.Areas
+}
+
+// navEntries reads a nav file as the book's entries: the first bullet list's
+// items, each with the page or URL of its link and its nested list as
+// children. An entry whose link names no page, or a page of another book
+// (pages are the resolver's, by id), is dropped with an info: a book's nav
+// names only its own pages (ValidateTree).
+func navEntries(folder, navPath, text string, resolver tree.LinkResolver, pages tree.Pages) ([]NavEntry, []tree.Problem) {
+	// A scratch counter: the nav page's ids are thrown away, and so are its
+	// problems and dead-link infos (a dropped entry gives nav-entry).
+	p, _ := tree.FromMarkdown(folder, navPath, text, &tree.Counter{}, nil)
+	tree.ResolveLinks(p, resolver)
+	var problems []tree.Problem
+	where := folder + "/" + navPath
+	var list func(n *tree.Node) []NavEntry
+	list = func(n *tree.Node) []NavEntry {
+		var out []NavEntry
+		for _, item := range n.Content {
+			var e NavEntry
+			keep, titled := true, false
+			for _, c := range item.Content {
+				switch c.Type {
+				case tree.TypeParagraph:
+					if titled {
+						continue
+					}
+					titled = true
+					e.Title = strings.TrimSpace(tree.HeadingText(c))
+					href := firstLink(c)
+					switch {
+					case strings.HasPrefix(href, "page:"):
+						e.Page, _, _ = strings.Cut(strings.TrimPrefix(href, "page:"), "#")
+						if pg := pages[e.Page]; pg == nil || pg.Book != folder {
+							keep = false
+							problems = append(problems, tree.Problem{Level: "info", Code: "nav-entry",
+								Message: fmt.Sprintf("%s: the entry %q links a page of another book, which a book's nav can't name, so it is dropped", where, e.Title)})
+						}
+					case href == "":
+					case strings.Contains(href, ":") || strings.HasPrefix(href, "/"):
+						e.URL = href
+					default:
+						keep = false
+						problems = append(problems, tree.Problem{Level: "info", Code: "nav-entry",
+							Message: fmt.Sprintf("%s: the entry %q links %q, which names no page, so it is dropped", where, e.Title, href)})
+					}
+				case tree.TypeBulletList:
+					e.Children = append(e.Children, list(c)...)
+				}
+			}
+			if keep {
+				out = append(out, e)
+			}
+		}
+		return out
+	}
+	for _, n := range p.Doc.Content {
+		if n.Type == tree.TypeBulletList {
+			return list(n), problems
+		}
+	}
+	return nil, problems
+}
+
+// firstLink is the href of the first link in a paragraph.
+func firstLink(n *tree.Node) string {
+	for _, c := range n.Content {
+		for _, m := range c.Marks {
+			if m.Type == tree.MarkLink {
+				s, _ := m.Attrs["href"].(string)
+				return s
+			}
+		}
+	}
+	return ""
+}

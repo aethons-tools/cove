@@ -26,6 +26,8 @@ type Finding struct {
 	Request string `json:"request,omitempty"` // the request's id; "" for the map or a book
 	File    string `json:"file"`
 	Line    int    `json:"line"`
+	Page    string `json:"page,omitempty"` // a page id (the block model)
+	Node    string `json:"node,omitempty"` // a node id (the block model)
 	Message string `json:"message"`
 }
 

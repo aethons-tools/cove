@@ -1208,6 +1208,7 @@ export interface BookCheck {
  */
 export interface BookStale {
   page: string;
+  node?: string; // a node id; the block model only
   field?: string;
 }
 /**

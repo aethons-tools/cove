@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/aethons-tools/cove/internal/books"
@@ -123,8 +124,12 @@ func (s *PgBookStore) replaceTx(ctx context.Context, tx pgx.Tx, project string, 
 		return false, err
 	}
 	var oldMap, oldYAML []byte
-	if err := tx.QueryRow(ctx, `SELECT map, map_yaml FROM book_sets WHERE project_id = $1 FOR UPDATE`, project).Scan(&oldMap, &oldYAML); err != nil {
+	var model string
+	if err := tx.QueryRow(ctx, `SELECT map, map_yaml, model FROM book_sets WHERE project_id = $1 FOR UPDATE`, project).Scan(&oldMap, &oldYAML, &model); err != nil {
 		return false, err
+	}
+	if model != books.ModelMarks {
+		return false, books.ErrModel
 	}
 	var m *status.Map
 	if oldMap != nil {
@@ -649,17 +654,31 @@ func (s *PgBookStore) SetCopyCursor(ctx context.Context, project, copy, commit s
 }
 
 // writeTx runs fn in a transaction that holds the project's book_sets row
-// (books.ErrNotFound when the project has none), so a project's writes
-// happen one at a time.
+// (books.ErrNotFound when the project has none, books.ErrModel when its
+// books are on the block model), so a project's writes happen one at a time.
 func (s *PgBookStore) writeTx(ctx context.Context, what, project string, fn func(tx pgx.Tx) error) error {
+	return s.lockTx(ctx, what, project, func(model string) bool { return model == books.ModelMarks }, fn)
+}
+
+// anyWriteTx is writeTx for a write both models share (SetMap).
+func (s *PgBookStore) anyWriteTx(ctx context.Context, what, project string, fn func(tx pgx.Tx) error) error {
+	return s.lockTx(ctx, what, project, func(string) bool { return true }, fn)
+}
+
+// lockTx runs fn in a transaction that holds the project's book_sets row,
+// when its model is one accept takes (otherwise books.ErrModel).
+func (s *PgBookStore) lockTx(ctx context.Context, what, project string, accept func(model string) bool, fn func(tx pgx.Tx) error) error {
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		var one int
-		err := tx.QueryRow(ctx, `SELECT 1 FROM book_sets WHERE project_id = $1 FOR UPDATE`, project).Scan(&one)
+		var model string
+		err := tx.QueryRow(ctx, `SELECT model FROM book_sets WHERE project_id = $1 FOR UPDATE`, project).Scan(&model)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return books.ErrNotFound
 		}
 		if err != nil {
 			return err
+		}
+		if !accept(model) {
+			return books.ErrModel
 		}
 		return fn(tx)
 	})
@@ -672,8 +691,14 @@ func (s *PgBookStore) writeTx(ctx context.Context, what, project string, fn func
 // isSpecViolation reports whether err is Postgres refusing a second
 // request on a unit, or a second with an id.
 func isSpecViolation(err error) bool {
+	return uniqueViolation(err, "book_requests_unit", "book_requests_pkey")
+}
+
+// uniqueViolation reports whether err is Postgres refusing a duplicate on
+// one of the named unique constraints.
+func uniqueViolation(err error, names ...string) bool {
 	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == "23505" && (pgErr.ConstraintName == "book_requests_unit" || pgErr.ConstraintName == "book_requests_pkey")
+	return errors.As(err, &pgErr) && pgErr.Code == "23505" && slices.Contains(names, pgErr.ConstraintName)
 }
 
 // requestTx is one request, read in tx (books.ErrNotFound when the project
@@ -973,7 +998,7 @@ func (s *PgBookStore) SetMap(ctx context.Context, project string, yaml []byte, v
 	if err := json.Unmarshal(j, &out.Map); err != nil {
 		return books.Map{}, err
 	}
-	err = s.writeTx(ctx, "set map", project, func(tx pgx.Tx) error {
+	err = s.anyWriteTx(ctx, "set map", project, func(tx pgx.Tx) error {
 		var held int
 		if err := tx.QueryRow(ctx, `SELECT map_version FROM book_sets WHERE project_id = $1`, project).Scan(&held); err != nil {
 			return err
