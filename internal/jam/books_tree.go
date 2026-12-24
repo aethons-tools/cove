@@ -162,13 +162,19 @@ func (s TreeSnap) Goal(id string) (base, goal tree.Pages, problems []tree.Proble
 
 // BaseNav is book's stored nav, replaced by the last nav edit on it in id's after-chain.
 func (s TreeSnap) BaseNav(id, book string) []books.NavEntry {
+	return s.navAfter(s.chain(id), book)
+}
+
+// navAfter is book's stored nav, replaced by the last nav edit on it among
+// the open requests in after (and theirs), in order.
+func (s TreeSnap) navAfter(after []string, book string) []books.NavEntry {
 	var nav []books.NavEntry
 	for _, b := range s.Books {
 		if b.Folder == book {
 			nav = b.Nav
 		}
 	}
-	for _, rid := range s.chain(id) {
+	for _, rid := range s.Order(after) {
 		_, navEdits := splitNav(s.Requests[rid].Edits)
 		for _, e := range navEdits {
 			if e.Book == book {
