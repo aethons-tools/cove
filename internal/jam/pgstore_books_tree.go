@@ -60,6 +60,11 @@ func (s *PgBookStore) treeWriteTx(ctx context.Context, what, project string, fn 
 // ViewTree implements books.TreeStore.
 func (s *PgBookStore) ViewTree(ctx context.Context, _ string, read func(books.TreeReader) error) error {
 	return pgx.BeginTxFunc(ctx, s.pool, pgSnapshot, func(tx pgx.Tx) error {
+		// REPEATABLE READ takes its snapshot at the first statement, not at
+		// BEGIN; run one now so the view is pinned when it opens.
+		if _, err := tx.Exec(ctx, `SELECT txid_current_snapshot()`); err != nil {
+			return fmt.Errorf("pgstore: books: pin view snapshot: %w", err)
+		}
 		return read(pgBookReader{tx: tx})
 	})
 }
