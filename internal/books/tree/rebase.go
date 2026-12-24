@@ -1,0 +1,164 @@
+package tree
+
+import "slices"
+
+// cloneEdit returns a deep copy of e.
+func cloneEdit(e Edit) Edit {
+	if e.Content != nil {
+		e.Content = cloneNode(e.Content)
+	}
+	e.Was, e.Now = cloneRuns(e.Was), cloneRuns(e.Now)
+	if e.Attrs != nil {
+		e.Attrs = cloneMap(e.Attrs)
+	}
+	if e.Value != nil {
+		v := *e.Value
+		e.Value = &v
+	}
+	return e
+}
+
+// Rebase moves edits, written against the pages oldBase, onto the pages
+// newBase (books-edits.md, "Rebasing"). Each of oldBase and newBase is an
+// as-is plus a request's after. It returns every edit that still has an
+// effect: a clean edit rewritten against newBase (fresh Base, Was and After),
+// a stale edit unchanged, and one stale Problem per stale edit (the caller
+// sets Request). An edit whose effect newBase already has is dropped. A
+// malformed edit is kept unchanged with its bad-edit problem. Rebase changes
+// neither its arguments nor the edits it returns share anything with them.
+func Rebase(edits []Edit, oldBase, newBase Pages) ([]Edit, []Problem) {
+	o, w := clonePages(oldBase), clonePages(newBase)
+	var out []Edit
+	var probs []Problem
+	for _, e := range edits {
+		kept, drop, pr := rebaseOne(o, w, e)
+		switch {
+		case pr != nil:
+			probs = append(probs, *pr)
+			out = append(out, cloneEdit(e))
+		case drop:
+		default:
+			out = append(out, kept)
+			applyOne(w, kept)
+		}
+		applyOne(o, e) // the old tree keeps following the original edits
+	}
+	return out, probs
+}
+
+// rebaseOne decides one edit against the working trees: the edit to keep
+// (rewritten when needed), whether to drop it, or the problem that keeps it
+// unchanged.
+func rebaseOne(o, w Pages, e Edit) (kept Edit, drop bool, pr *Problem) {
+	if applyOne(clonePages(w), e) == nil {
+		return cloneEdit(e), false, nil
+	}
+	tryAgain := func(r Edit) (Edit, bool, *Problem) {
+		if pr := applyOne(clonePages(w), r); pr != nil {
+			return Edit{}, false, pr
+		}
+		return r, false, nil
+	}
+	failed := applyOne(clonePages(w), e)
+	if failed.Code == "bad-edit" {
+		return Edit{}, false, failed
+	}
+	p := w[e.Page]
+	var node *Node
+	if p != nil && p.Doc != nil && e.Node != "" {
+		node, _, _, _ = locate(p, e.Node)
+	}
+	switch e.Op {
+	case OpInsert, OpMove:
+		if p == nil || p.Doc == nil || e.After == "" {
+			return Edit{}, false, failed
+		}
+		parent := p.Doc
+		if e.Parent != "" {
+			var ok bool
+			if parent, _, _, ok = locate(p, e.Parent); !ok {
+				return Edit{}, false, failed
+			}
+		}
+		if childIndex(parent, e.After) >= 0 {
+			return Edit{}, false, failed
+		}
+		r := cloneEdit(e)
+		after, ok := goneSibling(o, p, parent, e)
+		if !ok {
+			return Edit{}, false, failed
+		}
+		r.After = after
+		return tryAgain(r)
+	case OpText:
+		if node == nil || !textblock(node) {
+			return Edit{}, false, failed
+		}
+		cur := normRuns(node.Content)
+		if hashRuns(cur) == hashRuns(normRuns(e.Now)) {
+			return Edit{}, true, nil
+		}
+		merged, ok := mergeRuns(e.Was, cur, e.Now)
+		if !ok {
+			s := stale(e, "its text has changed")
+			return Edit{}, false, &s
+		}
+		r := cloneEdit(e)
+		r.Was, r.Now = cloneRuns(cur), normRuns(merged)
+		r.Base = hashRuns(r.Was)
+		return tryAgain(r)
+	case OpDelete:
+		if node == nil {
+			return Edit{}, true, nil
+		}
+	case OpRemovePage:
+		if p == nil {
+			return Edit{}, true, nil
+		}
+	case OpAttrs:
+		if node != nil && len(e.Attrs) > 0 {
+			keys := make([]string, 0, len(e.Attrs))
+			for k := range e.Attrs {
+				keys = append(keys, k)
+			}
+			if hashAttrs(node.Attrs, keys) == hashAttrs(e.Attrs, keys) {
+				return Edit{}, true, nil
+			}
+		}
+	case OpFront:
+		if p != nil {
+			i := slices.IndexFunc(p.Front, func(f Field) bool { return f.Key == e.Field })
+			if (e.Value == nil && i < 0) || (e.Value != nil && i >= 0 && p.Front[i].Value == *e.Value) {
+				return Edit{}, true, nil
+			}
+		}
+	}
+	return Edit{}, false, failed
+}
+
+// goneSibling is the sibling an insert or move should now follow, when the
+// one it followed is gone: the nearest earlier sibling of e.After in the old
+// tree that is still a child of parent, else "" (first).
+// ok is false when the old tree doesn't have e.After under e.Parent either.
+func goneSibling(o Pages, p *Page, parent *Node, e Edit) (after string, ok bool) {
+	op := o[e.Page]
+	if op == nil || op.Doc == nil {
+		return "", false
+	}
+	oparent := op.Doc
+	if e.Parent != "" {
+		if oparent, _, _, ok = locate(op, e.Parent); !ok {
+			return "", false
+		}
+	}
+	i := childIndex(oparent, e.After)
+	if i < 0 {
+		return "", false
+	}
+	for j := i - 2; j >= 0; j-- { // i-1 is After itself
+		if id := oparent.Content[j].ID(); id != "" && childIndex(parent, id) > 0 {
+			return id, true
+		}
+	}
+	return "", true
+}
