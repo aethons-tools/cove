@@ -14,7 +14,7 @@ import { boot } from "../test/render";
 
 const ticket = (identifier: string, status: string, over: Partial<StatusTicket> = {}): StatusTicket => ({
   identifier, title: `Title of ${identifier}`, url: `https://linear.app/acme/issue/${identifier}`, state: "Todo", status,
-  district: "intercom", pages: [], changes: [], labels: [], waitsOn: [], blockers: [], ...over,
+  district: "intercom", pages: [], specUrl: "", changes: [], labels: [], waitsOn: [], blockers: [], ...over,
 });
 
 const aet66: StatusBlocker = {

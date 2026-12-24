@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -406,7 +407,7 @@ func statusView(proj jam.Project, m *status.Map, reqs, parents map[string]books.
 		req := ticketRequest(proj, i, reqs, parents, held, board)
 		t := StatusTicket{Identifier: i.Identifier, Title: i.Title, URL: i.URL, State: i.State,
 			Status: string(status.Classify(i, req)), District: status.Place(placing, ownTeam, i),
-			Pages: []StatusPage{}, Changes: nonNil(changes[i.Identifier]), Labels: nonNil(i.Labels), WaitsOn: nonNil(status.WaitsOn(i, req)), Blockers: []StatusBlocker{}}
+			Pages: []StatusPage{}, SpecURL: specURL(proj, i, reqs), Changes: nonNil(changes[i.Identifier]), Labels: nonNil(i.Labels), WaitsOn: nonNil(status.WaitsOn(i, req)), Blockers: []StatusBlocker{}}
 		for _, l := range i.Labels {
 			label, ok := strings.CutPrefix(l, "page:")
 			if !ok {
@@ -430,6 +431,14 @@ func statusView(proj jam.Project, m *status.Map, reqs, parents map[string]books.
 		v.Tickets = append(v.Tickets, t)
 	}
 	return v
+}
+
+// specURL is i's own open spec in the Books view, "" when it has none.
+func specURL(proj jam.Project, i tracker.BoardIssue, reqs map[string]books.Request) string {
+	if rq, ok := reqs[i.Identifier]; ok && rq.State.Open() {
+		return "/app/user/p/" + url.PathEscape(proj.Name) + "/books?v=" + url.QueryEscape(i.Identifier)
+	}
+	return ""
 }
 
 // shown reports whether the view shows i: not canceled, nor done before the
