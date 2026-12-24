@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/collabwire"
@@ -881,5 +882,24 @@ func (c *Client) DownloadVSCodeExtension(prefix string) ([]byte, error) {
 	hc.Timeout = vsixTimeout
 	var out []byte
 	err := c.doWith(&hc, "GET", prefix+"/vscode/jam.vsix", nil, &out)
+	return out, err
+}
+
+// SwitchBooks asks Jam to move project's books onto block trees (a dry run
+// unless apply). A 409 (the conversion's errors, or a project already switched)
+// still carries the report, which is returned with the error.
+func (c *Client) SwitchBooks(project string, apply bool) (jam.TreeSwitchReport, error) {
+	var rep jam.TreeSwitchReport
+	err := c.do(http.MethodPost, "/admin/books/"+url.PathEscape(project)+"/switch", map[string]bool{"apply": apply}, &rep)
+	if se, ok := errors.AsType[*StatusError](err); ok && se.Code == http.StatusConflict {
+		_ = json.Unmarshal([]byte(se.Body), &rep)
+	}
+	return rep, err
+}
+
+// PutBook stores a book's settings in project (a nil field keeps what is stored).
+func (c *Client) PutBook(project string, b jam.BookPut) (books.TreeBook, error) {
+	var out books.TreeBook
+	err := c.do(http.MethodPut, "/admin/books/"+url.PathEscape(project)+"/books/"+url.PathEscape(b.Folder), b, &out)
 	return out, err
 }
