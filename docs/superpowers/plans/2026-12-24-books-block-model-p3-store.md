@@ -458,7 +458,7 @@ git commit -m "books: MarksToTree moves a marks set's pages, books and nav onto 
   - From Task 1: `FindingsFromProblems`, `StatusFromState`
 - Produces:
   - `func matchIDs(base, goal *tree.Node, relabel map[string]string)` (unexported)
-  - The requests in `TreeSet.Requests`. Each open one has `Base` = 1 (`const SwitchRevision = 1`), its `Edits`, `Check`, and `Findings`. Each closed one keeps `ID`, `Unit`, `Title`, `Changelog`, `State`, `Version`, and `Author`, with no edits.
+  - The requests in `TreeSet.Requests`. Every converted request, open or closed, keeps `ID`, `Unit`, `State`, `Version`, and `Author` from its `books.Request` row, and `Title`, `Changelog`, `After`, and `Standing` from its `MarkRequest` (`ParseMarkRequest`; a closed request whose config doesn't parse keeps them empty). Each open one also has `Base` = 1 (`const SwitchRevision = 1`), its `Edits`, `Check`, and `Findings`. Each closed one has no edits and a nil `Check`. `Standing` comes only from here: no phase gives `TreeCreate`, `TreeOp`, or the `fields` op a standing input, so only a converted request can be standing (the cove *Fixes* request is one).
 
 - [ ] **Step 1: Write the failing `matchIDs` tests** in `marks_match_test.go`. Build the trees with `tree.FromMarkdown` and two `tree.Counter`s, `{}` for the base and `{N:1000}` for the goal.
 
@@ -500,6 +500,12 @@ func TestMarksToTreeRequestAddsOneRow(t *testing.T) {
 	// whose Content is a table_row. Title and Changelog come from request.yml, Base == 1, State and Version are kept,
 	// and Check.Ready is true.
 }
+func TestMarksToTreeOpenRequestFields(t *testing.T) {
+	// three open requests: COV-1 (unit wrk_1, author user:ada, Approved, version 4), COV-2 (request.yml after: [COV-1]),
+	// and COV-3 (request.yml standing: true, Building).
+	// each TreeRequest keeps ID, Unit, Title, Changelog, State, Version and Author from its row and request.yml;
+	// COV-2.After == [COV-1]; COV-3.Standing == true and COV-1.Standing == false.
+}
 func TestMarksToTreeRequestRewordsWords(t *testing.T) {
 	// a change (mf-del then mf-ins) of one word in a paragraph → one Edit{Op:"text", Node:<the paragraph's as-is id>}
 }
@@ -523,7 +529,8 @@ func TestMarksToTreeRequestRefusals(t *testing.T) {
 	// COV-1 after COV-2 after COV-1 → error after-cycle.
 }
 func TestMarksToTreeClosedRequests(t *testing.T) {
-	// COV-9, Applied, unit wrk_9, version 3 → TreeRequest{ID:"COV-9", Unit:"wrk_9", State:Applied, Version:3, Title from its config}, no edits, Check nil
+	// COV-9, Applied, unit wrk_9, version 3 → TreeRequest{ID:"COV-9", Unit:"wrk_9", State:Applied, Version:3, Title from its config}, no edits, Check nil;
+	// COV-8, Applied, with standing: true in its request.yml → Standing true
 }
 func TestMarksToTreeCoveSnapshot(t *testing.T) {
 	// coveSnapshot(t): read tree/testdata/cove-metafore.tar.gz (phase 1's copy, roadmap decision 15) into a Set (one BookFiles per folder under
@@ -535,7 +542,7 @@ func TestMarksToTreeCoveSnapshot(t *testing.T) {
 }
 ```
 
-- [ ] **Step 6: Run them and see them fail.** Run `go test ./internal/books/ -run 'MarksToTree(Request|AfterChain|Closed|Cove)'`. Expected: FAIL.
+- [ ] **Step 6: Run them and see them fail.** Run `go test ./internal/books/ -run 'MarksToTree(Request|OpenRequest|AfterChain|Closed|Cove)'`. Expected: FAIL.
 
 - [ ] **Step 7: Implement the requests** in `marks_to_tree_requests.go`. The algorithm:
 
@@ -543,6 +550,8 @@ func TestMarksToTreeCoveSnapshot(t *testing.T) {
 marks := MarkTree(set with only the open requests); asIs := Task 5's pages as tree.Pages.
 Order the open requests by their After (open ones only); a cycle → after-cycle for its members.
 done := map[id][]tree.Edit; navOf := map[id]map[folder][]NavEntry
+Every request, open or closed: TreeRequest{ID, Unit, State, Version, Author} from its books.Request row, and
+  {Title, Changelog, After, Standing} from ParseMarkRequest(its Config) (open: After is MarkRequest.After as written).
 For each open request R, in order (Broken → bad-request, skip):
   o := anchors.OverlayMarks(marks, []string{R}); R in o.Left → request-left-out (reason, With), skip.
   closure := o.Applied without R.
@@ -567,7 +576,7 @@ For each open request R, in order (Broken → bad-request, skip):
   done[R] = edits.
 Check: problems, states := tree.Check(asIs, the open requests in order as RequestEdits{ID, After, Edits}, nav edits taken out);
   each request: Check = &StatusFromState(states[id]), Findings = FindingsFromProblems(its problems).
-Closed requests: ParseMarkRequest for Title and Changelog (a bad config leaves them ""); no edits.
+Closed requests: the fields above (a bad config leaves Title, Changelog, After and Standing empty); no edits, Check nil.
 ```
 
 - [ ] **Step 8: Run the tests and see them pass.** Run `go test ./internal/books/...`. Expected: PASS.
@@ -620,7 +629,8 @@ var ErrSwitchProblems = errors.New("the conversion has errors: the project stays
 
 ```go
 func TestBooksSwitchDryRun(t *testing.T)      // apply=false: the report has Pages 1, Requests 1, Edits ≥1, Switched false; Model stays "marks"; no signal
-func TestBooksSwitchApplies(t *testing.T)     // apply=true: Switched true; Model "tree"; TreeRequest("COV-1").Edits == the report's; Check set (SetTreeCheck ran); one books signal
+func TestBooksSwitchApplies(t *testing.T)     // apply=true: Switched true; Model "tree"; TreeRequest("COV-1").Edits == the report's; Check set (SetTreeCheck ran);
+                                              // TreeSpec(acme, COV-1's unit) finds COV-1 with its Unit, State and Author; one books signal
 func TestBooksSwitchTwice(t *testing.T)       // a second apply → errors.Is(err, books.ErrModel), nothing changed
 func TestBooksSwitchRefusesErrors(t *testing.T) // a request.yml that isn't a mapping: apply → ErrSwitchProblems, the report lists bad-request, Model "marks"
 func TestBooksSwitchUnknown(t *testing.T)     // unknown project → books.ErrNotFound; a project with no books → books.ErrNotFound
@@ -750,7 +760,7 @@ git commit -m "docs: the block model's store and the switch"
 3. **A book's several nav files become one list.** `TreeBook.Nav` joins the nav files' entries in `book.yml`'s order. The Books view shows them one after another with no divider today (`PageTree.tsx:20`), so nothing visible is lost.
 4. **The read and write paths say a file's path differently.** `TreeStore` methods take files with a folder, but `File` has none. `SwitchToTree`'s and `ApplyTree`'s `files` use `Path` = `<folder>/<path>`, and `TreeFiles(folder)` answers paths inside the book.
 5. **`TreeReader.TreePagesAt(revision)` and `TreeFindings`: resolved.** In the roadmap's contract; the store keeps page history so a request's `Base` revision can be read back.
-6. **`TreeRequest.Standing`: resolved.** In the roadmap's contract; `ApplyTree` leaves a standing request's state alone (Task 2's `apply` row), and phase 4 clears its edits (roadmap decision 10).
+6. **`TreeRequest.Standing`: resolved.** In the roadmap's contract; `ApplyTree` leaves a standing request's state alone (Task 2's `apply` row), and phase 4 clears its edits (roadmap decision 10) The conversion is the only source of `Standing`: Task 6 copies it from each `MarkRequest`, open or closed (`TestMarksToTreeOpenRequestFields`).
 7. **Marks writes on a switched project answer `books.ErrModel`.** `SetMap` is the exception: the map is shared by both models. Old routes that write a switched project fail until phase 4 routes them: `map_edit` → `recheck` → `SetCheck`, the unit-done `applyDone`, and the editing tools. So `jam books switch` is a dry run unless `--apply` is given, and nobody switches a live project before phase 6.
 8. **Requests in two tables: resolved.** Tree requests live in `book_tree_requests`, so the marks rows stay a clean rollback; phase 4's `ModelRequests` reads `TreeSpec`/`TreeRequests` on a switched project.
 9. **`FindingsFromProblems` and `StatusFromState` live in `books`: resolved.** Phase 4's recheck calls them; it has no second mapping.

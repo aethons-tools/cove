@@ -39,7 +39,7 @@ These add to the roadmap's decisions; each is the planner's call.
 3. **A save recomputes the whole edit list** against the request's base: the as-is pages now, plus its open `after` requests applied in order. The request's `Base` becomes the current as-is revision. Existing edits that no longer apply (stale) are never silently dropped: an edit is refused with 409 unless every stale edit is settled in the same call. You settle a stale edit with `{op: "drop", node}`, or by resending its page in full (a `page` op, or the app's `pages`).
 4. **A building request takes only `drop` ops** (the tree equivalent of today's "a building request takes only reanchor"), so a stale edit found at landing can be settled without unapproving it. After a settling edit, if its unit is done, it lands at once.
 5. **Approving a spec whose unit is already done lands it at once**, so "settle, re-approve, land" works without a second unit-done signal.
-6. **Landing rebases every other open request** in the same lock (`tree.Rebase` from the old as-is to the new one), storing the result with the new `Base`. An open request written `after` an edited request is rebased the same way when that request is edited.
+6. **Landing rebases every other open request** in the same lock, storing the result with the new `Base`. Each other open request q is rebased with `tree.Rebase(q's node edits, old.Base(q), now.Base(q))`, phase 2's contract: each base is the as-is pages (the old ones, or the landed ones) with q's open after-chain applied, never the bare as-is, so a request written after another open request keeps edits on that request's nodes. The requests go in `AllOpen` order, and each rebased request replaces its old edits in the new snapshot before the next is rebased, so a later request's after-chain is read already rebased. An open request written `after` an edited request is rebased the same way when that request is edited (Task 7's `rebaseAfter`, over the old and new snapshots).
 7. **Nav: phase 3's `nav` edit, plus nav following pages.** Phase 3 adds op `nav` to `tree.Edit` (`Book`, `Nav`, `Base` = the hash of the old nav's JSON), and its conversion stores one in every converted request that changes a `nav.md`. Phase 2's `Apply`, `Check`, `Changes` and `Rebase` don't know the op, so phase 4 never hands them a nav edit: `splitNav` takes nav edits out first, and phase 4 handles them itself (Task 2's `TreeSnap`, Task 3's `navProblems`, Task 7's edit path, Task 10's landing). A request holds at most one nav edit per book (a later one replaces it). `Changes` gets one line of kind `nav` per nav edit. Two open requests' nav edits on one book are a `conflict` unless one is after the other; a nav edit whose `Base` isn't the hash of its base nav is `stale`; a nav naming a page id that isn't one of the book's pages in the request's goal is `bad-edit`. `Diff` and the editor never make nav edits: a save keeps the request's nav edits as they are, an agent sets one with a direct `{op: nav, book, nav}` edit, and `{op: drop, book}` takes it out. At landing, after `ApplyTree`, each touched book's nav is the request's nav edit's `Nav` if it has one, else the stored nav; then each `add-page` page not already listed is appended at the top level, and a removed page's entry is dropped. A move keeps its entry (nav is by page id). If the result differs from the stored nav, `PutBook` stores it (after `ApplyTree`, not before as phase 3's note 1 suggests, because `PutBook` refuses a nav naming a page that isn't stored yet). `book_put` can still replace a book's `Nav` wholesale.
 8. **Setting `public`** (which publishes a book unauthenticated) is a person's call. A session may create a book and change its other settings with `book_put`, but a session's `book_put` that would turn `public` on (`public: true` on a book that isn't public yet, or on a new book) is a 403. A session's `book_put` exists only from PR 4c (Task 12). People publish through phase 3's admin route (`PUT /admin/books/{project}/books/{folder}`, `jam books put-book --public`), as phase 6 does for cove's help book. There is no app route for book settings in phases 3–6, so the operator path is the only person path (roadmap decision 9).
 9. **Ids an agent or the editor sends.** An id must be unique in the resulting goal pages. When an id appears twice, the occurrence on the page where it already was keeps it and the others get fresh ids (a copy). An id that names no block in the base or the current goal is a 422 for agent Markdown, and gets a fresh id silently in the editor's `pages`.
@@ -412,7 +412,7 @@ git commit -m "feat(studio-agent): book_read takes page ids and ids: true"
       Settled    map[string]bool // page ids resent whole: their stale edits are settled
   }
   func applyTreeOps(s TreeSnap, w *treeWork, ops []TreeOp, ids tree.IDs) error // each op in order; a refusal is a *BookRequestError 422 "op N (<op>): <why>"
-  func applyDirectEdits(s TreeSnap, w *treeWork, edits []tree.Edit, ids tree.IDs) error // nav edits to w.Nav; the rest FillBase'd on Goal, then tree.Apply; a stale edit is 409 naming its node
+  func applyDirectEdits(s TreeSnap, w *treeWork, edits []tree.Edit, ids tree.IDs) error // nav edits to w.Nav; add-file edits to w.Files (by path, the latest kept, as the add-file op); the rest FillBase'd on Goal, then tree.Apply; a stale edit is 409 naming its node
   func settleIDs(before, goal tree.Pages, sent map[string]bool, strict bool, ids tree.IDs) error // decision 9; strict: unknown id → 422
   // package tree: FillBase is e with an empty Base set per "Each edit's Base" (phase 2) against pages: hashRuns(Was) for text (Was, when empty,
   // set to the node's current runs first), hashAttrs of the keys it sets for attrs, Hash(node) for delete, hashText(old value) for front,
@@ -450,7 +450,8 @@ A `find` that touches front matter is 422 (`front` sets fields). `FromMarkdown` 
   func TestTreeOpsDrop(t *testing.T)       // Edits [text on n5, insert n9]; drop n9 → Goal == Apply(Base, [text on n5]); Nav [a nav edit on help]; {op: drop, book: help} → Nav empty
   func TestTreeDirectEditsFillBase(t *testing.T) // direct edits with Base "": text (and Was ""), attrs, delete, front, remove-page, insert each apply;
                                                   // a text edit with a wrong Base → 409 naming the node; {op: nav, book: help, nav: […]} lands in w.Nav with Base NavHash(BaseNav);
-                                                  // a nav naming a page id the book's goal lacks → 422
+                                                  // a nav naming a page id the book's goal lacks → 422;
+                                                  // a direct {op: add-file, path: help/images/x.png, data} lands in w.Files, and a second one on that path replaces it
   // internal/books/tree/fillbase_test.go
   func TestFillBase(t *testing.T)          // one row per op of phase 2's Base table: FillBase then Apply gives no problem; a set Base is kept; a missing node leaves Base ""
   func TestTreeOpsPages(t *testing.T)      // add-page "help/new.md" "# New\n" → a page "p…" with Label "help/new"; move-page → same id, new Path; remove-page → gone from Goal
@@ -508,13 +509,14 @@ git commit -m "feat(books): resolve request_edit's Markdown conveniences to tree
 rq := TreeRequest(id); refuse: not open (409); Version != version (409 with Version);
      Building and any op other than drop, or any edits/pages (409 "request X is building: it takes only drop");
      any field of body on a marks project never reaches here (route dispatch)
-snap := ReadTree(…); nodes, nav := splitNav(rq.Edits); w := treeWork{Base: snap.Base(id), Edits: nodes, Nav: nav, …}
+snap := ReadTree(…); nodes, nav := splitNav(rq.Edits)
+w := treeWork{Base: snap.Base(id), Edits: nodes less add-file, Files: the add-file edits of nodes, Nav: nav, …}   // Diff never makes add-file, so files ride in w.Files
 drop ops first: w.Edits filtered by node, w.Nav by book
 w.Goal, problems := tree.Apply(w.Base, w.Edits)
 body.Pages replace their pages in w.Goal (settleIDs strict=false) and mark Settled; page ops do the same (strict=true)
 stale := problems whose page isn't Settled, plus each w.Nav edit whose Base != NavHash(snap.BaseNav(id, book)) and that body doesn't replace
       → 409 "request X has stale edits: <page>: node <n>…; the nav of <book> — drop them ({op: drop, node} / {op: drop, book}) or resend the page (or the nav)", Findings with Code "stale"
-applyTreeOps(other ops); applyDirectEdits(body.Edits)      // a direct nav edit replaces w.Nav's edit on its book
+applyTreeOps(other ops); applyDirectEdits(body.Edits)      // a direct nav edit replaces w.Nav's edit on its book; a direct add-file goes to w.Files
 edits := tree.Diff(w.Base, w.Goal) + w.Files + w.Nav       // Diff never makes a nav edit, so the request's nav edits survive every save
 UpdateTreeRequest(version, set Edits, Base = snap.Revision, Title/Changelog/After, State: Approved → Proposed)
 rebaseAfter(old snap, new snap, id); then recheck (locked does it)
@@ -528,7 +530,9 @@ rebaseAfter(old snap, new snap, id); then recheck (locked does it)
       // /requests/ACME-7/edit {version: 1, ops: [{op: change, page: help/start.md, find: "Sign in", text: "Log in"}]} → Version 2, one Change of Kind changed, Base == revision.
       // /requests/ACME-7/propose → proposed; the work log has "proposed request ACME-7"; rev is called in and asked with "request_read(ACME-7)".
   }
-  func TestTreeEditDirectEdits(t *testing.T) // {version, edits: [{op: delete, page: <start>, node: <Sign in node>}]} → one "removed" change
+  func TestTreeEditDirectEdits(t *testing.T) // {version, edits: [{op: delete, page: <start>, node: <Sign in node>}]} → one "removed" change;
+                                             // {version, edits: [{op: add-file, path: help/images/x.png, data}]} → the stored Edits still hold that add-file after the save,
+                                             // and a later pages save (phase 5's saveBody) keeps it
   func TestTreeEditPageDroppedTag(t *testing.T) // a page op whose Markdown drops one block's tag: Changes holds one "removed" and one "added" line for that text
   func TestTreeEditStaleVersion(t *testing.T)   // version 1 after version 2 → 409 with Version 2
   func TestTreeEditRefusedOnStale(t *testing.T) {
@@ -661,7 +665,7 @@ git commit -m "feat(books): Check errors block approving a tree request and its 
 
 **Files:**
 - Create: `internal/jam/books_tree_land.go`
-- Modify: `internal/jam/books_requests.go:793` (`unitDoneIn` uses `UnitSpec(ctx, s.specs(), u)` and dispatches on the model), `internal/jam/books_tree_requests.go` (`TreeApply`)
+- Modify: `internal/jam/books_requests.go:793` (`unitDoneIn` uses `UnitSpec(ctx, s.specs(), u)` and dispatches on the model), `internal/jam/books_tree_requests.go` (`TreeApply`), `internal/jam/books_apply_merge.go` (`unitMerges` :125, `sweepMerges` :154, `checkMerge` :253, `followCopies` :486, `pushed` :576: skip a tree project)
 - Test: `internal/jam/books_tree_land_test.go`
 
 **Interfaces:**
@@ -673,9 +677,9 @@ git commit -m "feat(books): Check errors block approving a tree request and its 
   func (s *BookRequests) TreeApply(ctx context.Context, p Project, w BookWriter, id string) (books.TreeRequest, error) // the app's Apply: approvers, approved and ready only
   func landedPages(old, now tree.Pages) (changed []tree.Page, removed []string) // pages whose doc hash, path, label, or front differ; ids gone
   ```
-  `landTree`: refuse 409 unless approved or building and `rq.Check != nil && rq.Check.Ready`. The reason names what isn't ready: stale nodes, conflicts, blocked by, not after, dead links, errors. Then `nodes, nav := splitNav(rq.Edits)` and `now, problems := tree.Apply(snap.AsIs, nodes)`. Any decision problem, or a nav edit whose `Base` isn't `NavHash` of the stored nav, is a 409 naming the stale nodes (or the nav), and nothing is stored. Otherwise call `ApplyTree(project, id, changed, removed, the add-file edits as []books.File)`, then set each touched book's nav as decision 7 says (the nav edit's `Nav`, or the stored nav, then the request's new pages appended and its removed pages dropped) with `PutBook` when it changed. A `PutBook` failure after `ApplyTree` is logged at Warn and said in the work log (`…its nav wasn't updated: <why>; book_put fixes it`); the pages stay applied. Then `Rebase` every other open request's node edits from `snap.AsIs` to `now` and store it with `Base` as the new revision (decision 6). Another request's nav edit on a touched book is rebased too: when its `Base` was the old nav's hash and the landed request had no nav edit on that book, the landing's appended pages are appended to its `Nav` and its removed pages dropped, and its `Base` becomes `NavHash` of the new nav; otherwise it is left for Check to report `stale`.
+  `landTree`: refuse 409 unless approved or building and `rq.Check != nil && rq.Check.Ready`. The reason names what isn't ready: stale nodes, conflicts, blocked by, not after, dead links, errors. Then `nodes, nav := splitNav(rq.Edits)` and `now, problems := tree.Apply(snap.AsIs, nodes)`. Any decision problem, or a nav edit whose `Base` isn't `NavHash` of the stored nav, is a 409 naming the stale nodes (or the nav), and nothing is stored. Otherwise call `ApplyTree(project, id, changed, removed, the add-file edits as []books.File)`, then set each touched book's nav as decision 7 says (the nav edit's `Nav`, or the stored nav, then the request's new pages appended and its removed pages dropped) with `PutBook` when it changed. A `PutBook` failure after `ApplyTree` is logged at Warn and said in the work log (`…its nav wasn't updated: <why>; book_put fixes it`); the pages stay applied. Then rebase every other open request as decision 6 says: `next` is `snap` with `AsIs = now`, `Revision` the new revision, and `id` taken out of `Requests` (or, for a standing request, its edits emptied). For each q in `snap.AllOpen()` less `id`, in that order: `old, _ := snap.Base(q)`, `nb, _ := next.Base(q)`, `edits, stale := tree.Rebase(q's node edits, old, nb)`; store `edits` plus q's nav edits with `Base` = the new revision, and put them in `next.Requests[q]` before the next q. Rebasing from bare `snap.AsIs` to `now` would be wrong: a node that q's open after-chain inserts is in neither, so q's edits on it would come back stale on every landing. `rebaseAfter` (Task 7) runs this same loop over the requests with `edited` in their after-chain. Another request's nav edit on a touched book is rebased too: when its `Base` was the old nav's hash and the landed request had no nav edit on that book, the landing's appended pages are appended to its `Nav` and its removed pages dropped, and its `Base` becomes `NavHash` of the new nav; otherwise it is left for Check to report `stale`.
 
-A **standing** request (`rq.Standing`, the *Fixes* request) stays open when it lands, as marks' `anchors.ApplyMarks` keeps it: after `ApplyTree`, `UpdateTreeRequest` clears its `Edits`, sets `Base` to the new revision, bumps its version, and leaves its state as it was (approved or building). Phase 3's `ApplyTree` leaves a `Standing` request's state alone (Contract note 12). Today's marks path refuses to apply a standing request at all (`books_requests.go:555`); the tree path lands it. `applyDoneTree` says `Jam applied request X, as X is done: its changes are the books' now.`, or `Jam didn't apply request X when X was done: <reason>.` when `tell` is set. `WatchUnits` and `unitChanged` are unchanged; `unitMerges` never runs for a tree project, because it reads `p.Books.Copies` from the marks side.
+A **standing** request (`rq.Standing`, the *Fixes* request) stays open when it lands, as marks' `anchors.ApplyMarks` keeps it: after `ApplyTree`, `UpdateTreeRequest` clears its `Edits`, sets `Base` to the new revision, bumps its version, and leaves its state as it was (approved or building). Phase 3's `ApplyTree` leaves a `Standing` request's state alone (Contract note 12). Today's marks path refuses to apply a standing request at all (`books_requests.go:555`); the tree path lands it. `applyDoneTree` says `Jam applied request X, as X is done: its changes are the books' now.`, or `Jam didn't apply request X when X was done: <reason>.` when `tell` is set. `WatchUnits` and `unitChanged` are unchanged. Merge following and merge checks read `p.Books.Copies` from the project config, not from the marks store, so on their own they would keep running on a switched project (cove keeps `books.copies` until phase 6's 6h) against a marks store that refuses `SetCopyCursor`/`Apply` with `ErrModel`, and against PR 6f's commit that deletes every `.manifest`. So each of them skips a project whose `s.model` is `books.ModelTree`: `unitMerges` returns before `checkMerge` and `followCopies`, `checkMerge` and `followCopies` return at once, `pushed` skips the project, and `sweepMerges` neither follows its copies nor counts them (their follows are forgotten). A model read that fails is logged and the project skipped this round. Phase 6's 6g then deletes this code.
 
 - [ ] **Step 1: Write the failing tests** (add `f.landTree(id)`, which approves through `SetTreeRequestState` and calls `UnitDone`):
   ```go
@@ -687,6 +691,8 @@ A **standing** request (`rq.Standing`, the *Fixes* request) stays open when it l
   func TestTreeLandNotReady(t *testing.T)       // Check.Ready false (blocked by B) → nothing stored; log "Jam didn't apply request ACME-7 when ACME-7 was done: it's blocked by B"
   func TestTreeLandStaleBlocks(t *testing.T)    // A and B reword the same words; B lands; A's unit done → not applied, log names the node; a drop on A (building) then lands it
   func TestTreeLandRebasesOthers(t *testing.T)  // A rewords node x, B rewords node y; A lands: B's Version moved on, B.Base == the new revision, B's goal still holds its words
+  func TestTreeLandRebasesAfterChain(t *testing.T) // A (open, not landing) inserts paragraph n50; B, after [A], rewords n50; unrelated C lands:
+                                                   // B's edit is not stale, B's goal still holds its words on n50, and B's Check has no stale finding
   func TestTreeLandRemovedPageDropsNav(t *testing.T)   // a remove-page lands: the page and its nav entry are gone
   func TestTreeLandConvertedNavEdit(t *testing.T) {
       // a request stored as phase 3's conversion makes it: add-page help/new.md plus {op: nav, book: help, nav: [Start, {New, under a "Guides" heading entry}], Base: NavHash(stored nav)}.
@@ -705,19 +711,25 @@ A **standing** request (`rq.Standing`, the *Fixes* request) stays open when it l
   }
   func TestTreeApplyApproverOnly(t *testing.T)  // impl's TreeApply → 403; alice's on a proposed request → 409; on approved and ready → applied
   func TestTreeApproveLandsDoneUnit(t *testing.T) // ACME-7 done while A was proposed; alice approves → applied at once
+  func TestTreeProjectSkipsMergeFollowing(t *testing.T) {
+      // newTreeFixture with books.copies set (folder help, repo acme/app) and a fake Repos that records calls.
+      // a unit with a merged PR whose files change help's .manifest: unitChanged, sweepMerges and a push signal on acme/app
+      // make no ManifestCommits, PullFiles or FileAt call and no CopyCursor/SetCopyCursor call, and post nothing in any log.
+      // the same on newReqFixture (marks) still follows, as today.
+  }
   ```
 
 - [ ] **Step 2: Run them to verify they fail**
 
-Run: `go test ./internal/jam/ -run 'TestTreeLand|TestTreeApply|TestTreeApproveLands' -v`
+Run: `go test ./internal/jam/ -run 'TestTreeLand|TestTreeApply|TestTreeApproveLands|TestTreeProjectSkipsMergeFollowing' -v`
 Expected: FAIL. (`TestTreeLandMovePageKeepsLinksLabelDistrict`'s status-card and `LinkMap` asserts need Tasks 16 and 18: write them there, in `internal/jam/userui/status_test.go` and `internal/jam/links_duty_test.go`, on the same landed fixture; Task 10's version asserts the `book_read`, label and map parts.)
 
 - [ ] **Step 3: Implement `books_tree_land.go`** and the dispatch.
 
 - [ ] **Step 4: Run the tests to verify they pass**
 
-Run: `go test ./internal/jam/ -run 'UnitDone|WatchUnits|TreeLand|TreeApply|TreeApprove' -v`
-Expected: PASS, `TestBookRequestUnitDone` and `TestBookRequestWatchUnits*` unchanged.
+Run: `go test ./internal/jam/ -run 'UnitDone|WatchUnits|TreeLand|TreeApply|TreeApprove|TreeProjectSkips|PRMerged|Follow' -v`
+Expected: PASS, `TestBookRequestUnitDone`, `TestBookRequestWatchUnits*` and the `books_apply_merge_test.go` tests (marks projects) unchanged.
 
 - [ ] **Step 5: Commit**
 
@@ -1143,7 +1155,7 @@ git commit -m "feat(links): link a switched project's book pages to the Books vi
   - `help/projects/change-a-book.md`: no change in this phase (nothing a person sees changes until phase 5).
 - [ ] **Step 2: Check it.** `spec_read(<item>)` has no `error` findings; `book_read(<page>, specs: [<item>])` reads right for each page.
 - [ ] **Step 3: Propose it** (`spec_propose`), and have it approved.
-- [ ] **Step 4: Export it** with `book_export {dir: ".", item: <item>}` into the PR branch, and commit what it wrote.
+- [ ] **Step 4: Export it** with `book_export {dir: "/home/agent/workspace/cove", request: <item>}` (the request's id is the work item's key) into the PR branch, and commit what it wrote.
 
 ```bash
 git add metafore/

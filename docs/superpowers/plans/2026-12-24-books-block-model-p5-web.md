@@ -282,6 +282,13 @@ git commit -m "feat(books): the Books view on tree projects"
 
 The panel shows what `RequestPanel` (`books/edit/RequestPanel.tsx:23`) shows: title, id, Work item link, version, lifecycle badge, Check badge, findings, changelog, and Written after. In place of "Pages it changes" it shows `ChangeList` with the label "Changes". A finding with `node` links to it, and one with `page` alone links to the page. The moves buttons work as today, with Approve off while there are errors. For each id in `request.state.conflicts` and `request.state.notAfter` that isn't in `request.after`, a "Write after <id>" button sends `editTreeRequest(p, id, { version, ops: [{ op: "fields", after: [...after, other] }] })`.
 
+**Stale edits** (phase 4 decisions 3 and 4: while any stale edit is unsettled, every save is refused with 409, and a building request takes only `drop`). Each finding with `code === "stale"` and a `node` is shown under the heading "Changes that no longer apply", with the line "Another change landed on these words. Drop your change, or keep the page as you see it now." It has:
+- a link to its node (`booksPagePath(project, f.page, request.id, f.node)`);
+- a "Drop this change" button that sends `editTreeRequest(p, id, { version, ops: [{ op: "drop", node: f.node }] })` and calls `onMoved` with the answer. It is shown in every open lifecycle, building included, because phase 4 accepts `drop` on a building request;
+- a "Keep the page as shown" button, shown when `edit` is set and the request isn't building: it calls `edit.keepPage(f.page)` (Task 9), which resends that page whole on the next Save and so settles every stale edit on it.
+
+A stale finding with no `node` (a nav edit, phase 4 decision 7) is listed with its message only: the app has no nav editor, so an agent settles it with `{op: drop, book}`.
+
 - [ ] **Step 1: Write the failing tests**
 
 ```ts
@@ -293,6 +300,8 @@ it("makes change links from a spec URL", () => expect(changeHref("/app/user/p/ja
 it("shows the spec's changes in its panel and opens one at its node", ...) // panel list "Changes" has `added row "Blocked" to the table under Statuses`; click → hash "#n9"
 it("offers Write after for a conflicting request", ...)       // state.conflicts ["COV-2"] → button "Write after COV-2" posts {version: 3, ops: [{op: "fields", after: ["COV-2"]}]}
 it("approves, and turns Approve off on errors", ...)
+it("drops a stale change", ...)                               // findings [{level:"decision", code:"stale", page:"p2", node:"n7", message:"…"}] → a link to "#n7" and "Drop this change" posts {version: 3, ops: [{op: "drop", node: "n7"}]}
+it("drops a stale change on a building request", ...)         // lifecycle building, same finding → "Drop this change" is shown, posts the drop, the answer (still building) replaces the panel; no "Keep the page" button
 ```
 
 - [ ] **Step 2: Run them to verify they fail**
@@ -600,10 +609,10 @@ git commit -m "feat(books): the tree page editor"
 - Consumes: `TreeEditor`, `TreeEditorHandle` (Task 8, through `lazy(() => import("./editor/TreeEditor"))`); `editTreeRequest` (Task 3); `TreeBookPage.goal`, `.base` (Task 1); `sameTree` (Task 2); `PageMenu` (`books/edit/PageMenu.tsx`); `RequestRefused` (`books/api.ts`).
 - Produces:
   - `type TreeDraft = { page: TreePage; loaded: TreeNode; doc: TreeNode; base?: TreeNode }`. `page` is the goal page as loaded, and `loaded` is its doc as the editor first gave it back.
-  - `type TreeSession = { id: string; version: number; after: string[]; drafts: Map<string, TreeDraft>; files: Map<string, AddedFile> }`. `drafts` is keyed by page id, and `files` by path under the books. `AddedFile` comes from `books/edit/session.ts`.
+  - `type TreeSession = { id: string; version: number; after: string[]; drafts: Map<string, TreeDraft>; files: Map<string, AddedFile>; keep: Set<string> }`. `drafts` is keyed by page id, and `files` by path under the books. `AddedFile` comes from `books/edit/session.ts`. `keep` holds the page ids the person chose to keep as shown (Task 4's "Keep the page as shown"), which settles their stale edits.
   - `treeImagePath(book: string, name: string, taken: (path: string) => boolean): { path: string; src: string }`. `path` is `"<book>/images/<file>"` and `src` is `"images/<file>"`. The name is made safe as `imagePath` (`session.ts:118`) does.
-  - `saveBody(s: TreeSession): BookRequestEdit | undefined`. `pages` holds every draft where `!sameTree(doc, loaded)`, as `{ ...page, doc }`. `edits` holds an `add-file` for each added file whose `src` an `image` node in any draft still holds. `ops` is `[]`. It is `undefined` when `pages` and `edits` are both empty.
-  - `type TreeEditing = ReturnType<typeof useTreeEdit>` (not `TreeEdit`, which is the generated edit-op type), with `{ session, gen, handle, saving, refused, conflict, dirty, start(r: TreeBookRequest), cancel, draft(pageID, make), edited(pageID, doc), save, addPage(book, path, title), removePage(pageID), writeAfter(id), reload }`.
+  - `saveBody(s: TreeSession): BookRequestEdit | undefined`. `pages` holds every draft where `!sameTree(doc, loaded)` or whose page id is in `keep`, as `{ ...page, doc }`. `edits` holds an `add-file` for each added file whose `src` an `image` node in any draft still holds. `ops` is `[]`. It is `undefined` when `pages` and `edits` are both empty.
+  - `type TreeEditing = ReturnType<typeof useTreeEdit>` (not `TreeEdit`, which is the generated edit-op type), with `{ session, gen, handle, saving, refused, conflict, dirty, start(r: TreeBookRequest), cancel, draft(pageID, make), edited(pageID, doc), save, addPage(book, path, title), removePage(pageID), writeAfter(id), keepPage(pageID), reload }`. `keepPage` starts the session if it isn't started, opens the page's draft from its goal (`GET …/books/pages/{pageID}?v=<id>`) if there is none, adds the id to `keep`, and sets `dirty`.
   - `type TreeRefused = { message: string; page?: string; node?: string }`. `page` and `node` come from the refusal's first finding that has them.
   - `addPage` sends `ops: [{ op: "add-page", path: "<book folder>/<path in book>.md", text: "# <title>\n" }]` together with the current `saveBody`, then restarts the session. It goes through phase 4's `add-page` op, not a raw `tree.Edit`, because the op is what gives the page its id, its label (`books.PageLabel`) and its heading an id (`settleIDs`); a raw `add-page` edit with no page id, `book` or block ids is refused by `tree.Apply`.
   - `removePage` sends `ops: [{ op: "remove-page", page: <page id> }]` in the same way; the op fills the edit's `Base` (`PageHash`).
@@ -611,6 +620,7 @@ git commit -m "feat(books): the tree page editor"
 Behaviour, as `useEdit` (`books/edit/useEdit.ts:15`) does today:
 - Save sends one `editTreeRequest` and ends the session on success.
 - A 409 with a version sets `conflict`, keeps the drafts, and Reload restarts from the request as Jam has it.
+- A 409 with no version whose findings include `code === "stale"` keeps the drafts, refetches the request so the panel lists the stale changes (Task 4), and sets `refused` to "Some of this request's changes no longer apply: drop them or keep their pages as shown, then save again."
 - Any other refusal sets `refused`, and the editor outlines `refused.node`.
 - An edit after a refusal on that page clears it.
 - A page the request adds opens with no `base` and the note "This request adds this page: it's all new."
@@ -631,6 +641,10 @@ it("shows a refusal at its node", ...)                    // 422 with findings [
 it("adds a page and opens it", ...)                       // PageMenu add "new-thing", "New thing" in book help → body.ops[0] {op:"add-page", path:"help/new-thing.md", text:"# New thing\n"}; body.edits has no add-page
 it("removes a page", ...)                                 // PageMenu remove on p2 → body.ops[0] {op:"remove-page", page:"p2"}
 it("cancels without sending", ...)
+it("a stale refusal lists the stale changes", ...)        // edit answers 409 {findings: [{code:"stale", page:"p2", node:"n7"}]} (no version) → drafts kept; GET request again; panel shows "Drop this change" for n7
+it("keeping a page resends it whole", ...)                // stale finding on p2, no draft of p2: "Keep the page as shown" → Save → posted body.pages has p2 with its goal doc unchanged
+// useTreeEdit.test.ts
+it("sends a kept page even when unchanged", ...)          // session.keep has p2, its draft unchanged → body.pages has p2
 ```
 
 - [ ] **Step 2: Run them to verify they fail**
@@ -854,7 +868,7 @@ Steps:
   - `architecture/usage/jam/books-view.md`:
     - "Rendering": on a project on the block model, pages render from tree JSON (`TreeDoc`). The marks come from the server's overlay: `change-new`, `change-changed`, `change-old` and `change-moved` on blocks (the four values of `attrs.change`), and `ins.change-ins` / `del.change-del` on words. Every pointable block carries `data-node`. A link names a page id and shows as broken when the page isn't in the version shown.
     - "Routes and the tab": `books/-/<page id>` opens a page by id and rewrites the URL to its path.
-    - "Editing": the ProseMirror editor, a lazy chunk, edits the request's goal page with marks against its base as you type, and Save sends whole goal pages with ids kept. A block you create has no id until the server gives it one. Splitting a block leaves the id on the first part. A paste carries no ids, except a drag inside the page, which is a move. Write after is offered for each conflicting request. A refusal outlines its node.
+    - "Editing": the ProseMirror editor, a lazy chunk, edits the request's goal page with marks against its base as you type, and Save sends whole goal pages with ids kept. A block you create has no id until the server gives it one. Splitting a block leaves the id on the first part. A paste carries no ids, except a drag inside the page, which is a move. Write after is offered for each conflicting request. A refusal outlines its node. A change that no longer applies, because another request landed on the same words, is listed in the panel with a link to its node: "Drop this change" removes it (also on a building request), and "Keep the page as shown" resends that page whole on the next save; until each is settled, saving is refused.
     - "With the status page": pointing names node ids.
     - Marks projects: unchanged until the switch.
   - `architecture/usage/jam/status-page.md`, "Board": the pointing line is `<request> <book>/<path>#<first>[..<last>] "<text>"` on a project on the block model, and lines on the others. "The page": the ticket card lists its spec's changes, each opening the Books view at the node.

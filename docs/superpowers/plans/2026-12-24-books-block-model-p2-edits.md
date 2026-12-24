@@ -19,7 +19,7 @@
 - Nothing outside `internal/books/tree` changes in this phase. Nothing calls these functions yet, so no project's behaviour changes.
 - Run tests with `go test ./internal/books/tree/`. The package must also pass `go vet ./internal/books/tree/`.
 - Commits end with `Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>`; PR bodies end with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
-- Docs are Jam data: each PR's docs step edits the phase 2 work item's Jam request (`request_create` once, then `request_edit`), and the approved request is written into the PR with `book_export(dir, request)`.
+- Docs are Jam data: the phase has one Jam request on its work item. PR 2a's docs step creates it (`request_create`), PRs 2a, 2b and 2c each add their part with `request_edit`, and only PR 2c proposes it and writes it into the repository with `book_export(dir, request)`. Don't propose or export it earlier: once an exported request's build PR merges, merge following applies it, and an applied request takes no more edits (and `request_create` refuses a second request on the same unit). PRs 2a and 2b commit no `metafore/` files.
 
 ## Review Focus
 
@@ -506,12 +506,12 @@ Use the docs-author skill and the protophor skill. `request_create(unit: <phase 
 - Rows: `architecture/usage/jam/INDEX.md` after `books-requests` and `architecture/INDEX.md` after `usage/jam/books-requests.md`, read_when: "You are changing how a request's edits on the block model are written, applied, diffed, rebased, marked, listed, or checked (`internal/books/tree`), or you need what an edit, a `stale` edit, or a change line means." `architecture/nav.md`: `* [](usage/jam/books-edits.md)` after `books-requests.md`.
 - `books-requests.md`, under the H1's first paragraph: "On a project on the block model, a request is a list of edits instead: see [](books-edits.md)."
 
-Run the docs-audit skill on the exported files before committing. Once the request is approved, `book_export(dir: /home/agent/workspace/cove, request: <id>)`.
+Leave the request in draft: don't propose or export it here. PR 2c does both, once the page is whole (see Global Constraints). Check `request_read` shows no `error` finding.
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add internal/books/tree/rebase.go internal/books/tree/rebase_test.go metafore/
+git add internal/books/tree/rebase.go internal/books/tree/rebase_test.go
 git commit -m "books/tree: rebase edits onto a new as-is"
 ```
 
@@ -646,7 +646,7 @@ git commit -m "books/tree: render a request's marks in Markdown"
 **Files:**
 - Create: `internal/books/tree/changes.go`
 - Test: `internal/books/tree/changes_test.go`
-- Docs (Jam request): `architecture/usage/jam/books-edits.md`
+- Docs (Jam request, still in draft): `architecture/usage/jam/books-edits.md`
 
 **Interfaces:**
 - Consumes: `Apply`, `PlainText`, `locate`, `findNode`.
@@ -708,12 +708,12 @@ Expected: PASS.
 
 - [ ] **Step 5: Docs — add to the phase's request**
 
-`request_edit` on `architecture/usage/jam/books-edits.md`, adding sections **The marked goal** (`Goal`, `MarkPages`, the `change`/`req` attributes and their four values, the `ins`/`del` marks, how two requests on one paragraph show, the `mf-` text form `book_read` will show) and **The change list** (the grouping rule and the wording rules from Step 3, with the example lines from `TestChanges`). Audit, export once approved.
+`request_edit` on `architecture/usage/jam/books-edits.md`, adding sections **The marked goal** (`Goal`, `MarkPages`, the `change`/`req` attributes and their four values, the `ins`/`del` marks, how two requests on one paragraph show, the `mf-` text form `book_read` will show) and **The change list** (the grouping rule and the wording rules from Step 3, with the example lines from `TestChanges`). Leave the request in draft; PR 2c proposes and exports it.
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add internal/books/tree/changes.go internal/books/tree/changes_test.go metafore/
+git add internal/books/tree/changes.go internal/books/tree/changes_test.go
 git commit -m "books/tree: a request's change list"
 ```
 
@@ -836,7 +836,7 @@ git commit -m "books/tree: Check's conflicts, by node"
 - Create: `internal/books/tree/check_content.go`
 - Test: `internal/books/tree/check_content_test.go`
 - Modify: `internal/books/tree/check.go` (call them)
-- Docs (Jam request): `architecture/usage/jam/books-edits.md`
+- Docs (Jam request): `architecture/usage/jam/books-edits.md`. Modify (by `book_export`, the phase's only export): `metafore/books/architecture/usage/jam/books-edits.md` (new), `metafore/books/architecture/usage/jam/INDEX.md`, `metafore/books/architecture/INDEX.md`, `metafore/books/architecture/nav.md`, `metafore/books/architecture/usage/jam/books-requests.md`, and the `.manifest` lines `book_export` rewrites
 
 **Interfaces:**
 - Consumes: `Goal`, `findNode`, `locate`, `PlainText`.
@@ -885,7 +885,7 @@ Expected: PASS, no vet output.
 
 - [ ] **Step 5: Docs — finish the phase's request**
 
-`request_edit` on `architecture/usage/jam/books-edits.md`, adding **Check over trees**: what each code means (the table: `stale`, `not-after`, `after-cycle`, `conflict`, `dead-link` at `decision`; `bad-edit`, `no-alt`, `bad-front` at `error`), the conflict rules (the rows of `TestCheckConflicts`, as prose), the front-matter rules from `ValidFront`, a request's State fields and when it is `ready`, and that `error` will block approval and `decision` will block landing once phase 4 wires it. Update the page's `summary` and `updated`. Propose the request; once approved, `book_export(dir: /home/agent/workspace/cove, request: <id>)`, and run the docs-audit skill on the result.
+`request_edit` on `architecture/usage/jam/books-edits.md`, adding **Check over trees**: what each code means (the table: `stale`, `not-after`, `after-cycle`, `conflict`, `dead-link` at `decision`; `bad-edit`, `no-alt`, `bad-front` at `error`), the conflict rules (the rows of `TestCheckConflicts`, as prose), the front-matter rules from `ValidFront`, a request's State fields and when it is `ready`, and that `error` will block approval and `decision` will block landing once phase 4 wires it. Update the page's `summary` and `updated`. The request now holds the whole phase's docs (PRs 2a, 2b and 2c). Propose it; once approved, `book_export(dir: /home/agent/workspace/cove, request: <id>)`, check that the diff holds only `books-edits.md`, the two `INDEX.md` rows, `architecture/nav.md`, `books-requests.md` and the `.manifest` lines, and run the docs-audit skill on the result. This is the phase's only export.
 
 - [ ] **Step 6: Commit**
 
@@ -903,7 +903,7 @@ git commit -m "books/tree: Check's dead links, alt text, and front matter"
 3. **`MarkdownOptions.Marks`: resolved.** The roadmap marks it as phase 2's: Task 6 declares `Overlay{Pages, Problems}` and Task 7 adds the field.
 4. **`attrs.change` `moved`: resolved.** In the roadmap's contract; phase 5 Task 2 styles `.change-moved` and its Task 14 docs list four values.
 5. **Each op's `Base`: resolved.** Phase 4 rebuilds stored edits with `Diff` and fills an agent's empty `Base` with `tree.FillBase`, per this plan's table.
-6. **Landing calls `Rebase` first: resolved.** Phase 4 lands with `Rebase` then `Apply`, and rebases the other open requests after a landing and after an edit to a request they are `after` (its decision 6).
+6. **How phase 4 uses `Rebase`: resolved.** Landing doesn't call `Rebase` on the landing request: its edits are already rebased (every save and every earlier landing rebased them, and landing needs Check ready), so phase 4 `Apply`s them to the as-is pages. After a landing, and after an edit to a request others are `after`, phase 4 rebases each other open request q with `Rebase(q's edits, old as-is + q's open after-chain, new as-is + q's open after-chain)`, as this task's contract says (phase 4's decision 6 and Task 10).
 7. **`State` keeps the contract's shape: resolved.** Phase 3's `StatusFromState` maps `Stale` to `status.Stale{Page, Node, Field}` and `DeadLinks` to their messages.
 8. **What `Check` can't see: resolved, nothing added.** Today's marks Check doesn't check files either, and a link into an excluded folder stays a relative URL (not `page:`), which `deadLinks` doesn't check.
 9. **The owner page for edits is `architecture/usage/jam/books-edits.md`: resolved.** The roadmap's owner list includes it.
