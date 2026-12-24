@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/ident"
@@ -60,6 +61,58 @@ func UnitSpec(ctx context.Context, reqs RequestReader, u UnitState) (rq books.Re
 		return books.Request{}, false, err
 	}
 	return rq, true, nil
+}
+
+// SpecCache is a RequestReader that reads each spec once: one pass's
+// specs by unit (Spec), and the requests by id that UnitSpec falls back to
+// (Request), kept in memory for the pass, so a pass over many units that
+// share parents (HoldingSpec, buildsFor) reads each from the store once.
+// A read that fails isn't kept. Make one per pass: it doesn't see a change
+// to a request made after it read it.
+type SpecCache struct {
+	reqs RequestReader
+
+	mu    sync.Mutex
+	specs map[[2]string]cachedRequest // by project and unit
+	byID  map[[2]string]cachedRequest // by project and id
+}
+
+// cachedRequest is a read the store answered: the request, or
+// books.ErrNotFound.
+type cachedRequest struct {
+	rq  books.Request
+	err error
+}
+
+// NewSpecCache returns a SpecCache over reqs, for one pass.
+func NewSpecCache(reqs RequestReader) *SpecCache {
+	return &SpecCache{reqs: reqs, specs: map[[2]string]cachedRequest{}, byID: map[[2]string]cachedRequest{}}
+}
+
+func (c *SpecCache) Spec(ctx context.Context, project, unit string) (books.Request, error) {
+	return c.read(c.specs, [2]string{project, unit}, func() (books.Request, error) { return c.reqs.Spec(ctx, project, unit) })
+}
+
+func (c *SpecCache) Request(ctx context.Context, project, id string) (books.Request, error) {
+	return c.read(c.byID, [2]string{project, id}, func() (books.Request, error) { return c.reqs.Request(ctx, project, id) })
+}
+
+// read returns what in holds for key, or what get reads, which it keeps
+// when the store answered.
+func (c *SpecCache) read(in map[[2]string]cachedRequest, key [2]string, get func() (books.Request, error)) (books.Request, error) {
+	c.mu.Lock()
+	r, ok := in[key]
+	c.mu.Unlock()
+	if ok {
+		return r.rq, r.err
+	}
+	rq, err := get()
+	if err == nil || errors.Is(err, books.ErrNotFound) {
+		c.mu.Lock()
+		in[key] = cachedRequest{rq, err}
+		c.mu.Unlock()
+	}
+	return rq, err
 }
 
 // lineage is u and the units over it, u first then its parent, and so on,

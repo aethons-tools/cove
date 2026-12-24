@@ -193,6 +193,7 @@ func (s *BookRequests) sweepMerges(ctx context.Context) {
 		}
 		return ids[id]
 	}
+	specs := NewSpecCache(s.Books)
 	units := s.Units.List(UnitFilter{})
 	s.mu.Lock()
 	s.waiting = false
@@ -212,7 +213,7 @@ func (s *BookRequests) sweepMerges(ctx context.Context) {
 		if !slices.ContainsFunc(u.PRs, merged) {
 			continue
 		}
-		if slices.ContainsFunc(s.buildsFor(ctx, u), func(id string) bool { return isBuilding(u.Project, id) }) {
+		if slices.ContainsFunc(s.buildsFor(ctx, specs, u), func(id string) bool { return isBuilding(u.Project, id) }) {
 			s.unitMerges(ctx, u, true)
 			s.mu.Lock()
 			for _, pr := range u.PRs {
@@ -227,9 +228,9 @@ func (s *BookRequests) sweepMerges(ctx context.Context) {
 
 // buildsFor is the requests u's pull requests may build: the specs of the
 // units over it, the farthest first, then its own (specs.md, "Building and
-// applying"), each as UnitSpec finds it, or, when it can't be read, by the
-// unit's key.
-func (s *BookRequests) buildsFor(ctx context.Context, u UnitState) []string {
+// applying"), each as UnitSpec finds it in specs, or, when it can't be
+// read, by the unit's key.
+func (s *BookRequests) buildsFor(ctx context.Context, specs RequestReader, u UnitState) []string {
 	line := []UnitState{u}
 	if s.Units != nil {
 		line = lineage(s.Units, u)
@@ -237,7 +238,7 @@ func (s *BookRequests) buildsFor(ctx context.Context, u UnitState) []string {
 	out := make([]string, 0, len(line))
 	for i := len(line) - 1; i >= 0; i-- {
 		id := RequestID(line[i])
-		if rq, ok, err := UnitSpec(ctx, s.Books, line[i]); err == nil && ok {
+		if rq, ok, err := UnitSpec(ctx, specs, line[i]); err == nil && ok {
 			id = rq.ID
 		}
 		out = append(out, id)
@@ -302,7 +303,7 @@ func (s *BookRequests) checkMerge(ctx context.Context, u UnitState, pr UnitPR) {
 // once for outcome, in the conversation of each open request u's work
 // builds.
 func (s *BookRequests) sayMerge(ctx context.Context, p Project, u UnitState, repo string, n int, commit, outcome string, body func(id string) string) {
-	for _, id := range s.buildsFor(ctx, u) {
+	for _, id := range s.buildsFor(ctx, s.Books, u) {
 		if rq, err := s.Books.Request(ctx, string(p.ID), id); err != nil || !rq.State.Open() {
 			continue
 		}
@@ -331,7 +332,8 @@ func (p Project) mergeFrom(repo string) ident.ID {
 // Jam says why in its conversation. It reports whether the merge is settled:
 // no request it names still approved or building, unapplied. It returns an
 // error only for a check it couldn't finish: errBadManifest for a manifest
-// Jam can't read as one.
+// the pull request changed that Jam can't read as one. Another copy's
+// manifest Jam can't read counts as having no lines, and is logged.
 func (s *BookRequests) prMergedIn(ctx context.Context, p Project, repo string, n int, commit string) (bool, error) {
 	i := slices.IndexFunc(p.Repos, func(r ProjectRepo) bool { return strings.EqualFold(r.Repo, repo) })
 	if i < 0 {
@@ -357,6 +359,11 @@ func (s *BookRequests) prMergedIn(ctx context.Context, p Project, repo string, n
 	named := map[string]bool{}
 	for _, folder := range slices.Sorted(maps.Keys(m.copies)) {
 		man, err := m.manifest(ctx, folder)
+		if errors.Is(err, errBadManifest) && !slices.Contains(changed, m.manifestPath(folder)) {
+			s.log().Warn("books requests: a copy's manifest at a commit isn't one Jam can read; Jam goes on past it", "project", p.Name, "copy", folder, "commit", commit, "error", err.Error())
+			m.read[folder] = books.Manifest{}
+			continue
+		}
 		if err != nil {
 			return false, err
 		}

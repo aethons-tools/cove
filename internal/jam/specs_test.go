@@ -2,6 +2,7 @@ package jam
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -154,7 +155,72 @@ func TestBuildsForFindsSpecsOnTheirUnits(t *testing.T) {
 	}
 	c := rig.unit("ENG-6", p.ID, UnitInProgress)
 	s := &BookRequests{Books: rig.books, Units: rig.units}
-	if got, want := s.buildsFor(ctx, c), []string{"COV-90", "ENG-6"}; !slices.Equal(got, want) {
+	if got, want := s.buildsFor(ctx, s.Books, c), []string{"COV-90", "ENG-6"}; !slices.Equal(got, want) {
 		t.Errorf("buildsFor = %v; want %v", got, want)
+	}
+}
+
+// countingReader is a RequestReader that counts its reads, and fails them
+// while fail is set.
+type countingReader struct {
+	RequestReader
+	reads int
+	fail  error
+}
+
+func (r *countingReader) Spec(ctx context.Context, project, unit string) (books.Request, error) {
+	r.reads++
+	if r.fail != nil {
+		return books.Request{}, r.fail
+	}
+	return r.RequestReader.Spec(ctx, project, unit)
+}
+
+func (r *countingReader) Request(ctx context.Context, project, id string) (books.Request, error) {
+	r.reads++
+	if r.fail != nil {
+		return books.Request{}, r.fail
+	}
+	return r.RequestReader.Request(ctx, project, id)
+}
+
+// A pass's SpecCache reads each unit's spec once, its spec or the lack of
+// one, however many units under it the pass asks about; a read that fails
+// is tried again.
+func TestSpecCacheReadsEachSpecOnce(t *testing.T) {
+	rig := newBuildsRig(t, nil)
+	ctx := context.Background()
+	p20 := rig.unit("COV-20", "", UnitReady) // proposed
+	p50 := rig.unit("COV-50", "", UnitReady) // no spec
+	kids := []UnitState{rig.unit("COV-21", p20.ID, UnitReady), rig.unit("COV-22", p20.ID, UnitReady)}
+	none := []UnitState{rig.unit("COV-51", p50.ID, UnitReady), rig.unit("COV-52", p50.ID, UnitReady)}
+	r := &countingReader{RequestReader: rig.books}
+	specs := NewSpecCache(r)
+	for _, u := range kids {
+		if rq, held, err := HoldingSpec(ctx, rig.units, specs, u); err != nil || !held || rq.ID != "COV-20" {
+			t.Errorf("HoldingSpec(%s) = %q, %v, %v; want COV-20", u.Ref.Key, rq.ID, held, err)
+		}
+	}
+	for _, u := range none {
+		if _, held, err := HoldingSpec(ctx, rig.units, specs, u); err != nil || held {
+			t.Errorf("HoldingSpec(%s) = %v, %v; want none", u.Ref.Key, held, err)
+		}
+	}
+	before := r.reads
+	for _, u := range append(kids, none...) {
+		HoldingSpec(ctx, rig.units, specs, u)
+	}
+	if r.reads != before {
+		t.Errorf("asking again read the store %d more times; want none", r.reads-before)
+	}
+
+	r = &countingReader{RequestReader: rig.books, fail: errors.New("store down")}
+	specs = NewSpecCache(r)
+	if _, _, err := UnitSpec(ctx, specs, p20); err == nil {
+		t.Fatal("UnitSpec with the store down succeeded")
+	}
+	r.fail = nil
+	if rq, ok, err := UnitSpec(ctx, specs, p20); err != nil || !ok || rq.ID != "COV-20" {
+		t.Errorf("UnitSpec once the store is back = %q, %v, %v; want COV-20", rq.ID, ok, err)
 	}
 }
