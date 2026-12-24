@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// text returns the concatenated values of text inlines.
+// inlineText returns the concatenated values of text inlines.
 func inlineText(in []*InlineNode) string {
 	var sb strings.Builder
 	for _, n := range in {
