@@ -143,7 +143,16 @@ func (b *BookRequestWrites) serveSpec(w http.ResponseWriter, r *http.Request, in
 	var err error
 	switch verb {
 	case "":
-		rq, err = b.Requests.Spec(ctx, p, item)
+		var model string
+		if model, err = b.Requests.model(ctx, p); err == nil && model == books.ModelTree {
+			var out TreeRequestRead
+			if out, err = b.Requests.TreeSpecRead(ctx, p, item); err == nil {
+				writeJSON(w, http.StatusOK, out)
+				return true
+			}
+		} else if err == nil {
+			rq, err = b.Requests.Spec(ctx, p, item)
+		}
 	case "edit":
 		var in BookRequestEdit
 		if !decodeBookBody(w, r, &in) {
