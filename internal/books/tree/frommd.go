@@ -233,6 +233,16 @@ func (c *converter) leadParagraph(b *anchors.Block, lead *string) *Node {
 	if n, ok := c.image(b); ok {
 		return n
 	}
+	if len(b.Inlines) > 1 && b.Inlines[0].Kind == "text" {
+		t := b.Inlines[0]
+		m := leadingTag.FindStringSubmatch(t.Value)
+		if m != nil && strings.TrimSpace(t.Value) == "{#"+m[1]+"}" && strings.HasPrefix(c.src[t.Start:], "{#"+m[1]+"}") {
+			if n, ok := c.imageOf(b, b.Inlines[1:]); ok {
+				*lead = m[1]
+				return n
+			}
+		}
+	}
 	content, ok := c.inlines(b.Inlines)
 	if !ok {
 		return c.unsupported(b, "an image mixed with other inline content, or a directive with attributes and no label, isn't supported")
@@ -395,19 +405,24 @@ var scheme = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:`)
 
 // image reads a paragraph that holds only one image. ok is false for any other paragraph.
 func (c *converter) image(b *anchors.Block) (*Node, bool) {
-	if len(b.Inlines) == 0 || len(b.Inlines) > 2 || b.Inlines[0].Kind != "image" {
+	return c.imageOf(b, b.Inlines)
+}
+
+// imageOf is image over inls, a paragraph's inlines after any leading tag.
+func (c *converter) imageOf(b *anchors.Block, inls []*anchors.InlineNode) (*Node, bool) {
+	if len(inls) == 0 || len(inls) > 2 || inls[0].Kind != "image" {
 		return nil, false
 	}
 	tag := ""
-	if len(b.Inlines) == 2 {
-		t := b.Inlines[1]
+	if len(inls) == 2 {
+		t := inls[1]
 		m := imageTag.FindStringSubmatch(t.Value)
 		if t.Kind != "text" || m == nil || !strings.HasSuffix(c.src[t.Start:t.End], "{#"+m[1]+"}") || strings.HasSuffix(c.src[t.Start:t.End], `\{#`+m[1]+"}") {
 			return nil, false
 		}
 		tag = m[1]
 	}
-	im := b.Inlines[0]
+	im := inls[0]
 	src := im.URL
 	if !scheme.MatchString(src) && !strings.HasPrefix(src, "/") && !strings.HasPrefix(src, "#") && src != "" {
 		target, ok := anchors.ResolveLink(c.book+"/"+c.path, src)
