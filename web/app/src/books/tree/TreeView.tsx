@@ -1,9 +1,10 @@
-import { Group, Loader, Text, Title } from "@mantine/core";
+import { Group, Loader } from "@mantine/core";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useMemo, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router";
-import type { TreeBook, TreeBooksView, TreePageEntry, TreeRequestEntry } from "../../api/types";
+import type { TreeBook, TreeBookRequest, TreeBooksView, TreePageEntry, TreeRequestEntry } from "../../api/types";
 import { Problem } from "../../Problem";
-import { booksPath } from "../../paths";
+import { booksPagePath, booksPath } from "../../paths";
 import { NotFound } from "../../routes/NotFound";
 import { fileUrl } from "../api";
 import { BookSwitcher } from "../BookSwitcher";
@@ -11,9 +12,10 @@ import { PagePanel } from "../PagePanel";
 import { PageTree } from "../PageTree";
 import { VersionSwitch } from "../VersionSwitch";
 import { GOAL, NEXT, useEmbed, useGo, useWhere } from "../where";
-import { useTreePage } from "./api";
+import { useTreePage, useTreeRequest } from "./api";
 import { firstPath, treeNav } from "./nav";
 import { TreeDoc, type TreeContext } from "./TreeDoc";
+import { TreeRequestPanel } from "./TreeRequestPanel";
 
 // TreeView is a project's Books view on the block model: the book switcher and
 // the page tree on the left, the version switch and the page drawn from its
@@ -83,6 +85,8 @@ function Page({ project, view, book, entry, version, shown, pages, here, to }: {
   pages: TreePageEntry[]; here: string; to: (b: string, path: string, v?: string, hash?: string) => string;
 }) {
   const q = useTreePage(project, entry.id, version);
+  const qc = useQueryClient();
+  const navigate = useGo();
   const onPoint = useEmbed()?.onPoint;
   const key = `${book.folder}/${entry.path}`;
   const pointPage = useEffectEvent(() => onPoint?.({ request: shown?.id, page: key }));
@@ -103,20 +107,24 @@ function Page({ project, view, book, entry, version, shown, pages, here, to }: {
     <div className="books-page">
       <TreeDoc page={version === NEXT ? page : overlay ?? page} context={context} />
       {shown
-        ? <SpecPanel request={shown} />
+        ? <SpecPanel project={project} entry={shown} onMoved={(r) => {
+          qc.setQueryData(["books", project, "request", r.id], r);
+          void qc.invalidateQueries({ queryKey: ["books", project] });
+          if (r.lifecycle === "applied" || r.lifecycle === "removed") navigate(to(book.folder, entry.path, NEXT));
+        }} />
         : <PagePanel project={project} label={page.label} requests={view.requests.filter((r) => r.changes.some((c) => c.page === page.id))}
           requestHref={(id) => to(book.folder, entry.path, id)} />}
     </div>
   );
 }
 
-// SpecPanel is the panel of the request shown, until the request panel
-// replaces it.
-function SpecPanel({ request }: { request: TreeRequestEntry }) {
+// SpecPanel is the panel of the request shown: its title at once, then the
+// request in full. Its edit session comes with the editor (Task 9).
+function SpecPanel({ project, entry, onMoved }: { project: string; entry: TreeRequestEntry; onMoved: (r: TreeBookRequest) => void }) {
+  const q = useTreeRequest(project, entry.id, true);
+  if (!q.data) return <aside className="book-panel" aria-label="Spec">{entry.id}: {entry.title}{q.isPending && <Loader size="xs" ml="xs" />}</aside>;
   return (
-    <aside className="book-panel" aria-label="Spec">
-      <Title order={6}>Spec</Title>
-      <Text size="sm">{request.id}{request.title && `: ${request.title}`}</Text>
-    </aside>
+    <TreeRequestPanel project={project} request={q.data} edit={null} onMoved={onMoved}
+      href={(c) => (c.page ? booksPagePath(project, c.page, q.data.id, c.node) : undefined)} />
   );
 }

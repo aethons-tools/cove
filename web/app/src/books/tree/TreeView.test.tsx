@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { server } from "../../test/server";
 import { boot, renderApp } from "../../test/render";
-import { serveTree, treeView } from "./fixtures";
+import { serveTree, treeRequest, treeView } from "./fixtures";
 
 const tabs = [...boot.tabs, { key: "books", label: "Books", href: "/app/user/p/jam/books", badge: 0, badgeRed: false, badgeTitle: "" }];
 const open = (path: string) => renderApp({ ...boot, tabs, projects: ["jam"] }, path);
@@ -91,5 +91,73 @@ describe("the Books view on a tree project", () => {
     server.use(http.get("/app/user/api/projects/jam/books", () => HttpResponse.json({ ...treeView, books: [], pages: [], requests: [] })));
     open("/app/user/p/jam/books");
     expect(await screen.findByText("This project has no books in Jam yet.")).toBeInTheDocument();
+  });
+
+  describe("the spec's panel", () => {
+    const url = "/app/user/p/jam/books/help/start?v=COV-1";
+    const panel = async () => {
+      await screen.findByLabelText("Spec state"); // the request in full has loaded
+      return within(screen.getByRole("complementary", { name: "Spec" }));
+    };
+    const stale = { level: "decision", code: "stale", file: "", line: 0, page: "p2", node: "n7", message: "Another change landed on n7." };
+    const withRequest = (over: Record<string, unknown>) => ({ ...treeRequest(3), ...over }) as ReturnType<typeof treeRequest>;
+
+    it("shows the spec's changes in its panel and opens one at its node", async () => {
+      const line = 'added row "Blocked" to the table under Statuses';
+      serveTree({ request: withRequest({ version: 3, changes: [{ page: "p2", node: "n9", kind: "added", line }] }) });
+      const user = userEvent.setup();
+      const { router } = open(url);
+      const p = await panel();
+      const list = await p.findByRole("list", { name: "Changes" });
+      await user.click(within(list).getByRole("link", { name: line }));
+      expect(router.state.location.hash).toBe("#n9");
+    });
+
+    it("offers Write after for a conflicting request", async () => {
+      const state = { ready: false, conflicts: ["COV-2"], stale: [], blockedBy: [], notAfter: [], deadLinks: [], errors: 0 };
+      const { posted } = serveTree({ request: withRequest({ state }) });
+      const user = userEvent.setup();
+      open(url);
+      await user.click(await (await panel()).findByRole("button", { name: "Write after COV-2" }));
+      await waitFor(() => expect(posted).toHaveLength(1));
+      expect(posted[0]).toEqual({ path: "/COV-1/edit", body: { version: 3, ops: [{ op: "fields", after: ["COV-2"] }] } });
+    });
+
+    it("approves, and turns Approve off on errors", async () => {
+      const { posted } = serveTree({ request: withRequest({ moves: ["approve", "remove"] }) });
+      const user = userEvent.setup();
+      const { unmount } = open(url);
+      await user.click(await (await panel()).findByRole("button", { name: "Approve" }));
+      await waitFor(() => expect(posted).toEqual([{ path: "/COV-1/approve", body: { version: 3 } }]));
+      unmount();
+      serveTree({ request: withRequest({ moves: ["approve"], state: { ready: false, conflicts: [], stale: [], blockedBy: [], notAfter: [], deadLinks: [], errors: 1 } }) });
+      open(url);
+      expect(await (await panel()).findByRole("button", { name: "Approve" })).toBeDisabled();
+    });
+
+    it("drops a stale change", async () => {
+      const { posted } = serveTree({ request: withRequest({ findings: [stale] }) });
+      const user = userEvent.setup();
+      open(url);
+      const p = await panel();
+      expect(await p.findByRole("link", { name: stale.message })).toHaveAttribute("href", "/app/user/p/jam/books/-/p2?v=COV-1#n7");
+      expect(p.getByText("Changes that no longer apply")).toBeInTheDocument();
+      await user.click(p.getByRole("button", { name: "Drop this change" }));
+      await waitFor(() => expect(posted).toHaveLength(1));
+      expect(posted[0]).toEqual({ path: "/COV-1/edit", body: { version: 3, ops: [{ op: "drop", node: "n7" }] } });
+    });
+
+    it("drops a stale change on a building request", async () => {
+      const building = withRequest({ lifecycle: "building", findings: [stale] });
+      const { posted } = serveTree({ request: building });
+      const user = userEvent.setup();
+      open(url);
+      const p = await panel();
+      await user.click(await p.findByRole("button", { name: "Drop this change" }));
+      await waitFor(() => expect(posted).toHaveLength(1));
+      expect(posted[0]!.body).toEqual({ version: 3, ops: [{ op: "drop", node: "n7" }] });
+      expect(p.queryByRole("button", { name: "Keep the page as shown" })).toBeNull();
+      expect(await p.findByText("building")).toBeInTheDocument();
+    });
   });
 });

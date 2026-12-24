@@ -1,0 +1,148 @@
+import { Anchor, Badge, Button, Group, Stack, Text, Title } from "@mantine/core";
+import { useState } from "react";
+import type { TreeChange } from "../../api/tree";
+import type { TreeBookRequest } from "../../api/types";
+import { booksPagePath, workPath } from "../../paths";
+import { ChangeList } from "../ChangeList";
+import { stateOf } from "../PagePanel";
+import { BooksLink } from "../where";
+import { editTreeRequest, moveTreeRequest } from "./api";
+
+type Move = "propose" | "approve" | "apply" | "remove";
+const MOVES: { move: Move; label: string }[] = [
+  { move: "propose", label: "Propose" }, { move: "approve", label: "Approve" }, { move: "apply", label: "Apply" }, { move: "remove", label: "Remove" },
+];
+
+// TreePanelEdit is what the panel needs of an edit session (Task 9's
+// TreeEditing): keepPage settles every stale edit on a page by resending it
+// whole on the next Save.
+export type TreePanelEdit = { keepPage(pageID: string): void } | null;
+
+// TreeRequestPanel is the page panel's place while a spec is shown on a tree
+// project: what RequestPanel shows, with the change list in place of the
+// pages it changes, and the stale edits it can drop or keep.
+export function TreeRequestPanel({ project, request, edit, href, onMoved }: {
+  project: string;
+  request: TreeBookRequest;
+  edit: TreePanelEdit;
+  href: (c: TreeChange) => string | undefined;
+  onMoved: (r: TreeBookRequest) => void;
+}) {
+  const [busy, setBusy] = useState<string>();
+  const [failed, setFailed] = useState<string>();
+  const check = stateOf(request.state);
+  const errors = (request.state?.errors ?? 0) > 0 || request.findings.some((f) => f.level === "error");
+  const building = request.lifecycle === "building";
+  const others = [...new Set([...(request.state?.conflicts ?? []), ...(request.state?.notAfter ?? [])])].filter((id) => !request.after.includes(id));
+  const stale = request.findings.filter((f) => f.code === "stale");
+  const listed = request.findings.filter((f) => !(f.code === "stale" && f.node));
+
+  const run = async (key: string, send: () => Promise<TreeBookRequest>) => {
+    setBusy(key);
+    setFailed(undefined);
+    try {
+      onMoved(await send());
+    } catch (e) {
+      setFailed(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(undefined);
+    }
+  };
+  const findingLink = (f: TreeBookRequest["findings"][number]) =>
+    f.page ? booksPagePath(project, f.page, request.id, f.node) : undefined;
+  return (
+    <Stack gap="sm" className="book-panel" component="aside" aria-label="Spec">
+      <section>
+        <Title order={5}>{request.title || request.id}</Title>
+        <Text size="xs" c="dimmed">
+          {request.id} · <Anchor component={BooksLink} to={workPath(request.unit || request.id)} size="xs">Work item</Anchor> · version {request.version}
+        </Text>
+      </section>
+      <section>
+        <Title order={6}>Spec state</Title>
+        <Badge size="sm" variant="light" aria-label="Spec state">{request.lifecycle}</Badge>
+      </section>
+      <section>
+        <Title order={6}>Check</Title>
+        <Badge size="sm" variant="light" color={check.color}>{check.text}</Badge>
+        {listed.length > 0 && (
+          <ul aria-label="Findings">
+            {listed.map((f, i) => {
+              const to = findingLink(f);
+              return (
+                <li key={i}>
+                  <Text span size="xs" c={f.level === "error" ? "red" : "dimmed"}>{f.level}</Text>{" "}
+                  {to ? <Anchor component={BooksLink} to={to} size="sm">{f.message}</Anchor> : <Text span size="sm">{f.message}</Text>}
+                  {f.file && <Text span size="xs" c="dimmed" ff="monospace"> {f.file}{f.line ? `:${f.line}` : ""}</Text>}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+      {stale.length > 0 && (
+        <section>
+          <Title order={6}>Changes that no longer apply</Title>
+          <Text size="sm">Another change landed on these words. Drop your change, or keep the page as you see it now.</Text>
+          <ul aria-label="Stale changes">
+            {stale.map((f, i) => {
+              const to = f.node ? findingLink(f) : undefined;
+              const node = f.node;
+              const page = f.page;
+              return (
+                <li key={i}>
+                  {to ? <Anchor component={BooksLink} to={to} size="sm">{f.message}</Anchor> : <Text span size="sm">{f.message}</Text>}
+                  {node && (
+                    <Group gap={6} mt={4}>
+                      <Button size="compact-xs" variant="default" loading={busy === `drop-${i}`} disabled={!!busy}
+                        onClick={() => void run(`drop-${i}`, () => editTreeRequest(project, request.id, { version: request.version, ops: [{ op: "drop", node }] }))}>
+                        Drop this change
+                      </Button>
+                      {edit && !building && page && (
+                        <Button size="compact-xs" variant="default" disabled={!!busy} onClick={() => edit.keepPage(page)}>Keep the page as shown</Button>
+                      )}
+                    </Group>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+      {request.changelog && (
+        <section>
+          <Title order={6}>Changelog</Title>
+          <Text size="sm">{request.changelog}</Text>
+        </section>
+      )}
+      <section>
+        <Title order={6}>Written after</Title>
+        {request.after.length ? <Text size="sm">{request.after.join(", ")}</Text> : <Text size="sm" c="dimmed">None.</Text>}
+        {others.length > 0 && (
+          <Group gap={6} mt={4}>
+            {others.map((id) => (
+              <Button key={id} size="compact-xs" variant="default" loading={busy === `after-${id}`} disabled={!!busy}
+                onClick={() => void run(`after-${id}`, () => editTreeRequest(project, request.id, { version: request.version, ops: [{ op: "fields", after: [...request.after, id] }] }))}>
+                Write after {id}
+              </Button>
+            ))}
+          </Group>
+        )}
+      </section>
+      <section>
+        <Title order={6}>Changes</Title>
+        <ChangeList changes={request.changes} href={href} label="Changes" />
+      </section>
+      <section>
+        <Group gap={6}>
+          {MOVES.filter(({ move: m }) => request.moves.includes(m)).map(({ move: m, label }) => (
+            <Button key={m} size="xs" variant={m === "approve" ? "filled" : "default"} loading={busy === m}
+              disabled={!!busy || (m === "approve" && errors)} title={m === "approve" && errors ? "Fix the spec's errors first" : undefined}
+              onClick={() => void run(m, () => moveTreeRequest(project, request.id, m, request.version))}>{label}</Button>
+          ))}
+        </Group>
+        {failed && <Text size="sm" c="red" role="alert" mt={6}>{failed}</Text>}
+      </section>
+    </Stack>
+  );
+}
