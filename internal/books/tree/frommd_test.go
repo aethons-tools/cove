@@ -340,7 +340,7 @@ func TestFromMarkdownUntidyPages(t *testing.T) {
 }
 
 func TestFromMarkdownValidTrees(t *testing.T) {
-	for _, src := range []string{"*a *b* c*\n", "**a **b** c**\n", "~~a ~~b~~ c~~\n", ":c[:d[x]]\n", "[x]()\n", "[x](<>)\n", "[<img src=\"a.png\">](https://x)\n", "x :c[] y\n", "x :internal[] y\n", "x :c[]{k=v} y\n", "```mermaid alt=\"Say \\\"hi\\\"\"\ng\n```\n"} {
+	for _, src := range []string{"*a *b* c*\n", "**a **b** c**\n", "~~a ~~b~~ c~~\n", ":c[:d[x]]\n", "[x]()\n", "[x](<>)\n", "[]()\n", "[](<>)\n", "see []() here\n", "*[]()*\n", "[<img src=\"a.png\">](https://x)\n", "x :c[] y\n", "x :internal[] y\n", "x :c[]{k=v} y\n", "```mermaid alt=\"Say \\\"hi\\\"\"\ng\n```\n"} {
 		p, _ := FromMarkdown("book", "p.md", src, &Counter{}, nil)
 		if v := Validate(p.Doc); len(v) > 0 {
 			t.Errorf("%q: schema problems %+v", src, v)

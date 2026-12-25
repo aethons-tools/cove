@@ -638,7 +638,7 @@ func (c *converter) inlines(in []*anchors.InlineNode) ([]*Node, bool) {
 		}
 		names := make([]string, len(b.marks))
 		for i, m := range b.marks {
-			names[i] = m.Type
+			names[i] = article(m.Type)
 		}
 		msg := fmt.Sprintf("%s inside %s keeps none of its marks: marks sit on text only, so it is written outside them",
 			article(b.node.Type), strings.Join(names, " and "))
@@ -743,6 +743,10 @@ func (ib *inlineBuilder) walk(in []*anchors.InlineNode, marks []Mark) {
 			}
 			href, frag := pageHref(n.URL)
 			attrs := map[string]any{"href": href, "title": title, "fragment": frag}
+			if len(n.Children) == 0 && n.URL == "" {
+				ib.text(ib.c.src[n.Start:n.End], marks) // a title link needs an href: keep []() as written
+				break
+			}
 			if len(n.Children) == 0 {
 				ib.inline(NewNode(TypeTitleLink, attrs), marks)
 				break

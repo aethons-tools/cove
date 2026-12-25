@@ -98,6 +98,8 @@ func TestToMarkdown(t *testing.T) {
 	normalised := []struct{ name, src, md, tagged string }{
 		{"link around underscore em before a letter", "[_a_](u)s\n", "[*a*](u)s\n", "[*a*](u)s {#n2}\n"},
 		{"em over two links after a letter", "x[*a*](u)[*b*](v)\n", "x[_a_](u)[_b_](v)\n", "x[_a_](u)[_b_](v) {#n2}\n"},
+		{"title link without an href is text", "see []() here\n", "see \\[\\]() here\n", "see \\[\\]() here {#n2}\n"},
+		{"title link with an empty angle href is text", "[](<>)\n", "\\[\\](<>)\n", "\\[\\](<>) {#n2}\n"},
 		{"em over a link after a letter and text", "x[*a*](u)*y*\n", "x[*a*](u)_y_\n", "x[*a*](u)_y_ {#n2}\n"},
 		{"em over links and text before a letter", "[*a*](u)*x*[*b*](v)c\n", "*[a](u)x*[*b*](v)c\n", "*[a](u)x*[*b*](v)c {#n2}\n"},
 	}

@@ -328,7 +328,7 @@ func (v *validator) attrs(n *Node, s spec, at string) {
 	}
 	switch n.Type {
 	case TypeHeading:
-		if typed["level"] || n.Attr("level") == nil {
+		if _, set := n.Attrs["level"]; typed["level"] || !set {
 			if l := n.AttrInt("level"); l < 1 || l > 6 {
 				v.add(at, "a heading's level must be 1 to 6, not %v", n.Attr("level"))
 			}
