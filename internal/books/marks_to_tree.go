@@ -183,7 +183,9 @@ func internalAreas(b Book) []string {
 // items, each with the page or URL of its link and its nested list as
 // children. An entry whose link names no page, or a page of another book
 // (pages are the resolver's, by id), is dropped with an info: a book's nav
-// names only its own pages (ValidateTree).
+// names only its own pages (ValidateTree). One with children loses only its
+// link: it stays, as a group of them. A link to a part of a page names the
+// page, with an info.
 func navEntries(folder, navPath, text string, resolver tree.LinkResolver, pages tree.Pages) ([]NavEntry, []tree.Problem) {
 	// A scratch counter: the nav page's ids are thrown away, and so are its
 	// problems and dead-link infos (a dropped entry gives nav-entry).
@@ -191,12 +193,16 @@ func navEntries(folder, navPath, text string, resolver tree.LinkResolver, pages 
 	tree.ResolveLinks(p, resolver)
 	var problems []tree.Problem
 	where := folder + "/" + navPath
+	info := func(format string, args ...any) {
+		problems = append(problems, tree.Problem{Level: "info", Code: "nav-entry", Message: where + ": " + fmt.Sprintf(format, args...)})
+	}
 	var list func(n *tree.Node) []NavEntry
 	list = func(n *tree.Node) []NavEntry {
 		var out []NavEntry
 		for _, item := range n.Content {
 			var e NavEntry
-			keep, titled := true, false
+			titled := false
+			dead := "" // why the entry's link can't stay
 			for _, c := range item.Content {
 				switch c.Type {
 				case tree.TypeParagraph:
@@ -208,26 +214,32 @@ func navEntries(folder, navPath, text string, resolver tree.LinkResolver, pages 
 					href := firstLink(c)
 					switch {
 					case strings.HasPrefix(href, "page:"):
-						e.Page, _, _ = strings.Cut(strings.TrimPrefix(href, "page:"), "#")
+						var part bool
+						e.Page, _, part = strings.Cut(strings.TrimPrefix(href, "page:"), "#")
 						if pg := pages[e.Page]; pg == nil || pg.Book != folder {
-							keep = false
-							problems = append(problems, tree.Problem{Level: "info", Code: "nav-entry",
-								Message: fmt.Sprintf("%s: the entry %q links a page of another book, which a book's nav can't name, so it is dropped", where, e.Title)})
+							dead = "links a page of another book, which a book's nav can't name"
+						} else if part {
+							info("the entry %q links a part of a page, but a nav entry names a whole page, so it links the page", e.Title)
 						}
 					case href == "":
 					case strings.Contains(href, ":") || strings.HasPrefix(href, "/"):
 						e.URL = href
 					default:
-						keep = false
-						problems = append(problems, tree.Problem{Level: "info", Code: "nav-entry",
-							Message: fmt.Sprintf("%s: the entry %q links %q, which names no page, so it is dropped", where, e.Title, href)})
+						dead = fmt.Sprintf("links %q, which names no page", href)
 					}
 				case tree.TypeBulletList:
 					e.Children = append(e.Children, list(c)...)
 				}
 			}
-			if keep {
+			switch {
+			case dead == "":
 				out = append(out, e)
+			case len(e.Children) > 0:
+				info("the entry %q %s, so its link is dropped; it stays as a group of its entries", e.Title, dead)
+				e.Page, e.URL = "", ""
+				out = append(out, e)
+			default:
+				info("the entry %q %s, so it is dropped", e.Title, dead)
 			}
 		}
 		return out

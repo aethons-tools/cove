@@ -163,6 +163,16 @@ func TestChangesOfStaleEdits(t *testing.T) {
 			Change{"p1", "n97", "removed", `removed a block`}},
 		{"attrs on a gone heading", Edit{Op: OpAttrs, Page: "p1", Node: "n96", Attrs: map[string]any{"level": 3}, Base: "x"},
 			Change{"p1", "n96", "changed", `changed a block: level 3`}},
+		{"add-page with no doc", Edit{Op: OpAddPage, Page: "p9", Book: "arch", Path: "new.md"},
+			Change{"p9", "", "new-page", `new page arch/new.md`}},
+		{"add-page with no title", Edit{Op: OpAddPage, Page: "p9", Book: "arch", Path: "new.md", Content: doc(ps("n71", "Body"))},
+			Change{"p9", "", "new-page", `new page arch/new.md`}},
+		{"add-page with no path", Edit{Op: OpAddPage, Page: "p9"},
+			Change{"p9", "", "new-page", `new page p9`}},
+		{"add-page with nothing", Edit{Op: OpAddPage},
+			Change{"", "", "new-page", `added a page`}},
+		{"insert of a node with no type", Edit{Op: OpInsert, Page: "p1", After: "n5", Content: &Node{Attrs: map[string]any{"id": "n72"}}},
+			Change{"p1", "n72", "added", `added a block`}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

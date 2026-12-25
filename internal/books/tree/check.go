@@ -100,11 +100,12 @@ func Check(base Pages, requests []RequestEdits) ([]Problem, map[string]State) {
 			}
 		}
 
+		ga := newApplier(goal)
 		for i, e := range r.Edits {
 			if malformed[i] {
 				continue
 			}
-			p := applyOne(goal, e)
+			p := ga.apply(e)
 			if p == nil {
 				continue
 			}
@@ -260,9 +261,9 @@ func insertedAt(r RequestEdits) map[string]string {
 func badEdits(r RequestEdits, base Pages) ([]Problem, map[int]bool) {
 	var probs []Problem
 	rejected := map[int]bool{}
-	ps := clonePages(base)
+	a := newApplier(clonePages(base))
 	for i, e := range r.Edits {
-		p := validateOne(ps, e)
+		p := validateOne(a, e)
 		if p == nil {
 			continue
 		}
@@ -273,7 +274,7 @@ func badEdits(r RequestEdits, base Pages) ([]Problem, map[int]bool) {
 	return probs, rejected
 }
 
-func validateOne(ps Pages, e Edit) *Problem {
+func validateOne(a *applier, e Edit) *Problem {
 	fail := func(why string) *Problem { p := badEdit(e, why); return &p }
 	switch e.Op {
 	case OpAddFile:
@@ -293,13 +294,13 @@ func validateOne(ps Pages, e Edit) *Problem {
 			return fail("a page's path ends in .md")
 		}
 	}
-	p := applyOne(ps, e)
+	p := a.apply(e)
 	if p != nil && p.Code == "bad-edit" {
 		return p
 	}
 	if p != nil && (e.Op == OpInsert || e.Op == OpAddPage) && e.Content != nil {
 		// Stale for a missing page or parent: still a bad edit when its content can't be added.
-		if why := checkContent(ps, e.Content); why != "" {
+		if why := a.checkContent(e.Content); why != "" {
 			return fail(why)
 		}
 	}

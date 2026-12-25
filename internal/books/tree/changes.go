@@ -203,11 +203,15 @@ func findIn(p *Page, id string) (found, bool) {
 func (g *changeGroup) change(base, goal Pages) Change {
 	switch g.kind {
 	case ChangeKindNewPage:
-		return Change{Page: g.page, Kind: g.kind, Line: "new page " + g.newPageTitle(goal)}
+		line := "added a page"
+		if t := g.newPageTitle(goal); t != "" {
+			line = "new page " + t
+		}
+		return Change{Page: g.page, Kind: g.kind, Line: line}
 	case ChangeKindRemovedPage:
 		title := g.page
 		if p := base[g.page]; p != nil {
-			title = p.Title
+			title = pageName(p.Title, p.Book, p.Path, g.page)
 		}
 		return Change{Page: g.page, Kind: g.kind, Line: "removed page " + title}
 	case ChangeKindRenamedPage:
@@ -235,17 +239,32 @@ func (g *changeGroup) change(base, goal Pages) Change {
 	return g.nodeChange(base, goal)
 }
 
-// newPageTitle is the title of the page an add-page adds, after its edits.
+// newPageTitle is the title of the page an add-page adds, after its edits;
+// for a page with no title, or an add-page that doesn't apply, its path,
+// else its id, else "".
 func (g *changeGroup) newPageTitle(goal Pages) string {
 	if p := goal[g.page]; p != nil {
-		return p.Title
+		return pageName(p.Title, p.Book, p.Path, g.page)
 	}
 	for _, e := range g.edits {
 		if e.Op == OpAddPage {
-			return titleOf(e.Content)
+			return pageName(titleOf(e.Content), e.Book, e.Path, g.page)
 		}
 	}
-	return ""
+	return g.page
+}
+
+// pageName is title, else book/path (or path), else the page's id.
+func pageName(title, book, path, id string) string {
+	switch {
+	case title != "":
+		return title
+	case path != "" && book != "":
+		return book + "/" + path
+	case path != "":
+		return path
+	}
+	return id
 }
 
 // nodeChange writes the line of a node group.
@@ -441,6 +460,8 @@ func nounOf(typ string) string {
 		return "HTML block"
 	case TypeFootnoteDefinition:
 		return "footnote"
+	case "":
+		return "block"
 	}
 	return strings.ReplaceAll(typ, "_", " ")
 }
