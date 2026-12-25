@@ -191,3 +191,25 @@ func pageIDOf(pages Pages, title string) string {
 	}
 	return ""
 }
+
+func TestPagesResolverPage(t *testing.T) {
+	r := PagesResolver(Pages{
+		"p2": {ID: "p2", Book: "help", Path: "a.md"},
+		"p1": {ID: "p1", Book: "help", Path: "a.md"},
+		"p3": {ID: "p3", Book: "help", Path: "b.md"},
+		"p4": nil,
+	})
+	for _, tt := range []struct {
+		book, path, want string
+		ok               bool
+	}{
+		{"help", "a.md", "p1", true}, // the smaller id of two
+		{"help", "b.md", "p3", true},
+		{"help", "c.md", "", false},
+		{"usage", "a.md", "", false},
+	} {
+		if got, ok := r.Page(tt.book, tt.path); got != tt.want || ok != tt.ok {
+			t.Errorf("Page(%s, %s) = %q, %v; want %q, %v", tt.book, tt.path, got, ok, tt.want, tt.ok)
+		}
+	}
+}

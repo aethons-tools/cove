@@ -48,9 +48,19 @@ func FromMarkdown(book, path, src string, ids IDs, links LinkResolver) (*Page, [
 	}
 	c.register(p.Doc, true)
 	c.assign(p.Doc, true)
+	var owners map[*Node]string
 	for _, d := range c.pending {
-		if d.node != nil {
+		if d.node != nil && !schema[d.node.Type].noID {
 			d.p.Node = d.node.ID()
+		} else if d.node != nil { // an inline: its block's id, if it is still in the tree
+			if owners == nil {
+				owners = inlineOwners(p.Doc)
+			}
+			id, ok := owners[d.node]
+			if !ok {
+				continue
+			}
+			d.p.Node = id
 		}
 		c.problems = append(c.problems, d.p)
 	}
@@ -58,6 +68,26 @@ func FromMarkdown(book, path, src string, ids IDs, links LinkResolver) (*Page, [
 		c.problems = append(c.problems, ResolveLinks(p, links)...)
 	}
 	return p, c.problems
+}
+
+// inlineOwners maps each inline node under doc to the id of its closest block
+// ancestor with one.
+func inlineOwners(doc *Node) map[*Node]string {
+	out := map[*Node]string{}
+	var walk func(n *Node, id string)
+	walk = func(n *Node, id string) {
+		if own := n.ID(); own != "" {
+			id = own
+		}
+		if schema[n.Type].noID {
+			out[n] = id
+		}
+		for _, c := range n.Content {
+			walk(c, id)
+		}
+	}
+	walk(doc, "")
+	return out
 }
 
 type pendingProblem struct {
@@ -589,16 +619,51 @@ type inlineBuilder struct {
 	c      *converter
 	out    []*Node
 	failed bool
-	linked int // text written under a link mark
-	texts  int // text written at all
+	bare   []bareInline // non-text inlines written inside marks
+	linked int          // text written under a link mark
+	texts  int          // text written at all
 }
 
 // inlines flattens inline nodes to text runs carrying their ancestors' marks.
 // ok is false when they hold something the schema can't (an image).
+// A non-text inline inside a mark gives an inline-marks info problem:
+// the schema puts marks on text only, so ToMarkdown writes it outside them.
 func (c *converter) inlines(in []*anchors.InlineNode) ([]*Node, bool) {
 	ib := &inlineBuilder{c: c}
 	ib.walk(in, nil)
+	said := map[string]bool{} // one problem per kind of inline and marks
+	for _, b := range ib.bare {
+		if ib.failed {
+			break
+		}
+		names := make([]string, len(b.marks))
+		for i, m := range b.marks {
+			names[i] = article(m.Type)
+		}
+		msg := fmt.Sprintf("%s inside %s keeps none of its marks: marks sit on text only, so it is written outside them",
+			article(b.node.Type), strings.Join(names, " and "))
+		if !said[msg] {
+			said[msg] = true
+			c.problem(b.node, "info", "inline-marks", "%s", msg)
+		}
+	}
 	return ib.out, !ib.failed
+}
+
+// bareInline is a non-text inline and the marks around it that it can't carry.
+type bareInline struct {
+	node  *Node
+	marks []Mark
+}
+
+// inline writes a non-text inline, which carries no marks.
+func (ib *inlineBuilder) inline(n *Node, marks []Mark) {
+	if len(marks) > 0 {
+		marks = append([]Mark(nil), marks...)
+		SortMarks(marks)
+		ib.bare = append(ib.bare, bareInline{n, marks})
+	}
+	ib.out = append(ib.out, n)
 }
 
 func (ib *inlineBuilder) text(s string, marks []Mark) {
@@ -662,9 +727,9 @@ func (ib *inlineBuilder) walk(in []*anchors.InlineNode, marks []Mark) {
 		case "inlineCode":
 			ib.text(n.Value, with(Mark{Type: MarkCode}))
 		case "break":
-			ib.out = append(ib.out, NewNode(TypeHardBreak, nil))
+			ib.inline(NewNode(TypeHardBreak, nil), marks)
 		case "html":
-			ib.out = append(ib.out, NewNode(TypeInlineHTML, map[string]any{"raw": n.Value}))
+			ib.inline(NewNode(TypeInlineHTML, map[string]any{"raw": n.Value}), marks)
 		case "emphasis":
 			ib.walk(n.Children, with(Mark{Type: MarkEm}))
 		case "strong":
@@ -678,8 +743,12 @@ func (ib *inlineBuilder) walk(in []*anchors.InlineNode, marks []Mark) {
 			}
 			href, frag := pageHref(n.URL)
 			attrs := map[string]any{"href": href, "title": title, "fragment": frag}
+			if len(n.Children) == 0 && n.URL == "" {
+				ib.text(ib.c.src[n.Start:n.End], marks) // a title link needs an href: keep []() as written
+				break
+			}
 			if len(n.Children) == 0 {
-				ib.out = append(ib.out, NewNode(TypeTitleLink, attrs))
+				ib.inline(NewNode(TypeTitleLink, attrs), marks)
 				break
 			}
 			if n.URL == "" {
@@ -692,7 +761,7 @@ func (ib *inlineBuilder) walk(in []*anchors.InlineNode, marks []Mark) {
 				ib.failed = true // marks sit on text only: the link would vanish
 			}
 		case "footnoteReference":
-			ib.out = append(ib.out, NewNode(TypeFootnoteRef, map[string]any{"label": n.Label}))
+			ib.inline(NewNode(TypeFootnoteRef, map[string]any{"label": n.Label}), marks)
 		case "textDirective":
 			if !n.HasLabel && len(n.Attrs) == 0 {
 				ib.text(ib.c.src[n.Start:n.End], marks)

@@ -2,6 +2,8 @@ package tree
 
 import (
 	"fmt"
+	"maps"
+	"math"
 	"regexp"
 	"slices"
 	"strings"
@@ -57,12 +59,10 @@ var markRank = map[string]int{
 
 // spec describes one node type (books-tree.md, "The schema").
 type spec struct {
-	block    bool                // may sit where a block is expected
-	inline   bool                // may sit where an inline is expected
 	kids     []string            // the child types the content expression allows
 	min      int                 // the fewest children (1 for "+")
 	shape    func([]string) bool // extra order rules over the child types; nil for none
-	attrs    map[string]any      // every attr but id, with its default
+	attrs    map[string]any      // every attr but id, with its default; a nil default allows null
 	required []string            // attrs that must be present with a non-nil value
 	noID     bool                // has no id attr (doc and the inline nodes)
 	contents string              // the content expression, for messages
@@ -93,35 +93,35 @@ func definitionShape(kids []string) bool {
 
 var schema = map[string]spec{
 	TypeDoc:        {kids: blockTypes, noID: true, contents: "block*"},
-	TypeHeading:    {block: true, kids: inlineTypes, attrs: map[string]any{"level": 1}, contents: "inline*"},
-	TypeParagraph:  {block: true, kids: inlineTypes, contents: "inline*"},
-	TypeBlockquote: {block: true, kids: blockTypes, min: 1, contents: "block+"},
-	TypeBulletList: {block: true, kids: []string{TypeListItem}, min: 1, attrs: map[string]any{"tight": true}, contents: "list_item+"},
-	TypeOrderedList: {block: true, kids: []string{TypeListItem}, min: 1,
+	TypeHeading:    {kids: inlineTypes, attrs: map[string]any{"level": 1}, contents: "inline*"},
+	TypeParagraph:  {kids: inlineTypes, contents: "inline*"},
+	TypeBlockquote: {kids: blockTypes, min: 1, contents: "block+"},
+	TypeBulletList: {kids: []string{TypeListItem}, min: 1, attrs: map[string]any{"tight": true}, contents: "list_item+"},
+	TypeOrderedList: {kids: []string{TypeListItem}, min: 1,
 		attrs: map[string]any{"start": 1, "tight": true}, contents: "list_item+"},
 	TypeListItem:    {kids: blockTypes, attrs: map[string]any{"checked": nil}, contents: "block*"},
-	TypeTable:       {block: true, kids: []string{TypeTableRow}, min: 1, contents: "table_row+"},
+	TypeTable:       {kids: []string{TypeTableRow}, min: 1, contents: "table_row+"},
 	TypeTableRow:    {kids: []string{TypeTableHeader, TypeTableCell}, shape: rowShape, contents: "table_header* | table_cell*"},
 	TypeTableHeader: {kids: inlineTypes, attrs: map[string]any{"align": nil}, contents: "inline*"},
 	TypeTableCell:   {kids: inlineTypes, attrs: map[string]any{"align": nil}, contents: "inline*"},
-	TypeCodeBlock:   {block: true, kids: []string{TypeText}, attrs: map[string]any{"language": ""}, contents: "text*"},
-	TypeDiagram:     {block: true, kids: []string{TypeText}, attrs: map[string]any{"alt": ""}, contents: "text*"},
-	TypeImage: {block: true, contents: "nothing",
+	TypeCodeBlock:   {kids: []string{TypeText}, attrs: map[string]any{"language": ""}, contents: "text*"},
+	TypeDiagram:     {kids: []string{TypeText}, attrs: map[string]any{"alt": ""}, contents: "text*"},
+	TypeImage: {contents: "nothing",
 		attrs: map[string]any{"src": "", "alt": nil, "title": nil}, required: []string{"src"}},
-	TypeNote:                  {block: true, kids: blockTypes, min: 1, contents: "block+"},
-	TypeInternal:              {block: true, kids: blockTypes, min: 1, contents: "block+"},
-	TypeDefinitionList:        {block: true, kids: []string{TypeDefinitionTerm, TypeDefinitionDescription}, min: 1, shape: definitionShape, contents: "(definition_term+ definition_description+)+"},
+	TypeNote:                  {kids: blockTypes, min: 1, contents: "block+"},
+	TypeInternal:              {kids: blockTypes, min: 1, contents: "block+"},
+	TypeDefinitionList:        {kids: []string{TypeDefinitionTerm, TypeDefinitionDescription}, min: 1, shape: definitionShape, contents: "(definition_term+ definition_description+)+"},
 	TypeDefinitionTerm:        {kids: inlineTypes, contents: "inline*"},
 	TypeDefinitionDescription: {kids: blockTypes, min: 1, contents: "block+"},
-	TypeHorizontalRule:        {block: true, contents: "nothing"},
-	TypeHTMLBlock:             {block: true, attrs: map[string]any{"raw": ""}, contents: "nothing"},
-	TypeFootnoteDefinition: {block: true, kids: blockTypes, min: 1,
+	TypeHorizontalRule:        {contents: "nothing"},
+	TypeHTMLBlock:             {attrs: map[string]any{"raw": ""}, contents: "nothing"},
+	TypeFootnoteDefinition: {kids: blockTypes, min: 1,
 		attrs: map[string]any{"label": ""}, required: []string{"label"}, contents: "block+"},
-	TypeText:        {inline: true, noID: true, contents: "nothing"},
-	TypeHardBreak:   {inline: true, noID: true, contents: "nothing"},
-	TypeFootnoteRef: {inline: true, noID: true, attrs: map[string]any{"label": ""}, required: []string{"label"}, contents: "nothing"},
-	TypeInlineHTML:  {inline: true, noID: true, attrs: map[string]any{"raw": ""}, contents: "nothing"},
-	TypeTitleLink: {inline: true, noID: true, contents: "nothing",
+	TypeText:        {noID: true, contents: "nothing"},
+	TypeHardBreak:   {noID: true, contents: "nothing"},
+	TypeFootnoteRef: {noID: true, attrs: map[string]any{"label": ""}, required: []string{"label"}, contents: "nothing"},
+	TypeInlineHTML:  {noID: true, attrs: map[string]any{"raw": ""}, contents: "nothing"},
+	TypeTitleLink: {noID: true, contents: "nothing",
 		attrs: map[string]any{"href": "", "title": nil, "fragment": nil}, required: []string{"href"}},
 }
 
@@ -270,20 +270,76 @@ func (v *validator) content(n *Node, s spec, at string) {
 	}
 }
 
+// attrKinds is the type of each attr's non-null values: "int", "bool" or
+// "string". align has its own check.
+var attrKinds = map[string]string{
+	"level": "int", "start": "int", "tight": "bool", "checked": "bool",
+	"language": "string", "alt": "string", "src": "string", "title": "string",
+	"raw": "string", "label": "string", "href": "string", "fragment": "string",
+}
+
+var kindNames = map[string]string{"int": "an integer", "bool": "true or false", "string": "a string"}
+
+// hasKind reports whether val is of kind; an int may come as int, int64 or
+// a whole float64 (what JSON decoding produces).
+func hasKind(val any, kind string) bool {
+	switch x := val.(type) {
+	case int, int64:
+		return kind == "int"
+	case float64:
+		return kind == "int" && x == math.Trunc(x)
+	case bool:
+		return kind == "bool"
+	case string:
+		return kind == "string"
+	}
+	return false
+}
+
 func (v *validator) attrs(n *Node, s spec, at string) {
 	for _, k := range s.required {
 		if n.Attr(k) == nil {
 			v.add(at, "%s needs the attr %q", article(n.Type), k)
 		}
 	}
+	typed := map[string]bool{} // attrs whose value has the right type
+	for _, k := range slices.Sorted(maps.Keys(n.Attrs)) {
+		def, known := s.attrs[k]
+		if k == "id" {
+			continue // checked with the id
+		}
+		if !known {
+			v.add(at, "%s has an unknown attr %q", article(n.Type), k)
+			continue
+		}
+		kind, val := attrKinds[k], n.Attrs[k]
+		if kind == "" || (val == nil && (def == nil || slices.Contains(s.required, k))) {
+			continue
+		}
+		if !hasKind(val, kind) {
+			want := kindNames[kind]
+			if def == nil {
+				want += " or null"
+			}
+			v.add(at, "%s's %s must be %s, not %#v", article(n.Type), k, want, val)
+			continue
+		}
+		typed[k] = true
+	}
 	switch n.Type {
 	case TypeHeading:
-		if _, ok := n.Attr("level").(string); ok || n.AttrInt("level") < 1 || n.AttrInt("level") > 6 {
-			v.add(at, "a heading's level must be 1 to 6, not %v", n.Attr("level"))
+		if _, set := n.Attrs["level"]; typed["level"] || !set {
+			if l := n.AttrInt("level"); l < 1 || l > 6 {
+				v.add(at, "a heading's level must be 1 to 6, not %v", n.Attr("level"))
+			}
 		}
 	case TypeOrderedList:
 		if n.AttrInt("start") < 0 {
 			v.add(at, "an ordered_list's start can't be negative")
+		}
+	case TypeTitleLink:
+		if typed["href"] && n.AttrString("href") == "" {
+			v.add(at, "a title_link's href can't be empty")
 		}
 	case TypeDiagram:
 		for _, msg := range altProblems(n.AttrString("alt")) {

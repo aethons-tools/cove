@@ -188,6 +188,10 @@ func TestFromMarkdownProblems(t *testing.T) {
 		{"cut mermaid keeps its tag", "```mermaid alt=\"a\"b\" {#n31}\ng\n```\n", "unsupported-markdown", "error", "n31", ""},
 		{"attribute directive without label", ":c{k=v}\n", "unsupported-markdown", "error", "n2", ""},
 		{"mermaid alt with a line break", "```mermaid alt=\"a&#10;b\"\ng\n```\n", "unsupported-markdown", "error", "n2", ""},
+		{"html inside a link", "[<kbd>K</kbd>](u)\n", "inline-marks", "info", "n2", ""},
+		{"hard break inside a link", "[a\\\nb](u)\n", "inline-marks", "info", "n2", ""},
+		{"footnote ref inside em", "*x[^1]*\n\n[^1]: n\n", "inline-marks", "info", "n2", ""},
+		{"html inside a table cell's strong", "| a |\n|---|\n| **<b>x</b>** |\n", "inline-marks", "info", "n6", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -336,10 +340,25 @@ func TestFromMarkdownUntidyPages(t *testing.T) {
 }
 
 func TestFromMarkdownValidTrees(t *testing.T) {
-	for _, src := range []string{"*a *b* c*\n", "**a **b** c**\n", "~~a ~~b~~ c~~\n", ":c[:d[x]]\n", "[x]()\n", "[x](<>)\n", "[<img src=\"a.png\">](https://x)\n", "x :c[] y\n", "x :internal[] y\n", "x :c[]{k=v} y\n", "```mermaid alt=\"Say \\\"hi\\\"\"\ng\n```\n"} {
+	for _, src := range []string{"*a *b* c*\n", "**a **b** c**\n", "~~a ~~b~~ c~~\n", ":c[:d[x]]\n", "[x]()\n", "[x](<>)\n", "[]()\n", "[](<>)\n", "see []() here\n", "*[]()*\n", "[<img src=\"a.png\">](https://x)\n", "x :c[] y\n", "x :internal[] y\n", "x :c[]{k=v} y\n", "```mermaid alt=\"Say \\\"hi\\\"\"\ng\n```\n"} {
 		p, _ := FromMarkdown("book", "p.md", src, &Counter{}, nil)
 		if v := Validate(p.Doc); len(v) > 0 {
 			t.Errorf("%q: schema problems %+v", src, v)
+		}
+	}
+}
+
+func TestFromMarkdownInlineMarksOnlyInsideMarks(t *testing.T) {
+	for _, src := range []string{
+		"[a](u) <b>x</b> y\\\nz[^1]\n\n[^1]: n\n",
+		"# [a\\\nb](u)\n", // a heading folds the break to a space
+		"x :c[<b>] y\n",   // unsupported: the html_block's error says it
+	} {
+		_, probs := FromMarkdown("book", "usage/p.md", src, &Counter{}, nil)
+		for _, pr := range probs {
+			if pr.Code == "inline-marks" {
+				t.Errorf("%q: %+v", src, pr)
+			}
 		}
 	}
 }

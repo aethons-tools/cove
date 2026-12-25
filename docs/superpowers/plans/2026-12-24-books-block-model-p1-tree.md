@@ -96,6 +96,7 @@ These constructs aren't supported:
 - a leaf directive;
 - a table used as a definition term;
 - an image mixed with other inline content;
+- an image whose relative `src` leaves its book;
 - a table row with more cells than its header.
 
 Each becomes an `html_block` whose `raw` is the construct's source, so nothing is lost, plus an `unsupported-markdown` **error**. Cove's books have none of them.
@@ -231,6 +232,7 @@ Rules 1 and 6–9 also apply inside code. That's safe, because the tree checks i
 | `duplicate-id` | error | `FromMarkdown` | a tag's id was already used on the page; the block got a fresh id |
 | `table-cells` | info | `FromMarkdown` | a short row was padded with empty cells |
 | `link-definition` | info | `FromMarkdown` | a reference definition was inlined into its links and dropped |
+| `inline-marks` | info | `FromMarkdown` | a hard break, inline HTML, footnote reference or title link sits inside a mark; marks sit on text only, so `ToMarkdown` writes it outside them |
 | `dead-link` | info | `ResolveLinks` | a relative `.md` link names no page; the href is kept as written |
 | `link-fragment` | info | `ResolveLinks` | a fragment names no heading; it's kept in `attrs.fragment` |
 | `schema` | error | `Validate` | the tree breaks the schema |
@@ -609,7 +611,7 @@ Map each `Block.Kind` and `Inline.Kind` to the schema tables above. A `footnoteD
 
 To build inline content, flatten the `Inline` tree into text runs carrying the marks of their ancestors (sorted with `SortMarks`), merging adjacent runs with equal marks. `inlineCode` becomes a run with a `code` mark.
 
-To resolve an image `src`, use `anchors.ResolveLink(book+"/"+path, src)`. Keep the path under the book when it stays in the same book. Otherwise keep `src` as written, with an `unsupported-markdown` error.
+To resolve a relative image `src`, use `anchors.ResolveLink(book+"/"+path, src)`. When it stays in the same book, keep the path under the book. When it leaves the book, the paragraph becomes an `html_block` holding its source, with an `unsupported-markdown` error. Keep a `src` with a scheme, a leading `/` or a leading `#` as written.
 
 For an unsupported construct, take the raw source from `src[Block.Start:Block.End]`.
 

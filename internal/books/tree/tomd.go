@@ -696,6 +696,7 @@ var writeRank = map[string]int{
 type openMark struct {
 	m     Mark
 	close string
+	end   int // the run it closes before
 }
 
 // inline writes inline nodes. Marks open and close as the runs need: a mark
@@ -758,11 +759,54 @@ func (w *writer) inline(nodes []*Node, c inlineCtx) string {
 		}
 		return end == n || !hasMark(eff[end], last)
 	}
+	isFlank := func(m Mark) bool { return m.Type == MarkStrong || m.Type == MarkEm || m.Type == MarkStrike }
+	// span is how many runs from i the mark m, opening at i, covers before it
+	// closes; others are the marks opening with it. A strong, em or strike
+	// that would hold a link whole and open just before its [ after a letter
+	// or digit, or close just after its ) before one, ends at the link's
+	// boundary instead, as in x[*a*](u)*y*: CommonMark reads neither x*[ nor
+	// )*y as a delimiter. The link then goes outside, and m reopens after it.
+	span := func(m Mark, i int, others []Mark) int {
+		k := runLen(m, i)
+		if !isFlank(m) || linkTiled(m, i) {
+			return k
+		}
+		var prev rune
+		if s := b.String(); s != "" {
+			prev, _ = utf8.DecodeLastRuneInString(s)
+		}
+		if isAlnum(prev) {
+			for _, l := range others {
+				if l.Type == MarkLink {
+					k = min(k, runLen(l, i))
+				}
+			}
+		}
+		e := i + k
+		if e == n || nodes[e].Type != TypeText || code[e] {
+			return k
+		}
+		if next, _ := utf8.DecodeRuneInString(nodes[e].Text); !isAlnum(next) {
+			return k
+		}
+		li := slices.IndexFunc(eff[e-1], func(x Mark) bool { return x.Type == MarkLink })
+		if li < 0 || hasMark(eff[e], eff[e-1][li]) {
+			return k
+		}
+		start := e - 1
+		for start > i && hasMark(eff[start-1], eff[e-1][li]) {
+			start--
+		}
+		if start > i {
+			k = start - i
+		}
+		return k
+	}
 	for i, nd := range nodes {
 		want := eff[i]
 		cut := len(stack)
 		for j, o := range stack {
-			if !hasMark(want, o.m) {
+			if !hasMark(want, o.m) || o.end == i {
 				cut = j
 				break
 			}
@@ -785,25 +829,33 @@ func (w *writer) inline(nodes []*Node, c inlineCtx) string {
 				toOpen = append(toOpen, m)
 			}
 		}
-		sort.SliceStable(toOpen, func(a, z int) bool {
-			ma, mz := toOpen[a], toOpen[z]
+		type opening struct {
+			m Mark
+			k int // runs covered
+		}
+		opens := make([]opening, len(toOpen))
+		for j, m := range toOpen {
+			opens[j] = opening{m, span(m, i, toOpen)}
+		}
+		sort.SliceStable(opens, func(a, z int) bool {
+			ma, mz := opens[a].m, opens[z].m
 			if ma.Type == MarkLink && linkTiled(mz, i) {
 				return true
 			}
 			if mz.Type == MarkLink && linkTiled(ma, i) {
 				return false
 			}
-			la, lz := runLen(ma, i), runLen(mz, i)
+			la, lz := opens[a].k, opens[z].k
 			if la != lz {
 				return la > lz
 			}
 			return writeRank[ma.Type] < writeRank[mz.Type]
 		})
-		for _, m := range toOpen {
-			open, closer := w.delims(m, nodes, code, i, runLen(m, i), b.String())
+		for _, o := range opens {
+			open, closer := w.delims(o.m, nodes, code, i, o.k, b.String())
 			closer = cellPipes(closer, c)
 			b.WriteString(open)
-			stack = append(stack, openMark{m, closer})
+			stack = append(stack, openMark{o.m, closer, i + o.k})
 		}
 		more := i < n-1
 		switch {
