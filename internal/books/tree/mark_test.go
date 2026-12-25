@@ -357,6 +357,47 @@ func TestToMarkdownMarksRawBlocks(t *testing.T) {
 		})
 	}
 
+	t.Run("each request's change to a raw block keeps its request", func(t *testing.T) {
+		code := func(lang, text string) string { return "```" + lang + "\n" + text + "\n```\n" }
+		ins := Edit{Op: OpInsert, Page: "p1", Content: codeBlock("n2", "sh", "make")}
+		tests := []struct {
+			name string
+			base Pages
+			r1   Edit
+			r2   Edit
+			want string
+		}{
+			{"text twice", one(codeBlock("n1", "sh", "rm -rf build")),
+				textEdit("p1", "n1", []*Node{txt("rm -rf build")}, []*Node{txt("rm -rf dist")}),
+				textEdit("p1", "n1", []*Node{txt("rm -rf dist")}, []*Node{txt("rm -rf out")}),
+				":::mf-del{req=R1}\n" + code("sh", "rm -rf build") + ":::\n\n" +
+					"::::mf-del{req=R2}\n:::mf-ins{req=R1}\n" + code("sh", "rm -rf dist") + ":::\n::::\n\n" +
+					":::mf-ins{req=R2}\n" + code("sh", "rm -rf out") + ":::\n"},
+			{"text, then language", one(codeBlock("n1", "sh", "ls")),
+				textEdit("p1", "n1", []*Node{txt("ls")}, []*Node{txt("ls -l")}),
+				Edit{Op: OpAttrs, Page: "p1", Node: "n1", Attrs: map[string]any{"language": "bash"}, Base: hashAttrs(map[string]any{"language": "sh"}, []string{"language"})},
+				":::mf-del{req=R1}\n" + code("sh", "ls") + ":::\n\n" +
+					"::::mf-del{req=R2}\n:::mf-ins{req=R1}\n" + code("sh", "ls -l") + ":::\n::::\n\n" +
+					":::mf-ins{req=R2}\n" + code("bash", "ls -l") + ":::\n"},
+			{"added, then changed", one(codeBlock("n1", "sh", "ls")),
+				ins,
+				textEdit("p1", "n2", []*Node{txt("make")}, []*Node{txt("make test")}),
+				"::::mf-del{req=R2}\n:::mf-ins{req=R1}\n" + code("sh", "make") + ":::\n::::\n\n" +
+					":::mf-ins{req=R2}\n" + code("sh", "make test") + ":::\n\n" + code("sh", "ls")},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				ov := MarkPages(tt.base, []RequestEdits{{ID: "R1", Edits: []Edit{tt.r1}}, {ID: "R2", Edits: []Edit{tt.r2}}})
+				if len(ov.Problems) > 0 {
+					t.Fatal(ov.Problems)
+				}
+				if got := ToMarkdown(ov.Pages["p1"], MarkdownOptions{Marks: ov}); got != tt.want {
+					t.Errorf("\n got  %q\n want %q", got, tt.want)
+				}
+			})
+		}
+	})
+
 	t.Run("a changed then deleted code block shows its last text", func(t *testing.T) {
 		base := one(codeBlock("n1", "sh", "rm -rf build"))
 		ov := MarkPages(base, []RequestEdits{

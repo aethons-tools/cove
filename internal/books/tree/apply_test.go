@@ -278,3 +278,40 @@ func TestApplyRemovedAttrDeletesKey(t *testing.T) {
 		t.Errorf("attrs = %v", got["p1"].Doc.Content[0].Attrs)
 	}
 }
+
+// TestApplyKeepsItsIndex runs edits that each lean on where an earlier one
+// left a node, so a stale index would refuse or misplace them.
+func TestApplyKeepsItsIndex(t *testing.T) {
+	b := applyBase()
+	moved := ps("n2", "one two")
+	edits := []Edit{
+		{Op: OpMove, Page: "p2", Node: "n2", After: "n20"},                                                              // n2 to p2
+		{Op: OpText, Page: "p2", Node: "n2", Was: moved.Content, Now: []*Node{txt("x")}, Base: hashRuns(moved.Content)}, // found on p2
+		{Op: OpInsert, Page: "p2", After: "n2", Content: ps("n30", "after")},                                            // after n2, on p2
+		{Op: OpMove, Page: "p1", Node: "n30", After: "n1"},                                                              // and back to p1
+		{Op: OpDelete, Page: "p2", Node: "n2", Base: Hash(ps("n2", "x"))},                                               // n2 is free again
+		{Op: OpInsert, Page: "p1", After: "n30", Content: ps("n2", "again")},                                            // so it can be reused
+		{Op: OpInsert, Page: "p1", Parent: "n3", After: "n4", Content: row("n7", cell("n8", "y"))},
+		{Op: OpDelete, Page: "p1", Node: "n3", Base: Hash(table("n3", row("n4", header("n5", "x")), row("n7", cell("n8", "y"))))},
+		{Op: OpRemovePage, Page: "p2", Base: PageHash(&Page{ID: "p2", Book: "arch", Path: "two.md", Title: "Two", Doc: doc(heading("n20", 1, "Two"))})},
+		{Op: OpAddPage, Page: "p3", Book: "arch", Path: "three.md", Label: "arch/three", Content: doc(heading("n20", 1, "Three"), ps("n4", "reused"))},
+	}
+	got, probs := Apply(b, edits)
+	if len(probs) > 0 {
+		t.Fatal(probs)
+	}
+	want := pagesOf(
+		pg("p1", "a.md", doc(heading("n1", 1, "A"), ps("n30", "after"), ps("n2", "again"),
+			para("n6", txt("See "), titleLink("page:p1"), txt(" now"))),
+			Field{Key: "summary", Value: "old"}, Field{Key: "read_when", Value: "r"}),
+		pg("p3", "three.md", doc(heading("n20", 1, "Three"), ps("n4", "reused"))),
+	)
+	for id, p := range want {
+		if pageJSON(t, got[id]) != pageJSON(t, p) {
+			t.Errorf("%s:\n got  %s\n want %s", id, pageJSON(t, got[id]), pageJSON(t, p))
+		}
+	}
+	if len(got) != len(want) {
+		t.Errorf("got pages %v", sortedPageIDs(got))
+	}
+}

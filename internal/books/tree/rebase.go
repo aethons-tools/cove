@@ -29,11 +29,11 @@ func cloneEdit(e Edit) Edit {
 // Rebase never changes its arguments, and the edits it returns share nothing
 // with them.
 func Rebase(edits []Edit, oldBase, newBase Pages) ([]Edit, []Problem) {
-	o, w := clonePages(oldBase), clonePages(newBase)
+	o, w := newApplier(clonePages(oldBase)), newApplier(clonePages(newBase))
 	var out []Edit
 	var probs []Problem
 	for _, e := range edits {
-		kept, drop, pr := rebaseOne(o, w, e)
+		kept, drop, pr := rebaseOne(o.ps, w, e)
 		switch {
 		case pr != nil:
 			probs = append(probs, *pr)
@@ -42,22 +42,23 @@ func Rebase(edits []Edit, oldBase, newBase Pages) ([]Edit, []Problem) {
 		default:
 			out = append(out, kept) // rebaseOne applied it to w
 		}
-		applyOne(o, e) // the old tree keeps following the original edits
+		o.apply(e) // the old tree keeps following the original edits
 	}
 	return out, probs
 }
 
 // rebaseOne decides one edit against the working trees: the edit to keep
 // (rewritten when needed), whether to drop it, or the problem that keeps it
-// unchanged. It applies the kept edit to w; applyOne leaves w as it was
-// when it refuses an edit, so a refused try needs no copy of w.
-func rebaseOne(o, w Pages, e Edit) (kept Edit, drop bool, pr *Problem) {
-	failed := applyOne(w, e)
+// unchanged. It applies the kept edit to wa; apply leaves wa as it was
+// when it refuses an edit, so a refused try needs no copy of it.
+func rebaseOne(o Pages, wa *applier, e Edit) (kept Edit, drop bool, pr *Problem) {
+	w := wa.ps
+	failed := wa.apply(e)
 	if failed == nil {
 		return cloneEdit(e), false, nil
 	}
 	tryAgain := func(r Edit) (Edit, bool, *Problem) {
-		if pr := applyOne(w, r); pr != nil {
+		if pr := wa.apply(r); pr != nil {
 			return Edit{}, false, pr
 		}
 		return r, false, nil

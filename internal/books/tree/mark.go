@@ -18,6 +18,11 @@ const (
 	// AttrWas holds a raw block's attrs before its first change, so the
 	// marked Markdown can show the old block whole.
 	AttrWas = "was"
+	// AttrSteps holds a raw block's states, one for each request that
+	// changed or added it, in order: {req, attrs}, its attrs after that
+	// request (its text then is in its ins and del runs), so the marked
+	// Markdown can show each request's change under its own id.
+	AttrSteps = "steps"
 )
 
 // rawBlock reports whether n's text is written raw (a fence or HTML), so ins
@@ -46,6 +51,57 @@ func keepWas(n *Node) {
 		n.Attrs = map[string]any{}
 	}
 	n.Attrs[AttrWas] = was
+}
+
+// overlayAttr reports whether k is an attr the overlay adds.
+func overlayAttr(k string) bool {
+	switch k {
+	case AttrChange, AttrReq, AttrWas, AttrSteps:
+		return true
+	}
+	return false
+}
+
+// keepStep records, after req changed or added raw block n, n's attrs as
+// req's step in AttrSteps; a request's later change to n updates its step.
+func keepStep(n *Node, req string) {
+	if !rawBlock(n) {
+		return
+	}
+	attrs := map[string]any{}
+	for k, v := range n.Attrs {
+		if k != "id" && !overlayAttr(k) {
+			attrs[k] = cloneValue(v)
+		}
+	}
+	step := map[string]any{AttrReq: req, "attrs": attrs}
+	steps, _ := n.Attrs[AttrSteps].([]any)
+	if last := len(steps) - 1; last >= 0 {
+		if s, _ := steps[last].(map[string]any); s[AttrReq] == req {
+			steps[last] = step
+			return
+		}
+	}
+	n.Attrs[AttrSteps] = append(steps, step)
+}
+
+// rawStep is one of a raw block's AttrSteps.
+type rawStep struct {
+	req   string
+	attrs map[string]any
+}
+
+// rawSteps is n's AttrSteps.
+func rawSteps(n *Node) []rawStep {
+	steps, _ := n.Attr(AttrSteps).([]any)
+	var out []rawStep
+	for _, x := range steps {
+		s, _ := x.(map[string]any)
+		req, _ := s[AttrReq].(string)
+		attrs, _ := s["attrs"].(map[string]any)
+		out = append(out, rawStep{req, attrs})
+	}
+	return out
 }
 
 // Overlay is a goal tree with its changes marked (books-edits.md, "Marking a
@@ -114,12 +170,13 @@ func afterGoal(base Pages, requests []RequestEdits, id string) (Pages, *RequestE
 		}
 		return nil
 	})
+	a := newApplier(goal)
 	for _, x := range sorted {
 		if x == id || byID[x] == nil {
 			continue
 		}
 		for _, e := range byID[x].Edits {
-			applyOne(goal, e)
+			a.apply(e)
 		}
 	}
 	return goal, own
@@ -134,8 +191,9 @@ func Goal(base Pages, requests []RequestEdits, id string) (Pages, []Problem) {
 		return goal, nil
 	}
 	var probs []Problem
+	a := newApplier(goal)
 	for _, e := range own.Edits {
-		if p := applyOne(goal, e); p != nil {
+		if p := a.apply(e); p != nil {
 			p.Request = id
 			probs = append(probs, *p)
 		}
@@ -166,7 +224,7 @@ func setChange(n *Node, change, req string) {
 // changed. Edits that don't apply are skipped and returned as problems
 // (books-edits.md, "Marking a goal tree"). It doesn't change base.
 func MarkPages(base Pages, requests []RequestEdits) *Overlay {
-	g, m := clonePages(base), clonePages(base)
+	g, m := newApplier(clonePages(base)), newApplier(clonePages(base))
 	ov := &Overlay{}
 	for _, r := range requests {
 		for _, e := range r.Edits {
@@ -176,32 +234,32 @@ func MarkPages(base Pages, requests []RequestEdits) *Overlay {
 				ov.Problems = append(ov.Problems, s)
 				continue
 			}
-			if p := applyOne(g, e); p != nil {
+			if p := g.apply(e); p != nil {
 				p.Request = r.ID
 				ov.Problems = append(ov.Problems, *p)
 				continue
 			}
-			mirror(m, g, e, r.ID)
+			mirror(m, g.ps, e, r.ID)
 		}
 	}
-	ov.Pages = m
+	ov.Pages = m.ps
 	return ov
 }
 
 // heldByRemoved reports whether content has a block id that only a removed
 // block, still in the marked copy m, holds: the plain goal g has let it go.
-func heldByRemoved(m, g Pages, content *Node) bool {
-	inM, inG := usedIDs(m), usedIDs(g)
-	return slices.ContainsFunc(blockIDs(content), func(id string) bool { return inM[id] && !inG[id] })
+func heldByRemoved(m, g *applier, content *Node) bool {
+	return slices.ContainsFunc(blockIDs(content), func(id string) bool { return m.used(id) && !g.used(id) })
 }
 
-// mirror makes on the marked copy m the change that e (already applied to
+// mirror makes on the marked copy ma the change that e (already applied to
 // the plain goal g) made.
-func mirror(m, g Pages, e Edit, req string) {
+func mirror(ma *applier, g Pages, e Edit, req string) {
+	m := ma.ps
 	switch e.Op {
 	case OpAddPage:
 		if p := g[e.Page]; p != nil {
-			m[e.Page] = clonePages(Pages{e.Page: p})[e.Page]
+			ma.setPage(e.Page, clonePages(Pages{e.Page: p})[e.Page])
 			setChange(m[e.Page].Doc, ChangeNew, req)
 		}
 		return
@@ -223,10 +281,9 @@ func mirror(m, g Pages, e Edit, req string) {
 	case OpAddFile:
 		return
 	case OpMove:
-		if applyOne(m, e) == nil {
-			if pid, ok := findNode(m, e.Node); ok {
-				n, _, _, _ := locate(m[pid], e.Node)
-				setChange(n, ChangeMoved, req)
+		if ma.apply(e) == nil {
+			if w, ok := ma.at[e.Node]; ok {
+				setChange(w.node, ChangeMoved, req)
 			}
 		}
 		return
@@ -240,34 +297,38 @@ func mirror(m, g Pages, e Edit, req string) {
 		parent := p.Doc
 		if e.Parent != "" {
 			var ok bool
-			if parent, _, _, ok = locate(p, e.Parent); !ok {
+			if parent, _, _, ok = ma.locate(e.Page, e.Parent); !ok {
 				return
 			}
 		}
-		at := childIndex(parent, e.After)
+		at := ma.childIndex(parent, e.After)
 		if at < 0 {
 			return
 		}
 		c := cloneNode(e.Content)
 		setChange(c, ChangeNew, req)
+		keepStep(c, req)
 		parent.Content = slices.Insert(parent.Content, at, c)
+		ma.indexNode(e.Page, parent, c)
 	case OpDelete:
-		n, _, _, _ := locate(p, e.Node)
+		n, _, _, _ := ma.locate(e.Page, e.Node)
 		setChange(n, ChangeOld, req)
 	case OpText:
-		if n, _, _, ok := locate(p, e.Node); ok {
+		if n, _, _, ok := ma.locate(e.Page, e.Node); ok {
 			keepWas(n)
 			n.Content = markRuns(n.Content, e.Was, e.Now, req)
 			setChange(n, ChangeChanged, req)
+			keepStep(n, req)
 		}
 	case OpAttrs:
-		if n, _, _, ok := locate(p, e.Node); ok {
+		if n, _, _, ok := ma.locate(e.Page, e.Node); ok {
 			keepWas(n)
 			if n.Attrs == nil {
 				n.Attrs = map[string]any{}
 			}
 			setAttrs(n, e.Attrs)
 			setChange(n, ChangeChanged, req)
+			keepStep(n, req)
 		}
 	}
 }

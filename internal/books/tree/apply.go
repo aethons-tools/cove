@@ -18,14 +18,122 @@ var idRE = regexp.MustCompile("^" + IDPattern + "$")
 // that has since changed gives a stale one; either way the later edits still
 // apply. Apply never changes base or edits.
 func Apply(base Pages, edits []Edit) (Pages, []Problem) {
-	ps := clonePages(base)
+	a := newApplier(clonePages(base))
 	var probs []Problem
 	for _, e := range edits {
-		if p := applyOne(ps, e); p != nil {
+		if p := a.apply(e); p != nil {
 			probs = append(probs, *p)
 		}
 	}
-	return ps, probs
+	return a.ps, probs
+}
+
+// applier applies edits to ps in place. It indexes ps's nodes once, and keeps
+// the index up to date as it applies, so an edit doesn't search the tree.
+// Change ps only through it.
+type applier struct {
+	ps Pages
+	at map[string]where // by id, every block of ps
+}
+
+// where is where a node of an applier's pages is.
+type where struct {
+	page   string
+	node   *Node
+	parent *Node // the node's parent: the page's doc for a top-level block
+}
+
+func newApplier(ps Pages) *applier {
+	a := &applier{ps: ps, at: map[string]where{}}
+	for _, pid := range sortedPageIDs(ps) { // the first page holding an id keeps it, as findNode
+		a.index(pid, ps[pid].Doc)
+	}
+	return a
+}
+
+// index records n's block descendants on page pid (an inline node has no
+// id); the first block holding an id keeps it, as locate finds it.
+func (a *applier) index(pid string, n *Node) {
+	if n == nil {
+		return
+	}
+	for _, c := range n.Content {
+		if c == nil || isInline(c) {
+			continue
+		}
+		if id := c.ID(); id != "" {
+			if _, ok := a.at[id]; !ok {
+				a.at[id] = where{pid, c, n}
+			}
+		}
+		a.index(pid, c)
+	}
+}
+
+// indexNode records n, a child of parent on page pid, and its descendants.
+func (a *applier) indexNode(pid string, parent, n *Node) {
+	if id := n.ID(); id != "" {
+		if _, ok := a.at[id]; !ok {
+			a.at[id] = where{pid, n, parent}
+		}
+	}
+	a.index(pid, n)
+}
+
+// unindex forgets n and its block descendants.
+func (a *applier) unindex(n *Node) {
+	if n == nil || isInline(n) {
+		return
+	}
+	if id := n.ID(); id != "" && a.at[id].node == n {
+		delete(a.at, id)
+	}
+	for _, c := range n.Content {
+		a.unindex(c)
+	}
+}
+
+// setPage puts p in ps as page id, in place of any page it held.
+func (a *applier) setPage(id string, p *Page) {
+	if old := a.ps[id]; old != nil {
+		a.unindex(old.Doc)
+	}
+	a.ps[id] = p
+	a.index(id, p.Doc)
+}
+
+// used reports whether a block of ps holds id.
+func (a *applier) used(id string) bool {
+	_, ok := a.at[id]
+	return ok
+}
+
+// locate is locate(a.ps[pageID], id), from the index.
+func (a *applier) locate(pageID, id string) (node, parent *Node, index int, ok bool) {
+	pl, ok := a.at[id]
+	if !ok || pl.page != pageID {
+		return nil, nil, 0, false
+	}
+	i := slices.Index(pl.parent.Content, pl.node)
+	if i < 0 {
+		return nil, nil, 0, false
+	}
+	return pl.node, pl.parent, i, true
+}
+
+// childIndex is childIndex(parent, after), from the index.
+func (a *applier) childIndex(parent *Node, after string) int {
+	if after == "" {
+		return 0
+	}
+	pl, ok := a.at[after]
+	if !ok || pl.parent != parent {
+		return -1
+	}
+	if i := slices.Index(parent.Content, pl.node); i >= 0 {
+		return i + 1
+	}
+	return -1
 }
 
 // subject names what an edit is about, for a message.
@@ -124,29 +232,15 @@ func shapeOf(n *Node) string {
 	return ""
 }
 
-// usedIDs is the set of block ids in use in ps.
-func usedIDs(ps Pages) map[string]bool {
-	used := map[string]bool{}
-	for _, p := range ps {
-		if p.Doc != nil {
-			for _, id := range blockIDs(p.Doc) {
-				used[id] = true
-			}
-		}
-	}
-	return used
-}
-
-// checkContent reports why content can't be added to ps: every block needs a
-// fresh, well-formed id, unused in ps and unique within content.
-func checkContent(ps Pages, content *Node) string {
+// checkContent reports why content can't be added to a's pages: every block
+// needs a fresh, well-formed id, unused there and unique within content.
+func (a *applier) checkContent(content *Node) string {
 	if why := shapeOf(content); why != "" {
 		return why
 	}
 	if !jsonSafe(content) {
 		return "an attribute is not a plain value"
 	}
-	used := usedIDs(ps)
 	seen := map[string]bool{}
 	var why string
 	var walk func(n *Node)
@@ -163,7 +257,7 @@ func checkContent(ps Pages, content *Node) string {
 			case !idRE.MatchString(id):
 				why = "id " + id + " is not an id"
 				return
-			case used[id] || seen[id]:
+			case a.used(id) || seen[id]:
 				why = "id " + id + " is already in use"
 				return
 			}
@@ -232,16 +326,17 @@ func childIndex(parent *Node, after string) int {
 	return -1
 }
 
-// applyOne applies e to ps in place and returns nil, or the problem that
-// stopped it, in which case ps is unchanged. The checks run in order:
+// apply applies e to a's pages in place and returns nil, or the problem that
+// stopped it, in which case the pages are unchanged. The checks run in order:
 // well-formed, target present, Base matches, then the change.
-func applyOne(ps Pages, e Edit) *Problem {
+func (a *applier) apply(e Edit) *Problem {
+	ps := a.ps
 	fail := func(p Problem) *Problem { return &p }
 	switch e.Op {
 	case OpAddFile:
 		return nil
 	case OpAddPage:
-		return addPage(ps, e)
+		return a.addPage(e)
 	case OpInsert, OpDelete, OpMove, OpText, OpAttrs, OpRemovePage, OpMovePage, OpFront:
 	default:
 		return fail(badEdit(e, "unknown op "+e.Op))
@@ -294,6 +389,7 @@ func applyOne(ps Pages, e Edit) *Problem {
 		if e.Base != PageHash(p) {
 			return fail(stale(e, "the page has changed"))
 		}
+		a.unindex(p.Doc)
 		delete(ps, e.Page)
 		return nil
 	case OpMovePage:
@@ -318,11 +414,11 @@ func applyOne(ps Pages, e Edit) *Problem {
 	var pr *Problem
 	switch e.Op {
 	case OpInsert:
-		pr = insertNode(ps, p, e)
+		pr = a.insertNode(p, e)
 	case OpMove:
-		src, srcBefore, pr = moveNode(ps, p, e)
+		src, srcBefore, pr = a.moveNode(p, e)
 	default:
-		pr = editNode(p, e)
+		pr = a.editNode(p, e)
 	}
 	if pr != nil {
 		return pr
@@ -338,8 +434,8 @@ func applyOne(ps Pages, e Edit) *Problem {
 	return nil
 }
 
-func insertNode(ps Pages, p *Page, e Edit) *Problem {
-	if why := checkContent(ps, e.Content); why != "" {
+func (a *applier) insertNode(p *Page, e Edit) *Problem {
+	if why := a.checkContent(e.Content); why != "" {
 		b := badEdit(e, why)
 		return &b
 	}
@@ -350,30 +446,32 @@ func insertNode(ps Pages, p *Page, e Edit) *Problem {
 	parent := p.Doc
 	if e.Parent != "" {
 		var ok bool
-		if parent, _, _, ok = locate(p, e.Parent); !ok {
+		if parent, _, _, ok = a.locate(p.ID, e.Parent); !ok {
 			s := stale(e, "its parent is gone")
 			return &s
 		}
 	}
-	at := childIndex(parent, e.After)
+	at := a.childIndex(parent, e.After)
 	if at < 0 {
 		s := stale(e, "the block it follows is gone")
 		return &s
 	}
-	parent.Content = slices.Insert(parent.Content, at, cloneNode(e.Content))
+	c := cloneNode(e.Content)
+	parent.Content = slices.Insert(parent.Content, at, c)
+	a.indexNode(p.ID, parent, c)
 	return nil
 }
 
 // moveNode moves e.Node under e.Parent of p; it returns the page the node
 // came from and that page's title before, for the caller to refresh.
-func moveNode(ps Pages, p *Page, e Edit) (*Page, string, *Problem) {
-	srcID, ok := findNode(ps, e.Node)
+func (a *applier) moveNode(p *Page, e Edit) (*Page, string, *Problem) {
+	pl, ok := a.at[e.Node]
 	if !ok {
 		s := stale(e, "the node is gone")
 		return nil, "", &s
 	}
-	src := ps[srcID]
-	node, from, idx, _ := locate(src, e.Node)
+	src := a.ps[pl.page]
+	node, from, idx, _ := a.locate(pl.page, e.Node)
 	if e.Parent != "" && slices.Contains(blockIDs(node), e.Parent) {
 		b := badEdit(e, "a node can't move under its own descendant")
 		return nil, "", &b
@@ -384,25 +482,27 @@ func moveNode(ps Pages, p *Page, e Edit) (*Page, string, *Problem) {
 	}
 	parent := p.Doc
 	if e.Parent != "" {
-		if parent, _, _, ok = locate(p, e.Parent); !ok {
+		if parent, _, _, ok = a.locate(p.ID, e.Parent); !ok {
 			s := stale(e, "its parent is gone")
 			return nil, "", &s
 		}
 	}
-	if childIndex(parent, e.After) < 0 {
+	if a.childIndex(parent, e.After) < 0 {
 		s := stale(e, "the block it follows is gone")
 		return nil, "", &s
 	}
 	srcBefore := titleOf(src.Doc)
 	from.Content = slices.Delete(from.Content, idx, idx+1)
-	at := childIndex(parent, e.After) // after the detach, so indexes are right
+	at := a.childIndex(parent, e.After) // after the detach, so indexes are right
 	parent.Content = slices.Insert(parent.Content, at, node)
+	a.unindex(node)
+	a.indexNode(p.ID, parent, node)
 	return src, srcBefore, nil
 }
 
 // editNode applies delete, text and attrs.
-func editNode(p *Page, e Edit) *Problem {
-	node, parent, idx, ok := locate(p, e.Node)
+func (a *applier) editNode(p *Page, e Edit) *Problem {
+	node, parent, idx, ok := a.locate(p.ID, e.Node)
 	if !ok {
 		s := stale(e, "the node is gone")
 		return &s
@@ -414,6 +514,7 @@ func editNode(p *Page, e Edit) *Problem {
 			return &s
 		}
 		parent.Content = slices.Delete(parent.Content, idx, idx+1)
+		a.unindex(node)
 	case OpText:
 		if !textblock(node) {
 			b := badEdit(e, "the node holds no text")
@@ -477,12 +578,13 @@ func applyFront(p *Page, e Edit) *Problem {
 	return nil
 }
 
-func addPage(ps Pages, e Edit) *Problem {
+func (a *applier) addPage(e Edit) *Problem {
+	ps := a.ps
 	if e.Page == "" || e.Path == "" || e.Book == "" || e.Content == nil || e.Content.Type != TypeDoc {
 		b := badEdit(e, "an added page needs an id, a book, a path and a doc")
 		return &b
 	}
-	if why := checkContent(ps, e.Content); why != "" {
+	if why := a.checkContent(e.Content); why != "" {
 		b := badEdit(e, why)
 		return &b
 	}
@@ -497,6 +599,6 @@ func addPage(ps Pages, e Edit) *Problem {
 		}
 	}
 	doc := cloneNode(e.Content)
-	ps[e.Page] = &Page{ID: e.Page, Book: e.Book, Path: e.Path, Label: e.Label, Title: titleOf(doc), Doc: doc}
+	a.setPage(e.Page, &Page{ID: e.Page, Book: e.Book, Path: e.Path, Label: e.Label, Title: titleOf(doc), Doc: doc})
 	return nil
 }

@@ -168,7 +168,8 @@ func AssignIDs(goal, base Pages, ids IDs) {
 // path of a page that is removed waits for the removal; pages that swap paths
 // go by way of a free path. Diff changes neither argument.
 func Diff(base, goal Pages) []Edit {
-	d := &differ{w: clonePages(base), goal: goal, fresh: map[string]bool{}, freshDoc: map[string]bool{}, inGoal: map[string]bool{}}
+	w := clonePages(base)
+	d := &differ{w: w, a: newApplier(w), goal: goal, fresh: map[string]bool{}, freshDoc: map[string]bool{}, inGoal: map[string]bool{}}
 	d.index()
 	for _, p := range goal {
 		if p.Doc != nil {
@@ -245,6 +246,7 @@ type spot struct {
 
 type differ struct {
 	w        Pages
+	a        *applier // applies edits to w
 	goal     Pages
 	edits    []Edit
 	at       map[string]spot
@@ -326,7 +328,7 @@ func (d *differ) emit(e Edit) bool {
 			gone = p.Doc
 		}
 	}
-	if applyOne(d.w, e) != nil {
+	if d.a.apply(e) != nil {
 		return false
 	}
 	d.edits = append(d.edits, e)
@@ -335,7 +337,7 @@ func (d *differ) emit(e Edit) bool {
 	case OpDelete, OpRemovePage:
 		d.unindex(gone)
 	case OpInsert:
-		if n, _, _, ok := locate(d.w[e.Page], e.Content.ID()); ok {
+		if n, _, _, ok := d.a.locate(e.Page, e.Content.ID()); ok {
 			d.at[n.ID()] = spot{e.Page, e.Parent, n}
 			d.indexKids(e.Page, n, n.ID())
 		}

@@ -260,3 +260,38 @@ func TestMarksToTreeNavOtherBook(t *testing.T) {
 		t.Errorf("ValidateTree: %v", err)
 	}
 }
+
+// A nav entry whose link can't stay keeps its children: it stays as a group
+// of them, with an info. A link to a part of a page names the page, with an
+// info.
+func TestMarksToTreeNavDeadLinkAndFragment(t *testing.T) {
+	set := treeSet("name: jam\ntitle: Jam\nnav: [nav.md]\n", map[string]string{
+		"nav.md":   "* [Gone](nope.md)\n  * [Start](start.md)\n* [Frag](start.md#intro)\n",
+		"start.md": "# Start\n\n## Intro\n",
+	})
+	ts, problems := books.MarksToTree(set, &tree.Counter{})
+	if errs := errorsOf(problems); len(errs) > 0 {
+		t.Fatalf("errors: %+v", errs)
+	}
+	start := pageAt(t, ts, "help", "start.md")
+	want := []books.NavEntry{
+		{Title: "Gone", Children: []books.NavEntry{{Page: start.ID, Title: "Start"}}},
+		{Page: start.ID, Title: "Frag"},
+	}
+	if nav := ts.Books[0].Nav; !reflect.DeepEqual(nav, want) {
+		t.Errorf("nav = %+v\nwant %+v", nav, want)
+	}
+	got := codes(problems, "nav-entry")
+	if len(got) != 2 || !strings.Contains(got[0].Message, `"Gone"`) || !strings.Contains(got[0].Message, "group") ||
+		!strings.Contains(got[1].Message, `"Frag"`) || !strings.Contains(got[1].Message, "part of a page") {
+		t.Errorf("nav-entry problems = %+v, want one for Gone's group and one for Frag's fragment", got)
+	}
+	for _, p := range got {
+		if p.Level != "info" {
+			t.Errorf("%+v: want info", p)
+		}
+	}
+	if err := books.ValidateTree(ts.Books, ts.Pages, ts.Files, ts.Requests); err != nil {
+		t.Errorf("ValidateTree: %v", err)
+	}
+}

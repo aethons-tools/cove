@@ -1297,7 +1297,9 @@ const markReplace = "replace"
 
 // wrap puts the lines of block n in its mf- container, when it has a change.
 // A raw block is written plain, without its ins and del runs; a changed one
-// is its old form in mf-del, then its new form in mf-ins.
+// is its old form in mf-del, then its new form in mf-ins. A raw block that
+// more than one request changed (or added, then changed) shows each
+// request's change under its id (rawChain).
 func (w *writer) wrap(n *Node, lines []string) []string {
 	k := w.wrapKind(n)
 	if k == "" {
@@ -1305,6 +1307,9 @@ func (w *writer) wrap(n *Node, lines []string) []string {
 	}
 	req, _ := n.Attr(AttrReq).(string)
 	if rawBlock(n) {
+		if steps := rawSteps(n); len(steps) > 1 && (k == markReplace || k == MarkIns) {
+			return w.rawChain(n, steps, k == markReplace)
+		}
 		lines = w.block(rawSide(n, false), false, "")
 		if k == markReplace {
 			old := wrapLines(MarkDel, req, w.block(rawSide(n, true), false, ""))
@@ -1321,6 +1326,73 @@ func wrapLines(k, req string, lines []string) []string {
 	return append(out, colons)
 }
 
+// rawChain writes raw block n, which the requests of steps changed in turn:
+// its old form in mf-del for the first request (when changed, not added),
+// each state between in mf-ins for the request that made it inside mf-del
+// for the one that replaced it, then its new form in mf-ins for the last.
+func (w *writer) rawChain(n *Node, steps []rawStep, changed bool) []string {
+	var out []string
+	add := func(lines []string) {
+		if len(out) > 0 {
+			out = append(out, "")
+		}
+		out = append(out, lines...)
+	}
+	if changed {
+		add(wrapLines(MarkDel, steps[0].req, w.block(rawState(n, steps, 0), false, "")))
+	}
+	last := len(steps) - 1
+	for i := 1; i <= last; i++ {
+		add(wrapLines(MarkDel, steps[i].req, wrapLines(MarkIns, steps[i-1].req, w.block(rawState(n, steps, i), false, ""))))
+	}
+	add(wrapLines(MarkIns, steps[last].req, w.block(rawState(n, steps, last+1), false, "")))
+	return out
+}
+
+// rawState is raw block n as it was after its first i steps (0: before
+// any), without overlay attrs or marks. Only its last state has its id.
+func rawState(n *Node, steps []rawStep, i int) *Node {
+	at := map[string]int{} // a step's request: its number, from 1
+	for j, s := range steps {
+		if _, ok := at[s.req]; !ok {
+			at[s.req] = j + 1
+		}
+	}
+	attrs := n.Attrs
+	if was, ok := n.Attr(AttrWas).(map[string]any); ok && i == 0 {
+		attrs = was
+	} else if i > 0 {
+		attrs = steps[i-1].attrs
+	}
+	c := &Node{Type: n.Type, Attrs: map[string]any{}}
+	for k, v := range attrs {
+		if k != "id" && !overlayAttr(k) {
+			c.Attrs[k] = v
+		}
+	}
+	if i == len(steps) {
+		if id := n.ID(); id != "" {
+			c.Attrs["id"] = id
+		}
+	}
+	for _, t := range n.Content {
+		ins, del := 0, len(steps)+1 // the step that added and took out the run
+		for _, m := range t.Marks {
+			r, _ := m.Attrs[AttrReq].(string)
+			switch m.Type {
+			case MarkIns:
+				ins = at[r]
+			case MarkDel:
+				del = at[r]
+			}
+		}
+		if ins <= i && del > i {
+			c.Content = append(c.Content, &Node{Type: t.Type, Text: t.Text})
+		}
+	}
+	return c
+}
+
 // rawSide is raw block n as it was (old) or is now, without overlay attrs
 // or marks: the old side has n's attrs before its change and no id, and
 // leaves out ins runs; the new side leaves out del runs.
@@ -1331,9 +1403,9 @@ func rawSide(n *Node, old bool) *Node {
 		attrs = was
 	}
 	for k, v := range attrs {
-		switch k {
-		case AttrChange, AttrReq, AttrWas:
-		case "id":
+		switch {
+		case overlayAttr(k):
+		case k == "id":
 			if !old {
 				c.Attrs[k] = v
 			}
