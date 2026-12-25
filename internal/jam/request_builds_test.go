@@ -269,8 +269,8 @@ func TestRequestBuildsStartedWaitsOnTheBooksLock(t *testing.T) {
 
 // treeBuildsRig is a buildsRig whose project is on the block model, holding
 // approved tree requests COV-10 (no Check problem), COV-20 (one Check error),
-// COV-30 (one dead link) and COV-40 (a Check that is nothing but ready); the
-// marks copy of COV-10 stays approved.
+// COV-30 (one dead link), COV-40 (a Check that is nothing but ready) and
+// COV-50 (no Check); the marks copy of COV-10 stays approved.
 func treeBuildsRig(t *testing.T) *buildsRig {
 	t.Helper()
 	rig := newBuildsRig(t, nil)
@@ -284,14 +284,15 @@ func treeBuildsRig(t *testing.T) *buildsRig {
 	}
 	pg.Label = "help/start"
 	bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help", Label: "help/", Nav: []books.NavEntry{{Page: pg.ID, Title: "Start"}}}}
-	rq := func(id string, st status.Request) books.TreeRequest {
-		return books.TreeRequest{ID: id, Title: id, Changelog: id, State: books.Approved, Version: 1, Check: &st}
+	rq := func(id string, st *status.Request) books.TreeRequest {
+		return books.TreeRequest{ID: id, Title: id, Changelog: id, State: books.Approved, Version: 1, Check: st}
 	}
 	reqs := []books.TreeRequest{
-		rq("COV-10", status.Request{Ready: true}),
-		rq("COV-20", status.Request{Errors: 1}),
-		rq("COV-30", status.Request{DeadLinks: []string{"page:p999"}}),
-		rq("COV-40", status.Request{Ready: true}),
+		rq("COV-10", &status.Request{Ready: true}),
+		rq("COV-20", &status.Request{Errors: 1}),
+		rq("COV-30", &status.Request{DeadLinks: []string{"page:p999"}}),
+		rq("COV-40", &status.Request{Ready: true}),
+		rq("COV-50", nil),
 	}
 	if err := rig.books.SwitchToTree(ctx, string(buildsProject), bk, []tree.Page{*pg}, nil, reqs); err != nil {
 		t.Fatal(err)
@@ -310,8 +311,8 @@ func (rig *buildsRig) treeState(id string) books.State {
 	return rq.State
 }
 
-// An approved spec with a Check error or a dead link waits for it; with
-// neither it moves to building.
+// An approved spec with a Check error or a dead link, or with no Check, waits
+// for it; with neither it moves to building.
 func TestTreeBuildGatedOnCheck(t *testing.T) {
 	rig := treeBuildsRig(t)
 	ctx := context.Background()
@@ -323,6 +324,7 @@ func TestTreeBuildGatedOnCheck(t *testing.T) {
 		{"COV-20", false, books.Approved},
 		{"COV-30", false, books.Approved},
 		{"COV-40", true, books.Building},
+		{"COV-50", false, books.Approved},
 	} {
 		parent := rig.unit(tc.spec, "", UnitBacklog)
 		u := rig.unit(tc.spec+"1", parent.ID, UnitInProgress)

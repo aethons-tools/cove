@@ -637,8 +637,8 @@ func (s *BookRequests) TreeSpecRemove(ctx context.Context, p Project, w BookWrit
 }
 
 // TreeApprove moves a proposed request to approved, for an approver, unless
-// Check has an error or a dead link in it (books-lifecycle.md, "Approving a
-// request"). version is required (400 without it) and must be current (409).
+// Jam hasn't checked it or Check has an error or a dead link in it
+// (books-lifecycle.md, "Approving a request"). version is required (400 without it) and must be current (409).
 // The item, or a unit under it, that started while the request was proposed
 // moves it to building now: approving sends no unit signal.
 func (s *BookRequests) TreeApprove(ctx context.Context, p Project, w BookWriter, id string, version int) (books.TreeRequest, error) {
@@ -661,12 +661,15 @@ func (s *BookRequests) TreeApprove(ctx context.Context, p Project, w BookWriter,
 		if rq.State != books.Proposed {
 			return refuseRequest(http.StatusConflict, "request %s is %s: only a %s request moves to %s", id, rq.State, books.Proposed, books.Approved)
 		}
+		if rq.Check == nil {
+			return refuseRequest(http.StatusConflict, "Jam hasn't checked request %s yet: approve it once Check has run", id)
+		}
 		errs := slices.DeleteFunc(slices.Clone(rq.Findings), func(f books.Finding) bool { return f.Level != "error" })
-		if len(errs) > 0 || rq.Check != nil && rq.Check.Errors > 0 {
+		if len(errs) > 0 || rq.Check.Errors > 0 {
 			return &BookRequestError{Status: http.StatusConflict, Findings: errs,
 				Msg: fmt.Sprintf("request %s has Check errors: fix them before approving it", id)}
 		}
-		if rq.Check != nil && len(rq.Check.DeadLinks) > 0 {
+		if len(rq.Check.DeadLinks) > 0 {
 			dead := slices.DeleteFunc(slices.Clone(rq.Findings), func(f books.Finding) bool { return f.Code != "dead-link" })
 			return &BookRequestError{Status: http.StatusConflict, Findings: dead,
 				Msg: fmt.Sprintf("request %s has dead links: fix them before approving it: %s", id, strings.Join(rq.Check.DeadLinks, "; "))}

@@ -203,6 +203,10 @@ func TestTreeOpsFindTwice(t *testing.T) {
 	wantRefusal(t, err, 422, "op 1 (change): find occurs 2 times in help/start.md")
 	op.Find = "nowhere"
 	wantRefusal(t, applyTreeOps(s, w, []TreeOp{op}, ctr), 422, "find occurs 0 times")
+	// Overlapping matches count: "aa" occurs twice in "aaa".
+	s2, w2, _, ctr2 := opsFixture(t, "# Start\n\nSay aaa.\n")
+	op2 := TreeOp{Op: "change", Page: "help/start.md", Find: "aa", Text: strp("b")}
+	wantRefusal(t, applyTreeOps(s2, w2, []TreeOp{op2}, ctr2), 422, "find occurs 2 times")
 	op.Find = ""
 	wantRefusal(t, applyTreeOps(s, w, []TreeOp{op}, ctr), 422, "needs find")
 }

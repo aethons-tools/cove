@@ -98,13 +98,17 @@ func (b *RequestBuilds) build(ctx context.Context, item, u UnitState) (bool, err
 		return false, err
 	}
 	// On the block model, Check gates the move: an approved spec with an
-	// error or a dead link waits (books-lifecycle.md, "The states").
+	// error or a dead link, or one Jam hasn't checked, waits
+	// (books-lifecycle.md, "The states").
 	model, err := BooksModel(ctx, b.Trees, string(item.Project))
 	if err != nil {
 		return false, err
 	}
-	if model == books.ModelTree && rq.Check != nil {
+	if model == books.ModelTree {
 		switch {
+		case rq.Check == nil:
+			b.log().Info("books: spec not building: Jam hasn't checked it", "project", item.Project, "spec", rq.ID, "item", item.Key(), "unit", u.Key())
+			return false, nil
 		case rq.Check.Errors > 0:
 			b.log().Info("books: spec not building: Check has errors", "project", item.Project, "spec", rq.ID, "item", item.Key(), "unit", u.Key())
 			return false, nil
