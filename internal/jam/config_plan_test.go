@@ -1280,8 +1280,9 @@ func TestPlanProjectRepoPublish(t *testing.T) {
 	}
 
 	for repos, want := range map[string]string{
-		"[{repo: aethons-tools/cove, connection: gh-read, publish: ghost}]": "publish connection ghost is not in the repo or Jam",
-		"[{repo: aethons-tools/cove, connection: gh-read, publish: lin}]":   "want a github connection",
+		"[{repo: aethons-tools/cove, connection: gh-read, publish: ghost}]":   "publish connection ghost is not in the repo or Jam",
+		"[{repo: aethons-tools/cove, connection: gh-read, publish: lin}]":     "want a github connection",
+		"[{repo: aethons-tools/cove, connection: gh-read, publish: gh-read}]": "is its connection too",
 	} {
 		pl := planOn(t, NewMemStore(), treeOf(t, project(repos)))
 		if !slices.ContainsFunc(pl.Refusals, func(r string) bool { return strings.Contains(r, want) }) {

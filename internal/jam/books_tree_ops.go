@@ -488,6 +488,21 @@ func settleIDsKnown(before tree.Pages, known map[string]bool, goal tree.Pages, s
 
 // ---- find conveniences ----
 
+// countOverlapping is how many times sub occurs in s, counting matches that
+// overlap (aa occurs twice in aaa), unlike strings.Count. sub is not empty.
+func countOverlapping(s, sub string) int {
+	n := 0
+	for i := strings.Index(s, sub); i >= 0; {
+		n++
+		j := strings.Index(s[i+1:], sub)
+		if j < 0 {
+			break
+		}
+		i += 1 + j
+	}
+	return n
+}
+
 // treeFindOp is change, insert and delete: find text in the page's Markdown
 // (id tags left out), edit the Markdown with the tags kept, and parse it back.
 func treeFindOp(s TreeSnap, w *treeWork, op TreeOp, ids tree.IDs) error {
@@ -501,7 +516,7 @@ func treeFindOp(s TreeSnap, w *treeWork, op TreeOp, ids tree.IDs) error {
 	}
 	md := markdownOf(p, w.Goal)
 	plain, at := withoutTags(md)
-	if k := strings.Count(plain, op.Find); k != 1 {
+	if k := countOverlapping(plain, op.Find); k != 1 {
 		return unprocessable("find occurs %d times in %s", k, where)
 	}
 	i := strings.Index(plain, op.Find)

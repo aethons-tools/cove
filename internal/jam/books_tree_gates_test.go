@@ -80,6 +80,28 @@ func TestTreeApproveRefusedOnCheckErrors(t *testing.T) {
 	}
 }
 
+// A request Jam hasn't checked yet can't be approved; once Check has run it
+// can.
+func TestTreeApproveRefusedUnchecked(t *testing.T) {
+	f := newTreeFixtureWith(t, books.TreeRequest{ID: "ACME-7", Title: "x", Changelog: "x", State: books.Proposed, Version: 1})
+	if c := f.treeRequest("ACME-7").Check; c != nil {
+		t.Fatalf("Check = %+v before a recheck; want nil", c)
+	}
+	_, err := f.approveSeven()
+	if re := refusal409(t, err); !strings.Contains(re.Msg, "hasn't checked") {
+		t.Fatalf("msg = %q; want it to say Jam hasn't checked the request", re.Msg)
+	}
+	if got := f.treeRequest("ACME-7").State; got != books.Proposed {
+		t.Fatalf("state = %s; want proposed", got)
+	}
+
+	f.rq.recheck(context.Background(), f.project)
+	got, err := f.approveSeven()
+	if err != nil || got.State != books.Approved {
+		t.Fatalf("approve = %+v, %v; want approved", got, err)
+	}
+}
+
 func TestTreeApproveRefusedOnDeadLinks(t *testing.T) {
 	f := newTreeFixture(t)
 	start := f.treePage("start.md")

@@ -33,12 +33,12 @@ type requestEditIn struct {
 // requestEditOp is one op, as books-lifecycle.md's ops table has it; Jam
 // writes the request's marks.
 type requestEditOp struct {
-	Op        string    `json:"op" jsonschema:"page, change, insert, delete, drop, front, add-page, remove-page, add-file, or fields"`
-	Page      string    `json:"page,omitempty" jsonschema:"page, change, insert, delete, drop, front: the page's path under metafore/books/"`
+	Op        string    `json:"op" jsonschema:"page, change, insert, delete, drop, front, add-page, remove-page, move-page (block model), add-file, or fields"`
+	Page      string    `json:"page,omitempty" jsonschema:"page, change, insert, delete, drop, front, move-page: the page's path under metafore/books/"`
 	Node      string    `json:"node,omitempty" jsonschema:"block model, drop: the node whose edits to take out"`
 	Book      string    `json:"book,omitempty" jsonschema:"block model, drop: the book whose nav edit to take out"`
 	Field     string    `json:"field,omitempty" jsonschema:"front: the front-matter field to set or delete"`
-	Path      string    `json:"path,omitempty" jsonschema:"add-page, remove-page, add-file: the path under metafore/books/"`
+	Path      string    `json:"path,omitempty" jsonschema:"add-page, remove-page, add-file: the path under metafore/books/; move-page: the page's new path"`
 	Find      string    `json:"find,omitempty" jsonschema:"change, insert, delete, drop: text that occurs once in the page's text (with in: once in the text that request adds)"`
 	Before    bool      `json:"before,omitempty" jsonschema:"insert: put text before find, not after it"`
 	In        string    `json:"in,omitempty" jsonschema:"change, insert, delete: a request in this one's after: find the text in the text it adds, and write the marks there; page is then optional"`
@@ -139,6 +139,7 @@ const editOps = "Ops: {op: page, page, text} the whole page with the spec applie
 	"and nav {book, nav}, which sets a book's whole nav when the request lands (base may be left out: Jam fills it). " +
 	"{op: page} takes Markdown with ids: true tags, where an untagged block is new and a missing tag is a delete. " +
 	"{op: drop, node} takes a node's edits out and {op: drop, book} the book's nav edit; in isn't used. " +
+	"On the block model, {op: move-page, page, path} moves a page to path, under metafore/books/, keeping its id. " +
 	"A page the request adds joins the end of its book's nav at landing without a nav edit."
 
 func addBookRequestTools(s *mcp.Server, client *messagingClient, cfgErr error) {

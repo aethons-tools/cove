@@ -282,3 +282,33 @@ func TestSpecToolsOnTrees(t *testing.T) {
 		}
 	}
 }
+
+// request_edit and spec_edit name move-page in their op list and their
+// description.
+func TestBookRequestToolsDescribeMovePage(t *testing.T) {
+	sess := connectRequestTools(t, requestsJam(t))
+	res, err := sess.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, tool := range res.Tools {
+		if tool.Name != "request_edit" && tool.Name != "spec_edit" {
+			continue
+		}
+		seen++
+		if !strings.Contains(tool.Description, "{op: move-page, page, path}") {
+			t.Errorf("%s's description doesn't name move-page: %s", tool.Name, tool.Description)
+		}
+		schema, err := json.Marshal(tool.InputSchema)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(schema), "remove-page, move-page (block model), add-file") {
+			t.Errorf("%s's op list doesn't name move-page: %s", tool.Name, schema)
+		}
+	}
+	if seen != 2 {
+		t.Fatalf("saw %d of request_edit and spec_edit", seen)
+	}
+}
