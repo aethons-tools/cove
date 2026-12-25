@@ -67,3 +67,20 @@ func TestHeadingSlugsCountsDuplicatesAcrossDepths(t *testing.T) {
 		t.Errorf("HeadingSlugs = %v", got)
 	}
 }
+
+func TestHeadingTextAndSlugsSkipNil(t *testing.T) {
+	if got := HeadingText(nil); got != "" {
+		t.Errorf("HeadingText(nil) = %q", got)
+	}
+	h := NewNode(TypeHeading, map[string]any{"id": "n2", "level": 2}, Text("Use"), nil, Text(" it"))
+	if got := HeadingText(h); got != "Use it" {
+		t.Errorf("HeadingText with a nil entry = %q", got)
+	}
+	doc := NewNode(TypeDoc, nil, nil, h, NewNode(TypeNote, map[string]any{"id": "n3"}, nil))
+	if got := HeadingSlugs(&Page{Doc: doc}); got["n2"] != "use-it" || len(got) != 1 {
+		t.Errorf("HeadingSlugs = %v", got)
+	}
+	if got := HeadingSlugs(nil); len(got) != 0 {
+		t.Errorf("HeadingSlugs(nil) = %v", got)
+	}
+}
