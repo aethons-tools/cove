@@ -88,6 +88,8 @@ func TestToMarkdown(t *testing.T) {
 		{"em over a link and text", "*[a](u) b*c\n", "*[a](u) b*c {#n2}\n"},
 		{"link target with a reference", "[t](a&amp;amp;b)\n\n![a](x&amp;amp;.png)\n", "[t](a&amp;amp;b) {#n2}\n\n![a](x&amp;amp;.png) {#n3}\n"},
 		{"directive attr with a reference", ":c[x]{k=\"&amp;amp;\"}\n", ":c[x]{k=\"&amp;amp;\"} {#n2}\n"},
+		{"strong over a link after a letter and text", "x[**a**](u)**y**\n", "x[**a**](u)**y** {#n2}\n"},
+		{"em over text and a link before a letter", "*x*[*a*](u)b\n", "*x*[*a*](u)b {#n2}\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) { checkToMarkdown(t, tt.md, tt.md, tt.tagged) })
@@ -96,6 +98,8 @@ func TestToMarkdown(t *testing.T) {
 	normalised := []struct{ name, src, md, tagged string }{
 		{"link around underscore em before a letter", "[_a_](u)s\n", "[*a*](u)s\n", "[*a*](u)s {#n2}\n"},
 		{"em over two links after a letter", "x[*a*](u)[*b*](v)\n", "x[_a_](u)[_b_](v)\n", "x[_a_](u)[_b_](v) {#n2}\n"},
+		{"em over a link after a letter and text", "x[*a*](u)*y*\n", "x[*a*](u)_y_\n", "x[*a*](u)_y_ {#n2}\n"},
+		{"em over links and text before a letter", "[*a*](u)*x*[*b*](v)c\n", "*[a](u)x*[*b*](v)c\n", "*[a](u)x*[*b*](v)c {#n2}\n"},
 	}
 	for _, tt := range normalised {
 		t.Run(tt.name, func(t *testing.T) { checkToMarkdown(t, tt.src, tt.md, tt.tagged) })

@@ -620,8 +620,8 @@ type inlineBuilder struct {
 	out    []*Node
 	failed bool
 	bare   []bareInline // non-text inlines written inside marks
-	linked int // text written under a link mark
-	texts  int // text written at all
+	linked int          // text written under a link mark
+	texts  int          // text written at all
 }
 
 // inlines flattens inline nodes to text runs carrying their ancestors' marks.
