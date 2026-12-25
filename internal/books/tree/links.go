@@ -6,7 +6,6 @@ import (
 	"path"
 	"reflect"
 	"regexp"
-	"sort"
 	"strings"
 
 	"github.com/aethons-tools/cove/internal/books/anchors"
@@ -114,30 +113,34 @@ func ResolveLinks(p *Page, links LinkResolver) []Problem {
 }
 
 type pagesResolver struct {
-	pages Pages
-	slugs map[string][]slugged
+	pages  Pages
+	byPath map[[2]string]string // book and path to page id
+	slugs  map[string][]slugged
 }
 
 type slugged struct{ id, slug string }
 
 // PagesResolver is the standard LinkResolver over a set of pages: a page by
 // book and path, a heading by its slug, failing that any node with that id.
+// Where two pages share a book and path, the smaller id wins. It indexes the
+// pages as they are when it is called.
 func PagesResolver(pages Pages) LinkResolver {
-	return &pagesResolver{pages: pages, slugs: map[string][]slugged{}}
+	byPath := map[[2]string]string{}
+	for id, p := range pages {
+		if p == nil {
+			continue
+		}
+		k := [2]string{p.Book, p.Path}
+		if had, ok := byPath[k]; !ok || id < had {
+			byPath[k] = id
+		}
+	}
+	return &pagesResolver{pages: pages, byPath: byPath, slugs: map[string][]slugged{}}
 }
 
 func (r *pagesResolver) Page(book, path string) (string, bool) {
-	ids := make([]string, 0, len(r.pages))
-	for id := range r.pages {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	for _, id := range ids {
-		if p := r.pages[id]; p != nil && p.Book == book && p.Path == path {
-			return id, true
-		}
-	}
-	return "", false
+	id, ok := r.byPath[[2]string{book, path}]
+	return id, ok
 }
 
 func (r *pagesResolver) Heading(pageID, slug string) (string, bool) {
