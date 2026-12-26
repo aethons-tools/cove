@@ -151,5 +151,18 @@ assert_contains "no link => plain new" "$out" "- new: New"
 assert_contains "no link => plain changed" "$out" "- changed: Start"
 assert_lacks "no link => no URL" "$out" "]("
 
+# Workflow wiring: release-pr.yml reads both exports from GitHub, never from Jam.
+WF="$HERE/../../.github/workflows/release-pr.yml"
+assert_eq "workflow downloads help.json once" "1" "$(grep -c 'gh release download.*--pattern help.json' "$WF")"
+assert_eq "workflow reads the books-export branch raw" "1" \
+  "$(grep -c 'gh api -H "Accept: application/vnd.github.raw".*contents/help.json?ref=books-export' "$WF")"
+assert_eq "workflow has no curl" "0" "$(grep -c 'curl' "$WF" || true)"
+assert_eq "JAM_URL only builds HELP_LINK" "0" "$(grep 'JAM_URL' "$WF" | grep -vc 'HELP_LINK' || true)"
+assert_eq "workflow sets HELP_LINK from JAM_URL" "1" "$(grep -c 'HELP_LINK:.*vars.JAM_URL' "$WF")"
+for v in HELP_BEFORE HELP_AFTER HELP_LINK; do
+  assert_eq "workflow passes $v" "1" "$(grep -c "^ *$v:" "$WF")"
+done
+assert_eq "workflow has no metafore/" "0" "$(grep -c 'metafore/' "$WF" || true)"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

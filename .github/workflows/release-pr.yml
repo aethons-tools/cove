@@ -1,9 +1,10 @@
 name: release-pr
 
 # Keeps ONE open PR from main into release, whose merge is the release (release.yml).
-# The description says what changes for users (manual-page diff, linked to the Next
-# manual), what the merge rebuilds, and which PRs are in it. When main has nothing
-# beyond release, any open release PR is closed. Its required `gate` check is the
+# The description says what changes for users (help pages: help.json on the
+# books-export branch against the last release's, linked into the Books view when
+# the repository variable for Jam's address is set), what the merge
+# rebuilds, and which PRs are in it. When main has nothing beyond release, any open release PR is closed. Its required `gate` check is the
 # one main's push already ran: the PR head IS main's tip, so the same SHA is green.
 # Repo prerequisite: "Allow GitHub Actions to create and approve pull requests".
 
@@ -33,7 +34,7 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-      # Until the first-time setup creates release (metafore/books/architecture/DEVELOPMENT.md), there is
+      # Until the first-time setup creates release (DEVELOPMENT.md), there is
       # nothing to propose: succeed with a notice, and skip the rest.
       - name: Release branch
         id: release
@@ -41,7 +42,7 @@ jobs:
           out="$(bash scripts/release/release-exists.sh)"
           echo "$out" >>"$GITHUB_OUTPUT"
           if [ "$out" != exists=true ]; then
-            echo "::notice::No release branch yet (origin/release): no release PR. Create it from main (metafore/books/architecture/DEVELOPMENT.md, First-time setup)."
+            echo "::notice::No release branch yet (origin/release): no release PR. Create it from main (DEVELOPMENT.md, architecture book, First-time setup)."
           fi
       # `base: release` below names a branch; a checkout of main has only the
       # remote-tracking origin/release. Unverified whether paths-filter resolves
@@ -69,10 +70,22 @@ jobs:
           RELEASE: 'true' # what the release will rebuild: binaries always
         run: |
           bash scripts/release/legs.sh | jq -R 'split("=") | {(.[0]): .[1]}' | jq -sc add | sed 's/^/json=/' >>"$GITHUB_OUTPUT"
+      # Both exports come from GitHub: no workflow reaches Jam. A missing file
+      # (no help.json on the last release yet, or an unreadable branch) is left
+      # absent, and pr-body.sh says so rather than claiming no changes.
+      - name: Help exports
+        if: steps.release.outputs.exists == 'true'
+        run: |
+          gh release download --pattern help.json --output "$RUNNER_TEMP/help-before.json" || true
+          gh api -H "Accept: application/vnd.github.raw" "repos/$GITHUB_REPOSITORY/contents/help.json?ref=books-export" > "$RUNNER_TEMP/help-after.json" || rm -f "$RUNNER_TEMP/help-after.json"
       - name: Create, update or close the release PR
         if: steps.release.outputs.exists == 'true'
         env:
           LEGS: ${{ steps.legs.outputs.json }}
+          HELP_BEFORE: ${{ runner.temp }}/help-before.json
+          HELP_AFTER: ${{ runner.temp }}/help-after.json
+          # Unset address, no links.
+          HELP_LINK: ${{ vars.JAM_URL && format('{0}/app/user/p/jam/books/help', vars.JAM_URL) || '' }}
         run: |
           bash scripts/release/pr-body.sh origin/release origin/main "$LEGS" >"$RUNNER_TEMP/body.md"
           # Only this repo's main: --head main also matches a fork's branch named main.
