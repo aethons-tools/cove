@@ -35,8 +35,8 @@ BINARIES=(jam jam-colima)
 # can use.
 ./scripts/app.sh
 
-# Build the customer manual jam embeds (served at /app/manual/); like the app
-# bundle it needs npm.
+# Embed the help manual jam serves at /app/manual/ (the export Jam publishes);
+# no npm needed, and a snapshot build with no MANUAL_REPO embeds none.
 ./scripts/manual.sh
 
 # Stage the linux jam-studio-agent binaries jam embeds, before jam is built —

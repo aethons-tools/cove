@@ -253,6 +253,10 @@ test-release-pr-body:
 test-release-legs:
     bash scripts/release/legs.test.sh
 
+# hermetic test for scripts/manual.sh (embeds the help export, with a fake gh)
+test-manual:
+    bash scripts/manual.test.sh
+
 # hermetic test for the docs-audit skill's checker (studio-image payload; temp docs trees)
 test-docs-audit:
     python3 images/jam-studio-base/docs_audit_test.py

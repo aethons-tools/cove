@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # manual-books.test.sh — test for building the Markdown books in
 # metafore/books/ (scripts/manual-books.sh): `just manual`, `just manual-site`,
-# the customer manual (scripts/manual.sh) and
 # `scripts/manual-books.sh check` on a small fixture book in a temp git repo
 # (MANUAL_TREE), and that the gate and the team site's workflow call it.
 # Needs Node/npm (it installs third_party/protophor/'s packages) and git.
@@ -140,17 +139,6 @@ check "  from the working tree" has "$site/jam/next/guide.html" 'An edit not yet
 refute "manual-books.sh local refuses a stray argument" "$root/scripts/manual-books.sh" local --nope
 refute "  and one after --requests' ids" "$root/scripts/manual-books.sh" local --requests COV-1 --nope
 
-# --- the customer manual (scripts/manual.sh), from the working tree ---
-uiassets="$repo/internal/jam/uiassets/manual"
-check "scripts/manual.sh builds the customer manual" "$root/scripts/manual.sh"
-check "  into internal/jam/uiassets/manual/" has "$uiassets/jam/released/index.html" 'Every page is plain text\.'
-check "  from the working tree" has "$uiassets/jam/released/guide.html" 'An edit not yet committed'
-check "  with .keep" test -f "$uiassets/.keep"
-check "  team-only content dropped" lacks "$uiassets/jam/released/index.html" 'team-only|class="internal"'
-check "  no anchor is left" lacks "$uiassets/jam/released/index.html" 'mf-|COV-100'
-refute "  no architecture book" test -e "$uiassets/architecture"
-refute "  no search" test -e "$uiassets/pagefind"
-check "  its 404 page is under /app/manual/" has "$uiassets/404.html" 'href="/app/manual/"'
 git -C "$repo" checkout -q -- metafore
 
 # --- `scripts/manual-books.sh check` and failures ---
@@ -159,8 +147,6 @@ check "  team" test -f "$repo/manual/build/check/team/architecture/next/index.ht
 check "  customer" test -f "$repo/manual/build/check/customer/jam/released/index.html"
 echo 'A [broken link](gone.md).' >>"$help/guide.md"
 refute "a broken link fails manual-books.sh check" "$root/scripts/manual-books.sh" check
-refute "  and the customer manual" "$root/scripts/manual.sh"
-check "  which keeps the manual it had" has "$uiassets/jam/released/index.html" 'Every page is plain text\.'
 git -C "$repo" checkout -q -- metafore
 
 # --- `just request`: metafore's request commands ---
@@ -173,7 +159,7 @@ check "the gate runs jam books verify" grep -Eq 'run: go run \./cmd/jam books ve
 
 # --- the wiring: each build goes through manual-books.sh, and none through Antora ---
 check "the team site's workflow doesn't build or fetch goal" lacks "$root/.github/workflows/manual-site.yml" '\bgoal\b'
-for f in justfile scripts/manual.sh .github/workflows/gate.yml .github/workflows/manual-site.yml; do
+for f in justfile .github/workflows/gate.yml .github/workflows/manual-site.yml; do
   check "$f calls manual-books.sh" grep -Eq 'manual-books\.sh' "$root/$f"
   check "  and not Antora" lacks "$root/$f" 'antora|manual-changes'
 done
