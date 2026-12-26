@@ -1,7 +1,7 @@
 package jam
 
 // books_export_public.go: the public export of a book on the block model, and
-// its publication as an asset of the manual pre-release (books.md, "Publishing
+// its publication as a file on the books-export branch (books.md, "Publishing
 // a public book"; roadmap decision 9). The export holds no team-only content.
 
 import (
@@ -302,8 +302,8 @@ func attrString(attrs map[string]any, key string) string {
 	return s
 }
 
-// ManualRelease is the tag of the pre-release a public book's export is published to.
-const ManualRelease = "manual"
+// ExportBranch is the branch a public book's export is published to.
+const ExportBranch = "books-export"
 
 var (
 	errNotPublic = errors.New("the book isn't public")
@@ -311,13 +311,13 @@ var (
 	errNoPublish = errors.New("the project has no publish connection: give its first repos: entry a publish: connection")
 )
 
-// ManualPublisher publishes a public book's export as the asset <folder>.json
-// of the manual pre-release, in the project's first repos: entry.
+// ManualPublisher publishes a public book's export as the file <folder>.json
+// on the branch ExportBranch, in the project's first repos: entry.
 type ManualPublisher struct {
-	Store    Store
-	Trees    books.TreeStore
-	Releases ReleaseAssets
-	Log      *slog.Logger // nil = slog.Default()
+	Store  Store
+	Trees  books.TreeStore
+	Branch BranchFiles
+	Log    *slog.Logger // nil = slog.Default()
 
 	// mu guards locks: one lock per (project, folder), held around a
 	// publish's snapshot read and upload, so two publishes of one book
@@ -394,8 +394,8 @@ func (m *ManualPublisher) Export(ctx context.Context, p Project, folder string) 
 	return m.export(ctx, p, folder)
 }
 
-// Publish puts the export of public book folder on the manual pre-release as
-// <folder>.json, and answers the asset's name.
+// Publish puts the export of public book folder on the branch ExportBranch as
+// <folder>.json, and answers the file's name.
 func (m *ManualPublisher) Publish(ctx context.Context, p Project, folder string) (string, error) {
 	asset, _, err := m.publish(ctx, p, folder)
 	return asset, err
@@ -425,7 +425,7 @@ func (m *ManualPublisher) publish(ctx context.Context, p Project, folder string)
 		return "", 0, err
 	}
 	asset := folder + ".json"
-	if err := m.Releases.PutReleaseAsset(ctx, p.Repos[0], ManualRelease, asset, data); err != nil {
+	if err := m.Branch.PutBranchFile(ctx, p.Repos[0], ExportBranch, asset, data); err != nil {
 		return "", 0, fmt.Errorf("publishing %s: %w", asset, err)
 	}
 	return asset, len(exp.Pages), nil

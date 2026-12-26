@@ -17,25 +17,25 @@ import (
 )
 
 type putCall struct {
-	Repo      ProjectRepo
-	Tag, Name string
-	Data      []byte
+	Repo         ProjectRepo
+	Branch, Name string
+	Data         []byte
 }
 
-// fakeReleases records the assets put on a release.
+// fakeReleases records the files put on a branch.
 type fakeReleases struct {
 	mu    sync.Mutex
 	calls []putCall
 	err   error
 }
 
-func (f *fakeReleases) PutReleaseAsset(_ context.Context, repo ProjectRepo, tag, name string, data []byte) error {
+func (f *fakeReleases) PutBranchFile(_ context.Context, repo ProjectRepo, branch, name string, data []byte) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.err != nil {
 		return f.err
 	}
-	f.calls = append(f.calls, putCall{repo, tag, name, data})
+	f.calls = append(f.calls, putCall{repo, branch, name, data})
 	return nil
 }
 
@@ -201,7 +201,7 @@ func publishFixture(t *testing.T, withPublish bool) (*reqFixture, *ManualPublish
 		f.project.Repos[0].Publish = "c-pub"
 	}
 	rel := &fakeReleases{}
-	return f, &ManualPublisher{Store: f.store, Trees: f.books, Releases: rel}, rel
+	return f, &ManualPublisher{Store: f.store, Trees: f.books, Branch: rel}, rel
 }
 
 func TestManualPublisherPublishes(t *testing.T) {
@@ -211,7 +211,7 @@ func TestManualPublisherPublishes(t *testing.T) {
 		t.Fatalf("Publish = %q, %v", asset, err)
 	}
 	calls := rel.puts()
-	if len(calls) != 1 || calls[0].Tag != "manual" || calls[0].Name != "help.json" || calls[0].Repo != f.project.Repos[0] {
+	if len(calls) != 1 || calls[0].Branch != "books-export" || calls[0].Name != "help.json" || calls[0].Repo != f.project.Repos[0] {
 		t.Fatalf("puts = %+v", calls)
 	}
 	want, err := pub.Export(context.Background(), f.project, "help")
@@ -237,14 +237,14 @@ type gateReleases struct {
 	release chan struct{}
 }
 
-func (g *gateReleases) PutReleaseAsset(ctx context.Context, repo ProjectRepo, tag, name string, data []byte) error {
+func (g *gateReleases) PutBranchFile(ctx context.Context, repo ProjectRepo, branch, name string, data []byte) error {
 	first := false
 	g.once.Do(func() { first = true })
 	if first {
 		close(g.entered)
 		<-g.release
 	}
-	return g.fakeReleases.PutReleaseAsset(ctx, repo, tag, name, data)
+	return g.fakeReleases.PutBranchFile(ctx, repo, branch, name, data)
 }
 
 // Two publishes of one book finish in order: the last put carries the latest
@@ -253,7 +253,7 @@ func TestManualPublisherSerializes(t *testing.T) {
 	ctx := context.Background()
 	f, pub, _ := publishFixture(t, true)
 	rel := &gateReleases{entered: make(chan struct{}), release: make(chan struct{})}
-	pub.Releases = rel
+	pub.Branch = rel
 
 	var wg sync.WaitGroup
 	wg.Add(2)
@@ -324,7 +324,7 @@ func TestManualPublisherRefuses(t *testing.T) {
 	}
 
 	m := newReqFixture(t) // a marks project
-	pub2 := &ManualPublisher{Store: m.store, Trees: m.books, Releases: rel}
+	pub2 := &ManualPublisher{Store: m.store, Trees: m.books, Branch: rel}
 	if _, err := pub2.Publish(ctx, m.project, "help"); !errors.Is(err, errNotTree) {
 		t.Errorf("marks project: %v", err)
 	}
