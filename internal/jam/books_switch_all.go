@@ -11,7 +11,7 @@ import (
 // trees, as Jam starts (books.md, "The block model"). A project with no book
 // set, or already on trees, is skipped. A conversion that fails is logged
 // and left on marks, read-only; the loop goes on. It returns an error only
-// when it can't list projects (the list here never fails). Switch takes each
+// when ctx is done. Switch takes each
 // project's books lock and publishes the books signal itself.
 func (s *BooksSwitch) SwitchRemaining(ctx context.Context) error {
 	for _, name := range s.Store.ListProjects() {
@@ -34,6 +34,7 @@ func (s *BooksSwitch) SwitchRemaining(ctx context.Context) error {
 		rep, err := s.Switch(ctx, name, true)
 		switch {
 		case err == nil, errors.Is(err, books.ErrModel), errors.Is(err, books.ErrNotFound):
+			// Switched, or switched or gone since the pre-check: nothing to say.
 		case errors.Is(err, ErrSwitchProblems):
 			var problems []string
 			for _, pr := range rep.Problems {
