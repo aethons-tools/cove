@@ -26,7 +26,8 @@ func testMux(t *testing.T) *http.ServeMux {
 		User:           echo("user"),
 		Admin:          echo("admin"),
 		TrustedOrigins: []string{"https://jam.example"},
-		Manual:         fstest.MapFS{"book.json": {Data: []byte(`{"pages":[]}`)}, "index.html": {Data: []byte("manual page")}, "jam/released/index.html": {Data: []byte("manual page")}},
+		Manual:         fstest.MapFS{"book.json": {Data: []byte(`{"pages":[]}`)}},
+		App:            fstest.MapFS{"index.html": {Data: []byte("app")}},
 	})
 }
 
@@ -139,8 +140,8 @@ func TestAreasGated(t *testing.T) {
 		{"user send, trusted origin", "POST", "/app/user/send", "alice", "", "https://jam.example", 200, "user /app/user/send"},
 		{"auth routes ungated", "GET", "/app/auth/login", "", "", "", 200, "auth /app/auth/login"},
 		{"user area, signed out", "GET", "/app/user/", "", "", "", 302, "return_to=%2Fapp%2Fuser%2F"},
-		{"manual, member", "GET", "/app/manual/jam/released/index.html", "alice", "", "", 200, "manual page"},
-		{"manual, admin only", "GET", "/app/manual/jam/released/index.html", "stranger", "ok", "", 200, "manual page"},
+		{"manual, member", "GET", "/app/manual/", "alice", "", "", 200, "app"},
+		{"manual, admin only", "GET", "/app/manual/", "stranger", "ok", "", 200, "app"},
 		{"manual, signed out", "GET", "/app/manual/", "", "", "", 302, "return_to=%2Fapp%2Fmanual%2F"},
 	}
 	m := testMux(t)
@@ -264,12 +265,12 @@ func TestTitlebarManualFollowsManual(t *testing.T) {
 		manual fstest.MapFS
 		want   bool
 	}{
-		{"built", fstest.MapFS{"book.json": {Data: []byte(`{"pages":[]}`)}, "index.html": {Data: []byte("manual page")}}, true},
+		{"built", fstest.MapFS{"book.json": {Data: []byte(`{"pages":[]}`)}}, true},
 		{"index.html only", fstest.MapFS{"index.html": {Data: []byte("manual page")}}, false},
 		{"not built", fstest.MapFS{}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m := Handler(Deps{Gate: NewGate(GateConfig{Log: discardLog()}), Admin: probe, Manual: tc.manual})
+			m := Handler(Deps{Gate: NewGate(GateConfig{Log: discardLog()}), Admin: probe, Manual: tc.manual, App: fstest.MapFS{"index.html": {Data: []byte("app")}}})
 			rec := httptest.NewRecorder()
 			m.ServeHTTP(rec, local("/app/manual/"))
 			if served := rec.Code == http.StatusOK; served != tc.want {

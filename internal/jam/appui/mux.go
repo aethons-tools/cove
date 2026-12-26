@@ -61,9 +61,13 @@ func Handler(d Deps) *http.ServeMux {
 	if manual == nil {
 		manual = uiassets.ManualFS()
 	}
+	// An injected Manual stands for the whole manual: its book.json, not the
+	// binary's own, so a test's fixture holds whatever this build embeds.
 	book := d.ManualBook
-	if book == nil {
+	if book == nil && d.Manual == nil {
 		book, _ = uiassets.ManualBook()
+	} else if book == nil {
+		book, _ = fs.ReadFile(d.Manual, "book.json")
 	}
 	var manualH http.Handler
 	if book != nil {
