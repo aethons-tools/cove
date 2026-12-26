@@ -16,9 +16,9 @@ link=${HELP_LINK:-}
 
 [ "$(git rev-list --count "$base..$head")" -gt 0 ] || exit 0
 
-# readable <file>: a JSON export with a pages array.
+# readable <file>: a JSON export with a pages array, every page with a string id.
 readable() {
-  [ -n "$1" ] && [ -f "$1" ] && jq -e '.pages | type == "array"' "$1" >/dev/null 2>&1
+  [ -n "$1" ] && [ -f "$1" ] && jq -e '(.pages | type == "array") and all(.pages[]; (.id | type) == "string")' "$1" >/dev/null 2>&1
 }
 
 echo "## What changes for users"

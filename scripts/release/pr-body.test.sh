@@ -72,6 +72,7 @@ cat >ex/same.json <<'JSON'
  {"doc":{"t":"b"},"title":"Old","path":"projects/old.md","id":"p2"}],"book":{"name":"help"}}
 JSON
 echo 'not json' >ex/bad.json
+echo '{"pages":[{"path":"a.md","title":"A"}]}' >ex/noid.json
 : >ex/empty.json
 users() { printf '%s\n' "$1" | sed -n '/## What changes for users/,/## What it rebuilds/p'; }
 body() { HELP_BEFORE=${1-} HELP_AFTER=${2-} HELP_LINK=${3-} bash "$SCRIPT" origin/release HEAD "$LEGS"; }
@@ -124,12 +125,13 @@ assert_contains "key order only => no changes" "$out" "No user-visible changes."
 assert_lacks "key order only => no changed line" "$out" "- changed:"
 
 # No export to compare against: never "No user-visible changes."
-for case in unset missing empty bad; do
+for case in unset missing empty bad noid; do
   case "$case" in
     unset) out="$(body "" ex/after.json "$LINK")" ;;
     missing) out="$(body ex/nope.json ex/after.json "$LINK")" ;;
     empty) out="$(body ex/empty.json ex/after.json "$LINK")" ;;
     bad) out="$(body ex/bad.json ex/after.json "$LINK")" ;;
+    noid) out="$(body ex/noid.json ex/after.json "$LINK")" ;;
   esac
   assert_contains "before $case => not known" "$out" "$NOBEFORE"
   assert_lacks "before $case => no 'no changes'" "$out" "No user-visible changes."

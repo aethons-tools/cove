@@ -4,8 +4,9 @@ name: release-pr
 # The description says what changes for users (help pages: help.json on the
 # books-export branch against the last release's, linked into the Books view when
 # the repository variable for Jam's address is set), what the merge
-# rebuilds, and which PRs are in it. When main has nothing beyond release, any open release PR is closed. Its required `gate` check is the
-# one main's push already ran: the PR head IS main's tip, so the same SHA is green.
+# rebuilds, and which PRs are in it. When main has nothing beyond release, any
+# open release PR is closed. Its required `gate` check is the one main's push
+# already ran: the PR head IS main's tip, so the same SHA is green.
 # Repo prerequisite: "Allow GitHub Actions to create and approve pull requests".
 
 on:
