@@ -2327,6 +2327,12 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	booksExport := jam.NewBooksExport(st, bookStore, log)
 	booksExport.Units = units
 	booksSwitch := &jam.BooksSwitch{Store: st, Books: bookStore, Trees: bookStore, Locks: booksLocks, Bus: signalBus, Log: log}
+	// Every project still on marks moves to block trees now, after
+	// ConvertBooks above. A project whose conversion fails stays read-only
+	// (logged); that never stops Jam.
+	if err := booksSwitch.SwitchRemaining(context.Background()); err != nil {
+		log.Error("books switch at start", "error", err.Error())
+	}
 	bookSettings := &jam.BookSettings{Trees: bookStore, Locks: booksLocks, Bus: signalBus}
 	booksMap := jam.NewBooksMap(st, bookStore, signalBus, booksLocks, log)
 	booksMap.Trees = bookStore
