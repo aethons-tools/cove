@@ -33,14 +33,19 @@ type BranchFiles interface {
 	PutBranchFile(ctx context.Context, repo ProjectRepo, branch, name string, data []byte) error
 }
 
-// GitHubError is GitHub's refusal of a call: its status and message.
+// GitHubError is GitHub's refusal of a call: the call ("POST /repos/…"), its
+// status, and its message with the details GitHub gave.
 type GitHubError struct {
+	Call    string
 	Status  int
 	Message string
 }
 
 func (e *GitHubError) Error() string {
-	return fmt.Sprintf("github: HTTP %d: %s", e.Status, e.Message)
+	if e.Call == "" {
+		return fmt.Sprintf("github: HTTP %d: %s", e.Status, e.Message)
+	}
+	return fmt.Sprintf("github: %s: HTTP %d: %s", e.Call, e.Status, e.Message)
 }
 
 // GitHubBranchFiles is BranchFiles on GitHub's git data API, with the
@@ -149,11 +154,21 @@ func (g *GitHubBranchFiles) put(ctx context.Context, repo, branch, name string, 
 	} else {
 		err = g.post(ctx, tok, base+"/refs", map[string]any{"ref": "refs/heads/" + branch, "sha": commit.SHA}, nil)
 	}
-	// 422: not a fast-forward, or the ref was created meanwhile.
-	if ge, ok := errors.AsType[*GitHubError](err); ok && ge.Status == http.StatusUnprocessableEntity {
+	if ge, ok := errors.AsType[*GitHubError](err); ok && refMoved(ge) {
 		return fmt.Errorf("%w: %w", errBranchMoved, err)
 	}
 	return err
+}
+
+// refMoved is whether GitHub refused a ref update because the ref isn't
+// where put read it: not a fast-forward, created meanwhile, or deleted
+// meanwhile. Another 422, such as a ruleset's, isn't worth a retry.
+func refMoved(ge *GitHubError) bool {
+	if ge.Status != http.StatusUnprocessableEntity {
+		return false
+	}
+	m := strings.ToLower(ge.Message)
+	return strings.Contains(m, "fast forward") || strings.Contains(m, "already exists") || strings.Contains(m, "does not exist")
 }
 
 // post sends v as JSON.
@@ -205,17 +220,58 @@ func (g *GitHubBranchFiles) call(ctx context.Context, tok, method, u, contentTyp
 			}
 		}
 		var m struct {
-			Message string `json:"message"`
+			Message string            `json:"message"`
+			Errors  []json.RawMessage `json:"errors"`
 		}
 		_ = json.Unmarshal(raw, &m)
 		if m.Message == "" {
 			m.Message = http.StatusText(resp.StatusCode)
 		}
-		return &GitHubError{Status: resp.StatusCode, Message: m.Message}
+		if d := ghErrorDetails(m.Errors); d != "" {
+			m.Message += " (" + d + ")"
+		}
+		return &GitHubError{Call: method + " " + strings.TrimPrefix(u, g.api()), Status: resp.StatusCode, Message: m.Message}
 	}
 	if out == nil {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
 		return nil
 	}
 	return json.NewDecoder(io.LimitReader(resp.Body, 16<<20)).Decode(out)
+}
+
+// ghErrorDetails joins the entries of a GitHub error's errors list, which
+// says what a 422 "Validation Failed" rejected: each a string, or an object
+// with a message or a resource, field and code.
+func ghErrorDetails(errs []json.RawMessage) string {
+	var out []string
+	for _, raw := range errs {
+		var str string
+		if json.Unmarshal(raw, &str) == nil {
+			out = append(out, str)
+			continue
+		}
+		var e struct {
+			Resource string `json:"resource"`
+			Field    string `json:"field"`
+			Code     string `json:"code"`
+			Message  string `json:"message"`
+		}
+		if json.Unmarshal(raw, &e) != nil {
+			continue
+		}
+		if e.Message != "" {
+			out = append(out, e.Message)
+			continue
+		}
+		var parts []string
+		for _, p := range []string{e.Resource, e.Field, e.Code} {
+			if p != "" {
+				parts = append(parts, p)
+			}
+		}
+		if len(parts) > 0 {
+			out = append(out, strings.Join(parts, " "))
+		}
+	}
+	return strings.Join(out, "; ")
 }
