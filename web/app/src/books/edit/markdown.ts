@@ -1,10 +1,9 @@
 // markdown.ts: the page editor's Markdown, with no React: the settings
 // MDXEditor writes the books' form with, which blocks it locks, and the
 // change marks, worked out block by block as Jam works out a `page` op
-// (books-lifecycle.md, "Editing a whole page"). web/app/scripts/books-roundtrip.ts
-// round-trips the books with the same settings and locks
-// (manual-mdxeditor.md), so a page the gate passes comes back from the
-// editor as it went in.
+// (books-lifecycle.md, "Editing a whole page"). The round trip that
+// checked MDXEditor's serialiser against the books is gone; PR 6j deletes
+// this file.
 import { parsePage, type MdNode } from "../render/tree.ts";
 
 // The settings handed to MDXEditor: the toMarkdown options match the books'

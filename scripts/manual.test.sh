@@ -196,7 +196,7 @@ if grep -Fq 'bash scripts/manual.sh' "$root/.goreleaser.yaml"; then
 else
   bad "goreleaser doesn't run manual.sh"
 fi
-if grep -Eq 'npm|manual-books\.sh|curl|JAM_URL' "$SCRIPT"; then bad "manual.sh mentions npm, manual-books.sh, curl or JAM_URL"; else ok "manual.sh needs no npm, curl or Jam"; fi
+if grep -Eq 'npm|curl|JAM_URL' "$SCRIPT"; then bad "manual.sh mentions npm, curl or JAM_URL"; else ok "manual.sh needs no npm, curl or Jam"; fi
 if grep -Fq 'contents/help.json?ref=books-export' "$SCRIPT"; then
   ok "manual.sh reads the books-export branch"
 else

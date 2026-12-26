@@ -7,8 +7,8 @@ import { DIRECTIVES, LINKS, TABLES, lockedKind } from "./markdown";
 import { LockedBlock } from "./LockedBlock";
 import { TeamOnlyBlock } from "./TeamOnlyBlock";
 
-// The page editor's MDXEditor plugins: the ones web/app/scripts/books-roundtrip.ts
-// round-trips the books with (manual-mdxeditor.md), and the toolbar.
+// The page editor's MDXEditor plugins and toolbar. The round trip
+// that checked MDXEditor's serialiser is gone; PR 6j deletes this file.
 
 // Source is the Markdown the editor is loading: the locked blocks keep their
 // part of it as it is. Set it before the editor loads another.

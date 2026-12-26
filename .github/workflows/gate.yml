@@ -42,7 +42,6 @@ jobs:
     outputs:
       go: ${{ steps.go.outputs.rest == 'true' || steps.filter.outputs.go_reads == 'true' }}
       web: ${{ steps.filter.outputs.web }}
-      books: ${{ steps.filter.outputs.books }}
     steps:
       # The go leg reads every tracked file: go test ./... scans the whole tree
       # for old and deleted names (deleted_test.go, renamed_test.go). So it runs
@@ -55,9 +54,6 @@ jobs:
           filters: |
             rest:
               - '!metafore/books/**'
-              - '!standards/**'
-              - '!styles/**'
-              - '!.vale.ini'
       - uses: dorny/paths-filter@v4
         id: filter
         with:
@@ -68,12 +64,9 @@ jobs:
             web:
               - 'web/**'
               - 'metafore/**'
-              - 'standards/**'
-              - 'styles/**'
-              - '.vale.ini'
               - 'third_party/protophor/**'
-              - 'protophor.yml'
-              # `jam books verify` and the manifest it reads
+              # internal/books/tree's slug fixture reads internal/books; cmd/jam
+              # stays until `jam books verify` is removed
               - 'cmd/jam/**'
               - 'internal/books/**'
               # The API types are generated from these Go files (tygo.yaml),
@@ -86,23 +79,8 @@ jobs:
               - '.github/**'
               - 'scripts/**'
               - 'justfile'
-            books:
-              - 'metafore/books/**'
-              # the check, the parser and editor settings it imports, and
-              # web/app's packages: a change to any checks every page
-              - 'web/app/scripts/books-roundtrip.ts'
-              - 'web/app/scripts/books-roundtrip-compare.ts'
-              - 'web/app/src/books/render/tree.ts'
-              - 'web/app/src/books/edit/markdown.ts'
-              - 'web/app/package-lock.json'
-              - 'scripts/books-roundtrip-check.sh'
-              - 'scripts/books-roundtrip-check.test.sh'
-              - 'scripts/npm-ci.sh'
-              - '.github/workflows/gate.yml'
-
-  # Three legs run side by side — Go (tests, installer, image script, lint),
-  # web (the app's checks, the VS Code extension, the books) and books (the
-  # MDXEditor round trip of the changed book pages) — and `gate` joins them.
+  # Two legs run side by side — Go (tests, installer, image script, lint) and
+  # web (the app's checks, the VS Code extension) — and `gate` joins them.
   go:
     needs: gate-changes
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.gate-changes.outputs.go == 'true') }}
@@ -246,79 +224,18 @@ jobs:
       # The VS Code extension (web/vscode): checks, bundle and the .vsix.
       - name: vscode extension
         run: ./scripts/vscode.sh
-      # standards/ is an exact copy from aethons-tools/jam-config (the books'
-      # shared Vale style, UI layer and Antora extensions): a hand edit fails.
-      - name: standards copy
-        run: standards/scripts/check.sh
       - uses: extractions/setup-just@v3
-      # third_party/protophor/ is an exact copy of a protophor release, which
-      # cove's book builds below run (protophor.md): a hand edit fails. Then
-      # the test of the scripts that pin and check it.
+      # third_party/protophor/ is an exact copy of a protophor release
+      # (protophor.md): a hand edit fails. Then the test of the scripts that
+      # pin and check it.
       - name: protophor copy
         run: just protophor-check
       - name: protophor pin test
         run: bash scripts/protophor-pin.test.sh
-      # The customer manual jam embeds: a leak of internal content, or any
-      # warning, fails it. Built outside the tree (not into internal/jam/uiassets),
-      # with the pinned headless Chrome its diagrams render with: metafore/books/help/
-      # with the book build.
-      - name: customer manual
-        run: |
-          JAM_BROWSER="$(scripts/manual-browser.sh)"
-          export JAM_BROWSER
-          scripts/manual-books.sh customer "$RUNNER_TEMP/manual"
-      # Mirrors `just vale`, on every Markdown page under metafore/books/:
-      # Vale with the Google and Jam styles (.vale.ini), pinned and
-      # sha256-verified by standards/scripts/vale.sh. Errors and warnings fail
-      # it; suggestions are reported. Then the test of which pages it lints and
-      # what fails it.
-      - name: books prose (Vale)
-        run: ./scripts/vale.sh
-      # It installs the pinned Vale itself.
-      - name: Vale wiring test
-        run: bash scripts/vale.test.sh
-      # Each book copy under metafore/books/ matches its .manifest (`jam books
-      # verify`, books-copy.md): Jam is the books' source, and a page changes
-      # only through a request's export. It prints each difference and fails.
-      - name: books verify
-        run: go run ./cmd/jam books verify
-      # The Markdown books' builds (scripts/manual-books.sh) on a fixture
-      # metafore/books/: the just recipes and this wiring.
-      - name: Markdown books build test
-        run: bash scripts/manual-books.test.sh
       - uses: actions/upload-artifact@v7
         with:
           name: jam-vscode
           path: web/vscode/dist/jam.vsix
-
-  # The book pages a change touches come back from MDXEditor as they are
-  # (scripts/books-roundtrip-check.sh, manual-mdxeditor.md): the pages changed
-  # since the PR's base, the merge group's base, or the push's previous commit.
-  # Its own leg, as a change to many pages takes minutes.
-  books:
-    needs: gate-changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.gate-changes.outputs.books == 'true') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
-          cache: npm
-          cache-dependency-path: web/app/package-lock.json
-      - name: books round-trip check test
-        run: bash scripts/books-roundtrip-check.test.sh
-      - name: books round-trip check
-        env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-        run: |
-          if [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ]; then
-            echo "No base commit to compare with: nothing to check."
-            exit 0
-          fi
-          git fetch --no-tags --depth=1 origin "$BASE"
-          scripts/books-roundtrip-check.sh --changed "$BASE"
 
   # The race detector (needs cgo, so not in a studio) on the managers hub,
   # with the stream-replacement test repeated: a lost race there is rare. Its
@@ -366,7 +283,7 @@ jobs:
   # or, on a pull request, a leg `gate-changes` skipped (always() so a failed leg
   # still reports a failed gate, not a skipped one).
   gate:
-    needs: [gate-changes, go, web, books]
+    needs: [gate-changes, go, web]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -377,16 +294,15 @@ jobs:
           CHANGES: ${{ needs.gate-changes.result }}
           GO_LEG: ${{ needs.go.result }}
           WEB_LEG: ${{ needs.web.result }}
-          BOOKS_LEG: ${{ needs.books.result }}
         run: |
-          echo "gate-changes: $CHANGES, go: $GO_LEG, web: $WEB_LEG, books: $BOOKS_LEG"
+          echo "gate-changes: $CHANGES, go: $GO_LEG, web: $WEB_LEG"
           if [ "$EVENT" = pull_request ]; then
             # A leg skipped because the PR doesn't touch it passes; a failed
             # or cancelled one, or a failed `gate-changes`, fails.
             test "$CHANGES" = success
-            for leg in "$GO_LEG" "$WEB_LEG" "$BOOKS_LEG"; do
+            for leg in "$GO_LEG" "$WEB_LEG"; do
               case "$leg" in success | skipped) ;; *) exit 1 ;; esac
             done
           else
-            test "$GO_LEG" = success && test "$WEB_LEG" = success && test "$BOOKS_LEG" = success
+            test "$GO_LEG" = success && test "$WEB_LEG" = success
           fi
