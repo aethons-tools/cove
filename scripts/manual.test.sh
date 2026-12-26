@@ -189,5 +189,25 @@ else
   bad "manual.sh's default target differs"
 fi
 
+# --- release wiring ---
+rel="$root/.github/workflows/release.yml"
+snapstep="$(sed -n '/Build binaries (PR/,/^      - /p' "$rel")"
+relstep="$(sed -n '/Build binaries (release)/,/^      - /p' "$rel")"
+pubstep="$(sed -n '/Publish release/,$p' "$rel")"
+if printf '%s\n' "$relstep" | grep -Fq 'MANUAL_REQUIRED: "1"'; then ok "release step requires the manual"; else bad "release step lacks MANUAL_REQUIRED"; fi
+if printf '%s\n' "$snapstep" | grep -Fq 'MANUAL_REQUIRED'; then bad "PR step requires the manual"; else ok "PR step doesn't require the manual"; fi
+for step in snapstep relstep; do
+  # shellcheck disable=SC2016 # literal workflow expressions
+  for want in 'MANUAL_REPO: ${{ github.repository }}' 'GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}'; do
+    if printf '%s\n' "${!step}" | grep -Fq "$want"; then ok "$step sets $want"; else bad "$step lacks $want"; fi
+  done
+done
+if printf '%s\n' "$pubstep" | grep -Fq 'cp internal/jam/uiassets/manual/book.json dist/help.json'; then ok "publish copies book.json to help.json"; else bad "publish doesn't copy book.json to dist/help.json"; fi
+if printf '%s\n' "$pubstep" | grep -Fq 'dist/help.json' && printf '%s\n' "$pubstep" | sed -n '/gh release create/,$p' | grep -Fq 'dist/help.json'; then ok "gh release create lists dist/help.json"; else bad "gh release create doesn't list dist/help.json"; fi
+if grep -Fq '/jam/released/' "$rel"; then bad "release.yml still seds /jam/released/"; else ok "release.yml has no /jam/released/ sed"; fi
+if grep -Fq 'third_party/protophor' "$rel"; then bad "release.yml mentions third_party/protophor"; else ok "release.yml has no third_party/protophor"; fi
+if printf '%s\n%s\n%s\n' "$snapstep" "$relstep" "$pubstep" | grep -Eq 'curl|JAM_URL'; then bad "build or publish steps reach Jam (curl or JAM_URL)"; else ok "build and publish steps don't reach Jam"; fi
+if grep -Fq protophor "$root/.github/release-filters.yml"; then bad "release-filters.yml mentions protophor"; else ok "release-filters.yml has no protophor"; fi
+
 printf '%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
