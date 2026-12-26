@@ -64,7 +64,7 @@ RUN install -m 0755 -d /etc/apt/keyrings \
 # current justfiles). Static musl builds, so the libc version doesn't matter.
 # Renovate bumps JUST_VERSION; update both SHA-256s with it (from the release's
 # SHA256SUMS; the build fails on a mismatch).
-ARG JUST_VERSION=1.59.0
+ARG JUST_VERSION=1.60.0
 ARG JUST_SHA256_AMD64=409044617b6f06517c1035e55ca38c8c856ff8b650e41bc2aa1ef82d5903a23e
 ARG JUST_SHA256_ARM64=23871b1702bfd550fb5f901778fd4290ecf2ee034a45a889fbe96d89b188086d
 RUN set -eux; arch="$(dpkg --print-architecture)"; \
