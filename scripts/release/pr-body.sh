@@ -1,49 +1,54 @@
 #!/usr/bin/env bash
 # pr-body.sh <base> <head> <legs-json> — the release PR description (markdown).
 # Prints nothing when <head> has no commits beyond <base>. Sections: what changes
-# for users (the manual-page diff, linked to the Next manual), what it rebuilds
-# (the legs that are "true" in <legs-json>), and the merged PRs.
+# for users (the help book's pages, from the last release's export HELP_BEFORE
+# against the published export HELP_AFTER, each page linked into the Books view
+# at HELP_LINK when that is set), what it rebuilds (the legs that are "true" in
+# <legs-json>), and the merged PRs. An export that is unset, missing or unreadable
+# is reported as unknown, never as "No user-visible changes."
 set -euo pipefail
 
 [ $# -eq 3 ] || { echo "usage: pr-body.sh <base> <head> <legs-json>" >&2; exit 2; }
 base=$1 head=$2 legs=$3
-SITE=${MANUAL_SITE:-https://aethons-tools-jam.pages.dev}
+before=${HELP_BEFORE:-}
+after=${HELP_AFTER:-}
+link=${HELP_LINK:-}
 
 [ "$(git rev-list --count "$base..$head")" -gt 0 ] || exit 0
 
+# readable <file>: a JSON export with a pages array, every page with a string id.
+readable() {
+  [ -n "$1" ] && [ -f "$1" ] && jq -e '(.pages | type == "array") and all(.pages[]; (.id | type) == "string")' "$1" >/dev/null 2>&1
+}
+
 echo "## What changes for users"
 echo
-users=0
-while IFS=$'\t' read -r status path; do
-  [ -n "$path" ] || continue
-  case "$path" in
-    # The Markdown manual: a page's URL is its path in the book.
-    metafore/books/help/nav.md | metafore/books/help/*/nav.md) continue ;;
-    metafore/books/help/*.md)
-      page=${path#metafore/books/help/}
-      page=${page%.md}
-      url="$SITE/jam/next/$page.html"
-      name=$page
-      ;;
-    # The Antora manual, which a release branch from before the move still has.
-    manual/modules/*/pages/*.adoc)
-      rest=${path#manual/modules/}
-      module=${rest%%/*}
-      page=${rest##*/pages/}
-      page=${page%.adoc}
-      if [ "$module" = ROOT ]; then url="$SITE/jam/next/$page.html"; else url="$SITE/jam/next/$module/$page.html"; fi
-      name="$module/$page"
-      ;;
-    *) continue ;;
-  esac
-  users=1
-  case "$status" in
-    D) echo "- removed: $name" ;;
-    A) echo "- new: [$name]($url)" ;;
-    *) echo "- changed: [$name]($url)" ;;
-  esac
-done < <(git diff --name-status --no-renames "$base" "$head" -- manual metafore/books/help)
-if [ "$users" -eq 0 ]; then echo "No user-visible changes."; fi
+known=1
+if ! readable "$before"; then
+  echo "The help book's changes aren't known: no export from the last release."
+  known=0
+fi
+if ! readable "$after"; then
+  echo "The help book's changes aren't known: the published export couldn't be read."
+  known=0
+fi
+if [ "$known" -eq 1 ]; then
+  # Pages keyed by id; a page is {path, title, doc, front}, with a missing front
+  # equal to an empty one. Lines sort by the after path (before path if removed).
+  lines=$(jq -rn --slurpfile b "$before" --slurpfile a "$after" --arg link "$link" '
+    def pages: .pages | map({key: .id, value: {path, title, doc, front: (.front // [])}}) | from_entries;
+    def pagelink($p): if $link == "" then $p.title else "[\($p.title)](\($link)/\($p.path | sub("\\.md$"; "")))" end;
+    ($b[0] | pages) as $old | ($a[0] | pages) as $new
+    | [ ($new | to_entries[]
+         | select(($old[.key]) == null) | {path: .value.path, line: "- new: \(pagelink(.value))"}),
+        ($old | to_entries[]
+         | select(($new[.key]) == null) | {path: .value.path, line: "- removed: \(.value.title)"}),
+        ($new | to_entries[]
+         | select(($old[.key]) != null and $old[.key] != .value)
+         | {path: .value.path, line: "- changed: \(pagelink(.value))"}) ]
+    | sort_by(.path)[].line')
+  if [ -n "$lines" ]; then printf '%s\n' "$lines"; else echo "No user-visible changes."; fi
+fi
 
 echo
 echo "## What it rebuilds"
