@@ -202,7 +202,7 @@ test-vale:
 manual-check:
     scripts/manual-books.sh check
 
-# test scripts/manual-books.sh: the recipes, scripts/manual.sh and the gate on a fixture metafore/books/
+# test scripts/manual-books.sh: the recipes and the gate on a fixture metafore/books/
 test-manual-books:
     bash scripts/manual-books.test.sh
 
@@ -252,6 +252,10 @@ test-release-pr-body:
 # hermetic test for scripts/release/legs.sh (the legs fan-out release.yml and release-pr.yml share)
 test-release-legs:
     bash scripts/release/legs.test.sh
+
+# hermetic test for scripts/manual.sh (embeds the help export, with a fake gh)
+test-manual:
+    bash scripts/manual.test.sh
 
 # hermetic test for the docs-audit skill's checker (studio-image payload; temp docs trees)
 test-docs-audit:

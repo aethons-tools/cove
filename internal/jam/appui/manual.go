@@ -59,10 +59,11 @@ func manualHandler(m fs.FS) http.Handler {
 	})
 }
 
-// manualBuilt reports whether m holds a built manual: manualHandler serves it,
-// and the title bar's ? button links to it.
+// manualBuilt reports whether m holds a built manual: the help export,
+// book.json, which scripts/manual.sh writes. manualHandler serves it, and the
+// title bar's ? button links to it.
 func manualBuilt(m fs.FS) bool {
-	_, err := fs.Stat(m, "index.html")
+	_, err := fs.Stat(m, "book.json")
 	return err == nil
 }
 
