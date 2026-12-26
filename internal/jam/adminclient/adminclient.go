@@ -904,8 +904,8 @@ func (c *Client) PutBook(project string, b jam.BookPut) (books.TreeBook, error) 
 	return out, err
 }
 
-// PublishBook asks Jam to publish project's public book folder to the manual
-// pre-release: the asset's description and how many pages it holds.
+// PublishBook asks Jam to publish project's public book folder to the
+// books-export branch: the file's description and how many pages it holds.
 func (c *Client) PublishBook(project, folder string) (asset string, pages int, err error) {
 	var out struct {
 		Asset string `json:"asset"`
