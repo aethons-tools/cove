@@ -7,7 +7,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT="$HERE/pr-body.sh"
 EXISTS="$HERE/release-exists.sh"
-SITE=https://aethons-tools-jam.pages.dev
+LINK=https://jam.test/app/user/p/jam/books/help
 
 pass=0
 fail=0
@@ -34,9 +34,7 @@ cd "$WORK"
 git init -q -b main .
 git config user.email t@example.com
 git config user.name t
-mkdir -p manual/modules/projects/pages manual/modules/ROOT/pages internal
-echo a >manual/modules/projects/pages/agent-context.adoc
-echo a >manual/modules/ROOT/pages/old.adoc
+mkdir -p internal
 echo a >internal/foo.go
 git add -A && git commit -q -m "init"
 # Before the release branch exists, the release PR workflow does nothing.
@@ -50,67 +48,108 @@ LEGS='{"base":"false","studio_image":"false","binaries":"true"}'
 out="$(bash "$SCRIPT" origin/release HEAD "$LEGS")"
 assert_eq "no commits => empty output" "" "$out"
 
-# Go-only change: no manual edits.
+# Export fixtures: PublicBookExport shape, pages an array keyed by id.
+mkdir -p ex
+cat >ex/before.json <<'JSON'
+{"book":{"name":"help"},"pages":[
+ {"id":"p1","path":"start.md","title":"Start","doc":{"t":"a","k":1}},
+ {"id":"p2","path":"projects/old.md","title":"Old","doc":{"t":"b"}}],"files":{}}
+JSON
+cat >ex/after.json <<'JSON'
+{"book":{"name":"help"},"pages":[
+ {"id":"p3","path":"projects/new.md","title":"New","doc":{"t":"c"}},
+ {"id":"p1","path":"start.md","title":"Start","doc":{"t":"a2"}}],"files":{}}
+JSON
+cat >ex/moved.json <<'JSON'
+{"book":{"name":"help"},"pages":[
+ {"id":"p1","path":"begin.md","title":"Start","doc":{"t":"a","k":1}},
+ {"id":"p2","path":"projects/old.md","title":"Old","doc":{"t":"b"}}],"files":{}}
+JSON
+# Same content as before.json: object keys reordered, empty front spelled out.
+cat >ex/same.json <<'JSON'
+{"files":{},"pages":[
+ {"doc":{"k":1,"t":"a"},"title":"Start","path":"start.md","id":"p1","front":[]},
+ {"doc":{"t":"b"},"title":"Old","path":"projects/old.md","id":"p2"}],"book":{"name":"help"}}
+JSON
+echo 'not json' >ex/bad.json
+: >ex/empty.json
+users() { printf '%s\n' "$1" | sed -n '/## What changes for users/,/## What it rebuilds/p'; }
+body() { HELP_BEFORE=${1-} HELP_AFTER=${2-} HELP_LINK=${3-} bash "$SCRIPT" origin/release HEAD "$LEGS"; }
+NOBEFORE="The help book's changes aren't known: no export from the last release."
+NOAFTER="The help book's changes aren't known: the published export couldn't be read."
+
+# Go-only change: the same export on both sides.
 echo b >>internal/foo.go
 git commit -q -am "fix: go only (#11)"
-out="$(bash "$SCRIPT" origin/release HEAD "$LEGS")"
-assert_contains "no manual changes => users section says so" "$out" "No user-visible changes."
+out="$(body ex/before.json ex/before.json "$LINK")"
+assert_contains "no help changes => users section says so" "$out" "No user-visible changes."
 assert_contains "merged section lists PR" "$out" "#11"
 
-# Manual edit, new ROOT page, deleted ROOT page.
-echo b >>manual/modules/projects/pages/agent-context.adoc
-echo n >manual/modules/ROOT/pages/new.adoc
-git rm -q manual/modules/ROOT/pages/old.adoc
-git add -A && git commit -q -m "feat: x (#12)"
-# A nested page path, and a merge commit on main (--first-parent keeps the PR line).
-mkdir -p manual/modules/projects/pages/sub
-echo n >manual/modules/projects/pages/sub/p.adoc
-git add -A && git commit -q -m "docs: nested page (#13)"
+# A nested commit, and a merge commit on main (--first-parent keeps the PR line).
+echo n >>internal/foo.go
+git commit -q -am "docs: more (#13)"
 git checkout -q -b side
 echo s >side.txt && git add -A && git commit -q -m "side-branch commit"
 git checkout -q main
 git merge -q --no-ff side -m "Merge side (#14)"
-out="$(bash "$SCRIPT" origin/release HEAD "$LEGS")"
-assert_contains "nested page link" "$out" "$SITE/jam/next/projects/sub/p.html"
+out="$(body ex/before.json ex/after.json "$LINK")"
+u="$(users "$out")"
 assert_contains "merge commit listed" "$out" "Merge side (#14)"
 assert_lacks "merged side commit hidden by first-parent" "$out" "side-branch commit"
 assert_contains "users heading" "$out" "## What changes for users"
-assert_contains "module page link" "$out" "$SITE/jam/next/projects/agent-context.html"
-assert_contains "ROOT page link" "$out" "$SITE/jam/next/new.html"
-assert_contains "deleted page named" "$out" "- removed: ROOT/old"
-assert_lacks "deleted page not linked" "$out" "$SITE/jam/next/old.html"
+assert_contains "changed page linked" "$out" "- changed: [Start]($LINK/start)"
+assert_contains "new page linked" "$out" "- new: [New]($LINK/projects/new)"
+assert_contains "removed page named" "$out" "- removed: Old"
+assert_lacks "removed page not linked" "$out" "$LINK/projects/old"
 assert_lacks "users section not empty" "$out" "No user-visible changes."
+assert_eq "lines in path order" "- new: [New]($LINK/projects/new)
+- removed: Old
+- changed: [Start]($LINK/start)" "$(printf '%s\n' "$u" | grep '^- ')"
 assert_contains "rebuilds heading + binaries" "$(printf '%s\n' "$out" | sed -n '/## What it rebuilds/,/## Merged/p')" "binaries"
 assert_lacks "unselected leg absent" "$(printf '%s\n' "$out" | sed -n '/## What it rebuilds/,/## Merged/p')" "studio_image"
 assert_contains "merged heading" "$out" "## Merged"
-assert_contains "merged lists #12" "$out" "#12"
+assert_contains "merged lists #13" "$out" "#13"
 
-out="$(bash "$SCRIPT" origin/release HEAD '{"base":"false","studio_image":"false","binaries":"false"}')"
+out="$(HELP_BEFORE=ex/before.json HELP_AFTER=ex/after.json bash "$SCRIPT" origin/release HEAD '{"base":"false","studio_image":"false","binaries":"false"}')"
 assert_contains "no legs => nothing rebuilt" "$out" "Nothing is rebuilt"
 
-# The manual moves to the Markdown book metafore/books/help/ while release
-# still has manual/: both sides of the move are listed.
-git update-ref refs/remotes/origin/release HEAD
-mkdir -p metafore/books/help/projects metafore/books/help/concepts
-git mv manual/modules/projects/pages/agent-context.adoc metafore/books/help/projects/agent-context.md
-echo n >metafore/books/help/concepts/agent.md
-echo n >metafore/books/help/nav.md
-echo n >metafore/books/help/projects/nav.md
-echo n >metafore/books/help/book.yml
-git add -A && git commit -q -m "manual: Markdown (#15)"
-out="$(bash "$SCRIPT" origin/release HEAD "$LEGS")"
-assert_contains "md: moved-from Antora page removed" "$out" "- removed: projects/agent-context"
-assert_contains "md: module page link" "$out" "- new: [projects/agent-context]($SITE/jam/next/projects/agent-context.html)"
-assert_contains "md: nested page link" "$out" "- new: [concepts/agent]($SITE/jam/next/concepts/agent.html)"
-assert_lacks "md: nav files not pages" "$out" "nav.html"
-assert_lacks "md: book.yml not a page" "$out" "book.yml"
+# A move is a change, linked at the new path.
+out="$(body ex/before.json ex/moved.json "$LINK")"
+assert_contains "move => changed at the new path" "$out" "- changed: [Start]($LINK/begin)"
+assert_lacks "move => not linked at the old path" "$out" "$LINK/start"
 
-# Release has the Markdown manual too: a changed page.
-git update-ref refs/remotes/origin/release HEAD
-echo b >>metafore/books/help/concepts/agent.md
-git commit -q -am "docs: agent (#16)"
-out="$(bash "$SCRIPT" origin/release HEAD "$LEGS")"
-assert_contains "md: changed page" "$out" "- changed: [concepts/agent]($SITE/jam/next/concepts/agent.html)"
+# Identical apart from key order: nothing changed.
+out="$(body ex/before.json ex/same.json "$LINK")"
+assert_contains "key order only => no changes" "$out" "No user-visible changes."
+assert_lacks "key order only => no changed line" "$out" "- changed:"
+
+# No export to compare against: never "No user-visible changes."
+for case in unset missing empty bad; do
+  case "$case" in
+    unset) out="$(body "" ex/after.json "$LINK")" ;;
+    missing) out="$(body ex/nope.json ex/after.json "$LINK")" ;;
+    empty) out="$(body ex/empty.json ex/after.json "$LINK")" ;;
+    bad) out="$(body ex/bad.json ex/after.json "$LINK")" ;;
+  esac
+  assert_contains "before $case => not known" "$out" "$NOBEFORE"
+  assert_lacks "before $case => no 'no changes'" "$out" "No user-visible changes."
+  assert_lacks "before $case => no diff lines" "$out" "- new:"
+done
+out="$(body ex/before.json ex/nope.json "$LINK")"
+assert_contains "after missing => not readable" "$out" "$NOAFTER"
+assert_lacks "after missing => no 'no changes'" "$out" "No user-visible changes."
+out="$(body ex/before.json ex/bad.json "$LINK")"
+assert_contains "after not json => not readable" "$out" "$NOAFTER"
+assert_contains "after not json => still has merged" "$out" "## Merged"
+out="$(body "" "" "$LINK")"
+assert_contains "both missing => no export line" "$out" "$NOBEFORE"
+assert_contains "both missing => unreadable line" "$out" "$NOAFTER"
+
+# No link base: names only.
+out="$(body ex/before.json ex/after.json "")"
+assert_contains "no link => plain new" "$out" "- new: New"
+assert_contains "no link => plain changed" "$out" "- changed: Start"
+assert_lacks "no link => no URL" "$out" "]("
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
