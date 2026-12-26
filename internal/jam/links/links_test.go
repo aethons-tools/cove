@@ -582,3 +582,25 @@ func TestKindsFollowTheMap(t *testing.T) {
 		t.Fatalf("input %s", in)
 	}
 }
+
+// A Map's Pages func resolves a page first; the book site isn't asked.
+func TestPageThroughPagesFunc(t *testing.T) {
+	_, srv := newFake(t, nil)
+	m := Map{DocsSite: srv.URL + "/", Pages: func(p string) (string, bool) {
+		if p == "start.md" {
+			return "/app/user/p/acme/books/help/start", true
+		}
+		return "", false
+	}}
+	if _, ok := m.Kinds()[KindPage]; !ok {
+		t.Fatal("no page kind")
+	}
+	text := "see start.md"
+	got, _ := link(t, resolver(srv), m, text, at(text, KindPage, "start.md"))
+	if want := "see [start.md](/app/user/p/acme/books/help/start)"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	if k := (Map{Pages: m.Pages}).Kinds(); k[KindPage] == "" {
+		t.Error("Pages alone doesn't offer the page kind")
+	}
+}

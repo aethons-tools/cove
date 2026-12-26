@@ -74,7 +74,7 @@ func booksGet(h http.Handler, p jam.Participant, path string) *httptest.Response
 func TestBooksView(t *testing.T) {
 	_, p, h := booksEnv(t)
 	v := decodeAs[BooksView](t, booksGet(h, p, "proj/books"))
-	want := BooksView{Project: "proj", Commit: "c1",
+	want := BooksView{Model: "marks", Project: "proj", Commit: "c1",
 		Books: []BookEntry{{Folder: "help", Name: "jam", Title: "Jam manual", Label: "help/",
 			// book.yml's order; gone/nav.md isn't in the book.
 			Nav: []BookNav{{Path: "nav.md", Text: booksNav}, {Path: "more/nav.md", Text: "* [Terms](../glossary.md)\n"}},

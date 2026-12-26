@@ -51,6 +51,7 @@ Notes for the team: the Books view is \`web/app/src/books/\`.
 `;
 
 export const booksEditView: BooksView = {
+  model: "marks",
   project: "acme", commit: "4f2a9c1e0b7d",
   books: [{
     folder: "help", name: "jam", title: "Jam manual", label: "",

@@ -376,6 +376,14 @@ var (
 	// comment that ends in one.
 	reBlockHeader = regexp.MustCompile(`^[ \t]*(?:(?:-[ \t]+)+(?:` + reKey + `)?|` + reKey + `|(?:-[ \t]+)*[!&]\S*[ \t]+)` +
 		`(?:[!&]\S*[ \t]+)*[|>]([1-9]?)[+-]?([1-9]?)[ \t]*(?:#.*)?$`)
+	// reProps matches a line that ends in a node's tag or anchor, after a
+	// key, a "- ", or nothing: the node, a block scalar's header among
+	// them, goes on on a later line.
+	reProps = regexp.MustCompile(`^[ \t]*(?:(?:-[ \t]+)+(?:` + reKey + `)?|` + reKey + `)?` +
+		`[!&]\S*(?:[ \t]+[!&]\S*)*[ \t]*(?:#.*)?$`)
+	// rePropsHeader matches a block scalar's header line after a reProps
+	// line: its "|" or ">", after more tags or anchors or none.
+	rePropsHeader = regexp.MustCompile(`^[ \t]*(?:[!&]\S*[ \t]+)*[|>]([1-9]?)[+-]?([1-9]?)[ \t]*(?:#.*)?$`)
 )
 
 // yaml12 is a request.yml's text rewritten for yaml.v3 (parseYAML says
@@ -462,6 +470,11 @@ func (y *yaml12) fixTabs() (string, map[int]bool, int) {
 	// indicator. inside: in the block scalar, its lines indented by indent.
 	header, inside := false, false
 	parent, step, indent := 0, 0, 0
+	// props: the last line that isn't blank or a comment ended in a
+	// node's tag or anchor (reProps), in a block collection at propsAt;
+	// the node's first tag or anchor is on line propsLine, where yaml.v3
+	// has the node start.
+	props, propsAt, propsLine := false, 0, 0
 	for i, line := range lines {
 		text := strings.TrimSuffix(line, "\r")
 		lead := len(text) - len(strings.TrimLeft(text, " "))
@@ -493,6 +506,22 @@ func (y *yaml12) fixTabs() (string, map[int]bool, int) {
 			step, _ = strconv.Atoi(text[m[2]:m[3]] + text[m[4]:m[5]])
 			header, parent = true, blockParent(text)
 			blocks[i+1] = true
+		} else if m := rePropsHeader.FindStringSubmatchIndex(text); m != nil && props {
+			step, _ = strconv.Atoi(text[m[2]:m[3]] + text[m[4]:m[5]])
+			header, parent = true, propsAt
+			blocks[propsLine] = true
+		}
+		switch {
+		case header:
+			props = false
+		case reProps.MatchString(text):
+			// A line holding only tags and anchors goes on with the node
+			// before it, if there is one.
+			if !props || !strings.ContainsAny(strings.TrimLeft(text, " \t")[:1], "!&") {
+				props, propsAt, propsLine = true, blockParent(text), i+1
+			}
+		case !blank && !strings.HasPrefix(strings.TrimLeft(text, " \t"), "#"):
+			props = false
 		}
 	}
 	return strings.Join(lines, "\n"), blocks, tabs

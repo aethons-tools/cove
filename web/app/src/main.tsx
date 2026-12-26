@@ -10,6 +10,8 @@ import { start } from "./start";
 const root = document.getElementById("root")!;
 if (location.pathname.startsWith("/app/admin/")) {
   void import("./admin/start").then((m) => m.start(root));
+} else if (location.pathname.startsWith("/app/manual/")) {
+  void import("./manual/start").then((m) => m.start(root));
 } else {
   void start(root);
 }

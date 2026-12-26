@@ -64,6 +64,8 @@ type requisitionerSet struct {
 	// requests are the projects' requests, which hold a unit whose parent
 	// unit's request isn't approved (nil: none hold).
 	requests jam.RequestReader
+	// briefs adds a unit's specs to its ticket session's brief (nil: none).
+	briefs dispatcher.SpecBriefer
 	// signals carries the unit signals a Requisitioner makes a pass on (nil:
 	// its poll alone).
 	signals signal.Bus
@@ -330,6 +332,9 @@ func (s *requisitionerSet) apply(ctx context.Context, project string, cfg jam.Pr
 	d := dispatcher.NewUnits(s.units, comments, s.raiser, s.store, s.admit, s.requests, s.signals, ucfg, s.log)
 	runCtx, cancel := context.WithCancel(ctx)
 	s.running[project] = &projectRequisitioner{pt: pt, disp: d, cancel: cancel, endRelays: endRelays}
+	if s.briefs != nil {
+		d.SetBriefs(s.briefs)
+	}
 	s.lookup.setRequisitioner(project, d)
 	s.run(runCtx, d)
 	s.log.Info("requisitioner: resident", "project", project, "kind", cfg.TrackerKind(), "role", cfg.Role, "tracker", cfg.TrackerRef(), "max-concurrent", cfg.MaxConcurrent)

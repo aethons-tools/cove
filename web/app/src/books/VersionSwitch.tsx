@@ -1,7 +1,8 @@
 import { Group, NativeSelect, SegmentedControl, Text } from "@mantine/core";
-import type { BookRequestEntry } from "../api/types";
-import type { Left } from "./render/apply";
-import { GOAL, NEXT } from "./version";
+import { GOAL, NEXT } from "./where";
+
+// Left is a request the version leaves out, and why (render/apply.ts).
+type Left = { req: string; reason: "errors" | "conflict" | "not-after" | "after" | "cycle" | "unknown" };
 
 const WHY: Record<Left["reason"], string> = {
   errors: "it has errors", conflict: "it conflicts", "not-after": "it isn't after a request it overlaps",
@@ -12,10 +13,10 @@ const WHY: Record<Left["reason"], string> = {
 // request applied and marked), or a request (it and those in its after). It
 // says which requests the version leaves out, and why. It is off while the
 // request shown is edited.
-export function VersionSwitch({ version, requests, left, onVersion, disabled }: {
+export function VersionSwitch({ version, requests, left = [], onVersion, disabled }: {
   version: string;
-  requests: BookRequestEntry[];
-  left: Left[];
+  requests: { id: string; title: string }[];
+  left?: Left[];
   onVersion: (v: string) => void;
   disabled?: boolean;
 }) {

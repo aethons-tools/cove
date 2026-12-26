@@ -1,0 +1,178 @@
+[
+ {
+  "texts": [
+   "Hello, World!",
+   "What is this?",
+   "a_b-c",
+   "A (b) [c] {d} <e> & f; g: h"
+  ],
+  "slugs": [
+   "hello-world",
+   "what-is-this",
+   "a_b-c",
+   "a-b-c-d-e--f-g-h"
+  ]
+ },
+ {
+  "texts": [
+   "  leading",
+   "trailing  ",
+   "double  space",
+   "tab\there",
+   " both "
+  ],
+  "slugs": [
+   "--leading",
+   "trailing--",
+   "double--space",
+   "tabhere",
+   "-both-"
+  ]
+ },
+ {
+  "texts": [
+   "Café",
+   "Straße",
+   "İstanbul",
+   "ΣΑΣ",
+   "ΑΣ ΣΑ",
+   "日本語 テスト",
+   "é combining",
+   "emoji 😀 ok",
+   "© copyright",
+   "a · b",
+   "a – b"
+  ],
+  "slugs": [
+   "café",
+   "straße",
+   "i̇stanbul",
+   "σας",
+   "ας-σα",
+   "日本語-テスト",
+   "é-combining",
+   "emoji--ok",
+   "-copyright",
+   "a--b",
+   "a--b-1"
+  ]
+ },
+ {
+  "texts": [
+   "a²b¹c½dⅫe"
+  ],
+  "slugs": [
+   "abcdⅻe"
+  ]
+ },
+ {
+  "texts": [
+   "Intro",
+   "Intro",
+   "Intro"
+  ],
+  "slugs": [
+   "intro",
+   "intro-1",
+   "intro-2"
+  ]
+ },
+ {
+  "texts": [
+   "Intro-1",
+   "Intro",
+   "Intro"
+  ],
+  "slugs": [
+   "intro-1",
+   "intro",
+   "intro-2"
+  ]
+ },
+ {
+  "texts": [
+   "Intro",
+   "Intro-1",
+   "Intro"
+  ],
+  "slugs": [
+   "intro",
+   "intro-1",
+   "intro-2"
+  ]
+ },
+ {
+  "texts": [
+   ""
+  ],
+  "slugs": [
+   ""
+  ]
+ },
+ {
+  "texts": [
+   "",
+   ""
+  ],
+  "slugs": [
+   "",
+   "-1"
+  ]
+ },
+ {
+  "texts": [
+   "---",
+   "--",
+   "a - b",
+   "a--b"
+  ],
+  "slugs": [
+   "---",
+   "--",
+   "a---b",
+   "a--b"
+  ]
+ },
+ {
+  "texts": [
+   "Usage",
+   "usage",
+   "USAGE"
+  ],
+  "slugs": [
+   "usage",
+   "usage-1",
+   "usage-2"
+  ]
+ },
+ {
+  "texts": [
+   "日Σ",
+   "ªΣ",
+   "ΑΣª",
+   "ʰΣ",
+   "Α­Σ",
+   "Α·Σ",
+   "Α’Σ"
+  ],
+  "slugs": [
+   "日σ",
+   "ªς",
+   "ασª",
+   "ʰσ",
+   "ας",
+   "ας-1",
+   "ας-2"
+  ]
+ },
+ {
+  "texts": [
+   "Ⓐ x",
+   "🅰 x"
+  ],
+  "slugs": [
+   "ⓐ-x",
+   "🅰-x"
+  ]
+ }
+]

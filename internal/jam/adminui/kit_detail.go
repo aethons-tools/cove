@@ -113,6 +113,7 @@ type kitView struct {
 	MCPServers []kv // name → type
 	Notes      []kv // name → read-when
 	Prompt     string
+	Docker     bool // docker inside the sandbox
 	Digest     string
 
 	ctx      *ctxRead // the version's tree, read once; nil = none
@@ -299,7 +300,7 @@ func viewYAML(n int, y string) kitView {
 }
 
 // fillKitView sets v's fields read from parsed kit sk: base, digest, egress,
-// build args, secrets, MCP servers, notes and prompt.
+// build args, secrets, MCP servers, notes, prompt and docker.
 func fillKitView(v *kitView, sk studio.StudioKit) {
 	v.Base, v.Image, v.Digest = baseLabel(sk), sk.Base.Image, studio.BuildDigest(sk, harnessinstall.Default())
 	v.Egress = sk.Egress
@@ -316,7 +317,7 @@ func fillKitView(v *kitView, sk studio.StudioKit) {
 	for _, n := range sk.Notes {
 		v.Notes = append(v.Notes, kv{n.Name, n.ReadWhen})
 	}
-	v.Prompt = sk.Prompt
+	v.Prompt, v.Docker = sk.Prompt, sk.Docker
 }
 
 // buildKitDetail gathers the kit page for version view (0 = current), diffed

@@ -106,7 +106,7 @@ func TestStartManagersBeforeRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	router := fleet.New(log)
-	hub := managers.NewHub(managers.Config{Store: st, Router: router, Version: "dev", Log: log})
+	hub := managers.NewHub(managers.Config{Store: st, Router: router, Log: log})
 	ran := false
 	err := startManagers(hub, func() {
 		ran = true

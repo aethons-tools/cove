@@ -858,7 +858,8 @@ func (p *planner) resolveBooks(f *BooksFile) (ProjectBooks, error) {
 }
 
 // resolveRepos turns a file's repos into the stored ones, each connection by
-// id: a live github connection (nil: none).
+// id: a live github connection (nil: none); a publish connection is another
+// one than the repo's connection.
 func (p *planner) resolveRepos(repos []RepoFile) ([]ProjectRepo, error) {
 	var out []ProjectRepo
 	for _, r := range repos {
@@ -869,7 +870,21 @@ func (p *planner) resolveRepos(repos []RepoFile) ([]ProjectRepo, error) {
 		if c.Kind != "github" {
 			return nil, fmt.Errorf("repos: %s's connection %q is a %s connection; want a github connection", r.Repo, c.Name, c.Kind)
 		}
-		out = append(out, ProjectRepo{Repo: r.Repo, Connection: c.ID})
+		pr := ProjectRepo{Repo: r.Repo, Connection: c.ID}
+		if r.Publish != "" {
+			pc, ok := p.m.liveConnectionNamed(r.Publish)
+			if !ok {
+				return nil, fmt.Errorf("repos: %s's publish connection %s is not in the repo or Jam", r.Repo, r.Publish)
+			}
+			if pc.Kind != "github" {
+				return nil, fmt.Errorf("repos: %s's publish connection %q is a %s connection; want a github connection", r.Repo, pc.Name, pc.Kind)
+			}
+			if pc.ID == c.ID {
+				return nil, fmt.Errorf("repos: %s's publish connection %q is its connection too: name another connection, or leave publish out", r.Repo, pc.Name)
+			}
+			pr.Publish = pc.ID
+		}
+		out = append(out, pr)
 	}
 	return out, nil
 }

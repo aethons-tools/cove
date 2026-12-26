@@ -45,8 +45,7 @@ type Config struct {
 	Router     *fleet.Router
 	Reconciler Reconciler            // nil: no reconcile
 	Instances  func() []jam.Instance // studio counts; nil = Store.ListInstances
-	Version    string
-	SSHUserCA  []byte // sent in Welcome: the OpenSSH user CA public key studios trust
+	SSHUserCA  []byte                // sent in Welcome: the OpenSSH user CA public key studios trust
 	Log        *slog.Logger
 	Now        func() time.Time
 	Conditions *condition.Tracker // manager.disk conditions; nil = none

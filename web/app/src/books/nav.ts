@@ -1,12 +1,8 @@
 import { safeUrl } from "./render/blocks";
 import { dirname, join } from "./render/path";
+import type { NavItem } from "./PageTree";
 import { dropMarks } from "./render/requests";
 import { SKIP, parsePage, text, walk, type MdNode } from "./render/tree";
-
-// NavItem is an entry of a book's nav: a link to a page (path, in the book),
-// or a heading over the items under it. mark says a request adds it ("new")
-// or removes it ("old") in the version shown.
-export type NavItem = { title: string; path?: string; url?: string; items: NavItem[]; mark?: "new" | "old" };
 
 // readNav reads a nav.md as the book build's catalog.js does: a nested bullet
 // list whose items are each a link to a page or plain text heading the items

@@ -733,3 +733,33 @@ func TestUnitsHoldsAnItemAndItsTreeForItsSpec(t *testing.T) {
 		t.Fatalf("raised %v, want %v", got, want)
 	}
 }
+
+type fakeBriefer struct {
+	text string
+	err  error
+}
+
+func (b fakeBriefer) SpecBrief(context.Context, jam.UnitState) (string, error) { return b.text, b.err }
+
+func TestUnitsBriefInPrompt(t *testing.T) {
+	rig := newUnitsRig(t, linearUnitsConfig())
+	rig.u.SetBriefs(fakeBriefer{text: "## The spec: X"})
+	rig.unit("AET-1")
+	rig.u.Pass(context.Background())
+	if len(rig.r.specs) != 1 {
+		t.Fatalf("raises = %d", len(rig.r.specs))
+	}
+	p := rig.r.specs[0].Prompt
+	a, b, c := strings.Index(p, "body of AET-1"), strings.Index(p, "## The spec: X"), strings.Index(p, "work:AET-1")
+	if a < 0 || b < a || c < b {
+		t.Fatalf("order wrong (%d, %d, %d):\n%s", a, b, c, p)
+	}
+
+	bad := newUnitsRig(t, linearUnitsConfig())
+	bad.u.SetBriefs(fakeBriefer{err: errors.New("boom")})
+	bad.unit("AET-1")
+	bad.u.Pass(context.Background())
+	if len(bad.r.specs) != 1 || strings.Contains(bad.r.specs[0].Prompt, "The spec") {
+		t.Fatalf("a failing briefer: raises = %d", len(bad.r.specs))
+	}
+}

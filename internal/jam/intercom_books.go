@@ -1,7 +1,9 @@
 package jam
 
 import (
+	"context"
 	"fmt"
+	"github.com/aethons-tools/cove/internal/books"
 	"time"
 
 	"github.com/aethons-tools/cove/internal/ident"
@@ -68,4 +70,45 @@ func (ic *Intercom) CallIntoUnit(u UnitState, from, session ident.ID) error {
 		Body: ic.label(from) + " called in " + ic.label(session), ContentType: intercom.ContentPlain}
 	_, err = ic.PostTrusted(ch, note)
 	return err
+}
+
+// SetBooks sets the trees a switched project's page links read: its book
+// pages link to the Books view. nil: every project's pages are on the book
+// site.
+func (ic *Intercom) SetBooks(trees books.TreeReader) { ic.trees = trees }
+
+// bookPageLinks resolves a page path in project's books to its route in the
+// Books view: "<folder>/<path>.md", or a path within a book, that names
+// exactly one page. nil when the project isn't on the block model. A path
+// in two books, or in none, stays plain.
+func (ic *Intercom) bookPageLinks(project Project) func(path string) (string, bool) {
+	ctx := context.Background()
+	id := string(project.ID)
+	if model, err := BooksModel(ctx, ic.trees, id); err != nil || model != books.ModelTree {
+		return nil
+	}
+	return func(path string) (string, bool) {
+		bs, err := ic.trees.TreeBooks(ctx, id)
+		if err != nil {
+			return "", false
+		}
+		var folder, rel string
+		n := 0
+		for _, b := range bs {
+			pages, err := ic.trees.TreePages(ctx, id, b.Folder)
+			if err != nil {
+				return "", false
+			}
+			for _, p := range pages {
+				if p.Book+"/"+p.Path == path || p.Path == path {
+					folder, rel = p.Book, p.Path
+					n++
+				}
+			}
+		}
+		if n != 1 {
+			return "", false
+		}
+		return BookPageRoute(project.Name, folder, rel), true
+	}
 }

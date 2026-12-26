@@ -1,14 +1,10 @@
 package userui
 
 import (
-	"bytes"
 	"errors"
-	"mime"
 	"net/http"
-	"path"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/books/anchors"
@@ -22,6 +18,7 @@ import (
 
 func (h *handler) booksRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /app/user/api/projects/{project}/books", h.apiBooks)
+	mux.HandleFunc("GET /app/user/api/projects/{project}/books/pages/{pageID}", h.apiBookTreePage)
 	mux.HandleFunc("GET /app/user/api/projects/{project}/books/{book}/pages/{path...}", h.apiBookPage)
 	mux.HandleFunc("GET /app/user/api/projects/{project}/books/{book}/files/{path...}", h.bookFile)
 	mux.HandleFunc("GET /app/user/api/projects/{project}/books/requests/{id}", h.apiBookRequest)
@@ -65,7 +62,13 @@ func (h *handler) apiBooks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, id := r.Context(), string(proj.ID)
-	v := BooksView{Project: proj.Name, Books: []BookEntry{}, Requests: []BookRequestEntry{}}
+	if isTree, ok := h.isTree(w, ctx, proj); !ok {
+		return
+	} else if isTree {
+		h.apiTreeBooks(w, r, proj)
+		return
+	}
+	v := BooksView{Model: books.ModelMarks, Project: proj.Name, Books: []BookEntry{}, Requests: []BookRequestEntry{}}
 	commit, err := h.d.Books.Commit(ctx, id)
 	if err != nil && !errors.Is(err, books.ErrNotFound) {
 		h.booksFailed(w, proj.Name, "books", err)
@@ -170,6 +173,12 @@ func (h *handler) apiBookPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, id, folder := r.Context(), string(proj.ID), r.PathValue("book")
+	if isTree, ok := h.isTree(w, ctx, proj); !ok {
+		return
+	} else if isTree {
+		onTreeConflict(w, "use GET …/books/pages/{pageID}")
+		return
+	}
 	p := r.PathValue("path")
 	if !strings.HasSuffix(p, ".md") {
 		p += ".md"
@@ -235,24 +244,19 @@ func (h *handler) bookFile(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if isTree, ok := h.isTree(w, r.Context(), proj); !ok {
+		return
+	} else if isTree {
+		h.treeBookFile(w, r, proj)
+		return
+	}
 	p := r.PathValue("path")
 	f, err := h.d.Books.File(r.Context(), string(proj.ID), r.PathValue("book"), p)
 	if err != nil {
 		h.booksFailed(w, proj.Name, "file", err)
 		return
 	}
-	ext := strings.ToLower(path.Ext(p))
-	ct, ok := rasterTypes[ext]
-	if !ok {
-		if ct = mime.TypeByExtension(ext); ct == "" {
-			ct = "application/octet-stream"
-		}
-	}
-	hd := w.Header()
-	jam.SafeFileHeaders(hd, ct, path.Base(p))
-	hd.Set("Cache-Control", "private, no-cache")
-	hd.Set("ETag", `"`+books.Hash(f.Data)+`"`)
-	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(f.Data))
+	h.serveBookFile(w, r, p, f.Data)
 }
 
 // apiBookRequest is GET api/projects/{project}/books/requests/{id}: a
@@ -260,6 +264,12 @@ func (h *handler) bookFile(w http.ResponseWriter, r *http.Request) {
 func (h *handler) apiBookRequest(w http.ResponseWriter, r *http.Request) {
 	proj, ok := h.booksProject(w, r)
 	if !ok {
+		return
+	}
+	if isTree, ok := h.isTree(w, r.Context(), proj); !ok {
+		return
+	} else if isTree {
+		h.apiTreeBookRequest(w, r, proj)
 		return
 	}
 	rq, err := h.d.Books.Request(r.Context(), string(proj.ID), r.PathValue("id"))
@@ -326,6 +336,15 @@ func (h *handler) apiBookRequestCreate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	tr, ok := h.isTree(w, r.Context(), proj)
+	if !ok {
+		return
+	}
+	if tr {
+		rq, err := h.d.BookRequests.TreeCreate(r.Context(), proj, writer, req.Unit, req.Title, req.Changelog)
+		h.treeMoved(w, r, proj, rq, err)
+		return
+	}
 	rq, err := h.d.BookRequests.Create(r.Context(), proj, writer, req.Unit, req.Title, req.Changelog)
 	h.bookMoved(w, r, proj, rq, err)
 }
@@ -360,11 +379,22 @@ func (h *handler) apiBookRequestMove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, id, br := r.Context(), r.PathValue("id"), h.d.BookRequests
+	tr, ok := h.isTree(w, ctx, proj)
+	if !ok {
+		return
+	}
+	if tr {
+		h.treeMove(w, r, proj, writer, move, id, edit, approve)
+		return
+	}
 	var rq books.Request
 	var err error
 	switch move {
 	case "edit":
-		rq, err = br.Edit(ctx, proj, writer, id, edit.Version, engineOps(edit.Ops))
+		var ops []anchors.Op
+		if ops, err = marksOps(edit); err == nil {
+			rq, err = br.Edit(ctx, proj, writer, id, edit.Version, ops)
+		}
 	case "propose":
 		rq, err = br.Propose(ctx, proj, writer, id)
 	case "approve":
@@ -377,12 +407,18 @@ func (h *handler) apiBookRequestMove(w http.ResponseWriter, r *http.Request) {
 	h.bookMoved(w, r, proj, rq, err)
 }
 
-// engineOps is ops as the editing engine takes them.
-func engineOps(ops []BookEditOp) []anchors.Op {
-	out := make([]anchors.Op, len(ops))
+// marksOps is edit's ops as the editing engine takes them; a field only the
+// block model has (edits, pages, node) is a 409 on a project that isn't on it.
+func marksOps(edit BookRequestEdit) ([]anchors.Op, error) {
+	return jam.BookRequestEdit{Version: edit.Version, Ops: treeOps(edit.Ops), Edits: edit.Edits, Pages: edit.Pages}.MarksOps()
+}
+
+// treeOps is ops as the block model's editing takes them.
+func treeOps(ops []BookEditOp) []jam.TreeOp {
+	out := make([]jam.TreeOp, len(ops))
 	for i, op := range ops {
-		out[i] = anchors.Op{Op: op.Op, Page: op.Page, Path: op.Path, Field: op.Field, Find: op.Find, Before: op.Before, In: op.In, Text: op.Text,
-			Data: op.Data, Title: op.Title, Changelog: op.Changelog, After: op.After}
+		out[i] = jam.TreeOp{Op: op.Op, Page: op.Page, Path: op.Path, Field: op.Field, Find: op.Find, Before: op.Before, In: op.In, Node: op.Node,
+			Text: op.Text, Data: op.Data, Title: op.Title, Changelog: op.Changelog, After: op.After}
 	}
 	return out
 }
@@ -393,6 +429,11 @@ func (h *handler) bookMoved(w http.ResponseWriter, r *http.Request, proj jam.Pro
 		h.writeJSON(w, r, http.StatusOK, bookRequest(rq, h.moves(r, proj, rq)))
 		return
 	}
+	h.bookRefused(w, r, err)
+}
+
+// bookRefused answers a refused write: its refusal, or a 500 for a failure.
+func (h *handler) bookRefused(w http.ResponseWriter, r *http.Request, err error) {
 	be, ok := errors.AsType[*jam.BookRequestError](err)
 	if !ok {
 		h.lg.Error("books API: a request write failed", "err", err)
@@ -425,7 +466,7 @@ func refusalCode(status int) string {
 func bookFindings(fs []books.Finding) []BookFinding {
 	out := []BookFinding{}
 	for _, f := range fs {
-		out = append(out, BookFinding{Level: f.Level, Code: f.Code, File: f.File, Line: f.Line, Message: f.Message})
+		out = append(out, BookFinding{Level: f.Level, Code: f.Code, File: f.File, Line: f.Line, Page: f.Page, Node: f.Node, Message: f.Message})
 	}
 	return out
 }

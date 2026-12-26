@@ -1,0 +1,3 @@
+.manual { display: flex; gap: 32px; align-items: flex-start; max-width: 1200px; margin: 0 auto; padding: 24px 16px; }
+.manual .book-tree { width: 240px; flex: none; font-size: 14px; position: sticky; top: 16px; }
+.manual-brand { font-weight: 600; margin-bottom: 12px; }

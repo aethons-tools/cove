@@ -136,7 +136,7 @@ func ConvertSet(set Set) (Set, []anchors.Problem) {
 		if marksOnlyFields(r) {
 			problems = append(problems, anchors.Problem{Level: "decision", Code: "mixed-format", Req: r.ID,
 				Message: r.ID + "'s " + anchors.RequestYML + " has fields only marks write, but its new pages hold protophor's anchors: " +
-					"it converts as protophor's, so a removes entry's revision and a front entry's was are read anew"})
+					"it converts as protophor's, so a removes entry's revision is read anew and a front entry's was is dropped"})
 		}
 		parsed, _ := anchors.ParseRequest(r.ID, string(r.Config))
 		if parsed == nil {

@@ -972,6 +972,7 @@ type KitView struct {
 	MCPServers []KV     `json:"mcpServers"`
 	Notes      []KV     `json:"notes"`
 	Prompt     string   `json:"prompt"`
+	Docker     bool     `json:"docker"` // docker inside the sandbox
 	Digest     string   `json:"digest"`
 }
 

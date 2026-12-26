@@ -19,6 +19,7 @@ import (
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/books/anchors"
+	"github.com/aethons-tools/cove/internal/books/tree"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/signal"
@@ -523,5 +524,34 @@ func TestBooksImportRateLimited(t *testing.T) {
 	}
 	if n := calls.Load(); n != 0 {
 		t.Errorf("GitHub got %d calls; want none", n)
+	}
+}
+
+// A project on the block model has no import or export: the tools refuse
+// with 409, and read nothing.
+func TestBooksImportRefusedOnTree(t *testing.T) {
+	f := newSqFixture(t)
+	store := books.NewMem(anchors.StripMarks)
+	pg, probs := tree.FromMarkdown("help", "start.md", "# Start\n\nHi.\n", &tree.Counter{}, nil)
+	if pg == nil || len(probs) > 0 {
+		t.Fatalf("FromMarkdown: %v", probs)
+	}
+	if _, err := store.Replace(context.Background(), string(f.project.ID), books.Set{Commit: "c1"}); err != nil {
+		t.Fatal(err)
+	}
+	bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help", Label: "help/", Nav: []books.NavEntry{{Page: pg.ID, Title: "Start"}}}}
+	if err := store.SwitchToTree(context.Background(), string(f.project.ID), bk, []tree.Page{*pg}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	f.h.SetBooks(&BooksRoutes{
+		Read:   &BookReader{Store: store, Trees: store, Log: slog.New(slog.DiscardHandler)},
+		Import: NewBooksImport(f.store, store, &fakeHistory{}, nil, nil, nil),
+		Export: NewBooksExport(f.store, store, nil),
+	})
+	for _, c := range []struct{ method, path string }{{http.MethodPost, "/squawks/books/import"}, {http.MethodGet, "/squawks/books/export"}} {
+		rec := f.do(c.method, c.path, f.ticket, "{}")
+		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "this project's books are on the block model: use the book tools") {
+			t.Errorf("%s %s = %d %s, want 409 on the block model", c.method, c.path, rec.Code, rec.Body)
+		}
 	}
 }

@@ -893,7 +893,8 @@ func (w *working) editNew(op Op, text string) string {
 // drop is the drop op: it drops the request's mark that find is in, the
 // innermost: an mf-del's text stays as-is, and an mf-ins goes with its
 // text. page is a page, or another request's new page that holds the
-// request's marks, the first in id order whose mark holds find. It
+// request's marks, the first in id order whose mark holds find; the
+// request's own new pages hold none of its marks. It
 // refuses an mf-ins that holds another request's mark, which would go with
 // it; an mf-del keeps what it holds.
 func (w *working) drop(op Op) string {
@@ -908,6 +909,9 @@ func (w *working) drop(op Op) string {
 				where = Place{Page: op.Page, Req: q}
 				break
 			}
+		}
+		if _, ok := w.request().Files[op.Page]; ok && where.Page == "" {
+			return fmt.Sprintf("%s is %s's own new page, which holds no marks of its to drop: change its text instead", op.Page, w.id)
 		}
 		if where.Page == "" {
 			for _, q := range sortedKeys(w.requests) {

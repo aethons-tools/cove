@@ -141,3 +141,26 @@ func TestBookReadToolsRefuse(t *testing.T) {
 		}
 	}
 }
+
+func TestBookReadToolsIDs(t *testing.T) {
+	env, uri := booksJam(t)
+	sess := connectBookTools(t, env)
+	for _, c := range []struct {
+		args map[string]any
+		uri  string
+	}{
+		{map[string]any{"page": "help/start.md", "ids": true}, "/squawks/books/pages/help/start.md?ids=1"},
+		{map[string]any{"page": "p1a"}, "/squawks/books/pages/p1a"},
+	} {
+		*uri = ""
+		toolText(t, sess, "book_read", c.args) // the fake Jam may refuse the id; the URI is what is checked
+		if *uri != c.uri {
+			t.Errorf("book_read %v: GET %q, want %q", c.args, *uri, c.uri)
+		}
+	}
+	*uri = ""
+	text, isErr := toolText(t, sess, "book_read", map[string]any{"page": "p1a/../x"})
+	if !isErr || !strings.Contains(text, "not a page path") || *uri != "" {
+		t.Errorf("p1a/../x: err=%v %s, Jam called with %q", isErr, text, *uri)
+	}
+}

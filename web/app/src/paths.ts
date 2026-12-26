@@ -17,6 +17,13 @@ export const booksPath = (project: string, book?: string, path?: string) =>
   `${APP}p/${encodeURIComponent(project)}/books` +
   (book ? `/${encodeURIComponent(book)}` + (path ? `/${path.split("/").map(encodeURIComponent).join("/")}` : "") : "");
 
+// booksPagePath is a page of the project's Books view by its id (it stays
+// the same when the page is renamed or moved): in version v (none is Next),
+// at the node.
+export const booksPagePath = (project: string, pageID: string, v?: string, node?: string) =>
+  `${APP}p/${encodeURIComponent(project)}/books/-/${encodeURIComponent(pageID)}` +
+  (v ? `?v=${encodeURIComponent(v)}` : "") + (node ? `#${encodeURIComponent(node)}` : "");
+
 // The app links by short id, such as chn_aa0042, and falls back to the full
 // id for a thing without one (metafore/books/architecture/usage/jam/ids.md).
 // A route takes either: sameId matches a route's id against a thing's.

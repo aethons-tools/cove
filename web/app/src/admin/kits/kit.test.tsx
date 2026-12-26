@@ -144,6 +144,19 @@ describe("a kit's page", () => {
     expect(screen.queryByText("Track…")).toBeNull();
   });
 
+  it("shows whether the kit runs Docker", async () => {
+    base();
+    serve(() => kit({ view: kitView({ docker: true }) }));
+    const { unmount } = renderAdmin(adminBoot, at);
+    const on = (await screen.findByText("Docker")).parentElement!;
+    expect(within(on).getByText("inside the sandbox — runs only on a manager with docker")).toBeInTheDocument();
+    unmount();
+    serve(() => kit());
+    renderAdmin(adminBoot, at);
+    const off = (await screen.findByText("Docker")).parentElement!;
+    expect(within(off).getByText("none")).toHaveAttribute("data-unset", "true");
+  });
+
   it("holds Delete for the default kit", async () => {
     base();
     serve(() => kit({ isDefault: true }));

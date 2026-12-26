@@ -123,6 +123,9 @@ func merged(pr UnitPR) bool { return pr.State == PRMerged && pr.MergeCommit != "
 // but for the sweep's (due), which follows them itself, has Jam follow the
 // copies' manifests of u's project at once.
 func (s *BookRequests) unitMerges(ctx context.Context, u UnitState, due bool) {
+	if p, ok := s.Store.GetProject(string(u.Project)); ok && s.onTreeModel(ctx, p) {
+		return
+	}
 	now := time.Now()
 	fresh := false
 	for _, pr := range u.PRs {
@@ -161,6 +164,9 @@ func (s *BookRequests) sweepMerges(ctx context.Context) {
 		if !ok {
 			continue
 		}
+		if s.onTreeModel(ctx, p) {
+			continue
+		}
 		s.followCopies(ctx, p, false)
 		if p.Status == StatusRemoved {
 			continue
@@ -193,6 +199,7 @@ func (s *BookRequests) sweepMerges(ctx context.Context) {
 		}
 		return ids[id]
 	}
+	specs := NewSpecCache(s.Books)
 	units := s.Units.List(UnitFilter{})
 	s.mu.Lock()
 	s.waiting = false
@@ -212,7 +219,7 @@ func (s *BookRequests) sweepMerges(ctx context.Context) {
 		if !slices.ContainsFunc(u.PRs, merged) {
 			continue
 		}
-		if slices.ContainsFunc(s.buildsFor(ctx, u), func(id string) bool { return isBuilding(u.Project, id) }) {
+		if slices.ContainsFunc(s.buildsFor(ctx, specs, u), func(id string) bool { return isBuilding(u.Project, id) }) {
 			s.unitMerges(ctx, u, true)
 			s.mu.Lock()
 			for _, pr := range u.PRs {
@@ -227,9 +234,9 @@ func (s *BookRequests) sweepMerges(ctx context.Context) {
 
 // buildsFor is the requests u's pull requests may build: the specs of the
 // units over it, the farthest first, then its own (specs.md, "Building and
-// applying"), each as UnitSpec finds it, or, when it can't be read, by the
-// unit's key.
-func (s *BookRequests) buildsFor(ctx context.Context, u UnitState) []string {
+// applying"), each as UnitSpec finds it in specs, or, when it can't be
+// read, by the unit's key.
+func (s *BookRequests) buildsFor(ctx context.Context, specs RequestReader, u UnitState) []string {
 	line := []UnitState{u}
 	if s.Units != nil {
 		line = lineage(s.Units, u)
@@ -237,7 +244,7 @@ func (s *BookRequests) buildsFor(ctx context.Context, u UnitState) []string {
 	out := make([]string, 0, len(line))
 	for i := len(line) - 1; i >= 0; i-- {
 		id := RequestID(line[i])
-		if rq, ok, err := UnitSpec(ctx, s.Books, line[i]); err == nil && ok {
+		if rq, ok, err := UnitSpec(ctx, specs, line[i]); err == nil && ok {
 			id = rq.ID
 		}
 		out = append(out, id)
@@ -252,7 +259,7 @@ func (s *BookRequests) buildsFor(ctx context.Context, u UnitState) []string {
 // try again: the merge is settled, and that is said once, at once.
 func (s *BookRequests) checkMerge(ctx context.Context, u UnitState, pr UnitPR) {
 	p, ok := s.Store.GetProject(string(u.Project))
-	if !ok || p.Status == StatusRemoved || s.Repos == nil {
+	if !ok || p.Status == StatusRemoved || s.Repos == nil || s.onTreeModel(ctx, p) {
 		return
 	}
 	repo, n, ok := githubPull(pr.URL)
@@ -302,7 +309,7 @@ func (s *BookRequests) checkMerge(ctx context.Context, u UnitState, pr UnitPR) {
 // once for outcome, in the conversation of each open request u's work
 // builds.
 func (s *BookRequests) sayMerge(ctx context.Context, p Project, u UnitState, repo string, n int, commit, outcome string, body func(id string) string) {
-	for _, id := range s.buildsFor(ctx, u) {
+	for _, id := range s.buildsFor(ctx, s.Books, u) {
 		if rq, err := s.Books.Request(ctx, string(p.ID), id); err != nil || !rq.State.Open() {
 			continue
 		}
@@ -331,7 +338,8 @@ func (p Project) mergeFrom(repo string) ident.ID {
 // Jam says why in its conversation. It reports whether the merge is settled:
 // no request it names still approved or building, unapplied. It returns an
 // error only for a check it couldn't finish: errBadManifest for a manifest
-// Jam can't read as one.
+// the pull request changed that Jam can't read as one. Another copy's
+// manifest Jam can't read counts as having no lines, and is logged.
 func (s *BookRequests) prMergedIn(ctx context.Context, p Project, repo string, n int, commit string) (bool, error) {
 	i := slices.IndexFunc(p.Repos, func(r ProjectRepo) bool { return strings.EqualFold(r.Repo, repo) })
 	if i < 0 {
@@ -357,6 +365,11 @@ func (s *BookRequests) prMergedIn(ctx context.Context, p Project, repo string, n
 	named := map[string]bool{}
 	for _, folder := range slices.Sorted(maps.Keys(m.copies)) {
 		man, err := m.manifest(ctx, folder)
+		if errors.Is(err, errBadManifest) && !slices.Contains(changed, m.manifestPath(folder)) {
+			s.log().Warn("books requests: a copy's manifest at a commit isn't one Jam can read; Jam goes on past it", "project", p.Name, "copy", folder, "commit", commit, "error", err.Error())
+			m.read[folder] = books.Manifest{}
+			continue
+		}
 		if err != nil {
 			return false, err
 		}
@@ -466,6 +479,19 @@ func (s *BookRequests) applyMerged(ctx context.Context, p Project, m *mergedCopi
 		body: fmt.Sprintf("Jam applied request %s, as %s: its text is the books' now.", id, what)}, nil
 }
 
+// onTreeModel reports whether p's books are on the block model, where a
+// copy's manifest and a merged pull request build nothing (phase 6 removes
+// this code): merge checks and copy following skip such a project. A model
+// that can't be read is logged and the project skipped this round.
+func (s *BookRequests) onTreeModel(ctx context.Context, p Project) bool {
+	model, err := s.model(ctx, p)
+	if err != nil {
+		s.log().Error("books requests: reading the books' model failed; the project's merges are skipped this round", "project", p.Name, "error", err.Error())
+		return true
+	}
+	return model == books.ModelTree
+}
+
 // copyFollow is where following a copy's manifest stands: the last commit
 // checked, the commit before it that changed the manifest ("" when Jam
 // doesn't know it), and its check; and the last pushed commit Jam listed
@@ -484,7 +510,7 @@ func copyKey(folder string, c BookCopy) string {
 
 // followCopies follows each of project p's copies' manifests (followCopy).
 func (s *BookRequests) followCopies(ctx context.Context, p Project, now bool) {
-	if s.Repos == nil || p.Status == StatusRemoved {
+	if s.Repos == nil || p.Status == StatusRemoved || s.onTreeModel(ctx, p) {
 		return
 	}
 	for _, folder := range slices.Sorted(maps.Keys(p.Books.Copies)) {
@@ -580,7 +606,7 @@ func (s *BookRequests) pushed(ctx context.Context, sig signal.Signal) {
 	}
 	for _, name := range s.Store.ListProjects() {
 		p, ok := s.Store.GetProject(name)
-		if !ok || p.Status == StatusRemoved {
+		if !ok || p.Status == StatusRemoved || s.onTreeModel(ctx, p) {
 			continue
 		}
 		for _, folder := range slices.Sorted(maps.Keys(p.Books.Copies)) {

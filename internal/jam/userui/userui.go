@@ -68,6 +68,9 @@ type Deps struct {
 	// Books is the projects' books, which the books API reads, by project
 	// id (nil: every project's books are not found).
 	Books books.Store
+	// Trees is the block model's store, which a project on it has its
+	// requests read from (nil: every project is on marks).
+	Trees books.TreeStore
 	// BookRequests makes the requests' lifecycle moves, which the books
 	// API's write routes call (nil: every write is 503).
 	BookRequests *jam.BookRequests

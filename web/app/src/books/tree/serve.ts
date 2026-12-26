@@ -1,0 +1,31 @@
+import { http, HttpResponse } from "msw";
+import type { BookRequestEdit, StatusView, TreeBookPage, TreeBookRequest, TreeBooksView } from "../../api/types";
+import { server } from "../../test/server";
+import { treePages, treeRequest, treeView } from "./fixtures";
+
+const status = { project: "jam", mapMissing: true, fetched: "2026-12-21T10:00:00Z", outside: [], agents: [], tickets: [] } as unknown as StatusView;
+
+// serveTree answers the tree view's API for the test, and records the writes.
+export function serveTree(opts: { view?: TreeBooksView; pages?: Record<string, TreeBookPage>; request?: TreeBookRequest | (() => TreeBookRequest); answer?: (path: string, body: BookRequestEdit) => Response | undefined } = {}): { posted: { path: string; body: unknown }[] } {
+  const posted: { path: string; body: unknown }[] = [];
+  const { view = treeView, pages = treePages, request: given = treeRequest(), answer } = opts;
+  const current = () => (typeof given === "function" ? given() : given);
+  server.use(
+    http.get("/app/user/api/rail", () => HttpResponse.json({ unreadTotal: 0, me: [], work: [], agents: [], history: [] })),
+    http.get("/app/user/api/projects/jam/books", () => HttpResponse.json(view)),
+    http.get("/app/user/api/projects/jam/books/pages/:id", ({ params, request: r }) => {
+      const p = pages[`${String(params.id)}?v=${new URL(r.url).searchParams.get("v") ?? "next"}`];
+      return p ? HttpResponse.json(p) : HttpResponse.json({ error: "no such page" }, { status: 404 });
+    }),
+    http.get("/app/user/api/projects/jam/books/requests/:id", ({ params }) =>
+      params.id === current().id ? HttpResponse.json(current()) : HttpResponse.json({ error: "no" }, { status: 404 })),
+    http.post("/app/user/api/projects/jam/books/requests/:id/:move", async ({ request: r, params }) => {
+      const body = (await r.json().catch(() => ({}))) as BookRequestEdit;
+      const path = `/${String(params.id)}/${String(params.move)}`;
+      posted.push({ path, body });
+      return answer?.(path, body) ?? HttpResponse.json(current());
+    }),
+    http.get("/app/user/api/projects/jam/status", () => HttpResponse.json(status)),
+  );
+  return { posted };
+}

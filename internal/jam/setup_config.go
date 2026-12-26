@@ -18,7 +18,7 @@ import (
 // (`jam-studio-agent mcp`) offers every session, sorted. cmd/jam-studio-agent pins it
 // (TestIntercomToolsMatchJam).
 var IntercomTools = []string{"alarm_clear", "alarm_list", "alarm_set", "amend", "ask", "asks", "board_apply", "board_create",
-	"board_read", "board_snapshot", "boards", "book_export", "book_import", "book_pages", "book_read", "call_in", "commit", "end", "escalate", "expose",
+	"board_read", "board_snapshot", "boards", "book_export", "book_import", "book_pages", "book_put", "book_read", "call_in", "commit", "end", "escalate", "expose",
 	"exposures", "fetch", "focus", "idle_timeout", "keep_list", "keep_start", "keep_stop", "leave", "list_targets", "map_edit", "map_read", "mission",
 	"read", "report", "request_create", "request_edit", "request_propose", "request_read", "request_remove", "send", "spec_edit",
 	"spec_propose", "spec_read", "spec_remove", "turn_end",

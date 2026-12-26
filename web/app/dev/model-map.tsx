@@ -14,7 +14,7 @@ const districts = layoutDistricts(jamMap.districts);
 const own = jamMap.districts.filter((d) => !d.outside && d.id !== "intercom");
 let n = 0;
 const ticket = (district: string, status: string): StatusTicket => ({
-  identifier: `COV-${++n}`, title: `A ${status} ticket`, url: "", state: "", status, district, pages: [], labels: [], waitsOn: [], blockers: [],
+  identifier: `COV-${++n}`, title: `A ${status} ticket`, url: "", state: "", status, district, pages: [], specUrl: "", changes: [], labels: [], waitsOn: [], blockers: [],
 });
 const tickets = [
   ...own.flatMap((d, i) => MORNING.slice(i % 3).flatMap((st, j) => Array.from({ length: 1 + ((i + j) % 2) }, () => ticket(d.id, st)))),

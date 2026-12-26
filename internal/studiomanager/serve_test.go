@@ -62,7 +62,7 @@ func newJamEnv(t *testing.T, sshCA []byte) *jamEnv {
 	e := &jamEnv{router: fleet.New(log), rec: &recordingReconciler{}}
 	e.hub = managers.NewHub(managers.Config{
 		Store: jam.NewMemStore(), Router: e.router, Reconciler: e.rec,
-		Version: "v1", Log: log, SSHUserCA: sshCA,
+		Log: log, SSHUserCA: sshCA,
 	})
 	if err := e.hub.Start(); err != nil {
 		t.Fatal(err)

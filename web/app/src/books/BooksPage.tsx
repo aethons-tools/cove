@@ -15,13 +15,15 @@ import { PageMenu } from "./edit/PageMenu";
 import { RequestPanel } from "./edit/RequestPanel";
 import { draftFor, newPageDraft } from "./edit/session";
 import { useEdit, type Edit } from "./edit/useEdit";
-import { firstPage, listed, readNav, type NavItem } from "./nav";
+import { firstPage, listed, readNav } from "./nav";
 import { PagePanel } from "./PagePanel";
-import { PageTree } from "./PageTree";
+import { PageTree, type NavItem } from "./PageTree";
 import type { Point } from "./point";
 import type { RenderContext } from "./render";
 import { parseRequest } from "./render/model";
 import { headings, parsePage } from "./render/tree";
+import { isTree } from "./tree/api";
+import { TreeView } from "./tree/TreeView";
 import { applyVersion, GOAL, NEXT, type Applied } from "./version";
 import { VersionSwitch } from "./VersionSwitch";
 import { EmbedProvider, useEmbed, useGo, useWhere, type Embed } from "./where";
@@ -49,11 +51,11 @@ function Books() {
     return (
       <Stack gap={4} m="md">
         <Title order={4}>Books</Title>
-        <Text c="dimmed">This project has no books in Jam yet: a session imports them with book_import.</Text>
+        <Text c="dimmed">{isTree(q.data) ? "This project has no books in Jam yet." : "This project has no books in Jam yet: a session imports them with book_import."}</Text>
       </Stack>
     );
   }
-  return <View key={project} project={project} view={q.data} />;
+  return isTree(q.data) ? <TreeView key={project} project={project} view={q.data} /> : <View key={project} project={project} view={q.data} />;
 }
 
 function View({ project, view }: { project: string; view: BooksView }) {

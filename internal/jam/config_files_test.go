@@ -106,6 +106,15 @@ func TestRoleFilePlacement(t *testing.T) {
 		t.Fatalf("render:\n%s", got)
 	}
 
+	// Names are trimmed, as the admin UI's placement edit trims them.
+	_, r, err = parse("placement: {managers: [\" mac-b \", \"\\tmac-a\"]}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(r.Placement.Managers, []string{"mac-b", "mac-a"}) {
+		t.Fatalf("placement = %+v", r.Placement)
+	}
+
 	// strategy defaults to ordered, which the canonical file leaves out.
 	f, r, err = parse("placement: {strategy: ordered, managers: [mac-a]}\n")
 	if err != nil {
@@ -131,9 +140,11 @@ func TestRoleFilePlacement(t *testing.T) {
 
 	// An unknown strategy, an empty name and a name listed twice are refused.
 	for body, want := range map[string]string{
-		"placement: {strategy: random}\n":         `projects/app/roles/ic.yml: placement strategy "random": want ordered, spread or roomiest`,
-		"placement: {managers: [mac-a, \"\"]}\n":  "projects/app/roles/ic.yml: placement managers: a manager needs a name",
-		"placement: {managers: [mac-a, mac-a]}\n": "projects/app/roles/ic.yml: placement managers: mac-a is listed twice",
+		"placement: {strategy: random}\n":              `projects/app/roles/ic.yml: placement strategy "random": want ordered, spread or roomiest`,
+		"placement: {managers: [mac-a, \"\"]}\n":       "projects/app/roles/ic.yml: placement managers: a manager needs a name",
+		"placement: {managers: [mac-a, mac-a]}\n":      "projects/app/roles/ic.yml: placement managers: mac-a is listed twice",
+		"placement: {managers: [mac-a, \" \"]}\n":      "projects/app/roles/ic.yml: placement managers: a manager needs a name",
+		"placement: {managers: [mac-a, \" mac-a\"]}\n": "projects/app/roles/ic.yml: placement managers: mac-a is listed twice",
 	} {
 		if _, _, err := parse(body); err == nil || err.Error() != want {
 			t.Errorf("%q: err = %v, want %s", body, err, want)

@@ -1074,6 +1074,7 @@ export interface KitView {
   mcpServers: KV[];
   notes: KV[];
   prompt: string;
+  docker: boolean; // docker inside the sandbox
   digest: string;
 }
 /**

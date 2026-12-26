@@ -257,7 +257,11 @@ func projectFileOf(m *memState, p Project) ProjectFile {
 		f.Rooms = append(f.Rooms, rf)
 	}
 	for _, r := range p.Repos {
-		f.Repos = append(f.Repos, RepoFile{Repo: r.Repo, Connection: connName(r.Connection)})
+		rf := RepoFile{Repo: r.Repo, Connection: connName(r.Connection)}
+		if r.Publish != "" {
+			rf.Publish = connName(r.Publish)
+		}
+		f.Repos = append(f.Repos, rf)
 	}
 	f.DocsSite = p.DocsSite
 	f.Books = &BooksFile{Importers: slices.Clone(p.Books.Importers), Writers: slices.Clone(p.Books.Writers),

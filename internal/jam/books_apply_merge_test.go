@@ -422,6 +422,18 @@ func TestPRMergedNotAManifest(t *testing.T) {
 	}
 }
 
+// A manifest Jam can't read, in a copy the pull request didn't change,
+// counts as having no lines: the copy it changed still names its requests.
+func TestPRMergedPastAnotherCopysBadManifest(t *testing.T) {
+	f := newMergeFixture(t, books.Building)
+	f.p.Books.Copies["api"] = BookCopy{Repo: "acme/app", Path: "docs/api"}
+	f.repo.files[mergeCommit+":docs/api/.manifest"] = "not a manifest line\n"
+	f.merge(changedManifest, "start.md "+f.start+" 2 ACME-7")
+	if got := f.state("ACME-7").State; got != books.Applied || f.posted("couldn't check") {
+		t.Errorf("ACME-7 is %s, work log %+v; want applied", got, f.log())
+	}
+}
+
 // A check that succeeds but leaves the merge unsettled backs off to
 // mergeSettleBackoff's cap, not mergeBackoff's, so a request whose store
 // text is fixed applies soon.

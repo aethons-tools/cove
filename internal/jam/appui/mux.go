@@ -2,6 +2,7 @@ package appui
 
 import (
 	"io/fs"
+	"log"
 	"net/http"
 
 	"github.com/aethons-tools/cove/internal/jam/browserauth"
@@ -22,6 +23,9 @@ type Deps struct {
 	Shell          Shell // title-bar context for the pages
 	App            fs.FS // the Jam app bundle (its assets/ at /app/assets/); nil = uiassets.AppFS()
 	Manual         fs.FS // the customer manual site (/app/manual/); nil = uiassets.ManualFS()
+	// ManualBook is the help export (a jam.PublicBookExport as JSON) served at
+	// /app/manual/; nil = uiassets.ManualBook().
+	ManualBook []byte
 	// Bearer authenticates /app/user requests carrying an app token; nil =
 	// bearers go through the cookie gate like any request.
 	Bearer BearerFunc
@@ -57,8 +61,26 @@ func Handler(d Deps) *http.ServeMux {
 	if manual == nil {
 		manual = uiassets.ManualFS()
 	}
-	d.Shell.Manual = manualBuilt(manual)
-	mux.Handle("GET /app/manual/", d.Gate.Wrap(RequireSignedIn(manualHandler(manual))))
+	book := d.ManualBook
+	if book == nil {
+		book, _ = uiassets.ManualBook()
+	}
+	var manualH http.Handler
+	if book != nil {
+		h, err := manualTree(book, app, d.Shell.Brand)
+		if err != nil {
+			log.Printf("appui: the embedded manual export is unusable, serving the static manual: %v", err)
+		} else {
+			manualH = h
+		}
+	}
+	if manualH != nil {
+		d.Shell.Manual = true
+	} else {
+		d.Shell.Manual = manualBuilt(manual)
+		manualH = manualHandler(manual)
+	}
+	mux.Handle("GET /app/manual/", d.Gate.Wrap(RequireSignedIn(manualH)))
 	if d.AuthRoutes != nil {
 		mux.Handle("/app/auth/", d.AuthRoutes)
 	}

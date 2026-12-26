@@ -1,6 +1,7 @@
 package userui
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/books/anchors"
+	"github.com/aethons-tools/cove/internal/books/tree"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 )
@@ -133,7 +135,7 @@ func TestWorkUnitAPISpec(t *testing.T) {
 	if got.Spec == nil {
 		t.Fatal("COV-1 has no spec")
 	}
-	want := &WorkSpec{ID: "COV-1", Title: "Say more", State: "proposed", Version: got.Spec.Version, URL: "/app/user/p/proj/books?v=COV-1"}
+	want := &WorkSpec{ID: "COV-1", Title: "Say more", State: "proposed", Version: got.Spec.Version, URL: "/app/user/p/proj/books?v=COV-1", Changes: []tree.Change{}}
 	if !reflect.DeepEqual(got.Spec, want) {
 		t.Errorf("spec = %+v, want %+v", got.Spec, want)
 	}
@@ -355,5 +357,50 @@ func TestWorkUnitAPIByProjectTracker(t *testing.T) {
 	}
 	if rec := workAs(c, c.p, false, "COV-9/events"); rec.Code != http.StatusOK {
 		t.Errorf("COV-9 events: status %d, want 200", rec.Code)
+	}
+}
+
+// A unit's spec on the block model is read from the tree store, its title
+// from the request's title.
+func TestWorkUnitAPITreeSpec(t *testing.T) {
+	c, cov1, _ := unitsEnv(t)
+	proj, _ := c.st.GetProject("proj")
+	st := books.NewMem(anchors.StripMarks)
+	switchTree(t, st, string(proj.ID), books.TreeRequest{ID: "COV-1", Unit: string(cov1.ID), Title: "Say more", Changelog: "More", State: books.Draft, Version: 1})
+	c.Deps.Books, c.Deps.Trees = st, st
+	got := decodeAs[WorkUnit](t, workAs(c, c.p, false, string(cov1.ID)))
+	want := &WorkSpec{ID: "COV-1", Title: "Say more", State: "draft", Version: 1, URL: "/app/user/p/proj/books?v=COV-1", Changes: []tree.Change{}}
+	if !reflect.DeepEqual(got.Spec, want) {
+		t.Errorf("spec = %+v, want %+v", got.Spec, want)
+	}
+}
+
+// A unit's spec on the block model lists its change lines, the same ones the
+// Books view shows.
+func TestWorkUnitAPITreeSpecChanges(t *testing.T) {
+	c, cov1, _ := unitsEnv(t)
+	proj, _ := c.st.GetProject("proj")
+	st := books.NewMem(anchors.StripMarks)
+	switchTree(t, st, string(proj.ID))
+	pages, err := st.TreePages(t.Context(), string(proj.ID), "help")
+	if err != nil || len(pages) != 1 {
+		t.Fatalf("pages = %v, %v", pages, err)
+	}
+	was := pages[0]
+	var goal tree.Page
+	raw, _ := json.Marshal(was)
+	if err := json.Unmarshal(raw, &goal); err != nil {
+		t.Fatal(err)
+	}
+	goal.Doc.Content[len(goal.Doc.Content)-1].Content[0].Text = "Hello."
+	edits := tree.Diff(tree.Pages{was.ID: &was}, tree.Pages{goal.ID: &goal})
+	if _, err := st.CreateTreeRequest(t.Context(), string(proj.ID), books.TreeRequest{ID: "COV-1", Unit: string(cov1.ID), Title: "Say more",
+		Changelog: "More", Edits: edits, State: books.Draft, Base: 1}); err != nil {
+		t.Fatal(err)
+	}
+	c.Deps.Books, c.Deps.Trees = st, st
+	got := decodeAs[WorkUnit](t, workAs(c, c.p, false, string(cov1.ID)))
+	if got.Spec == nil || len(got.Spec.Changes) != 1 || got.Spec.Changes[0].Kind != tree.ChangeKindChanged {
+		t.Fatalf("spec = %+v, want one change line", got.Spec)
 	}
 }

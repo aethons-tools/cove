@@ -1,0 +1,829 @@
+{
+  "id": "p1",
+  "book": "help",
+  "path": "every-node.md",
+  "label": "help/every-node",
+  "title": "Every node",
+  "doc": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "id": "n2",
+          "level": 1
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "Every node"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "attrs": {
+          "id": "n3"
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "Intro with "
+          },
+          {
+            "type": "text",
+            "text": "em",
+            "marks": [
+              {
+                "type": "em"
+              }
+            ]
+          },
+          {
+            "type": "text",
+            "text": ", "
+          },
+          {
+            "type": "text",
+            "text": "strong",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          },
+          {
+            "type": "text",
+            "text": ", "
+          },
+          {
+            "type": "text",
+            "text": "code",
+            "marks": [
+              {
+                "type": "code"
+              }
+            ]
+          },
+          {
+            "type": "text",
+            "text": ", "
+          },
+          {
+            "type": "text",
+            "text": "strike",
+            "marks": [
+              {
+                "type": "strike"
+              }
+            ]
+          },
+          {
+            "type": "text",
+            "text": ", a "
+          },
+          {
+            "type": "text",
+            "text": "book link",
+            "marks": [
+              {
+                "type": "link",
+                "attrs": {
+                  "fragment": null,
+                  "href": "page:p1",
+                  "title": null
+                }
+              }
+            ]
+          },
+          {
+            "type": "text",
+            "text": ", a "
+          },
+          {
+            "type": "text",
+            "text": "URL link",
+            "marks": [
+              {
+                "type": "link",
+                "attrs": {
+                  "fragment": null,
+                  "href": "https://example.com",
+                  "title": "Example"
+                }
+              }
+            ]
+          },
+          {
+            "type": "text",
+            "text": ", "
+          },
+          {
+            "type": "text",
+            "text": "internal words",
+            "marks": [
+              {
+                "type": "internal_phrase"
+              }
+            ]
+          },
+          {
+            "type": "text",
+            "text": ", "
+          },
+          {
+            "type": "text",
+            "text": "a directive",
+            "marks": [
+              {
+                "type": "directive",
+                "attrs": {
+                  "attrs": {
+                    "k": "v"
+                  },
+                  "name": "c"
+                }
+              }
+            ]
+          },
+          {
+            "type": "text",
+            "text": ", a hard"
+          },
+          {
+            "type": "hard_break"
+          },
+          {
+            "type": "text",
+            "text": "break, a soft\nbreak, a footnote"
+          },
+          {
+            "type": "footnote_ref",
+            "attrs": {
+              "label": "1"
+            }
+          },
+          {
+            "type": "text",
+            "text": " and an inline "
+          },
+          {
+            "type": "inline_html",
+            "attrs": {
+              "raw": "<name>"
+            }
+          },
+          {
+            "type": "text",
+            "text": " tag."
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "attrs": {
+          "id": "n4"
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "A run with two marks: "
+          },
+          {
+            "type": "text",
+            "text": "bold link",
+            "marks": [
+              {
+                "type": "strong"
+              },
+              {
+                "type": "link",
+                "attrs": {
+                  "fragment": null,
+                  "href": "https://x",
+                  "title": null
+                }
+              }
+            ]
+          },
+          {
+            "type": "text",
+            "text": " and a title link "
+          },
+          {
+            "type": "title_link",
+            "attrs": {
+              "fragment": null,
+              "href": "page:p1",
+              "title": null
+            }
+          },
+          {
+            "type": "text",
+            "text": "."
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "attrs": {
+          "id": "n5"
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "A book link whose fragment matches no heading: "
+          },
+          {
+            "type": "text",
+            "text": "x",
+            "marks": [
+              {
+                "type": "link",
+                "attrs": {
+                  "fragment": "gone",
+                  "href": "page:p1",
+                  "title": null
+                }
+              }
+            ]
+          },
+          {
+            "type": "text",
+            "text": "."
+          }
+        ]
+      },
+      {
+        "type": "heading",
+        "attrs": {
+          "id": "n6",
+          "level": 2
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "Second level"
+          }
+        ]
+      },
+      {
+        "type": "heading",
+        "attrs": {
+          "id": "n7",
+          "level": 3
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "Third level"
+          }
+        ]
+      },
+      {
+        "type": "blockquote",
+        "attrs": {
+          "id": "n8"
+        },
+        "content": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "n9"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "A quote."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "bullet_list",
+        "attrs": {
+          "id": "na",
+          "tight": true
+        },
+        "content": [
+          {
+            "type": "list_item",
+            "attrs": {
+              "checked": null,
+              "id": "nb"
+            },
+            "content": [
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "id": "nc"
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "tight one"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "list_item",
+            "attrs": {
+              "checked": true,
+              "id": "nd"
+            },
+            "content": [
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "id": "ne"
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "a checked task"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "list_item",
+            "attrs": {
+              "checked": false,
+              "id": "nf"
+            },
+            "content": [
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "id": "ng"
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "an open task"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "list_item",
+            "attrs": {
+              "checked": null,
+              "id": "nh"
+            }
+          }
+        ]
+      },
+      {
+        "type": "bullet_list",
+        "attrs": {
+          "id": "ni",
+          "tight": false
+        },
+        "content": [
+          {
+            "type": "list_item",
+            "attrs": {
+              "checked": null,
+              "id": "nj"
+            },
+            "content": [
+              {
+                "type": "code_block",
+                "attrs": {
+                  "id": "nk",
+                  "language": "go"
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "fmt.Println(\"in an item\")"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "list_item",
+            "attrs": {
+              "checked": null,
+              "id": "nl"
+            },
+            "content": [
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "id": "nm"
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "loose one"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "list_item",
+            "attrs": {
+              "checked": null,
+              "id": "nn"
+            },
+            "content": [
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "id": "no"
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "loose two"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "ordered_list",
+        "attrs": {
+          "id": "np",
+          "start": 3,
+          "tight": true
+        },
+        "content": [
+          {
+            "type": "list_item",
+            "attrs": {
+              "checked": null,
+              "id": "nq"
+            },
+            "content": [
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "id": "nr"
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "third"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "list_item",
+            "attrs": {
+              "checked": null,
+              "id": "ns"
+            },
+            "content": [
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "id": "nt"
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "fourth"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "table",
+        "attrs": {
+          "id": "nu"
+        },
+        "content": [
+          {
+            "type": "table_row",
+            "attrs": {
+              "id": "nv"
+            },
+            "content": [
+              {
+                "type": "table_header",
+                "attrs": {
+                  "align": "left",
+                  "id": "nw"
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Left"
+                  }
+                ]
+              },
+              {
+                "type": "table_header",
+                "attrs": {
+                  "align": "center",
+                  "id": "nx"
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Center"
+                  }
+                ]
+              },
+              {
+                "type": "table_header",
+                "attrs": {
+                  "align": "right",
+                  "id": "ny"
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Right"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "table_row",
+            "attrs": {
+              "id": "nz"
+            },
+            "content": [
+              {
+                "type": "table_cell",
+                "attrs": {
+                  "align": "left",
+                  "id": "n10"
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "a"
+                  }
+                ]
+              },
+              {
+                "type": "table_cell",
+                "attrs": {
+                  "align": "center",
+                  "id": "n11"
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "b"
+                  }
+                ]
+              },
+              {
+                "type": "table_cell",
+                "attrs": {
+                  "align": "right",
+                  "id": "n12"
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "c"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "table_row",
+            "attrs": {
+              "id": "n13"
+            },
+            "content": [
+              {
+                "type": "table_cell",
+                "attrs": {
+                  "align": "left",
+                  "id": "n14"
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "d"
+                  }
+                ]
+              },
+              {
+                "type": "table_cell",
+                "attrs": {
+                  "align": "center",
+                  "id": "n15"
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "e"
+                  }
+                ]
+              },
+              {
+                "type": "table_cell",
+                "attrs": {
+                  "align": "right",
+                  "id": "n16"
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "f"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "code_block",
+        "attrs": {
+          "id": "n17",
+          "language": "go"
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "package main"
+          }
+        ]
+      },
+      {
+        "type": "code_block",
+        "attrs": {
+          "id": "n18",
+          "language": ""
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "plain"
+          }
+        ]
+      },
+      {
+        "type": "diagram",
+        "attrs": {
+          "alt": "A flow",
+          "id": "n19"
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "graph TD\n  A --> B"
+          }
+        ]
+      },
+      {
+        "type": "image",
+        "attrs": {
+          "alt": "A screenshot",
+          "id": "n1a",
+          "src": "img/shot.png",
+          "title": null
+        }
+      },
+      {
+        "type": "image",
+        "attrs": {
+          "alt": null,
+          "id": "n1b",
+          "src": "img/bare.png",
+          "title": null
+        }
+      },
+      {
+        "type": "note",
+        "attrs": {
+          "id": "n1c"
+        },
+        "content": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "n1d"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "A note."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "internal",
+        "attrs": {
+          "id": "n1e"
+        },
+        "content": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "n1f"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "Only for the team."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "definition_list",
+        "attrs": {
+          "id": "n1g"
+        },
+        "content": [
+          {
+            "type": "definition_term",
+            "attrs": {
+              "id": "n1h"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "Term one\nTerm two"
+              }
+            ]
+          },
+          {
+            "type": "definition_description",
+            "attrs": {
+              "id": "n1i"
+            },
+            "content": [
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "id": "n1j"
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "The description."
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "horizontal_rule",
+        "attrs": {
+          "id": "n1k"
+        }
+      },
+      {
+        "type": "html_block",
+        "attrs": {
+          "id": "n1l",
+          "raw": "<!-- a raw html comment -->"
+        }
+      },
+      {
+        "type": "footnote_definition",
+        "attrs": {
+          "id": "n1m",
+          "label": "1"
+        },
+        "content": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "n1n"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "The footnote."
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

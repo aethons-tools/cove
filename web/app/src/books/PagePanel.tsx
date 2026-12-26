@@ -14,7 +14,7 @@ export function PagePanel({ project, label, requests, revisions, requestHref }: 
   project: string;
   label: string; // "" for a page a request adds
   requests: BookRequestEntry[];
-  revisions: BookRevision[];
+  revisions?: BookRevision[]; // none: the page has no revisions to show
   requestHref: (id: string) => string; // the page with the request applied
 }) {
   const status = useStatus(project);
@@ -40,22 +40,24 @@ export function PagePanel({ project, label, requests, revisions, requestHref }: 
             </ul>
           )}
       </section>
-      <section>
-        <Title order={6}>Revisions</Title>
-        {revisions.length === 0
-          ? <Text size="sm" c="dimmed">None.</Text>
-          : (
-            <ul>
-              {[...revisions].reverse().map((r) => (
-                <li key={r.n}>
-                  <Text span size="sm">{r.n}</Text>{" · "}
-                  <Text span size="sm" ff="monospace" title={r.commit}>{r.commit.slice(0, 8)}</Text>{" · "}
-                  <Text span size="sm" c="dimmed">{new Date(r.at).toLocaleDateString()}</Text>
-                </li>
-              ))}
-            </ul>
-          )}
-      </section>
+      {revisions && (
+        <section>
+          <Title order={6}>Revisions</Title>
+          {revisions.length === 0
+            ? <Text size="sm" c="dimmed">None.</Text>
+            : (
+              <ul>
+                {[...revisions].reverse().map((r) => (
+                  <li key={r.n}>
+                    <Text span size="sm">{r.n}</Text>{" · "}
+                    <Text span size="sm" ff="monospace" title={r.commit}>{r.commit.slice(0, 8)}</Text>{" · "}
+                    <Text span size="sm" c="dimmed">{new Date(r.at).toLocaleDateString()}</Text>
+                  </li>
+                ))}
+              </ul>
+            )}
+        </section>
+      )}
     </Stack>
   );
 }

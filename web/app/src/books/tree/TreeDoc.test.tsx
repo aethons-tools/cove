@@ -1,0 +1,238 @@
+import { MantineProvider } from "@mantine/core";
+import { fireEvent, render } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import { describe, expect, it, vi } from "vitest";
+import type { TreeNode, TreePage } from "../../api/tree";
+import fixtureJSON from "./testdata/every-node.json";
+import { TreeDoc, type TreeContext } from "./TreeDoc";
+
+const fixture = fixtureJSON as unknown as TreePage;
+
+const context = (over: Partial<TreeContext> = {}): TreeContext => ({
+  pageHref: (page, node) => `/app/user/p/jam/books/help/a${node ? `#${node}` : ""}` + (page === "" ? "" : ""),
+  pageTitle: (page) => (page === "p1" ? "Start" : undefined),
+  fileUrl: (src) => `/files/${src}`,
+  titles: new Map([["COV-1", "Say more"]]),
+  ...over,
+});
+
+const draw = (page: TreePage, ctx = context(), hash = "") =>
+  render(
+    <MantineProvider env="test">
+      <MemoryRouter initialEntries={[`/app/user/p/jam/books/help/a${hash}`]}><TreeDoc page={page} context={ctx} /></MemoryRouter>
+    </MantineProvider>,
+  );
+
+const page = (...content: TreeNode[]): TreePage => ({ ...fixture, doc: { type: "doc", content } });
+const text = (t: string, ...marks: { type: string; attrs?: Record<string, unknown> }[]): TreeNode => ({ type: "text", text: t, marks: marks.length ? marks : undefined });
+const para = (id: string, ...content: TreeNode[]): TreeNode => ({ type: "paragraph", attrs: { id }, content });
+
+describe("TreeDoc", () => {
+  it("renders every node type of the Go fixture", () => {
+    const { container } = draw(fixture);
+    const q = (s: string) => container.querySelector(s);
+    expect(q("article.book-doc h1")?.textContent).toBe("Every node");
+    expect(q("ol[start='3']")).not.toBeNull();
+    expect(q("input[type=checkbox][checked]")).not.toBeNull();
+    expect(container.querySelectorAll("input[type=checkbox]")).toHaveLength(2);
+    expect(q("input[type=checkbox]")?.hasAttribute("disabled")).toBe(true);
+    expect(q("table > tbody > tr > th")).not.toBeNull();
+    expect(q("td[style*='text-align']")).not.toBeNull();
+    expect(container.querySelector("[data-node='n17'] code[data-lang='go']")?.textContent).toBe("package main");
+    expect(q(".note")).not.toBeNull();
+    expect(q("div.internal")).not.toBeNull();
+    expect(q("dl dt")).not.toBeNull();
+    expect(q("hr")).not.toBeNull();
+    expect(q("blockquote")).not.toBeNull();
+    expect(q("div.footnote#fn-1")).not.toBeNull();
+    expect(q("pre.book-raw")?.textContent).toBe("<!-- a raw html comment -->");
+    expect(q("figure img[src='/files/img/shot.png'][alt='A screenshot']")).not.toBeNull();
+    expect(q("sup a[href='#fn-1']")).not.toBeNull();
+    expect(q("br")).not.toBeNull();
+    expect(q("em")?.textContent).toBe("em");
+    expect(q("strong")).not.toBeNull();
+    expect(q("s")?.textContent).toBe("strike");
+    expect(q("span.internal")?.textContent).toBe("internal words");
+    expect(q("span[data-directive='c']")?.textContent).toBe("a directive");
+    expect(q("a[href='https://example.com'][target=_blank]")?.textContent).toBe("URL link");
+    expect(container.querySelector("article")?.textContent).toContain("<name>");
+    expect(container.querySelector("script")).toBeNull();
+    expect(q("pre.book-raw script, pre.book-raw name")).toBeNull();
+  });
+
+  it("nests marks outermost-first by schema rank", () => {
+    const { container } = draw(page(para("n2", text("x", { type: "link", attrs: { href: "https://x", fragment: null, title: null } }, { type: "strong" }))));
+    const a = container.querySelector("a")!;
+    expect(a.parentElement?.tagName).toBe("STRONG");
+  });
+
+  it("gives pointable blocks data-node and headings their id", () => {
+    const { container } = draw(fixture);
+    expect(document.getElementById("n2")?.tagName).toBe("H1");
+    expect(container.querySelector("tr[data-node='nz']")).not.toBeNull();
+    expect(container.querySelector("td[data-node]")).toBeNull();
+    expect(container.querySelector("li[data-node='nd']")).not.toBeNull();
+    expect(container.querySelector("[data-node='ne']")).toBeNull(); // the first paragraph of a list item
+    expect(container.querySelector("[data-node='n3']")?.tagName).toBe("P");
+  });
+
+  it("renders a book link to its route with its node", () => {
+    const { container } = draw(page(para("n2", text("go", { type: "link", attrs: { href: "page:p1#n4", fragment: null, title: null } }))));
+    expect(container.querySelector("a")?.getAttribute("href")).toBe("/app/user/p/jam/books/help/a#n4");
+  });
+
+  it("appends a fragment that matched no heading to the route", () => {
+    const { container } = draw(fixture);
+    expect([...container.querySelectorAll("a")].some((a) => a.getAttribute("href")?.endsWith("/a#gone"))).toBe(true);
+  });
+
+  it("renders a link to an unknown page as a broken link", () => {
+    const { container } = draw(page(para("n2", text("lost", { type: "link", attrs: { href: "page:zz", fragment: null, title: null } }))), context({ pageHref: () => undefined }));
+    expect(container.querySelector("span.broken-link")?.textContent).toBe("lost");
+    expect(container.querySelector("a")).toBeNull();
+  });
+
+  it("renders a javascript: URL as text", () => {
+    const { container } = draw(page(para("n2", text("click", { type: "link", attrs: { href: "javascript:alert(1)", fragment: null, title: null } }))));
+    expect(container.querySelector("a")).toBeNull();
+    expect(container.querySelector("article")?.textContent).toBe("click");
+  });
+
+  it("gives a diagram its alt text", () => {
+    const { container } = draw(fixture);
+    expect(container.querySelector("[aria-label='A flow']")).not.toBeNull();
+    expect(container.querySelector("[alt='Diagram']")).toBeNull();
+    expect(container.querySelector("[aria-label='Diagram']")).toBeNull();
+  });
+
+  it("links an svg image as a download", () => {
+    const { container } = draw(page({ type: "image", attrs: { id: "n2", src: "img/a.svg", alt: "Flow", title: null } }));
+    expect(container.querySelector("img")).toBeNull();
+    const a = container.querySelector("a.book-download");
+    expect(a?.getAttribute("href")).toBe("/files/img/a.svg");
+    expect(a?.textContent).toBe("Flow");
+  });
+
+  it("renders a title link with the target page's title", () => {
+    const tl = (href: string): TreeNode => ({ type: "title_link", attrs: { href, fragment: null, title: null } });
+    const { container, unmount } = draw(page(para("n2", tl("page:p1"))));
+    expect(container.querySelector("a")?.textContent).toBe("Start");
+    unmount();
+    const r = draw(page(para("n2", tl("page:p1"))), context({ pageHref: () => undefined }));
+    expect(r.container.querySelector("span.broken-link")?.textContent).toBe("page:p1");
+    expect(r.container.querySelector("a")).toBeNull();
+    r.unmount();
+    const d = draw(page(para("n2", tl("old.md"))));
+    expect(d.container.querySelector("article")?.textContent).toBe("old.md");
+    expect(d.container.querySelector("a")).toBeNull();
+  });
+
+  it("shows a soft break as a space", () => {
+    const { container } = draw(page(para("n2", text("a\nb"))));
+    expect(container.querySelector("p")?.textContent).toBe("a\nb");
+    expect(container.querySelector("br")).toBeNull();
+    expect(container.querySelector("article")?.style.whiteSpace).toBe("normal");
+  });
+
+  it("marks a request's changes", () => {
+    const doc = page(
+      { type: "paragraph", attrs: { id: "n2", change: "new", req: "COV-1" }, content: [text("a")] },
+      { type: "paragraph", attrs: { id: "n3" }, content: [text("b", { type: "ins", attrs: { req: "COV-1" } }), text("c", { type: "del", attrs: { req: "COV-1" } }), text("d", { type: "ins", attrs: { req: "COV-1" } }, { type: "em" })] },
+      { type: "table", attrs: { id: "n4" }, content: [{ type: "table_row", attrs: { id: "n5", change: "old", req: "COV-1" }, content: [{ type: "table_cell", attrs: { id: "n6", align: null }, content: [text("x")] }] }] },
+    );
+    const { container } = draw(doc);
+    const p = container.querySelector("p.change-new[data-req='COV-1']");
+    expect(p?.getAttribute("title")).toBe("Say more");
+    expect(container.querySelector("ins.change-ins[data-req='COV-1']")).not.toBeNull();
+    expect(container.querySelector("del.change-del[data-req='COV-1']")?.textContent).toBe("c");
+    expect(container.querySelector("ins.change-ins > em")?.textContent).toBe("d");
+    expect(container.querySelector("tr.change-old[data-req='COV-1']")).not.toBeNull();
+    expect(container.querySelector("p[data-node='n3']")?.className).toBe("");
+  });
+
+  it("marks a page the request adds", () => {
+    const p = page(para("n2", text("a")));
+    p.doc.attrs = { change: "new", req: "COV-1" };
+    const { container } = draw(p);
+    expect(container.querySelector("article.change-new")).not.toBeNull();
+  });
+
+  it("marks a moved block", () => {
+    const doc = page({ type: "bullet_list", attrs: { id: "n2", tight: true }, content: [{ type: "list_item", attrs: { id: "n3", checked: null, change: "moved", req: "COV-1" }, content: [para("n4", text("m"))] }] });
+    const { container } = draw(doc);
+    expect(container.querySelectorAll("li.change-moved[data-req='COV-1']")).toHaveLength(1);
+  });
+
+  it("scrolls the node a #hash names into view", () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    const { container } = draw(fixture, context(), "#n6");
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(scroll.mock.contexts[0]).toBe(container.querySelector("[data-node='n6']"));
+  });
+
+  it("ignores a hash that is no node id", () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    draw(fixture, context(), "#gone");
+    expect(scroll).not.toHaveBeenCalled();
+  });
+
+  describe("pointing", () => {
+    const drawPointing = (pointAt: (at: unknown) => void, ...content: TreeNode[]) =>
+      render(
+        <MantineProvider env="test">
+          <MemoryRouter><TreeDoc page={page(...content)} context={context()} pointAt={pointAt} /></MemoryRouter>
+        </MantineProvider>,
+      );
+
+    it("points at a clicked change by its node", () => {
+      const at = vi.fn();
+      const { container } = drawPointing(at, para("n7", text("Old", { type: "del", attrs: { req: "COV-1" } }), text("New", { type: "ins", attrs: { req: "COV-1" } })));
+      fireEvent.mouseUp(container.querySelector("ins.change-ins")!);
+      expect(at).toHaveBeenCalledWith({ request: "COV-1", nodes: ["n7", "n7"] });
+    });
+
+    it("points at a block that is a change by its own node", () => {
+      const at = vi.fn();
+      const { container } = drawPointing(at, { ...para("n7", text("Row")), attrs: { id: "n7", change: "new", req: "COV-1" } });
+      fireEvent.mouseUp(container.querySelector("p.change-new")!);
+      expect(at).toHaveBeenCalledWith({ request: "COV-1", nodes: ["n7", "n7"] });
+    });
+
+    it("points at a selection by its first and last nodes", () => {
+      const at = vi.fn();
+      const { container } = drawPointing(at, para("n7", text("Each release")), para("n8", text("middle")), para("n9", text("Ends here")));
+      const ps = container.querySelectorAll("p");
+      const range = document.createRange();
+      range.setStart(ps[0]!.firstChild!, 5);
+      range.setEnd(ps[2]!.firstChild!, 4);
+      window.getSelection()!.removeAllRanges();
+      window.getSelection()!.addRange(range);
+      fireEvent.mouseUp(ps[2]!);
+      window.getSelection()!.removeAllRanges();
+      expect(at).toHaveBeenCalledOnce();
+      expect(at.mock.calls[0]![0]).toMatchObject({ nodes: ["n7", "n9"] });
+      expect((at.mock.calls[0]![0] as { text: string }).text).toContain("release");
+    });
+
+    it("points at nothing for a click outside a change", () => {
+      const at = vi.fn();
+      const { container } = drawPointing(at, para("n7", text("Plain")));
+      fireEvent.mouseUp(container.querySelector("p")!);
+      expect(at).not.toHaveBeenCalled();
+    });
+  });
+
+  it("links a book file relative to the page's folder as a download", () => {
+    const link = (href: string) => text("file", { type: "link", attrs: { href, title: null } });
+    const sub = { ...page(para("n1", link("../attachments/x.html"), link("y.pdf?a=1#b"), link("#top"))), path: "inbox/composer.md" };
+    const { container } = draw(sub);
+    const a = [...container.querySelectorAll("a")];
+    expect(a[0]!.getAttribute("href")).toBe("/files/attachments/x.html");
+    expect(a[0]!.classList.contains("book-download")).toBe(true);
+    expect(a[0]!.getAttribute("download")).toBe("x.html");
+    expect(a[1]!.getAttribute("href")).toBe("/files/inbox/y.pdf");
+    expect(a[2]!.getAttribute("href")).toBe("#top");
+  });
+});

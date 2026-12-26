@@ -53,10 +53,11 @@ func Unapproved(s books.State) bool { return s == books.Draft || s == books.Prop
 // unit under it, is in progress (or already in review).
 type RequestBuilds struct {
 	Units  UnitStore
-	Books  RequestMover
-	Locks  *BooksLocks   // the projects' books locks, shared with the books' other writers; nil: none taken (the caller holds the project's)
-	Log    *slog.Logger  // nil: discarded
-	Settle time.Duration // how long a burst of unit signals gathers; 0: unitSignalSettle
+	Books  RequestMover     // reads and moves the requests of the store a project's model names (ModelRequests); a marks store alone is right only when no project is on trees
+	Trees  books.TreeReader // reads which projects are on the block model; nil: none is
+	Locks  *BooksLocks      // the projects' books locks, shared with the books' other writers; nil: none taken (the caller holds the project's)
+	Log    *slog.Logger     // nil: discarded
+	Settle time.Duration    // how long a burst of unit signals gathers; 0: unitSignalSettle
 }
 
 // unitSignalSettle is how long a burst of unit signals gathers into one
@@ -95,6 +96,26 @@ func (b *RequestBuilds) build(ctx context.Context, item, u UnitState) (bool, err
 	rq, ok, err := UnitSpec(ctx, b.Books, item)
 	if err != nil || !ok || rq.State != books.Approved {
 		return false, err
+	}
+	// On the block model, Check gates the move: an approved spec with an
+	// error or a dead link, or one Jam hasn't checked, waits
+	// (books-lifecycle.md, "The states").
+	model, err := BooksModel(ctx, b.Trees, string(item.Project))
+	if err != nil {
+		return false, err
+	}
+	if model == books.ModelTree {
+		switch {
+		case rq.Check == nil:
+			b.log().Info("books: spec not building: Jam hasn't checked it", "project", item.Project, "spec", rq.ID, "item", item.Key(), "unit", u.Key())
+			return false, nil
+		case rq.Check.Errors > 0:
+			b.log().Info("books: spec not building: Check has errors", "project", item.Project, "spec", rq.ID, "item", item.Key(), "unit", u.Key())
+			return false, nil
+		case len(rq.Check.DeadLinks) > 0:
+			b.log().Info("books: spec not building: it has dead links", "project", item.Project, "spec", rq.ID, "item", item.Key(), "unit", u.Key())
+			return false, nil
+		}
 	}
 	_, err = b.Books.SetRequestState(ctx, string(item.Project), rq.ID, books.Building)
 	if errors.Is(err, books.ErrState) || errors.Is(err, books.ErrNotFound) {
