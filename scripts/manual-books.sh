@@ -2,7 +2,7 @@
 # manual-books.sh — build the Markdown books in metafore/books/ (help/, the
 # product manual, and architecture/, the architecture book) with the pinned
 # copy of protophor's book build (third_party/protophor/bookbuild/cli.js). The just
-# recipes, scripts/manual.sh, the gate and the team site's workflow call it.
+# recipes, the gate and the team site's workflow call it.
 # Sites go under the tree's manual/build/. Needs Node/npm. The tree's
 # protophor.yml gives the team site's title and the customer site's book, base
 # and link back. See metafore/books/architecture/protophor.md ("Cove's builds

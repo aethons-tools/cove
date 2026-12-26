@@ -202,7 +202,7 @@ test-vale:
 manual-check:
     scripts/manual-books.sh check
 
-# test scripts/manual-books.sh: the recipes, scripts/manual.sh and the gate on a fixture metafore/books/
+# test scripts/manual-books.sh: the recipes and the gate on a fixture metafore/books/
 test-manual-books:
     bash scripts/manual-books.test.sh
 

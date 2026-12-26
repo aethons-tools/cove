@@ -48,13 +48,29 @@ cat >"$WORK/leak-block.json" <<'JSON'
 {"pages":[{"id":"p1","path":"help/a.md","blocks":[{"type":"internal","children":[]}]}]}
 JSON
 cat >"$WORK/leak-phrase.json" <<'JSON'
-{"pages":[{"id":"p1","path":"help/a.md","blocks":[{"type":"paragraph","children":[{"type":"text","text":"x","marks":["internal_phrase"]},{"type":"internal_phrase","children":[]}]}]}]}
+{"pages":[{"id":"p1","path":"help/a.md","blocks":[{"type":"paragraph","children":[{"type":"text","text":"x","marks":[{"type":"internal_phrase"}]},{"type":"internal_phrase","children":[]}]}]}]}
 JSON
 cat >"$WORK/leak-page.json" <<'JSON'
 {"pages":[{"id":"p1","path":"help/a.md","front":[{"key":"internal","value":"true"}],"blocks":[]}]}
 JSON
 cat >"$WORK/leak-page-True.json" <<'JSON'
 {"pages":[{"id":"p1","path":"help/a.md","front":[{"key":"internal","value":"True"}],"blocks":[]}]}
+JSON
+cat >"$WORK/leak-page-yes.json" <<'JSON'
+{"pages":[{"id":"p1","path":"help/a.md","front":[{"key":"internal","value":"yes"}],"blocks":[]}]}
+JSON
+cat >"$WORK/leak-page-on.json" <<'JSON'
+{"pages":[{"id":"p1","path":"help/a.md","front":[{"key":"internal","value":"on"}],"blocks":[]}]}
+JSON
+cat >"$WORK/leak-page-y.json" <<'JSON'
+{"pages":[{"id":"p1","path":"help/a.md","front":[{"key":"internal","value":"y"}],"blocks":[]}]}
+JSON
+cat >"$WORK/leak-page-ON-spaced.json" <<'JSON'
+{"pages":[{"id":"p1","path":"help/a.md","front":[{"key":"internal","value":" ON "}],"blocks":[]}]}
+JSON
+# internal: no is YAML false: not team-only, embeds.
+cat >"$WORK/page-internal-no.json" <<'JSON'
+{"pages":[{"id":"p1","path":"help/a.md","front":[{"key":"internal","value":"no"}],"blocks":[]}]}
 JSON
 cat >"$WORK/leak-area.json" <<'JSON'
 {"book":{"name":"help","internalAreas":["architecture"]},"pages":[{"id":"p1","path":"help/a.md","blocks":[]}]}
@@ -113,6 +129,16 @@ else
 fi
 assert_eq "local file: gh not run" "" "$(cat "$WORK/gh.args")"
 
+# --- internal: no is not team-only ---
+fresh
+run MANUAL_FILE="$WORK/page-internal-no.json" MANUAL_REQUIRED=1
+assert_eq "internal: no: exit" 0 "$rc"
+if cmp -s "$out/book.json" "$WORK/page-internal-no.json"; then
+  ok "internal: no: embedded"
+else
+  bad "internal: no: not embedded"
+fi
+
 # --- no source ---
 fresh
 run
@@ -153,7 +179,7 @@ for f in bad empty; do
 done
 
 # --- leaks refuse, required or not ---
-for f in leak-block leak-phrase leak-page leak-page-True leak-area; do
+for f in leak-block leak-phrase leak-page leak-page-True leak-page-yes leak-page-on leak-page-y leak-page-ON-spaced leak-area; do
   for req in "" 1; do
     fresh
     before="$(snap)"
