@@ -23,6 +23,10 @@ import { raw } from "hast-util-raw";
 import type { Root as HastRoot } from "hast";
 import type { VFile } from "vfile";
 import { error, text, walk, warning, type MdNode } from "./tree";
+import { safeUrl } from "../tree/url";
+
+// safeUrl lives in the tree view's url.ts, which has no dependencies.
+export { safeUrl };
 
 const DIRECTIVES: Record<string, Set<string>> = {
   containerDirective: new Set(["internal", "note", "change"]),
@@ -143,12 +147,4 @@ export function tableHtml() {
     });
     return parsed as unknown as HastRoot;
   };
-}
-
-// safeUrl says whether a link's (decoded) URL is relative or http, https or
-// mailto, as a browser reads it: ignoring tabs and newlines, and leading
-// spaces and control characters.
-export function safeUrl(url: unknown): boolean {
-  const u = String(url).replace(/[\t\n\r]/g, "").replace(/^[\x00-\x20]+/, "");
-  return !/^[^/?#]*:/.test(u) || /^(https?|mailto):/i.test(u);
 }

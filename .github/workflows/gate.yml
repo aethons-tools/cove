@@ -234,6 +234,11 @@ jobs:
       # extension's webview build below.
       - name: app checks
         run: ./scripts/app-types-check.sh && (cd web/app && ../../scripts/npm-ci.sh && npm run check)
+      # internal/books/tree's slug fixture is what slugs.mjs generates with
+      # the github-slugger web/app pins (2.0.0, installed above): it prints
+      # any difference and fails.
+      - name: slugs fixture
+        run: node internal/books/tree/testdata/slugs.mjs | diff -u internal/books/tree/testdata/slugs.json -
       # The VS Code extension (web/vscode): checks, bundle and the .vsix.
       - name: vscode extension
         run: ./scripts/vscode.sh

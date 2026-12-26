@@ -1,0 +1,103 @@
+import type { Decoration } from "prosemirror-view";
+import { describe, expect, it } from "vitest";
+import type { TreeNode } from "../../../api/tree";
+import { changeDecorations, wordDiff } from "./marks";
+import { fromStored } from "./schema";
+
+const p = (id: string, text: string): TreeNode => ({ type: "paragraph", attrs: id ? { id } : undefined, content: [{ type: "text", text }] });
+const docOf = (...content: TreeNode[]): TreeNode => ({ type: "doc", content });
+const cell = (id: string, t: string): TreeNode => ({ type: "table_cell", attrs: { id, align: null }, content: [{ type: "text", text: t }] });
+const row = (id: string, ...cells: TreeNode[]): TreeNode => ({ type: "table_row", attrs: { id }, content: cells });
+const table = (...rows: TreeNode[]): TreeNode => ({ type: "table", attrs: { id: "n4" }, content: rows });
+
+const find = (base: TreeNode, doc: TreeNode) => changeDecorations(base, fromStored(doc)).find();
+const attrs = (d: Decoration) => (d as unknown as { type: { attrs?: Record<string, string> } }).type.attrs ?? {};
+const cls = (d: Decoration) => attrs(d).class;
+const render = (d: Decoration) => (d as unknown as { type: { toDOM: () => HTMLElement } }).type.toDOM();
+
+describe("wordDiff", () => {
+  it("diffs words", () =>
+    expect(wordDiff("one two three", "one 2 three")).toEqual([
+      { op: "same", text: "one " },
+      { op: "del", text: "two" },
+      { op: "ins", text: "2" },
+      { op: "same", text: " three" },
+    ]));
+  it("handles empty sides", () => {
+    expect(wordDiff("", "a")).toEqual([{ op: "ins", text: "a" }]);
+    expect(wordDiff("a", "")).toEqual([{ op: "del", text: "a" }]);
+    expect(wordDiff("", "")).toEqual([]);
+  });
+});
+
+describe("wordDiff size cap", () => {
+  it("marks a huge block wholly changed", () => {
+    const a = Array.from({ length: 1500 }, (_, i) => `a${i}`).join(" ");
+    const b = a + " more " + Array.from({ length: 600 }, (_, i) => `b${i}`).join(" ");
+    expect(wordDiff(a, b)).toEqual([{ op: "del", text: a }, { op: "ins", text: b }]);
+  });
+});
+
+describe("changeDecorations", () => {
+  it("returns nothing without a base", () => {
+    expect(changeDecorations(undefined, fromStored(docOf(p("n1", "a")))).find()).toEqual([]);
+  });
+  it("marks a new block, a changed word, and a deleted block", () => {
+    const base = docOf(p("n1", "a b"), p("n2", "gone"), p("n3", "c"));
+    const doc = docOf(p("n1", "a B"), p("n3", "c"), p("", "d"));
+    const d = fromStored(doc);
+    const found = changeDecorations(base, d).find();
+    const changed = found.filter((x) => cls(x) === "change-changed");
+    expect(changed).toHaveLength(1);
+    expect(changed[0]!.from).toBe(0);
+    const ins = found.filter((x) => cls(x) === "change-ins");
+    expect(ins).toHaveLength(1);
+    expect(attrs(ins[0]!).nodeName).toBe("ins");
+    expect(d.textBetween(ins[0]!.from, ins[0]!.to)).toBe("B");
+    const widgets = found.filter((x) => x.from === x.to);
+    const dels = widgets.filter((w) => render(w).className === "change-del");
+    expect(dels).toHaveLength(1);
+    expect(render(dels[0]!).textContent).toBe("b");
+    const old = widgets.filter((w) => render(w).className === "change-old");
+    expect(old).toHaveLength(1);
+    expect(render(old[0]!).tagName).toBe("DIV");
+    expect(render(old[0]!).textContent).toBe("gone");
+    expect(old[0]!.from).toBe(d.child(0).nodeSize);
+    const added = found.filter((x) => cls(x) === "change-new");
+    expect(added).toHaveLength(1);
+    expect(added[0]!.from).toBe(d.child(0).nodeSize + d.child(1).nodeSize);
+  });
+  it("marks nothing against an identical base", () => {
+    const base = docOf(p("n1", "a b"), table(row("n5", cell("c1", "x")), row("n6", cell("c2", "y"))));
+    expect(find(base, base)).toEqual([]);
+  });
+  it("marks a table row the person added and nothing else", () => {
+    const base = docOf(table(row("n5", cell("c1", "x")), row("n6", cell("c2", "y"))));
+    const doc = docOf(table(row("n5", cell("c1", "x")), row("n6", cell("c2", "y")), row("", { type: "table_cell", attrs: { id: "", align: null }, content: [] })));
+    const found = find(base, doc);
+    expect(found).toHaveLength(1);
+    expect(cls(found[0]!)).toBe("change-new");
+  });
+  it("draws a deleted table row as a tr", () => {
+    const base = docOf(table(row("n5", cell("c1", "x")), row("n6", cell("c2", "y"))));
+    const doc = docOf(table(row("n5", cell("c1", "x"))));
+    const found = find(base, doc);
+    expect(found).toHaveLength(1);
+    expect(render(found[0]!).tagName).toBe("TR");
+    expect(render(found[0]!).textContent).toBe("y");
+  });
+  it("marks a block whose marks alone changed", () => {
+    const strong: TreeNode = { type: "paragraph", attrs: { id: "n1" }, content: [{ type: "text", text: "a", marks: [{ type: "strong" }] }] };
+    const found = find(docOf(p("n1", "a")), docOf(strong));
+    expect(found.map(cls)).toEqual(["change-changed"]);
+  });
+  it("marks an attr change on a non-textblock, not its children", () => {
+    const li = (checked: boolean | null): TreeNode => ({ type: "list_item", attrs: { id: "i1", checked }, content: [p("n1", "a")] });
+    const list = (li: TreeNode): TreeNode => ({ type: "bullet_list", attrs: { id: "l1", tight: true }, content: [li] });
+    const found = find(docOf(list(li(null))), docOf(list(li(true))));
+    expect(found).toHaveLength(1);
+    expect(cls(found[0]!)).toBe("change-changed");
+    expect(found[0]!.from).toBe(1);
+  });
+});
+

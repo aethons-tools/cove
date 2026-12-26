@@ -16,6 +16,7 @@ import (
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/books/anchors"
+	"github.com/aethons-tools/cove/internal/books/tree"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/metafore/status"
@@ -433,7 +434,7 @@ func TestStatusViewParentRequest(t *testing.T) {
 		tracker.BoardIssue{Identifier: "COV-81", Role: tracker.RoleReady, Parent: "COV-10", ParentProject: "prj_other"}, // its parent is in another project, which has no request for it
 		tracker.BoardIssue{Identifier: "COV-91", Role: tracker.RoleReady, Parent: "COV-10", ParentProject: "prj_proj"},  // its parent is in the project
 	)
-	v := statusView(jam.Project{ID: "prj_proj", Name: "proj"}, nil, reqs, parents, nil, map[string]StatusPage{}, issues, "COV", time.Now())
+	v := statusView(jam.Project{ID: "prj_proj", Name: "proj"}, nil, reqs, parents, nil, map[string]StatusPage{}, nil, issues, "COV", time.Now())
 	type row struct {
 		status  string
 		waitsOn []string
@@ -595,9 +596,209 @@ func TestStatusHeldBySpecs(t *testing.T) {
 		t.Errorf("heldBySpecs = %v, want %v", held, want)
 	}
 	// So the view shows COV-1 waiting, whatever the board says of its parents.
-	v := statusView(proj, nil, map[string]books.Request{}, map[string]books.Request{}, held, map[string]StatusPage{},
+	v := statusView(proj, nil, map[string]books.Request{}, map[string]books.Request{}, held, map[string]StatusPage{}, nil,
 		[]tracker.BoardIssue{{Identifier: "COV-1", Role: tracker.RoleReady, Parent: "OTH-2", ParentProject: "prj_other"}}, "COV", time.Now())
 	if tk := v.Tickets[0]; tk.Status != "waiting" || !slices.Equal(tk.WaitsOn, []string{"spec: not approved"}) {
 		t.Errorf("COV-1 = %s %v, want waiting on spec: not approved", tk.Status, tk.WaitsOn)
+	}
+}
+
+// switchTree moves project's books in st to the block model, with requests.
+func switchTree(t *testing.T, st *books.Mem, project string, requests ...books.TreeRequest) {
+	t.Helper()
+	pg, probs := tree.FromMarkdown("help", "start.md", "# Start\n\nHi.\n", &tree.Counter{}, nil)
+	if pg == nil || len(probs) > 0 {
+		t.Fatalf("FromMarkdown: %v", probs)
+	}
+	if _, err := st.Replace(t.Context(), project, books.Set{Commit: "c1"}); err != nil {
+		t.Fatal(err)
+	}
+	bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help", Label: "help/", Nav: []books.NavEntry{{Page: pg.ID, Title: "Start"}}}}
+	if err := st.SwitchToTree(t.Context(), project, bk, []tree.Page{*pg}, nil, requests); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A draft spec on the block model holds its unit's ticket as a marks spec
+// does: the held map reads it through the project's own model.
+func TestStatusHeldByTreeSpec(t *testing.T) {
+	ctx := t.Context()
+	units := jam.NewMemUnitStore(nil, nil)
+	st := books.NewMem(anchors.StripMarks)
+	proj := jam.Project{ID: "prj_proj", Name: "proj"}
+	u, err := units.Create(ctx, proj.ID, &jam.UnitRef{Connection: "linear", Key: "COV-1"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	switchTree(t, st, string(proj.ID), books.TreeRequest{ID: "COV-1", Unit: string(u.ID), Title: "One", Changelog: "x", State: books.Draft})
+	h := &handler{d: Deps{Units: units, Books: st, Trees: st}, lg: slog.New(slog.DiscardHandler)}
+	board := []tracker.BoardIssue{{Identifier: "COV-1", Role: tracker.RoleReady}}
+	held, err := h.heldBySpecs(ctx, proj, board, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]bool{"COV-1": true}; !reflect.DeepEqual(held, want) {
+		t.Fatalf("heldBySpecs = %v, want %v", held, want)
+	}
+	v := statusView(proj, nil, map[string]books.Request{}, map[string]books.Request{}, held, map[string]StatusPage{}, nil, board, "COV", time.Now())
+	if tk := v.Tickets[0]; tk.Status != "waiting" || !slices.Equal(tk.WaitsOn, []string{"spec: not approved"}) {
+		t.Errorf("COV-1 = %s %v, want waiting on spec: not approved", tk.Status, tk.WaitsOn)
+	}
+}
+
+// statusTreeEnv is treeBooksEnv with the status view over a board of COV-9
+// (the unit of the open request, which rewords a line of help/start), COV-8
+// (no spec) and COV-7 (no spec), and the tree's request COV-9 in state.
+func statusTreeEnv(t *testing.T) (*env, jam.Participant, *books.Mem, string) {
+	t.Helper()
+	e, p, _, _ := treeBooksEnv(t)
+	proj, _ := e.st.GetProject("proj")
+	e.Deps.Status = &fakeStatus{ownTeam: "COV", board: &fakeBoard{issues: []tracker.BoardIssue{
+		{Identifier: "COV-9", Title: "Reword", Role: tracker.RoleReady, Team: "COV", Labels: []string{"page:help/start"}},
+		{Identifier: "COV-8", Title: "No spec", Role: tracker.RoleReady, Team: "COV"},
+	}}}
+	return e, p, e.Deps.Trees.(*books.Mem), string(proj.ID)
+}
+
+func ticketOf(t *testing.T, v StatusView, id string) StatusTicket {
+	t.Helper()
+	i := slices.IndexFunc(v.Tickets, func(tk StatusTicket) bool { return tk.Identifier == id })
+	if i < 0 {
+		t.Fatalf("tickets = %+v; want %s", v.Tickets, id)
+	}
+	return v.Tickets[i]
+}
+
+// On the block model a ticket that is a spec's unit lists the spec's change
+// lines, any other lists none (not null), and its pages come from the trees.
+func TestStatusTreeTicketChanges(t *testing.T) {
+	e, p, _, _ := statusTreeEnv(t)
+	rec := getStatus(Handler(e.Deps, slog.New(slog.DiscardHandler)), p, "proj")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body)
+	}
+	v := decodeAs[StatusView](t, rec)
+	if tk := ticketOf(t, v, "COV-9"); len(tk.Changes) != 1 || tk.Changes[0].Kind != tree.ChangeKindChanged {
+		t.Errorf("COV-9 changes = %+v, want one changed line", tk.Changes)
+	}
+	if tk := ticketOf(t, v, "COV-8"); tk.Changes == nil || len(tk.Changes) != 0 {
+		t.Errorf("COV-8 changes = %#v, want []", tk.Changes)
+	}
+	want := []StatusPage{{Label: "help/start", Title: "Start", URL: jam.BookPageRoute("proj", "help", "start.md")}}
+	if got := ticketOf(t, v, "COV-9").Pages; !reflect.DeepEqual(got, want) {
+		t.Errorf("COV-9 pages = %+v, want %+v", got, want)
+	}
+	if !strings.Contains(rec.Body.String(), `"changes":[]`) {
+		t.Errorf("body has no empty changes: %s", rec.Body)
+	}
+}
+
+// A marks project's tickets all carry changes: [].
+func TestStatusMarksTicketChangesEmpty(t *testing.T) {
+	set := statusSet(t)
+	_, p, _, h := statusEnv(t, &fakeStatus{board: &fakeBoard{issues: statusIssues(time.Now())}, ownTeam: "COV"}, &set)
+	rec := getStatus(h, p, "proj")
+	v := decodeAs[StatusView](t, rec)
+	if len(v.Tickets) == 0 {
+		t.Fatal("no tickets")
+	}
+	for _, tk := range v.Tickets {
+		if tk.Changes == nil || len(tk.Changes) != 0 {
+			t.Errorf("%s changes = %#v, want []", tk.Identifier, tk.Changes)
+		}
+	}
+	if strings.Contains(rec.Body.String(), `"changes":null`) {
+		t.Errorf("body has null changes: %s", rec.Body)
+	}
+}
+
+// A page's label is stored with it: after a move its label still resolves,
+// to the page's new route.
+func TestStatusPageLabelAfterMove(t *testing.T) {
+	e, p, st, proj := statusTreeEnv(t)
+	pages, err := st.TreePages(t.Context(), proj, "help")
+	if err != nil || len(pages) != 1 {
+		t.Fatalf("pages = %v, %v", pages, err)
+	}
+	moved := pages[0]
+	moved.Path = "guides/start.md"
+	for _, to := range []books.State{books.Proposed, books.Approved, books.Building} {
+		if _, err := st.SetTreeRequestState(t.Context(), proj, "COV-9", to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := st.ApplyTree(t.Context(), proj, "COV-9", []tree.Page{moved}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	v := decodeAs[StatusView](t, getStatus(Handler(e.Deps, slog.New(slog.DiscardHandler)), p, "proj"))
+	want := []StatusPage{{Label: "help/start", Title: "Start", URL: jam.BookPageRoute("proj", "help", "guides/start.md")}}
+	if got := ticketOf(t, v, "COV-9").Pages; !reflect.DeepEqual(got, want) {
+		t.Errorf("COV-9 pages = %+v, want %+v", got, want)
+	}
+}
+
+// The card reads a tree spec's state and Check from the tree store, not
+// from the project's frozen marks rows, in the project and in a parent's.
+func TestStatusTreeSpecStateIsLive(t *testing.T) {
+	e, p, st, proj := statusTreeEnv(t)
+	ctx := t.Context()
+	// the marks rows still hold COV-9 as a draft
+	marks := books.NewMem(anchors.StripMarks)
+	if _, err := marks.Replace(ctx, proj, books.Set{Commit: "c0", Requests: []books.Request{{ID: "COV-9", Config: []byte("title: x\n")}}}); err != nil {
+		t.Fatal(err)
+	}
+	// a parent in another project, a draft in its marks rows
+	if err := e.st.CreateProject("other"); err != nil {
+		t.Fatal(err)
+	}
+	other, _ := e.st.GetProject("other")
+	if _, err := marks.Replace(ctx, string(other.ID), books.Set{Commit: "c0", Requests: []books.Request{{ID: "OTH-1", Config: []byte("title: x\n")}}}); err != nil {
+		t.Fatal(err)
+	}
+	e.Deps.Books = marks
+	for _, to := range []books.State{books.Proposed, books.Approved} {
+		if _, err := st.SetTreeRequestState(ctx, proj, "COV-9", to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.SetTreeCheck(ctx, proj, nil, map[string]status.Request{"COV-9": {Ready: true}}); err != nil {
+		t.Fatal(err)
+	}
+	switchTree(t, st, string(other.ID), books.TreeRequest{ID: "OTH-1", Unit: "OTH-1", Title: "Parent", State: books.Approved, Version: 1})
+	e.Deps.Status = &fakeStatus{ownTeam: "COV", board: &fakeBoard{issues: []tracker.BoardIssue{
+		{Identifier: "COV-9", Role: tracker.RoleReady, Team: "COV"},
+		{Identifier: "COV-20", Role: tracker.RoleReady, Team: "COV", Parent: "OTH-1", ParentProject: string(other.ID)},
+	}}}
+	v := decodeAs[StatusView](t, getStatus(Handler(e.Deps, slog.New(slog.DiscardHandler)), p, "proj"))
+	for _, id := range []string{"COV-9", "COV-20"} {
+		if tk := ticketOf(t, v, id); tk.Status != "ready" || len(tk.WaitsOn) != 0 {
+			t.Errorf("%s = %s %v, want ready: its tree spec is approved", id, tk.Status, tk.WaitsOn)
+		}
+	}
+	// and a proposed tree spec still holds it
+	if _, err := st.SetTreeRequestState(ctx, proj, "COV-9", books.Proposed); err != nil {
+		t.Fatal(err)
+	}
+	v = decodeAs[StatusView](t, getStatus(Handler(e.Deps, slog.New(slog.DiscardHandler)), p, "proj"))
+	if tk := ticketOf(t, v, "COV-9"); tk.Status != "waiting" {
+		t.Errorf("COV-9 = %s, want waiting on its proposed tree spec", tk.Status)
+	}
+}
+
+func TestStatusTicketSpecURL(t *testing.T) {
+	reqs := map[string]books.Request{
+		"COV-9": {ID: "COV-9", State: books.Draft},
+		"COV-8": {ID: "COV-8", State: books.Applied},
+	}
+	issues := []tracker.BoardIssue{
+		{Identifier: "COV-9", Role: tracker.RoleReady},
+		{Identifier: "COV-7", Role: tracker.RoleReady},
+		{Identifier: "COV-8", Role: tracker.RoleReady},
+	}
+	v := statusView(jam.Project{ID: "prj_jam", Name: "jam"}, nil, reqs, map[string]books.Request{}, nil, map[string]StatusPage{}, nil, issues, "COV", time.Now())
+	for id, want := range map[string]string{"COV-9": "/app/user/p/jam/books?v=COV-9", "COV-7": "", "COV-8": ""} {
+		if got := ticketOf(t, v, id).SpecURL; got != want {
+			t.Errorf("%s specUrl = %q, want %q", id, got, want)
+		}
 	}
 }

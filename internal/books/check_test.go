@@ -350,3 +350,19 @@ func TestCheckDeadLinksOnlyInNewPages(t *testing.T) {
 		t.Errorf("state = %+v", st)
 	}
 }
+
+// MapFindings keys the coverage findings by page id for trees, with no file.
+func TestMapFindingsByPageID(t *testing.T) {
+	yml := []byte("title: T\ndistricts:\n  - {id: a, name: A, at: [0, 0], size: [1, 1], pages: ['arch/*']}\n")
+	fs := books.MapFindings(yml, nil, []books.LabelledPage{{Page: "p1", Label: "help/start"}})
+	got := map[string]books.Finding{}
+	for _, f := range fs {
+		got[f.Code] = f
+	}
+	if f, ok := got["map-uncovered-page"]; !ok || f.Page != "p1" || f.File != "" {
+		t.Errorf("map-uncovered-page = %+v in %+v", f, fs)
+	}
+	if _, ok := got["map-empty-district"]; !ok || len(fs) != 2 {
+		t.Errorf("findings = %+v; want an empty district and an uncovered page", fs)
+	}
+}

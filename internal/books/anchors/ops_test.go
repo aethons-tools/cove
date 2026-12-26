@@ -289,6 +289,8 @@ func TestOpsOnTheRequestsOwnMarks(t *testing.T) {
 	}
 	refusedOps(t, b, "R", "find isn't in a mark of R", Op{Op: "drop", Page: "p.md", Find: "Fridays"})
 	refusedOps(t, b, "R", "it needs a page and find", Op{Op: "drop", Page: "p.md"})
+	added, _ := edited(t, b, "R", Op{Op: "add-page", Path: "new.md", Text: str("# New\n\nText.\n")})
+	refusedOps(t, added, "R", "new.md is R's own new page, which holds no marks of its to drop", Op{Op: "drop", Page: "new.md", Find: "Text."})
 }
 
 func TestOpPages(t *testing.T) {

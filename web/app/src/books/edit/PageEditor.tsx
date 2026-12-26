@@ -90,11 +90,16 @@ export default function PageEditor({ handle, initial, base, onLoad, onChange, co
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // onUndo marks the page from the Markdown it sets: the editor may give back
+  // the Markdown from before setMarkdown until it has applied it, so it is
+  // read again once it has (later).
   const onUndo = (m: Mark) => {
     const next = undo(read(), m);
     source.set(next);
     editor.current?.setMarkdown(next);
-    refresh();
+    onChange(next);
+    mark(next);
+    later();
   };
   const refused = context.refused && !context.refused.mark ? context.refused.message : undefined;
   return (

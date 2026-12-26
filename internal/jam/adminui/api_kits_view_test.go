@@ -144,6 +144,20 @@ func TestKitsAPIViewLegacyRow(t *testing.T) {
 	}
 }
 
+// A kit asking for docker shows it in its view; one that doesn't, doesn't.
+func TestKitsAPIViewDocker(t *testing.T) {
+	store := seedKits(t)
+	if _, _, err := jam.PushStudioKit(store, "dind", "kind: studio\ndocker: true\n"); err != nil {
+		t.Fatal(err)
+	}
+	if v := getKit(t, store, "dind").View; !v.Docker || v.ParseErr != "" {
+		t.Errorf("docker kit view = %+v", v)
+	}
+	if v := getKit(t, store, "web").View; v.Docker {
+		t.Errorf("web view = %+v", v)
+	}
+}
+
 // A chained kit shows its parents root first — following or pinned — and
 // the merged effective kit; its parent lists it among the kits built on it.
 func TestKitsAPIChain(t *testing.T) {

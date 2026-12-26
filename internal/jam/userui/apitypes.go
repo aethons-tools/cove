@@ -4,6 +4,7 @@ import (
 	"html/template"
 	"time"
 
+	"github.com/aethons-tools/cove/internal/books/tree"
 	"github.com/aethons-tools/cove/internal/intercom"
 )
 
@@ -134,6 +135,9 @@ type WorkSpec struct {
 	State   string `json:"state"`
 	Version int    `json:"version"`
 	URL     string `json:"url"` // the spec in the Books view
+	// Changes is the spec's change list on the block model (never null);
+	// empty on marks or when it has none.
+	Changes []tree.Change `json:"changes"`
 }
 
 // UnitWorker is one session's turn as a unit's worker.
@@ -910,8 +914,13 @@ type StatusTicket struct {
 	// Status is done, review, progress, ready, waiting, blocked or plan.
 	Status string `json:"status"`
 	// District is the district id it stands on, or "_unplaced".
-	District string          `json:"district"`
-	Pages    []StatusPage    `json:"pages"`
+	District string       `json:"district"`
+	Pages    []StatusPage `json:"pages"`
+	// SpecURL is the ticket's own open spec in the Books view, or "".
+	SpecURL string `json:"specUrl"`
+	// Changes is the change list of the ticket's own open spec on the block
+	// model (never null).
+	Changes  []tree.Change   `json:"changes"`
 	Labels   []string        `json:"labels"`
 	WaitsOn  []string        `json:"waitsOn"` // readable reasons; empty unless blocked or waiting
 	Blockers []StatusBlocker `json:"blockers"`
@@ -941,11 +950,106 @@ type StatusBlocker struct {
 // BooksView is GET /app/user/api/projects/{project}/books: a project's books
 // and its open requests (metafore/books/architecture/usage/jam/books.md#the-books-api).
 type BooksView struct {
+	Model   string `json:"model"` // "marks"; a project on the block model answers TreeBooksView
 	Project string `json:"project"`
 	// Commit is the commit the books were last imported from; "" = never.
 	Commit   string             `json:"commit"`
 	Books    []BookEntry        `json:"books"`
 	Requests []BookRequestEntry `json:"requests"`
+}
+
+// TreeBooksView is GET …/books on a project on the block model: its books
+// (with their nav, by page id), its as-is pages, and its open requests
+// (books-lifecycle.md, "The books API").
+type TreeBooksView struct {
+	Model    string             `json:"model"` // "tree"
+	Project  string             `json:"project"`
+	Books    []TreeBook         `json:"books"`
+	Pages    []TreePageEntry    `json:"pages"`
+	Requests []TreeRequestEntry `json:"requests"`
+}
+
+// TreeBook is a book of a project on the block model.
+type TreeBook struct {
+	Folder        string         `json:"folder"`
+	Name          string         `json:"name"`
+	Title         string         `json:"title"`
+	Label         string         `json:"label"`
+	Nav           []TreeNavEntry `json:"nav"`
+	InternalAreas []string       `json:"internalAreas"`
+	Public        bool           `json:"public"`
+}
+
+// TreeNavEntry is an entry of a book's nav: a page by id, or a link outside
+// the books (URL), with its own title and children.
+type TreeNavEntry struct {
+	Page     string         `json:"page,omitempty"`
+	URL      string         `json:"url,omitempty"`
+	Title    string         `json:"title,omitempty"`
+	Children []TreeNavEntry `json:"children,omitempty"`
+}
+
+// TreePageEntry is a page as TreeBooksView lists it.
+type TreePageEntry struct {
+	ID    string `json:"id"`
+	Book  string `json:"book"`  // its book's folder
+	Path  string `json:"path"`  // in the book, with .md
+	Label string `json:"label"` // its book's label and its catalog id
+	Title string `json:"title"`
+}
+
+// TreeRequestEntry is an open request on the block model: its id, title,
+// lifecycle state, Check state, and change list.
+type TreeRequestEntry struct {
+	ID        string        `json:"id"`
+	Title     string        `json:"title"`
+	Lifecycle string        `json:"lifecycle"`
+	State     *BookCheck    `json:"state,omitempty"`
+	Changes   []tree.Change `json:"changes"`
+	// Added is the pages its add-page edits add, with the ids, paths and
+	// labels the server gave them, and the title of the added doc (never null).
+	Added []TreePageEntry `json:"added"`
+}
+
+// TreeBookPage is GET …/books/pages/{pageID}?v=next|goal|<request id>: a page on the block model.
+type TreeBookPage struct {
+	Page     tree.Page          `json:"page"`              // the as-is page; for a page only the version has, the version's
+	Overlay  *tree.Page         `json:"overlay,omitempty"` // v=goal or v=<id>: the marked page (tree.MarkPages)
+	Requests []TreeRequestEntry `json:"requests"`          // open requests that change this page
+	// Goal and Base are set with v=<request id>: Goal is the request's goal
+	// page unmarked, Base the page with only the requests in its after
+	// applied (absent for a page the request adds). Page stays the as-is
+	// page (the version's for a page only the version has).
+	Goal *tree.Page `json:"goal,omitempty"`
+	Base *tree.Page `json:"base,omitempty"`
+}
+
+// PublicBookExport is the shape of the <folder>.json asset Jam publishes for
+// a public book, and of the app's manual/book.json: a mirror of
+// jam.PublicBookExport, which lives in package jam, so the app's types have it.
+// Nothing in userui serves it.
+type PublicBookExport struct {
+	Book  TreeBook          `json:"book"`
+	Pages []tree.Page       `json:"pages"`
+	Files map[string]string `json:"files"`
+}
+
+// TreeBookRequest is GET …/books/requests/{id} on a project on the block
+// model, and the answer of every write.
+type TreeBookRequest struct {
+	ID        string        `json:"id"`
+	Unit      string        `json:"unit"` // the request's work item, for the panel's Work item link
+	Title     string        `json:"title"`
+	Changelog string        `json:"changelog"`
+	After     []string      `json:"after"`
+	Lifecycle string        `json:"lifecycle"`
+	Version   int           `json:"version"`
+	Base      int           `json:"base"`
+	State     *BookCheck    `json:"state,omitempty"`
+	Findings  []BookFinding `json:"findings"`
+	Moves     []string      `json:"moves"`
+	Changes   []tree.Change `json:"changes"`
+	Edits     []tree.Edit   `json:"edits"` // an add-file's Data is left out
 }
 
 // BookEntry is one book: its folder under metafore/books/ (the routes' {book}),
@@ -1004,6 +1108,7 @@ type BookCheck struct {
 // that the request changes, whose value has changed or is gone.
 type BookStale struct {
 	Page  string `json:"page"`
+	Node  string `json:"node,omitempty"` // a node id; the block model only
 	Field string `json:"field,omitempty"`
 }
 
@@ -1054,6 +1159,8 @@ type BookFinding struct {
 	Code    string `json:"code"`
 	File    string `json:"file"`
 	Line    int    `json:"line"`
+	Page    string `json:"page,omitempty"` // a page id; the block model only
+	Node    string `json:"node,omitempty"` // a node id; the block model only
 	Message string `json:"message"`
 }
 
@@ -1072,6 +1179,10 @@ type BookRequestCreate struct {
 type BookRequestEdit struct {
 	Version int          `json:"version"`
 	Ops     []BookEditOp `json:"ops"`
+	// Edits and Pages are the block model's: direct edits by node id, and the
+	// editor's whole goal pages, which Jam diffs against the request's base.
+	Edits []tree.Edit `json:"edits,omitempty"`
+	Pages []tree.Page `json:"pages,omitempty"`
 }
 
 // BookRequestApprove is POST …/books/requests/{id}/approve: Version is the
@@ -1090,6 +1201,7 @@ type BookEditOp struct {
 	Page   string `json:"page,omitempty"`
 	Path   string `json:"path,omitempty"`  // add-page's, remove-page's, and add-file's
 	Field  string `json:"field,omitempty"` // front's
+	Node   string `json:"node,omitempty"`  // drop's: the node whose edits go; the block model only
 	Find   string `json:"find,omitempty"`
 	Before bool   `json:"before,omitempty"` // an insert before find, not after
 	// In has change, insert, and delete find their text in the text that

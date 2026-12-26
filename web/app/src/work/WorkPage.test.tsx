@@ -109,7 +109,7 @@ describe("a unit of work's page", () => {
   });
 
   it("shows its spec with its state, linked to it in the Books view, or says it has none", async () => {
-    serve(unit({ spec: { id: "ACME-42", title: "Say more", state: "proposed", version: 3, url: "/app/user/p/acme/books?v=ACME-42" } }));
+    serve(unit({ spec: { id: "ACME-42", title: "Say more", state: "proposed", version: 3, url: "/app/user/p/acme/books?v=ACME-42", changes: [] } }));
     const { unmount } = renderApp(boot, "/app/user/w/ACME-42");
     const spec = await screen.findByRole("list", { name: "Spec" });
     expect(within(spec).getByRole("link", { name: "Say more" })).toHaveAttribute("href", "/app/user/p/acme/books?v=ACME-42");
@@ -119,6 +119,14 @@ describe("a unit of work's page", () => {
     renderApp(boot, "/app/user/w/ACME-42");
     expect(await screen.findByText("No spec: it changes no books.")).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "Spec" })).toBeNull();
+  });
+
+  it("lists the spec's changes under it", async () => {
+    const line = 'added row "Blocked" to the table under Statuses';
+    serve(unit({ spec: { id: "ACME-42", title: "Say more", state: "proposed", version: 3, url: "/app/user/p/acme/books?v=ACME-42", changes: [{ page: "p2", node: "n9", kind: "added", line }] } }));
+    renderApp(boot, "/app/user/w/ACME-42");
+    const list = await screen.findByRole("list", { name: "Spec changes" });
+    expect(within(list).getByRole("link", { name: line })).toHaveAttribute("href", "/app/user/p/acme/books/-/p2?v=ACME-42#n9");
   });
 
   it("shows each pull request's CI as a chip linked to its checks, with a failing one's failed checks", async () => {

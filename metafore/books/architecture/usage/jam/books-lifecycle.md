@@ -131,6 +131,8 @@ Jam compares `text` with the base, block by block:
    A code block or a table matches only on its exact text;
    any other block matches on its text with each run of white space collapsed to one space,
    so a paragraph whose lines were only broken anew matches.
+   When the blocks between the base's and `text`'s shared start and shared end would need a table of more than 2^22 (about 4 million) block pairs,
+   Jam matches none of them, so they make one run that replaces all of the base's blocks between the two.
 3. Each run of blocks that don't match becomes marks:
    an `mf-ins` when the run only adds blocks, an `mf-del` when it only drops them,
    and an `mf-del` of the base's blocks in the run followed by an `mf-ins` of the new ones for any other run.

@@ -102,20 +102,25 @@ func TestPgSpecsMigration(t *testing.T) {
 	native := unit(prj, nil)
 	unit("prj_b", &UnitRef{Connection: "con_lin", Key: "COV-2"})
 	// ENG-5 was COV-3 before its issue moved team, and COV-4 before that;
-	// ENG-6 was COV-7.
+	// ENG-6 was COV-7; ENG-8 was COV-9 and COV-10, and has no request of
+	// its key, so the first of those by id takes it. ENG-11 was COV-a and
+	// COV-B: by byte (COLLATE "C") COV-B is first, where a locale collation
+	// would put COV-a first.
 	moved := unit(prj, &UnitRef{Connection: "con_lin", Key: "ENG-5"})
 	renamed := unit(prj, &UnitRef{Connection: "con_lin", Key: "ENG-6"})
+	aliased := unit(prj, &UnitRef{Connection: "con_lin", Key: "ENG-8"})
+	cased := unit(prj, &UnitRef{Connection: "con_lin", Key: "ENG-11"})
 	for _, a := range []struct {
 		key  string
 		unit ident.ID
-	}{{"COV-3", moved.ID}, {"COV-4", moved.ID}, {"COV-7", renamed.ID}} {
+	}{{"COV-3", moved.ID}, {"COV-4", moved.ID}, {"COV-7", renamed.ID}, {"COV-9", aliased.ID}, {"COV-10", aliased.ID}, {"COV-a", cased.ID}, {"COV-B", cased.ID}} {
 		if _, err := s.Pool().Exec(ctx, `INSERT INTO unit_aliases (connection, key, unit_id) VALUES ('con_lin', $1, $2)`, a.key, string(a.unit)); err != nil {
 			t.Fatal(err)
 		}
 	}
 	bs := NewPgBookStore(s.Pool(), bookstest.AsIs)
 	set := books.Set{Commit: "c1"}
-	for _, id := range []string{"COV-1", string(native.ID), "COV-2", "ENG-5", "COV-3", "COV-4", "COV-7"} {
+	for _, id := range []string{"COV-1", string(native.ID), "COV-2", "ENG-5", "COV-3", "COV-4", "COV-7", "COV-9", "COV-10", "COV-a", "COV-B"} {
 		set.Requests = append(set.Requests, books.Request{ID: id, Config: []byte("title: x\n")})
 	}
 	if _, err := bs.Replace(ctx, string(prj), set); err != nil {
@@ -132,12 +137,12 @@ func TestPgSpecsMigration(t *testing.T) {
 	if _, err := s.Pool().Exec(ctx, string(sql)); err != nil {
 		t.Fatalf("0042_specs.sql: %v", err)
 	}
-	for unit, want := range map[ident.ID]string{keyed.ID: "COV-1", native.ID: string(native.ID), moved.ID: "ENG-5", renamed.ID: "COV-7"} {
+	for unit, want := range map[ident.ID]string{keyed.ID: "COV-1", native.ID: string(native.ID), moved.ID: "ENG-5", renamed.ID: "COV-7", aliased.ID: "COV-10", cased.ID: "COV-B"} {
 		if rq, err := bs.Spec(ctx, string(prj), string(unit)); err != nil || rq.ID != want || rq.State != books.Approved {
 			t.Errorf("Spec(%s) = %q %s, %v; want %s, approved", unit, rq.ID, rq.State, err, want)
 		}
 	}
-	for _, id := range []string{"COV-2", "COV-3", "COV-4"} {
+	for _, id := range []string{"COV-2", "COV-3", "COV-4", "COV-9", "COV-a"} {
 		if rq, err := bs.Request(ctx, string(prj), id); err != nil || rq.Unit != "" {
 			t.Errorf("%s is on %q (%v); want none", id, rq.Unit, err)
 		}
