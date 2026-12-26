@@ -171,7 +171,7 @@ func publishAdmin(t *testing.T, auth OperatorAuthenticator) (*httptest.Server, *
 	}
 	st := reposStore{Store: f.store, repos: []ProjectRepo{{Repo: "acme/docs", Connection: "c-read", Publish: "c-pub"}}}
 	rel := &fakeReleases{}
-	pub := &ManualPublisher{Store: st, Trees: f.books, Releases: rel}
+	pub := &ManualPublisher{Store: st, Trees: f.books, Branch: rel}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	ts := httptest.NewServer(NewAdminHandler(st, nil, nil, auth, func(string) bool { return false }, nil, log, nil,
 		WithBooksAdmin(st, &BooksSwitch{Store: st, Books: f.books, Trees: f.books}, &BookSettings{Trees: f.books}, pub)))
@@ -185,7 +185,7 @@ func TestAdminPublishBook(t *testing.T) {
 		Asset string `json:"asset"`
 		Pages int    `json:"pages"`
 	}
-	if code := adminCall(t, "POST", ts.URL+"/admin/books/acme/books/help/publish", struct{}{}, &out); code != 200 || out.Asset != "acme/docs manual help.json" || out.Pages != 1 {
+	if code := adminCall(t, "POST", ts.URL+"/admin/books/acme/books/help/publish", struct{}{}, &out); code != 200 || out.Asset != "acme/docs books-export help.json" || out.Pages != 1 {
 		t.Fatalf("publish: %d %+v", code, out)
 	}
 	if calls := rel.puts(); len(calls) != 1 || calls[0].Name != "help.json" {

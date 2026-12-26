@@ -122,7 +122,7 @@ func TestBooksPutBookCommand(t *testing.T) {
 
 // publishAdminFixture is an admin server over a tree project "acme" whose
 // books help (public) and notes hold a page each; published records the
-// asset puts that reach the fake GitHub.
+// branch updates that reach the fake GitHub.
 func publishAdminFixture(t *testing.T) (url string, published *[]string) {
 	t.Helper()
 	store := jam.NewMemStore()
@@ -143,19 +143,23 @@ func publishAdminFixture(t *testing.T) (url string, published *[]string) {
 	published = new([]string)
 	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
+		case r.Method == "GET" && strings.HasSuffix(r.URL.Path, "/git/ref/heads/books-export"):
+			_, _ = io.WriteString(w, `{"object":{"sha":"c0"}}`)
 		case r.Method == "GET":
-			_, _ = io.WriteString(w, `{"id":7,"assets":[]}`)
-		case r.Method == "POST":
+			_, _ = io.WriteString(w, `{"tree":{"sha":"t0"}}`)
+		case r.Method == "PATCH":
 			*published = append(*published, r.URL.RequestURI())
+			_, _ = io.WriteString(w, `{}`)
+		default:
 			w.WriteHeader(http.StatusCreated)
-			_, _ = io.WriteString(w, `{"id":1}`)
+			_, _ = io.WriteString(w, `{"sha":"x1"}`)
 		}
 	}))
 	t.Cleanup(gh.Close)
 	st := cmdReposStore{Store: store}
 	cs := cmdConns{Store: st}
-	rel := &jam.GitHubReleases{Store: cs, Creds: cmdCreds{}, API: gh.URL, Uploads: gh.URL}
-	pub := &jam.ManualPublisher{Store: st, Trees: mem, Releases: rel}
+	bf := &jam.GitHubBranchFiles{Store: cs, Creds: cmdCreds{}, API: gh.URL}
+	pub := &jam.ManualPublisher{Store: st, Trees: mem, Branch: bf}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	admin := jam.NewAdminHandler(st, nil, nil, jam.LoopbackAuthenticator{}, func(string) bool { return false }, nil, log, nil,
 		jam.WithBooksAdmin(st, &jam.BooksSwitch{Store: st, Books: mem, Trees: mem}, &jam.BookSettings{Trees: mem}, pub))
@@ -185,7 +189,7 @@ func (cmdCreds) Resolve(string) (string, error) { return "secret", nil }
 func TestBooksPublishCommand(t *testing.T) {
 	url, published := publishAdminFixture(t)
 	code, out, errs := runJam("books", "publish", "--project", "acme", "--admin-url", url, "--folder", "help")
-	if code != 0 || !strings.Contains(out, "published acme/docs manual help.json: 0 pages") || len(*published) != 1 {
+	if code != 0 || !strings.Contains(out, "published acme/docs books-export help.json: 0 pages") || len(*published) != 1 {
 		t.Fatalf("publish: code=%d out=%q err=%q published=%v", code, out, errs, *published)
 	}
 	*published = nil
