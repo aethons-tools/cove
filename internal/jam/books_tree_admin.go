@@ -16,7 +16,7 @@ import (
 //	                                           409 + the report on ErrSwitchProblems or ErrModel; 404 on ErrNotFound
 //	PUT  /admin/books/{project}/books/{folder} body BookPut (the folder is the path's) → 200 TreeBook;
 //	                                           409 errNotTreeText on a marks project; 422 on ErrInvalid
-//	POST /admin/books/{project}/books/{folder}/publish → 200 {"asset": "<owner/repo> manual <folder>.json", "pages": n};
+//	POST /admin/books/{project}/books/{folder}/publish → 200 {"asset": "<owner/repo> books-export <folder>.json", "pages": n};
 //	                                           409 not on trees, not public, no repos: entry, or no publish: connection;
 //	                                           404 unknown project or book; 502 GitHub's refusal, its status and message
 //	GET  /admin/books/{project}/books/{folder}/export  → 200 PublicBookExport (what publish would send; any book);
@@ -120,7 +120,7 @@ func mountBooksPublish(mux *adminMux, store Store, pub *ManualPublisher, log *sl
 			return
 		}
 		log.Info("admin book publish", "operator", OperatorID(r), "project", p.Name, "folder", folder, "pages", n)
-		writeJSON(w, http.StatusOK, map[string]any{"asset": p.Repos[0].Repo + " " + ManualRelease + " " + asset, "pages": n})
+		writeJSON(w, http.StatusOK, map[string]any{"asset": p.Repos[0].Repo + " " + ExportBranch + " " + asset, "pages": n})
 	})
 	mux.HandleFunc("GET /admin/books/{project}/books/{folder}/export", func(w http.ResponseWriter, r *http.Request) {
 		p, ok := store.GetProject(r.PathValue("project"))

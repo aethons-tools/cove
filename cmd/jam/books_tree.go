@@ -134,7 +134,7 @@ func cmdBooksPutBook(args []string, stdout, stderr io.Writer) int {
 }
 
 // cmdBooksPublish is `jam books publish`: it publishes a public book's export
-// to the project's manual pre-release on GitHub; with --dry-run it reads the
+// to the project's books-export branch on GitHub; with --dry-run it reads the
 // export instead and sends nothing. It exits 0 on success, 1 on a refusal or
 // failure, and 2 on usage.
 func cmdBooksPublish(args []string, stdout, stderr io.Writer) int {

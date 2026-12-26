@@ -693,7 +693,7 @@ func hasTopKey(data []byte, key string) bool {
 
 // RepoFile is one of project.yml's repos: a GitHub repository, owner/name,
 // its github connection by name, and optionally the github connection that
-// publishes the manual pre-release (publish:).
+// publishes the public books' exports to the books-export branch (publish:).
 type RepoFile struct {
 	Repo       string `yaml:"repo"`
 	Connection string `yaml:"connection"`

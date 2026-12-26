@@ -504,8 +504,9 @@ type BookCopy struct {
 
 // ProjectRepo is one of a project's GitHub repositories: owner/name, the github connection whose
 // credential reads it (Connection, read-only), and optionally the github connection whose credential
-// publishes the manual pre-release (Publish: contents: write, which also allows pushing commits and
-// tags, so it is kept apart from Connection; "": the project doesn't publish, never Connection).
+// publishes the public books' exports to the books-export branch (Publish: contents: write, which
+// also allows pushing to any branch and tags, so it is kept apart from Connection; "": the project
+// doesn't publish, never Connection).
 type ProjectRepo struct {
 	Repo       string   `json:"repo"`
 	Connection ident.ID `json:"connection"`
