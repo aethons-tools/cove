@@ -17,8 +17,17 @@ func TestManualNotBuilt(t *testing.T) {
 	}
 }
 
+func TestManualBuiltFromHelpExport(t *testing.T) {
+	if !manualBuilt(fstest.MapFS{"book.json": {Data: []byte(`{"pages":[]}`)}}) {
+		t.Error("book.json present: want built")
+	}
+	if manualBuilt(fstest.MapFS{"index.html": {Data: []byte("<html>")}}) {
+		t.Error("only a protophor build's index.html: want not built")
+	}
+}
+
 func TestManualCSP(t *testing.T) {
-	fsys := fstest.MapFS{"index.html": {Data: []byte("manual page")}}
+	fsys := fstest.MapFS{"book.json": {Data: []byte(`{"pages":[]}`)}, "index.html": {Data: []byte("manual page")}}
 	rec := httptest.NewRecorder()
 	manualHandler(fsys).ServeHTTP(rec, httptest.NewRequest("GET", "/app/manual/", nil))
 	if rec.Code != 200 {
@@ -32,6 +41,7 @@ func TestManualCSP(t *testing.T) {
 
 func TestManualPaths(t *testing.T) {
 	h := manualHandler(fstest.MapFS{
+		"book.json":               {Data: []byte(`{"pages":[]}`)},
 		"index.html":              {Data: []byte("root")},
 		"jam/released/index.html": {Data: []byte("page")},
 	})
@@ -111,12 +121,15 @@ func TestManualTreeRefusesBadJSON(t *testing.T) {
 	}
 }
 
-func TestManualFallsBackToTheStaticSite(t *testing.T) {
-	mux := Handler(Deps{ManualBook: nil, Manual: fstest.MapFS{"index.html": {Data: []byte("root")}}, App: fstest.MapFS{}})
+// With no book.json (a stray static index.html doesn't count), the manual
+// isn't built.
+func TestManualWithoutBookJSONIsNotBuilt(t *testing.T) {
+	mux := Handler(Deps{Gate: NewGate(GateConfig{Log: discardLog()}), ManualBook: nil, Manual: fstest.MapFS{"index.html": {Data: []byte("root")}}, App: fstest.MapFS{}})
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest("GET", "/app/manual/", nil)
+	req.RemoteAddr, req.Host = "127.0.0.1:1234", "127.0.0.1:8443"
 	mux.ServeHTTP(rec, req)
-	if rec.Code == http.StatusNotFound {
-		t.Fatalf("manual route missing: %d", rec.Code)
+	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "isn't built") {
+		t.Fatalf("got %d %q", rec.Code, rec.Body)
 	}
 }

@@ -107,6 +107,6 @@ func TestManualBookAbsentInThePlaceholder(t *testing.T) {
 		t.Skip("a built export is embedded")
 	}
 	if uiassets.ManualBuilt() {
-		t.Fatal("ManualBuilt without index.html or book.json")
+		t.Fatal("ManualBuilt without book.json")
 	}
 }

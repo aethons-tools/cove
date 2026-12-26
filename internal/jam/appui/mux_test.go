@@ -26,7 +26,7 @@ func testMux(t *testing.T) *http.ServeMux {
 		User:           echo("user"),
 		Admin:          echo("admin"),
 		TrustedOrigins: []string{"https://jam.example"},
-		Manual:         fstest.MapFS{"index.html": {Data: []byte("manual page")}, "jam/released/index.html": {Data: []byte("manual page")}},
+		Manual:         fstest.MapFS{"book.json": {Data: []byte(`{"pages":[]}`)}, "index.html": {Data: []byte("manual page")}, "jam/released/index.html": {Data: []byte("manual page")}},
 	})
 }
 
@@ -264,7 +264,8 @@ func TestTitlebarManualFollowsManual(t *testing.T) {
 		manual fstest.MapFS
 		want   bool
 	}{
-		{"built", fstest.MapFS{"index.html": {Data: []byte("manual page")}}, true},
+		{"built", fstest.MapFS{"book.json": {Data: []byte(`{"pages":[]}`)}, "index.html": {Data: []byte("manual page")}}, true},
+		{"index.html only", fstest.MapFS{"index.html": {Data: []byte("manual page")}}, false},
 		{"not built", fstest.MapFS{}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
