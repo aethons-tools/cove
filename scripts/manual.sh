@@ -55,6 +55,12 @@ if ! jq -e '.pages | type == "array" and length > 0' "$tmp/book.json" >/dev/null
   skip "the help export is not a valid export (no pages)"
 fi
 
+# Every file is base64, as jam decodes it: one that isn't leaves jam with no
+# manual to serve.
+if ! jq -e '(.files // {}) | type == "object" and all(.[]; type == "string" and (length % 4 == 0) and test("^[A-Za-z0-9+/]*={0,2}$"))' "$tmp/book.json" >/dev/null 2>&1; then
+  skip "the help export is not a valid export (a file that isn't base64)"
+fi
+
 # The export carries no team-only content: no internal pages (front field
 # internal: true, yes, on or y, any case, as YAML reads a bool), no internal
 # areas, no internal blocks or phrases. Refuse on every build, required or not.

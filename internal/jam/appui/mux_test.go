@@ -268,6 +268,8 @@ func TestTitlebarManualFollowsManual(t *testing.T) {
 		{"built", fstest.MapFS{"book.json": {Data: []byte(`{"pages":[]}`)}}, true},
 		{"index.html only", fstest.MapFS{"index.html": {Data: []byte("manual page")}}, false},
 		{"not built", fstest.MapFS{}, false},
+		// book.json is there, but manualTree refuses it: no ?, and no 404 behind one.
+		{"export unusable", fstest.MapFS{"book.json": {Data: []byte(`{"pages":[],"files":{"a.png":"not base64!"}}`)}}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := Handler(Deps{Gate: NewGate(GateConfig{Log: discardLog()}), Admin: probe, Manual: tc.manual, App: fstest.MapFS{"index.html": {Data: []byte("app")}}})

@@ -16,9 +16,10 @@ link=${HELP_LINK:-}
 
 [ "$(git rev-list --count "$base..$head")" -gt 0 ] || exit 0
 
-# readable <file>: a JSON export with a pages array, every page with a string id.
+# readable <file>: a JSON export with a pages array, every page with a string id
+# and a string path.
 readable() {
-  [ -n "$1" ] && [ -f "$1" ] && jq -e '(.pages | type == "array") and all(.pages[]; (.id | type) == "string")' "$1" >/dev/null 2>&1
+  [ -n "$1" ] && [ -f "$1" ] && jq -e '(.pages | type == "array") and all(.pages[]; (.id | type) == "string" and (.path | type) == "string")' "$1" >/dev/null 2>&1
 }
 
 echo "## What changes for users"
@@ -35,14 +36,18 @@ fi
 if [ "$known" -eq 1 ]; then
   # Pages keyed by id; a page is {path, title, doc, front}, with a missing front
   # equal to an empty one. Lines sort by the after path (before path if removed).
+  # A title is escaped: \, [ and ] can't break its link, and @name pings no one
+  # (a zero-width space follows the @). A path is percent-encoded per segment.
   lines=$(jq -rn --slurpfile b "$before" --slurpfile a "$after" --arg link "$link" '
     def pages: .pages | map({key: .id, value: {path, title, doc, front: (.front // [])}}) | from_entries;
-    def pagelink($p): if $link == "" then $p.title else "[\($p.title)](\($link)/\($p.path | sub("\\.md$"; "")))" end;
+    def title($p): $p.title | tostring | gsub("(?<c>[\\\\\\[\\]])"; "\\\(.c)") | gsub("@"; "@\u200b");
+    def url($p): $p.path | sub("\\.md$"; "") | split("/") | map(@uri) | join("/");
+    def pagelink($p): if $link == "" then title($p) else "[\(title($p))](\($link)/\(url($p)))" end;
     ($b[0] | pages) as $old | ($a[0] | pages) as $new
     | [ ($new | to_entries[]
          | select(($old[.key]) == null) | {path: .value.path, line: "- new: \(pagelink(.value))"}),
         ($old | to_entries[]
-         | select(($new[.key]) == null) | {path: .value.path, line: "- removed: \(.value.title)"}),
+         | select(($new[.key]) == null) | {path: .value.path, line: "- removed: \(title(.value))"}),
         ($new | to_entries[]
          | select(($old[.key]) != null and $old[.key] != .value)
          | {path: .value.path, line: "- changed: \(pagelink(.value))"}) ]
