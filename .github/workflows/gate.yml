@@ -52,7 +52,6 @@ jobs:
           filters: |
             web:
               - 'web/**'
-              - 'third_party/protophor/**'
               # the slugs fixture step reads internal/books/tree/testdata
               - 'internal/books/tree/testdata/**'
               # The API types are generated from these Go files (tygo.yaml),
@@ -196,7 +195,6 @@ jobs:
           cache-dependency-path: |
             web/app/package-lock.json
             web/vscode/package-lock.json
-            third_party/protophor/package-lock.json
       # The Jam app (web/app): API types current, typecheck, lint and unit
       # tests. scripts/npm-ci.sh installs web/app once for this and the
       # extension's webview build below.
@@ -211,13 +209,6 @@ jobs:
       - name: vscode extension
         run: ./scripts/vscode.sh
       - uses: extractions/setup-just@v3
-      # third_party/protophor/ is an exact copy of a protophor release
-      # (protophor.md): a hand edit fails. Then the test of the scripts that
-      # pin and check it.
-      - name: protophor copy
-        run: just protophor-check
-      - name: protophor pin test
-        run: bash scripts/protophor-pin.test.sh
       - uses: actions/upload-artifact@v7
         with:
           name: jam-vscode

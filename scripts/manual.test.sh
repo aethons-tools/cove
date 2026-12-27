@@ -231,7 +231,6 @@ done
 if printf '%s\n' "$pubstep" | grep -Fq 'cp internal/jam/uiassets/manual/book.json dist/help.json'; then ok "publish copies book.json to help.json"; else bad "publish doesn't copy book.json to dist/help.json"; fi
 if printf '%s\n' "$pubstep" | grep -Fq 'dist/help.json' && printf '%s\n' "$pubstep" | sed -n '/gh release create/,$p' | grep -Fq 'dist/help.json'; then ok "gh release create lists dist/help.json"; else bad "gh release create doesn't list dist/help.json"; fi
 if grep -Fq '/jam/released/' "$rel"; then bad "release.yml still seds /jam/released/"; else ok "release.yml has no /jam/released/ sed"; fi
-if grep -Fq 'third_party/protophor' "$rel"; then bad "release.yml mentions third_party/protophor"; else ok "release.yml has no third_party/protophor"; fi
 if printf '%s\n%s\n%s\n' "$snapstep" "$relstep" "$pubstep" | grep -Eq 'curl|JAM_URL'; then bad "build or publish steps reach Jam (curl or JAM_URL)"; else ok "build and publish steps don't reach Jam"; fi
 if grep -Fq protophor "$root/.github/release-filters.yml"; then bad "release-filters.yml mentions protophor"; else ok "release-filters.yml has no protophor"; fi
 

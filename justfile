@@ -138,29 +138,12 @@ app:
 app-dev:
     cd web/app && ../../scripts/npm-ci.sh && npx vite
 
-# `just request apply <id>`, `just request remove <id>`, `just request check [--json]` (an error fails it),
-# `just request overlay <page> (<id>... | --all)`: the request commands of the pinned
-# copy of protophor, third_party/protophor/ (protophor.md)
-[positional-arguments]
-request *ARGS:
-    @cd third_party/protophor && ../../scripts/npm-ci.sh >&2
-    @node third_party/protophor/bookbuild/requests/cli.js "$@"
-
 # screenshot a view of the Jam app on mock data (web/app/src/shots/mocks.ts) into a temp file, e.g.
 # `just manual-shot admin/config/projects/acme --selector main --out /tmp/x.png`;
 # then add it to the help book with a request's `add-file` edit
 [positional-arguments]
 manual-shot *ARGS:
     ./scripts/manual-shot.sh "$@"
-
-# check that third_party/protophor/ is the exact copy of the protophor release its PIN records; the gate
-# runs it. Move the pin with `scripts/protophor-pin.sh <tag>` (the architecture book's protophor.md)
-protophor-check:
-    scripts/protophor-check.sh
-
-# test scripts/protophor-pin.sh and scripts/protophor-check.sh on a fixture protophor repository
-test-protophor-pin:
-    bash scripts/protophor-pin.test.sh
 
 # build the Jam VS Code extension's .vsix into web/vscode/dist/jam.vsix (needs Node/npm)
 vscode:
