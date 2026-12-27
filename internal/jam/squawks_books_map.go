@@ -126,7 +126,7 @@ func (b *BooksMap) Handle(w http.ResponseWriter, r *http.Request, inst Instance)
 		refuse(http.StatusServiceUnavailable, nil, "stopped %v", err)
 		return
 	case errors.Is(err, books.ErrNotFound):
-		refuse(http.StatusNotFound, nil, "project %s's books haven't been imported", p.Name)
+		refuse(http.StatusNotFound, nil, "project %s has no books in Jam yet: an operator starts them with jam books put-book", p.Name)
 		return
 	case err != nil:
 		b.log.Error("books map: storing failed", "project", p.Name, "error", err.Error())

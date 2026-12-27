@@ -224,12 +224,13 @@ func TestBooksMapEditRefusesABadRequest(t *testing.T) {
 	}
 }
 
-// A project whose books haven't been imported has no map to change.
-func TestBooksMapEditBeforeAnImport(t *testing.T) {
+// A project with no books in Jam has no map to change, and the refusal names
+// the operator's jam books put-book, not the retired import.
+func TestBooksMapEditWithNoBooks(t *testing.T) {
 	f := newMapFixture(t)
 	f.h.books = books.NewMem(anchors.StripMarks)
 	w := f.edit("editor", mapV2, 0)
-	if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "haven't been imported") {
+	if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "jam books put-book") || strings.Contains(w.Body.String(), "import") {
 		t.Fatalf("map_edit = %d %s; want 404", w.Code, w.Body)
 	}
 }

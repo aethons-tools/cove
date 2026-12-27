@@ -51,7 +51,7 @@ function Books() {
     return (
       <Stack gap={4} m="md">
         <Title order={4}>Books</Title>
-        <Text c="dimmed">{isTree(q.data) ? "This project has no books in Jam yet." : "This project has no books in Jam yet: a session imports them with book_import."}</Text>
+        <Text c="dimmed">{isTree(q.data) ? "This project has no books in Jam yet." : "This project has no books in Jam yet: an operator starts them with jam books put-book."}</Text>
       </Stack>
     );
   }

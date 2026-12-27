@@ -240,7 +240,7 @@ func (s *BookRequests) Create(ctx context.Context, p Project, w BookWriter, unit
 		case errors.Is(err, books.ErrExists):
 			return refuseRequest(http.StatusConflict, "unit %s has a request, %s", unit, id)
 		case errors.Is(err, books.ErrNotFound):
-			return refuseRequest(http.StatusConflict, "project %s has no books in Jam yet: import them first", p.Name)
+			return refuseRequest(http.StatusConflict, "project %s has no books in Jam yet: an operator starts them with jam books put-book", p.Name)
 		case err != nil:
 			return s.storeFailed(err, p.Name, "request "+id)
 		}
