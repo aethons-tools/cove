@@ -56,11 +56,9 @@ const folderOf = (path: string) => (dirname(path) === "." ? "" : dirname(path));
 // inFolder is name in folder, both paths in the book with "" for its top.
 const inFolder = (folder: string, name: string) => (name ? (folder ? `${folder}/${name}` : name) : folder);
 
-// requestNav is the nav a request's nav edit gives book, if it has one.
-export function requestNav(edits: TreeEdit[], book: string): TreeNavEntry[] | undefined {
-  const e = edits.filter((x) => x.op === "nav" && x.book === book).at(-1);
-  return e && (e.nav ?? []);
-}
+// requestNav is a request's nav edit on book, if it has one.
+export const requestNav = (edits: TreeEdit[], book: string): TreeEdit | undefined =>
+  edits.filter((x) => x.op === "nav" && x.book === book).at(-1);
 
 // withEntry is nav with entry added last in the heading at (an index per
 // level), or at its top for at [].
@@ -68,4 +66,23 @@ export function withEntry(nav: TreeNavEntry[], at: number[], entry: TreeNavEntry
   if (!at.length) return [...nav, entry];
   const [i = 0, ...rest] = at;
   return nav.map((e, j) => (j === i ? { ...e, children: withEntry(e.children ?? [], rest, entry) } : e));
+}
+
+// liveNav is nav with the entries of pages not live taken out, their
+// children in their place, as the server drops a removed page's.
+export function liveNav(nav: TreeNavEntry[], live: (page: string) => boolean): TreeNavEntry[] {
+  return nav.flatMap((e) => {
+    const children = e.children && liveNav(e.children, live);
+    if (e.page && !live(e.page)) return children ?? [];
+    return [children ? { ...e, children } : e];
+  });
+}
+
+// placeOf is the place of entry (the object) in nav, an index per level.
+export function placeOf(nav: TreeNavEntry[], entry: TreeNavEntry): number[] | undefined {
+  for (const [i, e] of nav.entries()) {
+    if (e === entry) return [i];
+    const sub = placeOf(e.children ?? [], entry);
+    if (sub) return [i, ...sub];
+  }
 }

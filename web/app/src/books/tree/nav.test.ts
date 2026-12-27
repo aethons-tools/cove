@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { TreeBook, TreePageEntry } from "../../api/types";
-import { requestNav, treeNav, withEntry } from "./nav";
+import { liveNav, placeOf, requestNav, treeNav, withEntry } from "./nav";
 
 const page = (id: string, path: string, title: string, book = "help"): TreePageEntry => ({ id, book, path, label: path, title });
 const pages = [page("p1", "start.md", "Start"), page("p2", "usage/books.md", "Usage books"), page("p3", "stray.md", "Stray"), page("p4", "a.md", "Aaa"), page("px", "x.md", "Other book", "arch")];
@@ -73,9 +73,23 @@ describe("withEntry", () => {
 
 describe("requestNav", () => {
   it("is the book's last nav edit, if any", () => {
-    const edits = [{ op: "nav", book: "help", nav: [{ page: "p1" }] }, { op: "nav", book: "arch", nav: [] }, { op: "nav", book: "help", nav: [{ title: "T" }] }];
-    expect(requestNav(edits, "help")).toEqual([{ title: "T" }]);
-    expect(requestNav([{ op: "nav", book: "help" }], "help")).toEqual([]);
+    const edits = [{ op: "nav", book: "help", nav: [{ page: "p1" }] }, { op: "nav", book: "arch", nav: [] }, { op: "nav", book: "help", nav: [{ title: "T" }], base: "b" }];
+    expect(requestNav(edits, "help")).toEqual({ op: "nav", book: "help", nav: [{ title: "T" }], base: "b" });
     expect(requestNav([{ op: "add-page", book: "help" }], "help")).toBeUndefined();
+  });
+});
+
+describe("liveNav", () => {
+  it("takes out the entries of pages not live, their children in their place", () => {
+    const nav = [{ page: "p1" }, { page: "gone", children: [{ page: "p2" }, { title: "T" }] }, { title: "Usage", children: [{ page: "gone" }] }];
+    expect(liveNav(nav, (id) => id !== "gone")).toEqual([{ page: "p1" }, { page: "p2" }, { title: "T" }, { title: "Usage", children: [] }]);
+  });
+});
+
+describe("placeOf", () => {
+  it("finds an entry by identity", () => {
+    const deep = { title: "Deep" };
+    expect(placeOf([{ page: "p1" }, { title: "Usage", children: [{ page: "p2" }, deep] }], deep)).toEqual([1, 1]);
+    expect(placeOf([{ title: "Deep" }], deep)).toBeUndefined();
   });
 });

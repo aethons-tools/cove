@@ -5,7 +5,7 @@ import { HttpResponse } from "msw";
 import type { TreeNode } from "../../api/tree";
 import type { BookRequestEdit } from "../../api/types";
 import { boot, renderApp } from "../../test/render";
-import { treeGoal, treePages, treeRequest } from "./fixtures";
+import { treeGoal, treePages, treeRequest, treeView } from "./fixtures";
 import { serveTree } from "./serve";
 
 // The tree view's editor: edit a request, save whole goal pages with ids kept,
@@ -240,6 +240,60 @@ describe("editing a spec on a tree project", () => {
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "New folder" }));
     await waitFor(() => expect(posted).toHaveLength(1));
     expect((posted[0]!.body as BookRequestEdit).edits).toEqual([{ op: "nav", book: "help", nav: [...nav.slice(0, 2), { title: "Guides", children: [{ title: "Inner" }] }] }]);
+  });
+
+  it("leaves the pages the request removes out of the nav it sends", async () => {
+    const [entry] = treeView.requests;
+    const view = { ...treeView, requests: [{ ...entry!, changes: [...entry!.changes, { page: "p3", kind: "removed-page", line: "help/usage/books.md: removed" }] }] };
+    const { posted } = serveTree({ view, request: request() });
+    const user = userEvent.setup();
+    open(url);
+    await startEditing(user);
+    await user.click(screen.getByRole("button", { name: "Folder menu: Usage" }));
+    await user.click(await screen.findByRole("menuitem", { name: "New folder" }));
+    await user.type(await screen.findByLabelText("Title"), "Deep");
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "New folder" }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect((posted[0]!.body as BookRequestEdit).edits).toEqual([{ op: "nav", book: "help", nav: [{ page: "p2" }, { title: "Usage", children: [{ title: "Deep" }] }] }]);
+  });
+
+  it("sends the base of the request's nav edit with a nav it changes", async () => {
+    const nav = [{ page: "p2" }, { title: "Guides" }];
+    const { posted } = serveTree({ request: request({ edits: [{ op: "nav", book: "help", nav, base: "abc123" }] }) });
+    const user = userEvent.setup();
+    open(url);
+    await startEditing(user);
+    await user.click(screen.getByRole("button", { name: "Folder menu: Guides" }));
+    await user.click(await screen.findByRole("menuitem", { name: "New folder" }));
+    await user.type(await screen.findByLabelText("Title"), "Inner");
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "New folder" }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect((posted[0]!.body as BookRequestEdit).edits).toEqual([{ op: "nav", book: "help", nav: [{ page: "p2" }, { title: "Guides", children: [{ title: "Inner" }] }], base: "abc123" }]);
+  });
+
+  it("shows a refused nav edit after Add page in a folder", async () => {
+    const message = "the nav names p1, which isn't a page of help";
+    let added = false;
+    const { posted } = serveTree({
+      request: () => request(added ? { version: 4, edits: [{ op: "add-page", page: "p10", book: "help", path: "usage/more.md" }] } : {}),
+      answer: (_, body) => {
+        if (body.ops[0]?.op === "add-page") {
+          added = true;
+          return undefined;
+        }
+        return HttpResponse.json({ error: message, code: "refused", findings: [] }, { status: 422 });
+      },
+    });
+    const user = userEvent.setup();
+    open(url);
+    await startEditing(user);
+    await user.click(screen.getByRole("button", { name: "Folder menu: Usage" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Add page" }));
+    await user.type(await screen.findByLabelText("Title"), "More");
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add page" }));
+    await waitFor(() => expect(posted).toHaveLength(2));
+    expect(await panel().findByText(message)).toBeInTheDocument();
+    expect(panel().getByText(/version 4/)).toBeInTheDocument();
   });
 
   it("puts pages in a new folder by the name chosen", async () => {

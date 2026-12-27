@@ -68,7 +68,8 @@ export function TreeView({ project, view }: { project: string; view: TreeBooksVi
   const book = bookParam ? view.books.find((b) => b.folder === bookParam) : view.books[0];
   if (!book) return <NotFound />;
   // The nav shown is the request's, when it changes it, else the book's.
-  const nav = (shown && full.data?.id === shown.id && requestNav(full.data.edits, book.folder)) || book.nav;
+  const navEdit = shown && full.data?.id === shown.id ? requestNav(full.data.edits, book.folder) : undefined;
+  const nav = navEdit ? navEdit.nav ?? [] : book.nav;
   const named = (place: string) => `${book.folder}:${shown?.id ?? ""}:${place}`;
   const { navs, other } = treeNav(book, inVersion, marks, nav, (place) => names.get(named(place)));
   const path = splat ? `${splat.replace(/\.md$/, "")}.md` : navs.map(firstPath).find(Boolean) ?? other[0]?.path ?? "";
@@ -83,15 +84,20 @@ export function TreeView({ project, view }: { project: string; view: TreeBooksVi
         }} />
     )
     : undefined;
-  // A folder's menu, or with at [] and folder "" the book's.
-  const folderMenu = (label: string, at: number[], folder: string, icon?: string) => (
-    <FolderMenu label={label} icon={icon} folder={folder}
-      onFolder={async (t, f) => {
-        const i = at.reduce((es, j) => es[j]?.children ?? [], nav).length;
-        if (await edit.addFolder(book.folder, t, nav, at)) setNames((m) => new Map(m).set(named([...at, i].join(".")), f));
-      }}
-      onAdd={async (np, t) => { if (await edit.addPage(book.folder, np, t, { nav, at })) navigate(to(book.folder, np)); }} />
-  );
+  // A folder's menu, or with at [] and folder "" the book's. Its nav edits
+  // list only the pages in the version: not those the request removes.
+  const live = new Set(inVersion.filter((p) => p.book === book.folder && marks.get(p.id) !== "old").map((p) => p.id));
+  const folderMenu = (label: string, at: number[], folder: string, icon?: string) => {
+    const into = { nav, at, live, ...(navEdit?.base && { base: navEdit.base }) };
+    return (
+      <FolderMenu label={label} icon={icon} folder={folder}
+        onFolder={async (t, f) => {
+          const added = await edit.addFolder(book.folder, t, into);
+          if (added) setNames((m) => new Map(m).set(named(added.at.join(".")), f));
+        }}
+        onAdd={async (np, t) => { if (await edit.addPage(book.folder, np, t, into)) navigate(to(book.folder, np)); }} />
+    );
+  };
   return (
     <div className="books-view">
       <div className="books-side">

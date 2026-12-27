@@ -7,7 +7,7 @@ import { RequestRefused } from "../api";
 import { editTreeRequest, treePageQuery } from "./api";
 import type { TreeEditorHandle } from "./editor/TreeEditor";
 import { sameTree, walkTree } from "./model";
-import { requestNav, withEntry } from "./nav";
+import { liveNav, placeOf, withEntry } from "./nav";
 
 // The edit session of a request on a tree project (books-view.md, "Editing"):
 // the goal pages opened so far, each as the editor gives it back, the images
@@ -83,6 +83,18 @@ function refusedAt(e: RequestRefused): TreeRefused {
   if (page) out.page = page;
   if (node) out.node = node;
   return out;
+}
+
+// NavPlace is where New folder or Add page puts an entry: at, a place in nav,
+// the book's nav shown, with base, the hash of the nav edit it comes from, if
+// any; live has the ids of the pages in the request's version.
+export type NavPlace = { nav: TreeNavEntry[]; at: number[]; live: Set<string>; base?: string };
+
+// navEdit is the nav edit that adds entry at the place: the book's whole nav,
+// with the entries of pages not in the version (but page) taken out.
+export function navEdit(book: string, p: NavPlace, entry: TreeNavEntry, page?: string): TreeEdit {
+  const nav = liveNav(withEntry(p.nav, p.at, entry), (id) => id === page || p.live.has(id));
+  return { op: "nav", book, nav, ...(p.base && { base: p.base }) };
 }
 
 // draftOf is the draft of a goal page.
@@ -189,25 +201,32 @@ export function useTreeEdit(project: string, request?: TreeBookRequest) {
   const writeAfter = useCallback((id: string) => again([{ op: "fields", after: [...(session?.after ?? []), id] }]), [again, session]);
   // addPage adds a page at path in the book folder; removePage removes the
   // page by its id. Both go through the ops: the server gives the page its
-  // id, label and heading id. An added page goes in the folder at in nav,
-  // the book's nav shown, by a nav edit sent once the page has its id.
-  const addPage = useCallback(async (book: string, path: string, title: string, folder?: { nav: TreeNavEntry[]; at: number[] }) => {
+  // id, label and heading id. An added page goes in the folder at (in),
+  // by a nav edit sent once the page has its id; a refused one shows over
+  // the request with the page added.
+  const addPage = useCallback(async (book: string, path: string, title: string, into?: NavPlace) => {
     const r = await send([{ op: "add-page", path: `${book}/${path}`, text: `# ${title}\n` }]);
     if (!r) return;
     const page = r.edits.find((e) => e.op === "add-page" && e.book === book && e.path === path)?.page;
-    if (!folder || !page) {
+    if (!into || !page) {
       start(r);
       return r;
     }
-    const nav = withEntry(requestNav(r.edits, book) ?? folder.nav, folder.at, { page });
-    const listed = await send([], [{ op: "nav", book, nav }], newTreeSession(r));
-    start(listed ?? r);
+    const s = newTreeSession(r);
+    begin(s);
+    const listed = await send([], [navEdit(book, into, { page }, page)], s);
+    if (listed) start(listed);
     return listed;
-  }, [send, start]);
-  // addFolder adds a heading titled title last in the folder at in nav, the
-  // book's nav shown, by the nav edit: the book's whole nav.
-  const addFolder = useCallback((book: string, title: string, nav: TreeNavEntry[], at: number[]) =>
-    again([], [{ op: "nav", book, nav: withEntry(nav, at, { title }) }]), [again]);
+  }, [send, start, begin]);
+  // addFolder adds a heading titled title last in the folder at (in), by the
+  // nav edit: the book's whole nav. It answers the request as it is then and
+  // the heading's place in the nav sent, or undefined when Jam refused it.
+  const addFolder = useCallback(async (book: string, title: string, into: NavPlace) => {
+    const heading = { title };
+    const e = navEdit(book, into, heading);
+    const r = await again([], [e]);
+    return r && { request: r, at: placeOf(e.nav ?? [], heading) ?? [] };
+  }, [again]);
   const removePage = useCallback((pageID: string) => again([{ op: "remove-page", page: pageID }]), [again]);
 
   // keepPage keeps a page as shown: it is sent whole on the next Save, which
