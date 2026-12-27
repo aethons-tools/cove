@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -396,11 +397,6 @@ func TestBookRequestApply(t *testing.T) {
 	if _, err := f.rq.Apply(ctx, f.project, SessionWriter(f.ticket), "ACME-7"); !refusedWith(err, http.StatusForbidden) {
 		t.Errorf("a session applying = %v; want 403", err)
 	}
-	copied := f.project
-	copied.Books.Copies = map[string]BookCopy{"help": {Repo: "acme/app", Path: "docs/help"}}
-	if _, err := f.rq.Apply(ctx, copied, alice, "ACME-7"); !refusedWith(err, http.StatusConflict) {
-		t.Errorf("applying to a book with a copy = %v; want 409", err)
-	}
 	rq, err := f.rq.Apply(ctx, f.project, alice, "ACME-7")
 	if err != nil || rq.State != books.Applied {
 		t.Fatalf("apply = %+v, %v", rq, err)
@@ -590,19 +586,83 @@ func TestBookRequestRoutes(t *testing.T) {
 	}
 }
 
-// A unit's done says nothing of a request on a book with a generated copy,
-// even one Jam couldn't apply: it applies when its build merges.
-func TestBookRequestUnitDoneQuietForACopy(t *testing.T) {
+// A request in a book that once had a generated copy lands on unit done
+// like any other (books-lifecycle.md, "Applying").
+func TestBookRequestUnitDoneAppliesACopiedBook(t *testing.T) {
 	f := newReqFixture(t)
 	ctx := context.Background()
 	f.create()
 	f.change("ACME-7", "Hello.", "Hi.")
+	f.ok(f.ticket, "/requests/ACME-7/propose", "")
+	if _, err := f.rq.Approve(ctx, f.project, f.alicePerson(), "ACME-7", f.state("ACME-7").Version); err != nil {
+		t.Fatal(err)
+	}
 	copied := f.project
 	copied.Books.Copies = map[string]BookCopy{"help": {Repo: "acme/app", Path: "docs/help"}}
 	u, _ := f.units.Unit(f.unit.ID)
 	f.rq.unitDoneIn(ctx, copied, u, true)
-	if f.posted("didn't apply") || f.state("ACME-7").State != books.Draft {
-		t.Errorf("work log = %+v; want nothing said of a copied book's request", f.log())
+	if got := f.state("ACME-7").State; got != books.Applied {
+		t.Errorf("state %s, want applied: work log %+v", got, f.log())
+	}
+	if !strings.Contains(f.page(), "Hi.") {
+		t.Errorf("start.md = %q; want ACME-7 applied", f.page())
+	}
+}
+
+// recordingBus is a bus that records the filters subscribed to it.
+type recordingBus struct {
+	*signal.Hub
+	mu      sync.Mutex
+	filters []signal.Filter
+}
+
+func (b *recordingBus) Subscribe(f signal.Filter) (<-chan signal.Signal, func()) {
+	b.mu.Lock()
+	b.filters = append(b.filters, f)
+	b.mu.Unlock()
+	return b.Hub.Subscribe(f)
+}
+
+// A github push applies nothing and isn't subscribed to.
+func TestBookRequestWatchUnitsIgnoresPushes(t *testing.T) {
+	f := newReqFixture(t)
+	f.create()
+	f.change("ACME-7", "Hello.", "Hi.")
+	f.ok(f.ticket, "/requests/ACME-7/propose", "")
+	if _, err := f.rq.Approve(context.Background(), f.project, f.alicePerson(), "ACME-7", f.state("ACME-7").Version); err != nil {
+		t.Fatal(err)
+	}
+	bus := &recordingBus{Hub: signaltest.Bus(t)}
+	ctx, stop := context.WithCancel(context.Background())
+	finished := make(chan struct{})
+	go func() { f.rq.WatchUnits(ctx, bus); close(finished) }()
+	t.Cleanup(func() { stop(); <-finished })
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		bus.mu.Lock()
+		n := len(bus.filters)
+		bus.mu.Unlock()
+		if n > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("WatchUnits never subscribed")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	bus.Publish(signal.Signal{V: 1, ID: "gh:push1", At: time.Now(), Source: signal.SourceGitHub, Connection: "gh", GitHub: &signal.GitHub{Repo: "acme/app", Event: "push", Ref: "refs/heads/main", SHA: "abc"}})
+	time.Sleep(50 * time.Millisecond)
+
+	bus.mu.Lock()
+	defer bus.mu.Unlock()
+	for _, flt := range bus.filters {
+		if slices.Contains(flt.Sources, signal.SourceGitHub) {
+			t.Errorf("WatchUnits subscribed to github signals: %+v", flt)
+		}
+	}
+	if got := f.state("ACME-7").State; got != books.Approved {
+		t.Errorf("a push changed ACME-7 to %s; want approved", got)
 	}
 }
 

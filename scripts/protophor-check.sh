@@ -3,7 +3,7 @@
 # protophor release its PIN records (`just protophor-check`; the gate's web
 # leg runs it): PIN is there, every file it lists has its sha256, and git has
 # no file under third_party/protophor/ that PIN doesn't list. So a hand edit to the
-# copy fails. See protophor.md (architecture book) ("The pinned copy").
+# copy fails. See the architecture book's protophor.md ("The pinned copy").
 #
 #   scripts/protophor-check.sh
 set -euo pipefail

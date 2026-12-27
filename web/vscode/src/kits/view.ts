@@ -1,4 +1,4 @@
-// The Kits view (vscode-kits.md (architecture book)): in the hub, an
+// The Kits view (the architecture book's vscode-kits.md): in the hub, an
 // operator's config branch and its kits. A kit opens as a jamkit: folder of
 // its draft; Publish commits the draft to the branch, Discard drops it.
 import * as vscode from "vscode";

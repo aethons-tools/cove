@@ -35,26 +35,14 @@ type BookRequests struct {
 	Bus   signal.Bus      // nil: no books signal
 	// Publish publishes a public book's export after a landing that changed it (books_export_public.go); nil: nothing is published.
 	Publish *ManualPublisher
-	Repos   RepoFiles // reads the copies' manifests on the default branch (books_apply_merge.go); nil: no request applies on a merge
-	// Health is the connections' signals' health, and Backstop
-	// runtime.dispatch.backstop-interval: the merge sweep runs every
-	// Backstop while the copies' connections' signals are healthy. Health
-	// nil or Backstop 0: every mergeRetry.
-	Health   *signal.Health
-	Backstop time.Duration
 	// Locks is the projects' books locks, shared with the import, map_edit,
 	// and the request builds; nil: the requests' own.
 	Locks *BooksLocks
 	Log   *slog.Logger
 
-	mu        sync.Mutex
-	done      map[ident.ID]bool      // the units WatchUnits has seen done
-	merges    map[string]*mergeCheck // the merged PRs checked for requests to apply, by mergeKey
-	follows   map[string]*copyFollow // each copy's manifest followed on the default branch, by copyKey
-	branches  map[string]string      // each repo's default branch, by repoKey
-	waiting   bool                   // a building unit's merge was left unsettled (sweepMerges, checkMerge)
-	following sync.Mutex             // held while a copy's manifest is followed (followCopy): the sweep, a merge, and a push take turns
-	started   time.Time              // when WatchUnits started
+	mu      sync.Mutex
+	done    map[ident.ID]bool // the units WatchUnits has seen done
+	started time.Time         // when WatchUnits started
 }
 
 // lock holds project's books lock until the func it returns is called:
@@ -119,8 +107,6 @@ type BookRequestError struct {
 	Msg      string
 	Version  int
 	Findings []books.Finding
-
-	copied bool // refused because a book it changes has a generated copy
 }
 
 func (e *BookRequestError) Error() string { return e.Msg }
@@ -180,8 +166,7 @@ func mayApprove(p Project, w BookWriter, move string) error {
 // RequestMoves is the moves w may make on rq now, as the Jam app's request
 // panel offers them: edit, propose, approve, apply, and remove, each when
 // rq's state allows it and w has the right (Who may do what). Apply is
-// offered on any approved request: Jam still refuses one whose books have a
-// generated copy.
+// offered on any approved request.
 func RequestMoves(p Project, w BookWriter, rq books.Request) []string {
 	out := []string{}
 	if !rq.State.Open() {
@@ -508,8 +493,7 @@ func (s *BookRequests) move(ctx context.Context, p Project, id string, from, to 
 	return nil
 }
 
-// Apply applies an approved request whose books have no generated copy, for
-// an approver: the app's Apply.
+// Apply applies an approved request, for an approver: the app's Apply.
 func (s *BookRequests) Apply(ctx context.Context, p Project, w BookWriter, id string) (books.Request, error) {
 	if err := mayApprove(p, w, "apply"); err != nil {
 		return books.Request{}, err
@@ -530,17 +514,12 @@ func (s *BookRequests) Apply(ctx context.Context, p Project, w BookWriter, id st
 	return s.changed(ctx, p, w, id, fmt.Sprintf("applied request %s: its text is the books' now", id))
 }
 
-// apply applies request id to the store, with no merge commit, when every
-// book it changes has no generated copy. It refuses (409) a request the
+// apply applies request id to the store. It refuses (409) a request the
 // engine won't apply, saying why.
 func (s *BookRequests) apply(ctx context.Context, p Project, id string) error {
 	tree, _, err := s.tree(ctx, string(p.ID))
 	if err != nil {
 		return s.storeFailed(err, p.Name, "books")
-	}
-	if copied := copiedBooks(p, requestPaths(tree, id)); len(copied) > 0 {
-		return &BookRequestError{Status: http.StatusConflict, copied: true,
-			Msg: fmt.Sprintf("request %s changes book %s, which has a generated copy: it applies when its build pull request merges", id, strings.Join(copied, ", "))}
 	}
 	return s.applyTree(ctx, p, tree, id, "")
 }
@@ -570,48 +549,6 @@ func (s *BookRequests) applyTree(ctx context.Context, p Project, tree anchors.Bo
 		return s.storeFailed(err, p.Name, "request "+id)
 	}
 	return nil
-}
-
-// requestPaths is the files under metafore/books/ that request id changes
-// in tree: the pages with its marks, its new files, the pages it removes,
-// and those whose front matter it changes.
-func requestPaths(tree anchors.Books, id string) []string {
-	var out []string
-	if r := tree.Requests[id]; r != nil {
-		out = slices.Collect(maps.Keys(r.Files))
-		for _, rm := range r.Removes {
-			out = append(out, rm.Page)
-		}
-		for _, f := range r.Front {
-			if !slices.Contains(out, f.Page) {
-				out = append(out, f.Page)
-			}
-		}
-	}
-	for path, text := range tree.Pages {
-		if !strings.Contains(text, id) {
-			continue
-		}
-		found, _ := anchors.FindMarks(text)
-		if slices.ContainsFunc(found, func(m anchors.Mark) bool { return m.Req == id }) {
-			out = append(out, path)
-		}
-	}
-	return out
-}
-
-// copiedBooks is the folders of the books that paths (under
-// metafore/books/) are in that have a generated copy.
-func copiedBooks(p Project, paths []string) []string {
-	var out []string
-	for _, path := range paths {
-		folder, _, _ := books.SplitPath(path)
-		if _, ok := p.Books.Copies[folder]; ok && !slices.Contains(out, folder) {
-			out = append(out, folder)
-		}
-	}
-	slices.Sort(out)
-	return out
 }
 
 // Remove drops an open request, taking its marks out and keeping the
@@ -793,11 +730,10 @@ func (s *BookRequests) reviewer(p Project) ident.ID {
 	return ident.ID(pid)
 }
 
-// UnitDone applies u's spec (UnitSpec), now u is done, when every
-// book it changes has no generated copy (books-lifecycle.md, "Applying").
-// A request it doesn't apply stays as it is, and Jam says why in its
-// conversation; one whose books have a copy applies when its build merges,
-// so it says nothing of those.
+// UnitDone applies u's spec (UnitSpec), now u is done: unit done is the
+// only trigger that lands a request (books-lifecycle.md, "Applying"). A
+// request it doesn't apply stays as it is, and Jam says why in its
+// conversation.
 func (s *BookRequests) UnitDone(ctx context.Context, u UnitState) { s.unitDone(ctx, u, true) }
 
 // unitDone is UnitDone, saying why it didn't apply the request only with
@@ -857,9 +793,6 @@ func (s *BookRequests) applyDone(ctx context.Context, p Project, id string, tell
 		s.log().Error("books requests: reading the books failed", "project", p.Name, "request", id, "error", err.Error())
 		return ""
 	}
-	if len(copiedBooks(p, requestPaths(tree, id))) > 0 {
-		return "" // it applies when its build pull request merges
-	}
 	if rq.State != books.Approved && rq.State != books.Building {
 		if tell {
 			return fmt.Sprintf("Jam didn't apply request %s when %s was done: it's %s, not approved.", id, id, rq.State)
@@ -880,21 +813,12 @@ func (s *BookRequests) applyDone(ctx context.Context, p Project, id string, tell
 	return fmt.Sprintf("Jam applied request %s, as %s is done: its text is the books' now.", id, id)
 }
 
-// WatchUnits applies the requests of units as they go done (UnitDone), and
-// those their merged pull requests built (books_apply_merge.go), from the
-// unit signals on bus, until ctx ends. A unit counts once each time it is
-// seen go done. A github push signal has it follow at once the copies'
-// manifests in the repo pushed (pushed), from a subscription of its own,
-// taken in its own goroutine, so GitHub's signals never fill the unit
-// signals' buffer. That goroutine only keeps the latest push of each repo's
-// branch for a worker of its own, so a burst of pushes never fills the
-// subscription's buffer either, while a push waits on GitHub or the lock. It sweeps every unit's merged pull requests, and
-// follows every copy's manifest on the default branch, when it starts and
-// every sweepEvery, for a merge or a push it missed or couldn't check.
-// The units signalled, and the sweeps, are worked in a goroutine of their
+// WatchUnits applies the requests of units as they go done (UnitDone),
+// from the unit signals on bus, until ctx ends. A unit counts once each time
+// it is seen go done. The units signalled are worked in a goroutine of their
 // own, so the unit signals are drained while a change waits on its
-// project's books lock or on GitHub: a unit signalled again before it is
-// worked is worked once.
+// project's books lock: a unit signalled again before it is worked is
+// worked once.
 func (s *BookRequests) WatchUnits(ctx context.Context, bus signal.Bus) {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
@@ -903,23 +827,6 @@ func (s *BookRequests) WatchUnits(ctx context.Context, bus signal.Bus) {
 	s.mu.Unlock()
 	ch, cancel := bus.Subscribe(signal.Filter{Sources: []signal.Source{signal.SourceUnit}})
 	defer cancel()
-	pushes, cancelPushes := bus.Subscribe(signal.Filter{Sources: []signal.Source{signal.SourceGitHub}})
-	defer cancelPushes()
-	pq := &pushQueue{ready: make(chan struct{}, 1)}
-	go s.workPushes(ctx, pq)
-	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case sig, ok := <-pushes:
-				if !ok {
-					return
-				}
-				pq.add(sig)
-			}
-		}
-	}()
 	q := &unitQueue{ready: make(chan struct{}, 1)}
 	go s.workUnits(ctx, q)
 	for {
@@ -937,23 +844,13 @@ func (s *BookRequests) WatchUnits(ctx context.Context, bus signal.Bus) {
 	}
 }
 
-// workUnits is WatchUnits' work: the sweeps, and the units signalled in q,
+// workUnits is WatchUnits' work: the units signalled in q,
 // in the order they were first signalled, until ctx ends.
 func (s *BookRequests) workUnits(ctx context.Context, q *unitQueue) {
-	s.sweepMerges(ctx)
-	last := time.Now()
-	sweep := time.NewTimer(s.sweepWait(last))
-	defer sweep.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-sweep.C:
-			if every, _ := s.sweepEvery(); !time.Now().Before(last.Add(every)) {
-				s.sweepMerges(ctx)
-				last = time.Now()
-			}
-			sweep.Reset(s.sweepWait(last))
 		case <-q.ready:
 			for _, unit := range q.take() {
 				if ctx.Err() != nil {
@@ -994,68 +891,6 @@ func (q *unitQueue) take() []ident.ID {
 	return units
 }
 
-// workPushes follows the pushes in q (pushed), in the order their repo's
-// branch was first pushed, until ctx ends.
-func (s *BookRequests) workPushes(ctx context.Context, q *pushQueue) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-q.ready:
-			for _, sig := range q.take() {
-				if ctx.Err() != nil {
-					return
-				}
-				s.pushed(ctx, sig)
-			}
-		}
-	}
-}
-
-// pushQueue is the github pushes not yet followed: only the latest of each
-// repo's branch, as following it lists every manifest commit before it.
-type pushQueue struct {
-	mu     sync.Mutex
-	keys   []string                 // repo and ref, in the order first pushed
-	latest map[string]signal.Signal // by key
-	ready  chan struct{}            // holds a token while keys isn't empty
-}
-
-// add queues sig, a github push, in place of an earlier push of its repo's
-// branch not yet taken. Another signal is dropped.
-func (q *pushQueue) add(sig signal.Signal) {
-	g := sig.GitHub
-	if g == nil || g.Event != "push" {
-		return
-	}
-	key := strings.ToLower(g.Repo) + " " + g.Ref
-	q.mu.Lock()
-	if q.latest == nil {
-		q.latest = map[string]signal.Signal{}
-	}
-	if _, ok := q.latest[key]; !ok {
-		q.keys = append(q.keys, key)
-	}
-	q.latest[key] = sig
-	q.mu.Unlock()
-	select {
-	case q.ready <- struct{}{}:
-	default:
-	}
-}
-
-// take empties the queue, answering what it held.
-func (q *pushQueue) take() []signal.Signal {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	out := make([]signal.Signal, 0, len(q.keys))
-	for _, k := range q.keys {
-		out = append(out, q.latest[k])
-	}
-	q.keys, q.latest = nil, nil
-	return out
-}
-
 // unitChanged calls UnitDone when unit has gone done since it was last
 // seen. A unit first seen done, that went done before WatchUnits started
 // (Jam restarted since), still has its request applied, but Jam doesn't say
@@ -1079,5 +914,4 @@ func (s *BookRequests) unitChanged(ctx context.Context, unit ident.ID) {
 	if u.Status == UnitDone && !was {
 		s.unitDone(ctx, u, !before)
 	}
-	s.unitMerges(ctx, u, false)
 }

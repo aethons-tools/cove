@@ -2297,7 +2297,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// import, read, and write them over /squawks/books/, and the app's Books
 	// view and status page read and write them. The requests' lifecycle
 	// (usage/jam/books-lifecycle.md) posts each move in its parent unit's work
-	// log, and applies a request when its build merges or its unit is done.
+	// log, and applies a request when its unit is done.
 	// Each connection's rate-limit gate, which every caller on it shares
 	// (tracker-adapters.md#rate-limits).
 	trackerGates := &tracker.Gates{}
@@ -2311,7 +2311,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// branch, with its repos: entry's publish connection.
 	ghBranch := &jam.GitHubBranchFiles{Store: st, Creds: creds, Gates: trackerGates}
 	publisher := &jam.ManualPublisher{Store: st, Trees: bookStore, Branch: ghBranch, Log: log}
-	bookRequests := &jam.BookRequests{Store: st, Books: bookStore, Trees: bookStore, Units: units, Talk: ic, Bus: signalBus, Repos: ghCommits, Locks: booksLocks, Log: log}
+	bookRequests := &jam.BookRequests{Store: st, Books: bookStore, Trees: bookStore, Units: units, Talk: ic, Bus: signalBus, Locks: booksLocks, Log: log}
 	// The one-time move of the store's books from protophor's format to
 	// self-contained marks (books-requests.md, "From protophor's format"),
 	// before anything reads them; a project already on marks is left alone.
@@ -2471,9 +2471,6 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	trackers.instances = st.ListInstances
 	trackers.hub = cfg.Runtime.SignalHub != nil
 	trackers.follow(context.Background(), signalBus)
-	// The books' merge sweep stretches to the backstop while the copies'
-	// connections' signals are healthy (books-lifecycle.md, "Applying").
-	bookRequests.Health, bookRequests.Backstop = trackers.health, backstop
 	go bookRequests.WatchUnits(context.Background(), signalBus)
 	var reqProject string // the legacy block's project, by id
 	if cfg.Runtime.Requisitioner != nil {

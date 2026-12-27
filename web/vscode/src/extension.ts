@@ -621,7 +621,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
     ctx.subscriptions.push(vscode.window.registerWebviewViewProvider(p.viewType, p));
   }
 
-  // --- Kits (vscode-kits.md (architecture book)): kit drafts as jamkit:
+  // --- Kits (the architecture book's vscode-kits.md): kit drafts as jamkit:
   // folders, and the hub's Kits view. ---
   const branchState = new BranchState(ctx.globalState);
   const adminFor = async (url: string, branch: () => string): Promise<AdminApi | undefined> => {

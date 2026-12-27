@@ -31,7 +31,6 @@ type memProject struct {
 	mapYAML    []byte
 	mapVersion int
 	findings   []Finding
-	cursors    map[string]string // by copy
 
 	// The block model (mem_tree.go): model is ModelTree once a project is on it,
 	// and then the marks fields above are the rollback, read-only.
@@ -87,7 +86,6 @@ func (p *memProject) clone() *memProject {
 	}
 	c.requests = maps.Clone(p.requests)
 	c.findings = slices.Clip(p.findings)
-	c.cursors = maps.Clone(p.cursors)
 	c.tree = p.tree.clone()
 	return &c
 }
@@ -127,7 +125,7 @@ func (m *Mem) replace(project string, set Set) bool {
 		old = &memProject{books: map[string]*memBook{}, requests: map[string]Request{}}
 	}
 	at := m.now().UTC()
-	p := &memProject{model: ModelMarks, commit: set.Commit, books: map[string]*memBook{}, requests: map[string]Request{}, mapVersion: old.mapVersion, findings: old.findings, cursors: old.cursors}
+	p := &memProject{model: ModelMarks, commit: set.Commit, books: map[string]*memBook{}, requests: map[string]Request{}, mapVersion: old.mapVersion, findings: old.findings}
 	if set.Map == nil {
 		set.MapYAML = nil
 	}
@@ -348,35 +346,6 @@ func (m *Mem) Findings(_ context.Context, project string) ([]Finding, error) {
 		return nil, nil
 	}
 	return slices.Clone(p.findings), nil
-}
-
-// CopyCursor implements Store.
-func (m *Mem) CopyCursor(_ context.Context, project, copy string) (string, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	p := m.projects[project]
-	if p == nil {
-		return "", ErrNotFound
-	}
-	return p.cursors[copy], nil
-}
-
-// SetCopyCursor implements Store.
-func (m *Mem) SetCopyCursor(_ context.Context, project, copy, commit string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	p := m.projects[project]
-	if p == nil {
-		return ErrNotFound
-	}
-	if err := p.refuseTree(); err != nil {
-		return err
-	}
-	if p.cursors == nil {
-		p.cursors = map[string]string{}
-	}
-	p.cursors[copy] = commit
-	return nil
 }
 
 // CreateRequest implements Store.
