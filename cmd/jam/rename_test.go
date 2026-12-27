@@ -16,7 +16,7 @@ import (
 )
 
 // Harbor → Jam deprecation aliases for the jam binary itself. See
-// metafore/books/architecture/usage/jam/renamed-from-harbor.md.
+// the architecture book's renamed-from-harbor.md.
 
 func TestInvokedAsJamDoesNotWarn(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())

@@ -31,20 +31,20 @@ curl -fsSL https://raw.githubusercontent.com/aethons-tools/cove/main/install.sh 
 
 `jam update` moves to the latest release. Prefer to build from source? Use
 `just install`. Version pinning and the `BINDIR` / `JAM_SYSTEM` overrides are in
-[the overview](metafore/books/architecture/OVERVIEW.md#installing-the-binaries). To stand a Jam up, start
-at [`metafore/books/architecture/usage/jam/INDEX.md`](metafore/books/architecture/usage/jam/INDEX.md).
+the overview (OVERVIEW.md in the architecture book). To stand a Jam up, start
+at the architecture book's INDEX.md.
 
 ## Requirements
 
 - Go (to build) and [`just`](https://github.com/casey/just) (optional task runner — logic lives in `scripts/`).
-- A [Colima](https://github.com/abiosoft/colima) host running `jam-colima`, which runs the studios (see [jam-colima](metafore/books/architecture/usage/jam-colima/host.md)).
+- A [Colima](https://github.com/abiosoft/colima) host running `jam-colima`, which runs the studios (see host.md in the architecture book).
 - An `ssh` client.
 
 ## Documentation
 
-- **[`metafore/books/architecture/INDEX.md`](metafore/books/architecture/INDEX.md)** — the docs map; start here.
-- **[`metafore/books/architecture/OVERVIEW.md`](metafore/books/architecture/OVERVIEW.md)** — what this repo builds, the security model, the package map, build/test/run.
-- **[`metafore/books/architecture/DEVELOPMENT.md`](metafore/books/architecture/DEVELOPMENT.md)** — building and testing, including the egress-locked-sandbox toolchain workarounds.
+- **The architecture book's INDEX.md** — the docs map; start here.
+- **The architecture book's OVERVIEW.md** — what this repo builds, the security model, the package map, build/test/run.
+- **The architecture book's DEVELOPMENT.md** — building and testing, including the egress-locked-sandbox toolchain workarounds.
 - **[`AGENTS.md`](AGENTS.md)** — orientation and working conventions for coding agents in this repo (the root `CLAUDE.md` just imports this).
 - **[`docs/superpowers/`](docs/superpowers/)** — the design history: dated specs and implementation plans.
 

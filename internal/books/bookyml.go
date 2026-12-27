@@ -1,7 +1,7 @@
 package books
 
-// bookConfig is book.yml as ParseBookConfig reads it; the import checks
-// book.yml, so its findings don't matter here, and what a bad one leaves
+// bookConfig is book.yml as ParseBookConfig reads it; Check reads
+// book.yml's findings, so they don't matter here, and what a bad one leaves
 // out reads as empty.
 func bookConfig(b Book) BookConfig {
 	c, _ := ParseBookConfig(BookConfigFile, b.Config)

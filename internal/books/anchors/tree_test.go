@@ -14,7 +14,7 @@ var kindNames = map[kind]string{
 	kindTextDirective: "textDirective", kindYAML: "yaml",
 }
 
-// dumpTree writes a page's tree in testdata/tree.mjs's format, which has
+// dumpTree writes a page's tree in the format of testdata/markdown/*.tree, which has
 // no definitions.
 func dumpTree(root *node) string {
 	var b strings.Builder

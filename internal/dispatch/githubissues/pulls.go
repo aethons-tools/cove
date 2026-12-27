@@ -16,7 +16,7 @@ import (
 )
 
 // Pull requests and their head commit's CI, as the PR watcher reads them
-// (metafore/books/architecture/usage/jam/pr-watcher.md#what-it-reads, as
+// (the architecture book's pr-watcher.md#what-it-reads, as
 // request COV-744 adds it): any repo the token can read, not only the
 // tracker's.
 

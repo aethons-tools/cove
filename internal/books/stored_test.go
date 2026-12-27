@@ -9,8 +9,8 @@ import (
 	"github.com/aethons-tools/cove/internal/books/bookstest"
 )
 
-// StoredSet is the set as the store holds it, without the requests that
-// are closed.
+// StoredSet is the set as the store holds it. (A marks set has only open
+// requests now: nothing closes one.)
 func TestStoredSet(t *testing.T) {
 	ctx := context.Background()
 	s := books.NewMem(bookstest.AsIs)
@@ -26,9 +26,6 @@ func TestStoredSet(t *testing.T) {
 	if _, err := s.Replace(ctx, "prj", set); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Remove(ctx, "prj", "COV-2", nil, nil); err != nil {
-		t.Fatal(err)
-	}
 	got, err := books.StoredSet(ctx, s, "prj")
 	if err != nil {
 		t.Fatal(err)
@@ -36,8 +33,8 @@ func TestStoredSet(t *testing.T) {
 	if got.Commit != "c1" || len(got.Books) != 1 || len(got.Books[0].Files) != 1 || string(got.Books[0].Files[0].Data) != "# A\n" {
 		t.Errorf("books = %+v", got)
 	}
-	if len(got.Requests) != 1 || got.Requests[0].ID != "COV-1" {
-		t.Errorf("requests = %+v; want only the open COV-1", got.Requests)
+	if len(got.Requests) != 2 || got.Requests[0].ID != "COV-1" || got.Requests[1].ID != "COV-2" {
+		t.Errorf("requests = %+v; want COV-1 and COV-2", got.Requests)
 	}
 	if got.Map != nil {
 		t.Errorf("map = %+v; want none", got.Map)
@@ -52,7 +49,7 @@ func TestStoredSet(t *testing.T) {
 	}
 }
 
-// StoredSetAll keeps the closed requests StoredSet drops.
+// StoredSetAll is StoredSet with every request, open or not.
 func TestStoredSetAll(t *testing.T) {
 	ctx := context.Background()
 	s := books.NewMem(bookstest.AsIs)
@@ -63,9 +60,6 @@ func TestStoredSetAll(t *testing.T) {
 		Requests: []books.Request{{ID: "COV-1", Config: []byte("title: One\n")}, {ID: "COV-2", Config: []byte("title: Two\n")}},
 	}
 	if _, err := s.Replace(ctx, "prj", set); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Remove(ctx, "prj", "COV-2", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	got, err := books.StoredSetAll(ctx, s, "prj")

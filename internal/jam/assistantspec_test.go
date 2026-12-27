@@ -388,6 +388,59 @@ func TestPlanProjectTeamSiteIgnored(t *testing.T) {
 	}
 }
 
+// books.importers and books.copies are ignored, whatever they hold: the plan
+// warns and refuses nothing, Jam stores and exports neither, and a re-plan
+// changes nothing.
+func TestPlanProjectBooksRetiredKeysIgnored(t *testing.T) {
+	const imp = "projects/app/project.yml: books.importers: is ignored: Jam holds the books, and nothing imports them"
+	const cop = "projects/app/project.yml: books.copies: is ignored: Jam holds the books, and nothing exports them"
+	for _, tc := range []struct {
+		books string
+		want  []string
+	}{
+		{"books: {writers: [editor], importers: [editor], copies: {help: {repo: aethons-tools/cove, path: metafore/books/help}}}", []string{imp, cop}},
+		{"books: {writers: [editor], importers: [ghost], copies: {help: {repo: nope, path: ../x}}}", []string{imp, cop}},
+		{"books: {writers: [editor], copies: [an, old, value]}", []string{cop}},
+		{"books: {importers: [editor]}", []string{imp}},
+		{"books: {writers: [editor], importers: ~, copies: null}", []string{imp, cop}},
+	} {
+		files := map[string]string{
+			"projects/app/project.yml":      "kind: project\nversion: 1\n" + tc.books + "\n",
+			"projects/app/roles/editor.yml": "kind: role\nversion: 1\n",
+		}
+		st := NewMemStore()
+		plan := planOn(t, st, treeOf(t, files))
+		if len(plan.Refusals) > 0 || !slices.Equal(plan.Warnings, tc.want) {
+			t.Fatalf("%s: refusals %v, warnings %v; want none and %v", tc.books, plan.Refusals, plan.Warnings, tc.want)
+		}
+		applyPlan(t, st, plan)
+		exp, err := ExportConfigTree(st.ExportConfig(), nil, nil, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := exp.Files["projects/app/project.yml"]
+		if strings.Contains(got, "importers") || strings.Contains(got, "copies") {
+			t.Errorf("%s: exported:\n%s", tc.books, got)
+		}
+		if strings.Contains(tc.books, "writers") && !strings.Contains(got, "writers:\n    - editor") {
+			t.Errorf("%s: exported lacks the writers:\n%s", tc.books, got)
+		}
+		again := planOn(t, st, treeOf(t, files))
+		if len(again.Refusals) > 0 || again.Counts()[ConfigUnchanged] != len(again.Ops) {
+			t.Errorf("%s: re-plan: %+v", tc.books, again)
+		}
+	}
+}
+
+// A project stored before the retirement still loads, its writers kept.
+func TestProjectBooksRetiredFieldsDecode(t *testing.T) {
+	var p Project
+	raw := `{"id":"acme","books":{"importers":["x"],"writers":["w"],"copies":{"help":{"repo":"a/b","path":"p"}}}}`
+	if err := json.Unmarshal([]byte(raw), &p); err != nil || !slices.Equal(p.Books.Writers, []string{"w"}) {
+		t.Fatalf("decode = %v, writers %v", err, p.Books.Writers)
+	}
+}
+
 func TestPlanRoomRefusesAccessConnection(t *testing.T) {
 	files := map[string]string{
 		"connections/team-access.yml": "kind: connection\nversion: 1\nservice: cloudflare-access\ncred: team-token\n",

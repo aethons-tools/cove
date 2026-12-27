@@ -1,6 +1,6 @@
 // The jamkit: file system: a kit's draft on a config branch as a folder
-// (metafore/books/architecture/usage/jam/vscode-kits.md). Reads and writes go to the
-// draft's file API (metafore/books/architecture/usage/jam/kits-drafts.md#file-api); each write is
+// (the architecture book's vscode-kits.md). Reads and writes go to the
+// draft's file API (the architecture book's kits-drafts.md#file-api); each write is
 // conditional on the content this file system last read for that file, so a
 // change made elsewhere (the console, another window) is never overwritten:
 // the save fails and VS Code's own compare resolves it.

@@ -12,7 +12,7 @@ import (
 
 // PluginRev is a plugin's resolution: the commit Jam resolved a model-spec
 // plugin id (such as protophor@aethons-tools) to, and when
-// (metafore/books/architecture/usage/jam/plugin-releases.md).
+// (the architecture book's plugin-releases.md).
 type PluginRev struct {
 	Plugin     string    `json:"plugin"`
 	Commit     string    `json:"commit"`

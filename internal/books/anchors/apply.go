@@ -1,9 +1,8 @@
 package anchors
 
-// apply.go: the edits that ApplyMarks, RemoveMarks and the editing engine
-// make to a page's text, as protophor's requests/apply.js made them: a
-// block's lines go with it, and a blank line keeps blocks apart where it
-// was.
+// apply.go: the edits that settling a mark makes to a page's text, as
+// the book build's request apply made them: a block's lines go with it, and
+// a blank line keeps blocks apart where it was.
 
 import (
 	"regexp"
@@ -21,7 +20,6 @@ type edit struct {
 var (
 	reQuoteLead       = regexp.MustCompile(`^[ \t>]*$`)
 	reQuoteLeadPrefix = regexp.MustCompile(`^[ \t>]*`)
-	reColons          = regexp.MustCompile(`^:+$`)
 	reIndentLead      = regexp.MustCompile(`^[ \t]*`)
 	reEndBlank        = regexp.MustCompile(`^[ \t]*\r?$`)
 	reItemLead        = regexp.MustCompile(`^([-*+]|\d{1,9}[.)])[ \t]+$`)
@@ -229,4 +227,13 @@ func splice(text string, edits []edit) string {
 		at = max(at, e.to)
 	}
 	return b.String() + text[at:]
+}
+
+// lineStart returns the offset of the start of the line at offset at; the
+// first line starts after a byte-order mark.
+func lineStart(text string, at int) int {
+	if i := strings.LastIndexByte(text[:at], '\n'); i >= 0 {
+		return i + 1
+	}
+	return min(at, bomLen(text))
 }

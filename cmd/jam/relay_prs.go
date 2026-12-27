@@ -38,7 +38,7 @@ const prSignalSettle = time.Second
 type prReader any
 
 // prWatcher is the pull request side of a github or gitlab connection's
-// tracker adapter (metafore/books/architecture/usage/jam/pr-watcher.md, as request
+// tracker adapter (the architecture book's pr-watcher.md, as request
 // COV-744 adds it): each poll it reads every open pull request of every
 // unit in the projects that read pull requests with its connection, and of
 // no other unit. For each new review, and for a merge or a close, it

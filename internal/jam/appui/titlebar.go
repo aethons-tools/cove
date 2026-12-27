@@ -44,7 +44,7 @@ type Shell struct {
 	Manual      bool                                 // set by Handler: /app/manual/ serves a manual
 	AdminBadges func(*http.Request) map[string]Badge // nil = none
 	// Scope is a user's app scope, for the Status tab; nil = everything
-	// in scope (metafore/books/architecture/usage/jam/app-scope.md).
+	// in scope (the architecture book's app-scope.md).
 	Scope func(user ident.ID) jam.AppScope
 }
 
@@ -82,7 +82,7 @@ func TitlebarFor(r *http.Request, current string) Titlebar {
 		roles = append(roles, "member")
 		tb.Tabs = append(tb.Tabs, userTabs...)
 		// Books opens the same project as Status
-		// (metafore/books/architecture/usage/jam/books-view.md).
+		// (the architecture book's books-view.md).
 		if project := statusProject(*p.User, sh.Scope); project != "" {
 			at := "/app/user/p/" + url.PathEscape(project)
 			tb.Tabs = append(tb.Tabs, Tab{Key: "status", Label: "Status", Href: at + "/status"}, Tab{Key: "books", Label: "Books", Href: at + "/books"})

@@ -160,20 +160,14 @@ func notReadyReason(snap TreeSnap, rq books.TreeRequest) string {
 	return strings.Join(parts, "; ")
 }
 
-// landTree lands request id: it applies its edits to the as-is pages, stores
-// them, follows each touched book's nav, and rebases the other open requests
-// onto the result. The caller holds the project's books lock and runs Check
-// after. It refuses (409) a request that isn't approved or building, or
-// whose Check isn't ready, or whose edits no longer apply, and then stores
-// nothing.
-func (s *BookRequests) landTree(ctx context.Context, p Project, id string) error {
-	_, _, err := s.landTreeSay(ctx, p, id)
-	return err
-}
-
-// landTreeSay is landTree, and what to say in the work log about what went
-// wrong after the pages were stored ("" for nothing), and the folders of the
-// public books whose pages or nav it changed, in order.
+// landTreeSay lands request id: it applies its edits to the as-is pages,
+// stores them, follows each touched book's nav, and rebases the other open
+// requests onto the result. The caller holds the project's books lock and
+// runs Check after. It refuses (409) a request that isn't approved or
+// building, or whose Check isn't ready, or whose edits no longer apply, and
+// then stores nothing. It answers what to say in the work log about what
+// went wrong after the pages were stored ("" for nothing), and the folders
+// of the public books whose pages or nav it changed, in order.
 func (s *BookRequests) landTreeSay(ctx context.Context, p Project, id string) (string, []string, error) {
 	project := string(p.ID)
 	snap, err := s.readTreeSnap(ctx, p)
@@ -392,7 +386,7 @@ func (s *BookRequests) rebaseOnto(ctx context.Context, project string, old TreeS
 }
 
 // applyDoneTree is applyDone for a request on the block model: under the
-// project's lock it lands request id (landTree), as its unit is done, and
+// project's lock it lands request id (landTreeSay), as its unit is done, and
 // answers what to say in its conversation ("" for nothing): that it applied,
 // or, with tell, why it didn't. A failure to read or store is logged.
 func (s *BookRequests) applyDoneTree(ctx context.Context, p Project, id string, tell bool) string {

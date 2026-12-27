@@ -10,7 +10,7 @@ import (
 
 // statusBoards is the app's userui.StatusSource: a project's board listed
 // from Jam's units (unitBoard), never from its tracker
-// (metafore/books/architecture/usage/jam/status-page.md).
+// (the architecture book's status-page.md).
 type statusBoards struct {
 	st    jam.Store
 	units jam.UnitStore

@@ -18,7 +18,7 @@ var moreRelationsBlocker = tracker.BoardBlocker{Identifier: "more relations than
 
 // unitBoard is a project's tracker.BoardLister over Jam's units: it reads
 // the store, never a tracker, and isn't cached
-// (metafore/books/architecture/usage/jam/status-page.md).
+// (the architecture book's status-page.md).
 type unitBoard struct {
 	units   jam.UnitStore
 	project ident.ID

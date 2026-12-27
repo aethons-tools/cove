@@ -129,7 +129,7 @@ test:
     go test ./...
 
 # build the Jam app bundle jam embeds at /app/user/ (needs Node/npm; see
-# scripts/app.sh and metafore/books/architecture/web-app.md). `just build` runs it when npm is available.
+# scripts/app.sh and the architecture book's web-app.md). `just build` runs it when npm is available.
 app:
     ./scripts/app.sh
 
@@ -138,86 +138,12 @@ app:
 app-dev:
     cd web/app && ../../scripts/npm-ci.sh && npx vite
 
-# build the Jam manual from your working tree into manual/build/site/: the Markdown
-# books in metafore/books/ with the pinned book build, third_party/protophor/ (needs Node/npm; see metafore/books/architecture/protophor.md);
-# `just manual --requests COV-1000` applies and marks those requests (ids, comma-separated, or all)
-[positional-arguments]
-manual *ARGS:
-    scripts/manual-books.sh local "$@"
-
-# build the team site (Released, Next and Goal manuals + architecture book) into manual/build/site/; local branches win;
-# Goal is main with all its requests applied (metafore/books/architecture/manual.md)
-manual-site:
-    scripts/manual-books.sh site
-
-# `just request apply <id>`, `just request remove <id>`, `just request check [--json]` (an error fails it),
-# `just request overlay <page> (<id>... | --all)`: the request commands of the pinned
-# copy of protophor, third_party/protophor/ (protophor.md)
-[positional-arguments]
-request *ARGS:
-    @cd third_party/protophor && ../../scripts/npm-ci.sh >&2
-    @node third_party/protophor/bookbuild/requests/cli.js "$@"
-
-# screenshot a view of the Jam app on mock data into the manual, e.g.
-# `just manual-shot admin/config/projects/acme --selector main --out metafore/books/help/projects/images/x.png`
-# (web/app/src/shots/mocks.ts; flags and refreshing: metafore/books/architecture/manual.md)
+# screenshot a view of the Jam app on mock data (web/app/src/shots/mocks.ts) into a temp file, e.g.
+# `just manual-shot admin/config/projects/acme --selector main --out /tmp/x.png`;
+# then add it to the help book with a request's `add-file` edit
 [positional-arguments]
 manual-shot *ARGS:
     ./scripts/manual-shot.sh "$@"
-
-# measure MDXEditor's Markdown round trip on every book page (COV-900): writes
-# web/app/books-roundtrip-report.md and prints PASS or FAIL; exits 0 either way
-books-roundtrip:
-    cd web/app && ../../scripts/npm-ci.sh && npm run books-roundtrip
-
-# check that book pages come back from MDXEditor as they are, naming each block that
-# doesn't: every page, the pages among PATHS, or `--changed REF` the pages changed since REF
-# (the gate runs that on a change's pages; metafore/books/architecture/manual-mdxeditor.md)
-[positional-arguments]
-books-roundtrip-check *ARGS:
-    scripts/books-roundtrip-check.sh "$@"
-
-# test the pages scripts/books-roundtrip-check.sh picks and what fails it
-test-books-roundtrip-check:
-    bash scripts/books-roundtrip-check.test.sh
-
-# normalize the book pages among PAGES (default every page) to the Markdown MDXEditor
-# writes: each page is written back as MDXEditor gives it back
-[positional-arguments]
-books-roundtrip-write *PAGES:
-    cd web/app && ../../scripts/npm-ci.sh && npm run books-roundtrip -- --write "$@"
-
-# lint the books' prose with Vale (.vale.ini: the Vale, Google and Jam styles), on
-# every Markdown page under metafore/books/, or on the pages among PATHS; errors and warnings fail it
-# (metafore/books/architecture/manual-vale.md). e.g. `just vale metafore/books/architecture/manual.md`
-[positional-arguments]
-vale *PATHS:
-    ./scripts/vale.sh "$@"
-
-# test the pages scripts/vale.sh picks and the alert levels that fail it
-test-vale:
-    bash scripts/vale.test.sh
-
-# build metafore/books/ (team and customer) from the working tree into manual/build/check/
-manual-check:
-    scripts/manual-books.sh check
-
-# test scripts/manual-books.sh: the recipes and the gate on a fixture metafore/books/
-test-manual-books:
-    bash scripts/manual-books.test.sh
-
-# check that standards/ is the exact copy from aethons-tools/jam-config its PIN records
-standards-check:
-    standards/scripts/check.sh
-
-# check that third_party/protophor/ is the exact copy of the protophor release its PIN records; the gate
-# runs it. Move the pin with `scripts/protophor-pin.sh <tag>` (metafore/books/architecture/protophor.md)
-protophor-check:
-    scripts/protophor-check.sh
-
-# test scripts/protophor-pin.sh and scripts/protophor-check.sh on a fixture protophor repository
-test-protophor-pin:
-    bash scripts/protophor-pin.test.sh
 
 # build the Jam VS Code extension's .vsix into web/vscode/dist/jam.vsix (needs Node/npm)
 vscode:
@@ -313,7 +239,7 @@ setup:
 # (put scrape-token, jam-ca.pem and discord-webhook in deploy/monitoring/.local/ first)
 monitoring-up jam_host:
     mkdir -p deploy/monitoring/.local
-    for f in scrape-token jam-ca.pem discord-webhook; do test -s deploy/monitoring/.local/$f || { echo "missing deploy/monitoring/.local/$f (see metafore/books/architecture/usage/jam/monitoring.md)"; exit 1; }; done
+    for f in scrape-token jam-ca.pem discord-webhook; do test -s deploy/monitoring/.local/$f || { echo "missing deploy/monitoring/.local/$f (see the architecture book's monitoring.md)"; exit 1; }; done
     chmod 644 deploy/monitoring/.local/scrape-token deploy/monitoring/.local/jam-ca.pem deploy/monitoring/.local/discord-webhook
     sed 's/@JAM_HOST@/{{jam_host}}/g' deploy/monitoring/prometheus.yml > deploy/monitoring/.local/prometheus.yml
     JAM_HOST={{jam_host}} docker compose -f deploy/monitoring/compose.yml up -d

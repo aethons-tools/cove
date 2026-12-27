@@ -13,7 +13,7 @@ import (
 )
 
 // Books is a project's books and requests in Jam's format: the
-// pages, by their path under metafore/books/, with the open requests'
+// pages, by their path (folder first), with the open requests'
 // marks; the books' other files, by path; the requests, by id; and the
 // ids of the requests whose request.yml can't be read.
 type Books struct {
@@ -110,17 +110,6 @@ type markAnalysis struct {
 	states   map[string]*State
 	// has holds the requests with a mark in a page or a new page.
 	has map[string]bool
-}
-
-// Analyze works out the findings about b's marks and requests, and
-// each request's Check state, by its id (books-requests.md, "The
-// findings"): bad-mark, no-request and self-nested at the error level, and
-// conflict, stale, not-after and after-cycle at the decision level, with
-// the front entries' bad-request. A request's own bad-request findings,
-// from its request.yml, are the caller's, as is dead-link.
-func Analyze(b Books) ([]Problem, map[string]*State) {
-	res := analyzeMarks(b)
-	return res.problems, res.states
 }
 
 // scanMarks returns the marks in b's pages and its requests' new pages,

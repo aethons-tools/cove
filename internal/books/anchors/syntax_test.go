@@ -267,11 +267,12 @@ func walkBlocks(blocks []*Block, fn func(*Block)) {
 	}
 }
 
-// coveBookPages returns the pages of the snapshot of cove's books: its
-// .md files under metafore/books/ except nav.md and changes.md, by path.
+// coveBookPages returns the pages of the snapshot of cove's books (the tree
+// package's copy, whose pages have no protophor anchors): its .md files under
+// metafore/books/ except nav.md and changes.md, by path.
 func coveBookPages(t *testing.T) map[string]string {
 	t.Helper()
-	fsys := tarFS(t, "testdata/cove-metafore.tar.gz")
+	fsys := tarFS(t, "../tree/testdata/cove-metafore.tar.gz")
 	pages := map[string]string{}
 	err := fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".md") || !strings.Contains(p, "metafore/books/") {
@@ -296,8 +297,7 @@ func TestParseSyntaxCoversCovesBooks(t *testing.T) {
 		t.Fatalf("%d pages, want 195", len(pages))
 	}
 	var tables, fenced, tasks, loose int
-	for name, raw := range pages {
-		src := Strip(raw)
+	for name, src := range pages {
 		s := ParseSyntax(src)
 
 		// Every parseText paragraph, heading and table is in the view once,

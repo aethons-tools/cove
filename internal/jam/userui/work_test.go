@@ -16,7 +16,7 @@ import (
 	"github.com/aethons-tools/cove/internal/jam"
 )
 
-// A unit of work's record (metafore/books/architecture/usage/jam/work-units.md):
+// A unit of work's record (the architecture book's work-units.md):
 // GET api/work/{key}, and the rail's work row's state.
 
 func workAs(c *convEnv, p jam.Participant, admin bool, key string) *httptest.ResponseRecorder {
@@ -121,16 +121,8 @@ func TestWorkUnitAPISpec(t *testing.T) {
 	c, cov1, _ := unitsEnv(t)
 	proj, _ := c.st.GetProject("proj")
 	st := books.NewMem(anchors.StripMarks)
-	set := books.Set{Commit: "c1", Requests: []books.Request{
-		{ID: "COV-1", Config: []byte("title: \"Say more\"\nchangelog: \"More\"\n")},
-	}}
-	if _, err := st.Replace(t.Context(), string(proj.ID), set); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.SetRequestState(t.Context(), string(proj.ID), "COV-1", books.Proposed); err != nil {
-		t.Fatal(err)
-	}
-	c.Deps.Books = st
+	switchTree(t, st, string(proj.ID), books.TreeRequest{ID: "COV-1", Title: "Say more", Changelog: "More", State: books.Proposed, Version: 1})
+	c.Deps.Books, c.Deps.Trees = st, st
 	got := decodeAs[WorkUnit](t, workAs(c, c.p, false, string(cov1.ID)))
 	if got.Spec == nil {
 		t.Fatal("COV-1 has no spec")

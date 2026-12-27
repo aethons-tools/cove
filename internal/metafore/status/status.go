@@ -1,6 +1,6 @@
 // Package status is the status view's pure logic: which of seven statuses a
 // ticket is in, what it waits on, and which district of the project's map it
-// stands on (metafore/books/architecture/usage/jam/status-view.md).
+// stands on (the architecture book's status-view.md).
 package status
 
 import (
@@ -61,7 +61,7 @@ type Requests struct {
 	Requests map[string]Request `json:"requests"`
 }
 
-// Map is map.json: metafore/map.yml, as the book build publishes it.
+// Map is map.json: the map.yml the project's map holds, as the status page reads it.
 type Map struct {
 	Title     string     `json:"title"`
 	Districts []District `json:"districts"`

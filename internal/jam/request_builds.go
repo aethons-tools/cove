@@ -12,37 +12,23 @@ import (
 	"github.com/aethons-tools/cove/internal/signal"
 )
 
-// A spec's build is its item and the units under it
-// (metafore/books/architecture/usage/jam/specs.md, "The approval gate"):
+// A spec's build is its item and the units under it (the architecture
+// book's specs.md, "The approval gate"):
 // the Requisitioner holds them while the spec is draft or proposed
 // (HoldingSpec), and the first one to start moves an approved spec to
 // building.
 
 // RequestReader reads one of a project's requests, by its id or by the
-// unit it is the spec of (books.Store).
+// unit it is the spec of (ModelRequests).
 type RequestReader interface {
 	Request(ctx context.Context, project, id string) (books.Request, error)
 	Spec(ctx context.Context, project, unit string) (books.Request, error)
 }
 
-// RequestMover reads and moves a project's requests (books.Store).
+// RequestMover reads and moves a project's requests (ModelRequests).
 type RequestMover interface {
 	RequestReader
 	SetRequestState(ctx context.Context, project, id string, state books.State) (books.Request, error)
-}
-
-// ParentRequest is the spec of u's parent unit (UnitSpec), in the
-// parent's project. ok is false when u has no parent, its parent unit isn't
-// in units, or the parent has no spec.
-func ParentRequest(ctx context.Context, units UnitStore, reqs RequestReader, u UnitState) (rq books.Request, ok bool, err error) {
-	if u.Parent == "" {
-		return books.Request{}, false, nil
-	}
-	parent, ok := units.Unit(u.Parent)
-	if !ok {
-		return books.Request{}, false, nil
-	}
-	return UnitSpec(ctx, reqs, parent)
 }
 
 // Unapproved reports whether a request holds up its build: it is draft or
@@ -53,11 +39,10 @@ func Unapproved(s books.State) bool { return s == books.Draft || s == books.Prop
 // unit under it, is in progress (or already in review).
 type RequestBuilds struct {
 	Units  UnitStore
-	Books  RequestMover     // reads and moves the requests of the store a project's model names (ModelRequests); a marks store alone is right only when no project is on trees
-	Trees  books.TreeReader // reads which projects are on the block model; nil: none is
-	Locks  *BooksLocks      // the projects' books locks, shared with the books' other writers; nil: none taken (the caller holds the project's)
-	Log    *slog.Logger     // nil: discarded
-	Settle time.Duration    // how long a burst of unit signals gathers; 0: unitSignalSettle
+	Books  RequestMover  // reads and moves the requests of the block model's store (ModelRequests)
+	Locks  *BooksLocks   // the projects' books locks, shared with the books' other writers; nil: none taken (the caller holds the project's)
+	Log    *slog.Logger  // nil: discarded
+	Settle time.Duration // how long a burst of unit signals gathers; 0: unitSignalSettle
 }
 
 // unitSignalSettle is how long a burst of unit signals gathers into one
@@ -97,25 +82,19 @@ func (b *RequestBuilds) build(ctx context.Context, item, u UnitState) (bool, err
 	if err != nil || !ok || rq.State != books.Approved {
 		return false, err
 	}
-	// On the block model, Check gates the move: an approved spec with an
-	// error or a dead link, or one Jam hasn't checked, waits
-	// (books-lifecycle.md, "The states").
-	model, err := BooksModel(ctx, b.Trees, string(item.Project))
-	if err != nil {
-		return false, err
-	}
-	if model == books.ModelTree {
-		switch {
-		case rq.Check == nil:
-			b.log().Info("books: spec not building: Jam hasn't checked it", "project", item.Project, "spec", rq.ID, "item", item.Key(), "unit", u.Key())
-			return false, nil
-		case rq.Check.Errors > 0:
-			b.log().Info("books: spec not building: Check has errors", "project", item.Project, "spec", rq.ID, "item", item.Key(), "unit", u.Key())
-			return false, nil
-		case len(rq.Check.DeadLinks) > 0:
-			b.log().Info("books: spec not building: it has dead links", "project", item.Project, "spec", rq.ID, "item", item.Key(), "unit", u.Key())
-			return false, nil
-		}
+	// Check gates the move: an approved spec with an error or a dead
+	// link, or one Jam hasn't checked, waits (books-lifecycle.md, "The
+	// states").
+	switch {
+	case rq.Check == nil:
+		b.log().Info("books: spec not building: Jam hasn't checked it", "project", item.Project, "spec", rq.ID, "item", item.Key(), "unit", u.Key())
+		return false, nil
+	case rq.Check.Errors > 0:
+		b.log().Info("books: spec not building: Check has errors", "project", item.Project, "spec", rq.ID, "item", item.Key(), "unit", u.Key())
+		return false, nil
+	case len(rq.Check.DeadLinks) > 0:
+		b.log().Info("books: spec not building: it has dead links", "project", item.Project, "spec", rq.ID, "item", item.Key(), "unit", u.Key())
+		return false, nil
 	}
 	_, err = b.Books.SetRequestState(ctx, string(item.Project), rq.ID, books.Building)
 	if errors.Is(err, books.ErrState) || errors.Is(err, books.ErrNotFound) {

@@ -3,7 +3,6 @@ package adminui
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/aethons-tools/cove/internal/ident"
@@ -12,10 +11,9 @@ import (
 )
 
 // booksOf fills out's books settings from p, each approver by user name (a
-// removed user by id), and the Books page's repo options.
+// removed user by id).
 func booksOf(store jam.Store, p jam.Project, out *ProjectDetail) {
 	b := p.Books
-	out.Importers = append(out.Importers, b.Importers...)
 	out.Writers = append(out.Writers, b.Writers...)
 	out.Reviewer = b.Reviewer
 	for _, id := range b.Approvers {
@@ -25,13 +23,6 @@ func booksOf(store jam.Store, p jam.Project, out *ProjectDetail) {
 		}
 		out.Approvers = append(out.Approvers, n)
 	}
-	for book, c := range b.Copies {
-		out.Copies[book] = BookCopyRow{Repo: c.Repo, Path: c.Path}
-	}
-	for _, r := range p.Repos {
-		out.RepoNames = append(out.RepoNames, r.Repo)
-	}
-	slices.Sort(out.RepoNames)
 }
 
 // setProjectBooks replaces project's books settings with f, each approver
@@ -39,13 +30,7 @@ func booksOf(store jam.Store, p jam.Project, out *ProjectDetail) {
 // with the other fields' problems, and every other rule is the store's
 // (jam.ProjectBooks).
 func setProjectBooks(store jam.Store, project string, f ProjectBooksSave) error {
-	b := jam.ProjectBooks{Importers: f.Importers, Writers: f.Writers, Reviewer: f.Reviewer}
-	for book, c := range f.Copies {
-		if b.Copies == nil {
-			b.Copies = map[string]jam.BookCopy{}
-		}
-		b.Copies[book] = jam.BookCopy{Repo: c.Repo, Path: c.Path}
-	}
+	b := jam.ProjectBooks{Writers: f.Writers, Reviewer: f.Reviewer}
 	var fe sessionctx.FieldErrors
 	for i, n := range f.Approvers {
 		n = strings.TrimSpace(n)

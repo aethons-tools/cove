@@ -988,17 +988,3 @@ func walkInlines(nodes []*inline, fn func(*inline)) {
 		walkInlines(n.children, fn)
 	}
 }
-
-// allInlines calls fn on every inline node in the page.
-func (t *textTree) allInlines(fn func(*inline)) {
-	for _, nodes := range t.inlines {
-		walkInlines(nodes, fn)
-	}
-	for _, rows := range t.cells {
-		for _, cells := range rows {
-			for _, c := range cells {
-				walkInlines(c, fn)
-			}
-		}
-	}
-}

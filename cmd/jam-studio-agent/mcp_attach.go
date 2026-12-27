@@ -18,7 +18,7 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 )
 
-// Attachments (metafore/books/architecture/usage/jam/attachments.md): send's `attach` uploads files
+// Attachments (the architecture book's attachments.md): send's `attach` uploads files
 // from the studio through Jam (POST /squawks/uploads) and sends their refs;
 // fetch downloads one the session can see (GET /squawks/blobs/{ref}). Bytes
 // leave and enter the studio only through Jam.
@@ -32,7 +32,7 @@ var transfers = &http.Client{}
 
 // isRef reports whether s is a full id of kind k, or a short id of kind k
 // (blb_aa1032) in any case: Jam resolves either
-// (metafore/books/architecture/usage/jam/ids.md).
+// (the architecture book's ids.md).
 func isRef(s string, k ident.Kind) bool {
 	if sk, _, err := ident.ParseShort(s); err == nil {
 		return sk == k

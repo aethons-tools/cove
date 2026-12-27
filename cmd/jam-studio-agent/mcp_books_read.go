@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -12,7 +14,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// The reading tools (metafore/books/architecture/usage/jam/books.md, "The
+// The reading tools (the architecture book's books.md, "The
 // reading tools"): a session reads its project's books, requests, and map
 // from Jam, each tool a GET under /squawks/books/. Each answers Jam's JSON
 // as text.
@@ -24,30 +26,30 @@ const maxBooksBytes = 8 << 20
 var bookRequestRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 
 type bookPagesIn struct {
-	Book string `json:"book,omitempty" jsonschema:"optional book, by its folder under metafore/books/ (such as help) or its name; default every book"`
+	Book string `json:"book,omitempty" jsonschema:"optional book, by its folder (such as help) or its name; default every book"`
 }
 
 type bookReadIn struct {
-	Page     string   `json:"page" jsonschema:"the page's path under metafore/books/, as book_pages gives it, such as help/start/signing-in.md; on the block model, a page id (such as p1a) also names it"`
+	Page     string   `json:"page" jsonschema:"the page's path, folder first, as book_pages gives it, such as help/start/signing-in.md; on the block model, a page id (such as p1a) also names it"`
 	Specs    []string `json:"specs,omitempty" jsonschema:"optional work items whose specs to apply, by tracker key or wrk_ id, such as [COV-1000], or [all] for every open spec (all anywhere in the list means all); default none: the page as-is"`
 	Requests []string `json:"requests,omitempty" jsonschema:"optional: another name for specs, kept until the next release: request ids, such as [COV-1000], or [all]"`
 	IDs      bool     `json:"ids,omitempty" jsonschema:"optional, on the block model: tag each block with its id as {#n...}; keep the tags in a whole page you send to spec_edit"`
 }
 
 type requestReadIn struct {
-	ID string `json:"id" jsonschema:"the request's id, its directory's name under metafore/requests/, such as COV-1000"`
+	ID string `json:"id" jsonschema:"the request's id, such as COV-1000"`
 }
 
 // bookPagePath is /squawks/books/pages/{page}, each segment escaped, or an
 // error the agent reads.
 func bookPagePath(page string) (string, error) {
 	if page == "" {
-		return "", fmt.Errorf("page is required (a path under metafore/books/, from book_pages)")
+		return "", fmt.Errorf("page is required (its path, folder first, from book_pages)")
 	}
 	segs := strings.Split(page, "/")
 	for i, s := range segs {
 		if s == "" || s == "." || s == ".." {
-			return "", fmt.Errorf("%q is not a page path (a path under metafore/books/, from book_pages)", page)
+			return "", fmt.Errorf("%q is not a page path (its path, folder first, from book_pages)", page)
 		}
 		segs[i] = url.PathEscape(s)
 	}
@@ -78,7 +80,7 @@ func (c *messagingClient) booksGet(ctx context.Context, path string, q url.Value
 func addBookReadTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "book_pages",
-		Description: "List your project's books (name, folder, label) and each book's pages: path (under metafore/books/, what book_read takes), label (as a ticket's page: label names it), and title. book narrows it to one book.",
+		Description: "List your project's books (name, folder, label) and each book's pages: path (folder first, what book_read takes), label (as a ticket's page: label names it), and title. book narrows it to one book.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in bookPagesIn) (*mcp.CallToolResult, any, error) {
 		if cfgErr != nil {
 			return nil, nil, cfgErr
@@ -89,7 +91,7 @@ func addBookReadTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "book_read",
-		Description: "Read one of your project's book pages as Markdown, by its path under metafore/books/. Without specs: its as-is text, every spec's mark taken out (each mf-ins with its text; each mf-del keeping its text). With specs (work items, by tracker key or wrk_ id, or [all] for every open spec; all anywhere in the list means all): its text with their specs applied (their mf-ins kept, their mf-del dropped); the specs in their after are applied first, in after order. The answer lists the specs applied, by request id, and those left out and why (conflict, after, errors, cycle); other open specs' marks stay in the text. requests is another name for specs. On the block model a page can be named by its id, ids: true tags each block with its id as {#n...} (at the end of a text block, at the start of a list item, quote or table row, and as a <!-- {#n...} --> line before a list or table; keep the tags in a whole page you send to spec_edit), and specs shows their changes as marks.",
+		Description: "Read one of your project's book pages as Markdown, by its path, folder first, as book_pages gives it. Without specs: its as-is text, every spec's mark taken out (each mf-ins with its text; each mf-del keeping its text). With specs (work items, by tracker key or wrk_ id, or [all] for every open spec; all anywhere in the list means all): its text with their specs applied (their mf-ins kept, their mf-del dropped); the specs in their after are applied first, in after order. The answer lists the specs applied, by request id, and those left out and why (conflict, after, errors, cycle); other open specs' marks stay in the text. requests is another name for specs. On the block model a page can be named by its id, ids: true tags each block with its id as {#n...} (at the end of a text block, at the start of a list item, quote or table row, and as a <!-- {#n...} --> line before a list or table; keep the tags in a whole page you send to spec_edit), and specs shows their changes as marks.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in bookReadIn) (*mcp.CallToolResult, any, error) {
 		if cfgErr != nil {
 			return nil, nil, cfgErr
@@ -116,7 +118,7 @@ func addBookReadTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "request_read",
-		Description: "Read one of your project's requests by its id: its request.yml, its new files' paths under metafore/books/, its lifecycle state and version, its Check state (null when Jam hasn't checked it, or when its request.yml doesn't parse), and its Check findings, as Jam worked them out on the books' last change. On the block model it answers changes and edits.",
+		Description: "Read one of your project's requests by its id: its request.yml, its new files' paths, folder first, its lifecycle state and version, its Check state (null when Jam hasn't checked it, or when its request.yml doesn't parse), and its Check findings, as Jam worked them out on the books' last change. On the block model it answers changes and edits.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in requestReadIn) (*mcp.CallToolResult, any, error) {
 		if cfgErr != nil {
 			return nil, nil, cfgErr
@@ -135,4 +137,27 @@ func addBookReadTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 		}
 		return client.booksGet(ctx, "/squawks/books/map", nil)
 	})
+}
+
+// booksRefusal is Jam's refusal of tool as an error: its status, its
+// reason, and its findings, one a line.
+func booksRefusal(tool string, status int, raw []byte) error {
+	var r struct {
+		Error    string `json:"error"`
+		Findings []struct {
+			File    string `json:"file"`
+			Line    int    `json:"line"`
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"findings"`
+	}
+	if json.Unmarshal(raw, &r) != nil || r.Error == "" {
+		r.Error = strings.TrimSpace(string(raw))
+	}
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "%s refused (%d): %s", tool, status, r.Error)
+	for _, f := range r.Findings {
+		fmt.Fprintf(&sb, "\n%s:%d: %s: %s", f.File, f.Line, f.Code, f.Message)
+	}
+	return errors.New(sb.String())
 }

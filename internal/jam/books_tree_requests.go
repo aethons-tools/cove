@@ -679,7 +679,7 @@ func (s *BookRequests) TreeApprove(ctx context.Context, p Project, w BookWriter,
 		}
 		// The builds take no lock: this holds the project's.
 		if item, ok := s.treeUnit(rq); ok {
-			builds := &RequestBuilds{Units: s.Units, Books: s.specs(), Trees: s.Trees, Log: s.Log}
+			builds := &RequestBuilds{Units: s.Units, Books: s.specs(), Log: s.Log}
 			if err := builds.StartedUnder(ctx, item); err != nil {
 				s.log().Warn("books: moving an approved request to building failed", "project", p.ID, "request", id, "err", err.Error())
 			}

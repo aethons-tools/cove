@@ -271,21 +271,7 @@ func RunTree(t *testing.T, newStore func(t *testing.T) Stores) {
 			t.Errorf("Commit = %q, %v; want %s", c, err, wantCommit)
 		}
 		same(t, "Pages(help)", mustPages(t, s, "help"), wantPages)
-		for name, f := range map[string]func() error{
-			"UpdateRequest": func() error {
-				_, err := s.UpdateRequest(ctx, prj, "COV-1", 1, func(*books.RequestEdit) error { return nil })
-				return err
-			},
-			"Apply":    func() error { _, err := s.Apply(ctx, prj, "COV-1", nil, ""); return err },
-			"SetCheck": func() error { return s.SetCheck(ctx, prj, nil, nil) },
-			"Replace":  func() error { _, err := s.Replace(ctx, prj, fixture("c2")); return err },
-			"CreateRequest": func() error {
-				_, err := s.CreateRequest(ctx, prj, books.Request{ID: "COV-9", Unit: "wrk_9"})
-				return err
-			},
-		} {
-			wantErr(t, name, f(), books.ErrModel)
-		}
+		wantErr(t, "Replace", func() error { _, err := s.Replace(ctx, prj, fixture("c2")); return err }(), books.ErrModel)
 		// The map is shared by both models.
 		m := mustMap(t, s)
 		if _, err := s.SetMap(ctx, prj, []byte("title: Other\ndistricts: []\n"), m.Version); err != nil {

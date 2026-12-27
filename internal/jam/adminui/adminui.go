@@ -82,7 +82,7 @@ type options struct {
 }
 
 // WithKitDraftBuilds turns on kit draft test builds
-// (metafore/books/architecture/usage/jam/kits-drafts.md#test-build): a branch's handlers build its
+// (the architecture book's kits-drafts.md#test-build): a branch's handlers build its
 // own drafts through b.
 func WithKitDraftBuilds(b *jam.KitDraftBuilds) Option {
 	return func(o *options) { o.draftBuilds = b }

@@ -731,6 +731,12 @@ func (p *planner) planProjects() {
 		if f.TeamSite.Present {
 			p.warn("%s: team-site: is ignored: the status view reads the project's books from Jam", o.Key.Path())
 		}
+		if f.BooksImporters.Present {
+			p.warn("%s: books.importers: is ignored: Jam holds the books, and nothing imports them", o.Key.Path())
+		}
+		if f.BooksCopies.Present {
+			p.warn("%s: books.copies: is ignored: Jam holds the books, and nothing exports them", o.Key.Path())
+		}
 		p.upsert(o.Key, o, func(create bool) error { return p.writeProject(f, create) })
 	}
 	p.resolveAcceptSessionsFrom(p.w.Projects[written:], keys)
@@ -846,7 +852,7 @@ func (p *planner) resolveBooks(f *BooksFile) (ProjectBooks, error) {
 	if f == nil {
 		return ProjectBooks{}, nil
 	}
-	b := ProjectBooks{Importers: slices.Clone(f.Importers), Writers: slices.Clone(f.Writers), Reviewer: f.Reviewer, Copies: maps.Clone(f.Copies)}
+	b := ProjectBooks{Writers: slices.Clone(f.Writers), Reviewer: f.Reviewer}
 	for _, n := range f.Approvers {
 		u, ok := p.m.liveUserNamed(n)
 		if !ok {

@@ -3,7 +3,7 @@ package jam
 // github_branch_files.go: committing a file to a branch of a repos: entry's
 // repository with its publish connection (books.md, "Publishing a public
 // book"). It reads the credential and passes the connection's rate-limit gate
-// as GitHubCommits does, but never uses the entry's read-only connection:
+// as a tracker call does, but never uses the entry's read-only connection:
 // contents: write also allows pushing to main.
 //
 // A branch, not a release asset: a repository with immutable releases locks a
@@ -275,3 +275,7 @@ func ghErrorDetails(errs []json.RawMessage) string {
 	}
 	return strings.Join(out, "; ")
 }
+
+// errRepoConnection is a repos: entry whose connection isn't a live github
+// connection: a configuration problem, not GitHub's.
+var errRepoConnection = errors.New("not a live github connection")

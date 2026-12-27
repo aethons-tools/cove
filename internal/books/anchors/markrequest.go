@@ -1,7 +1,7 @@
 package anchors
 
 // markrequest.go: a request's request.yml in the marks model
-// (books-requests.md, "A request's fields"): the fields protophor's has,
+// (books-requests.md, "A request's fields"): the fields the book build's requests had,
 // with no slots, removes holding the id of a page's revision, and front
 // entries holding the field's as-is value (was) in place of its hash.
 
@@ -23,15 +23,15 @@ type MarkRequest struct {
 	Standing  bool
 	// After lists the ids of the requests this one is written against.
 	After []string
-	// Removes lists the pages the request removes, by their path under
-	// metafore/books/, each with the id of the page's revision it was
+	// Removes lists the pages the request removes, by their path
+	// (folder first), each with the id of the page's revision it was
 	// written against.
 	Removes []PageRevision
 	// Front lists the front-matter fields the request changes, in
 	// request.yml's order.
 	Front []FrontChange
 	// Files maps each new file in the request's directory, by its path
-	// under metafore/books/, to its content.
+	// (folder first), to its content.
 	Files map[string]string
 }
 
@@ -272,14 +272,14 @@ func WriteMarkRequest(r *MarkRequest) (string, error) {
 		for _, p := range problems {
 			reasons = append(reasons, p.Message)
 		}
-		return "", refusal("WriteMarkRequest", id, reasons...)
+		return "", refused(id, reasons)
 	}
 	if differs := markRequestDifferences(r, back); len(differs) > 0 {
 		var reasons []string
 		for _, f := range differs {
 			reasons = append(reasons, f+" doesn't read back as it was given")
 		}
-		return "", refusal("WriteMarkRequest", id, reasons...)
+		return "", refused(id, reasons)
 	}
 	return out, nil
 }
@@ -317,4 +317,9 @@ func markRequestDifferences(r, back *MarkRequest) []string {
 		}
 	}
 	return differs
+}
+
+// refused is WriteMarkRequest's error for request id: why it can't write it.
+func refused(id string, reasons []string) error {
+	return fmt.Errorf("WriteMarkRequest %s: refused: %s", id, strings.Join(reasons, "; "))
 }

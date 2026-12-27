@@ -16,7 +16,7 @@ import (
 
 // Merge requests, their approvals, and their head pipeline, as the PR
 // watcher reads them
-// (metafore/books/architecture/usage/jam/pr-watcher.md#what-it-reads, as
+// (the architecture book's pr-watcher.md#what-it-reads, as
 // request COV-744 adds it): any project on the instance the token can
 // read, not only the tracker's.
 

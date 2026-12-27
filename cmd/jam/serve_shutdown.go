@@ -20,12 +20,24 @@ const buildShutdownWait = 15 * time.Second
 // background job) stays ignored.
 func shutdownSignals() <-chan os.Signal {
 	c := make(chan os.Signal, 2)
+	signal.Notify(c, shutdownSignalSet()...)
+	return c
+}
+
+// shutdownSignalSet is SIGTERM, and SIGINT unless it was ignored when serve
+// started.
+func shutdownSignalSet() []os.Signal {
 	sigs := []os.Signal{syscall.SIGTERM}
 	if !signal.Ignored(os.Interrupt) {
 		sigs = append(sigs, os.Interrupt)
 	}
-	signal.Notify(c, sigs...)
-	return c
+	return sigs
+}
+
+// shutdownContext is a context that the shutdown signals cancel, for a long
+// step of serve's start; stop releases it.
+func shutdownContext() (ctx context.Context, stop context.CancelFunc) {
+	return signal.NotifyContext(context.Background(), shutdownSignalSet()...)
 }
 
 // stopBuildsOnSignal waits for a shutdown signal, then cancels the kit draft

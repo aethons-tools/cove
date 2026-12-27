@@ -481,25 +481,15 @@ type Project struct {
 }
 
 // ProjectBooks is a project's books settings (books-lifecycle.md, "Who may
-// do what"; books-copy.md, "Settings"). Importers are the roles, by name,
-// whose sessions may import the project's books into Jam; Writers the roles
-// whose sessions may write requests and edit the map; Reviewer the role Jam
-// asks for a review when a request is proposed ("" = none); Approvers the
-// members, by user id, who may approve, apply and remove requests; Copies
-// each book's generated copy, by the book's folder. nil = none.
+// do what"). Writers are the roles, by name, whose sessions may write
+// requests and edit the map; Reviewer the role Jam asks for a review when a
+// request is proposed ("" = none); Approvers the members, by user id, who may
+// approve, apply and remove requests. nil = none. Stored JSON from before
+// importers and copies were retired still loads: the keys are dropped.
 type ProjectBooks struct {
-	Importers []string            `json:"importers,omitempty"`
-	Writers   []string            `json:"writers,omitempty"`
-	Reviewer  string              `json:"reviewer,omitempty"`
-	Approvers []ident.ID          `json:"approvers,omitempty"`
-	Copies    map[string]BookCopy `json:"copies,omitempty"`
-}
-
-// BookCopy is where Jam writes a book's generated copy: Repo, one of the
-// project's repos (owner/name), and Path, a clean relative folder in it.
-type BookCopy struct {
-	Repo string `json:"repo" yaml:"repo"`
-	Path string `json:"path" yaml:"path"`
+	Writers   []string   `json:"writers,omitempty"`
+	Reviewer  string     `json:"reviewer,omitempty"`
+	Approvers []ident.ID `json:"approvers,omitempty"`
 }
 
 // ProjectRepo is one of a project's GitHub repositories: owner/name, the github connection whose

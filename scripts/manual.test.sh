@@ -77,6 +77,8 @@ cat >"$WORK/leak-area.json" <<'JSON'
 JSON
 echo '{"pages":[]}' >"$WORK/empty.json"
 echo 'not json' >"$WORK/bad.json"
+# A file jam can't decode: jam would serve no manual.
+echo '{"pages":[{"id":"p1","path":"help/a.md","blocks":[]}],"files":{"img/a.png":"not base64!"}}' >"$WORK/badfile.json"
 
 out="$WORK/out"
 # fresh: an out dir with .keep and a book.json from an earlier run.
@@ -165,7 +167,7 @@ assert_eq "download fails, required: exit" 1 "$rc"
 assert_eq "download fails, required: out unchanged" "$before" "$(snap)"
 
 # --- bad export ---
-for f in bad empty; do
+for f in bad empty badfile; do
   fresh
   before="$(snap)"
   run MANUAL_FILE="$WORK/$f.json" MANUAL_REQUIRED=1
@@ -196,7 +198,7 @@ if grep -Fq 'bash scripts/manual.sh' "$root/.goreleaser.yaml"; then
 else
   bad "goreleaser doesn't run manual.sh"
 fi
-if grep -Eq 'npm|manual-books\.sh|curl|JAM_URL' "$SCRIPT"; then bad "manual.sh mentions npm, manual-books.sh, curl or JAM_URL"; else ok "manual.sh needs no npm, curl or Jam"; fi
+if grep -Eq 'npm|curl|JAM_URL' "$SCRIPT"; then bad "manual.sh mentions npm, curl or JAM_URL"; else ok "manual.sh needs no npm, curl or Jam"; fi
 if grep -Fq 'contents/help.json?ref=books-export' "$SCRIPT"; then
   ok "manual.sh reads the books-export branch"
 else
@@ -231,7 +233,6 @@ done
 if printf '%s\n' "$pubstep" | grep -Fq 'cp internal/jam/uiassets/manual/book.json dist/help.json'; then ok "publish copies book.json to help.json"; else bad "publish doesn't copy book.json to dist/help.json"; fi
 if printf '%s\n' "$pubstep" | grep -Fq 'dist/help.json' && printf '%s\n' "$pubstep" | sed -n '/gh release create/,$p' | grep -Fq 'dist/help.json'; then ok "gh release create lists dist/help.json"; else bad "gh release create doesn't list dist/help.json"; fi
 if grep -Fq '/jam/released/' "$rel"; then bad "release.yml still seds /jam/released/"; else ok "release.yml has no /jam/released/ sed"; fi
-if grep -Fq 'third_party/protophor' "$rel"; then bad "release.yml mentions third_party/protophor"; else ok "release.yml has no third_party/protophor"; fi
 if printf '%s\n%s\n%s\n' "$snapstep" "$relstep" "$pubstep" | grep -Eq 'curl|JAM_URL'; then bad "build or publish steps reach Jam (curl or JAM_URL)"; else ok "build and publish steps don't reach Jam"; fi
 if grep -Fq protophor "$root/.github/release-filters.yml"; then bad "release-filters.yml mentions protophor"; else ok "release-filters.yml has no protophor"; fi
 

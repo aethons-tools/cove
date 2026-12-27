@@ -1,7 +1,6 @@
 package anchors
 
 import (
-	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -51,7 +50,7 @@ func TestReadFrontValues(t *testing.T) {
 	}
 }
 
-// Each kind of entry, on each YAML form, applied: every other byte of the
+// Each kind of entry, on each YAML form, overlaid: every other byte of the
 // page stays as it was.
 func TestApplyFrontEntries(t *testing.T) {
 	for _, c := range []struct {
@@ -81,16 +80,6 @@ func TestApplyFrontEntries(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			c.entry.Page = "help/start.md"
 			b := frontBooks(map[string]string{"help/start.md": frontTestPage}, requestWith(t, "COV-1", []FrontChange{c.entry}))
-			if problems, states := Analyze(b); len(problems) > 0 || !states["COV-1"].Ready {
-				t.Fatalf("problems = %+v, state = %+v", problems, states["COV-1"])
-			}
-			res, err := ApplyMarks(b, "COV-1")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := res.Written["help/start.md"]; got != c.want {
-				t.Errorf("applied:\n%s\nwant:\n%s", got, c.want)
-			}
 			o := OverlayMarks(b, []string{"COV-1"})
 			if got := o.Pages["help/start.md"]; got != c.want {
 				t.Errorf("overlaid:\n%s\nwant:\n%s", got, c.want)
@@ -212,109 +201,9 @@ func TestParseFrontProblems(t *testing.T) {
 	}
 }
 
-// Each finding a front entry can have, and what it does to the request's
-// state.
-func TestFrontFindings(t *testing.T) {
-	page := "help/start.md"
-	summary := `"Old: the summary."`
-	change := func(was, text string) FrontChange {
-		return FrontChange{Page: page, Field: "summary", Was: ptr(was), Text: ptr(text)}
-	}
-	for _, c := range []struct {
-		name     string
-		requests map[string][]FrontChange
-		after    map[string][]string
-		removes  bool
-		newPage  bool
-		want     []string // code COV-n field
-		check    func(map[string]*State) bool
-	}{
-		{name: "a removed page", requests: map[string][]FrontChange{"COV-1": {change(summary, "x")}}, removes: true,
-			want: []string{"bad-request COV-1 summary"}},
-		{name: "a new page", requests: map[string][]FrontChange{"COV-1": {change(summary, "x")}}, newPage: true,
-			want: []string{"bad-request COV-1 summary"}},
-		{name: "adding a field the page has", requests: map[string][]FrontChange{"COV-1": {{Page: page, Field: "owns", Text: ptr("y")}}},
-			want: []string{"bad-request COV-1 owns"}},
-		{name: "a changed value", requests: map[string][]FrontChange{"COV-1": {change("other", "x")}},
-			want: []string{"stale COV-1 summary"},
-			check: func(s map[string]*State) bool {
-				return reflect.DeepEqual(s["COV-1"].Stale, []Stale{{Page: page, Field: "summary"}}) && !s["COV-1"].Ready
-			}},
-		{name: "a field gone", requests: map[string][]FrontChange{"COV-1": {{Page: page, Field: "gone", Was: ptr(summary)}}},
-			want: []string{"stale COV-1 gone"},
-			check: func(s map[string]*State) bool {
-				return reflect.DeepEqual(s["COV-1"].Stale, []Stale{{Page: page, Field: "gone"}})
-			}},
-		{name: "a page gone", requests: map[string][]FrontChange{"COV-1": {{Page: "help/gone.md", Field: "summary", Was: ptr(summary)}}},
-			want: []string{"stale COV-1 summary"}},
-		{name: "two requests on one field", requests: map[string][]FrontChange{"COV-1": {change(summary, "x")}, "COV-2": {change(summary, "y")}},
-			want: []string{"conflict COV-1 summary", "conflict COV-2 summary"},
-			check: func(s map[string]*State) bool {
-				return slices.Equal(s["COV-1"].Conflicts, []string{"COV-2"}) && slices.Equal(s["COV-2"].Conflicts, []string{"COV-1"})
-			}},
-		{name: "two requests on two fields", requests: map[string][]FrontChange{"COV-1": {change(summary, "x")}, "COV-2": {{Page: page, Field: "owns", Was: ptr("x")}}},
-			check: func(s map[string]*State) bool { return s["COV-1"].Ready && s["COV-2"].Ready }},
-		{name: "after, over the earlier text", requests: map[string][]FrontChange{"COV-1": {change(summary, "x")}, "COV-2": {change("x", "y")}},
-			after: map[string][]string{"COV-2": {"COV-1"}},
-			check: func(s map[string]*State) bool {
-				return s["COV-1"].Ready && slices.Equal(s["COV-2"].BlockedBy, []string{"COV-1"})
-			}},
-		{name: "a chain of after", requests: map[string][]FrontChange{
-			"COV-1": {change(summary, "x")}, "COV-2": {change("x", "y")}, "COV-3": {change("y", "z")}},
-			after: map[string][]string{"COV-2": {"COV-1"}, "COV-3": {"COV-2"}},
-			check: func(s map[string]*State) bool {
-				return s["COV-1"].Ready && len(s["COV-3"].Conflicts) == 0 && len(s["COV-3"].Stale) == 0
-			}},
-		{name: "a chain of after, the middle on another field", requests: map[string][]FrontChange{
-			"COV-1": {change(summary, "x")}, "COV-2": {{Page: page, Field: "owns", Was: ptr("x")}}, "COV-3": {change("x", "z")}},
-			after: map[string][]string{"COV-2": {"COV-1"}, "COV-3": {"COV-2"}},
-			check: func(s map[string]*State) bool { return s["COV-1"].Ready && len(s["COV-3"].Stale) == 0 }},
-		{name: "after, over the as-is text", requests: map[string][]FrontChange{"COV-1": {change(summary, "x")}, "COV-2": {change(summary, "y")}},
-			after: map[string][]string{"COV-2": {"COV-1"}},
-			want:  []string{"stale COV-2 summary"}},
-		{name: "after, adding a field the earlier deletes", requests: map[string][]FrontChange{
-			"COV-1": {{Page: page, Field: "owns", Was: ptr("x")}}, "COV-2": {{Page: page, Field: "owns", Text: ptr("z")}}},
-			after: map[string][]string{"COV-2": {"COV-1"}}},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			b := frontBooks(map[string]string{page: frontTestPage})
-			for id, front := range c.requests {
-				r := requestWith(t, id, front, c.after[id]...)
-				if c.removes {
-					r.Removes = []PageRevision{{Page: page, Revision: PageRevisionID(frontTestPage)}}
-				}
-				if c.newPage {
-					r.Files[page] = "# New\n"
-					delete(b.Pages, page)
-				}
-				b.Requests[id] = r
-			}
-			problems, states := Analyze(b)
-			var got []string
-			for _, p := range problems {
-				got = append(got, p.Code+" "+p.Req+" "+p.Field)
-			}
-			if !slices.Equal(got, c.want) {
-				t.Fatalf("findings = %q, want %q\n%+v", got, c.want, problems)
-			}
-			for _, p := range problems {
-				if p.Level == "error" && states[p.Req].Errors == 0 {
-					t.Errorf("%s leaves %s no errors", p.Code, p.Req)
-				}
-			}
-			if c.check != nil && !c.check(states) {
-				for id, s := range states {
-					t.Errorf("%s: %+v", id, *s)
-				}
-			}
-		})
-	}
-}
-
-// A request after another that changes the same field applies over the
-// earlier one's text, in OverlayMarks and in ApplyMarks; and ApplyMarks
-// refuses a stale front entry.
-func TestFrontAfterApplies(t *testing.T) {
+// A request after another that changes the same field overlays over the
+// earlier one's text.
+func TestFrontAfterOverlays(t *testing.T) {
 	page := "help/start.md"
 	b := frontBooks(map[string]string{page: frontTestPage},
 		requestWith(t, "COV-1", []FrontChange{{Page: page, Field: "summary", Was: ptr(`"Old: the summary."`), Text: ptr("first")}}),
@@ -323,20 +212,5 @@ func TestFrontAfterApplies(t *testing.T) {
 	o := OverlayMarks(b, []string{"COV-2"})
 	if !slices.Equal(o.Applied, []string{"COV-1", "COV-2"}) || o.Pages[page] != want {
 		t.Fatalf("overlay applied %q:\n%s", o.Applied, o.Pages[page])
-	}
-	res, err := ApplyMarks(b, "COV-1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	b.Pages[page] = res.Written[page]
-	delete(b.Requests, "COV-1")
-	if res, err = ApplyMarks(b, "COV-2"); err != nil || res.Written[page] != want {
-		t.Fatalf("applying COV-2: %v\n%s", err, res.Written[page])
-	}
-	b.Pages[page] = frontTestPage
-	_, err = ApplyMarks(b, "COV-2")
-	var refused *Refusal
-	if !errors.As(err, &refused) || !slices.Equal(refused.Reasons, []string{"its front entry for summary in help/start.md is stale: the field has changed or is gone"}) {
-		t.Fatalf("applying a stale entry: %v", err)
 	}
 }

@@ -10,7 +10,7 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 )
 
-// A work item's spec (metafore/books/architecture/usage/jam/specs.md): a
+// A work item's spec (the architecture book's specs.md): a
 // request is the spec of the unit it is on (books.Request.Unit), the unit
 // whose key is its id. The spec's approval gates the item and every item
 // under it, and the first of them to start moves an approved spec to
@@ -66,7 +66,7 @@ func UnitSpec(ctx context.Context, reqs RequestReader, u UnitState) (rq books.Re
 // SpecCache is a RequestReader that reads each spec once: one pass's
 // specs by unit (Spec), and the requests by id that UnitSpec falls back to
 // (Request), kept in memory for the pass, so a pass over many units that
-// share parents (HoldingSpec, buildsFor) reads each from the store once.
+// share parents (HoldingSpec) reads each from the store once.
 // A read that fails isn't kept. Make one per pass: it doesn't see a change
 // to a request made after it read it.
 type SpecCache struct {
@@ -163,7 +163,7 @@ func HoldingSpec(ctx context.Context, units UnitStore, reqs RequestReader, u Uni
 }
 
 // SpecIDs is the ids of the requests items name, in project, for a tool
-// that takes items (book_read, book_export): an item that names a unit of
+// that takes items (book_read): an item that names a unit of
 // project's with a spec, that spec's id; any other, as a request's id.
 func SpecIDs(ctx context.Context, units UnitStore, reqs RequestReader, project ident.ID, items []string) ([]string, error) {
 	out := make([]string, len(items))

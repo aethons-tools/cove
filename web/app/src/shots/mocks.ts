@@ -20,7 +20,6 @@ import type { KitsResponse } from "../admin/api/types";
 import type { ChannelLog, Dashboard, Health, SearchResult } from "../admin/api/types";
 import type { ChainRow, MemberRow, ProjectsResponse, SquawkRow, UserDetail, UserRow, UsersResponse } from "../admin/api/types";
 import { treeShotPages, treeShotRequest, treeShotView } from "../books/tree/fixtures";
-import { booksEditPage, booksEditRequests, booksEditView } from "../books/edit/fixtures";
 import { jamMap } from "../status/model/fixture";
 import type { StatusTicket, StatusView } from "../api/types";
 import boardRelease from "./board-release.json";
@@ -487,7 +486,7 @@ const acmeChains = [acmeDefaultChain, chainRow("infra", [[["user:carol", "user:s
 const acmeProject = project({ chatService: "disc", context: filledContext, members: acmeMembers, roles: 2, agents: 5, liveAgents: 3,
   rooms: [{ name: "eng", connection: "disc", kind: "discord", ref: "1188190033", postOnly: false },
     { name: "ops", connection: "acme-linear", kind: "linear", ref: "ACME-1", postOnly: false }],
-  escalation: acmeChains, defaultChain: acmeDefaultChain, inUseBy: "3 member(s)", acceptSessionsFrom: ["executive"], importers: ["editor"] });
+  escalation: acmeChains, defaultChain: acmeDefaultChain, inUseBy: "3 member(s)", acceptSessionsFrom: ["executive"], writers: ["editor"] });
 const squawk = (at: string, from: string, fromId: string, channel: string, body: string): SquawkRow => ({ at, from, fromId, fromShortId: "",
   agentId: fromId.startsWith("ses_") ? fromId : "", channel, channelId: "chn_" + channel, channelShortId: "", project: "acme", body, plain: false, to: [] });
 const acmeSquawks = [
@@ -782,13 +781,9 @@ export const mocks: Record<string, unknown> = {
   "GET /app/user/api/conversations/chn_acme51": acme51Log,
   "GET /app/user/api/conversations/chn_acme51/presence": { sessions: [] },
   "POST /app/user/api/conversations/chn_acme51/read": {},
-  // A request in edit mode in the Books view (help/projects/change-a-book.md).
-  "GET /app/user/api/projects/acme/books": booksEditView,
-  "GET /app/user/api/projects/acme/books/help/pages/concepts/books.md": booksEditPage,
   "GET /app/user/api/projects/acme/status": acmeStatus,
   // A tree project's Books view (acme-tree: help/concepts/books.md at ?v=COV-1000).
   "GET /app/user/api/projects/acme-tree/books": treeShotView,
   ...Object.fromEntries(Object.entries(treeShotPages).map(([k, v]) => [`GET /app/user/api/projects/acme-tree/books/pages/${k}`, v])),
   "GET /app/user/api/projects/acme-tree/books/requests/COV-1000": treeShotRequest,
-  ...Object.fromEntries(booksEditRequests.map((r) => [`GET /app/user/api/projects/acme/books/requests/${r.id}`, r])),
 };

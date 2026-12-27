@@ -9,7 +9,7 @@ import (
 
 // Adapter is a connection's tracker adapter: the one piece of Jam that reads
 // a tracker into unit events and pushes Jam's transitions back
-// (metafore/books/architecture/usage/jam/tracker-adapters.md). The Linear,
+// (the architecture book's tracker-adapters.md). The Linear,
 // GitHub Issues and GitLab Issues clients implement it; the comment relay's
 // calls stay on the same client.
 type Adapter interface {

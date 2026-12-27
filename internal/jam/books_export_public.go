@@ -356,7 +356,11 @@ func (m *ManualPublisher) export(ctx context.Context, p Project, folder string) 
 	if err != nil {
 		return PublicBookExport{}, err
 	}
-	if model != books.ModelTree {
+	switch model {
+	case ModelNone:
+		return PublicBookExport{}, books.ErrNotFound
+	case books.ModelTree:
+	default:
 		return PublicBookExport{}, errNotTree
 	}
 	var out PublicBookExport

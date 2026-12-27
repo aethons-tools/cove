@@ -7,7 +7,7 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 )
 
-// Ids in the admin plane (metafore/books/architecture/usage/jam/ids.md): the
+// Ids in the admin plane (the architecture book's ids.md): the
 // `jam` command resolves a short id it is given, and looks up the short ids of
 // the things its tables show. Only the store's kinds: the command shows no
 // attachment or whiteboard.

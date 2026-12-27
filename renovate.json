@@ -10,11 +10,6 @@
   "postUpdateOptions": ["gomodTidy"],
   "packageRules": [
     {
-      "description": "third_party/protophor/ is an exact copy of a protophor release (scripts/protophor-pin.sh; just protophor-check fails any edit): its packages move only with the pin, never by Renovate. Renovate's default ignorePaths covers vendor/, not third_party/.",
-      "matchFileNames": ["third_party/**"],
-      "enabled": false
-    },
-    {
       "description": "One PR for every minor, patch, pin and digest update. Before the named groups below (ubuntu noble base, docker engine), so they override its groupName and stay separate; majors keep their own PRs.",
       "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
       "groupName": "all non-major dependencies",
@@ -83,7 +78,7 @@
       "enabled": false
     },
     {
-      "description": "The Jam app's TypeScript stays below 6.1: typescript-eslint (its lint) supports only typescript >=4.8.4 <6.1.0, so a TypeScript 7 bump fails the gate's `npm run check`. Move the ceiling with typescript-eslint's peer range (metafore/books/architecture/web-app.md).",
+      "description": "The Jam app's TypeScript stays below 6.1: typescript-eslint (its lint) supports only typescript >=4.8.4 <6.1.0, so a TypeScript 7 bump fails the gate's `npm run check`. Move the ceiling with typescript-eslint's peer range (the architecture book's web-app.md).",
       "matchManagers": ["npm"],
       "matchFileNames": ["web/app/package.json"],
       "matchPackageNames": ["typescript"],

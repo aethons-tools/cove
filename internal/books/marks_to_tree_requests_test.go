@@ -1,13 +1,10 @@
 package books_test
 
 import (
-	"archive/tar"
-	"bytes"
 	"compress/gzip"
 	"encoding/base64"
-	"io"
+	"encoding/json"
 	"os"
-	"path"
 	"reflect"
 	"sort"
 	"strings"
@@ -283,74 +280,24 @@ func TestMarksToTreeClosedRequests(t *testing.T) {
 	}
 }
 
-// coveSnapshot is the cove repository's metafore as a marks Set, as ConvertSet
-// makes it: tree/testdata/cove-metafore.tar.gz (a copy of anchors'). When
-// phase 6 removes ConvertSet, this reads a frozen testdata/cove-marks.json.gz
-// instead.
+// coveSnapshot is the cove repository's metafore as a marks Set, frozen as
+// testdata/cove-marks.json.gz (the JSON of the Set, Map nil).
 func coveSnapshot(t *testing.T) books.Set {
 	t.Helper()
-	raw, err := os.ReadFile("tree/testdata/cove-metafore.tar.gz")
+	f, err := os.Open("testdata/cove-marks.json.gz")
 	if err != nil {
 		t.Fatal(err)
 	}
-	zr, err := gzip.NewReader(bytes.NewReader(raw))
+	defer f.Close()
+	zr, err := gzip.NewReader(f)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var set books.Set
-	folders := map[string]*books.BookFiles{}
-	reqs := map[string]*books.Request{}
-	tr := tar.NewReader(zr)
-	for {
-		h, err := tr.Next()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		if h.Typeflag != tar.TypeReg {
-			continue
-		}
-		data, err := io.ReadAll(tr)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if rest, ok := strings.CutPrefix(h.Name, "metafore/books/"); ok {
-			folder, p, _ := strings.Cut(rest, "/")
-			b := folders[folder]
-			if b == nil {
-				b = &books.BookFiles{Book: books.Book{Name: folder, Folder: folder}}
-				folders[folder] = b
-			}
-			if p == books.BookConfigFile {
-				b.Config = data
-			} else {
-				b.Files = append(b.Files, books.File{Path: p, Data: data})
-			}
-		} else if rest, ok := strings.CutPrefix(h.Name, "metafore/requests/"); ok {
-			id, p, _ := strings.Cut(rest, "/")
-			r := reqs[id]
-			if r == nil {
-				r = &books.Request{ID: id, Unit: "wrk_" + id, State: books.Approved, Version: 1}
-				reqs[id] = r
-			}
-			if p == books.RequestConfigFile {
-				r.Config = data
-			} else {
-				r.Files = append(r.Files, books.File{Path: path.Clean(p), Data: data})
-			}
-		}
+	if err := json.NewDecoder(zr).Decode(&set); err != nil {
+		t.Fatal(err)
 	}
-	for _, b := range folders {
-		set.Books = append(set.Books, *b)
-	}
-	sort.Slice(set.Books, func(i, j int) bool { return set.Books[i].Folder < set.Books[j].Folder })
-	for _, r := range reqs {
-		set.Requests = append(set.Requests, *r)
-	}
-	out, _ := books.ConvertSet(set)
-	return out
+	return set
 }
 
 func TestMarksToTreeCoveSnapshot(t *testing.T) {

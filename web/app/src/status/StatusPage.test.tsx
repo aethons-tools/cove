@@ -7,10 +7,11 @@ import { createMemoryRouter, RouterProvider, useLocation } from "react-router";
 import { http, HttpResponse } from "msw";
 import { server } from "../test/server";
 import { theme } from "../theme";
-import type { BookPage, BookRequest, BooksView, Conversation, RailResponse, SessionActivity, SessionCard, StatusBlocker, StatusTicket, StatusView } from "../api/types";
+import type { Conversation, RailResponse, SessionActivity, SessionCard, StatusBlocker, StatusTicket, StatusView } from "../api/types";
 import { Status } from "../routes/Status";
 import { BootContext } from "../BootContext";
 import { boot } from "../test/render";
+import { treePages, treeView } from "../books/tree/fixtures";
 import { serveTree } from "../books/tree/serve";
 
 const ticket = (identifier: string, status: string, over: Partial<StatusTicket> = {}): StatusTicket => ({
@@ -483,59 +484,31 @@ describe("the status view", () => {
 });
 
 describe("the status view's Board", () => {
-  const check = { ready: true, conflicts: [], stale: [], blockedBy: [], notAfter: [], deadLinks: [], errors: 0 };
-  const cardText = "# Session cards\n\n:::mf-del{req=COV-9}\nOld words.\n:::\n:::mf-ins{req=COV-9}\nNew words.\n:::\n\nMore.\n";
-  const books: BooksView = {
-    model: "marks",
-    project: "jam", commit: "b86eb3b1",
-    books: [{
-      folder: "architecture", name: "architecture", title: "Architecture", label: "arch/",
-      nav: [{ path: "nav.md", text: "* [Overview](index.md)\n* [](usage/jam/session-card.md)\n" }],
-      pages: [
-        { path: "index.md", label: "arch/index", title: "Overview" },
-        { path: "usage/jam/session-card.md", label: "arch/usage/jam/session-card", title: "Session cards" },
-      ],
-    }],
-    requests: [{ id: "COV-9", title: "Say more", state: check }],
-  };
-  const pages: Record<string, BookPage> = {
-    "index.md": { book: "architecture", path: "index.md", label: "arch/index", title: "Overview", text: "# Overview\n\nThe start.\n", asIs: "# Overview\n\nThe start.\n", revisions: [], requests: [] },
-    "usage/jam/session-card.md": {
-      book: "architecture", path: "usage/jam/session-card.md", label: "arch/usage/jam/session-card", title: "Session cards",
-      text: cardText, asIs: "# Session cards\n\nOld words.\n\nMore.\n", revisions: [], requests: [{ id: "COV-9", title: "Say more", state: check }],
-    },
-  };
-  const request: BookRequest = {
-    id: "COV-9", title: "Say more", state: check, lifecycle: "draft", version: 1, findings: [], moves: [],
-    config: "title: Say more\nchangelog: x\n", files: [],
-  };
-  // serveBooks answers the books API; it returns the paths asked for.
-  function serveBooks() {
+  // The tree project's books, with the Books page labeled as COV-3's page.
+  const cardLabel = "arch/usage/jam/session-card";
+  const serveBooks = () => {
+    const pages = Object.fromEntries(Object.entries(treePages).map(([k, v]) =>
+      [k, k.startsWith("p3?") ? { ...v, page: { ...v.page, label: cardLabel }, ...(v.overlay && { overlay: { ...v.overlay, label: cardLabel } }) } : v]));
+    const view = { ...treeView, pages: treeView.pages.map((p) => (p.id === "p3" ? { ...p, label: cardLabel } : p)) };
     const asked: string[] = [];
-    server.use(
-      http.get("/app/user/api/projects/jam/books", () => {
-        asked.push("books");
-        return HttpResponse.json(books);
-      }),
-      http.get("/app/user/api/projects/jam/books/requests/:id", () => HttpResponse.json(request)),
-      http.get("/app/user/api/projects/jam/books/architecture/pages/*", ({ request: r }) => {
-        const p = pages[decodeURIComponent(new URL(r.url).pathname.split("/pages/")[1]!)];
-        return p ? HttpResponse.json(p) : HttpResponse.json({ error: "no such page" }, { status: 404 });
-      }),
-    );
+    serveTree({ view, pages });
+    server.use(http.get("/app/user/api/projects/jam/books", () => {
+      asked.push("books");
+      return HttpResponse.json(view);
+    }));
     return asked;
-  }
+  };
   const board = () => document.querySelector<HTMLElement>(".status-view .board")!;
   const toBoard = async (user: ReturnType<typeof userEvent.setup>) => {
     await screen.findByRole("group", { name: "Jam map" });
     await user.click(screen.getByRole("button", { name: "Board" }));
-    await within(board()).findByText("The start.");
+    await within(board()).findByText("Old words.");
   };
   const chats = () => screen.getByRole("complementary", { name: "Agents" });
 
   it("shows the Books view in the map's place, with the chats over it", async () => {
-    serve();
     serveBooks();
+    serve();
     const user = userEvent.setup();
     renderStatus();
     await toBoard(user);
@@ -550,8 +523,8 @@ describe("the status view's Board", () => {
   });
 
   it("mounts the Books view when the Board first shows it", async () => {
-    serve();
     const asked = serveBooks();
+    serve();
     renderStatus();
     await screen.findByRole("group", { name: "Jam map" });
     expect(board()).toBeNull();
@@ -559,31 +532,31 @@ describe("the status view's Board", () => {
   });
 
   it("keeps both mounted, so the Books view keeps its page and the map its windows, and stays on the status page", async () => {
-    serve();
     serveBooks();
+    serve();
     const user = userEvent.setup();
     renderStatus();
     await toBoard(user);
-    await user.click(within(board()).getByRole("link", { name: "Session cards" }));
-    await within(board()).findByText("Old words.");
+    await user.click(within(board()).getByRole("link", { name: "Books" }));
+    await within(board()).findByText("About books.");
     expect(screen.queryByText(/^Books view/)).toBeNull();
     await user.click(screen.getByRole("button", { name: "Map" }));
     await user.click(marker("COV-3")!);
     expect(screen.getByRole("dialog", { name: "COV-3" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Board" }));
     expect(screen.queryByRole("dialog", { name: "COV-3" })).toBeNull();
-    expect(within(board()).getByText("Old words.")).toBeInTheDocument();
+    expect(within(board()).getByText("About books.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Map" }));
     expect(screen.getByRole("dialog", { name: "COV-3" })).toBeInTheDocument();
   });
 
   it("opens the map at a ticket the Books view links to", async () => {
-    serve();
     serveBooks();
+    serve();
     const user = userEvent.setup();
     renderStatus();
     await toBoard(user);
-    await user.click(within(board()).getByRole("link", { name: "Session cards" }));
+    await user.click(within(board()).getByRole("link", { name: "Books" }));
     await user.click(await within(board()).findByRole("link", { name: "COV-3" }));
     expect(screen.getByRole("button", { name: "Map" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("dialog", { name: "COV-3" })).toBeInTheDocument();
@@ -591,66 +564,65 @@ describe("the status view's Board", () => {
   });
 
   it("points the chats at the page shown, with no request on Next, and sends it as the last line", async () => {
-    const sent = serve();
     serveBooks();
+    const sent = serve();
     const user = userEvent.setup();
     renderStatus();
     await toBoard(user);
     await within(chats()).findByText("Morning. Part B is close.");
-    expect(within(chats()).getByText("architecture/index.md")).toBeInTheDocument();
+    expect(within(chats()).getByText("help/start.md")).toBeInTheDocument();
     await user.type(within(chats()).getByRole("textbox", { name: "Message j.editor" }), "Say when");
     await user.click(within(chats()).getByRole("button", { name: "Send" }));
-    await waitFor(() => expect(sent).toEqual([{ to: "session:j.editor", body: "Say when\n\nPointing at: architecture/index.md" }]));
+    await waitFor(() => expect(sent).toEqual([{ to: "session:j.editor", body: "Say when\n\nPointing at: help/start.md" }]));
   });
 
-  it("points the chats at a selection, by its lines in the page", async () => {
-    serve();
+  it("points the chats at a selection, by its nodes in the page", async () => {
     serveBooks();
+    serve();
     const user = userEvent.setup();
     renderStatus();
     await toBoard(user);
-    const text = within(board()).getByText("The start.").firstChild!;
+    const text = within(board()).getByText("Hello.").firstChild!;
     const range = document.createRange();
-    range.setStart(text, 4);
-    range.setEnd(text, 9);
+    range.setStart(text, 0);
+    range.setEnd(text, 5);
     window.getSelection()!.removeAllRanges();
     window.getSelection()!.addRange(range);
-    fireEvent.mouseUp(within(board()).getByText("The start."));
-    expect(within(chats()).getByText('architecture/index.md:3-3 "start"')).toBeInTheDocument();
+    fireEvent.mouseUp(within(board()).getByText("Hello."));
+    expect(within(chats()).getByText('help/start.md#n2 "Hello"')).toBeInTheDocument();
     window.getSelection()!.removeAllRanges();
   });
 
-  it("points the chats at a change, in its request, by its lines in the page with the request applied", async () => {
-    serve();
+  it("points the chats at a change, in its request, by its nodes in the page with the request applied", async () => {
     serveBooks();
+    serve();
     const user = userEvent.setup();
     renderStatus();
     await toBoard(user);
-    await user.click(within(board()).getByRole("link", { name: "Session cards" }));
-    await user.click(await within(board()).findByRole("link", { name: "COV-9" }));
+    await user.selectOptions(within(board()).getByRole("combobox", { name: "Spec" }), "COV-1");
     await within(board()).findByText("New words.");
-    expect(within(chats()).getByText("COV-9 architecture/usage/jam/session-card.md")).toBeInTheDocument();
-    await user.click(within(board()).getByText("New words."));
-    expect(within(chats()).getByText("COV-9 architecture/usage/jam/session-card.md:3-3")).toBeInTheDocument();
+    expect(within(chats()).getByText("COV-1 help/start.md")).toBeInTheDocument();
+    fireEvent.mouseUp(within(board()).getByText("New words."));
+    expect(within(chats()).getByText("COV-1 help/start.md#n3")).toBeInTheDocument();
     expect(screen.queryByText(/^Books view/)).toBeNull();
   });
 
   it("points the chats at the target of the view on screen", async () => {
-    serve();
     serveBooks();
+    serve();
     const user = userEvent.setup();
     renderStatus();
     await screen.findByRole("group", { name: "Jam map" });
     await user.click(marker("COV-3")!);
     await within(chats()).findByText("COV-3");
     await user.click(screen.getByRole("button", { name: "Board" }));
-    await within(chats()).findByText("architecture/index.md");
+    await within(chats()).findByText("help/start.md");
     expect(within(chats()).queryByText("COV-3")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Map" }));
     expect(within(chats()).getByText("COV-3")).toBeInTheDocument();
-    expect(within(chats()).queryByText("architecture/index.md")).toBeNull();
+    expect(within(chats()).queryByText("help/start.md")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Board" }));
-    expect(within(chats()).getByText("architecture/index.md")).toBeInTheDocument();
+    expect(within(chats()).getByText("help/start.md")).toBeInTheDocument();
   });
 
   it("sends a node point to the agent chats", async () => {

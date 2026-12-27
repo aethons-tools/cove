@@ -13,8 +13,9 @@ import (
 	"github.com/aethons-tools/cove/internal/signal"
 )
 
-// buildsRig is project acme's units and books: COV-10 and COV-30 are
-// approved requests, COV-20 a proposed one, and COV-40 a draft.
+// buildsRig is project acme's units and books, on the block model: COV-10
+// and COV-30 are approved requests that Check finds ready, COV-20 a proposed
+// one, and COV-40 a draft.
 type buildsRig struct {
 	t     *testing.T
 	units *MemUnitStore
@@ -24,24 +25,45 @@ type buildsRig struct {
 
 const buildsProject ident.ID = "prj_acme"
 
+// newBareBuildsRig is a buildsRig whose project holds no requests yet.
+func newBareBuildsRig(t *testing.T, pub UnitPublisher) *buildsRig {
+	t.Helper()
+	rig := &buildsRig{t: t, units: NewMemUnitStore(pub, nil), books: books.NewMem(anchors.StripMarks)}
+	rig.b = &RequestBuilds{Units: rig.units, Books: ModelRequests{Trees: rig.books}, Settle: time.Millisecond}
+	return rig
+}
+
+// switchTo puts the project on the block model, holding reqs.
+func (rig *buildsRig) switchTo(reqs ...books.TreeRequest) {
+	rig.t.Helper()
+	pg, probs := tree.FromMarkdown("help", "start.md", "# Start\n\nHello.\n", &tree.Counter{}, nil)
+	if pg == nil || len(probs) > 0 {
+		rig.t.Fatalf("FromMarkdown: %v", probs)
+	}
+	pg.Label = "help/start"
+	bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help", Label: "help/", Nav: []books.NavEntry{{Page: pg.ID, Title: "Start"}}}}
+	if _, err := rig.books.Replace(context.Background(), string(buildsProject), books.Set{Commit: "c1"}); err != nil {
+		rig.t.Fatal(err)
+	}
+	if err := rig.books.SwitchToTree(context.Background(), string(buildsProject), bk, []tree.Page{*pg}, nil, reqs); err != nil {
+		rig.t.Fatal(err)
+	}
+}
+
+// treeRequest is a request with id in state, checked as st.
+func treeRequest(id string, state books.State, st *status.Request) books.TreeRequest {
+	return books.TreeRequest{ID: id, Title: id, Changelog: id, State: state, Version: 1, Check: st}
+}
+
 func newBuildsRig(t *testing.T, pub UnitPublisher) *buildsRig {
 	t.Helper()
-	ctx := context.Background()
-	rig := &buildsRig{t: t, units: NewMemUnitStore(pub, nil), books: books.NewMem(anchors.StripMarks)}
-	set := books.Set{Commit: "c1"}
-	for _, id := range []string{"COV-10", "COV-20", "COV-30"} {
-		set.Requests = append(set.Requests, books.Request{ID: id, Config: []byte("title: x\n")})
-	}
-	if _, err := rig.books.Replace(ctx, string(buildsProject), set); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := rig.books.SetRequestState(ctx, string(buildsProject), "COV-20", books.Proposed); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := rig.books.CreateRequest(ctx, string(buildsProject), books.Request{ID: "COV-40", Config: []byte("title: x\n")}); err != nil {
-		t.Fatal(err)
-	}
-	rig.b = &RequestBuilds{Units: rig.units, Books: rig.books, Settle: time.Millisecond}
+	rig := newBareBuildsRig(t, pub)
+	rig.switchTo(
+		treeRequest("COV-10", books.Approved, &status.Request{Ready: true}),
+		treeRequest("COV-20", books.Proposed, &status.Request{Ready: true}),
+		treeRequest("COV-30", books.Approved, &status.Request{Ready: true}),
+		treeRequest("COV-40", books.Draft, nil),
+	)
 	return rig
 }
 
@@ -72,35 +94,11 @@ func (rig *buildsRig) unitIn(project ident.ID, key string, parent ident.ID, stat
 
 func (rig *buildsRig) state(id string) books.State {
 	rig.t.Helper()
-	rq, err := rig.books.Request(context.Background(), string(buildsProject), id)
+	rq, err := rig.books.TreeRequest(context.Background(), string(buildsProject), id)
 	if err != nil {
 		rig.t.Fatal(err)
 	}
 	return rq.State
-}
-
-func TestParentRequest(t *testing.T) {
-	rig := newBuildsRig(t, nil)
-	ctx := context.Background()
-	parent := rig.unit("COV-20", "", UnitBacklog)
-	noRequest := rig.unit("COV-50", "", UnitBacklog)
-	for _, tc := range []struct {
-		name   string
-		u      UnitState
-		want   string
-		wantOK bool
-	}{
-		{"its parent's", rig.unit("COV-21", parent.ID, UnitReady), "COV-20", true},
-		{"its parent's, from another project", rig.unitIn("prj_other", "OTH-1", parent.ID, UnitReady), "COV-20", true},
-		{"no parent", rig.unit("COV-22", "", UnitReady), "", false},
-		{"its parent has no request", rig.unit("COV-51", noRequest.ID, UnitReady), "", false},
-		{"its parent unit is unknown", rig.unit("COV-61", "wrk_missing", UnitReady), "", false},
-	} {
-		rq, ok, err := ParentRequest(ctx, rig.units, rig.books, tc.u)
-		if err != nil || ok != tc.wantOK || rq.ID != tc.want {
-			t.Errorf("%s: ParentRequest = %q, %v, %v; want %q, %v", tc.name, rq.ID, ok, err, tc.want, tc.wantOK)
-		}
-	}
 }
 
 // The first unit under an approved request's parent to start moves the
@@ -267,48 +265,20 @@ func TestRequestBuildsStartedWaitsOnTheBooksLock(t *testing.T) {
 	}
 }
 
-// treeBuildsRig is a buildsRig whose project is on the block model, holding
-// approved tree requests COV-10 (no Check problem), COV-20 (one Check error),
-// COV-30 (one dead link), COV-40 (a Check that is nothing but ready) and
-// COV-50 (no Check); the marks copy of COV-10 stays approved.
+// treeBuildsRig is a buildsRig holding approved requests COV-10 (no Check
+// problem), COV-20 (one Check error), COV-30 (one dead link), COV-40 (a
+// Check that is nothing but ready) and COV-50 (no Check).
 func treeBuildsRig(t *testing.T) *buildsRig {
 	t.Helper()
-	rig := newBuildsRig(t, nil)
-	ctx := context.Background()
-	if _, err := rig.books.SetRequestState(ctx, string(buildsProject), "COV-20", books.Approved); err != nil {
-		t.Fatal(err)
-	}
-	pg, probs := tree.FromMarkdown("help", "start.md", "# Start\n\nHello.\n", &tree.Counter{}, nil)
-	if pg == nil || len(probs) > 0 {
-		t.Fatalf("FromMarkdown: %v", probs)
-	}
-	pg.Label = "help/start"
-	bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help", Label: "help/", Nav: []books.NavEntry{{Page: pg.ID, Title: "Start"}}}}
-	rq := func(id string, st *status.Request) books.TreeRequest {
-		return books.TreeRequest{ID: id, Title: id, Changelog: id, State: books.Approved, Version: 1, Check: st}
-	}
-	reqs := []books.TreeRequest{
-		rq("COV-10", &status.Request{Ready: true}),
-		rq("COV-20", &status.Request{Errors: 1}),
-		rq("COV-30", &status.Request{DeadLinks: []string{"page:p999"}}),
-		rq("COV-40", &status.Request{Ready: true}),
-		rq("COV-50", nil),
-	}
-	if err := rig.books.SwitchToTree(ctx, string(buildsProject), bk, []tree.Page{*pg}, nil, reqs); err != nil {
-		t.Fatal(err)
-	}
-	rig.b.Books = ModelRequests{Marks: rig.books, Trees: rig.books}
-	rig.b.Trees = rig.books
+	rig := newBareBuildsRig(t, nil)
+	rig.switchTo(
+		treeRequest("COV-10", books.Approved, &status.Request{Ready: true}),
+		treeRequest("COV-20", books.Approved, &status.Request{Errors: 1}),
+		treeRequest("COV-30", books.Approved, &status.Request{DeadLinks: []string{"page:p999"}}),
+		treeRequest("COV-40", books.Approved, &status.Request{Ready: true}),
+		treeRequest("COV-50", books.Approved, nil),
+	)
 	return rig
-}
-
-func (rig *buildsRig) treeState(id string) books.State {
-	rig.t.Helper()
-	rq, err := rig.books.TreeRequest(context.Background(), string(buildsProject), id)
-	if err != nil {
-		rig.t.Fatal(err)
-	}
-	return rq.State
 }
 
 // An approved spec with a Check error or a dead link, or with no Check, waits
@@ -331,28 +301,8 @@ func TestTreeBuildGatedOnCheck(t *testing.T) {
 		if got, err := rig.b.Started(ctx, u); err != nil || got != tc.want {
 			t.Errorf("%s: Started = %v, %v; want %v", tc.spec, got, err, tc.want)
 		}
-		if got := rig.treeState(tc.spec); got != tc.then {
+		if got := rig.state(tc.spec); got != tc.then {
 			t.Errorf("%s is %s; want %s", tc.spec, got, tc.then)
 		}
-	}
-}
-
-// The marks copy a switched project still holds is never moved.
-func TestTreeBuildIgnoresMarksCopy(t *testing.T) {
-	rig := treeBuildsRig(t)
-	ctx := context.Background()
-	if rig.state("COV-10") != books.Approved {
-		t.Fatalf("marks COV-10 is %s; want the approved copy", rig.state("COV-10"))
-	}
-	parent := rig.unit("COV-10", "", UnitBacklog)
-	u := rig.unit("COV-11", parent.ID, UnitInProgress)
-	if got, err := rig.b.Started(ctx, u); err != nil || !got {
-		t.Fatalf("Started = %v, %v; want true", got, err)
-	}
-	if got := rig.treeState("COV-10"); got != books.Building {
-		t.Errorf("tree COV-10 is %s; want building", got)
-	}
-	if got := rig.state("COV-10"); got != books.Approved {
-		t.Errorf("marks COV-10 is %s; want it left approved", got)
 	}
 }

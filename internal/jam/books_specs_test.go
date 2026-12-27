@@ -27,7 +27,7 @@ func (f *reqFixture) getSpec(item string) *httptest.ResponseRecorder {
 // The spec tools name an item: the first spec_edit makes its draft spec,
 // on its unit, and the others find the spec by the item's key or wrk_ id.
 func TestSpecTools(t *testing.T) {
-	f := newReqFixture(t)
+	f := newTreeFixture(t)
 	ctx, pid := context.Background(), string(f.project.ID)
 	if rec := f.getSpec("ACME-7"); rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "no spec") {
 		t.Errorf("spec_read with no spec = %d %s; want 404", rec.Code, rec.Body)
@@ -38,21 +38,18 @@ func TestSpecTools(t *testing.T) {
 	if !strings.Contains(r.Error, "op 2 (change)") {
 		t.Errorf("refusal = %q; want it to name op 2", r.Error)
 	}
-	if _, err := f.books.Request(ctx, pid, "ACME-7"); !errors.Is(err, books.ErrNotFound) {
+	if _, err := f.books.TreeRequest(ctx, pid, "ACME-7"); !errors.Is(err, books.ErrNotFound) {
 		t.Errorf("a refused first edit made a request: %v", err)
 	}
 	// ACME-7 has no title, so the first edit needs a fields op's.
 	f.refused(f.ticket, "/specs/ACME-7/edit", `{"version":0,"ops":[{"op":"change","page":"help/start.md","find":"Hello.","text":"Hi."}]}`, http.StatusBadRequest)
 
 	got := f.ok(f.ticket, "/specs/ACME-7/edit", `{"version":0,"ops":[{"op":"fields","title":"Seven"},{"op":"change","page":"help/start.md","find":"Hello.","text":"Hi."}]}`)
-	if got.ID != "ACME-7" || got.Lifecycle != books.Draft || got.Version != 2 || !strings.Contains(got.RequestYML, "changelog: Seven") {
+	if got.ID != "ACME-7" || got.Lifecycle != books.Draft || got.Version != 2 || got.Changelog != "Seven" {
 		t.Fatalf("first spec_edit = %+v; want ACME-7, a draft at version 2, its changelog its title", got)
 	}
-	if rq := f.state("ACME-7"); rq.Unit != string(f.unit.ID) || rq.Author != "session:"+sessionLabel(f.ticket) {
+	if rq := f.treeRequest("ACME-7"); rq.Unit != string(f.unit.ID) || rq.Author != "session:"+sessionLabel(f.ticket) {
 		t.Errorf("ACME-7 = unit %q, author %q; want ACME-7's unit, the ticket session", rq.Unit, rq.Author)
-	}
-	if !strings.Contains(f.page(), ":mf-ins[Hi.]{req=ACME-7}") {
-		t.Errorf("start.md = %q; want ACME-7's marks", f.page())
 	}
 	if !f.posted("made spec ACME-7 of ACME-7") {
 		t.Errorf("work log = %+v; want the spec made", f.log())
@@ -61,7 +58,7 @@ func TestSpecTools(t *testing.T) {
 
 	// By the unit's id, the same spec.
 	rec := f.getSpec(string(f.unit.ID))
-	var read BookRequestRead
+	var read TreeRequestRead
 	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &read) != nil || read.ID != "ACME-7" || read.Version != 2 {
 		t.Fatalf("spec_read by wrk_ id = %d %s; want ACME-7 at version 2", rec.Code, rec.Body)
 	}
@@ -89,40 +86,40 @@ func TestSpecTools(t *testing.T) {
 
 // spec_remove removes the item's draft spec.
 func TestSpecRemove(t *testing.T) {
-	f := newReqFixture(t)
+	f := newTreeFixture(t)
 	f.ok(f.ticket, "/specs/ACME-7/edit", `{"version":0,"ops":[{"op":"fields","title":"Seven","changelog":"Says hi"},{"op":"change","page":"help/start.md","find":"Hello.","text":"Hi."}]}`)
 	if got := f.ok(f.ticket, "/specs/ACME-7/remove", ``); got.Lifecycle != books.Removed {
 		t.Errorf("spec_remove = %+v; want removed", got)
 	}
-	if strings.Contains(f.page(), "ACME-7") {
-		t.Errorf("start.md = %q; want ACME-7's marks gone", f.page())
+	if strings.Contains(f.treeText("start.md"), "Hi.") {
+		t.Errorf("start.md = %q; want the books as they were", f.treeText("start.md"))
 	}
 }
 
 // The item's title titles the first edit's draft when no fields op does.
 func TestSpecEditTakesTheItemsTitle(t *testing.T) {
-	f := newReqFixture(t)
+	f := newTreeFixture(t)
 	title := "Say hi"
 	if _, err := f.units.Append(context.Background(), f.unit.ID, NewUnitEvent("linear", time.Now(), IssueObservedData{Updated: time.Now(), Title: &title})); err != nil {
 		t.Fatal(err)
 	}
 	got := f.ok(f.ticket, "/specs/ACME-7/edit", `{"version":0,"ops":[{"op":"change","page":"help/start.md","find":"Hello.","text":"Hi."}]}`)
-	if !strings.Contains(got.RequestYML, "title: Say hi") || !strings.Contains(got.RequestYML, "changelog: Say hi") {
-		t.Errorf("request.yml = %q; want the item's title as its title and changelog", got.RequestYML)
+	if got.Title != "Say hi" || got.Changelog != "Say hi" {
+		t.Errorf("spec = %+v; want the item's title as its title and changelog", got)
 	}
 }
 
-// book_read and book_export take items: each names its spec.
+// book_read takes items: each names its spec.
 func TestBookReadTakesItems(t *testing.T) {
-	f := newReqFixture(t)
+	f := newTreeFixture(t)
 	f.ok(f.ticket, "/specs/ACME-7/edit", `{"version":0,"ops":[{"op":"fields","title":"Seven","changelog":"Says hi"},{"op":"change","page":"help/start.md","find":"Hello.","text":"Hi."}]}`)
-	reader := &BookReader{Store: f.books, Units: f.units}
+	reader := &BookReader{Store: f.books, Trees: f.books, Units: f.units}
 	for _, item := range []string{"ACME-7", string(f.unit.ID)} {
 		rec := httptest.NewRecorder()
 		rest := "/pages/help/start.md"
 		reader.ServeRead(rec, httptest.NewRequest(http.MethodGet, "/squawks/books"+rest+"?requests="+item, nil), string(f.project.ID), rest)
-		var got BookPageText
-		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &got) != nil || !strings.Contains(got.Text, "Hi.") || len(got.Applied) != 1 || got.Applied[0] != "ACME-7" {
+		var got TreePageText
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &got) != nil || !strings.Contains(got.Text, ":mf-ins[Hi]{req=ACME-7}") || len(got.Applied) != 1 || got.Applied[0] != "ACME-7" {
 			t.Errorf("book_read with %s = %d %s; want ACME-7's spec applied", item, rec.Code, rec.Body)
 		}
 	}

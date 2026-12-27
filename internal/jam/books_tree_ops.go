@@ -20,11 +20,10 @@ import (
 	"strings"
 
 	"github.com/aethons-tools/cove/internal/books"
-	"github.com/aethons-tools/cove/internal/books/anchors"
 	"github.com/aethons-tools/cove/internal/books/tree"
 )
 
-// TreeOp is one of request_edit's ops on the block model; its JSON is anchors.Op's plus node and book.
+// TreeOp is one of request_edit's ops on the block model; its fields are the ops of request_edit's description, with node and book for the block model.
 type TreeOp struct {
 	Op        string    `json:"op"`                  // page, change, insert, delete, drop, front, add-page, remove-page, move-page, add-file, fields
 	Page      string    `json:"page,omitempty"`      // a page id or "<folder>/<path>.md"
@@ -40,17 +39,6 @@ type TreeOp struct {
 	Title     *string   `json:"title,omitempty"`     // fields
 	Changelog *string   `json:"changelog,omitempty"` // fields
 	After     *[]string `json:"after,omitempty"`     // fields
-}
-
-// Marks is the same op for the marks engine. An op that only the block model
-// has (node, book, move-page) is errNotTree, the 409 a new field gets on a
-// project that isn't switched.
-func (o TreeOp) Marks() (anchors.Op, error) {
-	if o.Node != "" || o.Book != "" || o.Op == "move-page" {
-		return anchors.Op{}, errNotTree
-	}
-	return anchors.Op{Op: o.Op, Page: o.Page, Path: o.Path, Field: o.Field, Find: o.Find, Before: o.Before, In: o.In,
-		Text: o.Text, Data: o.Data, Title: o.Title, Changelog: o.Changelog, After: o.After}, nil
 }
 
 // treeWork is what a tree edit works on: the goal pages, the request's own edits, its fields, and its file edits.

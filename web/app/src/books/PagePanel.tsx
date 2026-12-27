@@ -1,5 +1,5 @@
 import { Anchor, Badge, Group, Stack, Text, Title } from "@mantine/core";
-import type { BookCheck, BookRequestEntry, BookRevision, StatusView } from "../api/types";
+import type { BookCheck, StatusView, TreeRequestEntry } from "../api/types";
 import { statusPath } from "../paths";
 import { STATUS, statusOf } from "../status/statuses";
 import { useStatus } from "../status/StatusPage";
@@ -7,14 +7,12 @@ import { BooksLink } from "./where";
 
 // PagePanel is the page's side panel: its label and its district on the map,
 // the tickets labeled with the page and their statuses (from the status API),
-// the open requests with an anchor in it and their states, and its revisions
-// with their commits. The district opens the status page with its window
-// open, and a ticket its card there.
-export function PagePanel({ project, label, requests, revisions, requestHref }: {
+// and the open requests that change it and their states. The district opens
+// the status page with its window open, and a ticket its card there.
+export function PagePanel({ project, label, requests, requestHref }: {
   project: string;
   label: string; // "" for a page a request adds
-  requests: BookRequestEntry[];
-  revisions?: BookRevision[]; // none: the page has no revisions to show
+  requests: TreeRequestEntry[];
   requestHref: (id: string) => string; // the page with the request applied
 }) {
   const status = useStatus(project);
@@ -40,24 +38,6 @@ export function PagePanel({ project, label, requests, revisions, requestHref }: 
             </ul>
           )}
       </section>
-      {revisions && (
-        <section>
-          <Title order={6}>Revisions</Title>
-          {revisions.length === 0
-            ? <Text size="sm" c="dimmed">None.</Text>
-            : (
-              <ul>
-                {[...revisions].reverse().map((r) => (
-                  <li key={r.n}>
-                    <Text span size="sm">{r.n}</Text>{" · "}
-                    <Text span size="sm" ff="monospace" title={r.commit}>{r.commit.slice(0, 8)}</Text>{" · "}
-                    <Text span size="sm" c="dimmed">{new Date(r.at).toLocaleDateString()}</Text>
-                  </li>
-                ))}
-              </ul>
-            )}
-        </section>
-      )}
     </Stack>
   );
 }

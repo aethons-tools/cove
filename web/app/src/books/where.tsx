@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from "reac
 import { APP } from "../paths";
 import type { Point } from "./point";
 
-// NEXT and GOAL name the versions that are no request (version.ts).
+// NEXT and GOAL name the versions that are no request.
 export const NEXT = "next";
 export const GOAL = "goal";
 

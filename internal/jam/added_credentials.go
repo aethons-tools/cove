@@ -7,7 +7,7 @@ import (
 
 // AddedCredentialStore is the Store's added_credentials table: the credential
 // names added from the console's Credentials page
-// (metafore/books/architecture/usage/jam/ui-credentials.md), which the page
+// (the architecture book's ui-credentials.md), which the page
 // lists while nothing demands them. Names only, never values.
 type AddedCredentialStore interface {
 	// AddedCredentials is the added names, sorted.

@@ -308,28 +308,6 @@ func TestTreeEditKeepsNavEdit(t *testing.T) {
 	}
 }
 
-func TestMarksRoutesRefuseTreeFields(t *testing.T) {
-	f := newReqFixture(t)
-	f.create()
-	for _, body := range []string{
-		`{"version":1,"edits":[{"op":"delete"}]}`,
-		`{"version":1,"pages":[{"id":"p1"}]}`,
-		`{"version":1,"ops":[{"op":"drop","node":"n1"}]}`,
-	} {
-		r := f.refused(f.ticket, "/requests/ACME-7/edit", body, http.StatusConflict)
-		if !strings.Contains(r.Error, "aren't on the block model yet") {
-			t.Errorf("%s: refusal = %q", body, r.Error)
-		}
-	}
-	r := f.refused(f.ticket, "/specs/ACME-7/edit", `{"version":2,"edits":[{"op":"delete"}]}`, http.StatusConflict)
-	if !strings.Contains(r.Error, "aren't on the block model yet") {
-		t.Errorf("spec: refusal = %q", r.Error)
-	}
-	if got := f.ok(f.ticket, "/requests/ACME-7/edit", `{"version":1,"ops":[{"op":"change","page":"help/start.md","find":"Hello.","text":"Hi."}]}`); got.Version != 2 {
-		t.Errorf("an ops-only edit = %+v", got)
-	}
-}
-
 func TestTreeRoutesRefuseMarksOps(t *testing.T) {
 	f := newTreeFixture(t)
 	f.create()

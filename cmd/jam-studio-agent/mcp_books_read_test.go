@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -12,37 +13,50 @@ import (
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/books/anchors"
+	"github.com/aethons-tools/cove/internal/books/tree"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/metafore/status"
 )
 
 // booksJam is a fake Jam serving the reading routes from an in-memory
-// store: book help, whose start.md has COV-1's mark, and COV-2, written
-// against COV-1's text (after: [COV-1]). It records the last request's URI.
+// store with project prj_a on the block model: book help, whose start.md
+// reads "Sign in first.", COV-1, which rewords it "Sign in with your key
+// first.", and COV-2, after COV-1. It records the last request's URI.
 func booksJam(t *testing.T) (env func(string) string, uri *string) {
 	t.Helper()
+	ctx := context.Background()
 	store := books.NewMem(anchors.StripMarks)
 	set := books.Set{
-		Commit: "c1",
-		Books: []books.BookFiles{{
-			Book: books.Book{Name: "jam", Folder: "help", Label: "help/"},
-			Files: []books.File{
-				{Path: "nav.md", Data: []byte("* [](start.md)\n")},
-				{Path: "start.md", Data: []byte("# Start\n\n:::mf-ins{req=COV-1}\nSign in :mf-ins[with your key]{req=COV-2} first.\n:::\n")},
-			},
-		}},
-		Requests: []books.Request{
-			{ID: "COV-1", Config: []byte("title: One\n")},
-			{ID: "COV-2", Config: []byte("title: Two\nafter: [COV-1]\n"),
-				Check: &status.Request{BlockedBy: []string{"COV-1"}}},
-		},
+		Commit:  "c1",
 		Map:     &status.Map{Title: "Cove"},
 		MapYAML: []byte("title: Cove\ndistricts: []\n"),
 	}
-	if _, err := store.Replace(context.Background(), "prj_a", set); err != nil {
+	if _, err := store.Replace(ctx, "prj_a", set); err != nil {
 		t.Fatal(err)
 	}
-	reader := &jam.BookReader{Store: store, Log: slog.New(slog.DiscardHandler)}
+	pg, probs := tree.FromMarkdown("help", "start.md", "# Start\n\nSign in first.\n", &tree.Counter{}, nil)
+	if pg == nil || len(probs) > 0 {
+		t.Fatalf("FromMarkdown: %v", probs)
+	}
+	start := *pg
+	start.Label = "help/start"
+	var goal tree.Page
+	raw, _ := json.Marshal(start)
+	if err := json.Unmarshal(raw, &goal); err != nil {
+		t.Fatal(err)
+	}
+	goal.Doc.Content[len(goal.Doc.Content)-1].Content[0].Text = "Sign in with your key first."
+	edits := tree.Diff(tree.Pages{start.ID: &start}, tree.Pages{goal.ID: &goal})
+	bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help", Label: "help/", Nav: []books.NavEntry{{Page: start.ID, Title: "Start"}}}}
+	reqs := []books.TreeRequest{
+		{ID: "COV-1", Title: "One", Changelog: "x", Edits: edits, State: books.Approved, Version: 1, Base: 1},
+		{ID: "COV-2", Title: "Two", Changelog: "x", After: []string{"COV-1"}, State: books.Approved, Version: 1, Base: 1,
+			Check: &status.Request{BlockedBy: []string{"COV-1"}}},
+	}
+	if err := store.SwitchToTree(ctx, "prj_a", bk, []tree.Page{start}, nil, reqs); err != nil {
+		t.Fatal(err)
+	}
+	reader := &jam.BookReader{Store: store, Trees: store, Log: slog.New(slog.DiscardHandler)}
 	var last string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		last = r.URL.RequestURI()
@@ -91,17 +105,17 @@ func TestBookReadTools(t *testing.T) {
 			[]string{`"path":"help/start.md"`, `"label":"help/start"`, `"title":"Start"`}},
 		{"book_pages", map[string]any{"book": "help"}, "/squawks/books/pages?book=help", []string{`"folder":"help"`}},
 		{"book_read", map[string]any{"page": "help/start.md"}, "/squawks/books/pages/help/start.md",
-			[]string{`"text":"# Start\n\n\n"`}},
+			[]string{`"text":"# Start\n\nSign in first.\n"`}},
 		// COV-2 is after COV-1: asking for it applies COV-1 first.
 		{"book_read", map[string]any{"page": "help/start.md", "requests": []string{"COV-2"}}, "/squawks/books/pages/help/start.md?requests=COV-2",
-			[]string{`Sign in with your key first.`, `"applied":["COV-1","COV-2"]`}},
+			[]string{`Sign in :mf-ins[with your key ]{req=COV-1}first.`, `"applied":["COV-1","COV-2"]`}},
 		{"book_read", map[string]any{"page": "help/start.md", "requests": []string{"all"}}, "/squawks/books/pages/help/start.md?requests=all",
 			[]string{`"applied":["COV-1","COV-2"]`}},
 		// all anywhere in the list is all.
 		{"book_read", map[string]any{"page": "help/start.md", "requests": []string{"COV-1", "all"}}, "/squawks/books/pages/help/start.md?requests=all",
 			[]string{`"applied":["COV-1","COV-2"]`}},
 		{"request_read", map[string]any{"id": "COV-2"}, "/squawks/books/requests/COV-2",
-			[]string{`"request_yml":"title: Two\nafter: [COV-1]`, `"blockedBy":["COV-1"]`, `"files":[]`}},
+			[]string{`"title":"Two"`, `"after":["COV-1"]`, `"blockedBy":["COV-1"]`, `"pages":[]`}},
 		{"map_read", map[string]any{}, "/squawks/books/map", []string{`"title":"Cove"`, `"yaml":"title: Cove\ndistricts: []\n"`, `"version":1`}},
 	} {
 		text, isErr := toolText(t, sess, c.tool, c.args)

@@ -1,4 +1,4 @@
-// A kit draft's problems (metafore/books/architecture/usage/jam/kits-drafts.md#the-draft) in the
+// A kit draft's problems (the architecture book's kits-drafts.md#the-draft) in the
 // Problems view: each on the file it starts by naming (`<path>: …`), else on
 // kit.yml.
 import * as vscode from "vscode";

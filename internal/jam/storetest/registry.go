@@ -860,11 +860,11 @@ func runRegistryConformance(t *testing.T, newStore func(t *testing.T) jam.Store)
 		if err := s.PutMembership(jam.Membership{ProjectID: acme.ID, UserID: you.ID}); err != nil {
 			t.Fatal(err)
 		}
-		set := jam.ProjectBooks{Importers: []string{" editor "}, Writers: []string{"editor"}, Reviewer: " editor ", Approvers: []ident.ID{you.ID}}
+		set := jam.ProjectBooks{Writers: []string{"editor"}, Reviewer: " editor ", Approvers: []ident.ID{you.ID}}
 		if err := s.SetProjectBooks("acme", set); err != nil {
 			t.Fatalf("SetProjectBooks: %v", err)
 		}
-		want := jam.ProjectBooks{Importers: []string{"editor"}, Writers: []string{"editor"}, Reviewer: "editor", Approvers: []ident.ID{you.ID}}
+		want := jam.ProjectBooks{Writers: []string{"editor"}, Reviewer: "editor", Approvers: []ident.ID{you.ID}}
 		if p, _ := s.GetProject("acme"); !reflect.DeepEqual(p.Books, want) {
 			t.Fatalf("books = %+v", p.Books)
 		}
@@ -876,9 +876,8 @@ func runRegistryConformance(t *testing.T, newStore func(t *testing.T) jam.Store)
 			t.Fatalf("restored books = %+v", p.Books)
 		}
 		for _, bad := range []jam.ProjectBooks{
-			{Importers: []string{""}}, {Importers: []string{"ghost"}}, {Importers: []string{"editor", "editor"}},
+			{Writers: []string{""}}, {Writers: []string{"editor", "editor"}},
 			{Writers: []string{"ghost"}}, {Reviewer: "ghost"}, {Approvers: []ident.ID{"usr_nobody"}},
-			{Copies: map[string]jam.BookCopy{"help": {Repo: "aethons-tools/cove", Path: "help"}}}, // not a repo of acme
 		} {
 			if err := s.SetProjectBooks("acme", bad); err == nil {
 				t.Errorf("SetProjectBooks(%+v) succeeded", bad)
@@ -890,11 +889,11 @@ func runRegistryConformance(t *testing.T, newStore func(t *testing.T) jam.Store)
 		if err := s.SetProjectBooks("ghost", jam.ProjectBooks{}); !errors.Is(err, jam.ErrProjectNotFound) {
 			t.Fatalf("unknown project: %v, want ErrProjectNotFound", err)
 		}
-		if err := s.SetProjectBooks("acme", jam.ProjectBooks{Importers: []string{}}); err != nil {
+		if err := s.SetProjectBooks("acme", jam.ProjectBooks{Writers: []string{}}); err != nil {
 			t.Fatal(err)
 		}
-		if got := jam.ImportersFor(s, "acme"); got != nil {
-			t.Fatalf("cleared importers = %q, want nil", got)
+		if got := func() []string { p, _ := s.GetProject("acme"); return p.Books.Writers }(); got != nil {
+			t.Fatalf("cleared writers = %q, want nil", got)
 		}
 	})
 

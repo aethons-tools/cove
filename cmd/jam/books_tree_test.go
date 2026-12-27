@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -76,7 +77,7 @@ func TestBooksSwitchCommand(t *testing.T) {
 
 	// A conversion with an error problem fails the dry run as well as the apply.
 	url, mem, id, _ = booksAdminFixture(t, true)
-	if _, err := mem.CreateRequest(context.Background(), id, books.Request{ID: "COV-1", Unit: "ACME-7", Author: "user:ada", Config: []byte("- not\n- a mapping\n")}); err != nil {
+	if err := mem.SeedRequest(id, books.Request{ID: "COV-1", Unit: "ACME-7", Author: "user:ada", Config: []byte("- not\n- a mapping\n")}); err != nil {
 		t.Fatal(err)
 	}
 	code, out, errs = runJam("books", "switch", "--project", "acme", "--admin-url", url)
@@ -202,5 +203,29 @@ func TestBooksPublishCommand(t *testing.T) {
 	}
 	if code, _, _ := runJam("books", "publish", "--project", "acme", "--admin-url", url); code != 2 {
 		t.Errorf("no --folder: code=%d, want 2", code)
+	}
+}
+
+// jam books verify is gone with the books' git copy (books-copy.md);
+// switch, put-book and publish stay.
+func TestBooksVerifyGone(t *testing.T) {
+	var out, errb bytes.Buffer
+	if code := run([]string{"books", "verify"}, func(string) string { return "" }, &out, &errb); code != 2 {
+		t.Fatalf("jam books verify = %d, stdout %q; want 2 (usage)", code, out.String())
+	}
+	if !strings.Contains(errb.String(), "expected switch|put-book|publish") {
+		t.Errorf("stderr %q: want the usage naming switch|put-book|publish", errb.String())
+	}
+}
+
+func TestBooksCommand(t *testing.T) {
+	env := func(string) string { return "" }
+	var out, errb bytes.Buffer
+	for _, args := range [][]string{{"books"}, {"books", "check"}} {
+		out.Reset()
+		errb.Reset()
+		if code := run(args, env, &out, &errb); code != 2 || !strings.Contains(errb.String(), "switch|put-book|publish") {
+			t.Errorf("jam %v = %d, stderr %q", args, code, errb.String())
+		}
 	}
 }

@@ -1,4 +1,4 @@
-// Package apptoken serves app tokens (metafore/books/architecture/usage/jam/app-tokens.md): the
+// Package apptoken serves app tokens (the architecture book's app-tokens.md): the
 // consent page and PKCE code exchange that mint them, bearer resolution on
 // /app/user, and the registry that ends a revoked token's open requests.
 package apptoken

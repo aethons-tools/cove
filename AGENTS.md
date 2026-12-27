@@ -7,7 +7,7 @@ what this repo builds, the studio image's security model, the package map, and h
 For anything else, route from the docs map, `book_read("architecture/INDEX.md")`.
 The architecture and help books live in Jam:
 read them with the book tools (`book_pages`, `book_read`).
-The repository's `metafore/` is a frozen copy that is going away: don't read or edit it.
+The repository holds no copy of the books.
 
 ## Quick orientation
 
@@ -31,7 +31,7 @@ The repository's `metafore/` is a frozen copy that is going away: don't read or 
 
 - **No task is complete until the repo's docs are updated.**
   Do not consider work done, and do not open a commit or PR,
-  until the documentation describing what you changed is updated in the *same* change.
+  until the documentation describing what you changed is updated with the *same* work item.
   Route the update to the page that owns the subject
   (start from the architecture book's `OVERVIEW.md`),
   and keep `docs/` in sync — never leave docs describing the old behavior.

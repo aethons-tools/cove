@@ -14,7 +14,7 @@ import (
 )
 
 // runShortIDConformance exercises the ShortIDStore contract
-// (metafore/books/architecture/usage/jam/ids.md#short-ids): each channel,
+// (the architecture book's ids.md#short-ids): each channel,
 // session, account and app token gets its kind's next short id as it is
 // inserted, and ResolveID and ShortID map between them and full ids.
 func runShortIDConformance(t *testing.T, newStore func(t *testing.T) jam.Store) {

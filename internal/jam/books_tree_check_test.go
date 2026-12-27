@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/books/tree"
@@ -75,6 +76,8 @@ func (c *countingTrees) SetTreeCheck(ctx context.Context, project string, fs []b
 	return c.TreeStore.SetTreeCheck(ctx, project, fs, st)
 }
 
+// A project still on marks has nothing to check: recheck stores no Check and
+// sends no signal.
 func TestTreeRecheckLeavesMarksAlone(t *testing.T) {
 	f := newReqFixture(t)
 	c := &countingTrees{TreeStore: f.books}
@@ -83,10 +86,14 @@ func TestTreeRecheckLeavesMarksAlone(t *testing.T) {
 	if c.checks != 0 {
 		t.Errorf("SetTreeCheck called %d times on a marks project", c.checks)
 	}
-	if st := f.state("COV-1"); st.Check == nil {
-		t.Errorf("COV-1 has no Check: marks recheck didn't run")
+	if st := f.state("COV-1"); st.Check != nil {
+		t.Errorf("COV-1 has a Check %+v: a marks project isn't checked", st.Check)
 	}
-	f.signalled()
+	select {
+	case s := <-f.sigs:
+		t.Errorf("signal %+v; want none", s)
+	case <-time.After(50 * time.Millisecond):
+	}
 }
 
 func TestTreeMapEditRechecksTrees(t *testing.T) {

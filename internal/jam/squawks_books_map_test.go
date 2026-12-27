@@ -11,6 +11,7 @@ import (
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/books/anchors"
+	"github.com/aethons-tools/cove/internal/books/tree"
 	"github.com/aethons-tools/cove/internal/signal"
 	"github.com/aethons-tools/cove/internal/signal/signaltest"
 )
@@ -42,17 +43,20 @@ func newMapFixture(t *testing.T) *mapFixture {
 	st := NewMemStore()
 	applyPlan(t, st, planOn(t, st, treeOf(t, files)))
 	app, _ := st.GetProject("app")
-	set, findings, err := books.SetOf(books.Bundle{
+	m, bad := books.ParseMap([]byte(mapV1))
+	if len(bad) > 0 {
+		t.Fatal(bad)
+	}
+	set := books.Set{
 		Commit: c1,
-		Books: map[string]books.BundleDir{"help": {Files: map[string][]byte{
-			"book.yml": []byte("name: help\ntitle: Help\nlabel: help/\n"),
-			"nav.md":   []byte("* [A](a.md)\n"),
-			"a.md":     []byte("# A\n\nOne.\n"),
-		}}},
-		Map: mapV1,
-	})
-	if err != nil || len(findings) > 0 {
-		t.Fatal(err, findings)
+		Books: []books.BookFiles{{
+			Book: books.Book{Name: "help", Folder: "help", Config: []byte("name: help\ntitle: Help\nlabel: help/\n"), Label: "help/"},
+			Files: []books.File{
+				{Path: "nav.md", Data: []byte("* [A](a.md)\n")},
+				{Path: "a.md", Data: []byte("# A\n\nOne.\n")},
+			},
+		}},
+		Map: m, MapYAML: []byte(mapV1),
 	}
 	bs := books.NewMem(anchors.StripMarks)
 	if _, err := bs.Replace(context.Background(), string(app.ID), set); err != nil {
@@ -61,7 +65,26 @@ func newMapFixture(t *testing.T) *mapFixture {
 	bus := signaltest.Bus(t)
 	sigs, cancel := bus.Subscribe(signal.Filter{Sources: []signal.Source{signal.SourceBooks}})
 	t.Cleanup(cancel)
-	return &mapFixture{t: t, books: bs, h: NewBooksMap(st, bs, bus, nil, nil), sigs: sigs, pid: string(app.ID)}
+	h := NewBooksMap(st, bs, bus, nil, nil)
+	h.Trees = bs
+	return &mapFixture{t: t, books: bs, h: h, sigs: sigs, pid: string(app.ID)}
+}
+
+// newTreeMapFixture is newMapFixture with the project's books on the block
+// model: the page a.md, and the map as it was.
+func newTreeMapFixture(t *testing.T) *mapFixture {
+	t.Helper()
+	f := newMapFixture(t)
+	pg, probs := tree.FromMarkdown("help", "a.md", "# A\n\nOne.\n", &tree.Counter{}, nil)
+	if pg == nil || len(probs) > 0 {
+		t.Fatal(probs)
+	}
+	pg.Label = "help/a"
+	bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help", Label: "help/", Nav: []books.NavEntry{{Page: pg.ID, Title: "A"}}}}
+	if err := f.books.SwitchToTree(context.Background(), f.pid, bk, []tree.Page{*pg}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	return f
 }
 
 func (f *mapFixture) edit(role, yml string, version int) *httptest.ResponseRecorder {
@@ -92,13 +115,13 @@ func (f *mapFixture) expectRefusal(w *httptest.ResponseRecorder, code int, text 
 // An edit that stands replaces the map as written, raises the version,
 // runs Check, and sends a books signal; map_read then answers it.
 func TestBooksMapEdit(t *testing.T) {
-	f := newMapFixture(t)
+	f := newTreeMapFixture(t)
 	got := decodeOK[BookMapRead](t, f.edit("editor", mapV2, 1))
 	if got.Version != 2 || got.YAML != mapV2 || got.Map.Title != "App" || len(got.Map.Districts) != 1 || got.Map.Districts[0].ID != "b" {
 		t.Fatalf("map_edit = %+v", got)
 	}
 	ctx := context.Background()
-	findings, err := f.books.Findings(ctx, f.pid)
+	findings, err := f.books.TreeFindings(ctx, f.pid)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +138,7 @@ func TestBooksMapEdit(t *testing.T) {
 	}
 	read := decodeOK[BookMapRead](t, func() *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
-		(&BookReader{Store: f.books}).ServeRead(w, httptest.NewRequest(http.MethodGet, "/squawks/books/map", nil), f.pid, "/map")
+		(&BookReader{Store: f.books, Trees: f.books}).ServeRead(w, httptest.NewRequest(http.MethodGet, "/squawks/books/map", nil), f.pid, "/map")
 		return w
 	}())
 	if read.YAML != mapV2 || read.Version != 2 {
@@ -129,39 +152,12 @@ func TestBooksMapEdit(t *testing.T) {
 
 // A 409 names the map's version now.
 func TestBooksMapEditRefusesAnOlderVersion(t *testing.T) {
-	f := newMapFixture(t)
+	f := newTreeMapFixture(t)
 	for _, v := range []int{0, 2} {
 		res := f.expectRefusal(f.edit("editor", mapV2, v), http.StatusConflict, "read it again")
 		if res.Version == nil || *res.Version != 1 || !strings.Contains(res.Error, "at version 1") {
 			t.Errorf("version %d: refusal = %+v; want it to name version 1", v, res)
 		}
-	}
-}
-
-// Once a re-import drops the map, map_read's 404 and map_edit's 409 name the
-// version it last had, which a new map is written against.
-func TestBooksMapEditAfterTheMapIsDropped(t *testing.T) {
-	f := newMapFixture(t)
-	ctx := context.Background()
-	set, err := books.StoredSet(ctx, f.books, f.pid)
-	if err != nil {
-		t.Fatal(err)
-	}
-	set.Map, set.MapYAML = nil, nil
-	if _, err := f.books.Replace(ctx, f.pid, set); err != nil {
-		t.Fatal(err)
-	}
-	w := httptest.NewRecorder()
-	(&BookReader{Store: f.books}).ServeRead(w, httptest.NewRequest(http.MethodGet, "/squawks/books/map", nil), f.pid, "/map")
-	if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "against version 2") {
-		t.Fatalf("map_read with the map dropped = %d %s; want 404 naming version 2", w.Code, w.Body)
-	}
-	var res booksMapRefusal
-	if w := f.edit("editor", mapV2, 1); w.Code != http.StatusConflict || json.Unmarshal(w.Body.Bytes(), &res) != nil || res.Version == nil || *res.Version != 2 {
-		t.Fatalf("map_edit on version 1 = %d %s; want 409 with version 2", w.Code, w.Body)
-	}
-	if got := decodeOK[BookMapRead](t, f.edit("editor", mapV2, *res.Version)); got.Version != 3 || got.YAML != mapV2 {
-		t.Fatalf("map_edit on version 2 = %+v; want version 3", got)
 	}
 }
 
@@ -177,7 +173,7 @@ func (versionRace) MapVersion(context.Context, string) (int, error) { return 1, 
 
 // A 409 never says the map is at the version the edit was written against.
 func TestBooksMapEditConflictNamesNoSameVersion(t *testing.T) {
-	f := newMapFixture(t)
+	f := newTreeMapFixture(t)
 	f.h.books = versionRace{f.books}
 	res := f.expectRefusal(f.edit("editor", mapV2, 1), http.StatusConflict, "the map has changed since version 1")
 	if res.Version != nil {
@@ -224,12 +220,24 @@ func TestBooksMapEditRefusesABadRequest(t *testing.T) {
 	}
 }
 
-// A project whose books haven't been imported has no map to change.
-func TestBooksMapEditBeforeAnImport(t *testing.T) {
+// A project still on marks has its map edit refused, and nothing stored: it
+// stays read-only until it converts.
+func TestBooksMapEditRefusedOnMarks(t *testing.T) {
 	f := newMapFixture(t)
-	f.h.books = books.NewMem(anchors.StripMarks)
+	f.expectRefusal(f.edit("editor", mapV2, 1), http.StatusConflict, errNotTreeText)
+	if v, err := f.books.MapVersion(context.Background(), f.pid); err != nil || v != 1 {
+		t.Errorf("map version = %d %v; want 1, unchanged", v, err)
+	}
+}
+
+// A project with no books in Jam has no map to change, and the refusal names
+// the operator's jam books put-book.
+func TestBooksMapEditWithNoBooks(t *testing.T) {
+	f := newMapFixture(t)
+	empty := books.NewMem(anchors.StripMarks)
+	f.h.books, f.h.Trees = empty, empty
 	w := f.edit("editor", mapV2, 0)
-	if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "haven't been imported") {
-		t.Fatalf("map_edit = %d %s; want 404", w.Code, w.Body)
+	if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "jam books put-book") {
+		t.Fatalf("map_edit with no books = %d %s; want 404 naming jam books put-book", w.Code, w.Body)
 	}
 }

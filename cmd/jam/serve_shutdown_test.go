@@ -211,3 +211,17 @@ func TestShutdownKeepsAnIgnoredSIGINT(t *testing.T) {
 		t.Fatalf("child killed by %v, marker %q; want SIGINT ignored and SIGTERM through the handler", sig, marker)
 	}
 }
+
+// SIGTERM cancels shutdownContext, so the books switch at start stops.
+func TestShutdownContextCancelsOnSIGTERM(t *testing.T) {
+	ctx, stop := shutdownContext()
+	defer stop()
+	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ctx.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("SIGTERM did not cancel the context")
+	}
+}

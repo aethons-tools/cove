@@ -176,3 +176,22 @@ func cmdBooksPublish(args []string, stdout, stderr io.Writer) int {
 	fmt.Fprintf(stdout, "published %s: %d pages\n", asset, pages)
 	return 0
 }
+
+// cmdBooks is `jam books`: the operator's switch, put-book and publish
+// (books.md, "The block model").
+func cmdBooks(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprintln(stderr, "jam books: expected switch|put-book|publish")
+		return 2
+	}
+	switch args[0] {
+	case "switch":
+		return cmdBooksSwitch(args[1:], stdout, stderr)
+	case "put-book":
+		return cmdBooksPutBook(args[1:], stdout, stderr)
+	case "publish":
+		return cmdBooksPublish(args[1:], stdout, stderr)
+	}
+	fmt.Fprintf(stderr, "jam books: unknown subcommand %q: expected switch|put-book|publish\n", args[0])
+	return 2
+}

@@ -76,8 +76,8 @@ func projectDetailOf(ctx context.Context, store jam.Store, img jam.ImageResolver
 		ChatService: d.ChatService, ChatServices: append([]string{}, d.ChatServices...), Members: []MemberRow{}, Rooms: []RoomRow{},
 		Roles: len(d.Roles), Agents: d.Agents, LiveAgents: d.LiveCoves, Escalation: []ChainRow{}, DefaultChain: chainRowOf(d.DefaultChain),
 		Context: contextPanelOf(d.Context), LogConfigured: d.LogConfigured, Squawks: squawkRowsOf(d.Squawks),
-		AcceptSessionsFrom: []string{}, OtherProjects: []string{}, Importers: []string{}, Writers: []string{}, Approvers: []string{}, Copies: map[string]BookCopyRow{},
-		RoleNames: []string{}, RepoNames: []string{}}
+		AcceptSessionsFrom: []string{}, OtherProjects: []string{}, Writers: []string{}, Approvers: []string{},
+		RoleNames: []string{}}
 	if p, ok := store.GetProject(name); ok {
 		out.Notes = operatorNotesOf(p.OperatorNotes)
 		booksOf(store, p, &out)
