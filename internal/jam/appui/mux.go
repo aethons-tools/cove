@@ -70,19 +70,17 @@ func Handler(d Deps) *http.ServeMux {
 		book, _ = fs.ReadFile(d.Manual, "book.json")
 	}
 	var manualH http.Handler
-	if book != nil {
-		h, err := manualTree(book, app, d.Shell.Brand)
-		if err != nil {
-			log.Printf("appui: the embedded manual export is unusable, serving the static manual: %v", err)
-		} else {
-			manualH = h
-		}
-	}
-	if manualH != nil {
-		d.Shell.Manual = true
-	} else {
+	if book == nil {
 		d.Shell.Manual = manualBuilt(manual)
 		manualH = manualHandler(manual)
+	} else if h, err := manualTree(book, app, d.Shell.Brand); err != nil {
+		// No ? in the title bar: there is no manual behind it.
+		log.Printf("appui: the embedded manual export is unusable, so the manual isn't served: %v", err)
+		d.Shell.Manual = false
+		manualH = manualHandler(noManual{})
+	} else {
+		d.Shell.Manual = true
+		manualH = h
 	}
 	mux.Handle("GET /app/manual/", d.Gate.Wrap(RequireSignedIn(manualH)))
 	if d.AuthRoutes != nil {
@@ -117,6 +115,11 @@ func Handler(d Deps) *http.ServeMux {
 	}
 	return mux
 }
+
+// noManual is an empty manual: manualHandler answers that it isn't built.
+type noManual struct{}
+
+func (noManual) Open(string) (fs.File, error) { return nil, fs.ErrNotExist }
 
 // landing sends a member to the Inbox, an admin who is not one to the console.
 func landing(w http.ResponseWriter, r *http.Request) {

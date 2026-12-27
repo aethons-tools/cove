@@ -31,7 +31,7 @@ The repository holds no copy of the books.
 
 - **No task is complete until the repo's docs are updated.**
   Do not consider work done, and do not open a commit or PR,
-  until the documentation describing what you changed is updated in the *same* change.
+  until the documentation describing what you changed is updated with the *same* work item.
   Route the update to the page that owns the subject
   (start from the architecture book's `OVERVIEW.md`),
   and keep `docs/` in sync — never leave docs describing the old behavior.

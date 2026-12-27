@@ -77,6 +77,8 @@ cat >"$WORK/leak-area.json" <<'JSON'
 JSON
 echo '{"pages":[]}' >"$WORK/empty.json"
 echo 'not json' >"$WORK/bad.json"
+# A file jam can't decode: jam would serve no manual.
+echo '{"pages":[{"id":"p1","path":"help/a.md","blocks":[]}],"files":{"img/a.png":"not base64!"}}' >"$WORK/badfile.json"
 
 out="$WORK/out"
 # fresh: an out dir with .keep and a book.json from an earlier run.
@@ -165,7 +167,7 @@ assert_eq "download fails, required: exit" 1 "$rc"
 assert_eq "download fails, required: out unchanged" "$before" "$(snap)"
 
 # --- bad export ---
-for f in bad empty; do
+for f in bad empty badfile; do
   fresh
   before="$(snap)"
   run MANUAL_FILE="$WORK/$f.json" MANUAL_REQUIRED=1

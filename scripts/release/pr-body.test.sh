@@ -73,6 +73,14 @@ cat >ex/same.json <<'JSON'
 JSON
 echo 'not json' >ex/bad.json
 echo '{"pages":[{"path":"a.md","title":"A"}]}' >ex/noid.json
+echo '{"pages":[{"id":"p1","title":"A"}]}' >ex/nopath.json
+echo '{"pages":[{"id":"p1","path":7,"title":"A"}]}' >ex/numpath.json
+# Titles and paths that need escaping.
+cat >ex/odd.json <<'JSON'
+{"book":{"name":"help"},"pages":[
+ {"id":"p1","path":"start.md","title":"Start","doc":{"t":"a","k":1}},
+ {"id":"p4","path":"my guides/a#b.md","title":"See [x] @alice \\ here","doc":{"t":"d"}}],"files":{}}
+JSON
 : >ex/empty.json
 users() { printf '%s\n' "$1" | sed -n '/## What changes for users/,/## What it rebuilds/p'; }
 body() { HELP_BEFORE=${1-} HELP_AFTER=${2-} HELP_LINK=${3-} bash "$SCRIPT" origin/release HEAD "$LEGS"; }
@@ -125,13 +133,15 @@ assert_contains "key order only => no changes" "$out" "No user-visible changes."
 assert_lacks "key order only => no changed line" "$out" "- changed:"
 
 # No export to compare against: never "No user-visible changes."
-for case in unset missing empty bad noid; do
+for case in unset missing empty bad noid nopath numpath; do
   case "$case" in
     unset) out="$(body "" ex/after.json "$LINK")" ;;
     missing) out="$(body ex/nope.json ex/after.json "$LINK")" ;;
     empty) out="$(body ex/empty.json ex/after.json "$LINK")" ;;
     bad) out="$(body ex/bad.json ex/after.json "$LINK")" ;;
     noid) out="$(body ex/noid.json ex/after.json "$LINK")" ;;
+    nopath) out="$(body ex/nopath.json ex/after.json "$LINK")" ;;
+    numpath) out="$(body ex/numpath.json ex/after.json "$LINK")" ;;
   esac
   assert_contains "before $case => not known" "$out" "$NOBEFORE"
   assert_lacks "before $case => no 'no changes'" "$out" "No user-visible changes."
@@ -143,6 +153,9 @@ assert_lacks "after missing => no 'no changes'" "$out" "No user-visible changes.
 out="$(body ex/before.json ex/bad.json "$LINK")"
 assert_contains "after not json => not readable" "$out" "$NOAFTER"
 assert_contains "after not json => still has merged" "$out" "## Merged"
+out="$(body ex/before.json ex/nopath.json "$LINK")"
+assert_contains "after without a path => not readable" "$out" "$NOAFTER"
+assert_contains "after without a path => still has merged" "$out" "## Merged"
 out="$(body "" "" "$LINK")"
 assert_contains "both missing => no export line" "$out" "$NOBEFORE"
 assert_contains "both missing => unreadable line" "$out" "$NOAFTER"
@@ -152,6 +165,17 @@ out="$(body ex/before.json ex/after.json "")"
 assert_contains "no link => plain new" "$out" "- new: New"
 assert_contains "no link => plain changed" "$out" "- changed: Start"
 assert_lacks "no link => no URL" "$out" "]("
+
+# Titles are escaped and paths percent-encoded.
+ZW=$'\xe2\x80\x8b' # U+200B, a zero-width space
+out="$(body ex/before.json ex/odd.json "$LINK")"
+assert_contains "odd title and path => escaped link" "$out" \
+  "- new: [See \\[x\\] @${ZW}alice \\\\ here]($LINK/my%20guides/a%23b)"
+assert_lacks "odd title => no bare @alice" "$out" "@alice"
+out="$(body ex/odd.json ex/before.json "$LINK")"
+assert_contains "removed odd title => escaped" "$out" "- removed: See \\[x\\] @${ZW}alice"
+out="$(body ex/before.json ex/odd.json "")"
+assert_contains "no link => title still escaped" "$out" "- new: See \\[x\\] @${ZW}alice"
 
 # Workflow wiring: release-pr.yml reads both exports from GitHub, never from Jam.
 WF="$HERE/../../.github/workflows/release-pr.yml"
