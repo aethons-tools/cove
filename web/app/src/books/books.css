@@ -67,6 +67,7 @@
 .book-code { margin: 8px 0; }
 .book-code-lang { font-size: 11px; color: var(--mantine-color-dimmed); }
 .book-tree-menu { display: inline-flex; margin-left: 4px; vertical-align: middle; }
+.book-tree-top { display: flex; justify-content: flex-end; margin-bottom: 2px; }
 
 /* Tree changes: a block a request adds, changes, removes or moves, drawn from the overlay's attrs.change (TreeDoc). */
 .book-doc .change-new, .book-doc .change-changed, .book-doc .change-old, .book-doc .change-moved { border-left: 3px solid var(--mantine-color-green-6); padding-left: 9px; }
