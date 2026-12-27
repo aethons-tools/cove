@@ -5,7 +5,7 @@
 # src/bookbuild/, exactly. Then write third_party/protophor/PIN: the tag, its
 # commit, and the sha256 of every file of the copy, in sha256sum's format.
 # scripts/protophor-check.sh (`just protophor-check`) verifies the copy
-# against it. See metafore/books/architecture/protophor.md ("The pinned copy").
+# against it. See protophor.md (architecture book) ("The pinned copy").
 #
 #   scripts/protophor-pin.sh <tag>   # a release's tag, such as v0.1.0
 #

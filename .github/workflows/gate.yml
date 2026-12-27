@@ -40,35 +40,21 @@ jobs:
     permissions:
       pull-requests: read # paths-filter lists the PR's files with the API
     outputs:
-      go: ${{ steps.go.outputs.rest == 'true' || steps.filter.outputs.go_reads == 'true' }}
+      go: 'true'
       web: ${{ steps.filter.outputs.web }}
     steps:
       # The go leg reads every tracked file: go test ./... scans the whole tree
-      # for old and deleted names (deleted_test.go, renamed_test.go). So it runs
-      # unless every changed file is one that only those scans read, which the
-      # merge queue's full run still covers. `rest` is the files outside them.
-      - uses: dorny/paths-filter@v4
-        id: go
-        with:
-          predicate-quantifier: every
-          filters: |
-            rest:
-              - '!metafore/books/**'
+      # for old and deleted names (deleted_test.go, renamed_test.go), so a pull
+      # request always runs it.
       - uses: dorny/paths-filter@v4
         id: filter
         with:
           filters: |
-            go_reads:
-              # read by a Go test (internal/usersecret/doc_example_test.go)
-              - 'metafore/books/architecture/usage/jam/credentials.md'
             web:
               - 'web/**'
-              - 'metafore/**'
               - 'third_party/protophor/**'
-              # internal/books/tree's slug fixture reads internal/books; cmd/jam
-              # stays until `jam books verify` is removed
-              - 'cmd/jam/**'
-              - 'internal/books/**'
+              # the slugs fixture step reads internal/books/tree/testdata
+              - 'internal/books/tree/testdata/**'
               # The API types are generated from these Go files (tygo.yaml),
               # with the tygo that go.mod pins.
               - 'tygo.yaml'
