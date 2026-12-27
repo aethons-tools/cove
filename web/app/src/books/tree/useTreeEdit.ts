@@ -1,12 +1,13 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
-import type { TreeNode, TreePage } from "../../api/tree";
-import type { BookEditOp, BookRequestEdit, TreeBookPage, TreeBookRequest } from "../../api/types";
+import type { TreeEdit, TreeNode, TreePage } from "../../api/tree";
+import type { BookEditOp, BookRequestEdit, TreeBookPage, TreeBookRequest, TreeNavEntry } from "../../api/types";
 import { RequestRefused } from "../api";
 import { editTreeRequest, treePageQuery } from "./api";
 import type { TreeEditorHandle } from "./editor/TreeEditor";
 import { sameTree, walkTree } from "./model";
+import { liveNav, placeOf, withEntry } from "./nav";
 
 // The edit session of a request on a tree project (books-view.md, "Editing"):
 // the goal pages opened so far, each as the editor gives it back, the images
@@ -84,6 +85,18 @@ function refusedAt(e: RequestRefused): TreeRefused {
   return out;
 }
 
+// NavPlace is where New folder or Add page puts an entry: at, a place in nav,
+// the book's nav shown, with base, the hash of the nav edit it comes from, if
+// any; live has the ids of the pages in the request's version.
+export type NavPlace = { nav: TreeNavEntry[]; at: number[]; live: Set<string>; base?: string };
+
+// navEdit is the nav edit that adds entry at the place: the book's whole nav,
+// with the entries of pages not in the version (but page) taken out.
+export function navEdit(book: string, p: NavPlace, entry: TreeNavEntry, page?: string): TreeEdit {
+  const nav = liveNav(withEntry(p.nav, p.at, entry), (id) => id === page || p.live.has(id));
+  return { op: "nav", book, nav, ...(p.base && { base: p.base }) };
+}
+
 // draftOf is the draft of a goal page.
 export const draftOf = (p: TreeBookPage): TreeDraft | undefined =>
   p.goal && { page: p.goal, loaded: p.goal.doc, doc: p.goal.doc, ...(p.base && { base: p.base.doc }) };
@@ -146,21 +159,22 @@ export function useTreeEdit(project: string, request?: TreeBookRequest) {
     setTick((t) => t + 1);
   }, [session]);
 
-  // send sends the pages changed and the images added, with ops, in one edit;
-  // it answers the request as it is then, or undefined when Jam refused it,
-  // which shows.
-  const send = useCallback(async (ops: BookEditOp[]): Promise<TreeBookRequest | undefined> => {
-    if (!session) return;
-    const d = open.current ? session.drafts.get(open.current) : undefined;
+  // send sends the pages changed and the images added of session s, with ops
+  // and edits, in one edit; it answers the request as it is then, or
+  // undefined when Jam refused it, which shows.
+  const send = useCallback(async (ops: BookEditOp[], edits: TreeEdit[] = [], s = session): Promise<TreeBookRequest | undefined> => {
+    if (!s) return;
+    const d = open.current ? s.drafts.get(open.current) : undefined;
     if (d && handle.current) {
       const now = handle.current.doc();
       if (!sameTree(now, d.doc)) d.doc = now;
     }
-    const body = saveBody(session);
-    if (!body && !ops.length) return;
+    const body = saveBody(s);
+    if (!body && !ops.length && !edits.length) return;
+    const all = [...(body?.edits ?? []), ...edits];
     setSaving(true);
     try {
-      const r = await editTreeRequest(project, session.id, { version: session.version, ...body, ops });
+      const r = await editTreeRequest(project, s.id, { version: s.version, ...body, ops, ...(all.length > 0 && { edits: all }) });
       qc.setQueryData(["books", project, "request", r.id], r);
       await qc.invalidateQueries({ queryKey: ["books", project] });
       return r;
@@ -179,18 +193,43 @@ export function useTreeEdit(project: string, request?: TreeBookRequest) {
   const save = useCallback(async () => {
     if (await send([])) cancel();
   }, [send, cancel]);
-  const again = useCallback(async (ops: BookEditOp[]) => {
-    const r = await send(ops);
+  const again = useCallback(async (ops: BookEditOp[], edits: TreeEdit[] = []) => {
+    const r = await send(ops, edits);
     if (r) start(r);
     return r;
   }, [send, start]);
   const writeAfter = useCallback((id: string) => again([{ op: "fields", after: [...(session?.after ?? []), id] }]), [again, session]);
   // addPage adds a page at path in the book folder; removePage removes the
   // page by its id. Both go through the ops: the server gives the page its
-  // id, label and heading id.
-  const addPage = useCallback((book: string, path: string, title: string) =>
-    again([{ op: "add-page", path: `${book}/${path}`, text: `# ${title}\n` }]), [again]);
-  const removePage = useCallback((pageID: string) => again([{ op: "remove-page", page: pageID }]), [again]);
+  // id, label and heading id. An added page goes in the folder at (in),
+  // by a nav edit sent once the page has its id; a refused one shows over
+  // the request with the page added.
+  const addPage = useCallback(async (book: string, path: string, title: string, into?: NavPlace) => {
+    const r = await send([{ op: "add-page", path: `${book}/${path}`, text: `# ${title}\n` }]);
+    if (!r) return;
+    const page = r.edits.find((e) => e.op === "add-page" && e.book === book && e.path === path)?.page;
+    if (!into || !page) {
+      start(r);
+      return r;
+    }
+    const s = newTreeSession(r);
+    begin(s);
+    const listed = await send([], [navEdit(book, into, { page }, page)], s);
+    if (listed) start(listed);
+    return listed;
+  }, [send, start, begin]);
+  // addFolder adds a heading titled title last in the folder at (in), by the
+  // nav edit: the book's whole nav. It answers the request as it is then and
+  // the heading's place in the nav sent, or undefined when Jam refused it.
+  const addFolder = useCallback(async (book: string, title: string, into: NavPlace) => {
+    const heading = { title };
+    const e = navEdit(book, into, heading);
+    const r = await again([], [e]);
+    return r && { request: r, at: placeOf(e.nav ?? [], heading) ?? [] };
+  }, [again]);
+  // removePage sends edits with the op: the nav edit, when the request has
+  // one, without the page.
+  const removePage = useCallback((pageID: string, edits: TreeEdit[] = []) => again([{ op: "remove-page", page: pageID }], edits), [again]);
 
   // keepPage keeps a page as shown: it is sent whole on the next Save, which
   // settles its stale edits. It starts the edit if there is none.
@@ -237,6 +276,6 @@ export function useTreeEdit(project: string, request?: TreeBookRequest) {
   const dirty = !!session && saveBody(session) !== undefined;
   return useMemo(() => ({
     session, gen, handle: handle as RefObject<TreeEditorHandle | null>, saving, refused, conflict, dirty,
-    start, cancel, draft, edited, save, addPage, removePage, writeAfter, keepPage, rebase, reload,
-  }), [session, gen, saving, refused, conflict, dirty, start, cancel, draft, edited, save, addPage, removePage, writeAfter, keepPage, rebase, reload]);
+    start, cancel, draft, edited, save, addPage, addFolder, removePage, writeAfter, keepPage, rebase, reload,
+  }), [session, gen, saving, refused, conflict, dirty, start, cancel, draft, edited, save, addPage, addFolder, removePage, writeAfter, keepPage, rebase, reload]);
 }
