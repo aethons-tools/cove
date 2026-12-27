@@ -36,9 +36,13 @@ type fakeGitHub struct {
 	trees  map[string]map[string]string
 	// moves is how many ref updates to refuse with 422 as though the branch had moved.
 	moves int
-	// refuseRef is the status of every ref update; 0 = the update stands.
-	refuseRef int
-	n         int
+	// refuseRef is the status of every ref update, with refuseBody (default:
+	// a 403's message); 0 = the update stands.
+	refuseRef  int
+	refuseBody string
+	// blobBody, when set, is a 422 answer to every blob create.
+	blobBody string
+	n        int
 }
 
 func newFakeGitHub(t *testing.T, files map[string]string) (*fakeGitHub, *httptest.Server) {
@@ -68,6 +72,9 @@ func newFakeGitHub(t *testing.T, files map[string]string) (*fakeGitHub, *httptes
 			_, _ = io.WriteString(w, `{"object":{"sha":"`+g.head+`"}}`)
 		case strings.HasPrefix(key, "GET "+base+"/commits/"):
 			_, _ = io.WriteString(w, `{"tree":{"sha":"t0"}}`)
+		case key == "POST "+base+"/blobs" && g.blobBody != "":
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_, _ = io.WriteString(w, g.blobBody)
 		case key == "POST "+base+"/blobs":
 			raw, _ := base64.StdEncoding.DecodeString(in["content"].(string))
 			sha := "b" + string(rune('0'+g.n))
@@ -93,7 +100,11 @@ func newFakeGitHub(t *testing.T, files map[string]string) (*fakeGitHub, *httptes
 		case key == "PATCH "+base+"/refs/heads/books-export", key == "POST "+base+"/refs":
 			if g.refuseRef != 0 {
 				w.WriteHeader(g.refuseRef)
-				_, _ = io.WriteString(w, `{"message":"Resource not accessible by personal access token"}`)
+				body := g.refuseBody
+				if body == "" {
+					body = `{"message":"Resource not accessible by personal access token"}`
+				}
+				_, _ = io.WriteString(w, body)
 				return
 			}
 			if g.moves > 0 {
@@ -249,5 +260,30 @@ func TestGitHubBranchFilesUsesThePublishConnection(t *testing.T) {
 	err := bf.PutBranchFile(t.Context(), ProjectRepo{Repo: "acme/docs", Connection: "c-read"}, "books-export", "help.json", []byte("{}"))
 	if !errors.Is(err, errNoPublish) || len(g.seen()) != n {
 		t.Errorf("an entry without publish: err %v, %d new requests", err, len(g.seen())-n)
+	}
+}
+
+// A 422 that isn't about the ref's place, such as a ruleset's, isn't retried.
+func TestGitHubBranchFilesRulesetRefusalIsNotRetried(t *testing.T) {
+	g, ts := newFakeGitHub(t, map[string]string{"help.json": "old"})
+	g.refuseRef = http.StatusUnprocessableEntity
+	g.refuseBody = `{"message":"Repository rule violations found\n\nCannot update this protected ref.\n\n"}`
+	err := branchFilesFor(ts).PutBranchFile(t.Context(), publishRepo, "books-export", "help.json", []byte("new"))
+	if err == nil || errors.Is(err, errBranchMoved) || !strings.Contains(err.Error(), "Repository rule violations") {
+		t.Fatalf("a ruleset refusal: %v", err)
+	}
+	if n := strings.Count(strings.Join(g.seen(), "|"), "PATCH"); n != 1 {
+		t.Errorf("%d ref updates, want 1", n)
+	}
+}
+
+// A refusal names the call, and a 422's errors list says what it rejected.
+func TestGitHubBranchFilesErrorDetails(t *testing.T) {
+	g, ts := newFakeGitHub(t, nil)
+	g.blobBody = `{"message":"Validation Failed","errors":[{"resource":"Blob","field":"content","code":"too_large"},"a plain one",{"message":"said outright"}]}`
+	err := branchFilesFor(ts).PutBranchFile(t.Context(), publishRepo, "books-export", "help.json", []byte("{}"))
+	want := "github: POST /repos/acme/docs/git/blobs: HTTP 422: Validation Failed (Blob content too_large; a plain one; said outright)"
+	if err == nil || err.Error() != want {
+		t.Fatalf("err = %v, want %s", err, want)
 	}
 }

@@ -2,20 +2,18 @@
 
 `cove` — the Jam service (`jam`) and the hardened Claude Code studios it builds and runs.
 
-**Start here:** [`metafore/books/architecture/OVERVIEW.md`](metafore/books/architecture/OVERVIEW.md) —
+**Start here:** `book_read("architecture/OVERVIEW.md")` —
 what this repo builds, the studio image's security model, the package map, and how to build/test/run.
-For anything else, route from the docs map, [`metafore/books/architecture/INDEX.md`](metafore/books/architecture/INDEX.md)
-(the architecture book, in Markdown: a link is a relative path to the page's `.md` file).
-The human view of the same docs is the architecture book on the team site, with search
-([`manual-books.md`](metafore/books/architecture/manual-books.md)); agents read the files.
-Run the docs-audit checker with this repo's flags (`--exclude nav.md --exclude changes.md --repo-url …`),
-as [`markdown-books.md`](metafore/books/architecture/markdown-books.md#auditing-the-architecture-book) ("Auditing the architecture book") gives them.
+For anything else, route from the docs map, `book_read("architecture/INDEX.md")`.
+The architecture and help books live in Jam:
+read them with the book tools (`book_pages`, `book_read`).
+The repository's `metafore/` is a frozen copy that is going away: don't read or edit it.
 
 ## Quick orientation
 
 - **Module:** `github.com/aethons-tools/cove` · **Binaries:** `jam` (minting is `jam mint`), `jam-colima` (remote Studio Manager host process), `jam-studio-agent` (embedded in studio images), `jam-hub` (the signal hub's webhook receiver); dev tools `adopt-base`, `gen-blessed`, `gen-icons`
-- **Entry points:** `cmd/jam/main.go` (the Jam service and its CLI — start at [`metafore/books/architecture/usage/jam/INDEX.md`](metafore/books/architecture/usage/jam/INDEX.md)), `cmd/jam-studio-agent/main.go` (the in-studio agent supervisor), `internal/mintcmd` (`jam mint`, the token minter).
-- **Packages:** see the package map in [the overview](metafore/books/architecture/OVERVIEW.md#architecture).
+- **Entry points:** `cmd/jam/main.go` (the Jam service and its CLI — start at the architecture book's `usage/jam/INDEX.md` (`book_read`)), `cmd/jam-studio-agent/main.go` (the in-studio agent supervisor), `internal/mintcmd` (`jam mint`, the token minter).
+- **Packages:** see the package map in the architecture book's `OVERVIEW.md` (`book_read`), under "Architecture".
 
 ## Working in this repo
 
@@ -34,16 +32,15 @@ as [`markdown-books.md`](metafore/books/architecture/markdown-books.md#auditing-
 - **No task is complete until the repo's docs are updated.**
   Do not consider work done, and do not open a commit or PR,
   until the documentation describing what you changed is updated in the *same* change.
-  Route the update to the doc that owns the subject
-  (start from [`metafore/books/architecture/OVERVIEW.md`](metafore/books/architecture/OVERVIEW.md)),
+  Route the update to the page that owns the subject
+  (start from the architecture book's `OVERVIEW.md`),
   and keep `docs/` in sync — never leave docs describing the old behavior.
-  A change a Jam user can see also updates its page in the product book, `metafore/books/help/`.
-  The pages under `metafore/books/` are a copy that Jam generates: never edit them by hand,
-  because `jam books verify` in the gate fails on any page that differs from its book's `.manifest`.
-  A book page changes only through a request written in Jam,
-  which your PR writes into the checkout with `book_export`
-  ([`books-copy.md`](metafore/books/architecture/usage/jam/books-copy.md)).
-  If your change makes a page stale and no request covers it, ask the editor (`j.editor`) for one.
+  A docs change is a spec on the PR's work item, written in Jam:
+  `spec_edit` (edits by node id, or a whole page with its `{#n…}` tags from `book_read` with `ids: true`),
+  then `spec_propose`.
+  It lands in the books when the work item is done.
+  A change a Jam user can see also changes its page in the help book.
+  If your change makes a page stale and no spec covers it, ask the editor (`j.editor`) for one.
   Note this covers *this repo's* docs; a change to the template tree above
   updates the sandbox's docs, which is a separate concern.
 
@@ -52,7 +49,7 @@ as [`markdown-books.md`](metafore/books/architecture/markdown-books.md#auditing-
 
 - **Build/test via `just`** (run `just` to list recipes):
   `just test` (hermetic unit tests), `just build`, `just jam <args>`, `just lint`, `just integration` (real-ssh, needs ssh/sshd).
-  While iterating, run only what you changed: see [A fast local test loop](metafore/books/architecture/DEVELOPMENT.md#a-fast-local-test-loop).
+  While iterating, run only what you changed: see "A fast local test loop" in the architecture book's `DEVELOPMENT.md` (`book_read`).
 - **Tests are hermetic by default** —
   they drive `internal/runner.Fake`,
   so no Docker, network, or live VM is needed.
@@ -75,7 +72,7 @@ as [`markdown-books.md`](metafore/books/architecture/markdown-books.md#auditing-
 
 - **Toolchain quirks** —
   this repo is developed in an egress-locked sandbox;
-  see [`metafore/books/architecture/DEVELOPMENT.md`](metafore/books/architecture/DEVELOPMENT.md) for the `GOPROXY`/`GOPATH` settings that make `go` work here.
+  see the architecture book's `DEVELOPMENT.md` (`book_read`) for the `GOPROXY`/`GOPATH` settings that make `go` work here.
 
 ## Design history
 

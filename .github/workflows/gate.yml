@@ -184,6 +184,10 @@ jobs:
       - name: release legs test
         run: bash scripts/release/legs.test.sh
 
+      # Mirrors `just test-manual` — hermetic (fake gh) test for scripts/manual.sh.
+      - name: manual script test
+        run: bash scripts/manual.test.sh
+
       # Mirrors `just test-local` — hermetic (fake docker) test for scripts/local.sh.
       - name: local build script test
         run: bash scripts/local.test.sh
@@ -279,7 +283,7 @@ jobs:
       - name: books verify
         run: go run ./cmd/jam books verify
       # The Markdown books' builds (scripts/manual-books.sh) on a fixture
-      # metafore/books/: the just recipes, the customer manual and this wiring.
+      # metafore/books/: the just recipes and this wiring.
       - name: Markdown books build test
         run: bash scripts/manual-books.test.sh
       - uses: actions/upload-artifact@v7
