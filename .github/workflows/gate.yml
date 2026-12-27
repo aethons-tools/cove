@@ -208,7 +208,6 @@ jobs:
       # The VS Code extension (web/vscode): checks, bundle and the .vsix.
       - name: vscode extension
         run: ./scripts/vscode.sh
-      - uses: extractions/setup-just@v3
       - uses: actions/upload-artifact@v7
         with:
           name: jam-vscode
