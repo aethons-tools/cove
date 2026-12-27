@@ -1,7 +1,6 @@
 package anchors
 
 import (
-	"errors"
 	"math/rand/v2"
 	"reflect"
 	"slices"
@@ -307,75 +306,4 @@ func TestLCSOfLongListsThatDifferIsBounded(t *testing.T) {
 	if got := lcs(a, b); !reflect.DeepEqual(got, want) {
 		t.Errorf("lcs = %d pairs, want %v", len(got), want)
 	}
-}
-
-// On cove's own books, converted to marks, a page op with each request's
-// view of a page it changes changes nothing; with a block of that view
-// edited, the request's view afterwards is the text written, or the op is
-// refused.
-func TestPageOpOnCovesBooks(t *testing.T) {
-	old, _, err := Load(tarFS(t, "testdata/cove-metafore.tar.gz"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, _ := Convert(old, func(p string) string { return RevisionID(Strip(old.Pages[p])) })
-	ops, refused := 0, 0
-	for _, id := range sortedKeys(b.Requests) {
-		// The pages that hold its marks are all its view changes.
-		some := Books{Pages: map[string]string{}, Requests: b.Requests, Broken: b.Broken}
-		for p, text := range b.Pages {
-			if strings.Contains(text, id) {
-				some.Pages[p] = text
-			}
-		}
-		o := OverlayMarks(some, []string{id})
-		if len(o.Left) > 0 {
-			continue
-		}
-		for _, p := range o.Changes[id].Changed {
-			if _, ok := b.Pages[p]; !ok {
-				continue
-			}
-			view := o.Pages[p]
-			e, err := ApplyOps(b, id, []Op{{Op: "page", Page: p, Text: &view}})
-			if err != nil {
-				t.Errorf("%s %s, as it is: %v", id, p, err)
-				continue
-			}
-			if len(e.Pages) > 0 || len(e.Requests) > 0 || !reflect.DeepEqual(e.Request, b.Requests[id]) {
-				t.Errorf("%s %s, as it is, changed %v", id, p, sortedKeys(e.Pages))
-			}
-			blocks := parse(view).children
-			for i := 0; i < len(blocks); i += 3 {
-				n := blocks[i]
-				if n.kind == kindYAML {
-					continue
-				}
-				text := view[:lineStart(view, n.start)] + "Edited.\n" + view[lineEndNL(view, n.end):]
-				ops++
-				e, err := ApplyOps(b, id, []Op{{Op: "page", Page: p, Text: &text}})
-				if err != nil {
-					refused++
-					t.Logf("%s %s block %d: %v", id, p, i, err)
-					var r *Refusal
-					if !errors.As(err, &r) {
-						t.Fatalf("%s %s block %d: %v", id, p, i, err)
-					}
-					continue
-				}
-				// Page p alone, with the requests, gives its view.
-				after := withEdit(Books{Pages: map[string]string{p: b.Pages[p]}, Requests: b.Requests, Broken: b.Broken}, id, e)
-				if got := OverlayMarks(after, []string{id}).Pages[p]; !slices.Equal(keysOf(got), keysOf(text)) {
-					t.Errorf("%s %s block %d: the view afterwards isn't the text written:\n%s", id, p, i, firstDiff(text, got))
-				}
-				if StripMarks(after.Pages[p]) != StripMarks(b.Pages[p]) && CollapseBlank(StripMarks(after.Pages[p])) != CollapseBlank(StripMarks(b.Pages[p])) {
-					t.Errorf("%s %s block %d: the as-is text changed", id, p, i)
-				}
-				if s := analyzeMarks(after).states[id]; s.Errors > 0 || len(s.Stale) > 0 {
-					t.Errorf("%s %s block %d: %+v", id, p, i, s)
-				}
-			}
-		}
-	}
-	t.Logf("%d edits, %d refused", ops, refused)
 }

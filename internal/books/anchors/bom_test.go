@@ -8,31 +8,9 @@ import (
 
 const bom = "\ufeff"
 
-// A page that starts with a byte-order mark has the anchors, front matter
+// A page that starts with a byte-order mark has the marks, front matter
 // and edits of the same page without it, at offsets that count the mark.
-func TestFindAnchorsAfterABOM(t *testing.T) {
-	for _, text := range []string{
-		"::mf-insert{req=A id=1}\n",
-		":::mf-change{req=A id=1}\nOld.\n:::\n",
-		"Run :mf-change[it]{req=A id=1} now.\n",
-		"---\ntitle: T\n---\n::mf-insert{req=A id=1}\n",
-	} {
-		want, _ := FindAnchors(text)
-		got, problems := FindAnchors(bom + text)
-		if len(got) != 1 || len(problems) > 0 {
-			t.Fatalf("%q: anchors %+v, problems %+v", bom+text, got, problems)
-		}
-		a, w := got[0], want[0]
-		if a.Start != w.Start+len(bom) || a.End != w.End+len(bom) || a.Line != w.Line {
-			t.Errorf("%q: anchor %+v, want %+v moved by the mark", bom+text, a, w)
-		}
-		if w.Inner != nil && (a.Inner == nil || *a.Inner != (Span{w.Inner.Start + len(bom), w.Inner.End + len(bom)})) {
-			t.Errorf("%q: encloses %+v, want %+v moved by the mark", bom+text, a.Inner, w.Inner)
-		}
-		if got, want := Strip(bom+text), bom+Strip(text); got != want {
-			t.Errorf("Strip = %q, want %q", got, want)
-		}
-	}
+func TestDropAndFrontAfterABOM(t *testing.T) {
 	for _, text := range []string{":::mf-ins{req=A}\n\nText.\n\n:::\n\nMore.\n", ":::mf-del{req=A}\n\nText.\n\n:::\n"} {
 		drop := func(text string) string {
 			marks, _ := FindMarks(text)

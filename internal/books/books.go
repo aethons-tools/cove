@@ -308,17 +308,6 @@ type Store interface {
 	// SetCheck stores a Check of the whole set: findings, and each
 	// request's state by its id. A request states doesn't hold has none.
 	SetCheck(ctx context.Context, project string, findings []Finding, states map[string]status.Request) error
-	// Convert writes the one-time conversion of the project's books from
-	// protophor's format to marks (books-requests.md, "From protophor's
-	// format"), then SetCheck with findings and states, in one step: pages
-	// (ErrNotFound for one the project doesn't have), each keeping its as-is
-	// text but for the escapes the conversion puts in (SameConverted;
-	// ErrAsIs), a page whose as-is text changes so getting a revision with
-	// no request or commit, and each of
-	// requests' Config and Files, which replace the request's own, its
-	// state, version, and author kept (ErrNotFound for a request the project
-	// doesn't have).
-	Convert(ctx context.Context, project string, pages []File, requests []Request, findings []Finding, states map[string]status.Request) error
 }
 
 // IsPage reports whether a file is Markdown (a page or a nav.md), whose

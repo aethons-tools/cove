@@ -7,10 +7,6 @@ import (
 	"testing"
 )
 
-// The marks model is checked against protophor's on every tree Convert is
-// checked on: books converted to marks read, apply, and overlay as they did
-// as anchors and slots.
-
 func TestAnalyze(t *testing.T) {
 	page := "---\nsummary: Old.\n---\n# P\n\nText.\n"
 	req := func(id string, after ...string) *MarkRequest {
