@@ -1,4 +1,4 @@
-// A kit draft's test build (kits-drafts.md#test-build (architecture book)), run
+// A kit draft's test build (the architecture book's kits-drafts.md#test-build), run
 // from VS Code: start it, stream its log into an output channel, and end
 // with its outcome. Cancelling stops the build on the Jam.
 import type { AdminApi, KitDraftBuild } from "../admin/api";
