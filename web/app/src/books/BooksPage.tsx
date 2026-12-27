@@ -8,7 +8,7 @@ import { TreeView } from "./tree/TreeView";
 import { EmbedProvider, type Embed } from "./where";
 import "./books.css";
 
-// BooksPage is a project's Books view (metafore/books/architecture/usage/jam/books-view.md):
+// BooksPage is a project's Books view (the architecture book's books-view.md):
 // the book switcher and the page tree on the left, the version switch and the
 // page rendered in the middle, and the page panel on the right. The route
 // names the book and the page (p/<project>/books/<book>/<path>); ?v= names
