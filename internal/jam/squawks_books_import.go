@@ -310,7 +310,7 @@ func (g *GitHubCommits) OnDefaultBranch(ctx context.Context, repo ProjectRepo, c
 	return g.Descends(ctx, repo, commit, branch)
 }
 
-// DefaultBranch implements RepoFiles: GitHub's repository's default_branch.
+// DefaultBranch is what OnDefaultBranch uses: GitHub's repository's default_branch.
 func (g *GitHubCommits) DefaultBranch(ctx context.Context, repo ProjectRepo) (string, error) {
 	var r struct {
 		DefaultBranch string `json:"default_branch"`
