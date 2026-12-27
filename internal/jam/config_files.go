@@ -657,10 +657,15 @@ type ProjectFile struct {
 	DocsSite             string                          `yaml:"docs-site,omitempty"`
 	// TeamSite is the retired team-site key: Jam ignores it, and the plan
 	// warns about it.
-	TeamSite      ignoredKey       `yaml:"team-site,omitempty"`
-	Books         *BooksFile       `yaml:"books,omitempty"`
-	OperatorNotes string           `yaml:"operator-notes,omitempty"`
-	Context       sessionctx.Layer `yaml:"-"`
+	TeamSite ignoredKey `yaml:"team-site,omitempty"`
+	Books    *BooksFile `yaml:"books,omitempty"`
+	// BooksImporters and BooksCopies say the file has the retired
+	// books.importers and books.copies, kept apart from Books so a block
+	// holding only them is no block.
+	BooksImporters ignoredKey       `yaml:"-"`
+	BooksCopies    ignoredKey       `yaml:"-"`
+	OperatorNotes  string           `yaml:"operator-notes,omitempty"`
+	Context        sessionctx.Layer `yaml:"-"`
 }
 
 // ignoredKey is a retired key, whatever its value holds: Present says the
@@ -686,6 +691,28 @@ func hasTopKey(data []byte, key string) bool {
 	for i := 0; i+1 < len(m.Content); i += 2 {
 		if m.Content[i].Value == key {
 			return true
+		}
+	}
+	return false
+}
+
+// hasNestedKey reports whether data's top-level mapping has a mapping at
+// top with key, whatever its value.
+func hasNestedKey(data []byte, top, key string) bool {
+	var doc yaml.Node
+	if yaml.Unmarshal(data, &doc) != nil || len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
+		return false
+	}
+	m := doc.Content[0]
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value != top || m.Content[i+1].Kind != yaml.MappingNode {
+			continue
+		}
+		v := m.Content[i+1]
+		for j := 0; j+1 < len(v.Content); j += 2 {
+			if v.Content[j].Value == key {
+				return true
+			}
 		}
 	}
 	return false
@@ -723,50 +750,34 @@ func normalizeRepos(repos []RepoFile) error {
 }
 
 // BooksFile is project.yml's books (ProjectBooks): roles and users by
-// name, each book's copy by the book's folder. That each names a role, a
-// member and a repo of the project is the plan's check (checkBooks).
+// name. That each names a role and a member of the project is the plan's
+// check (checkBooks). Importers and Copies are retired keys: Jam ignores
+// them, and the plan warns about them.
 type BooksFile struct {
-	Importers []string            `yaml:"importers,omitempty"`
-	Writers   []string            `yaml:"writers,omitempty"`
-	Reviewer  string              `yaml:"reviewer,omitempty"`
-	Approvers []string            `yaml:"approvers,omitempty"`
-	Copies    map[string]BookCopy `yaml:"copies,omitempty"`
+	Importers ignoredKey `yaml:"importers,omitempty"`
+	Writers   []string   `yaml:"writers,omitempty"`
+	Reviewer  string     `yaml:"reviewer,omitempty"`
+	Approvers []string   `yaml:"approvers,omitempty"`
+	Copies    ignoredKey `yaml:"copies,omitempty"`
 }
 
 // normalize checks b's syntax and returns it trimmed (normalizeBooks's
-// rules); nil when it sets nothing, so a block with nothing is no block.
+// rules); nil when it sets nothing, so a block with nothing is no block. The
+// retired keys are ParseProjectFile's to report.
 func (b *BooksFile) normalize() (*BooksFile, error) {
 	var fe sessionctx.FieldErrors
 	out := BooksFile{
-		Importers: normalizeBookNames("importers", b.Importers, &fe),
 		Writers:   normalizeBookNames("writers", b.Writers, &fe),
 		Reviewer:  strings.TrimSpace(b.Reviewer),
 		Approvers: normalizeBookNames("approvers", b.Approvers, &fe),
-		Copies:    normalizeBookCopies(b.Copies, &fe),
 	}
 	if err := BooksError(fe); err != nil {
 		return nil, err
 	}
-	if out.Importers == nil && out.Writers == nil && out.Reviewer == "" && out.Approvers == nil && out.Copies == nil {
+	if out.Writers == nil && out.Reviewer == "" && out.Approvers == nil {
 		return nil, nil
 	}
 	return &out, nil
-}
-
-// respellCopies spells each copy's repo the way the entry of repos it
-// matches, ignoring case, spells it, so the file reads as the project
-// stores it (projectRepo). A copy matching none is the plan's check (checkBooks).
-func (b *BooksFile) respellCopies(repos []RepoFile) {
-	if b == nil {
-		return
-	}
-	for book, c := range b.Copies {
-		i := slices.IndexFunc(repos, func(r RepoFile) bool { return strings.EqualFold(r.Repo, c.Repo) })
-		if i >= 0 && repos[i].Repo != c.Repo {
-			c.Repo = repos[i].Repo
-			b.Copies[book] = c
-		}
-	}
 }
 
 // checkDocsSite refuses a docs-site that is not an http(s) base URL
@@ -958,7 +969,6 @@ func (f *ProjectFile) normalize() error {
 			return err
 		}
 		f.Books = b
-		f.Books.respellCopies(f.Repos)
 	}
 	if f.Requisitioner != nil {
 		return f.Requisitioner.normalize()
@@ -980,6 +990,11 @@ func ParseProjectFile(path, name string, data []byte) (ProjectFile, error) {
 	// ~), so the key's presence is read from the document itself.
 	if !f.TeamSite.Present && hasTopKey(data, "team-site") {
 		f.TeamSite.Present = true
+	}
+	// The same for books' retired keys.
+	if f.Books != nil {
+		f.BooksImporters.Present = f.Books.Importers.Present || hasNestedKey(data, "books", "importers")
+		f.BooksCopies.Present = f.Books.Copies.Present || hasNestedKey(data, "books", "copies")
 	}
 	if err := f.normalize(); err != nil {
 		return f, fmt.Errorf("%s: %w", path, err)

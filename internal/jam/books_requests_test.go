@@ -598,7 +598,6 @@ func TestBookRequestUnitDoneAppliesACopiedBook(t *testing.T) {
 		t.Fatal(err)
 	}
 	copied := f.project
-	copied.Books.Copies = map[string]BookCopy{"help": {Repo: "acme/app", Path: "docs/help"}}
 	u, _ := f.units.Unit(f.unit.ID)
 	f.rq.unitDoneIn(ctx, copied, u, true)
 	if got := f.state("ACME-7").State; got != books.Applied {

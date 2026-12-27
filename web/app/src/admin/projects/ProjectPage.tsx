@@ -94,7 +94,7 @@ function Overview({ d }: { d: ProjectDetail }) {
         {tile("agents", <>{d.liveAgents}</>, `${noun(d.liveAgents, "agent")} live of ${d.agents} · ${d.roles} ${noun(d.roles, "role")}`)}
         {tile("intercom", d.rooms.length, noun(d.rooms.length, "room"))}
         {tile("escalation", d.escalation.length, noun(d.escalation.length, "escalation chain"))}
-        {tile("books", d.importers.length, `${noun(d.importers.length, "role")} importing books`)}
+        {tile("books", d.writers.length, `${noun(d.writers.length, "role")} writing books`)}
       </SimpleGrid>
       <SimpleGrid cols={{ base: 1, md: 2 }}>
         <Section title="Chat service" sub="what backs human DMs">

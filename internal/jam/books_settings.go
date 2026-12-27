@@ -2,29 +2,23 @@ package jam
 
 import (
 	"fmt"
-	"maps"
 	"net/http"
 	"slices"
 	"strings"
 
-	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam/sessionctx"
-	"github.com/aethons-tools/cove/internal/ticketkey"
 )
 
 // A project's books settings (ProjectBooks) are checked in two steps:
 // normalize*, their syntax, the same for project.yml and the console; and
-// booksProblems, against the project's roles, members and repos. Each
-// problem is at its field in the admin API's wire names: importers, writers,
-// reviewer, approvers, copies.<book>, copies.<book>.repo, copies.<book>.path.
+// booksProblems, against the project's roles and members. Each problem is at
+// its field in the admin API's wire names: writers, reviewer, approvers.
 
 // copyBooks is a deep copy of b.
 func copyBooks(b ProjectBooks) ProjectBooks {
-	b.Importers = slices.Clone(b.Importers)
 	b.Writers = slices.Clone(b.Writers)
 	b.Approvers = slices.Clone(b.Approvers)
-	b.Copies = maps.Clone(b.Copies)
 	return b
 }
 
@@ -63,48 +57,14 @@ func normalizeBookNames(field string, names []string, fe *sessionctx.FieldErrors
 	return out
 }
 
-// normalizeBookCopies trims copies: each keyed by a book's folder, one clean
-// folder name, with a repo, owner/name, and a path, a clean relative folder
-// in it. An empty map comes back nil. That the repo is one of the project's
-// is booksProblems' check.
-func normalizeBookCopies(copies map[string]BookCopy, fe *sessionctx.FieldErrors) map[string]BookCopy {
-	var out map[string]BookCopy
-	for _, k := range slices.Sorted(maps.Keys(copies)) {
-		book, c := strings.TrimSpace(k), copies[k]
-		c.Repo, c.Path = strings.TrimSpace(c.Repo), strings.TrimSpace(c.Path)
-		f := "copies." + book
-		if _, dup := out[book]; dup {
-			addBooksProblem(fe, f, "lists book %s twice", book)
-			continue
-		}
-		if !books.CleanName(book) {
-			addBooksProblem(fe, f, "%q is not a book's folder name", book)
-			continue
-		}
-		if err := ticketkey.ValidRepo(c.Repo); err != nil {
-			addBooksProblem(fe, f+".repo", "%v", err)
-		}
-		if !books.CleanPath(c.Path) {
-			addBooksProblem(fe, f+".path", "%q is not a clean relative path", c.Path)
-		}
-		if out == nil {
-			out = map[string]BookCopy{}
-		}
-		out[book] = c
-	}
-	return out
-}
-
-// normalizeBooks checks b's syntax (normalizeBookNames,
-// normalizeBookCopies) and returns it trimmed. An approver listed twice is
+// normalizeBooks checks b's syntax (normalizeBookNames) and returns it
+// trimmed. An approver listed twice is
 // named by nameOf.
 func normalizeBooks(b ProjectBooks, nameOf func(ident.ID) string) (ProjectBooks, sessionctx.FieldErrors) {
 	var fe sessionctx.FieldErrors
 	out := ProjectBooks{
-		Importers: normalizeBookNames("importers", b.Importers, &fe),
-		Writers:   normalizeBookNames("writers", b.Writers, &fe),
-		Reviewer:  strings.TrimSpace(b.Reviewer),
-		Copies:    normalizeBookCopies(b.Copies, &fe),
+		Writers:  normalizeBookNames("writers", b.Writers, &fe),
+		Reviewer: strings.TrimSpace(b.Reviewer),
 	}
 	for _, id := range b.Approvers {
 		if slices.Contains(out.Approvers, id) {
@@ -117,18 +77,14 @@ func normalizeBooks(b ProjectBooks, nameOf func(ident.ID) string) (ProjectBooks,
 }
 
 // booksProblems checks normalized settings b against project p: each
-// importer and writer, and the reviewer, a role of p; each approver a member
-// of p; each copy's repo one of p's repos, and no two copies in one repo's
-// folder. Caller holds mu.
+// writer, and the reviewer, a role of p; each approver a member of p. Caller
+// holds mu.
 func (m *memState) booksProblems(p Project, b ProjectBooks) sessionctx.FieldErrors {
 	var fe sessionctx.FieldErrors
 	role := func(field, r string) {
 		if _, ok := m.roles[p.ID][r]; !ok {
 			addBooksProblem(&fe, field, "%s is not a role of project %s", r, p.Name)
 		}
-	}
-	for _, r := range b.Importers {
-		role("importers", r)
 	}
 	for _, r := range b.Writers {
 		role("writers", r)
@@ -140,22 +96,6 @@ func (m *memState) booksProblems(p Project, b ProjectBooks) sessionctx.FieldErro
 		if _, ok := m.members[p.ID][id]; !ok {
 			addBooksProblem(&fe, "approvers", "%s is not a member of project %s", m.approverName(id), p.Name)
 		}
-	}
-	type place struct{ repo, path string }
-	at := map[place]string{} // the first book at each repo's folder
-	for _, book := range slices.Sorted(maps.Keys(b.Copies)) {
-		c := b.Copies[book]
-		repo, ok := projectRepo(p, c.Repo)
-		if !ok {
-			addBooksProblem(&fe, "copies."+book+".repo", "%s is not one of project %s's repos", c.Repo, p.Name)
-			continue
-		}
-		k := place{repo, c.Path}
-		if other, dup := at[k]; dup {
-			addBooksProblem(&fe, "copies."+book+".path", "%s in %s is book %s's copy too", c.Path, repo, other)
-			continue
-		}
-		at[k] = book
 	}
 	return fe
 }
@@ -169,15 +109,6 @@ func (m *memState) approverName(id ident.ID) string {
 	return string(id)
 }
 
-// projectRepo is p's own spelling of repo, matched ignoring case.
-func projectRepo(p Project, repo string) (string, bool) {
-	i := slices.IndexFunc(p.Repos, func(r ProjectRepo) bool { return strings.EqualFold(r.Repo, repo) })
-	if i < 0 {
-		return "", false
-	}
-	return p.Repos[i].Repo, true
-}
-
 // CheckProjectBooks implements RegistryStore.
 func (m *memState) CheckProjectBooks(project string, b ProjectBooks) error {
 	m.mu.RLock()
@@ -188,32 +119,16 @@ func (m *memState) CheckProjectBooks(project string, b ProjectBooks) error {
 
 // prepareSetProjectBooks validates SetProjectBooks: the project (a live
 // one) and b (normalizeBooks and booksProblems, every problem in one
-// error). It returns the project
-// to write, each copy's repo spelled as the project spells it. Caller
-// holds mu.
+// error). It returns the project to write. Caller holds mu.
 func (m *memState) prepareSetProjectBooks(project string, b ProjectBooks) (Project, error) {
 	p, ok := m.resolveProject(project)
 	if !ok || p.Status == StatusRemoved {
 		return Project{}, fmt.Errorf("%w: %q", ErrProjectNotFound, project)
 	}
 	b, fe := normalizeBooks(b, m.approverName)
-	// Every problem at once: booksProblems' too, but none at a copy's field
-	// the syntax check already faulted.
-	bad := map[string]bool{}
-	for _, e := range fe {
-		bad[e.Field] = true
-	}
-	for _, e := range m.booksProblems(p, b) {
-		if !strings.HasPrefix(e.Field, "copies.") || !bad[e.Field] {
-			fe = append(fe, e)
-		}
-	}
+	fe = append(fe, m.booksProblems(p, b)...)
 	if err := BooksError(fe); err != nil {
 		return Project{}, err
-	}
-	for book, c := range b.Copies {
-		c.Repo, _ = projectRepo(p, c.Repo)
-		b.Copies[book] = c
 	}
 	p = copyProject(p)
 	p.Books = b
