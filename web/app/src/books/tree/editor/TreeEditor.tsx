@@ -165,6 +165,8 @@ function marking(base: () => TreeNode | undefined, refused: () => string | undef
 export default function TreeEditor(props: Props): ReactNode {
   const { handle, initial, base, context, pages, refusedNode, addImage, onChange } = props;
   const host = useRef<HTMLDivElement>(null);
+  const editor = useRef<HTMLDivElement>(null);
+  const page = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const [shown, setShown] = useState<{ view: EditorView; state: EditorState } | null>(null);
   // A window on a new block names it by its position, so it holds only while
@@ -248,11 +250,22 @@ export default function TreeEditor(props: Props): ReactNode {
   }, [refusedNode]);
 
   const close = (key: string) => setWins((w) => w.filter((x) => x.key !== key));
+  // The toolbar stays above the document, which scrolls under it (books.css).
+  // A window floats over the editor, not in the document's scroll area, which
+  // would clip it: inEditor moves a place in the document to the editor.
+  const inEditor = (at: { x: number; y: number }) => {
+    const e = editor.current?.getBoundingClientRect(), p = page.current?.getBoundingClientRect();
+    return e && p ? { x: at.x + p.left - e.left, y: at.y + p.top - e.top } : at;
+  };
   return (
-    <div className="book-editor">
+    <div ref={editor} className="book-editor">
       {shown && <Toolbar view={shown.view} state={shown.state} pages={pages} addImage={addImage} />}
-      <div ref={host} className="book-editor-doc book-doc" />
-      {base && <ChangeGutter root={host} watch={shown?.state.doc} onOpen={(m, at) => setWins((w) => [...w.filter((x) => x.key !== m.key), { ...m, at, doc: m.node.startsWith("@") ? shown?.state.doc : undefined }])} />}
+      <div className="book-editor-scroll">
+        <div ref={page} className="book-editor-page">
+          <div ref={host} className="book-editor-doc book-doc" />
+          {base && <ChangeGutter root={host} watch={shown?.state.doc} onOpen={(m, at) => setWins((w) => [...w.filter((x) => x.key !== m.key), { ...m, at: inEditor(at), doc: m.node.startsWith("@") ? shown?.state.doc : undefined }])} />}
+        </div>
+      </div>
       {shown && wins.map((w) => {
         if (w.doc && w.doc !== shown.state.doc) return null;
         const diff = changeDiff(base, shown.state.doc, w.node);

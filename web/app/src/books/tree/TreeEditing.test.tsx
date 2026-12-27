@@ -5,7 +5,7 @@ import { HttpResponse } from "msw";
 import type { TreeNode } from "../../api/tree";
 import type { BookRequestEdit } from "../../api/types";
 import { boot, renderApp } from "../../test/render";
-import { treeGoal, treePages, treeRequest } from "./fixtures";
+import { treeGoal, treePages, treeRequest, treeView } from "./fixtures";
 import { serveTree } from "./serve";
 
 // The tree view's editor: edit a request, save whole goal pages with ids kept,
@@ -126,6 +126,216 @@ describe("editing a spec on a tree project", () => {
     expect(posted[0]!.body).toEqual({ version: 3, ops: [{ op: "add-page", path: "help/new-thing.md", text: "# New thing\n" }] });
   });
 
+  it("offers New folder and Add page at the top of the tree and on each folder only while editing", async () => {
+    serveTree({ request: request() });
+    const user = userEvent.setup();
+    open(url);
+    await screen.findByLabelText("Spec state");
+    expect(screen.queryByRole("button", { name: "Book menu: Jam manual" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Folder menu: Usage" })).toBeNull();
+    await startEditing(user);
+    await user.click(screen.getByRole("button", { name: "Book menu: Jam manual" }));
+    expect(await screen.findByRole("menuitem", { name: "New folder" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Add page" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Folder menu: Usage" })).toBeInTheDocument();
+  });
+
+  it("adds a top-level folder with the nav edit", async () => {
+    const { posted } = serveTree({ request: request() });
+    const user = userEvent.setup();
+    open(url);
+    await startEditing(user);
+    await user.click(screen.getByRole("button", { name: "Book menu: Jam manual" }));
+    await user.click(await screen.findByRole("menuitem", { name: "New folder" }));
+    await user.type(await screen.findByLabelText("Title"), "How to guides");
+    expect(screen.getByLabelText("Folder name")).toHaveValue("how-to-guides");
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "New folder" }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]!.body).toEqual({
+      version: 3, ops: [],
+      edits: [{ op: "nav", book: "help", nav: [{ page: "p2" }, { title: "Usage", children: [{ page: "p3" }] }, { title: "How to guides" }] }],
+    });
+  });
+
+  it("adds a folder inside a folder", async () => {
+    const { posted } = serveTree({ request: request() });
+    const user = userEvent.setup();
+    open(url);
+    await startEditing(user);
+    await user.click(screen.getByRole("button", { name: "Folder menu: Usage" }));
+    await user.click(await screen.findByRole("menuitem", { name: "New folder" }));
+    await user.type(await screen.findByLabelText("Title"), "Deep");
+    expect(screen.getByText("Its pages go in usage/deep/")).toBeInTheDocument();
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "New folder" }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect((posted[0]!.body as BookRequestEdit).edits).toEqual([
+      { op: "nav", book: "help", nav: [{ page: "p2" }, { title: "Usage", children: [{ page: "p3" }, { title: "Deep" }] }] },
+    ]);
+  });
+
+  it("adds a page in a folder and lists it under the folder's heading", async () => {
+    let added = false;
+    const { posted } = serveTree({
+      request: () => request(added ? { version: 4, edits: [{ op: "add-page", page: "p10", book: "help", path: "usage/more.md" }] } : {}),
+      answer: (_, body) => {
+        if (body.ops[0]?.op === "add-page") added = true;
+        return undefined;
+      },
+    });
+    const user = userEvent.setup();
+    open(url);
+    await startEditing(user);
+    await user.click(screen.getByRole("button", { name: "Folder menu: Usage" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Add page" }));
+    await user.type(await screen.findByLabelText("Title"), "More");
+    expect(screen.getByLabelText("Path")).toHaveValue("usage/more.md");
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add page" }));
+    await waitFor(() => expect(posted).toHaveLength(2));
+    expect(posted[0]!.body).toEqual({ version: 3, ops: [{ op: "add-page", path: "help/usage/more.md", text: "# More\n" }] });
+    expect(posted[1]!.body).toEqual({
+      version: 4, ops: [],
+      edits: [{ op: "nav", book: "help", nav: [{ page: "p2" }, { title: "Usage", children: [{ page: "p3" }, { page: "p10" }] }] }],
+    });
+  });
+
+  it("adds a page at the top of the book and lists it last in the nav", async () => {
+    let added = false;
+    const { posted } = serveTree({
+      request: () => request(added ? { version: 4, edits: [{ op: "add-page", page: "p10", book: "help", path: "intro.md" }] } : {}),
+      answer: (_, body) => {
+        if (body.ops[0]?.op === "add-page") added = true;
+        return undefined;
+      },
+    });
+    const user = userEvent.setup();
+    open(url);
+    await startEditing(user);
+    await user.click(screen.getByRole("button", { name: "Book menu: Jam manual" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Add page" }));
+    await user.type(await screen.findByLabelText("Title"), "Intro");
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add page" }));
+    await waitFor(() => expect(posted).toHaveLength(2));
+    expect(posted[0]!.body).toEqual({ version: 3, ops: [{ op: "add-page", path: "help/intro.md", text: "# Intro\n" }] });
+    expect((posted[1]!.body as BookRequestEdit).edits).toEqual([
+      { op: "nav", book: "help", nav: [{ page: "p2" }, { title: "Usage", children: [{ page: "p3" }] }, { page: "p10" }] },
+    ]);
+  });
+
+  it("shows the request's nav: an empty folder, which takes a folder and a page", async () => {
+    const nav = [{ page: "p2" }, { title: "Usage", children: [{ page: "p3" }] }, { title: "Guides" }];
+    const { posted } = serveTree({ request: request({ edits: [{ op: "nav", book: "help", nav }] }) });
+    const user = userEvent.setup();
+    open(url);
+    await screen.findByLabelText("Spec state");
+    expect(within(screen.getByRole("navigation", { name: "Pages" })).getByText("Guides")).toBeInTheDocument();
+    await startEditing(user);
+    await user.click(screen.getByRole("button", { name: "Folder menu: Guides" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Add page" }));
+    await user.type(await screen.findByLabelText("Title"), "One");
+    expect(screen.getByLabelText("Path")).toHaveValue("guides/one.md");
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "Folder menu: Guides" }));
+    await user.click(await screen.findByRole("menuitem", { name: "New folder" }));
+    await user.type(await screen.findByLabelText("Title"), "Inner");
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "New folder" }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect((posted[0]!.body as BookRequestEdit).edits).toEqual([{ op: "nav", book: "help", nav: [...nav.slice(0, 2), { title: "Guides", children: [{ title: "Inner" }] }] }]);
+  });
+
+  it("leaves the pages the request removes out of the nav it sends", async () => {
+    const [entry] = treeView.requests;
+    const view = { ...treeView, requests: [{ ...entry!, changes: [...entry!.changes, { page: "p3", kind: "removed-page", line: "help/usage/books.md: removed" }] }] };
+    const { posted } = serveTree({ view, request: request() });
+    const user = userEvent.setup();
+    open(url);
+    await startEditing(user);
+    await user.click(screen.getByRole("button", { name: "Folder menu: Usage" }));
+    await user.click(await screen.findByRole("menuitem", { name: "New folder" }));
+    await user.type(await screen.findByLabelText("Title"), "Deep");
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "New folder" }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect((posted[0]!.body as BookRequestEdit).edits).toEqual([{ op: "nav", book: "help", nav: [{ page: "p2" }, { title: "Usage", children: [{ title: "Deep" }] }] }]);
+  });
+
+  it("sends the base of the request's nav edit with a nav it changes", async () => {
+    const nav = [{ page: "p2" }, { title: "Guides" }];
+    const { posted } = serveTree({ request: request({ edits: [{ op: "nav", book: "help", nav, base: "abc123" }] }) });
+    const user = userEvent.setup();
+    open(url);
+    await startEditing(user);
+    await user.click(screen.getByRole("button", { name: "Folder menu: Guides" }));
+    await user.click(await screen.findByRole("menuitem", { name: "New folder" }));
+    await user.type(await screen.findByLabelText("Title"), "Inner");
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "New folder" }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect((posted[0]!.body as BookRequestEdit).edits).toEqual([{ op: "nav", book: "help", nav: [{ page: "p2" }, { title: "Guides", children: [{ title: "Inner" }] }], base: "abc123" }]);
+  });
+
+  it("removing a page the request's nav edit lists sends the nav without it", async () => {
+    const nav = [{ page: "p2" }, { title: "Usage", children: [{ page: "p3" }, { page: "p9" }] }];
+    const { posted } = serveTree({ request: request({ edits: [{ op: "nav", book: "help", nav, base: "abc123" }] }) });
+    const user = userEvent.setup();
+    open(url);
+    await startEditing(user);
+    await user.click(screen.getByRole("button", { name: "Page menu: New page" }));
+    await user.click(await screen.findByText("Remove page"));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove page" }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]!.body).toEqual({
+      version: 3, ops: [{ op: "remove-page", page: "p9" }],
+      edits: [{ op: "nav", book: "help", nav: [{ page: "p2" }, { title: "Usage", children: [{ page: "p3" }] }], base: "abc123" }],
+    });
+  });
+
+  it("shows a refused nav edit after Add page in a folder", async () => {
+    const message = "the nav names p1, which isn't a page of help";
+    let added = false;
+    const { posted } = serveTree({
+      request: () => request(added ? { version: 4, edits: [{ op: "add-page", page: "p10", book: "help", path: "usage/more.md" }] } : {}),
+      answer: (_, body) => {
+        if (body.ops[0]?.op === "add-page") {
+          added = true;
+          return undefined;
+        }
+        return HttpResponse.json({ error: message, code: "refused", findings: [] }, { status: 422 });
+      },
+    });
+    const user = userEvent.setup();
+    open(url);
+    await startEditing(user);
+    await user.click(screen.getByRole("button", { name: "Folder menu: Usage" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Add page" }));
+    await user.type(await screen.findByLabelText("Title"), "More");
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add page" }));
+    await waitFor(() => expect(posted).toHaveLength(2));
+    expect(await panel().findByText(message)).toBeInTheDocument();
+    expect(panel().getByText(/version 4/)).toBeInTheDocument();
+  });
+
+  it("puts pages in a new folder by the name chosen", async () => {
+    let nav: unknown;
+    serveTree({
+      request: () => request(nav ? { version: 4, edits: [{ op: "nav", book: "help", nav }] } : {}),
+      answer: (_, body) => {
+        nav = body.edits?.[0]?.nav;
+        return undefined;
+      },
+    });
+    const user = userEvent.setup();
+    open(url);
+    await startEditing(user);
+    await user.click(screen.getByRole("button", { name: "Book menu: Jam manual" }));
+    await user.click(await screen.findByRole("menuitem", { name: "New folder" }));
+    await user.type(await screen.findByLabelText("Title"), "How to");
+    await user.clear(screen.getByLabelText("Folder name"));
+    await user.type(screen.getByLabelText("Folder name"), "recipes");
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "New folder" }));
+    await user.click(await screen.findByRole("button", { name: "Folder menu: How to" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Add page" }));
+    await user.type(await screen.findByLabelText("Title"), "Bake");
+    expect(screen.getByLabelText("Path")).toHaveValue("recipes/bake.md");
+  });
+
   it("removes a page", async () => {
     const { posted } = serveTree({ request: request() });
     const user = userEvent.setup();
@@ -163,10 +373,13 @@ describe("editing a spec on a tree project", () => {
     await startEditing(user);
     cursorInCell("two");
     await user.click(screen.getByRole("button", { name: "Add row after" }));
+    // Edit mode lays the page out to scroll the editor in its own panel (books.css).
+    expect(document.querySelector(".books-editing .book-editor")).not.toBeNull();
     await user.click(panel().getByRole("button", { name: "Cancel" }));
     expect(await panel().findByRole("button", { name: "Edit" })).toBeInTheDocument();
     expect(posted).toEqual([]);
     expect(document.querySelector(".book-editor")).toBeNull();
+    expect(document.querySelector(".books-editing")).toBeNull();
   });
 
   it("notes that a page the request adds is all new", async () => {

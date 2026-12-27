@@ -53,7 +53,19 @@
 /* The page editor (books-view.md, "Editing"): the block editor and its document. */
 .book-bar { align-items: center; }
 .book-edit { flex: 1; min-width: 0; max-width: 900px; }
-.book-editor { position: relative; padding-right: 64px; }
+/* In edit mode the view fills the height below the app's header; the tree, the panel and the editor's document each
+   scroll on their own, the editor's toolbar above its document, so a node scrolled into view lands below the toolbar. */
+.books-view:has(.books-editing) { height: calc(100dvh - var(--app-shell-header-height, 0px) - 2 * var(--app-shell-padding, 0px)); align-items: stretch; }
+.board > .books-view:has(.books-editing) { height: 100%; } /* the status page's Board (BoardView): its height */
+.books-view:has(.books-editing) > .books-side { overflow: auto; }
+.books-view:has(.books-editing) > .books-main { min-height: 0; }
+.books-editing { flex: 1; min-height: 0; align-items: stretch; }
+.books-editing > .book-panel { overflow: auto; }
+.books-editing > .book-edit { display: flex; flex-direction: column; }
+.books-editing .book-editor { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.books-editing .book-editor-scroll { flex: 1; min-height: 0; overflow: auto; }
+.book-editor { position: relative; }
+.book-editor-page { position: relative; padding-right: 64px; }
 .book-editor-doc { outline: 2px solid var(--mantine-primary-color-light); outline-offset: 6px; border-radius: 4px; margin: 12px 0 12px 16px; min-height: 160px; max-width: none; }
 .book-locked, .book-team-only { position: relative; border: 1px dashed var(--mantine-primary-color-filled); border-radius: 6px; padding: 18px 12px 8px; margin: 14px 0; }
 .book-locked-other { border-color: var(--mantine-color-orange-6); }
@@ -67,6 +79,7 @@
 .book-code { margin: 8px 0; }
 .book-code-lang { font-size: 11px; color: var(--mantine-color-dimmed); }
 .book-tree-menu { display: inline-flex; margin-left: 4px; vertical-align: middle; }
+.book-tree-top { display: flex; justify-content: flex-end; margin-bottom: 2px; }
 
 /* Tree changes: a block a request adds, changes, removes or moves, drawn from the overlay's attrs.change (TreeDoc). */
 .book-doc .change-new, .book-doc .change-changed, .book-doc .change-old, .book-doc .change-moved { border-left: 3px solid var(--mantine-color-green-6); padding-left: 9px; }
@@ -123,5 +136,5 @@ section.win.book-win .body { padding: 10px 12px; overflow: auto; }
 .book-editor-doc .book-diagram pre { margin-bottom: 0; }
 .book-editor-doc table { border-collapse: collapse; }
 .book-editor-doc td, .book-editor-doc th { border: 1px solid var(--mantine-color-default-border); padding: 2px 6px; min-width: 3em; }
-.book-editor .book-toolbar { position: sticky; top: 0; z-index: 2; background: var(--mantine-color-body); border-bottom: 1px solid var(--mantine-color-default-border); flex-wrap: wrap; }
+.book-editor .book-toolbar { flex: none; background: var(--mantine-color-body); border-bottom: 1px solid var(--mantine-color-default-border); flex-wrap: wrap; }
 .book-editor-doc .ProseMirror-selectednode { outline: 2px solid var(--mantine-primary-color-filled); }

@@ -1,6 +1,6 @@
 import { Group, Loader } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useEffectEvent, useMemo, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useMemo, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router";
 import type { TreeBook, TreeBookRequest, TreeBooksView, TreePageEntry, TreeRequestEntry } from "../../api/types";
 import { Problem } from "../../Problem";
@@ -8,7 +8,7 @@ import { booksPagePath, booksPath } from "../../paths";
 import { NotFound } from "../../routes/NotFound";
 import { fileUrl } from "../api";
 import { BookSwitcher } from "../BookSwitcher";
-import { PageMenu } from "../edit/PageMenu";
+import { FolderMenu, PageMenu } from "../edit/PageMenu";
 import { PagePanel } from "../PagePanel";
 import { PageTree } from "../PageTree";
 import { VersionSwitch } from "../VersionSwitch";
@@ -16,7 +16,7 @@ import { GOAL, NEXT, useEmbed, useGo, useWhere } from "../where";
 import { useTreePage, useTreeRequest } from "./api";
 import { TreeEditPage } from "./TreeEditPage";
 import { useTreeEdit, type TreeEditing } from "./useTreeEdit";
-import { firstPath, treeNav } from "./nav";
+import { firstPath, liveNav, requestNav, treeNav } from "./nav";
 import { TreeDoc, type TreeContext, type TreePointAt } from "./TreeDoc";
 import { TreeRequestPanel } from "./TreeRequestPanel";
 import { Revert } from "./Revert";
@@ -42,6 +42,9 @@ export function TreeView({ project, view }: { project: string; view: TreeBooksVi
   const full = useTreeRequest(project, shown?.id ?? "", !!shown);
   const edit = useTreeEdit(project, full.data);
   const editing = !!shown && edit.session?.id === shown.id;
+  // The folder names chosen in New folder, by book, request and place in the
+  // nav: a folder with no page yet goes by its name, not its title's slug.
+  const [names, setNames] = useState(new Map<string, string>());
   const marks = useMemo(() => {
     const m = new Map<string, "new" | "old">();
     for (const r of applied) {
@@ -64,24 +67,47 @@ export function TreeView({ project, view }: { project: string; view: TreeBooksVi
 
   const book = bookParam ? view.books.find((b) => b.folder === bookParam) : view.books[0];
   if (!book) return <NotFound />;
-  const { navs, other } = treeNav(book, inVersion, marks);
+  // The nav shown is the request's, when it changes it, else the book's.
+  const navEdit = shown && full.data?.id === shown.id ? requestNav(full.data.edits, book.folder) : undefined;
+  const nav = navEdit ? navEdit.nav ?? [] : book.nav;
+  const named = (place: string) => `${book.folder}:${shown?.id ?? ""}:${place}`;
+  const { navs, other } = treeNav(book, inVersion, marks, nav, (place) => names.get(named(place)));
   const path = splat ? `${splat.replace(/\.md$/, "")}.md` : navs.map(firstPath).find(Boolean) ?? other[0]?.path ?? "";
   const entry = inVersion.find((p) => p.book === book.folder && p.path === path);
+  // The nav edits the tree sends list only the pages in the version: not those
+  // the request removes.
+  const live = new Set(inVersion.filter((p) => p.book === book.folder && marks.get(p.id) !== "old").map((p) => p.id));
   const menu = editing
     ? (p: string, title: string) => (
       <PageMenu path={p} title={title}
         onAdd={async (np, t) => { if (await edit.addPage(book.folder, np, t)) navigate(to(book.folder, np)); }}
         onRemove={async (rp) => {
           const e = inVersion.find((x) => x.book === book.folder && x.path === rp);
-          if (e) await edit.removePage(e.id);
+          // A nav edit of the request's would name the page: it goes too.
+          const unlisted = navEdit && liveNav(nav, (id) => id !== e?.id && live.has(id));
+          if (e) await edit.removePage(e.id, unlisted ? [{ op: "nav", book: book.folder, nav: unlisted, ...(navEdit.base && { base: navEdit.base }) }] : []);
         }} />
     )
     : undefined;
+  // A folder's menu, or with at [] and folder "" the book's.
+  const folderMenu = (label: string, at: number[], folder: string, icon?: string) => {
+    const into = { nav, at, live, ...(navEdit?.base && { base: navEdit.base }) };
+    return (
+      <FolderMenu label={label} icon={icon} folder={folder}
+        onFolder={async (t, f) => {
+          const added = await edit.addFolder(book.folder, t, into);
+          if (added) setNames((m) => new Map(m).set(named(added.at.join(".")), f));
+        }}
+        onAdd={async (np, t) => { if (await edit.addPage(book.folder, np, t, into)) navigate(to(book.folder, np)); }} />
+    );
+  };
   return (
     <div className="books-view">
       <div className="books-side">
         <BookSwitcher books={view.books} book={book.folder} onBook={(b) => navigate(to(b, ""))} />
-        <PageTree navs={navs} other={other} open={path} href={(p) => to(book.folder, p)} menu={menu} />
+        <PageTree navs={navs} other={other} open={path} href={(p) => to(book.folder, p)} menu={menu}
+          folderMenu={editing ? (item) => folderMenu(`Folder menu: ${item.title}`, item.at ?? [], item.folder ?? "") : undefined}
+          top={editing && folderMenu(`Book menu: ${book.title}`, [], "", "+")} />
       </div>
       <div className="books-main">
         <Group gap="sm" className="book-bar">

@@ -34,3 +34,6 @@ export function resolve(page: string, p: string): string | undefined {
   if (target.startsWith("../") || target === "..") return;
   return target;
 }
+
+// slug is a title as a file or folder name.
+export const slug = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
