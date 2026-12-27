@@ -174,7 +174,7 @@ func runWith(argv []string, getenv func(string) string, stdout, stderr io.Writer
 				return mintcmd.Run(a, version, os.LookupEnv, http.DefaultClient, out, errw)
 			}},
 			{Name: "update", Brief: "update the Jam installation (jam, jam-colima) to the latest release", Run: cmdUpdate(getenv)},
-			{Name: "books", Brief: "verify a checkout's book copies against their manifests, from the repository's root; switch a project's books onto the block model; put-book stores a book's settings; publish sends a public book's export to the books-export branch", Run: cmdBooks},
+			{Name: "books", Brief: "switch a project's books onto the block model; put-book stores a book's settings; publish sends a public book's export to the books-export branch", Run: cmdBooks},
 			{Name: "vscode", Brief: "install the Jam VS Code extension this Jam serves (install), with `code --install-extension`; it then offers its own updates", Run: cmdVSCode},
 		},
 	}
