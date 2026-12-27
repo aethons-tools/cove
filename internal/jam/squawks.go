@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam/sessionevents"
@@ -91,15 +90,13 @@ func (h *SquawksHandler) SetQuietNotes(q QuietNotes) { h.quiet = q }
 
 // BooksRoutes are the handlers of /squawks/books/
 // (metafore/books/architecture/usage/jam/books.md): the reading tools',
-// the import's, map_edit's, book_export's, and the editing tools'. A nil
+// map_edit's, and the editing tools'. A nil
 // handler leaves its routes off: 404, or 503 for the reading and editing
 // tools'. With Map nil, POST /squawks/books/map falls through to the
 // reading route, which answers 405 (Allow: GET).
 type BooksRoutes struct {
 	Read     *BookReader
-	Import   *BooksImport
 	Map      *BooksMap
-	Export   *BooksExport
 	Requests *BookRequestWrites
 	Book     *BooksBook
 }
@@ -266,20 +263,6 @@ func (h *SquawksHandler) booksRoute(w http.ResponseWriter, r *http.Request, inst
 		return
 	}
 	b := h.books
-	if rest == "/import" || rest == "/export" {
-		// The block model has no import or export: its books are the store's.
-		if b.Read != nil {
-			model, err := BooksModel(r.Context(), b.Read.Trees, string(p.ID))
-			if err != nil {
-				WriteBookRequestError(w, err)
-				return
-			}
-			if model == books.ModelTree {
-				WriteBookRequestError(w, onTree("use the book tools"))
-				return
-			}
-		}
-	}
 	switch {
 	case rest == "/book" && b.Book != nil:
 		b.Book.Handle(w, r, inst)
@@ -287,10 +270,6 @@ func (h *SquawksHandler) booksRoute(w http.ResponseWriter, r *http.Request, inst
 		b.Map.Handle(w, r, inst)
 	case b.Read.ServeRead(w, r, string(p.ID), rest):
 	case b.Requests.Serve(w, r, inst, p, rest):
-	case rest == "/import" && b.Import != nil:
-		b.Import.Handle(w, r, inst)
-	case rest == "/export" && b.Export != nil:
-		b.Export.Handle(w, r, inst)
 	default:
 		http.NotFound(w, r)
 	}

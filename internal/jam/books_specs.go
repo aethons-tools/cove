@@ -161,7 +161,7 @@ func (s *BookRequests) createSpec(ctx context.Context, p Project, w BookWriter, 
 	case errors.Is(err, books.ErrExists):
 		return refuseRequest(http.StatusConflict, "item %s can't have a spec: request %s was another's", u.Key(), id)
 	case errors.Is(err, books.ErrNotFound):
-		return refuseRequest(http.StatusConflict, "project %s has no books in Jam yet: import them first", p.Name)
+		return refuseRequest(http.StatusConflict, "project %s has no books in Jam yet: an operator starts them with jam books put-book", p.Name)
 	case err != nil:
 		return s.storeFailed(err, p.Name, "request "+id)
 	}

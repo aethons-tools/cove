@@ -264,8 +264,7 @@ func projectFileOf(m *memState, p Project) ProjectFile {
 		f.Repos = append(f.Repos, rf)
 	}
 	f.DocsSite = p.DocsSite
-	f.Books = &BooksFile{Importers: slices.Clone(p.Books.Importers), Writers: slices.Clone(p.Books.Writers),
-		Reviewer: p.Books.Reviewer, Copies: maps.Clone(p.Books.Copies)}
+	f.Books = &BooksFile{Writers: slices.Clone(p.Books.Writers), Reviewer: p.Books.Reviewer}
 	for _, id := range p.Books.Approvers {
 		n, ok := m.userNameOf(id)
 		if !ok {

@@ -324,16 +324,15 @@ func TestProjectBooksAPI(t *testing.T) {
 	const path = "/app/admin/api/projects/acme/books"
 	var d adminui.ProjectDetail
 	apiDo(t, h, "GET", "/app/admin/api/projects/acme", nil, &d)
-	if d.Importers == nil || len(d.Importers) != 0 || d.Writers == nil || d.Approvers == nil || d.Copies == nil || d.Reviewer != "" ||
+	if d.Writers == nil || d.Approvers == nil || d.Reviewer != "" ||
 		strings.Join(d.RoleNames, ",") != "editor,reviewer" || strings.Join(d.RepoNames, ",") != "aethons-tools/cove" {
 		t.Fatalf("before = %+v", d)
 	}
-	full := adminui.ProjectBooksSave{Importers: []string{"editor"}, Writers: []string{"editor"}, Reviewer: "reviewer", Approvers: []string{"you"},
-		Copies: map[string]adminui.BookCopyRow{"help": {Repo: "aethons-tools/cove", Path: "metafore/books/help"}}}
+	full := adminui.ProjectBooksSave{Writers: []string{"editor"}, Reviewer: "reviewer", Approvers: []string{"you"}}
 	if rec := apiDo(t, h, "PUT", path, full, &d); rec.Code != 200 {
 		t.Fatalf("put = %d %s", rec.Code, rec.Body)
 	}
-	got := adminui.ProjectBooksSave{Importers: d.Importers, Writers: d.Writers, Reviewer: d.Reviewer, Approvers: d.Approvers, Copies: d.Copies}
+	got := adminui.ProjectBooksSave{Writers: d.Writers, Reviewer: d.Reviewer, Approvers: d.Approvers}
 	if !reflect.DeepEqual(got, full) {
 		t.Errorf("after = %+v, want %+v", got, full)
 	}
@@ -346,21 +345,12 @@ func TestProjectBooksAPI(t *testing.T) {
 		edit  func(*adminui.ProjectBooksSave)
 		field string
 	}{
-		{func(s *adminui.ProjectBooksSave) { s.Importers = []string{"writer"} }, "importers"}, // another project's role
-		{func(s *adminui.ProjectBooksSave) { s.Importers = []string{"editor", "editor"} }, "importers"},
+		{func(s *adminui.ProjectBooksSave) { s.Writers = []string{"writer"} }, "writers"}, // another project's role
+		{func(s *adminui.ProjectBooksSave) { s.Writers = []string{"editor", "editor"} }, "writers"},
 		{func(s *adminui.ProjectBooksSave) { s.Writers = []string{"ghost"} }, "writers"},
 		{func(s *adminui.ProjectBooksSave) { s.Reviewer = "ghost" }, "reviewer"},
 		{func(s *adminui.ProjectBooksSave) { s.Approvers = []string{"alice"} }, "approvers"}, // not a member
 		{func(s *adminui.ProjectBooksSave) { s.Approvers = []string{"nobody"} }, "approvers"},
-		{func(s *adminui.ProjectBooksSave) {
-			s.Copies = map[string]adminui.BookCopyRow{"help": {Repo: "aethons-tools/web", Path: "help"}}
-		}, "copies.help.repo"},
-		{func(s *adminui.ProjectBooksSave) {
-			s.Copies = map[string]adminui.BookCopyRow{"help": {Repo: "aethons-tools/cove", Path: "../help"}}
-		}, "copies.help.path"},
-		{func(s *adminui.ProjectBooksSave) {
-			s.Copies = map[string]adminui.BookCopyRow{"a/b": {Repo: "aethons-tools/cove", Path: "help"}}
-		}, "copies.a/b"},
 	} {
 		bad := full
 		tc.edit(&bad)
@@ -392,20 +382,13 @@ func TestProjectBooksAPI(t *testing.T) {
 		},
 		{ // a syntax problem comes with the roles' and members'
 			edit: func(s *adminui.ProjectBooksSave) {
-				s.Approvers, s.Writers = []string{"alice"}, []string{"ghost"}
-				s.Copies = map[string]adminui.BookCopyRow{"help": {Repo: "aethons-tools/cove", Path: "../x"}}
+				s.Approvers, s.Writers = []string{"alice"}, []string{"", "ghost"}
 			},
 			want: []adminui.FieldError{
-				{Field: "copies.help.path", Message: `"../x" is not a clean relative path`},
+				{Field: "writers", Message: "entry 1 is empty"},
 				{Field: "writers", Message: "ghost is not a role of project acme"},
 				{Field: "approvers", Message: "alice is not a member of project acme"},
 			},
-		},
-		{ // a copy's field faulted by the syntax check isn't faulted again
-			edit: func(s *adminui.ProjectBooksSave) {
-				s.Copies = map[string]adminui.BookCopyRow{"help": {Repo: "nope", Path: "help"}}
-			},
-			want: []adminui.FieldError{{Field: "copies.help.repo", Message: "github repo must be owner/name"}},
 		},
 	} {
 		bad := full
@@ -419,18 +402,9 @@ func TestProjectBooksAPI(t *testing.T) {
 	if after, _ := e.Store().GetProject("acme"); !reflect.DeepEqual(after.Books, stored.Books) {
 		t.Errorf("after refusals = %+v", after.Books)
 	}
-	// A copy's repo is kept as the project spells it.
-	cased := full
-	cased.Copies = map[string]adminui.BookCopyRow{"help": {Repo: "AETHONS-TOOLS/Cove", Path: "metafore/books/help"}}
-	if rec := apiDo(t, h, "PUT", path, cased, nil); rec.Code != 200 {
-		t.Fatalf("put = %d %s", rec.Code, rec.Body)
-	}
-	if after, _ := e.Store().GetProject("acme"); after.Books.Copies["help"].Repo != "aethons-tools/cove" {
-		t.Errorf("copy's repo = %q; want the project's spelling, aethons-tools/cove", after.Books.Copies["help"].Repo)
-	}
-	var cleared adminui.ProjectDetail // fresh: decoding into d would merge its copies
+	var cleared adminui.ProjectDetail // fresh: decoding into d would merge its lists
 	apiDo(t, h, "PUT", path, adminui.ProjectBooksSave{}, &cleared)
-	if cleared.Importers == nil || len(cleared.Importers) != 0 || len(cleared.Approvers) != 0 || len(cleared.Copies) != 0 || cleared.Reviewer != "" {
+	if len(cleared.Writers) != 0 || len(cleared.Approvers) != 0 || cleared.Reviewer != "" {
 		t.Errorf("cleared = %+v", cleared)
 	}
 	wantErr(t, apiDo(t, h, "PUT", "/app/admin/api/projects/gone/books", adminui.ProjectBooksSave{}, nil), 404, "not_found")

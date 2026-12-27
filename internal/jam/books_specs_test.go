@@ -112,7 +112,7 @@ func TestSpecEditTakesTheItemsTitle(t *testing.T) {
 	}
 }
 
-// book_read and book_export take items: each names its spec.
+// book_read takes items: each names its spec.
 func TestBookReadTakesItems(t *testing.T) {
 	f := newReqFixture(t)
 	f.ok(f.ticket, "/specs/ACME-7/edit", `{"version":0,"ops":[{"op":"fields","title":"Seven","changelog":"Says hi"},{"op":"change","page":"help/start.md","find":"Hello.","text":"Hi."}]}`)

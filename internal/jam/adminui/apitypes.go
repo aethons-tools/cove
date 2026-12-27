@@ -397,38 +397,25 @@ type ProjectDetail struct {
 	// removed project's id), or "*" for any project.
 	AcceptSessionsFrom []string `json:"acceptSessionsFrom"`
 	OtherProjects      []string `json:"otherProjects"` // Add project's options: the Jam's other projects, sorted
-	// Importers, Writers, Reviewer, Approvers and Copies are project.yml's
-	// books: the roles whose sessions may import the project's books, and
-	// write them; the role asked to review a proposed request ("" = none);
-	// the members, by user name, who approve; and each book's copy, by the
-	// book's folder. RoleNames and RepoNames are the Books page's options:
-	// the project's roles and repos, sorted (its members are Members).
-	Importers []string               `json:"importers"`
-	Writers   []string               `json:"writers"`
-	Reviewer  string                 `json:"reviewer"`
-	Approvers []string               `json:"approvers"`
-	Copies    map[string]BookCopyRow `json:"copies"`
-	RoleNames []string               `json:"roleNames"`
-	RepoNames []string               `json:"repoNames"`
-}
-
-// BookCopyRow is one book's copy: a repo of the project (owner/name), and
-// the folder in it.
-type BookCopyRow struct {
-	Repo string `json:"repo"`
-	Path string `json:"path"`
+	// Writers, Reviewer and Approvers are project.yml's books: the roles
+	// whose sessions may write the project's books; the role asked to review
+	// a proposed request ("" = none); and the members, by user name, who
+	// approve. RoleNames and RepoNames are the Books page's options: the
+	// project's roles and repos, sorted (its members are Members).
+	Writers   []string `json:"writers"`
+	Reviewer  string   `json:"reviewer"`
+	Approvers []string `json:"approvers"`
+	RoleNames []string `json:"roleNames"`
+	RepoNames []string `json:"repoNames"`
 }
 
 // ProjectBooksSave is PUT .../books's body: every books setting, each
-// list whole. A refusal names each problem at its field: importers,
-// writers, reviewer, approvers, copies.<book>, copies.<book>.repo or
-// copies.<book>.path.
+// list whole. A refusal names each problem at its field: writers, reviewer
+// or approvers.
 type ProjectBooksSave struct {
-	Importers []string               `json:"importers"`
-	Writers   []string               `json:"writers"`
-	Reviewer  string                 `json:"reviewer"`
-	Approvers []string               `json:"approvers"` // user names
-	Copies    map[string]BookCopyRow `json:"copies"`
+	Writers   []string `json:"writers"`
+	Reviewer  string   `json:"reviewer"`
+	Approvers []string `json:"approvers"` // user names
 }
 
 // AcceptSessionsFromSave is PUT .../accept-sessions-from's body: the whole

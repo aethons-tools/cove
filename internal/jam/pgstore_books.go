@@ -84,19 +84,11 @@ type pgFileKey struct{ folder, path string }
 
 // Replace implements books.Store.
 func (s *PgBookStore) Replace(ctx context.Context, project string, set books.Set) (bool, error) {
-	return s.replace(ctx, "replace", project, set, nil)
+	return s.replace(ctx, project, set)
 }
 
-// ReplaceChecked implements books.Store.
-func (s *PgBookStore) ReplaceChecked(ctx context.Context, project string, set books.Set, findings []books.Finding, states map[string]status.Request) (bool, error) {
-	return s.replace(ctx, "replace checked", project, set, func(tx pgx.Tx) error {
-		return setCheckTx(ctx, tx, project, findings, states)
-	})
-}
-
-// replace replaces the project's set with set, then runs then (when it
-// isn't nil), in one transaction.
-func (s *PgBookStore) replace(ctx context.Context, what, project string, set books.Set, then func(tx pgx.Tx) error) (bool, error) {
+// replace replaces the project's set with set, in one transaction.
+func (s *PgBookStore) replace(ctx context.Context, project string, set books.Set) (bool, error) {
 	if err := books.Validate(set); err != nil {
 		return false, err
 	}
@@ -106,13 +98,11 @@ func (s *PgBookStore) replace(ctx context.Context, what, project string, set boo
 	var changed bool
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var err error
-		if changed, err = s.replaceTx(ctx, tx, project, set); err != nil || then == nil {
-			return err
-		}
-		return then(tx)
+		changed, err = s.replaceTx(ctx, tx, project, set)
+		return err
 	})
 	if err != nil {
-		return false, fmt.Errorf("pgstore: books: %s: %w", what, err)
+		return false, fmt.Errorf("pgstore: books: replace: %w", err)
 	}
 	return changed, nil
 }

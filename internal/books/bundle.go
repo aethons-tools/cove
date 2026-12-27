@@ -11,9 +11,8 @@ import (
 	"github.com/aethons-tools/cove/internal/metafore/status"
 )
 
-// Bundle is what book_import posts to POST /squawks/books/import: a
-// checkout's metafore/ at its HEAD commit (books.md, "The import"). A file's
-// bytes are base64 in JSON.
+// Bundle is a checkout's metafore/ at one commit, as a set of files. A
+// file's bytes are base64 in JSON. Only the marks model's tests build one.
 type Bundle struct {
 	Commit   string               `json:"commit"`
 	Books    map[string]BundleDir `json:"books"`    // by folder under metafore/books/
