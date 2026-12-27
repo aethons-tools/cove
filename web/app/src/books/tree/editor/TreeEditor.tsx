@@ -1,6 +1,7 @@
 // The page editor for a tree page: ProseMirror over the schema, with the
 // toolbar, ids that survive edits, and the page's change marks live against
 // its base. Loaded lazily (the Books view imports it with React.lazy).
+import { Button } from "@mantine/core";
 import { baseKeymap, toggleMark } from "prosemirror-commands";
 import { history, redo, undo } from "prosemirror-history";
 import { keymap } from "prosemirror-keymap";
@@ -10,11 +11,14 @@ import { goToNextCell, tableEditing } from "prosemirror-tables";
 import { Decoration, DecorationSet, EditorView, type NodeView } from "prosemirror-view";
 import type { Node as PMNode } from "prosemirror-model";
 import { useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { FloatWindow } from "../../../FloatWindow";
 import type { TreeNode } from "../../../api/tree";
 import type { TreePageEntry } from "../../../api/types";
-import type { TreeContext } from "../TreeDoc";
+import { changeTitle } from "../changes";
+import { ChangeGutter, type GutterMark } from "../Gutter";
+import { DiffBlock, type TreeContext } from "../TreeDoc";
 import { pasteIds, uniqueIds } from "./ids";
-import { changeDecorations } from "./marks";
+import { changeDecorations, changeDiff, revertChange } from "./marks";
 import { fromStored, schema, toStored } from "./schema";
 import { Toolbar } from "./Toolbar";
 
@@ -163,6 +167,9 @@ export default function TreeEditor(props: Props): ReactNode {
   const host = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const [shown, setShown] = useState<{ view: EditorView; state: EditorState } | null>(null);
+  // A window on a new block names it by its position, so it holds only while
+  // the doc it opened on does (doc); any edit closes it.
+  const [wins, setWins] = useState<(GutterMark & { at: { x: number; y: number }; doc?: PMNode })[]>([]);
 
   // The latest props, for the plugins and node views made once.
   const latest = useRef({ base, context, refusedNode, onChange });
@@ -240,10 +247,32 @@ export default function TreeEditor(props: Props): ReactNode {
     if (v) v.dispatch(v.state.tr.setMeta("refused", refusedNode ?? ""));
   }, [refusedNode]);
 
+  const close = (key: string) => setWins((w) => w.filter((x) => x.key !== key));
   return (
     <div className="book-editor">
       {shown && <Toolbar view={shown.view} state={shown.state} pages={pages} addImage={addImage} />}
       <div ref={host} className="book-editor-doc book-doc" />
+      {base && <ChangeGutter root={host} watch={shown?.state.doc} onOpen={(m, at) => setWins((w) => [...w.filter((x) => x.key !== m.key), { ...m, at, doc: m.node.startsWith("@") ? shown?.state.doc : undefined }])} />}
+      {shown && wins.map((w) => {
+        if (w.doc && w.doc !== shown.state.doc) return null;
+        const diff = changeDiff(base, shown.state.doc, w.node);
+        if (!diff) return null;
+        // The window's Revert puts the block back as the base has it: an edit
+        // like any other, which Save sends and Undo takes back.
+        const revert = () => {
+          const tr = revertChange(base, shown.view.state, w.node);
+          if (tr) shown.view.dispatch(tr);
+          close(w.key);
+        };
+        return (
+          <FloatWindow key={w.key} title={changeTitle(w.kind, diff[0]!.type)} at={w.at} className="book-win" onClose={() => close(w.key)}>
+            {diff.map((n, i) => <DiffBlock key={i} node={n} context={context} />)}
+            <div className="book-win-acts">
+              <Button size="compact-xs" variant="default" onClick={revert}>Revert</Button>
+            </div>
+          </FloatWindow>
+        );
+      })}
     </div>
   );
 }

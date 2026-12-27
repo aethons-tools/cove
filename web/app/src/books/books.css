@@ -79,6 +79,40 @@
 .book-doc tr.change-moved, .book-doc li.change-moved { background: var(--mantine-color-blue-light); }
 .book-doc ins.change-ins { text-decoration: none; background: var(--mantine-color-green-light); border-radius: 3px; padding: 0 2px; }
 .book-doc del.change-del { text-decoration: line-through; background: var(--mantine-color-red-light); border-radius: 3px; padding: 0 2px; }
+
+/* A page as a request will leave it (TreeDoc, the editor): added text green, changed text orange, a removed block only a place for its mark. */
+.book-doc ins.change-chg { text-decoration: none; background: var(--mantine-color-orange-light); border-radius: 3px; padding: 0 2px; }
+.book-marked > .book-doc .change-new, .book-editor-doc .change-new { border-left: 0; padding-left: 0; background: var(--mantine-color-green-light); border-radius: 3px; }
+article.book-doc.change-old { border-left: 3px solid var(--mantine-color-red-6); padding-left: 12px; color: var(--mantine-color-dimmed); text-decoration: line-through; }
+.book-doc .change-gone { display: block; height: 0; margin: 0; padding: 0; border: 0; list-style: none; }
+.book-doc tr.change-gone { display: table-row; }
+
+/* The gutter on the right of the page: a bar level with each change, and its icon (Gutter.tsx). */
+.book-marked { position: relative; flex: 1; min-width: 0; max-width: 860px; padding-right: 40px; }
+.book-marked > .book-doc { max-width: none; }
+.book-gutter { position: absolute; top: 0; right: 0; bottom: 0; width: 28px; }
+.book-gutter-mark { position: absolute; left: 0; width: 28px; min-height: 2px; }
+.book-gutter-bar { position: absolute; left: 0; top: 0; bottom: 0; width: 4px; border-radius: 2px; background: var(--gutter-color); }
+.gutter-delete .book-gutter-bar { height: 3px; width: 14px; top: -1px; bottom: auto; }
+.book-gutter-icon { position: absolute; left: 8px; top: 0; width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; line-height: 1;
+  color: var(--gutter-color); border: 1px solid var(--gutter-color); border-radius: 50%; background: var(--mantine-color-body); padding: 0; }
+.gutter-delete .book-gutter-icon { top: -9px; }
+button.book-gutter-icon { cursor: pointer; }
+button.book-gutter-icon:hover { background: var(--gutter-color); color: var(--mantine-color-white); }
+.gutter-insert { --gutter-color: var(--mantine-color-green-6); }
+.gutter-change { --gutter-color: var(--mantine-color-orange-6); }
+.gutter-delete { --gutter-color: var(--mantine-color-red-6); }
+.gutter-move { --gutter-color: var(--mantine-color-blue-6); }
+
+/* A change's diff, in a window floating over the page (FloatWindow). */
+section.win.book-win { position: absolute; width: 460px; max-width: calc(100vw - 16px); max-height: 70vh; display: flex; flex-direction: column; background: var(--mantine-color-body);
+  border: 1px solid var(--mantine-color-default-border); border-radius: 6px; box-shadow: 0 10px 30px rgb(0 0 0 / .25); font-size: 14px; }
+section.win.book-win .bar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: var(--mantine-color-default-hover); border-radius: 6px 6px 0 0; cursor: move; font-weight: 600; touch-action: none; user-select: none; }
+section.win.book-win .bar .x { margin-left: auto; padding: 2px 8px; border: 0; background: none; cursor: pointer; font-size: 16px; color: inherit; }
+section.win.book-win .body { padding: 10px 12px; overflow: auto; }
+.book-diff { max-width: none; }
+.book-win-acts { margin-top: 10px; display: flex; gap: 6px; justify-content: flex-end; }
+.book-win-note { margin: 8px 0 0; font-size: 12px; color: var(--mantine-color-dimmed); }
 .book-doc pre.book-raw { white-space: pre-wrap; opacity: .8; }
 
 /* The tree page editor (tree/editor/TreeEditor.tsx). */

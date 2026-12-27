@@ -19,6 +19,7 @@ import { useTreeEdit, type TreeEditing } from "./useTreeEdit";
 import { firstPath, treeNav } from "./nav";
 import { TreeDoc, type TreeContext, type TreePointAt } from "./TreeDoc";
 import { TreeRequestPanel } from "./TreeRequestPanel";
+import { Revert } from "./Revert";
 
 // TreeView is a project's Books view on the block model: the book switcher and
 // the page tree on the left, the version switch and the page drawn from its
@@ -138,7 +139,7 @@ function Page({ project, view, book, entry, version, shown, request, edit, pages
   }
   return (
     <div className="books-page">
-      <TreeDoc page={version === NEXT ? page : overlay ?? page} context={context} pointAt={pointAt} />
+      <TreeDoc page={version === NEXT ? page : overlay ?? page} context={context} pointAt={pointAt} actions={(at) => <Revert project={project} at={at} />} />
       {panel
         ? panel
         : <PagePanel project={project} label={page.label} requests={view.requests.filter((r) => r.changes.some((c) => c.page === page.id))}

@@ -101,16 +101,27 @@ jobs:
       # runner without them would pass this gate having linted nothing. Install
       # both, then run with STRICT=1 so a missing linter is a hard failure
       # rather than a silent skip.
+      #
+      # A stalled Ubuntu mirror once hung `apt-get update` until the job's
+      # 10-minute cap. ubuntu-latest ships shellcheck, so apt runs only when
+      # it is missing: install from the image's package index first, refresh
+      # the index only if that fails, and bound every fetch (retries,
+      # timeouts, and this step's own cap) so a bad mirror fails fast here.
       - name: Install linters
+        timeout-minutes: 5
         env:
           # hadolint pin. Renovate keeps this in lockstep with the copies in
           # scripts/setup-test-tools.sh and images/jam-studio/Dockerfile (one
           # customManager watches all three), so image/CI/local never drift.
           HADOLINT_VERSION: v2.15.1
         run: |
-          sudo apt-get update -y
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends shellcheck
-          curl -fsSL -o /tmp/hadolint \
+          if ! command -v shellcheck >/dev/null; then
+            apt=(sudo DEBIAN_FRONTEND=noninteractive timeout 120 apt-get
+              -o Acquire::Retries=3 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15)
+            "${apt[@]}" install -y --no-install-recommends shellcheck ||
+              { "${apt[@]}" update -y && "${apt[@]}" install -y --no-install-recommends shellcheck; }
+          fi
+          curl -fsSL --retry 3 --connect-timeout 15 --max-time 120 -o /tmp/hadolint \
             "https://github.com/hadolint/hadolint/releases/download/${HADOLINT_VERSION}/hadolint-Linux-x86_64"
           sudo install -m 0755 /tmp/hadolint /usr/local/bin/hadolint
 

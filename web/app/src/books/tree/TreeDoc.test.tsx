@@ -4,7 +4,7 @@ import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import type { TreeNode, TreePage } from "../../api/tree";
 import fixtureJSON from "./testdata/every-node.json";
-import { TreeDoc, type TreeContext } from "./TreeDoc";
+import { TreeDoc, type TreeChangeAt, type TreeContext } from "./TreeDoc";
 
 const fixture = fixtureJSON as unknown as TreePage;
 
@@ -134,33 +134,158 @@ describe("TreeDoc", () => {
     expect(container.querySelector("article")?.style.whiteSpace).toBe("normal");
   });
 
-  it("marks a request's changes", () => {
-    const doc = page(
-      { type: "paragraph", attrs: { id: "n2", change: "new", req: "COV-1" }, content: [text("a")] },
-      { type: "paragraph", attrs: { id: "n3" }, content: [text("b", { type: "ins", attrs: { req: "COV-1" } }), text("c", { type: "del", attrs: { req: "COV-1" } }), text("d", { type: "ins", attrs: { req: "COV-1" } }, { type: "em" })] },
-      { type: "table", attrs: { id: "n4" }, content: [{ type: "table_row", attrs: { id: "n5", change: "old", req: "COV-1" }, content: [{ type: "table_cell", attrs: { id: "n6", align: null }, content: [text("x")] }] }] },
-    );
-    const { container } = draw(doc);
+  const changes = () => page(
+    { type: "paragraph", attrs: { id: "n2", change: "new", req: "COV-1" }, content: [text("a")] },
+    { type: "paragraph", attrs: { id: "n3", change: "changed", req: "COV-1" }, content: [text("b", { type: "ins", attrs: { req: "COV-1" } }), text(" "), text("c", { type: "del", attrs: { req: "COV-1" } }), text("d", { type: "ins", attrs: { req: "COV-1" } }, { type: "em" })] },
+    { type: "table", attrs: { id: "n4" }, content: [{ type: "table_row", attrs: { id: "n5", change: "old", req: "COV-1" }, content: [{ type: "table_cell", attrs: { id: "n6", align: null }, content: [text("x")] }] }] },
+  );
+
+  it("draws a request's changes as the page will read", () => {
+    const { container } = draw(changes());
     const p = container.querySelector("p.change-new[data-req='COV-1']");
     expect(p?.getAttribute("title")).toBe("Say more");
-    expect(container.querySelector("ins.change-ins[data-req='COV-1']")).not.toBeNull();
-    expect(container.querySelector("del.change-del[data-req='COV-1']")?.textContent).toBe("c");
-    expect(container.querySelector("ins.change-ins > em")?.textContent).toBe("d");
-    expect(container.querySelector("tr.change-old[data-req='COV-1']")).not.toBeNull();
+    // b replaces nothing: new, green; d replaces c: changed, orange; c is gone.
+    expect(container.querySelector("ins.change-ins[data-req='COV-1']")?.textContent).toBe("b");
+    expect(container.querySelector("ins.change-chg > em")?.textContent).toBe("d");
+    expect(container.querySelector("del")).toBeNull();
+    expect(container.querySelector("[data-node='n3']")?.textContent).toBe("b d");
     expect(container.querySelector("p[data-node='n3']")?.className).toBe("");
+    // The removed row is only a place for its mark.
+    const row = container.querySelector("tr.change-gone[data-change='delete']");
+    expect(row?.getAttribute("data-change-node")).toBe("n5");
+    expect(row?.textContent).toBe("");
+  });
+
+  it("marks each change in the gutter, each icon a button", () => {
+    const { container } = draw(changes());
+    const marks = [...container.querySelectorAll(".book-gutter-mark")].map((m) => m.className.replace("book-gutter-mark ", ""));
+    expect(marks).toEqual(["gutter-insert", "gutter-change", "gutter-delete"]);
+    expect(container.querySelector(".gutter-insert button")?.getAttribute("aria-label")).toBe("Insertion: show the diff");
+    expect(container.querySelector(".gutter-change button")?.getAttribute("aria-label")).toBe("Change: show the diff");
+    expect(container.querySelector(".gutter-delete button")?.getAttribute("aria-label")).toBe("Deletion: show the diff");
+  });
+
+  it("opens a change's diff in a floating window, with its actions", () => {
+    const actions = vi.fn((at: TreeChangeAt) => <button type="button" onClick={at.close}>Revert</button>);
+    const { container, getByRole } = render(
+      <MantineProvider env="test">
+        <MemoryRouter><TreeDoc page={changes()} context={context()} actions={actions} /></MemoryRouter>
+      </MantineProvider>,
+    );
+    fireEvent.click(container.querySelector(".gutter-change button")!);
+    const win = getByRole("dialog", { name: "Changed paragraph · Say more" });
+    expect(win.querySelector("del.change-del")?.textContent).toBe("c");
+    expect(win.querySelector("ins.change-ins > em")?.textContent).toBe("d");
+    expect(actions).toHaveBeenCalledWith(expect.objectContaining({ req: "COV-1", node: "n3" }));
+    fireEvent.click(container.querySelector(".gutter-delete button")!);
+    const del = getByRole("dialog", { name: "Removed row · Say more" });
+    expect(del.querySelector("table tr.change-old")?.textContent).toBe("x");
+    fireEvent.click(win.querySelector("button:not(.x)")!);
+    expect(container.querySelectorAll("[role=dialog]")).toHaveLength(1);
+    fireEvent.click(del.querySelector("button.x")!);
+    expect(container.querySelectorAll("[role=dialog]")).toHaveLength(0);
+    fireEvent.click(container.querySelector(".gutter-insert button")!);
+    expect(getByRole("dialog", { name: "Added paragraph · Say more" }).querySelector("p.change-new")?.textContent).toBe("a");
+    expect(actions).toHaveBeenLastCalledWith(expect.objectContaining({ req: "COV-1", node: "n2" }));
+  });
+
+  it("draws a page with no changes without a gutter", () => {
+    const { container } = draw(page(para("n2", text("a"))));
+    expect(container.querySelector(".book-gutter")).toBeNull();
   });
 
   it("marks a page the request adds", () => {
     const p = page(para("n2", text("a")));
     p.doc.attrs = { change: "new", req: "COV-1" };
     const { container } = draw(p);
-    expect(container.querySelector("article.change-new")).not.toBeNull();
+    expect(container.querySelector("article.change-new[data-change='insert']")).not.toBeNull();
+    expect(container.querySelectorAll(".gutter-insert")).toHaveLength(1);
+    expect(container.querySelector(".gutter-insert button")).toBeNull();
   });
 
-  it("marks a moved block", () => {
+  it("shows a page the request removes whole, struck through", () => {
+    // The books API marks a removed page on its doc only.
+    const p = page(para("n2", text("a")));
+    p.doc.attrs = { change: "old", req: "COV-1" };
+    const { container } = draw(p);
+    expect(container.querySelector("article.book-doc.change-old[data-req='COV-1']")?.textContent).toBe("a");
+    expect(container.querySelector(".book-gutter")).toBeNull();
+  });
+
+  it("draws a changed code block as it will read, and its diff", () => {
+    const code: TreeNode = { type: "code_block", attrs: { id: "n2", language: "go", change: "changed", req: "COV-1" },
+      content: [text("x := "), text("foo()", { type: "del", attrs: { req: "COV-1" } }), text("bar()", { type: "ins", attrs: { req: "COV-1" } })] };
+    const { container, getByRole } = draw(page(code));
+    expect(container.querySelector("article code[data-lang='go']")?.textContent).toBe("x := bar()");
+    expect(container.querySelector("article code ins.change-chg")?.textContent).toBe("bar()");
+    fireEvent.click(container.querySelector(".gutter-change button")!);
+    const win = getByRole("dialog", { name: "Changed code block · Say more" });
+    expect(win.querySelector("code del.change-del")?.textContent).toBe("foo()");
+    expect(win.querySelector("code ins.change-ins")?.textContent).toBe("bar()");
+  });
+
+  it("gives a diagram its source as it will read, and shows its diff as source", () => {
+    const diagram: TreeNode = { type: "diagram", attrs: { id: "n2", alt: "A flow", change: "changed", req: "COV-1" },
+      content: [text("graph TD; "), text("A-->B", { type: "del", attrs: { req: "COV-1" } }), text("A-->C", { type: "ins", attrs: { req: "COV-1" } })] };
+    const { container, getByRole } = draw(page(diagram));
+    expect(container.querySelector("article [data-node='n2']")?.textContent).not.toContain("A-->B");
+    fireEvent.click(container.querySelector(".gutter-change button")!);
+    const win = getByRole("dialog", { name: "Changed diagram · Say more" });
+    expect(win.querySelector("pre del.change-del")?.textContent).toBe("A-->B");
+  });
+
+  it("offers each request that changes a block its own actions", () => {
+    const actions = vi.fn((at: TreeChangeAt) => <button type="button">{`Revert ${at.req}`}</button>);
+    const doc = page({ type: "paragraph", attrs: { id: "n2", change: "changed", req: "COV-1" },
+      content: [text("a", { type: "del", attrs: { req: "COV-1" } }), text("b", { type: "ins", attrs: { req: "COV-1" } }), text(" c"), text("d", { type: "ins", attrs: { req: "COV-2" } })] });
+    const { container, getByRole } = render(
+      <MantineProvider env="test">
+        <MemoryRouter><TreeDoc page={doc} context={context({ titles: new Map([["COV-1", "Say more"], ["COV-2", "Say less"]]) })} actions={actions} /></MemoryRouter>
+      </MantineProvider>,
+    );
+    fireEvent.click(container.querySelector(".gutter-change button")!);
+    const win = getByRole("dialog", { name: "Changed paragraph · Say more · Say less" });
+    expect([...win.querySelectorAll(".book-win-acts button")].map((b) => b.textContent)).toEqual(["Revert COV-1", "Revert COV-2"]);
+    expect(actions).toHaveBeenCalledWith(expect.objectContaining({ req: "COV-2", node: "n2", several: true }));
+  });
+
+  it("offers a container block only the requests that change it, not those of the blocks under it", () => {
+    const actions = vi.fn((at: TreeChangeAt) => <button type="button">{`Revert ${at.req}`}</button>);
+    const item: TreeNode = { type: "list_item", attrs: { id: "n3", checked: true, change: "changed", req: "COV-1" },
+      content: [{ type: "paragraph", attrs: { id: "n4", change: "changed", req: "COV-2" }, content: [text("a"), text("b", { type: "ins", attrs: { req: "COV-2" } })] }] };
+    const doc = page({ type: "bullet_list", attrs: { id: "n2", tight: true }, content: [item] });
+    const { container, getByRole } = render(
+      <MantineProvider env="test">
+        <MemoryRouter><TreeDoc page={doc} context={context({ titles: new Map([["COV-1", "Say more"], ["COV-2", "Say less"]]) })} actions={actions} /></MemoryRouter>
+      </MantineProvider>,
+    );
+    fireEvent.click(container.querySelector("li > .book-gutter-mark button, .gutter-change button")!);
+    const win = getByRole("dialog", { name: "Changed item · Say more" });
+    expect([...win.querySelectorAll(".book-win-acts button")].map((b) => b.textContent)).toEqual(["Revert COV-1"]);
+  });
+
+  it("says Revert moves back a moved block whose words change", () => {
+    const doc = page({ ...para("n2", text("a"), text("b", { type: "del", attrs: { req: "COV-1" } })), attrs: { id: "n2", change: "moved", req: "COV-1" } });
+    const { container, getByRole } = render(
+      <MantineProvider env="test">
+        <MemoryRouter><TreeDoc page={doc} context={context()} actions={() => <button type="button">Revert</button>} /></MemoryRouter>
+      </MantineProvider>,
+    );
+    fireEvent.click(container.querySelector(".gutter-change button")!);
+    expect(getByRole("dialog").querySelector(".book-win-note")?.textContent).toBe("This block moved too: Revert also moves it back.");
+  });
+
+  it("marks a moved block whose words change as a change", () => {
+    const doc = page({ ...para("n2", text("a"), text("b", { type: "del", attrs: { req: "COV-1" } })), attrs: { id: "n2", change: "moved", req: "COV-1" } });
+    const { container } = draw(doc);
+    expect(container.querySelector(".gutter-change button")).not.toBeNull();
+  });
+
+  it("marks a moved block in the gutter", () => {
     const doc = page({ type: "bullet_list", attrs: { id: "n2", tight: true }, content: [{ type: "list_item", attrs: { id: "n3", checked: null, change: "moved", req: "COV-1" }, content: [para("n4", text("m"))] }] });
     const { container } = draw(doc);
-    expect(container.querySelectorAll("li.change-moved[data-req='COV-1']")).toHaveLength(1);
+    expect(container.querySelectorAll("li[data-change='move'][data-req='COV-1']")).toHaveLength(1);
+    expect(container.querySelector(".gutter-move [role=img]")?.getAttribute("aria-label")).toBe("Move");
   });
 
   it("scrolls the node a #hash names into view", () => {
@@ -189,7 +314,7 @@ describe("TreeDoc", () => {
     it("points at a clicked change by its node", () => {
       const at = vi.fn();
       const { container } = drawPointing(at, para("n7", text("Old", { type: "del", attrs: { req: "COV-1" } }), text("New", { type: "ins", attrs: { req: "COV-1" } })));
-      fireEvent.mouseUp(container.querySelector("ins.change-ins")!);
+      fireEvent.mouseUp(container.querySelector("ins.change-chg")!);
       expect(at).toHaveBeenCalledWith({ request: "COV-1", nodes: ["n7", "n7"] });
     });
 
