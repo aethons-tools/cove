@@ -224,7 +224,7 @@ jobs:
       # The VS Code extension (web/vscode): checks, bundle and the .vsix.
       - name: vscode extension
         run: ./scripts/vscode.sh
-      - uses: extractions/setup-just@v3
+      - uses: extractions/setup-just@v4
       # third_party/protophor/ is an exact copy of a protophor release
       # (protophor.md): a hand edit fails. Then the test of the scripts that
       # pin and check it.
