@@ -32,9 +32,9 @@ function marksIn(root: HTMLElement, gutter: HTMLElement): GutterMark[] {
 
 // ChangeGutter is the gutter on the right of the page (books-view.md,
 // "Drawing a page"): a bar level with each change under root, and its icon.
-// A change's or a deletion's icon is a button: onOpen opens its diff at a
-// place in the gutter's positioned parent. watch
-// is anything whose change can move the page, so the gutter measures again.
+// Each icon but a move's is a button, as is none for a whole page: onOpen
+// opens its diff at a place in the gutter's positioned parent. watch is
+// anything whose change can move the page, so the gutter measures again.
 export function ChangeGutter({ root, watch, onOpen }: {
   root: RefObject<HTMLElement | null>;
   watch?: unknown;
@@ -61,7 +61,7 @@ export function ChangeGutter({ root, watch, onOpen }: {
       {marks.map((m) => (
         <div key={m.key} className={`book-gutter-mark gutter-${m.kind}`} style={{ top: m.top, height: m.kind === "delete" ? undefined : m.height }}>
           <span className="book-gutter-bar" />
-          {m.kind === "change" || m.kind === "delete"
+          {m.kind !== "move" && m.node !== ""
             ? <button type="button" className="book-gutter-icon" aria-label={`${LABELS[m.kind]}: show the diff`} title={m.title} onClick={open(m)}>{ICONS[m.kind]}</button>
             : <span className="book-gutter-icon" role="img" aria-label={LABELS[m.kind]} title={m.title}>{ICONS[m.kind]}</span>}
         </div>

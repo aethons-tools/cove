@@ -156,11 +156,11 @@ describe("TreeDoc", () => {
     expect(row?.textContent).toBe("");
   });
 
-  it("marks each change in the gutter, a change's and a deletion's icon a button", () => {
+  it("marks each change in the gutter, each icon a button", () => {
     const { container } = draw(changes());
     const marks = [...container.querySelectorAll(".book-gutter-mark")].map((m) => m.className.replace("book-gutter-mark ", ""));
     expect(marks).toEqual(["gutter-insert", "gutter-change", "gutter-delete"]);
-    expect(container.querySelector(".gutter-insert button")).toBeNull();
+    expect(container.querySelector(".gutter-insert button")?.getAttribute("aria-label")).toBe("Insertion: show the diff");
     expect(container.querySelector(".gutter-change button")?.getAttribute("aria-label")).toBe("Change: show the diff");
     expect(container.querySelector(".gutter-delete button")?.getAttribute("aria-label")).toBe("Deletion: show the diff");
   });
@@ -184,6 +184,9 @@ describe("TreeDoc", () => {
     expect(container.querySelectorAll("[role=dialog]")).toHaveLength(1);
     fireEvent.click(del.querySelector("button.x")!);
     expect(container.querySelectorAll("[role=dialog]")).toHaveLength(0);
+    fireEvent.click(container.querySelector(".gutter-insert button")!);
+    expect(getByRole("dialog", { name: "Added paragraph · Say more" }).querySelector("p.change-new")?.textContent).toBe("a");
+    expect(actions).toHaveBeenLastCalledWith(expect.objectContaining({ req: "COV-1", node: "n2" }));
   });
 
   it("draws a page with no changes without a gutter", () => {
@@ -197,6 +200,7 @@ describe("TreeDoc", () => {
     const { container } = draw(p);
     expect(container.querySelector("article.change-new[data-change='insert']")).not.toBeNull();
     expect(container.querySelectorAll(".gutter-insert")).toHaveLength(1);
+    expect(container.querySelector(".gutter-insert button")).toBeNull();
   });
 
   it("shows a page the request removes whole, struck through", () => {

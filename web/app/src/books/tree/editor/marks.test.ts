@@ -142,7 +142,11 @@ describe("changeDiff", () => {
   it("shows a removed block struck through", () => {
     expect(changeDiff(base, doc, "n2")).toEqual([{ ...p("n2", "gone"), attrs: { id: "n2", change: "old" } }]);
   });
-  it("shows nothing for a block the base doesn't have", () => {
+  it("shows an added block whole", () => {
+    const d = fromStored(docOf(p("n1", "a b"), p("", "new")));
+    expect(changeDiff(base, d, `@${d.child(0).nodeSize}`)).toEqual([{ type: "paragraph", attrs: { change: "new" }, content: [{ type: "text", text: "new" }] }]);
+  });
+  it("shows nothing for a block neither has", () => {
     expect(changeDiff(base, doc, "n9")).toBeUndefined();
     expect(changeDiff(undefined, doc, "n1")).toBeUndefined();
   });
@@ -161,7 +165,14 @@ describe("revertChange", () => {
     const tr = revertChange(base, s, "n2")!;
     expect(toStored(tr.doc)).toEqual(docOf(p("n1", "a B"), p("n2", "gone"), p("n3", "c")));
   });
-  it("does nothing for a block the base doesn't have", () => {
+  it("does nothing for a block neither has", () => {
     expect(revertChange(base, state(base), "n9")).toBeUndefined();
+  });
+  it("takes an added block out, named by its id or its position", () => {
+    const s = state(docOf(p("n1", "a b"), p("n7", "new"), p("n2", "gone"), p("n3", "c"), p("", "newer")));
+    expect(toStored(revertChange(base, s, "n7")!.doc)).toEqual(docOf(p("n1", "a b"), p("n2", "gone"), p("n3", "c"), p("", "newer")));
+    const at = s.doc.child(0).nodeSize + s.doc.child(1).nodeSize + s.doc.child(2).nodeSize + s.doc.child(3).nodeSize;
+    expect(toStored(revertChange(base, s, `@${at}`)!.doc)).toEqual(docOf(p("n1", "a b"), p("n7", "new"), p("n2", "gone"), p("n3", "c")));
+    expect(revertChange(base, s, "@0")).toBeUndefined(); // n1 is the base's
   });
 });

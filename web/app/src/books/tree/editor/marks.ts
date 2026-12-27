@@ -159,7 +159,8 @@ export function changeDecorations(base: TreeNode | undefined, doc: PMNode): Deco
     const end = pos + node.nodeSize;
     const was = id === "" ? undefined : old.get(id);
     if (!was) {
-      mark(pos, end, "insert", id, "change-new");
+      // A new block may have no id yet: its mark names it by its position.
+      mark(pos, end, "insert", id || `@${pos}`, "change-new");
       return false;
     }
     const now = toStored(node);
@@ -186,13 +187,30 @@ export function changeDecorations(base: TreeNode | undefined, doc: PMNode): Deco
   return DecorationSet.create(doc, decos);
 }
 
+// addedBlock is the new block a mark names: by its position (@<pos>) when it
+// has no id, else by an id the base doesn't hold.
+function addedBlock(baseDoc: TreeNode, doc: PMNode, ref: string): { pos: number; node: PMNode } | undefined {
+  if (ref.startsWith("@")) {
+    const pos = Number(ref.slice(1));
+    const node = Number.isInteger(pos) && pos >= 0 && pos < doc.content.size ? doc.nodeAt(pos) : null;
+    return node && isIdBlock(node) && !byId(baseDoc).has(idOf(node)) ? { pos, node } : undefined;
+  }
+  return byId(baseDoc).has(ref) ? undefined : docIds(doc).get(ref);
+}
+
 // changeDiff is a change as a diff window shows it, as marked tree nodes:
-// a removed block struck through; a changed text block with its removed and
+// an added block whole, in green; a removed block struck through; a changed text block with its removed and
 // added words; any other changed block as it was, struck through, then as it
 // is. Undefined when the node isn't a change.
 export function changeDiff(base: TreeNode | undefined, doc: PMNode, id: string): TreeNode[] | undefined {
   if (!base || id === "") return;
-  const was = byId(storedBase(base)).get(id);
+  const baseDoc = storedBase(base);
+  const added = addedBlock(baseDoc, doc, id);
+  if (added) {
+    const now = toStored(added.node);
+    return [{ ...now, attrs: { ...now.attrs, change: "new" } }];
+  }
+  const was = byId(baseDoc).get(id);
   if (!was) return;
   const here = docIds(doc).get(id);
   if (!here) return [{ ...was, attrs: { ...was.attrs, change: "old" } }];
@@ -205,10 +223,13 @@ export function changeDiff(base: TreeNode | undefined, doc: PMNode, id: string):
 }
 
 // revertChange puts a block back as base has it: a changed block in its place,
-// a removed one where it was. Undefined when there's nothing to put back.
+// a removed one where it was, and an added one taken out. Undefined when
+// there's nothing to put back.
 export function revertChange(base: TreeNode | undefined, state: EditorState, id: string): Transaction | undefined {
   if (!base || id === "") return;
   const baseDoc = storedBase(base);
+  const added = addedBlock(baseDoc, state.doc, id);
+  if (added) return state.tr.delete(added.pos, added.pos + added.node.nodeSize);
   const was = byId(baseDoc).get(id);
   if (!was) return;
   const node = fromStored(was);

@@ -53,6 +53,11 @@ describe("TreeEditor", () => {
     cursorInFirstCell(handle);
     fireEvent.click(screen.getByRole("button", { name: "Add row after" }));
     expect(container.querySelectorAll("tr.change-new")).toHaveLength(1);
+    // Its insertion opens the row, and Revert takes it out again.
+    fireEvent.click(screen.getByRole("button", { name: "Insertion: show the diff" }));
+    expect(screen.getByRole("dialog", { name: "Added row" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Revert" }));
+    expect(rowIds(handle.current!.doc())).toEqual(["n5", "n6"]);
   });
 
   it("draws a change as the page will read, and reverts it from its diff window", () => {
