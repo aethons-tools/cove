@@ -641,19 +641,6 @@ func TestTreeOpsValidate(t *testing.T) {
 	}
 }
 
-func TestTreeOpMarks(t *testing.T) {
-	op := TreeOp{Op: "change", Page: "a.md", Find: "x", Text: strp("y"), In: "B", Before: true}
-	m, err := op.Marks()
-	if err != nil || m.Op != "change" || m.Page != "a.md" || m.Find != "x" || m.In != "B" || !m.Before || *m.Text != "y" {
-		t.Errorf("Marks = %+v, %v", m, err)
-	}
-	for _, o := range []TreeOp{{Op: "drop", Node: "n1"}, {Op: "drop", Book: "help"}, {Op: "move-page", Page: "p1", Path: "a/b.md"}} {
-		if _, err := o.Marks(); err == nil || err.Error() != errNotTreeText {
-			t.Errorf("%+v.Marks() = %v, want errNotTree", o, err)
-		}
-	}
-}
-
 func TestWithoutTags(t *testing.T) {
 	tests := []struct{ name, md, want string }{
 		{"heading", "## Statuses {#n12}\n", "## Statuses\n"},

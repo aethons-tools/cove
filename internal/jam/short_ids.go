@@ -10,7 +10,7 @@ import (
 	"github.com/aethons-tools/cove/internal/intercom"
 )
 
-// Short ids (metafore/books/architecture/usage/jam/ids.md#short-ids): the
+// Short ids (the architecture book's ids.md#short-ids): the
 // store numbers each channel, session, account and app token of a kind as it
 // inserts it, in the same transaction, and never reuses a number. The
 // intercom's store does the same for attachments and whiteboards

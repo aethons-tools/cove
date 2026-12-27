@@ -2,7 +2,7 @@ package anchors
 
 // overlay.go: what OverlayMarks (markoverlay.go) gives, the pages with the
 // chosen requests applied in memory, in `after` order, so a reviewer sees a
-// request rendered, as protophor's requests/overlay.js did.
+// request rendered, as the book build's overlay did.
 //
 // The marked text keeps what each request changed in view, as directives
 // the book build's plugins/overlay.js renders:
@@ -26,13 +26,13 @@ import (
 
 // Overlaid is a repository's pages with requests applied.
 type Overlaid struct {
-	// Pages holds the text applied, by its path under metafore/books/
-	// (the new pages in, the removed pages out).
+	// Pages holds the text applied, by its path (folder
+	// first; the new pages in, the removed pages out).
 	Pages map[string]string
 	// Marked holds the same text with the change marks.
 	Marked map[string]string
-	// Files holds the new files that aren't pages, by their path under
-	// metafore/books/.
+	// Files holds the new files that aren't pages, by their path
+	// (folder first).
 	Files map[string]string
 	// Applied lists the requests applied, in the order applied.
 	Applied []string

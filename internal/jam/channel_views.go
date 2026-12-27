@@ -88,7 +88,7 @@ func UnreadTotal(store Store, ic *Intercom, lg intercom.Store, u ident.ID) int {
 }
 
 // InMe reports whether ch is in user u's Me, the rail's section of their
-// live conversations (metafore/books/architecture/usage/jam/rail-api.md): u
+// live conversations (the architecture book's rail-api.md): u
 // is a member of it and it hasn't finished (Finished), so a dm with a
 // session leaves when the session ends, and a work log when its unit is done.
 func InMe(store Store, units UnitStore, u ident.ID, ch Channel) bool {

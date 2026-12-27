@@ -1,11 +1,9 @@
 package jam
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -26,8 +24,9 @@ import (
 var c1 = strings.Repeat("1", 40)
 
 // reqFixture is a logsFixture (project acme, its unit ACME-7, the ticket
-// session on it, of role impl) with books: help/start.md, and COV-1, an
-// imported request inserting into it. impl writes requests, alice
+// session on it, of role impl) with a marks set: help/start.md, and COV-1,
+// an imported request inserting into it, which a project still on marks
+// keeps read-only (newTreeFixture switches it). impl writes requests, alice
 // approves, and role reviewer's standing session rev reviews.
 type reqFixture struct {
 	*logsFixture
@@ -84,13 +83,13 @@ func (f *reqFixture) do(inst Instance, rest, body string) *httptest.ResponseReco
 	return rec
 }
 
-func (f *reqFixture) ok(inst Instance, rest, body string) BookRequestRead {
+func (f *reqFixture) ok(inst Instance, rest, body string) TreeRequestRead {
 	f.t.Helper()
 	rec := f.do(inst, rest, body)
 	if rec.Code != http.StatusOK {
 		f.t.Fatalf("POST %s = %d %s", rest, rec.Code, rec.Body)
 	}
-	var out BookRequestRead
+	var out TreeRequestRead
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		f.t.Fatal(err)
 	}
@@ -111,7 +110,7 @@ func (f *reqFixture) refused(inst Instance, rest, body string, code int) BookReq
 	return out
 }
 
-func (f *reqFixture) create() BookRequestRead {
+func (f *reqFixture) create() TreeRequestRead {
 	f.t.Helper()
 	return f.ok(f.ticket, "/requests", `{"unit":"ACME-7","title":"Seven","changelog":"Says hi"}`)
 }
@@ -143,15 +142,6 @@ func (f *reqFixture) state(id string) books.Request {
 	return rq
 }
 
-func (f *reqFixture) page() string {
-	f.t.Helper()
-	pg, err := f.books.File(context.Background(), string(f.project.ID), "help", "start.md")
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	return string(pg.Data)
-}
-
 func (f *reqFixture) signalled() {
 	f.t.Helper()
 	select {
@@ -164,157 +154,31 @@ func (f *reqFixture) signalled() {
 	}
 }
 
-// change writes request id's change of find, in start.md, to text into the
-// store, as an edit does, and runs Check.
-func (f *reqFixture) change(id, find, text string) {
-	f.t.Helper()
-	marked := strings.Replace(f.page(), find, ":mf-del["+find+"]{req="+id+"}:mf-ins["+text+"]{req="+id+"}", 1)
-	f.write(id, func(e *books.RequestEdit) { e.Pages = []books.File{{Path: "help/start.md", Data: []byte(marked)}} })
-}
-
-// write writes an edit of request id into the store at its version now, and
-// runs Check.
-func (f *reqFixture) write(id string, edit func(*books.RequestEdit)) {
-	f.t.Helper()
-	ctx := context.Background()
-	if _, err := f.books.UpdateRequest(ctx, string(f.project.ID), id, f.state(id).Version, func(e *books.RequestEdit) error {
-		edit(e)
-		return nil
-	}); err != nil {
-		f.t.Fatal(err)
-	}
-	f.rq.recheck(ctx, f.project)
-}
-
-func TestBookRequestCreate(t *testing.T) {
+// A project not on the block model has no requests to write: every editing
+// route answers the "aren't on the block model yet" refusal.
+func TestBookRequestWritesRefusedOnMarks(t *testing.T) {
 	f := newReqFixture(t)
-	got := f.create()
-	if got.ID != "ACME-7" || got.Lifecycle != books.Draft || got.Version != 1 || got.State == nil {
-		t.Fatalf("create = %+v; want ACME-7, a draft at version 1, checked", got)
-	}
-	if !strings.Contains(got.RequestYML, "title: Seven") || !strings.Contains(got.RequestYML, "changelog: Says hi") {
-		t.Errorf("request.yml = %q", got.RequestYML)
-	}
-	if rq := f.state("ACME-7"); rq.Author != "session:"+sessionLabel(f.ticket) {
-		t.Errorf("author = %q", rq.Author)
-	}
-	f.signalled()
-	if !f.posted("created request ACME-7") {
-		t.Errorf("work log = %+v; want the move", f.log())
-	}
-
-	// By the unit's id, the same unit: it has a request now.
-	f.refused(f.ticket, "/requests", `{"unit":"`+string(f.unit.ID)+`","title":"Again","changelog":"x"}`, http.StatusConflict)
-	f.refused(f.ticket, "/requests", `{"unit":"ACME-99","title":"None","changelog":"x"}`, http.StatusNotFound)
-	f.refused(f.ticket, "/requests", `{"unit":"ACME-7","title":"No changelog"}`, http.StatusBadRequest)
-	f.refused(f.ticket, "/requests", `{"unit":`, http.StatusBadRequest)
-	stranger := f.other
-	stranger.Role = "reviewer"
-	if r := f.refused(stranger, "/requests", `{"unit":"ACME-7","title":"x","changelog":"x"}`, http.StatusForbidden); !strings.Contains(r.Error, "books.writers") {
-		t.Errorf("refusal = %q; want it to name books.writers", r.Error)
-	}
-}
-
-func TestBookRequestEdit(t *testing.T) {
-	f := newReqFixture(t)
-	f.create()
-	got := f.ok(f.ticket, "/requests/ACME-7/edit", `{"version":1,"ops":[{"op":"change","page":"help/start.md","find":"Hello.","text":"Hi."}]}`)
-	if got.Version != 2 || got.Lifecycle != books.Draft {
-		t.Fatalf("edit = %+v; want version 2, still a draft", got)
-	}
-	if page := f.page(); !strings.Contains(page, ":mf-del[Hello.]{req=ACME-7}:mf-ins[Hi.]{req=ACME-7}") || anchors.StripMarks(page) != anchors.StripMarks(reqStart) {
-		t.Errorf("start.md = %q; want ACME-7's marks, its as-is text unchanged", page)
-	}
-	tree, _, _ := f.rq.tree(context.Background(), string(f.project.ID))
-	if o := anchors.OverlayMarks(tree, []string{"ACME-7"}); !strings.Contains(o.Pages["help/start.md"], "Hi.") {
-		t.Errorf("start.md with ACME-7 = %q; want Hi.", o.Pages["help/start.md"])
-	}
-
-	// An older version: 409, with the version now.
-	if r := f.refused(f.ticket, "/requests/ACME-7/edit", `{"version":1,"ops":[{"op":"fields","title":"x"}]}`, http.StatusConflict); r.Version != 2 {
-		t.Errorf("refusal = %+v; want version 2", r)
-	}
-	// An op the engine refuses: 422, naming it; nothing changes.
-	r := f.refused(f.ticket, "/requests/ACME-7/edit", `{"version":2,"ops":[{"op":"fields","title":"y"},{"op":"change","page":"help/start.md","find":"Nowhere","text":"x"}]}`, http.StatusUnprocessableEntity)
-	if !strings.Contains(r.Error, "op 2 (change)") {
-		t.Errorf("refusal = %q; want it to name op 2", r.Error)
-	}
-	if rq := f.state("ACME-7"); rq.Version != 2 || strings.Contains(string(rq.Config), "title: y") {
-		t.Errorf("ACME-7 after a refused edit = %+v; want it unchanged", rq)
-	}
-	f.refused(f.ticket, "/requests/ACME-7/edit", `{"version":2,"ops":[]}`, http.StatusBadRequest)
-	f.refused(f.ticket, "/requests/ACME-9/edit", `{"version":1,"ops":[{"op":"fields","title":"x"}]}`, http.StatusNotFound)
-	// The old model's ops are gone.
-	f.refused(f.ticket, "/requests/ACME-7/edit", `{"version":2,"ops":[{"op":"reanchor","slot":"1"}]}`, http.StatusUnprocessableEntity)
-
-	// An edit to an approved request returns it to proposed; a building
-	// one takes no edit.
-	ctx, pid := context.Background(), string(f.project.ID)
-	for _, s := range []books.State{books.Proposed, books.Approved} {
-		if _, err := f.books.SetRequestState(ctx, pid, "ACME-7", s); err != nil {
-			t.Fatal(err)
+	for rest, body := range map[string]string{
+		"/requests":               `{"unit":"ACME-7","title":"Seven","changelog":"Says hi"}`,
+		"/requests/COV-1/edit":    `{"version":1,"ops":[{"op":"fields","title":"x"}]}`,
+		"/requests/COV-1/propose": ``,
+		"/requests/COV-1/remove":  ``,
+		"/specs/ACME-7/edit":      `{"version":0,"ops":[{"op":"fields","title":"Seven"}]}`,
+		"/specs/ACME-7/propose":   ``,
+		"/specs/ACME-7/remove":    ``,
+	} {
+		if r := f.refused(f.ticket, rest, body, http.StatusConflict); r.Error != errNotTreeText {
+			t.Errorf("POST %s refusal = %q; want %q", rest, r.Error, errNotTreeText)
 		}
 	}
-	got = f.ok(f.ticket, "/requests/ACME-7/edit", `{"version":2,"ops":[{"op":"fields","changelog":"Says hi, edited"}]}`)
-	if got.Lifecycle != books.Proposed || got.Version != 3 {
-		t.Errorf("edit of an approved request = %+v; want proposed, version 3", got)
-	}
-	if !f.posted("so it's proposed again") {
-		t.Errorf("work log = %+v; want the move back to proposed", f.log())
-	}
-	for _, s := range []books.State{books.Approved, books.Building} {
-		if _, err := f.books.SetRequestState(ctx, pid, "ACME-7", s); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if r := f.refused(f.ticket, "/requests/ACME-7/edit", `{"version":3,"ops":[{"op":"fields","title":"z"}]}`, http.StatusConflict); !strings.Contains(r.Error, "building") {
-		t.Errorf("refusal = %q; want it to say the request is building", r.Error)
+	if _, err := f.books.Request(context.Background(), string(f.project.ID), "ACME-7"); !errors.Is(err, books.ErrNotFound) {
+		t.Errorf("a refused create left request ACME-7: %v", err)
 	}
 }
 
-// An edit in the text an after request adds writes its marks in that
-// request's mf-ins.
-func TestBookRequestEditInAnotherRequest(t *testing.T) {
-	f := newReqFixture(t)
-	f.create()
-	f.ok(f.ticket, "/requests/ACME-7/edit", `{"version":1,"ops":[{"op":"fields","after":["COV-1"]},`+
-		`{"op":"change","in":"COV-1","find":"Welcome.","text":"Welcome back."}]}`)
-	if page := f.page(); !strings.Contains(page, ":::mf-ins{req=COV-1}\n:mf-del[Welcome.]{req=ACME-7}:mf-ins[Welcome back.]{req=ACME-7}\n:::") {
-		t.Errorf("start.md = %q; want ACME-7's marks in COV-1's mf-ins", page)
-	}
-	if s := f.state("ACME-7"); s.Check == nil || s.Check.Errors > 0 || len(s.Check.NotAfter) > 0 || !slices.Equal(s.Check.BlockedBy, []string{"COV-1"}) {
-		t.Errorf("ACME-7's Check = %+v; want it only after COV-1", s.Check)
-	}
-}
-
-// The front op writes a front entry, with the field's as-is value as its
-// was; a null text deletes the field.
-func TestBookRequestEditFront(t *testing.T) {
-	f := newReqFixture(t)
-	f.create()
-	got := f.ok(f.ticket, "/requests/ACME-7/edit", `{"version":1,"ops":[{"op":"front","page":"help/start.md","field":"summary","text":"Where to start."}]}`)
-	if want := "front:\n  help/start.md:\n    summary:\n      text: |-\n        Where to start.\n"; !strings.Contains(got.RequestYML, want) {
-		t.Errorf("request.yml = %q; want %q in it", got.RequestYML, want)
-	}
-	got = f.ok(f.ticket, "/requests/ACME-7/edit", `{"version":2,"ops":[{"op":"front","page":"help/start.md","field":"summary","text":null}]}`)
-	if strings.Contains(got.RequestYML, "front:") {
-		t.Errorf("request.yml = %q; want no front entry", got.RequestYML)
-	}
-	f.refused(f.ticket, "/requests/ACME-7/edit", `{"version":3,"ops":[{"op":"front","page":"help/start.md","field":"summary","text":null}]}`, http.StatusUnprocessableEntity)
-}
-
-// A block insert writes a container mf-ins, keeping the page's as-is text.
-func TestBookRequestEditBlockInsert(t *testing.T) {
-	f := newReqFixture(t)
-	f.create()
-	f.ok(f.ticket, "/requests/ACME-7/edit", `{"version":1,"ops":[{"op":"insert","page":"help/start.md","find":"Hello.","text":"A new paragraph.\n"}]}`)
-	if page := f.page(); !strings.Contains(page, ":::mf-ins{req=ACME-7}\n\nA new paragraph.\n\n:::") {
-		t.Errorf("start.md = %q; want ACME-7's container mf-ins", page)
-	}
-}
-
+// Proposing asks the reviewer in the request's conversation.
 func TestBookRequestProposeAsksTheReviewer(t *testing.T) {
-	f := newReqFixture(t)
+	f := newTreeFixture(t)
 	f.create()
 	if got := f.ok(f.ticket, "/requests/ACME-7/propose", ""); got.Lifecycle != books.Proposed {
 		t.Fatalf("propose = %+v", got)
@@ -332,205 +196,9 @@ func TestBookRequestProposeAsksTheReviewer(t *testing.T) {
 	f.refused(f.ticket, "/requests/ACME-7/propose", "", http.StatusConflict)
 }
 
-func TestBookRequestApprove(t *testing.T) {
-	f := newReqFixture(t)
-	ctx := context.Background()
-	f.create()
-	f.change("ACME-7", "Hello.", "Hi.")
-	if _, err := f.rq.Approve(ctx, f.project, f.alicePerson(), "ACME-7", 2); !refusedWith(err, http.StatusConflict) {
-		t.Errorf("approving a draft = %v; want 409", err)
-	}
-	f.ok(f.ticket, "/requests/ACME-7/propose", "")
-	if _, err := f.rq.Approve(ctx, f.project, SessionWriter(f.ticket), "ACME-7", 2); !refusedWith(err, http.StatusForbidden) {
-		t.Errorf("a session approving = %v; want 403", err)
-	}
-	if _, err := f.rq.Approve(ctx, f.project, PersonWriter(f.bob.ID, f.bob.Name), "ACME-7", 2); !refusedWith(err, http.StatusForbidden) {
-		t.Errorf("bob, no approver, approving = %v; want 403", err)
-	}
-	// The version is required.
-	if _, err := f.rq.Approve(ctx, f.project, f.alicePerson(), "ACME-7", 0); !refusedWith(err, http.StatusBadRequest) {
-		t.Errorf("approving without a version = %v; want 400", err)
-	}
-	// Approving a version the approver didn't read: 409, with the version now.
-	if _, err := f.rq.Approve(ctx, f.project, f.alicePerson(), "ACME-7", 1); !refusedWith(err, http.StatusConflict) {
-		t.Errorf("approving version 1 of version 2 = %v; want 409", err)
-	}
-	rq, err := f.rq.Approve(ctx, f.project, f.alicePerson(), "ACME-7", 2)
-	if err != nil || rq.State != books.Approved {
-		t.Fatalf("approve = %+v, %v", rq, err)
-	}
-	if !f.posted("user:alice approved request ACME-7") {
-		t.Errorf("work log = %+v; want the approval", f.log())
-	}
-}
-
-// Approving is refused while Check has an error in the request.
-func TestBookRequestApproveRefusedOnCheckErrors(t *testing.T) {
-	f := newReqFixture(t)
-	ctx, pid := context.Background(), string(f.project.ID)
-	f.create()
-	f.ok(f.ticket, "/requests/ACME-7/propose", "")
-	findings := []books.Finding{{Level: "error", Code: "bad-request", Request: "ACME-7", File: "metafore/requests/ACME-7/request.yml", Message: "broken"}}
-	if err := f.books.SetCheck(ctx, pid, findings, nil); err != nil {
-		t.Fatal(err)
-	}
-	_, err := f.rq.Approve(ctx, f.project, f.alicePerson(), "ACME-7", f.state("ACME-7").Version)
-	be, ok := errors.AsType[*BookRequestError](err)
-	if !ok || be.Status != http.StatusConflict || len(be.Findings) != 1 {
-		t.Fatalf("approve = %v; want 409 with the finding", err)
-	}
-	if f.state("ACME-7").State != books.Proposed {
-		t.Error("a refused approval moved the request")
-	}
-}
-
-func TestBookRequestApply(t *testing.T) {
-	f := newReqFixture(t)
-	ctx, pid := context.Background(), string(f.project.ID)
-	alice := f.alicePerson()
-	f.create()
-	f.change("ACME-7", "Hello.", "Hi.")
-	f.ok(f.ticket, "/requests/ACME-7/propose", "")
-	if _, err := f.rq.Apply(ctx, f.project, alice, "ACME-7"); !refusedWith(err, http.StatusConflict) {
-		t.Errorf("applying a proposed request = %v; want 409", err)
-	}
-	if _, err := f.rq.Approve(ctx, f.project, alice, "ACME-7", f.state("ACME-7").Version); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.rq.Apply(ctx, f.project, SessionWriter(f.ticket), "ACME-7"); !refusedWith(err, http.StatusForbidden) {
-		t.Errorf("a session applying = %v; want 403", err)
-	}
-	rq, err := f.rq.Apply(ctx, f.project, alice, "ACME-7")
-	if err != nil || rq.State != books.Applied {
-		t.Fatalf("apply = %+v, %v", rq, err)
-	}
-	if page := f.page(); strings.Contains(page, "ACME-7") || !strings.Contains(page, "Hi.") || !strings.Contains(page, "req=COV-1") {
-		t.Errorf("start.md = %q; want ACME-7's text in place, COV-1's mark kept", page)
-	}
-	revs, _ := f.books.Revisions(ctx, pid, "help", "start.md")
-	if last := revs[len(revs)-1]; len(revs) != 2 || last.Request != "ACME-7" || last.Commit != "" {
-		t.Errorf("revisions = %+v; want a second, by ACME-7, with no commit", revs)
-	}
-	if !f.posted("applied request ACME-7") {
-		t.Errorf("work log = %+v; want the move", f.log())
-	}
-}
-
-func TestBookRequestRemove(t *testing.T) {
-	f := newReqFixture(t)
-	ctx := context.Background()
-	f.create()
-	f.change("ACME-7", "Hello.", "Hi.")
-	// Another writer may not remove the ticket session's draft.
-	if r := f.refused(f.other, "/requests/ACME-7/remove", "", http.StatusForbidden); !strings.Contains(r.Error, "draft you created") {
-		t.Errorf("refusal = %q", r.Error)
-	}
-	got := f.ok(f.ticket, "/requests/ACME-7/remove", "")
-	if got.Lifecycle != books.Removed {
-		t.Fatalf("remove = %+v", got)
-	}
-	if page := f.page(); page != reqStart {
-		t.Errorf("start.md = %q; want ACME-7's marks taken out", page)
-	}
-	if !f.posted("removed request ACME-7") {
-		t.Errorf("work log = %+v; want the move", f.log())
-	}
-	f.refused(f.ticket, "/requests/ACME-7/remove", "", http.StatusConflict)
-
-	// A session removes only its own draft; an approver removes any
-	// open request.
-	if r := f.refused(f.ticket, "/requests/COV-1/remove", "", http.StatusForbidden); r.Error == "" {
-		t.Error("no reason")
-	}
-	if _, err := f.rq.Remove(ctx, f.project, PersonWriter(f.bob.ID, f.bob.Name), "COV-1"); !refusedWith(err, http.StatusForbidden) {
-		t.Errorf("bob removing COV-1 = %v; want 403", err)
-	}
-	if rq, err := f.rq.Remove(ctx, f.project, f.alicePerson(), "COV-1"); err != nil || rq.State != books.Removed {
-		t.Errorf("alice removing COV-1 = %+v, %v", rq, err)
-	}
-	if page := f.page(); strings.Contains(page, "COV-1") {
-		t.Errorf("start.md = %q; want COV-1's mark taken out", page)
-	}
-}
-
-// A request is refused removal while another open request is after it.
-func TestBookRequestRemoveRefusedWhileAfter(t *testing.T) {
-	f := newReqFixture(t)
-	f.create()
-	f.write("ACME-7", func(e *books.RequestEdit) { e.Config = []byte("title: Seven\nchangelog: Says hi\nafter:\n  - COV-1\n") })
-	if _, err := f.rq.Remove(context.Background(), f.project, f.alicePerson(), "COV-1"); !refusedWith(err, http.StatusConflict) {
-		t.Errorf("removing COV-1, which ACME-7 is after = %v; want 409", err)
-	}
-}
-
-func TestBookRequestUnitDone(t *testing.T) {
-	f := newReqFixture(t)
-	ctx := context.Background()
-	f.create()
-	f.change("ACME-7", "Hello.", "Hi.")
-	u, _ := f.units.Unit(f.unit.ID)
-
-	// A draft isn't applied; Jam says why.
-	f.rq.UnitDone(ctx, u)
-	if f.state("ACME-7").State != books.Draft || !f.posted("didn't apply request ACME-7") {
-		t.Fatalf("UnitDone on a draft: %s, work log %+v", f.state("ACME-7").State, f.log())
-	}
-	f.ok(f.ticket, "/requests/ACME-7/propose", "")
-	if _, err := f.rq.Approve(ctx, f.project, f.alicePerson(), "ACME-7", f.state("ACME-7").Version); err != nil {
-		t.Fatal(err)
-	}
-	f.rq.UnitDone(ctx, u)
-	if f.state("ACME-7").State != books.Applied || !f.posted("Jam applied request ACME-7") {
-		t.Errorf("UnitDone on an approved request: %s, work log %+v", f.state("ACME-7").State, f.log())
-	}
-	if page := f.page(); !strings.Contains(page, "Hi.") {
-		t.Errorf("start.md = %q; want ACME-7 applied", page)
-	}
-}
-
-// requestsFail is a books store whose Requests fails, in a View too, so
-// reading the books' tree fails.
-type requestsFail struct{ books.Store }
-
-func (requestsFail) Requests(context.Context, string) ([]books.Request, error) {
-	return nil, errors.New("store down")
-}
-
-func (s requestsFail) View(ctx context.Context, project string, read func(books.Reader) error) error {
-	return s.Store.View(ctx, project, func(r books.Reader) error { return read(requestsFailReader{r}) })
-}
-
-type requestsFailReader struct{ books.Reader }
-
-func (requestsFailReader) Requests(context.Context, string) ([]books.Request, error) {
-	return nil, errors.New("store down")
-}
-
-// UnitDone logs a failure to read the books, and applies nothing.
-func TestBookRequestUnitDoneLogsATreeFailure(t *testing.T) {
-	f := newReqFixture(t)
-	ctx := context.Background()
-	f.create()
-	f.ok(f.ticket, "/requests/ACME-7/propose", "")
-	if _, err := f.rq.Approve(ctx, f.project, f.alicePerson(), "ACME-7", f.state("ACME-7").Version); err != nil {
-		t.Fatal(err)
-	}
-	var logs bytes.Buffer
-	f.rq.Log = slog.New(slog.NewTextHandler(&logs, nil))
-	f.rq.Books = requestsFail{f.books}
-	u, _ := f.units.Unit(f.unit.ID)
-	f.rq.UnitDone(ctx, u)
-	if !strings.Contains(logs.String(), "reading the books failed") || !strings.Contains(logs.String(), "store down") {
-		t.Errorf("log = %q; want the failure", logs.String())
-	}
-	if f.state("ACME-7").State != books.Approved {
-		t.Errorf("state = %s; want approved", f.state("ACME-7").State)
-	}
-}
-
 // WatchUnits calls UnitDone once as a unit goes done.
 func TestBookRequestWatchUnits(t *testing.T) {
-	f := newReqFixture(t)
+	f := newTreeFixture(t)
 	ctx := context.Background()
 	f.create()
 	u, _ := f.units.Unit(f.unit.ID)
@@ -565,7 +233,7 @@ func refusedWith(err error, status int) bool {
 // The editing tools' routes are the POSTs under /requests; the reading
 // route keeps GET /requests/{id}.
 func TestBookRequestRoutes(t *testing.T) {
-	f := newReqFixture(t)
+	f := newTreeFixture(t)
 	for _, rest := range []string{"/pages", "/requests/COV-1/approve", "/requests/COV-1/edit/x", "/requestsx", "/map"} {
 		if f.w.Serve(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/squawks/books"+rest, nil), f.ticket, f.project, rest) {
 			t.Errorf("Serve took %s", rest)
@@ -576,7 +244,7 @@ func TestBookRequestRoutes(t *testing.T) {
 		rec.Code != http.StatusMethodNotAllowed {
 		t.Errorf("GET …/edit = %d; want 405", rec.Code)
 	}
-	reader := &BookReader{Store: f.books}
+	reader := &BookReader{Store: f.books, Trees: f.books}
 	for rest, want := range map[string]bool{"/requests/COV-1": true, "/requests/COV-1/edit": false, "/requests": false} {
 		if got := reader.ServeRead(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/squawks/books"+rest, nil), string(f.project.ID), rest); got != want {
 			t.Errorf("ServeRead(%s) = %v; want %v", rest, got, want)
@@ -586,28 +254,6 @@ func TestBookRequestRoutes(t *testing.T) {
 	(&BookRequestWrites{}).Serve(rec, httptest.NewRequest(http.MethodPost, "/squawks/books/requests", strings.NewReader("{}")), f.ticket, f.project, "/requests")
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("with no BookRequests = %d; want 503", rec.Code)
-	}
-}
-
-// A request in a book that once had a generated copy lands on unit done
-// like any other (books-lifecycle.md, "Applying").
-func TestBookRequestUnitDoneAppliesACopiedBook(t *testing.T) {
-	f := newReqFixture(t)
-	ctx := context.Background()
-	f.create()
-	f.change("ACME-7", "Hello.", "Hi.")
-	f.ok(f.ticket, "/requests/ACME-7/propose", "")
-	if _, err := f.rq.Approve(ctx, f.project, f.alicePerson(), "ACME-7", f.state("ACME-7").Version); err != nil {
-		t.Fatal(err)
-	}
-	copied := f.project
-	u, _ := f.units.Unit(f.unit.ID)
-	f.rq.unitDoneIn(ctx, copied, u, true)
-	if got := f.state("ACME-7").State; got != books.Applied {
-		t.Errorf("state %s, want applied: work log %+v", got, f.log())
-	}
-	if !strings.Contains(f.page(), "Hi.") {
-		t.Errorf("start.md = %q; want ACME-7 applied", f.page())
 	}
 }
 
@@ -627,11 +273,9 @@ func (b *recordingBus) Subscribe(f signal.Filter) (<-chan signal.Signal, func())
 
 // A github push applies nothing and isn't subscribed to.
 func TestBookRequestWatchUnitsIgnoresPushes(t *testing.T) {
-	f := newReqFixture(t)
-	f.create()
-	f.change("ACME-7", "Hello.", "Hi.")
-	f.ok(f.ticket, "/requests/ACME-7/propose", "")
-	if _, err := f.rq.Approve(context.Background(), f.project, f.alicePerson(), "ACME-7", f.state("ACME-7").Version); err != nil {
+	f := newTreeFixture(t)
+	f.proposeSeven()
+	if _, err := f.approveSeven(); err != nil {
 		t.Fatal(err)
 	}
 	bus := &recordingBus{Hub: signaltest.Bus(t)}
@@ -663,7 +307,7 @@ func TestBookRequestWatchUnitsIgnoresPushes(t *testing.T) {
 			t.Errorf("WatchUnits subscribed to github signals: %+v", flt)
 		}
 	}
-	if got := f.state("ACME-7").State; got != books.Approved {
+	if got := f.treeRequest("ACME-7").State; got != books.Approved {
 		t.Errorf("a push changed ACME-7 to %s; want approved", got)
 	}
 }
@@ -671,7 +315,7 @@ func TestBookRequestWatchUnitsIgnoresPushes(t *testing.T) {
 // A unit that went done before WatchUnits started (Jam restarted) has its
 // request applied, but Jam doesn't say again why it didn't.
 func TestBookRequestWatchUnitsAfterARestart(t *testing.T) {
-	f := newReqFixture(t)
+	f := newTreeFixture(t)
 	ctx := context.Background()
 	f.create()
 	done, past := UnitDone, time.Now().Add(-time.Hour)
@@ -690,44 +334,24 @@ func TestBookRequestWatchUnitsAfterARestart(t *testing.T) {
 // Each change holds its project's lock from reading the books to writing
 // them, so no other change lands in between.
 func TestBookRequestChangesHoldTheProjectLock(t *testing.T) {
-	f := newReqFixture(t)
+	f := newTreeFixture(t)
+	f.create()
 	unlock, err := f.rq.lock(context.Background(), f.project.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ran := make(chan error, 1)
 	go func() {
-		_, err := f.rq.Remove(context.Background(), f.project, f.alicePerson(), "COV-1")
+		_, err := f.rq.TreeRemove(context.Background(), f.project, f.alicePerson(), "ACME-7")
 		ran <- err
 	}()
 	select {
 	case <-ran:
-		t.Fatal("Remove ran while another change held the project's lock")
+		t.Fatal("TreeRemove ran while another change held the project's lock")
 	case <-time.After(50 * time.Millisecond):
 	}
 	unlock()
 	if err := <-ran; err != nil {
 		t.Fatal(err)
-	}
-}
-
-// Approving a request moves it to building when a unit under its parent
-// started while it was proposed: approving sends no unit signal.
-func TestBookRequestApproveStartedUnit(t *testing.T) {
-	f := newReqFixture(t)
-	ctx := context.Background()
-	f.create()
-	f.ok(f.ticket, "/requests/ACME-7/propose", "")
-	child, err := f.units.Create(ctx, f.project.ID, &UnitRef{Connection: "linear", Key: "ACME-8"}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	started, parent := UnitInProgress, f.unit.ID
-	if _, err := f.units.Append(ctx, child.ID, NewUnitEvent("linear", time.Now(), IssueObservedData{Updated: time.Now(), Status: &started, Parent: &parent})); err != nil {
-		t.Fatal(err)
-	}
-	rq, err := f.rq.Approve(ctx, f.project, f.alicePerson(), "ACME-7", f.state("ACME-7").Version)
-	if err != nil || rq.State != books.Building {
-		t.Fatalf("approve = %s, %v; want building", rq.State, err)
 	}
 }

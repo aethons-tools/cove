@@ -126,7 +126,7 @@ type OperatorNotes struct {
 	HTML     string `json:"html"`
 }
 
-// AppTokenRow is one of a user's app tokens (metafore/books/architecture/usage/jam/app-tokens.md).
+// AppTokenRow is one of a user's app tokens (the architecture book's app-tokens.md).
 type AppTokenRow struct {
 	ID       string    `json:"id"`
 	Label    string    `json:"label"`
@@ -1610,7 +1610,7 @@ type DispatchStatesSave struct {
 }
 
 // CredentialsResponse is GET /app/admin/api/credentials
-// (metafore/books/architecture/usage/jam/ui-credentials.md): the secret
+// (the architecture book's ui-credentials.md): the secret
 // stores in the order Jam asks them, and every credential, sorted by name.
 // It never holds a value.
 type CredentialsResponse struct {

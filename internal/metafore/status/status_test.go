@@ -8,7 +8,7 @@ import (
 )
 
 // TestClassify covers each row of the Statuses table
-// (metafore/books/architecture/usage/jam/status-view.md#statuses).
+// (the architecture book's status-view.md#statuses).
 func TestClassify(t *testing.T) {
 	open := []tracker.BoardBlocker{{Identifier: "COV-1", State: "Todo"}}
 	done := []tracker.BoardBlocker{{Identifier: "COV-1", State: "Done", Satisfied: true}}

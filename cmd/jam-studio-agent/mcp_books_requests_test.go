@@ -20,11 +20,11 @@ import (
 
 // requestsJam is a fake Jam serving the editing tools' routes, through
 // jam.BookRequests, for a session of role editor, which project acme's
-// books.writers lists, and the reading routes: book help, with start.md,
-// and unit ACME-7, a parent with no request yet.
+// books.writers lists, and the reading routes: book help (on the block
+// model), with start.md, and unit ACME-7, a parent with no request yet.
 func requestsJam(t *testing.T) func(string) string {
 	t.Helper()
-	env, _ := editJam(t, false)
+	env, _ := editJam(t)
 	return env
 }
 
@@ -32,14 +32,14 @@ func requestsJam(t *testing.T) func(string) string {
 // block "Sign in first.", and of "Hello.".
 type treeFacts struct{ Page, Node, Hello string }
 
-// treeRequestsJam is requestsJam on a project whose books are switched to
-// the block model: help/start.md reads "Sign in first." in its last block.
+// treeRequestsJam is requestsJam with the ids of the page and its blocks:
+// help/start.md reads "Sign in first." in its last block.
 func treeRequestsJam(t *testing.T) (func(string) string, treeFacts) {
 	t.Helper()
-	return editJam(t, true)
+	return editJam(t)
 }
 
-func editJam(t *testing.T, onTrees bool) (func(string) string, treeFacts) {
+func editJam(t *testing.T) (func(string) string, treeFacts) {
 	t.Helper()
 	var facts treeFacts
 	ctx := context.Background()
@@ -62,7 +62,7 @@ func editJam(t *testing.T, onTrees bool) (func(string) string, treeFacts) {
 	if _, err := bs.Replace(ctx, string(p.ID), set); err != nil {
 		t.Fatal(err)
 	}
-	if onTrees {
+	{
 		pg, probs := tree.FromMarkdown("help", "start.md", "# Start\n\nHello.\n\nSign in first.\n", &tree.Counter{}, nil)
 		if pg == nil || len(probs) > 0 {
 			t.Fatalf("FromMarkdown: %v", probs)
@@ -91,12 +91,8 @@ func editJam(t *testing.T, onTrees bool) (func(string) string, treeFacts) {
 		t.Fatal(err)
 	}
 	log := slog.New(slog.DiscardHandler)
-	writes := &jam.BookRequestWrites{Requests: &jam.BookRequests{Store: st, Books: bs, Units: units, Log: log}}
-	reader := &jam.BookReader{Store: bs, Units: units, Log: log}
-	if onTrees {
-		writes.Requests.Trees = bs
-		reader.Trees = bs
-	}
+	writes := &jam.BookRequestWrites{Requests: &jam.BookRequests{Store: st, Books: bs, Trees: bs, Units: units, Log: log}}
+	reader := &jam.BookReader{Store: bs, Trees: bs, Units: units, Log: log}
 	inst := jam.Instance{ActorID: string(ident.New(ident.Session)), Project: "acme", Role: "editor", Name: "j.editor"}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rest, ok := strings.CutPrefix(r.URL.Path, "/squawks/books")
@@ -144,7 +140,7 @@ func TestBookRequestTools(t *testing.T) {
 		{"request_edit", map[string]any{"id": "ACME-7", "version": 1, "ops": []map[string]any{
 			{"op": "change", "page": "help/start.md", "find": "Hello.", "text": "Hi."},
 			{"op": "add-page", "path": "help/new.md", "text": "# New\n"},
-		}}, []string{`"version":2`, `"files":["help/new.md"]`}},
+		}}, []string{`"version":2`, `"pages":["help/new.md","help/start.md"]`}},
 		{"request_propose", map[string]any{"id": "ACME-7"}, []string{`"lifecycle":"proposed"`}},
 	} {
 		text, isErr := toolText(t, sess, c.tool, c.args)

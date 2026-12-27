@@ -108,9 +108,6 @@ func TestBooksModel(t *testing.T) {
 	if errNotTree.Status != 409 || errNotTree.Msg != errNotTreeText {
 		t.Fatalf("errNotTree: %+v", errNotTree)
 	}
-	if e := onTree("use the book tools"); e.Status != 409 || !strings.HasPrefix(e.Msg, "this project's books are on the block model: ") {
-		t.Fatalf("onTree: %+v", e)
-	}
 }
 
 func TestModelRequestsReadsTheModel(t *testing.T) {

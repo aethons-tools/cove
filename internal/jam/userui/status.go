@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/books"
-	"github.com/aethons-tools/cove/internal/books/anchors"
 	"github.com/aethons-tools/cove/internal/books/tree"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
@@ -20,7 +19,7 @@ import (
 )
 
 // A project's status view: its tickets by status, placed on its map
-// (metafore/books/architecture/usage/jam/status-view.md).
+// (the architecture book's status-view.md).
 
 // StatusSource gives a project's board for the status view, and its own
 // tracker team key or repository (the requisitioner config's Team, Repo or
@@ -122,10 +121,10 @@ func (h *handler) statusFailed(w http.ResponseWriter, project, source string, er
 
 // statusBooks is what the status view reads of proj from Jam's books store:
 // its map (nil when it has none), its requests by request id, and its pages
-// by label, each with its title and its route in the Books view. A book a
-// re-import removes while it reads is left out. With no books store, it is
-// all empty. A project on the block model reads its requests and pages
-// from its trees, and answers the one snapshot it read (nil on marks).
+// by label, each with its title and its route in the Books view. With no
+// books store, it is all empty. A project on the block model reads its
+// requests and pages from its trees, and answers the one snapshot it read;
+// a project still on marks has none (nil snapshot).
 func (h *handler) statusBooks(ctx context.Context, proj jam.Project) (*status.Map, map[string]books.Request, map[string]StatusPage, *jam.TreeSnap, error) {
 	reqs, pages := map[string]books.Request{}, map[string]StatusPage{}
 	if h.d.Books == nil {
@@ -149,41 +148,6 @@ func (h *handler) statusBooks(ctx context.Context, proj jam.Project) (*status.Ma
 			return nil, nil, nil, nil, err
 		}
 		return m, reqs, pages, &snap, nil
-	}
-	rqs, err := h.d.Books.Requests(ctx, id)
-	if err != nil {
-		return nil, nil, nil, nil, err
-	}
-	for _, rq := range rqs {
-		reqs[rq.ID] = rq
-	}
-	bs, err := h.d.Books.Books(ctx, id)
-	if err != nil {
-		return nil, nil, nil, nil, err
-	}
-	for _, b := range bs {
-		files, err := h.d.Books.Pages(ctx, id, b.Folder)
-		if errors.Is(err, books.ErrNotFound) { // a re-import removed it since Books
-			continue
-		}
-		if err != nil {
-			return nil, nil, nil, nil, err
-		}
-		for _, f := range files {
-			if !isBookPage(f.Path) {
-				continue
-			}
-			text := string(f.Data)
-			label := books.PageLabel(b.Label, f.Path, text)
-			if _, ok := pages[label]; ok { // the first book, then path, has it
-				continue
-			}
-			title := books.PageTitle(anchors.StripMarks(text))
-			if title == "" {
-				title = label
-			}
-			pages[label] = StatusPage{Label: label, Title: title, URL: bookPageRoute(proj.Name, b.Folder, f.Path)}
-		}
 	}
 	return m, reqs, pages, nil, nil
 }
@@ -264,7 +228,7 @@ func (h *handler) parentRequests(ctx context.Context, proj jam.Project, issues [
 	if h.d.Books == nil {
 		return out, nil
 	}
-	reqs := jam.ModelRequests{Marks: h.d.Books, Trees: h.d.Trees}
+	reqs := jam.ModelRequests{Trees: h.d.Trees}
 	for _, i := range issues {
 		if i.Parent == "" || !foreignParent(proj, i) {
 			continue
@@ -301,7 +265,7 @@ func (h *handler) heldBySpecs(ctx context.Context, proj jam.Project, issues []tr
 		}
 	}
 	units := &unitCache{UnitStore: h.d.Units, units: map[ident.ID]unitRead{}}
-	reqs := &specCache{RequestReader: jam.ModelRequests{Marks: h.d.Books, Trees: h.d.Trees}, specs: map[[2]string]specRead{}, requests: map[[2]string]specRead{}}
+	reqs := &specCache{RequestReader: jam.ModelRequests{Trees: h.d.Trees}, specs: map[[2]string]specRead{}, requests: map[[2]string]specRead{}}
 	out := map[string]bool{}
 	for _, u := range h.d.Units.List(jam.UnitFilter{Project: proj.ID}) {
 		key := jam.RequestID(u)

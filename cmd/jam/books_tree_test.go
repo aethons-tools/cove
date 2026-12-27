@@ -77,7 +77,7 @@ func TestBooksSwitchCommand(t *testing.T) {
 
 	// A conversion with an error problem fails the dry run as well as the apply.
 	url, mem, id, _ = booksAdminFixture(t, true)
-	if _, err := mem.CreateRequest(context.Background(), id, books.Request{ID: "COV-1", Unit: "ACME-7", Author: "user:ada", Config: []byte("- not\n- a mapping\n")}); err != nil {
+	if err := mem.SeedRequest(id, books.Request{ID: "COV-1", Unit: "ACME-7", Author: "user:ada", Config: []byte("- not\n- a mapping\n")}); err != nil {
 		t.Fatal(err)
 	}
 	code, out, errs = runJam("books", "switch", "--project", "acme", "--admin-url", url)

@@ -1,4 +1,0 @@
-title: Fewer strategies
-changelog: Narrowed the caching strategies to two
-after:
-  - COV-1000

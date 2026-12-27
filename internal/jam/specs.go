@@ -10,7 +10,7 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 )
 
-// A work item's spec (metafore/books/architecture/usage/jam/specs.md): a
+// A work item's spec (the architecture book's specs.md): a
 // request is the spec of the unit it is on (books.Request.Unit), the unit
 // whose key is its id. The spec's approval gates the item and every item
 // under it, and the first of them to start moves an approved spec to

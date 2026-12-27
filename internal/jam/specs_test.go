@@ -37,7 +37,7 @@ func TestHoldingSpec(t *testing.T) {
 		{"no spec over it", rig.unit("COV-50", "", UnitReady), ""},
 		{"an unknown parent", rig.unit("COV-61", "wrk_missing", UnitReady), ""},
 	} {
-		rq, held, err := HoldingSpec(ctx, rig.units, rig.books, tc.u)
+		rq, held, err := HoldingSpec(ctx, rig.units, rig.b.Books, tc.u)
 		if err != nil || held != (tc.want != "") || rq.ID != tc.want {
 			t.Errorf("%s: HoldingSpec = %q, %v, %v; want %q", tc.name, rq.ID, held, err, tc.want)
 		}
@@ -45,10 +45,10 @@ func TestHoldingSpec(t *testing.T) {
 
 	// An edit to an approved spec returns it to proposed, which holds its
 	// units again.
-	if _, err := rig.books.SetRequestState(ctx, string(buildsProject), "COV-10", books.Proposed); err != nil {
+	if _, err := rig.books.SetTreeRequestState(ctx, string(buildsProject), "COV-10", books.Proposed); err != nil {
 		t.Fatal(err)
 	}
-	if rq, held, _ := HoldingSpec(ctx, rig.units, rig.books, c11); !held || rq.ID != "COV-10" {
+	if rq, held, _ := HoldingSpec(ctx, rig.units, rig.b.Books, c11); !held || rq.ID != "COV-10" {
 		t.Errorf("COV-11 under a spec proposed again: HoldingSpec = %q, %v; want COV-10", rq.ID, held)
 	}
 }
@@ -64,7 +64,7 @@ func TestHoldingSpecCycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, held, err := HoldingSpec(ctx, rig.units, rig.books, a); err != nil || held {
+	if _, held, err := HoldingSpec(ctx, rig.units, rig.b.Books, a); err != nil || held {
 		t.Errorf("HoldingSpec in a cycle = %v, %v; want none", held, err)
 	}
 	if !Under(rig.units, a, b.ID) || Under(rig.units, a, "wrk_other") {
@@ -83,11 +83,11 @@ func TestUnitSpec(t *testing.T) {
 		t.Fatal(err)
 	}
 	other := rig.unit("COV-80", "", UnitBacklog)
-	for _, rq := range []books.Request{
-		{ID: string(native.ID), Unit: string(native.ID), Config: []byte("title: x\n")},
-		{ID: "COV-81", Unit: string(other.ID), Config: []byte("title: x\n")},
+	for _, rq := range []books.TreeRequest{
+		{ID: string(native.ID), Unit: string(native.ID), Title: "x", Changelog: "x"},
+		{ID: "COV-81", Unit: string(other.ID), Title: "x", Changelog: "x"},
 	} {
-		if _, err := rig.books.CreateRequest(ctx, string(buildsProject), rq); err != nil {
+		if _, err := rig.books.CreateTreeRequest(ctx, string(buildsProject), rq); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -103,12 +103,12 @@ func TestUnitSpec(t *testing.T) {
 		{"another unit's request with its key", stray, ""},
 		{"no project", UnitState{ID: "wrk_x"}, ""},
 	} {
-		rq, ok, err := UnitSpec(ctx, rig.books, tc.u)
+		rq, ok, err := UnitSpec(ctx, rig.b.Books, tc.u)
 		if err != nil || ok != (tc.want != "") || rq.ID != tc.want {
 			t.Errorf("%s: UnitSpec = %q, %v, %v; want %q", tc.name, rq.ID, ok, err, tc.want)
 		}
 	}
-	ids, err := SpecIDs(ctx, rig.units, rig.books, buildsProject, []string{"cov-80", string(native.ID), "COV-30", "all", "COV-81"})
+	ids, err := SpecIDs(ctx, rig.units, rig.b.Books, buildsProject, []string{"cov-80", string(native.ID), "COV-30", "all", "COV-81"})
 	if want := []string{"COV-81", string(native.ID), "COV-30", "all", "COV-81"}; err != nil || !slices.Equal(ids, want) {
 		t.Errorf("SpecIDs = %v, %v; want %v", ids, err, want)
 	}
@@ -178,7 +178,7 @@ func TestSpecCacheReadsEachSpecOnce(t *testing.T) {
 	p50 := rig.unit("COV-50", "", UnitReady) // no spec
 	kids := []UnitState{rig.unit("COV-21", p20.ID, UnitReady), rig.unit("COV-22", p20.ID, UnitReady)}
 	none := []UnitState{rig.unit("COV-51", p50.ID, UnitReady), rig.unit("COV-52", p50.ID, UnitReady)}
-	r := &countingReader{RequestReader: rig.books}
+	r := &countingReader{RequestReader: rig.b.Books}
 	specs := NewSpecCache(r)
 	for _, u := range kids {
 		if rq, held, err := HoldingSpec(ctx, rig.units, specs, u); err != nil || !held || rq.ID != "COV-20" {
@@ -198,7 +198,7 @@ func TestSpecCacheReadsEachSpecOnce(t *testing.T) {
 		t.Errorf("asking again read the store %d more times; want none", r.reads-before)
 	}
 
-	r = &countingReader{RequestReader: rig.books, fail: errors.New("store down")}
+	r = &countingReader{RequestReader: rig.b.Books, fail: errors.New("store down")}
 	specs = NewSpecCache(r)
 	if _, _, err := UnitSpec(ctx, specs, p20); err == nil {
 		t.Fatal("UnitSpec with the store down succeeded")

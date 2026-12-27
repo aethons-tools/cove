@@ -16,7 +16,7 @@ import (
 	"github.com/aethons-tools/cove/internal/tracker"
 )
 
-// A unit of work's event stream (metafore/books/architecture/usage/jam/work-unit-stream.md):
+// A unit of work's event stream (the architecture book's work-unit-stream.md):
 // every change to a unit is an event appended to its stream, and its state
 // is projected from its events. Nothing writes the state directly.
 

@@ -90,12 +90,12 @@ type RaiseSpec struct {
 	// and identity are rolled back.
 	recovering bool
 	// DraftImage, set by Supervisor.Raise for a draft studio
-	// (metafore/books/architecture/usage/jam/kits-drafts.md#test-build), is the test build's image
+	// (the architecture book's kits-drafts.md#test-build), is the test build's image
 	// the launcher runs (by id) instead of the kit inventory's. nil for every
 	// other raise.
 	DraftImage *KitDraftImage
 	// KitDraft names a kit whose draft the studio runs instead of the role's
-	// kit: an admin manual raise only (metafore/books/architecture/usage/jam/kits-drafts.md#test-build).
+	// kit: an admin manual raise only (the architecture book's kits-drafts.md#test-build).
 	// No other caller sets it.
 	KitDraft string
 	// draft is the draft tree a draft studio runs (Raise and a context
@@ -474,7 +474,7 @@ func (s *Supervisor) tailSeq() int64 {
 	return seq
 }
 
-// assignColor gives actorID a session color (metafore/books/architecture/usage/jam/session-colors.md)
+// assignColor gives actorID a session color (the architecture book's session-colors.md)
 // unless it has one: the palette color farthest from the live sessions'.
 // Best effort: a store error leaves the session without one.
 func (s *Supervisor) assignColor(actorID string) {

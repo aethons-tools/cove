@@ -13,7 +13,7 @@ import (
 // here, give every field a json tag, and run `go generate ./internal/jam/userui/`
 // after a change. Lists are never nil in a response (types.ts says T[]).
 // A field tagged short:"<Field>" is the short id of Field, an id beside it
-// (metafore/books/architecture/usage/jam/ids.md): the handler fills it as it
+// (the architecture book's ids.md): the handler fills it as it
 // writes the response (handler.writeJSON), and the app links with it.
 
 // APIError is every /app/user/api error body.
@@ -41,7 +41,7 @@ type Bootstrap struct {
 	NewSession bool `json:"newSession"`
 	// Projects are the projects the member is in, in the order the Status
 	// tab picks from: the first in scope, else the first
-	// (metafore/books/architecture/usage/jam/app-scope.md).
+	// (the architecture book's app-scope.md).
 	Projects []string `json:"projects"`
 }
 
@@ -63,7 +63,7 @@ type NavTab struct {
 }
 
 // RailResponse is GET /app/user/api/rail: its sections
-// (metafore/books/architecture/usage/jam/rail-api.md#sections).
+// (the architecture book's rail-api.md#sections).
 type RailResponse struct {
 	// Me is the live conversations the viewer is a member of, in their saved
 	// order, then newest message first.
@@ -97,7 +97,7 @@ type WorkRow struct {
 }
 
 // WorkUnit is GET /app/user/api/work/{key}: a unit of work's record
-// (metafore/books/architecture/usage/jam/work-units.md).
+// (the architecture book's work-units.md).
 type WorkUnit struct {
 	ID       string `json:"id"`                              // the unit's wrk_ id; "" = not in the units store yet
 	Key      string `json:"key"`                             // the issue key; a native unit's id
@@ -122,7 +122,7 @@ type WorkUnit struct {
 	// reported.
 	PullRequests []UnitPR `json:"pullRequests"`
 	// Spec is the unit's spec, its change to the project's books
-	// (metafore/books/architecture/usage/jam/specs.md); absent = none.
+	// (the architecture book's specs.md); absent = none.
 	Spec *WorkSpec `json:"spec,omitempty"`
 }
 
@@ -166,7 +166,7 @@ type UnitPR struct {
 }
 
 // UnitCI is a pull request's CI result
-// (metafore/books/architecture/usage/jam/pr-watcher.md#the-ci-result).
+// (the architecture book's pr-watcher.md#the-ci-result).
 type UnitCI struct {
 	Result    string    `json:"result"` // pending | waiting | passing | failing | none
 	SHA       string    `json:"sha"`    // the head commit it is for
@@ -177,7 +177,7 @@ type UnitCI struct {
 
 // WorkEvents is GET /app/user/api/work/{key}/events?after=&limit=: the
 // unit's events after seq after, oldest first
-// (metafore/books/architecture/usage/jam/work-unit-stream.md).
+// (the architecture book's work-unit-stream.md).
 type WorkEvents struct {
 	Events []WorkEvent `json:"events"`
 }
@@ -219,7 +219,7 @@ type RailOrderRequest struct {
 }
 
 // ScopeResponse is GET /app/user/api/scope: the viewer's app scope and the
-// picker's projects (metafore/books/architecture/usage/jam/app-scope.md#the-api).
+// picker's projects (the architecture book's app-scope.md#the-api).
 type ScopeResponse struct {
 	Common bool `json:"common"` // whether Common is in scope
 	// Hidden is the projects the viewer cleared, by name; every other
@@ -238,7 +238,7 @@ type ScopeRequest struct {
 
 // LookupResponse is GET /app/user/api/lookup?q=: the finished conversations
 // and ended sessions the viewer may read that match q, each newest first and
-// at most 50 (metafore/books/architecture/usage/jam/rail-api.md#looking-up).
+// at most 50 (the architecture book's rail-api.md#looking-up).
 type LookupResponse struct {
 	Conversations []LookupConversation `json:"conversations"`
 	Sessions      []LookupSession      `json:"sessions"`
@@ -867,7 +867,7 @@ type AppTokensResponse struct {
 
 // StatusView is GET /app/user/api/projects/{project}/status: a project's
 // tickets by status, placed on its map
-// (metafore/books/architecture/usage/jam/status-view.md).
+// (the architecture book's status-view.md).
 type StatusView struct {
 	Project string `json:"project"`
 	// Map is the project's map from Jam's books store; absent when it has
@@ -945,17 +945,6 @@ type StatusBlocker struct {
 	Satisfied  bool   `json:"satisfied"`
 	// District is the outside district it is drawn on; "" = not drawn on its own.
 	District string `json:"district"`
-}
-
-// BooksView is GET /app/user/api/projects/{project}/books: a project's books
-// and its open requests (metafore/books/architecture/usage/jam/books.md#the-books-api).
-type BooksView struct {
-	Model   string `json:"model"` // "marks"; a project on the block model answers TreeBooksView
-	Project string `json:"project"`
-	// Commit is the commit the books were last imported from; "" = never.
-	Commit   string             `json:"commit"`
-	Books    []BookEntry        `json:"books"`
-	Requests []BookRequestEntry `json:"requests"`
 }
 
 // TreeBooksView is GET …/books on a project on the block model: its books
@@ -1052,45 +1041,6 @@ type TreeBookRequest struct {
 	Edits     []tree.Edit   `json:"edits"` // an add-file's Data is left out
 }
 
-// BookEntry is one book: its folder under metafore/books/ (the routes' {book}),
-// its name, title, and label, its nav, and its pages.
-type BookEntry struct {
-	Folder string `json:"folder"`
-	Name   string `json:"name"`
-	Title  string `json:"title"`
-	Label  string `json:"label"` // such as "arch/"; "" when it has none
-	// Nav is its nav files, in book.yml's nav order, each with its text as
-	// imported (the open requests' anchors in it). A file book.yml names and
-	// the book doesn't hold isn't listed.
-	Nav   []BookNav       `json:"nav"`
-	Pages []BookPageEntry `json:"pages"` // every page, by path
-}
-
-// BookNav is one nav.md of a book.
-type BookNav struct {
-	Path string `json:"path"`
-	Text string `json:"text"`
-}
-
-// BookPageEntry is a page as a book lists it.
-type BookPageEntry struct {
-	Path  string `json:"path"`  // in the book, with .md
-	Label string `json:"label"` // its book's label and its catalog id
-	Title string `json:"title"` // its first heading; "" when it has none
-}
-
-// BookRequestEntry is an open request: its id, its title, and its Check
-// state (absent when Jam hasn't checked it, or when its request.yml
-// doesn't parse).
-type BookRequestEntry struct {
-	ID    string     `json:"id"`
-	Title string     `json:"title"`
-	State *BookCheck `json:"state,omitempty"`
-	// Pages is the pages (and nav files) it has an anchor in, by their
-	// paths under metafore/books/; in BooksView only.
-	Pages []string `json:"pages,omitempty"`
-}
-
 // BookCheck is a request's Check state, as Jam's Check gives it
 // (books-requests.md, "A request's Check state").
 type BookCheck struct {
@@ -1110,46 +1060,6 @@ type BookStale struct {
 	Page  string `json:"page"`
 	Node  string `json:"node,omitempty"` // a node id; the block model only
 	Field string `json:"field,omitempty"`
-}
-
-// BookPage is GET …/books/{book}/pages/{path}: a page of a book.
-type BookPage struct {
-	Book  string `json:"book"` // its book's folder
-	Path  string `json:"path"` // in the book, with .md
-	Label string `json:"label"`
-	Title string `json:"title"`
-	// Text is the page as imported, with the open requests' anchors in it;
-	// AsIs is that text with every anchor stripped (Next).
-	Text      string         `json:"text"`
-	AsIs      string         `json:"asIs"`
-	Revisions []BookRevision `json:"revisions"` // oldest first
-	// Requests is the open requests with an anchor in the page, by id.
-	Requests []BookRequestEntry `json:"requests"`
-}
-
-// BookRevision is one version of a page's as-is text.
-type BookRevision struct {
-	N      int       `json:"n"`
-	Commit string    `json:"commit"`
-	At     time.Time `json:"at"`
-}
-
-// BookRequest is GET …/books/requests/{id}: a request, with its lifecycle
-// state, its version, its Check state (absent when Jam hasn't checked it),
-// and the Check findings about it.
-type BookRequest struct {
-	ID        string            `json:"id"`
-	Title     string            `json:"title"`
-	Config    string            `json:"config"`    // its request.yml
-	Files     []BookRequestFile `json:"files"`     // its new files, by path
-	Lifecycle string            `json:"lifecycle"` // draft, proposed, approved, building, applied, or removed
-	Version   int               `json:"version"`
-	State     *BookCheck        `json:"state,omitempty"`
-	Findings  []BookFinding     `json:"findings"`
-	// Moves is the moves the viewer may make on it now: edit, propose,
-	// approve, apply, and remove, as its state and their rights allow
-	// (books-lifecycle.md, "Who may do what").
-	Moves []string `json:"moves"`
 }
 
 // BookFinding is one Check finding: its level (error, decision, or info),
@@ -1223,12 +1133,4 @@ type BookRequestRefusal struct {
 	Code     string        `json:"code"`
 	Version  int           `json:"version,omitempty"`
 	Findings []BookFinding `json:"findings,omitempty"`
-}
-
-// BookRequestFile is a request's new file, by its path under
-// metafore/books/: a page's text, or, for an image or an attachment, no
-// text.
-type BookRequestFile struct {
-	Path string `json:"path"`
-	Text string `json:"text,omitempty"`
 }

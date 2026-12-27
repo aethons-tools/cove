@@ -1,5 +1,5 @@
 // Package collab decides who may reach a running studio (studio
-// collaboration, metafore/books/architecture/usage/jam/collaboration.md). Rights are independent;
+// collaboration, the architecture book's collaboration.md). Rights are independent;
 // the first matching rule wins and every check is live.
 package collab
 

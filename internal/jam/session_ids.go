@@ -11,7 +11,7 @@ import (
 )
 
 // What a session sees names things by name and short id
-// (metafore/books/architecture/usage/jam/ids.md#names-on-screen): the
+// (the architecture book's ids.md#names-on-screen): the
 // /squawks routes show a channel's, a participant's, an attachment's and a
 // board's short id, and take a short id wherever they take a full id. Jam
 // itself stores, logs and compares full ids only.

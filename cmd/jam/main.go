@@ -1078,7 +1078,7 @@ func readConfig(path string) ([]byte, error) {
 }
 
 // cmdCove is the deprecated `jam cove …` verb: it warns and runs
-// `jam studio …` (metafore/books/architecture/usage/jam/renamed-from-harbor.md).
+// `jam studio …` (the architecture book's renamed-from-harbor.md).
 func cmdCove(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 	deprecated("jam cove", "jam studio")
 	return cmdStudio(args, g, stdout, stderr)
@@ -1954,7 +1954,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		return 1
 	}
 	log := slog.Default() // the global log flags' logger (withGlobals)
-	// The secret stores (metafore/books/architecture/usage/jam/secret-stores.md):
+	// The secret stores (the architecture book's secret-stores.md):
 	// every credential is read through them, at each use unless serve reads
 	// it once at startup. A name listed under credentials: that no store has
 	// fails serve here.
@@ -1973,7 +1973,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	warnPreRenameCredentialCommands(plannedSpecs(cfg, stores), log)
 	storeCreds := jam.NewStoreResolver(stores)
 
-	// The signal hub's bus (metafore/books/architecture/usage/jam/signal-hub.md):
+	// The signal hub's bus (the architecture book's signal-hub.md):
 	// in memory, or with runtime.signal-hub also Google Cloud Pub/Sub. A set
 	// hub whose credential can't be resolved or used refuses to start. Jam's
 	// own change signals go from their writers (the channel log, instance
@@ -2042,7 +2042,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		log.Info("default model-spec seeded", "name", jam.DefaultModelSpec)
 	}
 
-	// Operator-attention conditions (metafore/books/architecture/usage/jam/monitoring.md): persisted
+	// Operator-attention conditions (the architecture book's monitoring.md): persisted
 	// alongside the store; a load failure starts empty rather than failing serve.
 	condStore, err := conditionpg.New(context.Background(), pgPool, log)
 	if err != nil {
@@ -2056,7 +2056,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	clearStaleCredConditions(conds, cfg.credNames())
 	storeHealth.Attach(conds)
 	clearRemovedConditions(conds)
-	// Kits as trees (metafore/books/architecture/usage/jam/kits-directory.md#stored-as-trees): every
+	// Kits as trees (the architecture book's kits-directory.md#stored-as-trees): every
 	// pre-tree version becomes a tree, once; then unreferenced kit objects go.
 	// A failed migration fails closed: a half-read registry would raise kits
 	// from text the build no longer reads.
@@ -2066,7 +2066,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	} else if len(mig.Broken) > 0 {
 		log.Warn("kit versions kept broken (their packed context could not be read)", "versions", mig.Broken)
 	}
-	// The jam rename's kit migration (metafore/books/architecture/usage/jam/renamed-from-at.md):
+	// The jam rename's kit migration (the architecture book's renamed-from-at.md):
 	// kits still on pre-rename build-arg/ENV names or base repository get a
 	// migration version. A store write error fails closed, like
 	// MigrateKitTrees. Destinations whose stored env uses the now-reserved
@@ -2362,7 +2362,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		}
 	}()
 
-	// Session events (metafore/books/architecture/usage/jam/session-events.md): stored in the shared
+	// Session events (the architecture book's session-events.md): stored in the shared
 	// control-plane Postgres.
 	sessStore, err := sessionpg.New(context.Background(), pgPool, log)
 	if err != nil {
@@ -2463,11 +2463,11 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// below, once the legacy block's tracker is open); each block's
 	// max-concurrent is the Allocator's fallback for its (project, role).
 	reqs := newRequisitionerSet(st, trackers, units, sup, nil, serveTrackerOpener(st, trackers, cfg.demandSet(st), storeCreds, trackerGates), log)
-	reqs.signals, reqs.labels, reqs.requests = signalBus, labels, jam.ModelRequests{Marks: bookStore, Trees: bookStore}
+	reqs.signals, reqs.labels, reqs.requests = signalBus, labels, jam.ModelRequests{Trees: bookStore}
 	reqs.briefs = bookRequests
 	// A request's build: its first unit to start moves it to building
 	// (usage/jam/books-lifecycle.md, "The states").
-	(&jam.RequestBuilds{Units: units, Books: jam.ModelRequests{Marks: bookStore, Trees: bookStore}, Trees: bookStore, Locks: booksLocks, Log: log}).Follow(context.Background(), signalBus)
+	(&jam.RequestBuilds{Units: units, Books: jam.ModelRequests{Trees: bookStore}, Locks: booksLocks, Log: log}).Follow(context.Background(), signalBus)
 	alloc := allocator.New(jam.InstanceCounter{Store: st}, newRosterPolicy(st, reqs), ledger)
 	reqs.admit = alloc
 	alloc.SetProjectKey(func(ref string) string {
@@ -3067,7 +3067,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		userMux := http.NewServeMux()
 		// The open app-token requests, so a revoke ends them.
 		appTokenLive := apptoken.NewLive()
-		// The Jam pane's one-time frame tickets (metafore/books/architecture/usage/jam/previews.md
+		// The Jam pane's one-time frame tickets (the architecture book's previews.md
 		// "Framing"): the previews' login trades them for frame sessions and
 		// prunes them.
 		var frames *collabhttp.FrameTickets
@@ -3137,7 +3137,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		// Writes in the user area must come from the page itself (the mux
 		// applies RequireSameOrigin): the session cookie alone (SameSite=Lax)
 		// lets a sibling subdomain post as the user.
-		// App tokens (metafore/books/architecture/usage/jam/app-tokens.md): minted only from a
+		// App tokens (the architecture book's app-tokens.md): minted only from a
 		// verified browser session, so only with browser login.
 		// They act as their user on /app/user and /me/studios, never on
 		// /app/admin; revoking one ends its open /app/user requests (live).
@@ -3149,7 +3149,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			appTokenRoutes, appTokenBearer = appTokens.Routes(), appTokens.Bearer()
 			go appTokens.Run(context.Background())
 		}
-		// The config branch editor (metafore/books/architecture/usage/jam/config-branches.md): config
+		// The config branch editor (the architecture book's config-branches.md): config
 		// pages edit a branch of the followed repo, from a bare clone in the
 		// state dir. Branch handlers are the same admin UI over a branch's
 		// scratch store, with no supervisor (a branch raises nothing).
@@ -3328,7 +3328,7 @@ func main() {
 // runAs is the process entry: invokedAs is the basename the binary was run
 // under. Before any command runs it copies the pre-rename directories across
 // once (migrateDirs), logging through the run's logger. See
-// metafore/books/architecture/usage/jam/renamed-from-at.md.
+// the architecture book's renamed-from-at.md.
 func runAs(invokedAs string, argv []string, getenv func(string) string, stdout, stderr io.Writer) int {
 	return runWith(argv, getenv, stdout, stderr, migrateDirs)
 }
@@ -3589,7 +3589,7 @@ var (
 
 // mountParticipantStudios mounts the participant plane's collaboration routes
 // at /me/studios/ on mux and reports whether it did. They take a bearer
-// credential — an app token (metafore/books/architecture/usage/jam/app-tokens.md) or an ID token
+// credential — an app token (the architecture book's app-tokens.md) or an ID token
 // from `jam login --participant` — not the /app session cookie, so they sit
 // outside the /app gate and RequireSameOrigin. They mount whenever the SSH CA
 // is set; ID tokens are added only with device login (lc) and an OIDC

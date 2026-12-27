@@ -18,7 +18,7 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 )
 
-// Whiteboards (metafore/books/architecture/usage/jam/whiteboards.md): an agent creates and lists
+// Whiteboards (the architecture book's whiteboards.md): an agent creates and lists
 // boards, reads one compactly, applies ops, and renders it to PNG to look
 // at. Edits never post to chat or wake anyone.
 

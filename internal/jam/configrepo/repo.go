@@ -1,5 +1,5 @@
 // Package configrepo writes to a Jam's followed config repo
-// (metafore/books/architecture/usage/jam/config-git-sources.md) with go-git alone: its branches,
+// (the architecture book's config-git-sources.md) with go-git alone: its branches,
 // a branch's files, new branches, commits to them, merges into the followed
 // branch (refused on a per-file conflict), and GitHub pull requests or
 // GitLab merge requests. It

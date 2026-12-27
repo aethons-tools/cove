@@ -58,7 +58,9 @@ func treeEnvWith(t *testing.T, build func(start tree.Page) []books.TreeRequest) 
 	edits = append(edits, tree.Edit{Op: tree.OpAddFile, Path: "help/img/new.png", Data: base64.StdEncoding.EncodeToString([]byte("newpng"))})
 	bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help", Label: "help/",
 		Nav: []books.NavEntry{{URL: "https://example.com", Title: "Site"}, {Page: start.ID, Title: "Start"}}}}
-	files := []books.File{{Path: "help/img/shot.png", Data: []byte{0x89, 'P', 'N', 'G'}}}
+	files := []books.File{{Path: "help/img/shot.png", Data: []byte{0x89, 'P', 'N', 'G'}},
+		{Path: "help/img/map.svg", Data: []byte(`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`)},
+		{Path: "help/proto/app.html", Data: []byte("<script>alert(1)</script>")}}
 	reqs := []books.TreeRequest{{ID: "COV-9", Unit: "COV-9", Title: "Reword", Changelog: "x", Edits: edits, State: books.Draft, Version: 1, Base: 1, Author: "user:alice"}}
 	if build != nil {
 		reqs = build(start)
@@ -204,19 +206,15 @@ func TestTreeBookFile(t *testing.T) {
 	}
 }
 
-func TestMarksBooksRoutesOnTree(t *testing.T) {
-	_, p, h, _ := treeBooksEnv(t)
-	rec := booksGet(h, p, "proj/books/help/pages/start")
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"conflict"`) {
-		t.Errorf("marks page on tree = %d %s", rec.Code, rec.Body)
-	}
+func TestTreeBooksRoutesOnMarks(t *testing.T) {
 	_, mp, mh := booksEnv(t)
-	rec = booksGet(mh, mp, "proj/books/pages/p1")
+	rec := booksGet(mh, mp, "proj/books/pages/p1")
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"conflict"`) {
 		t.Errorf("pages route on marks = %d %s", rec.Code, rec.Body)
 	}
-	if v := decodeAs[BooksView](t, booksGet(mh, mp, "proj/books")); v.Model != "marks" {
-		t.Errorf("marks model = %q", v.Model)
+	rec = booksGet(mh, mp, "proj/books")
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "aren't on the block model yet") {
+		t.Errorf("books view on marks = %d %s", rec.Code, rec.Body)
 	}
 }
 
@@ -343,15 +341,6 @@ func TestTreeAppMoves(t *testing.T) {
 	got = decodeAs[TreeBookRequest](t, booksPost(h, alice, "proj/books/requests/COV-9/remove", `{}`))
 	if got.Lifecycle != "removed" {
 		t.Errorf("remove = %+v", got)
-	}
-}
-
-func TestMarksAppEditRefusesPages(t *testing.T) {
-	_, alice, _, h := booksWriteEnv(t)
-	pg := tree.Page{ID: "p1", Doc: &tree.Node{Type: "doc"}}
-	r := booksRefused(t, booksPost(h, alice, "proj/books/requests/COV-9/edit", savePages(t, 1, pg)), http.StatusConflict, "conflict")
-	if !strings.Contains(r.Error, "aren't on the block model yet") {
-		t.Errorf("refusal = %q", r.Error)
 	}
 }
 

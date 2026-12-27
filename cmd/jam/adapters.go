@@ -24,7 +24,7 @@ import (
 
 // adapterSet runs one tracker adapter per connection that some project's
 // requisitioner block names, as its tracker or as its pull-requests
-// (metafore/books/architecture/usage/jam/tracker-adapters.md, as request
+// (the architecture book's tracker-adapters.md, as request
 // COV-719 states it). A tracker connection's adapter imports its scopes
 // into units (unitsync.Engine) and pushes the outbox (unitsync.Outbox); a
 // github or gitlab connection's also runs the PR watcher, its pull request

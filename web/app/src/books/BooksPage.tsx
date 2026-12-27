@@ -3,7 +3,6 @@ import { useLocation, useParams } from "react-router";
 import { Problem } from "../Problem";
 import { NotFound } from "../routes/NotFound";
 import { useBooks } from "./api";
-import { isTree } from "./tree/api";
 import { TreeView } from "./tree/TreeView";
 import { EmbedProvider, type Embed } from "./where";
 import "./books.css";
@@ -25,8 +24,11 @@ function Books() {
   const q = useBooks(project);
   const here = useLocation();
   if (q.isPending) return <Loader m="md" size="sm" />;
-  if (!q.data) return q.error?.status === 404 ? <NotFound /> : <Problem error={q.error!} here={here.pathname + here.search} />;
-  if (!isTree(q.data)) return <Text c="dimmed" m="md">This project's books are being moved; try again shortly.</Text>;
+  if (!q.data) {
+    // A project still on the marks model answers 409: its books are read-only until they move.
+    if (q.error?.status === 409) return <Text c="dimmed" m="md">This project's books are being moved; try again shortly.</Text>;
+    return q.error?.status === 404 ? <NotFound /> : <Problem error={q.error!} here={here.pathname + here.search} />;
+  }
   if (q.data.books.length === 0) {
     return (
       <Stack gap={4} m="md">

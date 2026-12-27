@@ -12,7 +12,7 @@ import (
 	"github.com/aethons-tools/cove/internal/jam/notify"
 )
 
-// The viewer's app scope (metafore/books/architecture/usage/jam/app-scope.md#the-api).
+// The viewer's app scope (the architecture book's app-scope.md#the-api).
 
 // scopeEnv is the fixture with alice in proj, zeta and beta, and a project
 // secret she can't see.

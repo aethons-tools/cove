@@ -16,7 +16,7 @@ import (
 )
 
 // openSecretStores builds the stores serve asks for credentials, in order
-// (metafore/books/architecture/usage/jam/secret-stores.md), each read through
+// (the architecture book's secret-stores.md), each read through
 // health so its failures raise secret-store:<store>. A file that doesn't load
 // at startup fails serve.
 func openSecretStores(cfg serveConfig, r runner.Runner, health *jam.StoreHealth) (secretstore.Chain, error) {

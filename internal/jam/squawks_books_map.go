@@ -20,14 +20,14 @@ import (
 const MaxBooksMapBytes = 1 << 20
 
 // BooksMap serves POST /squawks/books/map: map_edit, a session's change to
-// its project's map (metafore/books/architecture/usage/jam/books-map.md,
-// "Reading and changing it"). An edit replaces the whole map, written
+// its project's map (the architecture book's books-map.md, "Reading and
+// changing it"). An edit replaces the whole map, written
 // against the version map_read gave; one that stands raises the version,
-// runs Check on the project's set, and sends a books signal.
+// runs Check on the project's trees, and sends a books signal.
 type BooksMap struct {
 	store Store
 	books books.Store
-	// Trees is the block model's store; nil: every project is on marks.
+	// Trees is the block model's store; nil: no project is on it, so every edit is refused.
 	Trees books.TreeStore
 	bus   signal.Bus // nil: no books signal
 	locks *BooksLocks
@@ -122,6 +122,9 @@ func (b *BooksMap) Handle(w http.ResponseWriter, r *http.Request, inst Instance)
 		writeJSON(w, http.StatusConflict, booksMapRefusal{Version: &now,
 			Error: fmt.Sprintf("the map is at version %d, not %d: read it again with map_read and redo the change", now, edit.Version)})
 		return
+	case errors.Is(err, errNotTree):
+		refuse(http.StatusConflict, nil, "%s", errNotTreeText)
+		return
 	case errors.Is(err, errLockWait):
 		refuse(http.StatusServiceUnavailable, nil, "stopped %v", err)
 		return
@@ -153,27 +156,26 @@ type storedMap struct {
 }
 
 // save stores yml as project's map, written against version, and runs
-// Check on the whole set after it (books-requests.md, "Check in Go"),
-// under the project's books lock.
+// Check on the project's trees after it (the architecture book's
+// books-requests.md, "Check in Go"), under the project's books lock. A
+// project not on the block model is refused before anything is stored
+// (errNotTree): one that failed to convert stays read-only.
 func (b *BooksMap) save(ctx context.Context, project string, yml []byte, version int) (storedMap, error) {
 	unlock, err := b.locks.Lock(ctx, project)
 	if err != nil {
 		return storedMap{}, err
 	}
 	defer unlock()
+	model, err := BooksModel(ctx, b.Trees, project)
+	if err != nil {
+		return storedMap{}, err
+	}
+	if model != books.ModelTree {
+		return storedMap{}, errNotTree
+	}
 	m, err := b.books.SetMap(ctx, project, yml, version)
 	if err != nil {
 		return storedMap{}, err
 	}
-	model, err := BooksModel(ctx, b.Trees, project)
-	if err == nil && model == books.ModelTree {
-		err = checkTreeIn(ctx, b.Trees, b.books, project)
-	} else if err == nil {
-		var set books.Set
-		if set, err = books.StoredSet(ctx, b.books, project); err == nil {
-			checked, states := books.Check(set)
-			err = b.books.SetCheck(ctx, project, checked, states)
-		}
-	}
-	return storedMap{m: m, checkErr: err}, nil
+	return storedMap{m: m, checkErr: checkTreeIn(ctx, b.Trees, b.books, project)}, nil
 }

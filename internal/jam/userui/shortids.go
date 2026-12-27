@@ -11,7 +11,7 @@ import (
 	"github.com/aethons-tools/cove/internal/jam"
 )
 
-// Short ids in the Jam app (metafore/books/architecture/usage/jam/ids.md):
+// Short ids in the Jam app (the architecture book's ids.md):
 // an id or ref in a route's path or query may be a short id, such as
 // chn_aa0042, which fullID resolves to the full id; and each JSON field
 // tagged short:"<Field>" carries the short id of its struct's Field, an id,

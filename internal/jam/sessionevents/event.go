@@ -1,7 +1,7 @@
 // Package sessionevents is Jam's store and live fan-out for managed-cove
 // session events — each line of a cove agent's claude stream-json stdout,
 // delivered over the Attach stream. It is grpc-free and never imports
-// internal/jam. See metafore/books/architecture/usage/jam/session-events.md.
+// internal/jam. See the architecture book's session-events.md.
 package sessionevents
 
 import (

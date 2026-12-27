@@ -1,14 +1,11 @@
 package books_test
 
 import (
-	"fmt"
 	"os"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/aethons-tools/cove/internal/books"
-	"github.com/aethons-tools/cove/internal/books/anchors"
 	"github.com/aethons-tools/cove/internal/metafore/status"
 )
 
@@ -74,7 +71,7 @@ func TestParseMapFindings(t *testing.T) {
 			}
 			for i, w := range c.want {
 				g := fs[i]
-				if g.Level != "error" || g.Code != "bad-map" || g.File != "metafore/map.yml" || g.Message != w.msg || (w.line != 0 && g.Line != w.line) {
+				if g.Level != "error" || g.Code != "bad-map" || g.File != "map.yml" || g.Message != w.msg || (w.line != 0 && g.Line != w.line) {
 					t.Errorf("finding %d = %+v, want %+v", i, g, w)
 				}
 			}
@@ -115,239 +112,6 @@ func TestParseBookConfig(t *testing.T) {
 		if _, fs := books.ParseBookConfig("b.yml", []byte(yml)); len(fs) == 0 {
 			t.Errorf("%q: no finding", yml)
 		}
-	}
-}
-
-// checkSet is a small project for Check: a help book whose start page holds
-// COV-1's mf-ins, which links to the other page, and a map that covers it.
-type checkSet struct {
-	bookYML, start, mapYML string
-	extra                  map[string]string // more help pages, by path
-	requests               map[string]string // request.yml, by id
-	files                  map[string][]books.File
-}
-
-func newCheckSet() *checkSet {
-	return &checkSet{
-		bookYML:  "name: help\ntitle: Help\nlabel: help/\n",
-		start:    "# Start\n\nIntro.\n\n:::mf-ins{req=COV-1}\nSee [Other](other.md).\n:::\n",
-		mapYML:   "title: M\ndistricts:\n  - {id: h, name: H, at: [0, 0], size: [1, 1], pages: ['help/*']}\n",
-		extra:    map[string]string{},
-		requests: map[string]string{"COV-1": "title: T\nchangelog: C\n"},
-		files:    map[string][]books.File{},
-	}
-}
-
-func (c *checkSet) set() books.Set {
-	files := []books.File{
-		{Path: "nav.md", Data: []byte("* [Start](start.md)\n")},
-		{Path: "other.md", Data: []byte("# Other\n")},
-		{Path: "start.md", Data: []byte(c.start)},
-	}
-	for p, text := range c.extra {
-		files = append(files, books.File{Path: p, Data: []byte(text)})
-	}
-	set := books.Set{Commit: "c1", Books: []books.BookFiles{{Book: books.Book{Name: "help", Folder: "help", Config: []byte(c.bookYML)}, Files: files}}}
-	for id, yml := range c.requests {
-		set.Requests = append(set.Requests, books.Request{ID: id, Config: []byte(yml), Files: c.files[id]})
-	}
-	if c.mapYML != "" {
-		set.Map, _ = books.ParseMap([]byte(c.mapYML))
-		set.MapYAML = []byte(c.mapYML)
-	}
-	return set
-}
-
-func TestCheckClean(t *testing.T) {
-	fs, states := books.Check(newCheckSet().set())
-	if len(fs) > 0 {
-		t.Fatalf("findings = %+v", fs)
-	}
-	want := status.Request{Ready: true, Conflicts: []string{}, Stale: []status.Stale{}, BlockedBy: []string{},
-		NotAfter: []string{}, DeadLinks: []string{}}
-	if !reflect.DeepEqual(states, map[string]status.Request{"COV-1": want}) {
-		t.Fatalf("states = %+v", states)
-	}
-}
-
-// Each finding code, from a change to the clean project: the finding, where
-// it is, and what it does to the requests' states.
-func TestCheckFindings(t *testing.T) {
-	for _, c := range []struct {
-		code, level, file string
-		line              int
-		change            func(*checkSet)
-		state             func(map[string]status.Request) bool
-	}{
-		{"bad-request", "error", "metafore/requests/COV-1/request.yml", 1,
-			func(c *checkSet) { c.requests["COV-1"] += "bogus: 1\n" },
-			func(s map[string]status.Request) bool { return s["COV-1"].Errors == 1 }},
-		{"bad-mark", "error", "metafore/books/help/start.md", 9,
-			func(c *checkSet) { c.start += "\n::mf-ins{req=COV-1}\n" }, nil},
-		{"no-request", "error", "metafore/books/help/start.md", 9,
-			func(c *checkSet) { c.start += "\n:::mf-ins{req=COV-9}\nx\n:::\n" }, nil},
-		{"self-nested", "error", "metafore/books/help/start.md", 6,
-			func(c *checkSet) {
-				c.start = "# Start\n\nIntro.\n\n:::mf-ins{req=COV-1}\nSee [Other](other.md) :mf-del[x]{req=COV-1}.\n:::\n"
-			},
-			func(s map[string]status.Request) bool { return s["COV-1"].Errors == 1 }},
-		{"conflict", "decision", "metafore/books/help/start.md", 6,
-			func(c *checkSet) {
-				c.start = "# Start\n\n::::mf-del{req=COV-2}\nIntro.\n\n:::mf-ins{req=COV-1}\nSee [Other](other.md).\n:::\n::::\n"
-				c.requests["COV-2"] = "title: U\nchangelog: C\n"
-			},
-			func(s map[string]status.Request) bool {
-				return reflect.DeepEqual(s["COV-1"].Conflicts, []string{"COV-2"}) && s["COV-2"].Ready
-			}},
-		{"stale", "decision", "metafore/requests/COV-2/request.yml", 4,
-			func(c *checkSet) {
-				c.extra["old.md"] = "# Old\n"
-				c.requests["COV-2"] = "title: U\nchangelog: C\nremoves:\n  help/old.md: " + anchors.RevisionID("# Older\n") + "\n"
-			},
-			func(s map[string]status.Request) bool {
-				return reflect.DeepEqual(s["COV-2"].Stale, []status.Stale{{Page: "help/old.md"}}) && !s["COV-2"].Ready
-			}},
-		{"not-after", "decision", "metafore/books/help/start.md", 8,
-			func(c *checkSet) {
-				c.start = "# Start\n\nIntro.\n\n::::mf-ins{req=COV-2}\ny\n\n:::mf-ins{req=COV-1}\nSee [Other](other.md).\n:::\n::::\n"
-				c.requests["COV-2"] = "title: U\nchangelog: C\n"
-			},
-			func(s map[string]status.Request) bool {
-				return reflect.DeepEqual(s["COV-1"].NotAfter, []string{"COV-2"})
-			}},
-		{"after-cycle", "decision", "metafore/requests/COV-1/request.yml", 3,
-			func(c *checkSet) {
-				c.requests["COV-1"] += "after: [COV-2]\n"
-				c.requests["COV-2"] = "title: U\nchangelog: C\nafter: [COV-1]\n"
-			},
-			func(s map[string]status.Request) bool {
-				return reflect.DeepEqual(s["COV-1"].BlockedBy, []string{"COV-2"})
-			}},
-		{"dead-link", "decision", "metafore/books/help/start.md", 6,
-			func(c *checkSet) { c.start = strings.Replace(c.start, "other.md", "gone.md#top", 1) },
-			func(s map[string]status.Request) bool {
-				return reflect.DeepEqual(s["COV-1"].DeadLinks, []string{"gone.md#top"}) && !s["COV-1"].Ready
-			}},
-		{"bad-map", "error", "metafore/map.yml", 1,
-			func(c *checkSet) { c.mapYML = "title: M\n" }, nil},
-		{"bad-label", "error", "metafore/books/help/book.yml", 1,
-			func(c *checkSet) { c.bookYML = "name: help\ntitle: Help\nlabel: 'a b'\n" }, nil},
-		{"map-empty-district", "info", "metafore/map.yml", 4,
-			func(c *checkSet) { c.mapYML += "  - {id: a, name: A, at: [2, 0], size: [1, 1], pages: ['arch/*']}\n" }, nil},
-		{"map-uncovered-page", "info", "metafore/books/help/other.md", 1,
-			func(c *checkSet) { c.mapYML = strings.Replace(c.mapYML, "help/*", "help/start", 1) }, nil},
-	} {
-		t.Run(c.code, func(t *testing.T) {
-			s := newCheckSet()
-			c.change(s)
-			fs, states := books.Check(s.set())
-			var found []books.Finding
-			for _, f := range fs {
-				// after-cycle is on both requests of the cycle.
-				if f.Code == c.code && f.File == c.file {
-					found = append(found, f)
-				}
-			}
-			if len(found) != 1 || found[0].Level != c.level || found[0].File != c.file || found[0].Line != c.line {
-				t.Fatalf("%s: found %+v\nall findings %+v", c.code, found, fs)
-			}
-			if c.state != nil && !c.state(states) {
-				t.Errorf("states = %+v", states)
-			}
-			if f := found[0]; f.Level == "error" && f.Request != "" {
-				if s, ok := states[f.Request]; ok && (s.Ready || s.Errors == 0) {
-					t.Errorf("%s: an error leaves %s %+v", c.code, f.Request, s)
-				}
-			}
-		})
-	}
-}
-
-// A front entry's finding is at its field in request.yml, and a stale one
-// names the page and the field in the request's state.
-func TestCheckFrontFindings(t *testing.T) {
-	s := newCheckSet()
-	s.extra["front.md"] = "---\nsummary: Old.\n---\n# Front\n"
-	s.requests["COV-1"] += "front:\n  help/front.md:\n    summary:\n      was: Older.\n      text: New.\n    owns:\n      text: x\n"
-	fs, states := books.Check(s.set())
-	var got []string
-	for _, f := range fs {
-		got = append(got, fmt.Sprintf("%s %s:%d", f.Code, f.File, f.Line))
-	}
-	want := []string{"stale metafore/requests/COV-1/request.yml:5"}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("findings = %q, want %q", got, want)
-	}
-	stale := []status.Stale{{Page: "help/front.md", Field: "summary"}}
-	if st := states["COV-1"]; !reflect.DeepEqual(st.Stale, stale) || st.Ready {
-		t.Fatalf("state = %+v", st)
-	}
-}
-
-// A link in a request's new page or mf-ins resolves from that page, and
-// the books it must name a page in are the books with the request applied:
-// its own new pages are there, and the pages it removes aren't. A link out
-// of the books, into an exclude folder, or to a non-page isn't checked.
-func TestCheckDeadLinks(t *testing.T) {
-	s := newCheckSet()
-	s.bookYML += "exclude: [drafts/]\n"
-	s.extra["old.md"] = "# Old\n"
-	s.requests["COV-1"] = "title: T\nchangelog: C\nremoves:\n  help/old.md: " + anchors.RevisionID("# Old\n") + "\n"
-	s.start = "# Start\n\nIntro.\n\n:::mf-ins{req=COV-1}\n" +
-		"See [New](sub/new.md), [Old](old.md), [out](../../x.md), [d](drafts/x.md), [img](images/x.png), [w](https://x/y.md),\n" +
-		"and `[code](nope.md)`.\n:::\n"
-	s.files["COV-1"] = []books.File{{Path: "help/sub/new.md", Data: []byte("# New\n\nBack to [start](../start.md) and [gone][g].\n\n[g]: ../gone.md\n")}}
-	fs, states := books.Check(s.set())
-	var got []string
-	for _, f := range fs {
-		if f.Code == "dead-link" {
-			got = append(got, fmt.Sprintf("%s:%d %s", f.File, f.Line, f.Message))
-		}
-	}
-	want := []string{
-		"metafore/books/help/start.md:6 COV-1 links to old.md, which is no page with COV-1 applied",
-		"metafore/requests/COV-1/help/sub/new.md:5 COV-1 links to ../gone.md, which is no page with COV-1 applied",
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("dead links = %q\nall findings %+v", got, fs)
-	}
-	if st := states["COV-1"]; !reflect.DeepEqual(st.DeadLinks, []string{"old.md", "../gone.md"}) || st.Ready {
-		t.Errorf("state = %+v", st)
-	}
-}
-
-// A request's new nav file, a nav.md or one book.yml's nav names, is no
-// page a link can name, as protophor's catalog has it.
-func TestCheckDeadLinksToNewNavFiles(t *testing.T) {
-	s := newCheckSet()
-	s.bookYML += "nav: [nav.md, guide.md]\n"
-	s.start = "# Start\n\n:::mf-ins{req=COV-1}\nSee [nav](sub/nav.md), [guide](guide.md) and [new](sub/new.md).\n:::\n"
-	s.files["COV-1"] = []books.File{
-		{Path: "help/guide.md", Data: []byte("* [Start](start.md)\n")},
-		{Path: "help/sub/nav.md", Data: []byte("* [New](new.md)\n")},
-		{Path: "help/sub/new.md", Data: []byte("# New\n")},
-	}
-	_, states := books.Check(s.set())
-	if st := states["COV-1"]; !reflect.DeepEqual(st.DeadLinks, []string{"sub/nav.md", "guide.md"}) || st.Ready {
-		t.Errorf("state = %+v", st)
-	}
-}
-
-// A link in a request's new file that isn't a page, as protophor's catalog
-// has it (a nav file, or a file in an exclude folder), isn't checked:
-// protophor checks links only in the pages it builds.
-func TestCheckDeadLinksOnlyInNewPages(t *testing.T) {
-	s := newCheckSet()
-	s.bookYML += "exclude: [drafts/]\nnav: [nav.md, guide.md]\n"
-	s.requests["COV-1"] = "title: T\nchangelog: C\n"
-	s.files["COV-1"] = []books.File{
-		{Path: "help/drafts/x.md", Data: []byte("# X\n\n[lost](../lost.md)\n")},
-		{Path: "help/guide.md", Data: []byte("* [Gone](gone.md)\n")},
-		{Path: "help/sub/new.md", Data: []byte("# New\n\n[gone](../gone.md)\n")},
-	}
-	_, states := books.Check(s.set())
-	if st := states["COV-1"]; !reflect.DeepEqual(st.DeadLinks, []string{"../gone.md"}) {
-		t.Errorf("state = %+v", st)
 	}
 }
 

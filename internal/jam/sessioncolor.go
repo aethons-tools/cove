@@ -6,7 +6,7 @@ import (
 	"strconv"
 )
 
-// Session colors (metafore/books/architecture/usage/jam/session-colors.md): each session gets one
+// Session colors (the architecture book's session-colors.md): each session gets one
 // of SessionPalette when raised, the one farthest (OKLab ΔE) from the colors
 // of the sessions live now.
 

@@ -10,7 +10,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// The spec tools (metafore/books/architecture/usage/jam/specs.md, "The spec
+// The spec tools (the architecture book's specs.md, "The spec
 // tools"): a session of a books.writers role writes a work item's spec in
 // Jam, each tool a route under /squawks/books/specs/{item}. The editing tools
 // (books-lifecycle.md, "Editing a request"), each a POST under
@@ -34,11 +34,11 @@ type requestEditIn struct {
 // writes the request's marks.
 type requestEditOp struct {
 	Op        string    `json:"op" jsonschema:"page, change, insert, delete, drop, front, add-page, remove-page, move-page (block model), add-file, or fields"`
-	Page      string    `json:"page,omitempty" jsonschema:"page, change, insert, delete, drop, front, move-page: the page's path under metafore/books/"`
+	Page      string    `json:"page,omitempty" jsonschema:"page, change, insert, delete, drop, front, move-page: the page's path, folder first"`
 	Node      string    `json:"node,omitempty" jsonschema:"block model, drop: the node whose edits to take out"`
 	Book      string    `json:"book,omitempty" jsonschema:"block model, drop: the book whose nav edit to take out"`
 	Field     string    `json:"field,omitempty" jsonschema:"front: the front-matter field to set or delete"`
-	Path      string    `json:"path,omitempty" jsonschema:"add-page, remove-page, add-file: the path under metafore/books/; move-page: the page's new path"`
+	Path      string    `json:"path,omitempty" jsonschema:"add-page, remove-page, add-file: the path, folder first; move-page: the page's new path"`
 	Find      string    `json:"find,omitempty" jsonschema:"change, insert, delete, drop: text that occurs once in the page's text (with in: once in the text that request adds)"`
 	Before    bool      `json:"before,omitempty" jsonschema:"insert: put text before find, not after it"`
 	In        string    `json:"in,omitempty" jsonschema:"change, insert, delete: a request in this one's after: find the text in the text it adds, and write the marks there; page is then optional"`
@@ -139,13 +139,13 @@ const editOps = "Ops: {op: page, page, text} the whole page with the spec applie
 	"and nav {book, nav}, which sets a book's whole nav when the request lands (base may be left out: Jam fills it). " +
 	"{op: page} takes Markdown with ids: true tags, where an untagged block is new and a missing tag is a delete. " +
 	"{op: drop, node} takes a node's edits out and {op: drop, book} the book's nav edit; in isn't used. " +
-	"On the block model, {op: move-page, page, path} moves a page to path, under metafore/books/, keeping its id. " +
+	"On the block model, {op: move-page, page, path} moves a page to path, folder first, keeping its id. " +
 	"A page the request adds joins the end of its book's nav at landing without a nav edit."
 
 func addBookRequestTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "spec_read",
-		Description: "Read a work item's spec, by the item's tracker key or wrk_ id: its request.yml, its new files' paths under metafore/books/, its state (draft, proposed, approved, building, applied, removed) and version, its Check state, and its Check findings. On the block model it answers changes and edits. Refused (404) when the item has no spec.",
+		Description: "Read a work item's spec, by the item's tracker key or wrk_ id: its request.yml, its new files' paths, folder first, its state (draft, proposed, approved, building, applied, removed) and version, its Check state, and its Check findings. On the block model it answers changes and edits. Refused (404) when the item has no spec.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in specIn) (*mcp.CallToolResult, any, error) {
 		if cfgErr != nil {
 			return nil, nil, cfgErr

@@ -20,7 +20,7 @@ import (
 )
 
 // The client is its connection's tracker adapter
-// (metafore/books/architecture/usage/jam/tracker-adapters.md).
+// (the architecture book's tracker-adapters.md).
 var _ tracker.Adapter = (*Client)(nil)
 
 // SetGate makes the adapter's calls go through g, the connection's shared

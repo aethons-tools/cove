@@ -17,7 +17,7 @@ const StoreFailThreshold = 3
 const storeConditionKind = "secret-store"
 
 // StoreHealth turns a secret store's failures into the secret-store:<store>
-// warning (metafore/books/architecture/usage/jam/secret-stores.md): raised
+// warning (the architecture book's secret-stores.md): raised
 // after StoreFailThreshold failed reads in a row, or while its file doesn't
 // load; cleared by the next good read or load. Only a store's own failures
 // count: a file store's read error is one entry's source failing (the file

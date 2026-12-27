@@ -32,11 +32,6 @@ func (h *handler) isTree(w http.ResponseWriter, ctx context.Context, proj jam.Pr
 	return model == books.ModelTree, true
 }
 
-// onTreeConflict answers a marks-only route on a project on the block model.
-func onTreeConflict(w http.ResponseWriter, use string) {
-	writeAPIError(w, http.StatusConflict, "conflict", "this project's books are on the block model: "+use)
-}
-
 // notTreeConflict answers a route that needs the block model on a project that isn't on it.
 func notTreeConflict(w http.ResponseWriter) {
 	writeAPIError(w, http.StatusConflict, "conflict", "this project's books aren't on the block model yet")
