@@ -38,15 +38,17 @@ export function partKinds(ops: ("same" | "ins" | "del")[]): WordKind[] {
 // blockKind is a block's mark in the gutter, from its change: an added block
 // is an insertion, and so is a changed block that only adds words; a block
 // whose words are removed or replaced, or whose attributes change, is a
-// change; a removed block is a deletion.
+// change; a removed block is a deletion; a moved one, a move.
 export function blockKind(n: TreeNode): ChangeKind | undefined {
   const change = n.attrs?.change;
   if (change === "new") return "insert";
   if (change === "old") return "delete";
-  if (change === "moved") return "move";
+  // A moved block whose words also change is marked by its words, so its
+  // change has a window and Revert.
   const kinds = n.text === undefined ? wordKinds(n.content ?? []) : [];
   if (kinds.includes("hidden")) return "change";
   if (kinds.includes("new")) return "insert";
+  if (change === "moved") return "move";
   return change === "changed" ? "change" : undefined;
 }
 

@@ -204,11 +204,55 @@ describe("TreeDoc", () => {
   });
 
   it("shows a page the request removes whole, struck through", () => {
-    const p = page({ ...para("n2", text("a")), attrs: { id: "n2", change: "old", req: "COV-1" } });
+    // The books API marks a removed page on its doc only.
+    const p = page(para("n2", text("a")));
     p.doc.attrs = { change: "old", req: "COV-1" };
     const { container } = draw(p);
-    expect(container.querySelector("article.change-old p.change-old")?.textContent).toBe("a");
+    expect(container.querySelector("article.book-doc.change-old[data-req='COV-1']")?.textContent).toBe("a");
     expect(container.querySelector(".book-gutter")).toBeNull();
+  });
+
+  it("draws a changed code block as it will read, and its diff", () => {
+    const code: TreeNode = { type: "code_block", attrs: { id: "n2", language: "go", change: "changed", req: "COV-1" },
+      content: [text("x := "), text("foo()", { type: "del", attrs: { req: "COV-1" } }), text("bar()", { type: "ins", attrs: { req: "COV-1" } })] };
+    const { container, getByRole } = draw(page(code));
+    expect(container.querySelector("article code[data-lang='go']")?.textContent).toBe("x := bar()");
+    expect(container.querySelector("article code ins.change-chg")?.textContent).toBe("bar()");
+    fireEvent.click(container.querySelector(".gutter-change button")!);
+    const win = getByRole("dialog", { name: "Changed code block · Say more" });
+    expect(win.querySelector("code del.change-del")?.textContent).toBe("foo()");
+    expect(win.querySelector("code ins.change-ins")?.textContent).toBe("bar()");
+  });
+
+  it("gives a diagram its source as it will read, and shows its diff as source", () => {
+    const diagram: TreeNode = { type: "diagram", attrs: { id: "n2", alt: "A flow", change: "changed", req: "COV-1" },
+      content: [text("graph TD; "), text("A-->B", { type: "del", attrs: { req: "COV-1" } }), text("A-->C", { type: "ins", attrs: { req: "COV-1" } })] };
+    const { container, getByRole } = draw(page(diagram));
+    expect(container.querySelector("article [data-node='n2']")?.textContent).not.toContain("A-->B");
+    fireEvent.click(container.querySelector(".gutter-change button")!);
+    const win = getByRole("dialog", { name: "Changed diagram · Say more" });
+    expect(win.querySelector("pre del.change-del")?.textContent).toBe("A-->B");
+  });
+
+  it("offers each request that changes a block its own actions", () => {
+    const actions = vi.fn((at: TreeChangeAt) => <button type="button">{`Revert ${at.req}`}</button>);
+    const doc = page({ type: "paragraph", attrs: { id: "n2", change: "changed", req: "COV-1" },
+      content: [text("a", { type: "del", attrs: { req: "COV-1" } }), text("b", { type: "ins", attrs: { req: "COV-1" } }), text(" c"), text("d", { type: "ins", attrs: { req: "COV-2" } })] });
+    const { container, getByRole } = render(
+      <MantineProvider env="test">
+        <MemoryRouter><TreeDoc page={doc} context={context({ titles: new Map([["COV-1", "Say more"], ["COV-2", "Say less"]]) })} actions={actions} /></MemoryRouter>
+      </MantineProvider>,
+    );
+    fireEvent.click(container.querySelector(".gutter-change button")!);
+    const win = getByRole("dialog", { name: "Changed paragraph · Say more · Say less" });
+    expect([...win.querySelectorAll(".book-win-acts button")].map((b) => b.textContent)).toEqual(["Revert COV-1", "Revert COV-2"]);
+    expect(actions).toHaveBeenCalledWith(expect.objectContaining({ req: "COV-2", node: "n2", several: true }));
+  });
+
+  it("marks a moved block whose words change as a change", () => {
+    const doc = page({ ...para("n2", text("a"), text("b", { type: "del", attrs: { req: "COV-1" } })), attrs: { id: "n2", change: "moved", req: "COV-1" } });
+    const { container } = draw(doc);
+    expect(container.querySelector(".gutter-change button")).not.toBeNull();
   });
 
   it("marks a moved block in the gutter", () => {

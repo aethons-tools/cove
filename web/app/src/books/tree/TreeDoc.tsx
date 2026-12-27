@@ -7,7 +7,7 @@ import { external, resolve } from "../render/path";
 import { BooksLink, useWhere } from "../where";
 import { blockKind, changeTitle, wordKinds, type ChangeKind, type WordKind } from "./changes";
 import { ChangeGutter, type GutterMark } from "./Gutter";
-import { byId, MARK_ORDER, pageLink, POINTABLE, textOf } from "./model";
+import { byId, MARK_ORDER, pageLink, POINTABLE, walkTree } from "./model";
 import { safeUrl } from "./url";
 
 // TreeContext is what the page needs of the book around it: where a page's
@@ -27,9 +27,10 @@ export type TreeContext = {
 // without it the page reads as it will be.
 type Ctx = TreeContext & { diff?: boolean };
 
-// TreeChangeAt is a change a diff window shows: the request that made it, the
-// node it changed, and a way to close the window.
-export type TreeChangeAt = { req?: string; node: string; close: () => void };
+// TreeChangeAt is a change a diff window shows: a request that made it, the
+// node it changed, whether other requests change it too (each gets its own
+// actions), and a way to close the window.
+export type TreeChangeAt = { req?: string; node: string; several?: boolean; close: () => void };
 
 // TreePointAt is what the viewer points at: a request's change, a range of
 // nodes, or a quoted text (point.ts).
@@ -93,16 +94,35 @@ export function TreeDoc({ page, context, pointAt, actions }: {
       {wins.map((w) => {
         const n = nodes.get(w.node);
         if (!n) return null;
-        const title = `${changeTitle(w.kind, n.type)}${w.req ? ` · ${context.titles.get(w.req) ?? w.req}` : ""}`;
+        const reqs = requestsOf(n, w.req);
+        const title = [changeTitle(w.kind, n.type), ...reqs.map((r) => context.titles.get(r) ?? r)].join(" · ");
         return (
           <FloatWindow key={w.key} title={title} at={w.at} className="book-win" onClose={() => close(w.key)}>
             <DiffBlock node={n} context={ctx} />
-            {actions && <div className="book-win-acts">{actions({ req: w.req, node: w.node, close: () => close(w.key) })}</div>}
+            {actions && (
+              <div className="book-win-acts">
+                {(reqs.length ? reqs : [undefined]).map((r) => (
+                  <Fragment key={r ?? ""}>{actions({ req: r, node: w.node, several: reqs.length > 1, close: () => close(w.key) })}</Fragment>
+                ))}
+              </div>
+            )}
           </FloatWindow>
         );
       })}
     </div>
   );
+}
+
+// requestsOf are the requests that change a block: the one its mark names
+// first, then each whose words it holds, in order.
+function requestsOf(n: TreeNode, first?: string): string[] {
+  const out = new Set<string>(first ? [first] : []);
+  const own = changeOf(n).req;
+  if (own) out.add(own);
+  walkTree(n, (c) => {
+    for (const m of c.marks ?? []) if ((m.type === "ins" || m.type === "del") && typeof m.attrs?.req === "string" && m.attrs.req) out.add(m.attrs.req);
+  });
+  return [...out];
 }
 
 // hasChanges is whether a page carries a request's change anywhere.
@@ -218,8 +238,12 @@ function block(n: TreeNode, ctx: Ctx, key: number, parent?: TreeNode): ReactNode
     case "table_row": return <tr key={key} {...p}>{children(n, ctx)}</tr>;
     case "table_header": return <th key={key} {...p} style={align(a.align)}>{inlines(n, ctx)}</th>;
     case "table_cell": return <td key={key} {...p} style={align(a.align)}>{inlines(n, ctx)}</td>;
-    case "code_block": return <pre key={key} {...p}><code data-lang={str(a.language) || undefined}>{textOf(n)}</code></pre>;
-    case "diagram": return <div key={key} {...p}><Mermaid source={textOf(n)} alt={str(a.alt)} /></div>;
+    // A code block's and a diagram's text runs carry a request's words, as a
+    // paragraph's do: drawn the same way, with no marks of their own.
+    case "code_block": return <pre key={key} {...p}><code data-lang={str(a.language) || undefined}>{inlines(n, ctx)}</code></pre>;
+    case "diagram": return ctx.diff
+      ? <pre key={key} {...p}><code>{inlines(n, ctx)}</code></pre>
+      : <div key={key} {...p}><Mermaid source={textAfter(n)} alt={str(a.alt)} /></div>;
     case "image": return image(n, ctx, key, p);
     case "note": return <div key={key} {...props(n, ctx, parent, "note")}>{children(n, ctx)}</div>;
     case "internal": return <div key={key} {...props(n, ctx, parent, "internal")}>{children(n, ctx)}</div>;
@@ -245,6 +269,12 @@ function image(n: TreeNode, ctx: Ctx, key: number, p: Props): ReactNode {
     return <figure key={key} {...p}><img src={url} alt={alt} title={title || undefined} /></figure>;
   }
   return <p key={key} {...p}><a className="book-download" href={url} download={src.split("/").pop()}>{alt || src}</a></p>;
+}
+
+// textAfter is a node's plain text as it will read: its removed words left out.
+function textAfter(n: TreeNode): string {
+  if (n.text !== undefined) return n.marks?.some((m) => m.type === "del") ? "" : n.text;
+  return (n.content ?? []).map(textAfter).join("");
 }
 
 // inlines are a block's inline nodes. As it will read, removed words are left

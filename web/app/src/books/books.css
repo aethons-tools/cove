@@ -83,6 +83,7 @@
 /* A page as a request will leave it (TreeDoc, the editor): added text green, changed text orange, a removed block only a place for its mark. */
 .book-doc ins.change-chg { text-decoration: none; background: var(--mantine-color-orange-light); border-radius: 3px; padding: 0 2px; }
 .book-marked > .book-doc .change-new, .book-editor-doc .change-new { border-left: 0; padding-left: 0; background: var(--mantine-color-green-light); border-radius: 3px; }
+article.book-doc.change-old { border-left: 3px solid var(--mantine-color-red-6); padding-left: 12px; color: var(--mantine-color-dimmed); text-decoration: line-through; }
 .book-doc .change-gone { display: block; height: 0; margin: 0; padding: 0; border: 0; list-style: none; }
 .book-doc tr.change-gone { display: table-row; }
 

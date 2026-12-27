@@ -7,7 +7,8 @@ import type { TreeChangeAt } from "./TreeDoc";
 // Revert is a diff window's Revert on the read-only page (books-view.md,
 // "Drawing a page"): it takes the change out of the request that made it at
 // once, {op: drop, node}, and closes the window. It shows only to a member
-// who may edit that request.
+// who may edit that request. A block several requests change gets one per
+// request, named by its id.
 export function Revert({ project, at }: { project: string; at: TreeChangeAt }): ReactNode {
   const req = at.req ?? "";
   const q = useTreeRequest(project, req, req !== "");
@@ -32,7 +33,7 @@ export function Revert({ project, at }: { project: string; at: TreeChangeAt }): 
   return (
     <>
       {failed && <Text size="xs" c="red" role="alert">{failed}</Text>}
-      <Button size="compact-xs" variant="default" loading={busy} onClick={() => void revert()}>Revert</Button>
+      <Button size="compact-xs" variant="default" loading={busy} onClick={() => void revert()}>{at.several ? `Revert ${r.id}` : "Revert"}</Button>
     </>
   );
 }
