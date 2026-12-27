@@ -1,36 +1,7 @@
-import { useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { Link } from "react-router";
+import { FloatWindow } from "../FloatWindow";
 import type { StatusDistrict, StatusPage, StatusTicket } from "../api/types";
 import { STATUS, statusOf, URGENT } from "./statuses";
-
-// FloatWindow is a window floating over the map, dragged by its title bar,
-// as the donuts workbench's are; the last one touched is on top.
-export function FloatWindow({ title, at, onClose, children }: { title: ReactNode; at: { x: number; y: number }; onClose: () => void; children: ReactNode }) {
-  const [pos, setPos] = useState(at);
-  const [z, setZ] = useState(() => ++top);
-  const drag = useRef<{ dx: number; dy: number } | null>(null);
-  const down = (e: PointerEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement).closest("button")) return;
-    drag.current = { dx: e.clientX - pos.x, dy: e.clientY - pos.y };
-    e.currentTarget.setPointerCapture?.(e.pointerId);
-  };
-  const move = (e: PointerEvent<HTMLDivElement>) => {
-    if (drag.current) setPos({ x: e.clientX - drag.current.dx, y: e.clientY - drag.current.dy });
-  };
-  return (
-    <section className="win" role="dialog" aria-label={typeof title === "string" ? title : undefined} style={{ left: pos.x, top: pos.y, zIndex: z }}
-      onPointerDown={() => setZ(++top)}>
-      <div className="bar" onPointerDown={down} onPointerMove={move} onPointerUp={() => { drag.current = null; }}>
-        {title}
-        <button type="button" className="x" aria-label="Close" onClick={onClose}>×</button>
-      </div>
-      <div className="body">{children}</div>
-    </section>
-  );
-}
-
-// top is the highest window's z-index so far.
-let top = 10;
 
 // PageLink is a book page: a link to its route in the Books view, or plain
 // text when no page in the project's books has its label.

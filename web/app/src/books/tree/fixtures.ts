@@ -111,10 +111,10 @@ export const editorDoc: TreeNode = {
 };
 
 // The shot mocks' project, acme-tree: one book, help, with the page
-// help/concepts/books.md and the request COV-1000, which drops a sentence
-// from a paragraph (n3, changed) and adds a list item (n10, new). The page
-// opens at ?v=COV-1000 with an orange mark on the changed paragraph, its
-// dropped sentence struck through, and a green mark on the new item.
+// help/concepts/books.md and the request COV-1000, which rewords a paragraph
+// (n3, changed), removes one (n12), and adds a list item (n10, new). The page
+// opens at ?v=COV-1000 as it will read: the reworded words orange, the new
+// item green, and each change marked in the gutter.
 const shotInfo = { id: "p2", book: "help", path: "concepts/books.md", label: "concepts/books", title: "Books" };
 const shotReq = "COV-1000";
 const shotMark = (change: string) => ({ change, req: shotReq });
@@ -126,21 +126,24 @@ const bullets = (...items: TreeNode[]): TreeNode => ({ type: "bullet_list", attr
 const shotHead = { ...heading, attrs: attrs("n1", { level: 1 }), content: [text("Books")] };
 const shotIntro = para("n2", [text("A book is a folder of pages. A page is a tree of blocks, and each block has an id.")]);
 const shotLead = (t: TreeNode[], more?: Record<string, unknown>) => para("n3", t, more);
+const shotGone = para("n12", [text("Removed text is shown struck through, in its old place.")]);
 const shotMarked = para("n4", [text("Changes are marked on the page itself:")]);
 const shotAdds = item("n6", "n7", [text("green for what a request adds")]);
 const shotChanged = item("n8", "n9", [text("orange for what it changes")]);
 const shotNext = page(shotInfo, shotHead, shotIntro,
   shotLead([text("Open a request to see what it changes. It is shown on the page.")]),
-  shotMarked, bullets(shotAdds, shotChanged));
+  shotGone, shotMarked, bullets(shotAdds, shotChanged));
 const shotGoal = page(shotInfo, shotHead, shotIntro,
-  shotLead([text("Open a request to see what it changes.")]),
-  shotMarked, bullets(shotAdds, shotChanged, item("n10", "n11", [text("red and struck through for what it removes")])));
+  shotLead([text("Open a request to see the page as it will read.")]),
+  shotMarked, bullets(shotAdds, shotChanged, item("n10", "n11", [text("a mark in the gutter for each change, and for what it removes")])));
 const shotOverlay = page(shotInfo, shotHead, shotIntro,
-  shotLead([text("Open a request to see what it changes."), delText(" It is shown on the page.")], shotMark("changed")),
-  shotMarked, bullets(shotAdds, shotChanged, item("n10", "n11", [insText("red and struck through for what it removes")], shotMark("new"))));
+  shotLead([text("Open a request to see "), delText("what it changes"), insText("the page as it will read"), text("."), delText(" It is shown on the page.")], shotMark("changed")),
+  { ...shotGone, attrs: attrs("n12", shotMark("old")) },
+  shotMarked, bullets(shotAdds, shotChanged, item("n10", "n11", [text("a mark in the gutter for each change, and for what it removes")], shotMark("new"))));
 
 const shotChanges: TreeChange[] = [
   { page: "p2", node: "n3", kind: "changed", line: "help/concepts/books.md: changed a paragraph" },
+  { page: "p2", node: "n12", kind: "removed", line: "help/concepts/books.md: removed a paragraph" },
   { page: "p2", node: "n10", kind: "added", line: "help/concepts/books.md: added a list item" },
 ];
 

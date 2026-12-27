@@ -1,10 +1,13 @@
 import { Anchor } from "@mantine/core";
-import { createElement, Fragment, useEffect, useRef, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { createElement, Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import type { TreeMark, TreeNode, TreePage } from "../../api/tree";
+import { FloatWindow } from "../../FloatWindow";
 import { Mermaid } from "../Mermaid";
 import { external, resolve } from "../render/path";
 import { BooksLink, useWhere } from "../where";
-import { MARK_ORDER, pageLink, POINTABLE, textOf } from "./model";
+import { blockKind, changeTitle, wordKinds, type ChangeKind, type WordKind } from "./changes";
+import { ChangeGutter, type GutterMark } from "./Gutter";
+import { byId, MARK_ORDER, pageLink, POINTABLE } from "./model";
 import { safeUrl } from "./url";
 
 // TreeContext is what the page needs of the book around it: where a page's
@@ -18,6 +21,16 @@ export type TreeContext = {
   /** the page's path in the book: TreeDoc sets it, for relative links to files */
   path?: string;
 };
+
+// Ctx is the context a block is drawn in: diff draws a request's changes as a
+// diff, removed words and blocks struck through, as a diff window shows them;
+// without it the page reads as it will be.
+type Ctx = TreeContext & { diff?: boolean };
+
+// TreeChangeAt is a change a diff window shows: a request that made it, the
+// node it changed, whether other requests change it too (each gets its own
+// actions), and a way to close the window.
+export type TreeChangeAt = { req?: string; node: string; several?: boolean; close: () => void };
 
 // TreePointAt is what the viewer points at: a request's change, a range of
 // nodes, or a quoted text (point.ts).
@@ -39,29 +52,95 @@ function rank(m: TreeMark): number {
   return i < 0 ? MARK_ORDER.length : i;
 }
 
-// TreeDoc is a page, drawn from its tree JSON: read-only, with a request's
-// change marks, and each pointable block's id in data-node.
-export function TreeDoc({ page, context, pointAt }: { page: TreePage; context: TreeContext; pointAt?: (at: TreePointAt) => void }): ReactNode {
+// TreeDoc is a page, drawn from its tree JSON: read-only, with each
+// pointable block's id in data-node. A page with a request's changes reads as
+// it will be, its changes highlighted and marked in the gutter, where a
+// change's or a deletion's icon opens its diff; actions are the buttons a diff
+// window offers (Revert).
+export function TreeDoc({ page, context, pointAt, actions }: {
+  page: TreePage; context: TreeContext; pointAt?: (at: TreePointAt) => void; actions?: (at: TreeChangeAt) => ReactNode;
+}): ReactNode {
   const { hash } = useWhere();
   const ref = useRef<HTMLElement>(null);
+  const [wins, setWins] = useState<(GutterMark & { at: { x: number; y: number } })[]>([]);
   useEffect(() => {
     const id = hash.slice(1);
     if (!NODE_ID.test(id) || !ref.current) return;
     const el = ref.current.querySelector(`[data-node="${id}"]`) ?? ref.current.querySelector(`#${id}`);
     el?.scrollIntoView?.();
   }, [hash, page]);
+  const nodes = useMemo(() => byId(page.doc), [page.doc]);
+  const marked = useMemo(() => hasChanges(page.doc), [page.doc]);
   const { change, req } = changeOf(page.doc);
-  const ctx: TreeContext = { ...context, path: page.path };
+  // A page a request removes has no text after: it shows whole, struck through.
+  const ctx: Ctx = { ...context, path: page.path, diff: change === "old" };
   const up = (e: MouseEvent<HTMLElement>) => {
     const at = pointAt && pointed(e.currentTarget, e.target);
     if (at) pointAt!(at);
   };
-  return (
+  const doc = (
     <article ref={ref} onMouseUp={pointAt && up} className={cls("book-doc", change === "new" || change === "old" ? `change-${change}` : undefined)} style={{ whiteSpace: "normal" }}
-      data-req={change === "new" || change === "old" ? req : undefined} title={change === "new" || change === "old" ? titleOf(page.doc, ctx) : undefined}>
+      data-req={change === "new" || change === "old" ? req : undefined} title={change === "new" || change === "old" ? titleOf(page.doc, ctx) : undefined}
+      data-change={change === "new" ? "insert" : undefined} data-change-node={change === "new" ? "" : undefined}>
       {(page.doc.content ?? []).map((c, i) => block(c, ctx, i))}
     </article>
   );
+  if (!marked || ctx.diff) return doc;
+  const close = (key: string) => setWins((w) => w.filter((x) => x.key !== key));
+  return (
+    <div className="book-marked">
+      {doc}
+      <ChangeGutter root={ref} watch={page} onOpen={(m, at) => setWins((w) => [...w.filter((x) => x.key !== m.key), { ...m, at }])} />
+      {wins.map((w) => {
+        const n = nodes.get(w.node);
+        if (!n) return null;
+        const reqs = requestsOf(n, w.req);
+        const title = [changeTitle(w.kind, n.type), ...reqs.map((r) => context.titles.get(r) ?? r)].join(" · ");
+        return (
+          <FloatWindow key={w.key} title={title} at={w.at} className="book-win" onClose={() => close(w.key)}>
+            <DiffBlock node={n} context={ctx} />
+            {actions && changeOf(n).change === "moved" && <p className="book-win-note">This block moved too: Revert also moves it back.</p>}
+            {actions && (
+              <div className="book-win-acts">
+                {(reqs.length ? reqs : [undefined]).map((r) => (
+                  <Fragment key={r ?? ""}>{actions({ req: r, node: w.node, several: reqs.length > 1, close: () => close(w.key) })}</Fragment>
+                ))}
+              </div>
+            )}
+          </FloatWindow>
+        );
+      })}
+    </div>
+  );
+}
+
+// requestsOf are the requests that change a block itself: the one its mark
+// names first, then each whose words are its own inline content, in order.
+// A block under it is a change of its own, with its own mark and window, and
+// dropping this block's edits would leave that change in place.
+function requestsOf(n: TreeNode, first?: string): string[] {
+  const out = new Set<string>(first ? [first] : []);
+  const own = changeOf(n).req;
+  if (own) out.add(own);
+  for (const c of n.content ?? []) {
+    for (const m of c.marks ?? []) if ((m.type === "ins" || m.type === "del") && typeof m.attrs?.req === "string" && m.attrs.req) out.add(m.attrs.req);
+  }
+  return [...out];
+}
+
+// hasChanges is whether a page carries a request's change anywhere.
+function hasChanges(n: TreeNode): boolean {
+  if (n.attrs?.change || (n.marks ?? []).some((m) => m.type === "ins" || m.type === "del")) return true;
+  return (n.content ?? []).some(hasChanges);
+}
+
+// DiffBlock is one block drawn as a diff, in the parent it needs to be valid.
+export function DiffBlock({ node, context }: { node: TreeNode; context: TreeContext }): ReactNode {
+  const b = block(node, { ...context, diff: true }, 0);
+  const wrap = node.type === "table_row" ? <table><tbody>{b}</tbody></table>
+    : node.type === "list_item" ? <ul>{b}</ul>
+      : node.type === "definition_term" || node.type === "definition_description" ? <dl>{b}</dl> : b;
+  return <div className="book-doc book-diff">{wrap}</div>;
 }
 
 // pointed is what a mouse up at target on the page in article points at: the
@@ -99,27 +178,46 @@ const titleOf = (n: TreeNode, ctx: TreeContext): string | undefined => {
   return req ? ctx.titles.get(req) : undefined;
 };
 
-type Props = { className?: string; "data-node"?: string; "data-req"?: string; title?: string; id?: string };
+type Props = { className?: string; "data-node"?: string; "data-req"?: string; title?: string; id?: string; "data-change"?: ChangeKind; "data-change-node"?: string };
 
 // props are a block's own props: its data-node when it is pointable, and its
-// change mark.
-function props(n: TreeNode, ctx: TreeContext, parent?: TreeNode, ...classes: string[]): Props {
+// change: as a diff, its change's class; as it will read, the green of an
+// added block, and its mark for the gutter (data-change, data-change-node).
+function props(n: TreeNode, ctx: Ctx, parent?: TreeNode, ...classes: string[]): Props {
   const { change, req } = changeOf(n);
   const first = parent?.type === "list_item" && parent.content?.[0] === n && n.type === "paragraph";
   const id = str(n.attrs?.id);
+  const kind = ctx.diff ? undefined : blockKind(n);
+  const words = kind && !change ? n.content?.find((c) => c.marks?.some((m) => m.type === "ins" || m.type === "del")) : undefined;
+  const by = req ?? str(words?.marks?.find((m) => m.type === "ins" || m.type === "del")?.attrs?.req) ?? undefined;
   return {
-    className: cls(...classes, change && `change-${change}`),
+    className: cls(...classes, change && (ctx.diff || change === "new") && `change-${change}`),
     "data-node": POINTABLE.has(n.type) && !first && id ? id : undefined,
-    "data-req": change ? req : undefined,
-    title: change ? titleOf(n, ctx) : undefined,
+    "data-req": change ? req : kind ? by || undefined : undefined,
+    title: change ? titleOf(n, ctx) : by ? ctx.titles.get(by) : undefined,
+    "data-change": kind,
+    "data-change-node": kind ? id : undefined,
   };
 }
 
-function children(n: TreeNode, ctx: TreeContext): ReactNode[] {
+// gone is where a removed block was, on the page as it will read: nothing to
+// see, only a place for its deletion mark in the gutter, in the element its
+// parent can hold.
+function gone(n: TreeNode, ctx: Ctx, key: number, parent?: TreeNode): ReactNode {
+  const p = { className: "change-gone", "aria-hidden": true, "data-change": "delete" as ChangeKind, "data-change-node": str(n.attrs?.id), "data-req": changeOf(n).req, title: titleOf(n, ctx) };
+  switch (parent?.type) {
+    case "bullet_list": case "ordered_list": return <li key={key} {...p} />;
+    case "table": return <tr key={key} {...p} />;
+    default: return <div key={key} {...p} />;
+  }
+}
+
+function children(n: TreeNode, ctx: Ctx): ReactNode[] {
   return (n.content ?? []).map((c, i) => block(c, ctx, i, n));
 }
 
-function block(n: TreeNode, ctx: TreeContext, key: number, parent?: TreeNode): ReactNode {
+function block(n: TreeNode, ctx: Ctx, key: number, parent?: TreeNode): ReactNode {
+  if (!ctx.diff && n.attrs?.change === "old") return gone(n, ctx, key, parent);
   const p = props(n, ctx, parent);
   const a = n.attrs ?? {};
   switch (n.type) {
@@ -143,8 +241,12 @@ function block(n: TreeNode, ctx: TreeContext, key: number, parent?: TreeNode): R
     case "table_row": return <tr key={key} {...p}>{children(n, ctx)}</tr>;
     case "table_header": return <th key={key} {...p} style={align(a.align)}>{inlines(n, ctx)}</th>;
     case "table_cell": return <td key={key} {...p} style={align(a.align)}>{inlines(n, ctx)}</td>;
-    case "code_block": return <pre key={key} {...p}><code data-lang={str(a.language) || undefined}>{textOf(n)}</code></pre>;
-    case "diagram": return <div key={key} {...p}><Mermaid source={textOf(n)} alt={str(a.alt)} /></div>;
+    // A code block's and a diagram's text runs carry a request's words, as a
+    // paragraph's do: drawn the same way, with no marks of their own.
+    case "code_block": return <pre key={key} {...p}><code data-lang={str(a.language) || undefined}>{inlines(n, ctx)}</code></pre>;
+    case "diagram": return ctx.diff
+      ? <pre key={key} {...p}><code>{inlines(n, ctx)}</code></pre>
+      : <div key={key} {...p}><Mermaid source={textAfter(n)} alt={str(a.alt)} /></div>;
     case "image": return image(n, ctx, key, p);
     case "note": return <div key={key} {...props(n, ctx, parent, "note")}>{children(n, ctx)}</div>;
     case "internal": return <div key={key} {...props(n, ctx, parent, "internal")}>{children(n, ctx)}</div>;
@@ -161,7 +263,7 @@ function block(n: TreeNode, ctx: TreeContext, key: number, parent?: TreeNode): R
 
 const align = (v: unknown): CSSProperties | undefined => (v === "left" || v === "center" || v === "right" ? { textAlign: v } : undefined);
 
-function image(n: TreeNode, ctx: TreeContext, key: number, p: Props): ReactNode {
+function image(n: TreeNode, ctx: Ctx, key: number, p: Props): ReactNode {
   const src = str(n.attrs?.src);
   const alt = str(n.attrs?.alt);
   const url = ctx.fileUrl(src);
@@ -172,24 +274,45 @@ function image(n: TreeNode, ctx: TreeContext, key: number, p: Props): ReactNode 
   return <p key={key} {...p}><a className="book-download" href={url} download={src.split("/").pop()}>{alt || src}</a></p>;
 }
 
-function inlines(n: TreeNode, ctx: TreeContext): ReactNode[] {
-  return (n.content ?? []).map((c, i) => <Fragment key={i}>{inline(c, ctx)}</Fragment>);
+// textAfter is a node's plain text as it will read: its removed words left out.
+function textAfter(n: TreeNode): string {
+  if (n.text !== undefined) return n.marks?.some((m) => m.type === "del") ? "" : n.text;
+  return (n.content ?? []).map(textAfter).join("");
 }
 
-function inline(n: TreeNode, ctx: TreeContext): ReactNode {
+// inlines are a block's inline nodes. As it will read, removed words are left
+// out, and added ones are new or changed (wordKinds); as a diff, each shows
+// its ins or del mark.
+function inlines(n: TreeNode, ctx: Ctx): ReactNode[] {
+  const content = n.content ?? [];
+  const kinds = ctx.diff ? [] : wordKinds(content);
+  return content.map((c, i) => (kinds[i] === "hidden" ? null : <Fragment key={i}>{inline(c, ctx, kinds[i])}</Fragment>));
+}
+
+function inline(n: TreeNode, ctx: Ctx, kind?: WordKind): ReactNode {
   const a = n.attrs ?? {};
   switch (n.type) {
     case "text": {
-      const marks = [...(n.marks ?? [])].sort((x, y) => rank(x) - rank(y));
+      const all = [...(n.marks ?? [])].sort((x, y) => rank(x) - rank(y));
+      const marks = ctx.diff ? all : all.filter((m) => m.type !== "ins" && m.type !== "del");
       // Nest the marks outermost-first: wrap from the innermost out.
-      return marks.reduceRight<ReactNode>((inner, m) => mark(m, inner, ctx), n.text ?? "");
+      const inner = marks.reduceRight<ReactNode>((inner, m) => mark(m, inner, ctx), n.text ?? "");
+      return added(n, kind, inner, ctx);
     }
-    case "hard_break": return <br />;
+    case "hard_break": return added(n, kind, <br />, ctx);
     case "footnote_ref": return <sup><a href={`#fn-${str(a.label)}`}>{str(a.label)}</a></sup>;
     case "inline_html": return str(a.raw);
-    case "title_link": return titleLink(a, ctx);
+    case "title_link": return added(n, kind, titleLink(a, ctx), ctx);
     default: return null;
   }
+}
+
+// added wraps an added inline node, as it will read: green when it is new,
+// orange when it replaces removed words.
+function added(n: TreeNode, kind: WordKind, inner: ReactNode, ctx: Ctx): ReactNode {
+  if (kind !== "new" && kind !== "changed") return inner;
+  const req = str(n.marks?.find((m) => m.type === "ins")?.attrs?.req);
+  return <ins className={kind === "new" ? "change-ins" : "change-chg"} data-req={req || undefined} title={ctx.titles.get(req)}>{inner}</ins>;
 }
 
 // route is a book link's href: the page's route, with the node it names or the
