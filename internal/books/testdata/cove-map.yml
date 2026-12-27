@@ -1,5 +1,5 @@
 # Jam's map: the districts of the status view, and the book pages each one
-# covers (protophor's metafore-map.md; metafore/books/architecture/protophor.md). A page belongs to the
+# covers (protophor's metafore-map.md; protophor.md (architecture book)). A page belongs to the
 # first district whose pages match it, so the narrower districts come first.
 title: Jam
 districts:

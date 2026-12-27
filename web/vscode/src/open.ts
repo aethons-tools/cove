@@ -39,7 +39,7 @@ export interface Ui {
 export const remoteUri = (studio: string): string => `vscode-remote://ssh-remote+jam-${studio}/home/agent/workspace`;
 
 // A studio window opens from a local workspace file on its remote folder, so
-// its title bar can take the session's color (metafore/books/architecture/usage/jam/session-colors.md)
+// its title bar can take the session's color (session-colors.md (architecture book))
 // without writing settings into the studio's own workspace.
 export const studioFileName = (studio: string): string => `jam-${studio}.code-workspace`;
 

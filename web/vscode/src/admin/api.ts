@@ -1,6 +1,6 @@
-// The Jam admin API client (metafore/books/architecture/usage/jam/app-tokens.md#bearer-scope): an
+// The Jam admin API client (app-tokens.md#bearer-scope (architecture book)): an
 // operator app token with admin access, on one config branch. Kit drafts'
-// files (metafore/books/architecture/usage/jam/kits-drafts.md#file-api), their builds and the
+// files (kits-drafts.md#file-api (architecture book)), their builds and the
 // branch list.
 import type {
   ConfigBranches,

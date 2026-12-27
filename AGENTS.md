@@ -7,7 +7,7 @@ what this repo builds, the studio image's security model, the package map, and h
 For anything else, route from the docs map, `book_read("architecture/INDEX.md")`.
 The architecture and help books live in Jam:
 read them with the book tools (`book_pages`, `book_read`).
-The repository's `metafore/` is a frozen copy that is going away: don't read or edit it.
+The repository holds no copy of the books.
 
 ## Quick orientation
 
