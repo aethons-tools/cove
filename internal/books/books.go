@@ -243,11 +243,6 @@ type Reader interface {
 	// Findings is the last SetCheck's findings, about the requests, the
 	// map, and the books.
 	Findings(ctx context.Context, project string) ([]Finding, error)
-	// CopyCursor is the last commit Jam read of a generated copy's
-	// manifest on its repository's default branch, by the copy's key
-	// (books-lifecycle.md, "Applying"): "" when it has read none. An
-	// import leaves it alone.
-	CopyCursor(ctx context.Context, project, copy string) (string, error)
 }
 
 // Store keeps each project's books, requests, and map, as Reader reads
@@ -316,9 +311,6 @@ type Store interface {
 	// SetCheck stores a Check of the whole set: findings, and each
 	// request's state by its id. A request states doesn't hold has none.
 	SetCheck(ctx context.Context, project string, findings []Finding, states map[string]status.Request) error
-	// SetCopyCursor records commit as the last commit read of copy's
-	// manifest.
-	SetCopyCursor(ctx context.Context, project, copy, commit string) error
 	// Convert writes the one-time conversion of the project's books from
 	// protophor's format to marks (books-requests.md, "From protophor's
 	// format"), then SetCheck with findings and states, in one step: pages
