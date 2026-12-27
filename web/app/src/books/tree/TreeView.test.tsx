@@ -30,11 +30,12 @@ describe("the Books view on a tree project", () => {
     serveTree();
     open("/app/user/p/jam/books/help/start?v=COV-1");
     const ins = await waitFor(() => {
-      const el = doc().querySelector("ins.change-ins");
+      const el = doc().querySelector("ins.change-chg");
       expect(el).not.toBeNull();
       return el as HTMLElement;
     });
     expect(ins).toHaveTextContent("New words.");
+    expect(doc()).not.toHaveTextContent("Old words.");
     expect(doc().querySelector("tr.change-new")).not.toBeNull();
     expect(screen.getByRole("complementary", { name: "Spec" })).toHaveTextContent("Say more");
   });
@@ -45,8 +46,30 @@ describe("the Books view on a tree project", () => {
     const { router } = open("/app/user/p/jam/books/help/start");
     await screen.findByText("Old words.");
     await user.click(screen.getByText("Goal"));
-    await waitFor(() => expect(doc().querySelector("ins.change-ins")).not.toBeNull());
+    await waitFor(() => expect(doc().querySelector("ins.change-chg")).not.toBeNull());
     expect(router.state.location.search).toBe("?v=goal");
+  });
+
+  it("reverts a change from its diff window", async () => {
+    const { posted } = serveTree();
+    const user = userEvent.setup();
+    open("/app/user/p/jam/books/help/start?v=COV-1");
+    await user.click(await screen.findByRole("button", { name: "Change: show the diff" }));
+    const win = await screen.findByRole("dialog", { name: "Changed paragraph · Say more" });
+    expect(win.querySelector("del.change-del")).toHaveTextContent("Old words.");
+    await user.click(await within(win).findByRole("button", { name: "Revert" }));
+    await waitFor(() => expect(posted).toEqual([{ path: "/COV-1/edit", body: { version: 1, ops: [{ op: "drop", node: "n3" }] } }]));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("offers no Revert to a member who can't edit the request", async () => {
+    serveTree({ request: { ...treeRequest(), moves: [] } });
+    const user = userEvent.setup();
+    open("/app/user/p/jam/books/help/start?v=COV-1");
+    await user.click(await screen.findByRole("button", { name: "Change: show the diff" }));
+    const win = await screen.findByRole("dialog", { name: "Changed paragraph · Say more" });
+    await screen.findByText("Say more", { selector: ".book-panel h5" });
+    expect(within(win).queryByRole("button", { name: "Revert" })).toBeNull();
   });
 
   it("lists the page a request adds, marked new, and opens it", async () => {

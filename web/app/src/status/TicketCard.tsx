@@ -1,7 +1,8 @@
 import type { StatusBlocker, StatusTicket } from "../api/types";
 import { ChangeList, changeHref } from "../books/ChangeList";
 import { trackerName } from "../work/WorkPage";
-import { FloatWindow, PageLink } from "./DrillWindow";
+import { FloatWindow } from "../FloatWindow";
+import { PageLink } from "./DrillWindow";
 import { BLOCKER_COLOR, STATUS, statusOf } from "./statuses";
 
 const at = () => ({ x: Math.max(320, window.innerWidth - 320 - 460), y: 120 });

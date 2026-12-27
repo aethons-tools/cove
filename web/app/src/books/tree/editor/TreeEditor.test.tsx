@@ -55,6 +55,35 @@ describe("TreeEditor", () => {
     expect(container.querySelectorAll("tr.change-new")).toHaveLength(1);
   });
 
+  it("draws a change as the page will read, and reverts it from its diff window", () => {
+    // The page edited replaces a word and removes the table's second row.
+    const initial: TreeNode = {
+      ...editorDoc,
+      content: editorDoc.content!.map((n) => n.attrs?.id === "n2" ? { ...n, content: [{ type: "text", text: "Some letters." }] }
+        : n.attrs?.id === "n3" ? { ...n, content: n.content!.slice(0, 1) } : n),
+    };
+    const { handle, container } = mount({ initial, base: editorDoc });
+    expect(container.querySelector("ins.change-chg")?.textContent).toBe("letters.");
+    expect(container.querySelector(".book-editor-doc del")).toBeNull();
+    expect(container.querySelector("tr.change-gone[data-change-node='n6']")).not.toBeNull();
+    const marks = [...container.querySelectorAll(".book-gutter-mark")].map((m) => m.className.replace("book-gutter-mark ", ""));
+    expect(marks).toEqual(["gutter-change", "gutter-delete"]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Change: show the diff" }));
+    const win = screen.getByRole("dialog", { name: "Changed paragraph" });
+    expect(win.querySelector("del.change-del")?.textContent).toBe("words.");
+    expect(win.querySelector("ins.change-ins")?.textContent).toBe("letters.");
+    fireEvent.click(screen.getByRole("button", { name: "Revert" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(handle.current!.doc().content![1]).toEqual(editorDoc.content![1]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Deletion: show the diff" }));
+    expect(screen.getByRole("dialog", { name: "Removed row" }).querySelector("tr.change-old")?.textContent).toBe("12");
+    fireEvent.click(screen.getByRole("button", { name: "Revert" }));
+    expect(handle.current!.doc()).toEqual(editorDoc);
+    expect(container.querySelector(".book-gutter-mark")).toBeNull();
+  });
+
   it("tells onChange after typing, debounced", () => {
     vi.useFakeTimers();
     const { handle, onChange } = mount();
