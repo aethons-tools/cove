@@ -9,8 +9,8 @@
 //   ::overlay{req=… kind=old} … ::overlay-end       blocks a request removes
 //   :overlay[…]{req=…}                             text a request adds in a line
 //   :overlay[…]{req=… kind=changed}                text a change puts in a line
-// kind=changed is the view's: the team site's Goal marks a change's text in
-// orange, and an insert's in green.
+// kind=changed is the view's: it marks a change's text in orange, and an
+// insert's in green.
 import type { BookCheck } from "../../api/types";
 import { findMarks, type Mark, type Request } from "./model";
 import { parsePage, walk } from "./tree";

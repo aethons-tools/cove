@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # protophor-pin.sh: write third_party/protophor/, the pinned copy of protophor's
-# tools that cove's gate and team site build run, from a release's tag: the
+# tools whose fixtures cove's Go tests read, from a release's tag: the
 # tag's src/package.json, src/package-lock.json, src/.puppeteerrc.cjs and
 # src/bookbuild/, exactly. Then write third_party/protophor/PIN: the tag, its
 # commit, and the sha256 of every file of the copy, in sha256sum's format.

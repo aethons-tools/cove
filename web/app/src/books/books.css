@@ -17,7 +17,7 @@
 .book-tree li.mark-new > a, .book-tree li.mark-new > span { color: var(--mantine-color-green-7); }
 .book-tree li.mark-old > a, .book-tree li.mark-old > span { color: var(--mantine-color-red-7); text-decoration: line-through; }
 
-/* The page, as the team site's book.css draws it. */
+/* The page. */
 .book-doc { flex: 1; min-width: 0; max-width: 820px; line-height: 1.55; }
 .book-doc img { max-width: 100%; border: 1px solid var(--mantine-color-default-border); border-radius: 8px; }
 .book-doc pre { background: var(--mantine-color-default-hover); border-radius: 6px; padding: 10px 12px; overflow: auto; font-size: 13px; }
