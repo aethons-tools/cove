@@ -40,6 +40,18 @@ describe("TreeEditor", () => {
     expect(container.querySelector(".book-editor-doc h1")?.textContent).toBe("Title");
   });
 
+  it("keeps the toolbar and a change's window out of the document's scroll area, the gutter in it", () => {
+    const { handle, container } = mount({ base: editorDoc });
+    const scroll = container.querySelector(".book-editor-scroll")!;
+    expect(scroll.contains(screen.getByRole("toolbar", { name: "Formatting" }))).toBe(false);
+    expect(scroll.querySelector(".book-editor-doc")).not.toBeNull();
+    expect(scroll.querySelector(".book-gutter")).not.toBeNull();
+    cursorInFirstCell(handle);
+    fireEvent.click(screen.getByRole("button", { name: "Add row after" }));
+    fireEvent.click(screen.getByRole("button", { name: "Insertion: show the diff" }));
+    expect(scroll.contains(screen.getByRole("dialog", { name: "Added row" }))).toBe(false);
+  });
+
   it("adds a row with the toolbar, the new row without an id", () => {
     const { handle } = mount({ base: editorDoc });
     cursorInFirstCell(handle);
