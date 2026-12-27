@@ -21,13 +21,13 @@ import (
 	"github.com/aethons-tools/cove/internal/metafore/status"
 )
 
-// overlayFixture is protophor's overlay fixture: one book, architecture,
-// and requests where COV-1002 is after COV-1000 and COV-1004 after
-// COV-1001, COV-1000 removes old.md, and COV-1003 adds new-page.md.
-const overlayFixture = "../../third_party/protophor/bookbuild/test/fixture-requests-overlay"
+// overlayFixture is the overlay fixture, in marks format: one book,
+// architecture, and requests where COV-1002 is after COV-1000 and COV-1004
+// after COV-1001, COV-1000 removes old.md, and COV-1003 adds new-page.md.
+const overlayFixture = "testdata/books-overlay"
 
 // fixtureSet reads a fixture's metafore/ into a books.Set, as an import
-// carries it, converted to marks, as an import converts it.
+// carried it.
 func fixtureSet(t *testing.T, dir string) books.Set {
 	t.Helper()
 	fsys := os.DirFS(dir)
@@ -66,8 +66,7 @@ func fixtureSet(t *testing.T, dir string) books.Set {
 		}
 		set.Requests = append(set.Requests, rq)
 	}
-	converted, _ := books.ConvertSet(set)
-	return converted
+	return set
 }
 
 type booksReadFixture struct {
@@ -177,7 +176,7 @@ func TestBookReadAsIs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Page != "architecture/plan.md" || got.Text != anchors.Strip(string(raw)) || strings.Contains(got.Text, ":mf-") {
+	if got.Page != "architecture/plan.md" || got.Text != anchors.StripMarks(string(raw)) || strings.Contains(got.Text, ":mf-") {
 		t.Errorf("as-is = %+v", got)
 	}
 	if got.Applied != nil || got.Left != nil {
