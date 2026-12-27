@@ -13,7 +13,8 @@ const TreeEditor = lazy(() => import("./editor/TreeEditor"));
 // TreeEditPage is the open page in edit mode, in the page editor, beside
 // panel: its draft is made from the request's goal page the first time it
 // opens in this edit. A page the request adds opens whole, with no change
-// marks.
+// marks. The editor scrolls in a panel of its own (books-editing), its
+// toolbar always at the panel's top.
 export function TreeEditPage({ project, request, entry, edit, pages, context, here, panel }: {
   project: string;
   request: string; // the request edited
@@ -48,7 +49,7 @@ export function TreeEditPage({ project, request, entry, edit, pages, context, he
     return src;
   };
   return (
-    <div className="books-page">
+    <div className="books-page books-editing">
       <div className="book-edit">
         {adds && <Text size="sm" c="dimmed" mb="xs">This request adds this page: it's all new.</Text>}
         <Suspense fallback={<Loader m="md" size="sm" />}>

@@ -163,10 +163,13 @@ describe("editing a spec on a tree project", () => {
     await startEditing(user);
     cursorInCell("two");
     await user.click(screen.getByRole("button", { name: "Add row after" }));
+    // Edit mode lays the page out to scroll the editor in its own panel (books.css).
+    expect(document.querySelector(".books-editing .book-editor")).not.toBeNull();
     await user.click(panel().getByRole("button", { name: "Cancel" }));
     expect(await panel().findByRole("button", { name: "Edit" })).toBeInTheDocument();
     expect(posted).toEqual([]);
     expect(document.querySelector(".book-editor")).toBeNull();
+    expect(document.querySelector(".books-editing")).toBeNull();
   });
 
   it("notes that a page the request adds is all new", async () => {
