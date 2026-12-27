@@ -2,10 +2,15 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -306,5 +311,81 @@ func TestBookRequestToolsDescribeMovePage(t *testing.T) {
 	}
 	if seen != 2 {
 		t.Fatalf("saw %d of request_edit and spec_edit", seen)
+	}
+}
+
+// An add-file op with localPath sends the same request as the same op with
+// data, and a bad localPath is refused before anything is sent.
+func TestSpecEditAddFileLocalPath(t *testing.T) {
+	var bodies []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		bodies = append(bodies, r.URL.Path+" "+string(b))
+		w.Write([]byte(`{"id":"ACME-7"}`))
+	}))
+	t.Cleanup(srv.Close)
+	vars := map[string]string{"JAM_RUNTIME_ADDR": srv.URL, "JAM_IDENTITY_TOKEN": "tok-A", "HOME": t.TempDir()}
+	sess := connectRequestTools(t, func(k string) string { return vars[k] })
+
+	png := []byte("\x89PNG\r\n\x1a\n\x00\xffimage bytes")
+	dir := t.TempDir()
+	local := filepath.Join(dir, "books-edit.png")
+	if err := os.WriteFile(local, png, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fields := map[string]any{"op": "fields", "title": "Seven"}
+	for _, c := range []struct {
+		tool string
+		id   map[string]any
+	}{
+		{"spec_edit", map[string]any{"item": "ACME-7"}},
+		{"request_edit", map[string]any{"id": "ACME-7"}},
+	} {
+		bodies = nil
+		for _, file := range []map[string]any{
+			{"op": "add-file", "path": "help/images/books-edit.png", "data": base64.StdEncoding.EncodeToString(png)},
+			{"op": "add-file", "path": "help/images/books-edit.png", "localPath": local},
+		} {
+			args := map[string]any{"version": 1, "ops": []map[string]any{fields, file}}
+			maps.Copy(args, c.id)
+			if text, isErr := toolText(t, sess, c.tool, args); isErr {
+				t.Fatalf("%s %v → %s", c.tool, args, text)
+			}
+		}
+		if len(bodies) != 2 || bodies[0] != bodies[1] {
+			t.Fatalf("%s: localPath sent %q; data sent %q", c.tool, bodies[1:], bodies[:1])
+		}
+		if strings.Contains(bodies[1], "localPath") {
+			t.Errorf("%s sent localPath on the wire: %s", c.tool, bodies[1])
+		}
+	}
+
+	big := filepath.Join(dir, "big.png")
+	if err := os.WriteFile(big, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(big, tree.MaxFileSize+1); err != nil {
+		t.Fatal(err)
+	}
+	bodies = nil
+	for _, c := range []struct {
+		op   map[string]any
+		want string
+	}{
+		{map[string]any{"op": "add-file", "path": "help/a.png", "localPath": filepath.Join(dir, "missing.png")}, "op 1 (add-file): localPath " + filepath.Join(dir, "missing.png")},
+		{map[string]any{"op": "add-file", "path": "help/a.png", "localPath": dir}, "not a regular file"},
+		{map[string]any{"op": "add-file", "path": "help/a.png", "localPath": big}, "the file is over 10 MiB"},
+		{map[string]any{"op": "add-file", "path": "help/a.png", "localPath": local, "data": "AAAA"}, "data or localPath, not both"},
+		{map[string]any{"op": "add-file", "path": "help/a.png"}, "needs data or localPath"},
+		{map[string]any{"op": "add-page", "path": "help/a.md", "text": "# A\n", "localPath": local}, "only add-file takes localPath"},
+	} {
+		args := map[string]any{"item": "ACME-7", "version": 1, "ops": []map[string]any{c.op}}
+		text, isErr := toolText(t, sess, "spec_edit", args)
+		if !isErr || !strings.Contains(text, c.want) {
+			t.Errorf("spec_edit %v → err=%v %s; want an error with %q", c.op, isErr, text, c.want)
+		}
+	}
+	if len(bodies) != 0 {
+		t.Errorf("a refused localPath sent %q", bodies)
 	}
 }
