@@ -102,7 +102,7 @@ func (b *BookRequestWrites) Serve(w http.ResponseWriter, r *http.Request, inst I
 		return true
 	}
 	if model != books.ModelTree {
-		WriteBookRequestError(w, errNotTree)
+		WriteBookRequestError(w, errModelWrite(p, model))
 		return true
 	}
 	var in BookRequestCreate
@@ -163,7 +163,7 @@ func (b *BookRequestWrites) serveSpec(w http.ResponseWriter, r *http.Request, in
 		return true
 	}
 	if model != books.ModelTree {
-		WriteBookRequestError(w, errNotTree)
+		WriteBookRequestError(w, errModelWrite(p, model))
 		return true
 	}
 	var edit BookRequestEdit

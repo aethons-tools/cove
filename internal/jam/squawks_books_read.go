@@ -76,17 +76,39 @@ func (b *BookReader) ServeRead(w http.ResponseWriter, r *http.Request, project, 
 		b.readMap(ctx, w, project)
 		return true
 	}
+	if b.Trees == nil {
+		http.Error(w, "books aren't kept on this jam", http.StatusServiceUnavailable)
+		return true
+	}
 	model, err := BooksModel(ctx, b.Trees, project)
 	if err != nil {
 		b.failed(w, err, "no books")
 		return true
 	}
-	if model != books.ModelTree {
+	switch model {
+	case books.ModelTree:
+		b.serveTree(ctx, w, r, project, rest)
+	case ModelNone:
+		b.serveNone(w, r, rest)
+	default:
 		http.Error(w, errNotTreeText, http.StatusConflict)
-		return true
 	}
-	b.serveTree(ctx, w, r, project, rest)
 	return true
+}
+
+// serveNone serves the reading routes over a project with no books in Jam:
+// /pages lists no books, and a page, a book or a request is unknown.
+func (b *BookReader) serveNone(w http.ResponseWriter, r *http.Request, rest string) {
+	switch book := r.URL.Query().Get("book"); {
+	case rest == "/pages" && book == "":
+		writeJSON(w, http.StatusOK, BookPagesView{Books: []BookPagesBook{}})
+	case rest == "/pages":
+		http.Error(w, "unknown book "+book, http.StatusNotFound)
+	case strings.HasPrefix(rest, "/requests/"):
+		http.Error(w, "unknown request "+strings.TrimPrefix(rest, "/requests/"), http.StatusNotFound)
+	default:
+		http.Error(w, "no books", http.StatusNotFound)
+	}
 }
 
 // failed answers a store error: 404 with notFound for books.ErrNotFound,

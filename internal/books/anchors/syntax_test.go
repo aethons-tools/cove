@@ -297,8 +297,7 @@ func TestParseSyntaxCoversCovesBooks(t *testing.T) {
 		t.Fatalf("%d pages, want 195", len(pages))
 	}
 	var tables, fenced, tasks, loose int
-	for name, raw := range pages {
-		src := raw
+	for name, src := range pages {
 		s := ParseSyntax(src)
 
 		// Every parseText paragraph, heading and table is in the view once,

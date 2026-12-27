@@ -220,14 +220,24 @@ func TestBooksMapEditRefusesABadRequest(t *testing.T) {
 	}
 }
 
-// A project not on the block model, with books in Jam or none, has its map
-// edit refused, and nothing stored: it stays read-only until it converts.
+// A project still on marks has its map edit refused, and nothing stored: it
+// stays read-only until it converts.
 func TestBooksMapEditRefusedOnMarks(t *testing.T) {
 	f := newMapFixture(t)
 	f.expectRefusal(f.edit("editor", mapV2, 1), http.StatusConflict, errNotTreeText)
-	f.h.books = books.NewMem(anchors.StripMarks)
+	if v, err := f.books.MapVersion(context.Background(), f.pid); err != nil || v != 1 {
+		t.Errorf("map version = %d %v; want 1, unchanged", v, err)
+	}
+}
+
+// A project with no books in Jam has no map to change, and the refusal names
+// the operator's jam books put-book.
+func TestBooksMapEditWithNoBooks(t *testing.T) {
+	f := newMapFixture(t)
+	empty := books.NewMem(anchors.StripMarks)
+	f.h.books, f.h.Trees = empty, empty
 	w := f.edit("editor", mapV2, 0)
-	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), errNotTreeText) {
-		t.Fatalf("map_edit with no books = %d %s; want 409 %q", w.Code, w.Body, errNotTreeText)
+	if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "jam books put-book") {
+		t.Fatalf("map_edit with no books = %d %s; want 404 naming jam books put-book", w.Code, w.Body)
 	}
 }

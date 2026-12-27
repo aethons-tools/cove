@@ -309,12 +309,12 @@ func (s *BookRequests) unitDoneIn(ctx context.Context, p Project, u UnitState, t
 		s.log().Error("books requests: reading the books' model failed", "project", p.Name, "error", err.Error())
 		return
 	}
+	if model != books.ModelTree {
+		return
+	}
 	id := RequestID(u)
 	if rq, ok, err := UnitSpec(ctx, s.specs(), u); err == nil && ok {
 		id = rq.ID
-	}
-	if model != books.ModelTree {
-		return
 	}
 	from := unitFrom(u)
 	if say := s.applyDoneTree(ctx, p, id, tell); say != "" {

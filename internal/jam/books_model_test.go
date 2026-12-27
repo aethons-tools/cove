@@ -88,14 +88,14 @@ func (f *reqFixture) nodeOf(path, text string) string {
 
 func TestBooksModel(t *testing.T) {
 	ctx := context.Background()
-	if m, err := BooksModel(ctx, nil, "x"); err != nil || m != books.ModelMarks {
+	if m, err := BooksModel(ctx, nil, "x"); err != nil || m != ModelNone {
 		t.Fatalf("nil trees: %q %v", m, err)
 	}
 	f := newReqFixture(t)
 	if m, err := BooksModel(ctx, f.books, string(f.project.ID)); err != nil || m != books.ModelMarks {
 		t.Fatalf("marks project: %q %v", m, err)
 	}
-	if m, err := BooksModel(ctx, f.books, "nope"); err != nil || m != books.ModelMarks {
+	if m, err := BooksModel(ctx, f.books, "nope"); err != nil || m != ModelNone {
 		t.Fatalf("unknown project: %q %v", m, err)
 	}
 	g := newTreeFixture(t)

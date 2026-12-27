@@ -18,14 +18,18 @@ import (
 // treeIDBatch is how many node ids newTreeIDs takes from the project's counter at a time.
 const treeIDBatch = 64
 
-// BooksModel is project's books model: books.ModelMarks when trees is nil or the project has no book set.
+// ModelNone is BooksModel's answer for a project with no books in Jam: no book set, or no tree store.
+const ModelNone = "none"
+
+// BooksModel is project's books model: books.ModelTree, books.ModelMarks (a project that hasn't converted), or
+// ModelNone when trees is nil or the project has no book set.
 func BooksModel(ctx context.Context, trees books.TreeReader, project string) (string, error) {
 	if trees == nil {
-		return books.ModelMarks, nil
+		return ModelNone, nil
 	}
 	m, err := trees.Model(ctx, project)
 	if errors.Is(err, books.ErrNotFound) {
-		return books.ModelMarks, nil
+		return ModelNone, nil
 	}
 	if err != nil {
 		return "", err
@@ -35,6 +39,23 @@ func BooksModel(ctx context.Context, trees books.TreeReader, project string) (st
 
 // errNotTree is the 409 for a route or field that needs a project on the block model.
 var errNotTree = refuseRequest(http.StatusConflict, "%s", errNotTreeText)
+
+// NoBooksText is the refusal for a write to a project with no books in Jam (ModelNone).
+const NoBooksText = "this project has no books in Jam yet: an operator starts them with jam books put-book"
+
+// errNoBooks is the 409 for a request write to project p, which has no books in Jam.
+func errNoBooks(p Project) error {
+	return refuseRequest(http.StatusConflict, "project %s has no books in Jam yet: an operator starts them with jam books put-book", p.Name)
+}
+
+// errModelWrite is the refusal for a write to p's requests when its model isn't the block model: errNoBooks for a
+// project with no books, else errNotTree.
+func errModelWrite(p Project, model string) error {
+	if model == ModelNone {
+		return errNoBooks(p)
+	}
+	return errNotTree
+}
 
 // ModelRequests reads and moves a project's requests from the block model's store. A project not on it has none
 // (books.ErrNotFound).

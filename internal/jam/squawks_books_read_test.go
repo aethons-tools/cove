@@ -77,9 +77,23 @@ func TestBookReadRefusedOnMarks(t *testing.T) {
 			t.Errorf("GET %s = %d %s; want 409 %q", rest, rec.Code, rec.Body, errNotTreeText)
 		}
 	}
-	f.b.Trees = nil // a Jam with no block model store: the same
-	if rec := f.get("/pages"); rec.Code != http.StatusConflict {
-		t.Errorf("GET /pages with no trees = %d %s; want 409", rec.Code, rec.Body)
+	f.b.Trees = nil // a Jam with no block model store
+	if rec := f.get("/pages"); rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("GET /pages with no trees = %d %s; want 503", rec.Code, rec.Body)
+	}
+}
+
+// A project with no books in Jam lists no books, and has no page, book or
+// request to read.
+func TestBookReadWithNoBooks(t *testing.T) {
+	f := newBooksReadFixture(t)
+	if got := decodeOK[BookPagesView](t, f.serve(http.MethodGet, "prj_other", "/pages")); len(got.Books) != 0 || got.Books == nil {
+		t.Errorf("book_pages = %+v; want an empty list", got)
+	}
+	for _, rest := range []string{"/pages?book=architecture", "/pages/architecture/guide.md", "/requests/COV-1"} {
+		if rec := f.serve(http.MethodGet, "prj_other", rest); rec.Code != http.StatusNotFound {
+			t.Errorf("GET %s = %d %s; want 404", rest, rec.Code, rec.Body)
+		}
 	}
 }
 

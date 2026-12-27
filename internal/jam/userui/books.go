@@ -14,7 +14,8 @@ import (
 // The books API: a project's books, pages, files, and requests, as the Jam
 // app's Books view reads them (the architecture book's books.md,
 // "The books API"). Only a project on the block model has them: a project
-// still on marks answers notTreeConflict.
+// still on marks answers notTreeConflict, and one with no books in Jam has
+// none (an empty list, or 404).
 
 func (h *handler) booksRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /app/user/api/projects/{project}/books", h.apiBooks)
@@ -60,13 +61,18 @@ func (h *handler) apiBooks(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if isTree, ok := h.isTree(w, r.Context(), proj); !ok {
-		return
-	} else if isTree {
+	model, ok := h.booksModel(w, r.Context(), proj)
+	switch {
+	case !ok:
+	case model == books.ModelTree:
 		h.apiTreeBooks(w, r, proj)
-		return
+	case model == jam.ModelNone:
+		// No books in Jam: the app says so, and names jam books put-book.
+		h.writeJSON(w, r, http.StatusOK, TreeBooksView{Model: books.ModelTree, Project: proj.Name, Books: []TreeBook{}, Pages: []TreePageEntry{},
+			Requests: []TreeRequestEntry{}})
+	default:
+		notTreeConflict(w)
 	}
-	notTreeConflict(w)
 }
 
 // requestTitle is rq's title, read from its request.yml ("" when it doesn't parse).
@@ -102,13 +108,14 @@ func (h *handler) bookFile(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if isTree, ok := h.isTree(w, r.Context(), proj); !ok {
-		return
-	} else if isTree {
+	model, ok := h.booksModel(w, r.Context(), proj)
+	switch {
+	case !ok:
+	case model == books.ModelTree:
 		h.treeBookFile(w, r, proj)
-		return
+	default:
+		notTreeRead(w, model, "file")
 	}
-	notTreeConflict(w)
 }
 
 // apiBookRequest is GET api/projects/{project}/books/requests/{id}: a
@@ -118,20 +125,21 @@ func (h *handler) apiBookRequest(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if isTree, ok := h.isTree(w, r.Context(), proj); !ok {
-		return
-	} else if isTree {
+	model, ok := h.booksModel(w, r.Context(), proj)
+	switch {
+	case !ok:
+	case model == books.ModelTree:
 		h.apiTreeBookRequest(w, r, proj)
-		return
+	default:
+		notTreeRead(w, model, "request")
 	}
-	notTreeConflict(w)
 }
 
 // The books API's write routes (books-lifecycle.md, "Editing a request"):
 // a member writes a request, and an approver approves, applies, and
 // removes one. Each answers the request as GET …/requests/{id} does, or a
 // BookRequestRefusal. A project not on the block model answers
-// notTreeConflict.
+// notTreeWrite.
 
 // bookWriter is the viewer as a writer of proj's requests, when books are
 // on and they are a member; otherwise it answers and reports false.
@@ -159,12 +167,12 @@ func (h *handler) apiBookRequestCreate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	tr, ok := h.isTree(w, r.Context(), proj)
+	model, ok := h.booksModel(w, r.Context(), proj)
 	if !ok {
 		return
 	}
-	if !tr {
-		notTreeConflict(w)
+	if model != books.ModelTree {
+		notTreeWrite(w, model)
 		return
 	}
 	rq, err := h.d.BookRequests.TreeCreate(r.Context(), proj, writer, req.Unit, req.Title, req.Changelog)
@@ -200,12 +208,12 @@ func (h *handler) apiBookRequestMove(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	tr, ok := h.isTree(w, r.Context(), proj)
+	model, ok := h.booksModel(w, r.Context(), proj)
 	if !ok {
 		return
 	}
-	if !tr {
-		notTreeConflict(w)
+	if model != books.ModelTree {
+		notTreeWrite(w, model)
 		return
 	}
 	h.treeMove(w, r, proj, writer, move, r.PathValue("id"), edit, approve)

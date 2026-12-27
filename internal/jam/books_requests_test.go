@@ -154,25 +154,42 @@ func (f *reqFixture) signalled() {
 	}
 }
 
-// A project not on the block model has no requests to write: every editing
-// route answers the "aren't on the block model yet" refusal.
+// bookRequestWrites is every editing route, with a body it takes.
+var bookRequestWrites = map[string]string{
+	"/requests":               `{"unit":"ACME-7","title":"Seven","changelog":"Says hi"}`,
+	"/requests/COV-1/edit":    `{"version":1,"ops":[{"op":"fields","title":"x"}]}`,
+	"/requests/COV-1/propose": ``,
+	"/requests/COV-1/remove":  ``,
+	"/specs/ACME-7/edit":      `{"version":0,"ops":[{"op":"fields","title":"Seven"}]}`,
+	"/specs/ACME-7/propose":   ``,
+	"/specs/ACME-7/remove":    ``,
+}
+
+// A project still on marks has no requests to write: every editing route
+// answers the "aren't on the block model yet" refusal.
 func TestBookRequestWritesRefusedOnMarks(t *testing.T) {
 	f := newReqFixture(t)
-	for rest, body := range map[string]string{
-		"/requests":               `{"unit":"ACME-7","title":"Seven","changelog":"Says hi"}`,
-		"/requests/COV-1/edit":    `{"version":1,"ops":[{"op":"fields","title":"x"}]}`,
-		"/requests/COV-1/propose": ``,
-		"/requests/COV-1/remove":  ``,
-		"/specs/ACME-7/edit":      `{"version":0,"ops":[{"op":"fields","title":"Seven"}]}`,
-		"/specs/ACME-7/propose":   ``,
-		"/specs/ACME-7/remove":    ``,
-	} {
+	f.rq.Trees = f.books
+	for rest, body := range bookRequestWrites {
 		if r := f.refused(f.ticket, rest, body, http.StatusConflict); r.Error != errNotTreeText {
 			t.Errorf("POST %s refusal = %q; want %q", rest, r.Error, errNotTreeText)
 		}
 	}
 	if _, err := f.books.Request(context.Background(), string(f.project.ID), "ACME-7"); !errors.Is(err, books.ErrNotFound) {
 		t.Errorf("a refused create left request ACME-7: %v", err)
+	}
+}
+
+// A project with no books in Jam has no requests to write: every editing
+// route answers the jam books put-book guidance.
+func TestBookRequestWritesRefusedWithNoBooks(t *testing.T) {
+	f := newReqFixture(t)
+	f.rq.Trees = books.NewMem(nil) // no book set for acme
+	want := "project acme has no books in Jam yet: an operator starts them with jam books put-book"
+	for rest, body := range bookRequestWrites {
+		if r := f.refused(f.ticket, rest, body, http.StatusConflict); r.Error != want {
+			t.Errorf("POST %s refusal = %q; want %q", rest, r.Error, want)
+		}
 	}
 }
 

@@ -60,6 +60,31 @@ func TestBooksRoutesOnMarks(t *testing.T) {
 	}
 }
 
+// A project with no books in Jam lists none, so the app says so, and has no
+// request or file to read.
+func TestBooksRoutesWithNoBooks(t *testing.T) {
+	e, p, _ := booksEnv(t)
+	empty := books.NewMem(anchors.StripMarks)
+	e.Deps.Books, e.Deps.Trees = empty, empty
+	h := Handler(e.Deps, nil)
+	rec := booksGet(h, p, "proj/books")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET proj/books = %d %s; want 200", rec.Code, rec.Body)
+	}
+	var v TreeBooksView
+	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
+		t.Fatal(err)
+	}
+	if v.Books == nil || len(v.Books) != 0 || len(v.Pages) != 0 || len(v.Requests) != 0 {
+		t.Errorf("books = %+v; want empty lists", v)
+	}
+	for _, path := range []string{"proj/books/requests/COV-9", "proj/books/help/files/img/shot.png", "proj/books/pages/p1"} {
+		if rec := booksGet(h, p, path); rec.Code != http.StatusNotFound {
+			t.Errorf("GET %s = %d %s; want 404", path, rec.Code, rec.Body)
+		}
+	}
+}
+
 func TestBookFileHeaders(t *testing.T) {
 	_, p, h, _ := treeBooksEnv(t)
 	for _, tc := range []struct {
@@ -224,6 +249,25 @@ func TestBookRequestWritesOnMarks(t *testing.T) {
 	} {
 		r := booksRefused(t, booksPost(h, alice, c.path, c.body), http.StatusConflict, "conflict")
 		if !strings.Contains(r.Error, "aren't on the block model yet") {
+			t.Errorf("POST %s: refusal = %q", c.path, r.Error)
+		}
+	}
+}
+
+// A project with no books in Jam refuses every write with the operator's
+// jam books put-book.
+func TestBookRequestWritesWithNoBooks(t *testing.T) {
+	e, alice, _, _ := booksWriteEnv(t)
+	empty := books.NewMem(anchors.StripMarks)
+	e.Deps.BookRequests.Trees = empty
+	e.Deps.Books, e.Deps.Trees = empty, empty
+	h := Handler(e.Deps, nil)
+	for _, c := range []struct{ path, body string }{
+		{"proj/books/requests", `{"unit":"PROJ-1","title":"One","changelog":"x"}`},
+		{"proj/books/requests/COV-9/propose", `{}`},
+	} {
+		r := booksRefused(t, booksPost(h, alice, c.path, c.body), http.StatusConflict, "conflict")
+		if !strings.Contains(r.Error, "jam books put-book") {
 			t.Errorf("POST %s: refusal = %q", c.path, r.Error)
 		}
 	}

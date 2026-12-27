@@ -156,10 +156,10 @@ type storedMap struct {
 }
 
 // save stores yml as project's map, written against version, and runs
-// Check on the project's trees after it (the architecture book's
-// books-requests.md, "Check in Go"), under the project's books lock. A
-// project not on the block model is refused before anything is stored
-// (errNotTree): one that failed to convert stays read-only.
+// Check on the project's trees after it, under the project's books lock.
+// A project with no books in Jam is refused with books.ErrNotFound, and one
+// still on marks with errNotTree, before anything is stored: a project that
+// failed to convert stays read-only.
 func (b *BooksMap) save(ctx context.Context, project string, yml []byte, version int) (storedMap, error) {
 	unlock, err := b.locks.Lock(ctx, project)
 	if err != nil {
@@ -170,7 +170,11 @@ func (b *BooksMap) save(ctx context.Context, project string, yml []byte, version
 	if err != nil {
 		return storedMap{}, err
 	}
-	if model != books.ModelTree {
+	switch model {
+	case ModelNone:
+		return storedMap{}, books.ErrNotFound
+	case books.ModelTree:
+	default:
 		return storedMap{}, errNotTree
 	}
 	m, err := b.books.SetMap(ctx, project, yml, version)
