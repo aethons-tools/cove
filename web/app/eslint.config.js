@@ -12,7 +12,7 @@ export default tseslint.config(
       // site carries an eslint-disable comment saying so.
       "no-restricted-syntax": ["error", {
         selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']",
-        message: "Only the squawkrender message body may set inner HTML (web-app.md (architecture book)).",
+        message: "Only the squawkrender message body may set inner HTML (the architecture book's web-app.md).",
       }],
     },
   },

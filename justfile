@@ -129,7 +129,7 @@ test:
     go test ./...
 
 # build the Jam app bundle jam embeds at /app/user/ (needs Node/npm; see
-# scripts/app.sh and web-app.md (architecture book)). `just build` runs it when npm is available.
+# scripts/app.sh and the architecture book's web-app.md). `just build` runs it when npm is available.
 app:
     ./scripts/app.sh
 
@@ -154,7 +154,7 @@ manual-shot *ARGS:
     ./scripts/manual-shot.sh "$@"
 
 # check that third_party/protophor/ is the exact copy of the protophor release its PIN records; the gate
-# runs it. Move the pin with `scripts/protophor-pin.sh <tag>` (protophor.md (architecture book))
+# runs it. Move the pin with `scripts/protophor-pin.sh <tag>` (the architecture book's protophor.md)
 protophor-check:
     scripts/protophor-check.sh
 
@@ -256,7 +256,7 @@ setup:
 # (put scrape-token, jam-ca.pem and discord-webhook in deploy/monitoring/.local/ first)
 monitoring-up jam_host:
     mkdir -p deploy/monitoring/.local
-    for f in scrape-token jam-ca.pem discord-webhook; do test -s deploy/monitoring/.local/$f || { echo "missing deploy/monitoring/.local/$f (see monitoring.md (architecture book))"; exit 1; }; done
+    for f in scrape-token jam-ca.pem discord-webhook; do test -s deploy/monitoring/.local/$f || { echo "missing deploy/monitoring/.local/$f (see the architecture book's monitoring.md)"; exit 1; }; done
     chmod 644 deploy/monitoring/.local/scrape-token deploy/monitoring/.local/jam-ca.pem deploy/monitoring/.local/discord-webhook
     sed 's/@JAM_HOST@/{{jam_host}}/g' deploy/monitoring/prometheus.yml > deploy/monitoring/.local/prometheus.yml
     JAM_HOST={{jam_host}} docker compose -f deploy/monitoring/compose.yml up -d
