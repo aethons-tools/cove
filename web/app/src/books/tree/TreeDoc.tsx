@@ -2,7 +2,7 @@ import { Anchor } from "@mantine/core";
 import { createElement, Fragment, useEffect, useRef, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import type { TreeMark, TreeNode, TreePage } from "../../api/tree";
 import { Mermaid } from "../Mermaid";
-import { external, resolve } from "../render/links";
+import { external, resolve } from "../render/path";
 import { BooksLink, useWhere } from "../where";
 import { MARK_ORDER, pageLink, POINTABLE, textOf } from "./model";
 import { safeUrl } from "./url";

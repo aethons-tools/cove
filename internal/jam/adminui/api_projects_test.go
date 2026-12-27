@@ -325,7 +325,7 @@ func TestProjectBooksAPI(t *testing.T) {
 	var d adminui.ProjectDetail
 	apiDo(t, h, "GET", "/app/admin/api/projects/acme", nil, &d)
 	if d.Writers == nil || d.Approvers == nil || d.Reviewer != "" ||
-		strings.Join(d.RoleNames, ",") != "editor,reviewer" || strings.Join(d.RepoNames, ",") != "aethons-tools/cove" {
+		strings.Join(d.RoleNames, ",") != "editor,reviewer" {
 		t.Fatalf("before = %+v", d)
 	}
 	full := adminui.ProjectBooksSave{Writers: []string{"editor"}, Reviewer: "reviewer", Approvers: []string{"you"}}

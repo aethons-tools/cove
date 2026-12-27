@@ -445,14 +445,13 @@ export interface ProjectDetail {
    * Writers, Reviewer and Approvers are project.yml's books: the roles
    * whose sessions may write the project's books; the role asked to review
    * a proposed request ("" = none); and the members, by user name, who
-   * approve. RoleNames and RepoNames are the Books page's options: the
-   * project's roles and repos, sorted (its members are Members).
+   * approve. RoleNames is the Books page's option: the project's roles,
+   * sorted (its members are Members).
    */
   writers: string[];
   reviewer: string;
   approvers: string[];
   roleNames: string[];
-  repoNames: string[];
 }
 /**
  * ProjectBooksSave is PUT .../books's body: every books setting, each
