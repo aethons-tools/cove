@@ -2311,20 +2311,10 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	ghBranch := &jam.GitHubBranchFiles{Store: st, Creds: creds, Gates: trackerGates}
 	publisher := &jam.ManualPublisher{Store: st, Trees: bookStore, Branch: ghBranch, Log: log}
 	bookRequests := &jam.BookRequests{Store: st, Books: bookStore, Trees: bookStore, Units: units, Talk: ic, Bus: signalBus, Locks: booksLocks, Log: log}
-	// The one-time move of the store's books from protophor's format to
-	// self-contained marks (books-requests.md, "From protophor's format"),
-	// before anything reads them; a project already on marks is left alone.
-	// A project left on protophor's format would be read as marks, so a
-	// failure stops Jam, as a failed store migration does.
-	if err := bookRequests.ConvertBooks(context.Background()); err != nil {
-		fmt.Fprintln(stderr, "jam: moving the books' requests to marks:", err)
-		return 1
-	}
 	bookRequests.Publish = publisher
 	booksSwitch := &jam.BooksSwitch{Store: st, Books: bookStore, Trees: bookStore, Locks: booksLocks, Bus: signalBus, Log: log}
-	// Every project still on marks moves to block trees now, after
-	// ConvertBooks above. A project whose conversion fails stays read-only
-	// (logged); that never stops Jam.
+	// Every project still on marks moves to block trees now. A project
+	// whose conversion fails stays read-only (logged); that never stops Jam.
 	if err := booksSwitch.SwitchRemaining(context.Background()); err != nil {
 		log.Error("books switch at start", "error", err.Error())
 	}

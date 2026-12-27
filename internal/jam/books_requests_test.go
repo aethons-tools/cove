@@ -22,6 +22,9 @@ import (
 	"github.com/aethons-tools/cove/internal/signal/signaltest"
 )
 
+// c1 is a commit id, as the books tests name one.
+var c1 = strings.Repeat("1", 40)
+
 // reqFixture is a logsFixture (project acme, its unit ACME-7, the ticket
 // session on it, of role impl) with books: help/start.md, and COV-1, an
 // imported request inserting into it. impl writes requests, alice

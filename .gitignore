@@ -53,7 +53,4 @@
 /web/vscode/dist/
 # a vitest run rooted in a subdirectory caches there
 /web/app/src/node_modules/
-# The pinned book build's packages and its diagrams' cache (protophor.md).
-/third_party/protophor/node_modules/
-/third_party/protophor/build/
 /build/

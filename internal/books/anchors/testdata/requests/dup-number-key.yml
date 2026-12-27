@@ -1,7 +1,0 @@
-title: T
-changelog: C
-slots:
-  1:
-    text: a
-  "1":
-    text: b

@@ -1,7 +1,6 @@
 // Helpers the book build's plugins share: walking a tree, a node's text, the
-// parser, heading slugs, and reporting a message on a node. Copied from
-// third_party/protophor/bookbuild/lib/tree.js, typed, without the catalog's
-// outline (the Books view has one page's text, not the book's).
+// parser, heading slugs, and reporting a message on a node. Typed, without the
+// catalog's outline (the Books view has one page's text, not the book's).
 import GithubSlugger from "github-slugger";
 import { unified } from "unified";
 import remarkParse from "remark-parse";

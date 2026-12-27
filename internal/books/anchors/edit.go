@@ -92,19 +92,6 @@ func lineStart(text string, at int) int {
 	return min(at, bomLen(text))
 }
 
-// lineEnd returns the end of the line at offset at, before its \n or \r\n.
-func lineEnd(text string, at int) int {
-	i := strings.IndexByte(text[at:], '\n')
-	if i < 0 {
-		return len(text)
-	}
-	i += at
-	if i > 0 && text[i-1] == '\r' {
-		return i - 1
-	}
-	return i
-}
-
 // newline returns the line ending text uses: \r\n if it has one, else \n.
 func newline(text string) string {
 	if strings.Contains(text, "\r\n") {

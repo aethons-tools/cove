@@ -1,0 +1,4 @@
+title: Name the token
+changelog: Named the token the broker hands out
+after:
+  - COV-1001

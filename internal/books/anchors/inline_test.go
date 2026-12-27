@@ -23,7 +23,7 @@ func TestInlinesMatchTheBookBuild(t *testing.T) {
 	}
 }
 
-// dumpInlines writes a page's inline nodes in testdata/inlines.mjs's format.
+// dumpInlines writes a page's inline nodes in the format of testdata/markdown/*.inlines.
 func dumpInlines(tt *textTree) string {
 	var b strings.Builder
 	var inl func(nodes []*inline, depth int)
