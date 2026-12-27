@@ -400,13 +400,12 @@ type ProjectDetail struct {
 	// Writers, Reviewer and Approvers are project.yml's books: the roles
 	// whose sessions may write the project's books; the role asked to review
 	// a proposed request ("" = none); and the members, by user name, who
-	// approve. RoleNames and RepoNames are the Books page's options: the
-	// project's roles and repos, sorted (its members are Members).
+	// approve. RoleNames is the Books page's option: the project's roles,
+	// sorted (its members are Members).
 	Writers   []string `json:"writers"`
 	Reviewer  string   `json:"reviewer"`
 	Approvers []string `json:"approvers"`
 	RoleNames []string `json:"roleNames"`
-	RepoNames []string `json:"repoNames"`
 }
 
 // ProjectBooksSave is PUT .../books's body: every books setting, each

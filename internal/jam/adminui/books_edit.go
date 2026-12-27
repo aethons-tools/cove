@@ -3,7 +3,6 @@ package adminui
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/aethons-tools/cove/internal/ident"
@@ -12,7 +11,7 @@ import (
 )
 
 // booksOf fills out's books settings from p, each approver by user name (a
-// removed user by id), and the Books page's repo options.
+// removed user by id).
 func booksOf(store jam.Store, p jam.Project, out *ProjectDetail) {
 	b := p.Books
 	out.Writers = append(out.Writers, b.Writers...)
@@ -24,10 +23,6 @@ func booksOf(store jam.Store, p jam.Project, out *ProjectDetail) {
 		}
 		out.Approvers = append(out.Approvers, n)
 	}
-	for _, r := range p.Repos {
-		out.RepoNames = append(out.RepoNames, r.Repo)
-	}
-	slices.Sort(out.RepoNames)
 }
 
 // setProjectBooks replaces project's books settings with f, each approver
