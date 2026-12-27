@@ -53,6 +53,12 @@ describe("TreeEditor", () => {
     cursorInFirstCell(handle);
     fireEvent.click(screen.getByRole("button", { name: "Add row after" }));
     expect(container.querySelectorAll("tr.change-new")).toHaveLength(1);
+    // A window on a new block, named by its position, closes on any edit.
+    fireEvent.click(screen.getByRole("button", { name: "Insertion: show the diff" }));
+    expect(screen.getByRole("dialog", { name: "Added row" })).toBeInTheDocument();
+    const view = handle.current!.view()!;
+    act(() => view.dispatch(view.state.tr.insertText("x", 1)));
+    expect(screen.queryByRole("dialog")).toBeNull();
     // Its insertion opens the row, and Revert takes it out again.
     fireEvent.click(screen.getByRole("button", { name: "Insertion: show the diff" }));
     expect(screen.getByRole("dialog", { name: "Added row" })).toBeInTheDocument();

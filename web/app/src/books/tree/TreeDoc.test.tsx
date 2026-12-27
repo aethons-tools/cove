@@ -249,6 +249,32 @@ describe("TreeDoc", () => {
     expect(actions).toHaveBeenCalledWith(expect.objectContaining({ req: "COV-2", node: "n2", several: true }));
   });
 
+  it("offers a container block only the requests that change it, not those of the blocks under it", () => {
+    const actions = vi.fn((at: TreeChangeAt) => <button type="button">{`Revert ${at.req}`}</button>);
+    const item: TreeNode = { type: "list_item", attrs: { id: "n3", checked: true, change: "changed", req: "COV-1" },
+      content: [{ type: "paragraph", attrs: { id: "n4", change: "changed", req: "COV-2" }, content: [text("a"), text("b", { type: "ins", attrs: { req: "COV-2" } })] }] };
+    const doc = page({ type: "bullet_list", attrs: { id: "n2", tight: true }, content: [item] });
+    const { container, getByRole } = render(
+      <MantineProvider env="test">
+        <MemoryRouter><TreeDoc page={doc} context={context({ titles: new Map([["COV-1", "Say more"], ["COV-2", "Say less"]]) })} actions={actions} /></MemoryRouter>
+      </MantineProvider>,
+    );
+    fireEvent.click(container.querySelector("li > .book-gutter-mark button, .gutter-change button")!);
+    const win = getByRole("dialog", { name: "Changed item · Say more" });
+    expect([...win.querySelectorAll(".book-win-acts button")].map((b) => b.textContent)).toEqual(["Revert COV-1"]);
+  });
+
+  it("says Revert moves back a moved block whose words change", () => {
+    const doc = page({ ...para("n2", text("a"), text("b", { type: "del", attrs: { req: "COV-1" } })), attrs: { id: "n2", change: "moved", req: "COV-1" } });
+    const { container, getByRole } = render(
+      <MantineProvider env="test">
+        <MemoryRouter><TreeDoc page={doc} context={context()} actions={() => <button type="button">Revert</button>} /></MemoryRouter>
+      </MantineProvider>,
+    );
+    fireEvent.click(container.querySelector(".gutter-change button")!);
+    expect(getByRole("dialog").querySelector(".book-win-note")?.textContent).toBe("This block moved too: Revert also moves it back.");
+  });
+
   it("marks a moved block whose words change as a change", () => {
     const doc = page({ ...para("n2", text("a"), text("b", { type: "del", attrs: { req: "COV-1" } })), attrs: { id: "n2", change: "moved", req: "COV-1" } });
     const { container } = draw(doc);

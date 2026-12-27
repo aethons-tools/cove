@@ -7,7 +7,7 @@ import { external, resolve } from "../render/path";
 import { BooksLink, useWhere } from "../where";
 import { blockKind, changeTitle, wordKinds, type ChangeKind, type WordKind } from "./changes";
 import { ChangeGutter, type GutterMark } from "./Gutter";
-import { byId, MARK_ORDER, pageLink, POINTABLE, walkTree } from "./model";
+import { byId, MARK_ORDER, pageLink, POINTABLE } from "./model";
 import { safeUrl } from "./url";
 
 // TreeContext is what the page needs of the book around it: where a page's
@@ -99,6 +99,7 @@ export function TreeDoc({ page, context, pointAt, actions }: {
         return (
           <FloatWindow key={w.key} title={title} at={w.at} className="book-win" onClose={() => close(w.key)}>
             <DiffBlock node={n} context={ctx} />
+            {actions && changeOf(n).change === "moved" && <p className="book-win-note">This block moved too: Revert also moves it back.</p>}
             {actions && (
               <div className="book-win-acts">
                 {(reqs.length ? reqs : [undefined]).map((r) => (
@@ -113,15 +114,17 @@ export function TreeDoc({ page, context, pointAt, actions }: {
   );
 }
 
-// requestsOf are the requests that change a block: the one its mark names
-// first, then each whose words it holds, in order.
+// requestsOf are the requests that change a block itself: the one its mark
+// names first, then each whose words are its own inline content, in order.
+// A block under it is a change of its own, with its own mark and window, and
+// dropping this block's edits would leave that change in place.
 function requestsOf(n: TreeNode, first?: string): string[] {
   const out = new Set<string>(first ? [first] : []);
   const own = changeOf(n).req;
   if (own) out.add(own);
-  walkTree(n, (c) => {
+  for (const c of n.content ?? []) {
     for (const m of c.marks ?? []) if ((m.type === "ins" || m.type === "del") && typeof m.attrs?.req === "string" && m.attrs.req) out.add(m.attrs.req);
-  });
+  }
   return [...out];
 }
 
