@@ -227,7 +227,9 @@ export function useTreeEdit(project: string, request?: TreeBookRequest) {
     const r = await again([], [e]);
     return r && { request: r, at: placeOf(e.nav ?? [], heading) ?? [] };
   }, [again]);
-  const removePage = useCallback((pageID: string) => again([{ op: "remove-page", page: pageID }]), [again]);
+  // removePage sends edits with the op: the nav edit, when the request has
+  // one, without the page.
+  const removePage = useCallback((pageID: string, edits: TreeEdit[] = []) => again([{ op: "remove-page", page: pageID }], edits), [again]);
 
   // keepPage keeps a page as shown: it is sent whole on the next Save, which
   // settles its stale edits. It starts the edit if there is none.

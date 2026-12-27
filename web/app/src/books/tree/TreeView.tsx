@@ -16,7 +16,7 @@ import { GOAL, NEXT, useEmbed, useGo, useWhere } from "../where";
 import { useTreePage, useTreeRequest } from "./api";
 import { TreeEditPage } from "./TreeEditPage";
 import { useTreeEdit, type TreeEditing } from "./useTreeEdit";
-import { firstPath, requestNav, treeNav } from "./nav";
+import { firstPath, liveNav, requestNav, treeNav } from "./nav";
 import { TreeDoc, type TreeContext, type TreePointAt } from "./TreeDoc";
 import { TreeRequestPanel } from "./TreeRequestPanel";
 import { Revert } from "./Revert";
@@ -74,19 +74,22 @@ export function TreeView({ project, view }: { project: string; view: TreeBooksVi
   const { navs, other } = treeNav(book, inVersion, marks, nav, (place) => names.get(named(place)));
   const path = splat ? `${splat.replace(/\.md$/, "")}.md` : navs.map(firstPath).find(Boolean) ?? other[0]?.path ?? "";
   const entry = inVersion.find((p) => p.book === book.folder && p.path === path);
+  // The nav edits the tree sends list only the pages in the version: not those
+  // the request removes.
+  const live = new Set(inVersion.filter((p) => p.book === book.folder && marks.get(p.id) !== "old").map((p) => p.id));
   const menu = editing
     ? (p: string, title: string) => (
       <PageMenu path={p} title={title}
         onAdd={async (np, t) => { if (await edit.addPage(book.folder, np, t)) navigate(to(book.folder, np)); }}
         onRemove={async (rp) => {
           const e = inVersion.find((x) => x.book === book.folder && x.path === rp);
-          if (e) await edit.removePage(e.id);
+          // A nav edit of the request's would name the page: it goes too.
+          const unlisted = navEdit && liveNav(nav, (id) => id !== e?.id && live.has(id));
+          if (e) await edit.removePage(e.id, unlisted ? [{ op: "nav", book: book.folder, nav: unlisted, ...(navEdit.base && { base: navEdit.base }) }] : []);
         }} />
     )
     : undefined;
-  // A folder's menu, or with at [] and folder "" the book's. Its nav edits
-  // list only the pages in the version: not those the request removes.
-  const live = new Set(inVersion.filter((p) => p.book === book.folder && marks.get(p.id) !== "old").map((p) => p.id));
+  // A folder's menu, or with at [] and folder "" the book's.
   const folderMenu = (label: string, at: number[], folder: string, icon?: string) => {
     const into = { nav, at, live, ...(navEdit?.base && { base: navEdit.base }) };
     return (
