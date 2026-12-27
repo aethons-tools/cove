@@ -2315,9 +2315,12 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	booksSwitch := &jam.BooksSwitch{Store: st, Books: bookStore, Trees: bookStore, Locks: booksLocks, Bus: signalBus, Log: log}
 	// Every project still on marks moves to block trees now. A project
 	// whose conversion fails stays read-only (logged); that never stops Jam.
-	if err := booksSwitch.SwitchRemaining(context.Background()); err != nil {
+	// SIGINT/SIGTERM stops the loop.
+	switchCtx, stopSwitch := shutdownContext()
+	if err := booksSwitch.SwitchRemaining(switchCtx); err != nil {
 		log.Error("books switch at start", "error", err.Error())
 	}
+	stopSwitch()
 	bookSettings := &jam.BookSettings{Trees: bookStore, Locks: booksLocks, Bus: signalBus}
 	booksMap := jam.NewBooksMap(st, bookStore, signalBus, booksLocks, log)
 	booksMap.Trees = bookStore

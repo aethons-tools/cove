@@ -3,12 +3,14 @@ package jam
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/aethons-tools/cove/internal/books"
+	"github.com/aethons-tools/cove/internal/books/tree"
 	"github.com/aethons-tools/cove/internal/signal/signaltest"
 )
 
@@ -134,6 +136,68 @@ func TestSwitchRemainingIsIdempotent(t *testing.T) {
 	}
 	if n := f.signals(); n != 0 {
 		t.Errorf("%d signals on the second run; want none", n)
+	}
+}
+
+// failingTrees is a TreeStore whose Model fails for the projects in model,
+// and whose SwitchToTree fails for those in switches.
+type failingTrees struct {
+	books.TreeStore
+	model, switches map[string]bool
+}
+
+var errFailingTrees = errors.New("the tree store is down")
+
+func (f failingTrees) Model(ctx context.Context, project string) (string, error) {
+	if f.model[project] {
+		return "", errFailingTrees
+	}
+	return f.TreeStore.Model(ctx, project)
+}
+
+func (f failingTrees) SwitchToTree(ctx context.Context, project string, bs []books.TreeBook, pages []tree.Page, files []books.File, requests []books.TreeRequest) error {
+	if f.switches[project] {
+		return errFailingTrees
+	}
+	return f.TreeStore.SwitchToTree(ctx, project, bs, pages, files, requests)
+}
+
+// A model that can't be read, and a switch that fails for another reason,
+// are each logged; the project stays on marks and the loop goes on.
+func TestSwitchRemainingLogsOtherErrors(t *testing.T) {
+	f := newSwitchFixture(t, switchReq)             // acme: its model can't be read
+	beta := f.addMarksProject(t, "beta", switchReq) // beta: its switch fails
+	gamma := f.addMarksProject(t, "gamma", switchReq)
+	f.sw.Trees = failingTrees{TreeStore: f.books, model: map[string]bool{string(f.project.ID): true}, switches: map[string]bool{string(beta.ID): true}}
+	var logs bytes.Buffer
+	f.sw.Log = testLoggerTo(&logs)
+
+	if err := f.sw.SwitchRemaining(context.Background()); err != nil {
+		t.Fatalf("SwitchRemaining = %v; want nil", err)
+	}
+	if m := f.model(t); m != books.ModelMarks {
+		t.Errorf("acme model = %q; want marks", m)
+	}
+	if m := f.modelOf(t, beta); m != books.ModelMarks {
+		t.Errorf("beta model = %q; want marks", m)
+	}
+	if m := f.modelOf(t, gamma); m != books.ModelTree {
+		t.Errorf("gamma model = %q; want tree", m)
+	}
+	var acme, betaLine string
+	for l := range strings.Lines(logs.String()) {
+		switch {
+		case strings.Contains(l, "project=acme"):
+			acme = l
+		case strings.Contains(l, "project=beta"):
+			betaLine = l
+		}
+	}
+	if !strings.Contains(acme, "level=ERROR") || !strings.Contains(acme, "reading the model failed") || !strings.Contains(acme, errFailingTrees.Error()) {
+		t.Errorf("acme's log line = %q; want the model read error", acme)
+	}
+	if !strings.Contains(betaLine, "level=ERROR") || !strings.Contains(betaLine, "stays on marks") || !strings.Contains(betaLine, errFailingTrees.Error()) {
+		t.Errorf("beta's log line = %q; want the switch error", betaLine)
 	}
 }
 
