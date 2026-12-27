@@ -2,16 +2,14 @@ package bookstest
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"reflect"
 	"testing"
 
 	"github.com/aethons-tools/cove/internal/books"
-	"github.com/aethons-tools/cove/internal/metafore/status"
 )
 
-// runView is the contract of View and ReplaceChecked.
+// runView is the contract of View.
 func runView(t *testing.T, newStore func(t *testing.T) books.Store) {
 	ctx := context.Background()
 	const prj = "prj_a"
@@ -89,64 +87,6 @@ func runView(t *testing.T, newStore func(t *testing.T) books.Store) {
 		}
 		if _, err := books.StoredSet(ctx, s, prj); !errors.Is(err, books.ErrNotFound) {
 			t.Errorf("StoredSet of no import = %v; want ErrNotFound", err)
-		}
-	})
-
-	t.Run("ReplaceChecked is Replace, then SetCheck", func(t *testing.T) {
-		findings := []books.Finding{{Level: "warning", Code: "stale", Request: "COV-1", File: "help/start.md", Line: 2, Message: "stale"}}
-		states := map[string]status.Request{"COV-1": {Ready: true}}
-		// held is what s holds, as JSON.
-		held := func(s books.Store) string {
-			t.Helper()
-			set, err := books.StoredSet(ctx, s, prj)
-			if err != nil {
-				t.Fatal(err)
-			}
-			fs, err := s.Findings(ctx, prj)
-			if err != nil {
-				t.Fatal(err)
-			}
-			j, err := json.Marshal([]any{set, fs})
-			if err != nil {
-				t.Fatal(err)
-			}
-			return string(j)
-		}
-		// set's requests carry the states, as an import's do.
-		set := fixture("c1")
-		for i, r := range set.Requests {
-			set.Requests[i].Check = nil
-			if st, ok := states[r.ID]; ok {
-				set.Requests[i].Check = &st
-			}
-		}
-		two := newStore(t)
-		replace(t, two, prj, set, true)
-		if err := two.SetCheck(ctx, prj, findings, states); err != nil {
-			t.Fatal(err)
-		}
-		want := held(two)
-		one := newStore(t)
-		changed, err := one.ReplaceChecked(ctx, prj, set, findings, states)
-		if err != nil || !changed {
-			t.Fatalf("ReplaceChecked = %v, %v; want a change", changed, err)
-		}
-		if got := held(one); got != want {
-			t.Errorf("ReplaceChecked holds %s; Replace and SetCheck hold %s", got, want)
-		}
-		if changed, err := one.ReplaceChecked(ctx, prj, set, nil, states); err != nil || changed {
-			t.Errorf("ReplaceChecked of the same set = %v, %v; want no change", changed, err)
-		}
-		if fs, _ := one.Findings(ctx, prj); len(fs) != 0 {
-			t.Errorf("Findings = %+v; want the last Check's, none", fs)
-		}
-		bad := fixture("c2")
-		bad.Commit = ""
-		if _, err := one.ReplaceChecked(ctx, prj, bad, findings, states); err == nil {
-			t.Error("ReplaceChecked of a bad set succeeded; want an error")
-		}
-		if c, _ := one.Commit(ctx, prj); c != "c1" {
-			t.Errorf("after a bad set, Commit = %q; want c1", c)
 		}
 	})
 }

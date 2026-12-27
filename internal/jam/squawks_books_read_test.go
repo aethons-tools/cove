@@ -308,9 +308,7 @@ func TestSquawksRoutesBooks(t *testing.T) {
 	}
 	f.h.SetBooks(&BooksRoutes{
 		Read:     &BookReader{Store: store, Log: slog.New(slog.DiscardHandler)},
-		Import:   NewBooksImport(f.store, store, &fakeHistory{}, nil, nil, nil),
 		Map:      NewBooksMap(f.store, store, nil, nil, nil),
-		Export:   NewBooksExport(f.store, store, nil),
 		Requests: &BookRequestWrites{Requests: &BookRequests{Store: f.store, Books: store}},
 		Book:     &BooksBook{Store: f.store, Trees: store, Settings: &BookSettings{Trees: store, Locks: &BooksLocks{}}},
 	})
@@ -327,15 +325,10 @@ func TestSquawksRoutesBooks(t *testing.T) {
 	if rec := f.do(http.MethodGet, "/squawks/books/map", f.ticket, ""); rec.Code != http.StatusNotFound {
 		t.Fatalf("map_read with no map = %d %s", rec.Code, rec.Body)
 	}
-	// The import: impl isn't one of acme's importers.
-	if rec := f.do(http.MethodPost, "/squawks/books/import", f.ticket, "{}"); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "books.importers") {
-		t.Fatalf("book_import = %d %s", rec.Code, rec.Body)
-	}
 	// The writing routes: impl isn't one of acme's writers.
 	for _, c := range []struct{ method, path, tool string }{
 		{http.MethodPost, "/squawks/books/map", "map_edit"},
 		{http.MethodPost, "/squawks/books/book", "book_put"},
-		{http.MethodGet, "/squawks/books/export?repo=acme/app", "book_export"},
 		{http.MethodPost, "/squawks/books/requests", "request_create"},
 		{http.MethodPost, "/squawks/books/requests/commit/edit", "request_edit"},
 		{http.MethodPost, "/squawks/books/requests/commit/propose", "request_propose"},
@@ -357,11 +350,24 @@ func TestSquawksRoutesBooks(t *testing.T) {
 func TestSquawksBooksOff(t *testing.T) {
 	f := newSqFixture(t)
 	for _, c := range []struct{ method, path string }{
-		{http.MethodGet, "/squawks/books/map"}, {http.MethodPost, "/squawks/books/import"}, {http.MethodPost, "/squawks/books/map"},
-		{http.MethodGet, "/squawks/books/export"}, {http.MethodPost, "/squawks/books/requests"},
+		{http.MethodGet, "/squawks/books/map"}, {http.MethodPost, "/squawks/books/map"}, {http.MethodPost, "/squawks/books/requests"},
 	} {
 		if rec := f.do(c.method, c.path, f.ticket, "{}"); rec.Code != http.StatusServiceUnavailable {
 			t.Fatalf("%s %s = %d %s", c.method, c.path, rec.Code, rec.Body)
+		}
+	}
+}
+
+// book_export and book_import are gone with the git copy: their routes are
+// unknown books routes.
+func TestSquawksBooksExportImportGone(t *testing.T) {
+	f := newSqFixture(t)
+	f.h.SetBooks(&BooksRoutes{Read: &BookReader{Store: books.NewMem(anchors.StripMarks), Log: slog.New(slog.DiscardHandler)}})
+	for _, c := range []struct{ method, path string }{
+		{http.MethodGet, "/squawks/books/export"}, {http.MethodPost, "/squawks/books/import"},
+	} {
+		if rec := f.do(c.method, c.path, f.ticket, "{}"); rec.Code != http.StatusNotFound {
+			t.Errorf("%s %s = %d, want 404", c.method, c.path, rec.Code)
 		}
 	}
 }

@@ -103,21 +103,6 @@ func (m *Mem) Replace(_ context.Context, project string, set Set) (bool, error) 
 	return m.replace(project, set), nil
 }
 
-// ReplaceChecked implements Store.
-func (m *Mem) ReplaceChecked(_ context.Context, project string, set Set, findings []Finding, states map[string]status.Request) (bool, error) {
-	if err := Validate(set); err != nil {
-		return false, err
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if err := m.projects[project].refuseTree(); err != nil {
-		return false, err
-	}
-	changed := m.replace(project, set)
-	m.projects[project].setCheck(findings, states)
-	return changed, nil
-}
-
 // replace is Replace, with m.mu held and set valid.
 func (m *Mem) replace(project string, set Set) bool {
 	old := m.projects[project]

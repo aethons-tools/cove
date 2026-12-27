@@ -2294,7 +2294,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	units.KeepLogs(pgStore)
 	ic.SetUnits(units)
 	// Each project's books, requests, and map (usage/jam/books.md): sessions
-	// import, read, and write them over /squawks/books/, and the app's Books
+	// read and write them over /squawks/books/, and the app's Books
 	// view and status page read and write them. The requests' lifecycle
 	// (usage/jam/books-lifecycle.md) posts each move in its parent unit's work
 	// log, and applies a request when its unit is done.
@@ -2303,8 +2303,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	trackerGates := &tracker.Gates{}
 	bookStore := jam.NewPgBookStore(pgPool, anchors.StripMarks)
 	ic.SetBooks(bookStore)
-	ghCommits := &jam.GitHubCommits{Store: st, Creds: creds, Gates: trackerGates}
-	// One lock per project over its books' writes, which the import,
+	// One lock per project over its books' writes, which
 	// map_edit, the requests' moves, and the request builds share.
 	booksLocks := &jam.BooksLocks{}
 	// A public book's export goes to GitHub as a file on the books-export
@@ -2321,11 +2320,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "jam: moving the books' requests to marks:", err)
 		return 1
 	}
-	booksImport := jam.NewBooksImport(st, bookStore, ghCommits, signalBus, booksLocks, log)
 	bookRequests.Publish = publisher
-	booksImport.Requests = bookRequests
-	booksExport := jam.NewBooksExport(st, bookStore, log)
-	booksExport.Units = units
 	booksSwitch := &jam.BooksSwitch{Store: st, Books: bookStore, Trees: bookStore, Locks: booksLocks, Bus: signalBus, Log: log}
 	// Every project still on marks moves to block trees now, after
 	// ConvertBooks above. A project whose conversion fails stays read-only
@@ -2338,9 +2333,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	booksMap.Trees = bookStore
 	booksRoutes := &jam.BooksRoutes{
 		Read:     &jam.BookReader{Store: bookStore, Trees: bookStore, Units: units, Log: log},
-		Import:   booksImport,
 		Map:      booksMap,
-		Export:   booksExport,
 		Requests: &jam.BookRequestWrites{Requests: bookRequests},
 		Book:     &jam.BooksBook{Store: st, Trees: bookStore, Settings: bookSettings},
 	}

@@ -287,3 +287,13 @@ func TestGitHubBranchFilesErrorDetails(t *testing.T) {
 		t.Fatalf("err = %v, want %s", err, want)
 	}
 }
+
+type staticCreds map[string]string
+
+func (s staticCreds) Resolve(name string) (string, error) {
+	v, ok := s[name]
+	if !ok {
+		return "", errors.New("no such credential")
+	}
+	return v, nil
+}

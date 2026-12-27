@@ -25,10 +25,9 @@ import (
 // so a change's as-is text is what its mf-del holds, in its place.
 func StripMarks(text string) string { return stripMarks(text, "") }
 
-// StripMarksPage is StripMarks for a page written out whole, as book_export
-// writes it: a line that taking a mark out leaves blank goes, and so does a
-// blank line it would leave next to another blank line or at either end of
-// the page. A page converted from protophor's format comes out as
+// StripMarksPage is StripMarks for a page written out whole: a line that
+// taking a mark out leaves blank goes, and so does a blank line it would
+// leave next to another blank line or at either end of the page. A page converted from protophor's format comes out as
 // protophor's build wrote it before.
 func StripMarksPage(text string) string {
 	if strings.Contains(text, cutMark) {

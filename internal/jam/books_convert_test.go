@@ -10,6 +10,12 @@ import (
 	"github.com/aethons-tools/cove/internal/intercom"
 )
 
+// c1 and c2 are two commit ids, as the books tests name them.
+var (
+	c1 = strings.Repeat("1", 40)
+	c2 = strings.Repeat("2", 40)
+)
+
 // The store's books in protophor's format move to marks once: a stale
 // slot converts with the text its anchor encloses, an inline slot whose
 // text holds a blank line is lost, and the request's conversation says so.

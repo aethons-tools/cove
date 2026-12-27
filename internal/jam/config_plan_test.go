@@ -1143,7 +1143,7 @@ func TestPlanProjectBooks(t *testing.T) {
 	files := booksTree()
 	st := NewMemStore()
 	applyPlan(t, st, planOn(t, st, treeOf(t, files)))
-	if got := ImportersFor(st, "app"); !slices.Equal(got, []string{"editor"}) {
+	if got := func() []string { p, _ := st.GetProject("app"); return p.Books.Importers }(); !slices.Equal(got, []string{"editor"}) {
 		t.Fatalf("ImportersFor = %q", got)
 	}
 	p, _ := st.GetProject("app")

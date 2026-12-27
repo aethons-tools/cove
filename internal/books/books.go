@@ -247,7 +247,7 @@ type Reader interface {
 
 // Store keeps each project's books, requests, and map, as Reader reads
 // them. Each write is one transaction: it all happens, or none of it. The
-// write methods other than Replace and ReplaceChecked need the project to
+// write methods other than Replace need the project to
 // have been imported (ErrNotFound otherwise), and a request by id
 // (ErrNotFound for one it doesn't have).
 type Store interface {
@@ -268,9 +268,6 @@ type Store interface {
 	// record changed besides the commit; importing the same tree twice
 	// changes nothing. It leaves the Check findings alone.
 	Replace(ctx context.Context, project string, set Set) (changed bool, err error)
-	// ReplaceChecked is Replace, then SetCheck with findings and states,
-	// in one step: when either fails, neither is stored.
-	ReplaceChecked(ctx context.Context, project string, set Set, findings []Finding, states map[string]status.Request) (changed bool, err error)
 	// CreateRequest adds r's ID, Unit, Config, Files, and Author as a new
 	// request: Draft, at version 1, with no Check state (ErrExists when
 	// the project has a request with r.ID, or one on r.Unit).

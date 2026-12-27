@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -135,4 +137,27 @@ func addBookReadTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 		}
 		return client.booksGet(ctx, "/squawks/books/map", nil)
 	})
+}
+
+// booksRefusal is Jam's refusal of tool as an error: its status, its
+// reason, and its findings, one a line.
+func booksRefusal(tool string, status int, raw []byte) error {
+	var r struct {
+		Error    string `json:"error"`
+		Findings []struct {
+			File    string `json:"file"`
+			Line    int    `json:"line"`
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"findings"`
+	}
+	if json.Unmarshal(raw, &r) != nil || r.Error == "" {
+		r.Error = strings.TrimSpace(string(raw))
+	}
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "%s refused (%d): %s", tool, status, r.Error)
+	for _, f := range r.Findings {
+		fmt.Fprintf(&sb, "\n%s:%d: %s: %s", f.File, f.Line, f.Code, f.Message)
+	}
+	return errors.New(sb.String())
 }

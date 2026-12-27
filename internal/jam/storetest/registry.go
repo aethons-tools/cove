@@ -893,7 +893,7 @@ func runRegistryConformance(t *testing.T, newStore func(t *testing.T) jam.Store)
 		if err := s.SetProjectBooks("acme", jam.ProjectBooks{Importers: []string{}}); err != nil {
 			t.Fatal(err)
 		}
-		if got := jam.ImportersFor(s, "acme"); got != nil {
+		if got := func() []string { p, _ := s.GetProject("acme"); return p.Books.Importers }(); got != nil {
 			t.Fatalf("cleared importers = %q, want nil", got)
 		}
 	})

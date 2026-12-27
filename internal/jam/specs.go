@@ -163,7 +163,7 @@ func HoldingSpec(ctx context.Context, units UnitStore, reqs RequestReader, u Uni
 }
 
 // SpecIDs is the ids of the requests items name, in project, for a tool
-// that takes items (book_read, book_export): an item that names a unit of
+// that takes items (book_read): an item that names a unit of
 // project's with a spec, that spec's id; any other, as a request's id.
 func SpecIDs(ctx context.Context, units UnitStore, reqs RequestReader, project ident.ID, items []string) ([]string, error) {
 	out := make([]string, len(items))
