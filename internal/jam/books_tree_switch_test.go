@@ -38,7 +38,7 @@ func newSwitchFixture(t *testing.T, reqConfig string) *switchFixture {
 	if _, err := b.Replace(ctx, string(p.ID), set); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.CreateRequest(ctx, string(p.ID), books.Request{ID: "COV-1", Unit: "ACME-7", Author: "user:ada", Config: []byte(reqConfig)}); err != nil {
+	if err := b.SeedRequest(string(p.ID), books.Request{ID: "COV-1", Unit: "ACME-7", Author: "user:ada", Config: []byte(reqConfig)}); err != nil {
 		t.Fatal(err)
 	}
 	bus := signaltest.Bus(t)

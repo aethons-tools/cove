@@ -28,7 +28,7 @@ func (f *switchFixture) addMarksProject(t *testing.T, name, reqConfig string) Pr
 	if _, err := f.books.Replace(ctx, string(p.ID), set); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.books.CreateRequest(ctx, string(p.ID), books.Request{ID: "BET-1", Unit: "BET-7", Author: "user:ada", Config: []byte(reqConfig)}); err != nil {
+	if err := f.books.SeedRequest(string(p.ID), books.Request{ID: "BET-1", Unit: "BET-7", Author: "user:ada", Config: []byte(reqConfig)}); err != nil {
 		t.Fatal(err)
 	}
 	return p

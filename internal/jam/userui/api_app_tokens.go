@@ -16,7 +16,7 @@ func WithAppTokenRevoke(revoke func(ident.ID)) Option {
 }
 
 // appTokenRoutes serves the viewer's app tokens (Connected apps):
-// metafore/books/architecture/usage/jam/app-tokens.md.
+// the architecture book's app-tokens.md.
 func (h *handler) appTokenRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /app/user/api/app-tokens", h.apiAppTokens)
 	mux.HandleFunc("DELETE /app/user/api/app-tokens/{id}", h.apiAppTokenDelete)

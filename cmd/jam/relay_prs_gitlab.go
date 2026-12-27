@@ -19,7 +19,7 @@ import (
 )
 
 // The PR watcher on a gitlab connection
-// (metafore/books/architecture/usage/jam/pr-watcher.md, as request COV-744
+// (the architecture book's pr-watcher.md, as request COV-744
 // adds it): a pull request is a merge request, its reviews are its
 // approvals, and its CI is its head pipeline.
 

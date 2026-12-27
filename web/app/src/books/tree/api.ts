@@ -1,14 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiGet, ApiError } from "../../api/client";
-import type { BookRequestEdit, BooksView, TreeBookPage, TreeBookRequest, TreeBooksView } from "../../api/types";
+import type { BookRequestEdit, TreeBookPage, TreeBookRequest } from "../../api/types";
 import { write } from "../api";
 
-// The tree view's queries and writes. Keys start with "books" like the marks
-// view's, so a `books` live event refetches them too.
+// The tree view's queries and writes. Keys start with "books", so a `books`
+// live event refetches them.
 const project = (p: string) => `projects/${encodeURIComponent(p)}/books`;
-
-// isTree says whether the books view is the block model's.
-export const isTree = (v: BooksView | TreeBooksView): v is TreeBooksView => v.model === "tree";
 
 // useTreePage is a page by its id, in version v: next, goal, or a request's id.
 export const treePageQuery = (p: string, pageID: string, v: string) => ({

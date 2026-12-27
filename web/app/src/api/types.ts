@@ -34,7 +34,7 @@ export interface Bootstrap {
   /**
    * Projects are the projects the member is in, in the order the Status
    * tab picks from: the first in scope, else the first
-   * (metafore/books/architecture/usage/jam/app-scope.md).
+   * (the architecture book's app-scope.md).
    */
   projects: string[];
 }
@@ -59,7 +59,7 @@ export interface NavTab {
 }
 /**
  * RailResponse is GET /app/user/api/rail: its sections
- * (metafore/books/architecture/usage/jam/rail-api.md#sections).
+ * (the architecture book's rail-api.md#sections).
  */
 export interface RailResponse {
   /**
@@ -109,7 +109,7 @@ export interface WorkRow {
 }
 /**
  * WorkUnit is GET /app/user/api/work/{key}: a unit of work's record
- * (metafore/books/architecture/usage/jam/work-units.md).
+ * (the architecture book's work-units.md).
  */
 export interface WorkUnit {
   id: string; // the unit's wrk_ id; "" = not in the units store yet
@@ -146,7 +146,7 @@ export interface WorkUnit {
   pullRequests: UnitPR[];
   /**
    * Spec is the unit's spec, its change to the project's books
-   * (metafore/books/architecture/usage/jam/specs.md); absent = none.
+   * (the architecture book's specs.md); absent = none.
    */
   spec?: WorkSpec;
 }
@@ -202,7 +202,7 @@ export interface UnitPR {
 }
 /**
  * UnitCI is a pull request's CI result
- * (metafore/books/architecture/usage/jam/pr-watcher.md#the-ci-result).
+ * (the architecture book's pr-watcher.md#the-ci-result).
  */
 export interface UnitCI {
   result: string; // pending | waiting | passing | failing | none
@@ -214,7 +214,7 @@ export interface UnitCI {
 /**
  * WorkEvents is GET /app/user/api/work/{key}/events?after=&limit=: the
  * unit's events after seq after, oldest first
- * (metafore/books/architecture/usage/jam/work-unit-stream.md).
+ * (the architecture book's work-unit-stream.md).
  */
 export interface WorkEvents {
   events: WorkEvent[];
@@ -263,7 +263,7 @@ export interface RailOrderRequest {
 }
 /**
  * ScopeResponse is GET /app/user/api/scope: the viewer's app scope and the
- * picker's projects (metafore/books/architecture/usage/jam/app-scope.md#the-api).
+ * picker's projects (the architecture book's app-scope.md#the-api).
  */
 export interface ScopeResponse {
   common: boolean; // whether Common is in scope
@@ -288,7 +288,7 @@ export interface ScopeRequest {
 /**
  * LookupResponse is GET /app/user/api/lookup?q=: the finished conversations
  * and ended sessions the viewer may read that match q, each newest first and
- * at most 50 (metafore/books/architecture/usage/jam/rail-api.md#looking-up).
+ * at most 50 (the architecture book's rail-api.md#looking-up).
  */
 export interface LookupResponse {
   conversations: LookupConversation[];
@@ -1037,7 +1037,7 @@ export interface AppTokensResponse {
 /**
  * StatusView is GET /app/user/api/projects/{project}/status: a project's
  * tickets by status, placed on its map
- * (metafore/books/architecture/usage/jam/status-view.md).
+ * (the architecture book's status-view.md).
  */
 export interface StatusView {
   project: string;
@@ -1141,20 +1141,6 @@ export interface StatusBlocker {
    * District is the outside district it is drawn on; "" = not drawn on its own.
    */
   district: string;
-}
-/**
- * BooksView is GET /app/user/api/projects/{project}/books: a project's books
- * and its open requests (metafore/books/architecture/usage/jam/books.md#the-books-api).
- */
-export interface BooksView {
-  model: string; // "marks"; a project on the block model answers TreeBooksView
-  project: string;
-  /**
-   * Commit is the commit the books were last imported from; "" = never.
-   */
-  commit: string;
-  books: BookEntry[];
-  requests: BookRequestEntry[];
 }
 /**
  * TreeBooksView is GET …/books on a project on the block model: its books
@@ -1263,53 +1249,6 @@ export interface TreeBookRequest {
   edits: TreeEdit[]; // an add-file's Data is left out
 }
 /**
- * BookEntry is one book: its folder under metafore/books/ (the routes' {book}),
- * its name, title, and label, its nav, and its pages.
- */
-export interface BookEntry {
-  folder: string;
-  name: string;
-  title: string;
-  label: string; // such as "arch/"; "" when it has none
-  /**
-   * Nav is its nav files, in book.yml's nav order, each with its text as
-   * imported (the open requests' anchors in it). A file book.yml names and
-   * the book doesn't hold isn't listed.
-   */
-  nav: BookNav[];
-  pages: BookPageEntry[]; // every page, by path
-}
-/**
- * BookNav is one nav.md of a book.
- */
-export interface BookNav {
-  path: string;
-  text: string;
-}
-/**
- * BookPageEntry is a page as a book lists it.
- */
-export interface BookPageEntry {
-  path: string; // in the book, with .md
-  label: string; // its book's label and its catalog id
-  title: string; // its first heading; "" when it has none
-}
-/**
- * BookRequestEntry is an open request: its id, its title, and its Check
- * state (absent when Jam hasn't checked it, or when its request.yml
- * doesn't parse).
- */
-export interface BookRequestEntry {
-  id: string;
-  title: string;
-  state?: BookCheck;
-  /**
-   * Pages is the pages (and nav files) it has an anchor in, by their
-   * paths under metafore/books/; in BooksView only.
-   */
-  pages?: string[];
-}
-/**
  * BookCheck is a request's Check state, as Jam's Check gives it
  * (books-requests.md, "A request's Check state").
  */
@@ -1331,55 +1270,6 @@ export interface BookStale {
   page: string;
   node?: string; // a node id; the block model only
   field?: string;
-}
-/**
- * BookPage is GET …/books/{book}/pages/{path}: a page of a book.
- */
-export interface BookPage {
-  book: string; // its book's folder
-  path: string; // in the book, with .md
-  label: string;
-  title: string;
-  /**
-   * Text is the page as imported, with the open requests' anchors in it;
-   * AsIs is that text with every anchor stripped (Next).
-   */
-  text: string;
-  asIs: string;
-  revisions: BookRevision[]; // oldest first
-  /**
-   * Requests is the open requests with an anchor in the page, by id.
-   */
-  requests: BookRequestEntry[];
-}
-/**
- * BookRevision is one version of a page's as-is text.
- */
-export interface BookRevision {
-  n: number /* int */;
-  commit: string;
-  at: string;
-}
-/**
- * BookRequest is GET …/books/requests/{id}: a request, with its lifecycle
- * state, its version, its Check state (absent when Jam hasn't checked it),
- * and the Check findings about it.
- */
-export interface BookRequest {
-  id: string;
-  title: string;
-  config: string; // its request.yml
-  files: BookRequestFile[]; // its new files, by path
-  lifecycle: string; // draft, proposed, approved, building, applied, or removed
-  version: number /* int */;
-  state?: BookCheck;
-  findings: BookFinding[];
-  /**
-   * Moves is the moves the viewer may make on it now: edit, propose,
-   * approve, apply, and remove, as its state and their rights allow
-   * (books-lifecycle.md, "Who may do what").
-   */
-  moves: string[];
 }
 /**
  * BookFinding is one Check finding: its level (error, decision, or info),
@@ -1463,13 +1353,4 @@ export interface BookRequestRefusal {
   code: string;
   version?: number /* int */;
   findings?: BookFinding[];
-}
-/**
- * BookRequestFile is a request's new file, by its path under
- * metafore/books/: a page's text, or, for an image or an attachment, no
- * text.
- */
-export interface BookRequestFile {
-  path: string;
-  text?: string;
 }

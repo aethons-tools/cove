@@ -11,7 +11,7 @@ import (
 )
 
 // A request's conversation is its parent unit's work log
-// (metafore/books/architecture/usage/jam/books-lifecycle.md, "The
+// (the architecture book's books-lifecycle.md, "The
 // conversation"): Jam posts each move there, and calls the reviewer in.
 
 // BookTalk is a request's conversation, as BookRequests posts in it:

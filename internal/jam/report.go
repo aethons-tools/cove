@@ -15,7 +15,7 @@ import (
 )
 
 // Ticket report states (the `report` tool). See
-// metafore/books/architecture/usage/jam/turn-end.md#reporting-a-ticket.
+// the architecture book's turn-end.md#reporting-a-ticket.
 const (
 	ReportInProgress = "in-progress"
 	ReportInReview   = "in-review"

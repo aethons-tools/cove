@@ -11,7 +11,7 @@ import (
 	"github.com/aethons-tools/cove/internal/jam"
 )
 
-// map_edit (metafore/books/architecture/usage/jam/books-map.md, "Reading
+// map_edit (the architecture book's books-map.md, "Reading
 // and changing it"): replaces the project's map with a whole new map.yml,
 // written against the version map_read gave (POST /squawks/books/map).
 

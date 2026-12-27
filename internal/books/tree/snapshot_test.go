@@ -12,12 +12,11 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
-
-	"github.com/aethons-tools/cove/internal/books/anchors"
 )
 
-// snapshotFS reads a gzipped tar into an in-memory file system. (A copy of
-// anchors' tarFS: test helpers don't cross packages.)
+// snapshotFS reads a gzipped tar into an in-memory file system: cove's books as
+// they were in git, each page with its protophor anchors already stripped.
+// (A copy of anchors' tarFS: test helpers don't cross packages.)
 func snapshotFS(t testing.TB) fs.FS {
 	t.Helper()
 	raw, err := os.ReadFile("testdata/cove-metafore.tar.gz")
@@ -81,8 +80,8 @@ type corpusResult struct {
 }
 
 // roundTripCorpus converts every page under root, resolves links, validates
-// the trees and runs RoundTrip on each. strip prepares a page's text.
-func roundTripCorpus(t *testing.T, fsys fs.FS, root string, strip func(string) string) corpusResult {
+// the trees and runs RoundTrip on each.
+func roundTripCorpus(t *testing.T, fsys fs.FS, root string) corpusResult {
 	t.Helper()
 	type page struct {
 		src string
@@ -97,7 +96,7 @@ func roundTripCorpus(t *testing.T, fsys fs.FS, root string, strip func(string) s
 		if err != nil {
 			t.Fatal(err)
 		}
-		src := strip(string(b))
+		src := string(b)
 		book, rest, _ := strings.Cut(rel, "/")
 		p, probs := FromMarkdown(book, rest, src, counter, nil)
 		for _, pr := range probs {
@@ -135,7 +134,7 @@ func roundTripCorpus(t *testing.T, fsys fs.FS, root string, strip func(string) s
 }
 
 func TestRoundTripOverCovesBooks(t *testing.T) {
-	res := roundTripCorpus(t, snapshotFS(t), "metafore/books", anchors.Strip)
+	res := roundTripCorpus(t, snapshotFS(t), "metafore/books")
 	if res.pages != 195 {
 		t.Errorf("pages = %d, want 195", res.pages)
 	}
@@ -145,13 +144,4 @@ func TestRoundTripOverCovesBooks(t *testing.T) {
 	if res.dead != 0 {
 		t.Errorf("dead links = %d, want 0", res.dead)
 	}
-}
-
-func TestRoundTripOverLiveBooks(t *testing.T) {
-	const dir = "../../../metafore/books"
-	if _, err := os.Stat(dir); err != nil {
-		t.Skip("no live books here")
-	}
-	// The pages are read as the live tree holds them, under "metafore/books".
-	roundTripCorpus(t, os.DirFS("../../.."), "metafore/books", anchors.StripMarks)
 }

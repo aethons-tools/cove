@@ -6,7 +6,7 @@ import (
 )
 
 // BoardRole is a ticket's place in a tracker's state map, as the status view
-// reads it (metafore/books/architecture/usage/jam/status-view.md). Unlike
+// reads it (the architecture book's status-view.md). Unlike
 // scheduler.Role it also names the states the map has no role for.
 type BoardRole string
 

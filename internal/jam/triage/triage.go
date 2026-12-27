@@ -2,7 +2,7 @@
 // the instruction and input the model gets, the reading of its answer (wake,
 // or quiet with an optional reply), and the rules a reply must meet to be
 // posted. Wake-on (internal/wakeon) decides when to ask and what a result
-// does. See metafore/books/architecture/usage/jam/session-assistant.md#triage.
+// does. See the architecture book's session-assistant.md#triage.
 package triage
 
 import (

@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// Short ids (metafore/books/architecture/usage/jam/ids.md#short-ids): a kind's
+// Short ids (the architecture book's ids.md#short-ids): a kind's
 // prefix, "_", two or more letters and four digits, such as "chn_aa0042",
 // numbered from 1 in the order the store makes the things of a kind.
 

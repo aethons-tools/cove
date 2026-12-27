@@ -10,7 +10,7 @@ import (
 )
 
 // The viewer's app scope: the projects, and Common, the Jam app shows them
-// (metafore/books/architecture/usage/jam/app-scope.md#the-api).
+// (the architecture book's app-scope.md#the-api).
 
 // apiScope is GET api/scope: the viewer's scope, and every project they can
 // see, sorted by name. A hidden project they can no longer see is left out.

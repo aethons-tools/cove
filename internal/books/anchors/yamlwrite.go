@@ -1,7 +1,7 @@
 package anchors
 
-// yamlwrite.go: a string as the yaml package (2.x), which protophor's
-// writer uses, writes one in a block mapping, with lineWidth 0 (no
+// yamlwrite.go: a string as the yaml package (2.x), which the book build's
+// writer used, writes one in a block mapping, with lineWidth 0 (no
 // folding): plain where it reads back as the same string, else quoted, or
 // as a literal block where asked.
 

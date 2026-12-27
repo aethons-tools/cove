@@ -51,7 +51,7 @@ func (s *SecretResolver) Resolve(name string) (string, error) {
 const StoreLookupTimeout = 30 * time.Second
 
 // StoreResolver resolves credentials through the secret stores
-// (metafore/books/architecture/usage/jam/secret-stores.md), reading the
+// (the architecture book's secret-stores.md), reading the
 // current value at each use, so a new or rotated credential reaches the next
 // use without a restart.
 type StoreResolver struct {

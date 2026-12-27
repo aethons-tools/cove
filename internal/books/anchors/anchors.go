@@ -8,7 +8,7 @@
 // request's marks from request_edit's ops (books-lifecycle.md, "Editing a
 // request"). It works on text in memory; it stores nothing.
 //
-// Offsets are bytes in the UTF-8 text, where protophor's are UTF-16 code
+// Offsets are bytes in the UTF-8 text, where the book build's are UTF-16 code
 // units. A page may start with a byte-order mark, which its first line
 // starts after.
 package anchors
@@ -38,8 +38,8 @@ var directiveForms = map[kind]Form{
 	kindTextDirective:      Inline,
 }
 
-// Place is where an anchor or problem is: a page, by its path under
-// metafore/books/, or a request's slot, whose text it is in.
+// Place is where an anchor or problem is: a page, by its path
+// (folder first), or a request's slot, whose text it is in.
 type Place struct {
 	Page string `json:"page,omitempty"`
 	Req  string `json:"req,omitempty"`
@@ -58,37 +58,6 @@ type Problem struct {
 	Place   *Place `json:"place,omitempty"`
 	Line    int    `json:"line,omitempty"`
 	Message string `json:"message"`
-}
-
-// cutMark is what StripMarksPage puts where a cut was.
-const cutMark = "\x00"
-
-// pageLines returns stripped, a page's text with mark where each cut was,
-// as a page is written out: a line that a cut leaves blank goes, and so
-// does a blank line it would leave next to another blank line or at either
-// end of the page.
-func pageLines(stripped, mark string) string {
-	blank := func(line string) bool { return strings.Trim(line, " \t\r\n") == "" }
-	var out []string
-	gap := false // a line was dropped since the last line that isn't blank
-	for _, line := range strings.SplitAfter(stripped, "\n") {
-		cut := strings.Contains(line, mark)
-		line = strings.ReplaceAll(line, mark, "")
-		switch {
-		case cut && blank(line):
-			gap = true
-			continue
-		case gap && blank(line) && (len(out) == 0 || blank(out[len(out)-1])):
-			continue
-		case !blank(line):
-			gap = false
-		}
-		out = append(out, line)
-	}
-	for gap && len(out) > 0 && blank(out[len(out)-1]) {
-		out = out[:len(out)-1]
-	}
-	return strings.Join(out, "")
 }
 
 // Hash returns the hash of text whose anchors are already stripped: sha256

@@ -275,7 +275,7 @@ func (s TreeSnap) PagePath(p *tree.Page) string { return p.Book + "/" + p.Path }
 
 // BookPageRoute is a page's route in the Jam app's Books view, as the app's
 // booksPath builds it: the page's path in its book, without .md
-// (metafore/books/architecture/usage/jam/books-view.md).
+// (the architecture book's books-view.md).
 func BookPageRoute(project, folder, path string) string {
 	segs := strings.Split(strings.TrimSuffix(path, ".md"), "/")
 	for i, s := range segs {

@@ -8,13 +8,11 @@ import (
 	"strings"
 
 	"github.com/aethons-tools/cove/internal/books"
-	"github.com/aethons-tools/cove/internal/books/anchors"
 	"github.com/aethons-tools/cove/internal/books/tree"
 )
 
-// The editing tools' routes
-// (metafore/books/architecture/usage/jam/books-lifecycle.md, "Editing a
-// request"): a session of a books.writers role writes its project's
+// The editing tools' routes (the architecture book's books-lifecycle.md,
+// "Editing a request"): a session of a books.writers role writes its project's
 // requests. Each answers the request as request_read does, or a refusal.
 //
 //	POST /squawks/books/requests                  request_create {unit, title, changelog}
@@ -22,8 +20,8 @@ import (
 //	POST /squawks/books/requests/{id}/propose     request_propose
 //	POST /squawks/books/requests/{id}/remove      request_remove
 //
-// The spec tools' routes (metafore/books/architecture/usage/jam/specs.md,
-// "The spec tools") name a work item, by its tracker key or wrk_ id, and
+// The spec tools' routes (the architecture book's specs.md, "The spec
+// tools") name a work item, by its tracker key or wrk_ id, and
 // answer its spec as request_read does:
 //
 //	GET  /squawks/books/specs/{item}              spec_read
@@ -47,8 +45,7 @@ type BookRequestCreate struct {
 	Changelog string `json:"changelog"`
 }
 
-// BookRequestEdit is request_edit's body: on the block model its ops, edits
-// and pages (TreeEditBody); on marks only ops, each an anchors.Op.
+// BookRequestEdit is request_edit's body: ops, edits and pages (TreeEditBody).
 type BookRequestEdit struct {
 	Version int         `json:"version"`
 	Ops     []TreeOp    `json:"ops"`
@@ -59,22 +56,6 @@ type BookRequestEdit struct {
 // Body is the edit as a TreeEditBody.
 func (e BookRequestEdit) Body() TreeEditBody {
 	return TreeEditBody{Ops: e.Ops, Edits: e.Edits, Pages: e.Pages}
-}
-
-// MarksOps is the edit's ops for the marks engine; a field only the block
-// model has (edits, pages, node, book) is errNotTree.
-func (e BookRequestEdit) MarksOps() ([]anchors.Op, error) {
-	if e.Edits != nil || e.Pages != nil {
-		return nil, errNotTree
-	}
-	ops := make([]anchors.Op, len(e.Ops))
-	for i, o := range e.Ops {
-		var err error
-		if ops[i], err = o.Marks(); err != nil {
-			return nil, err
-		}
-	}
-	return ops, nil
 }
 
 // BookRequestRefusal is a refused change's answer: why, and, for a 409 on
@@ -120,6 +101,10 @@ func (b *BookRequestWrites) Serve(w http.ResponseWriter, r *http.Request, inst I
 		WriteBookRequestError(w, err)
 		return true
 	}
+	if model != books.ModelTree {
+		WriteBookRequestError(w, errModelWrite(p, model))
+		return true
+	}
 	var in BookRequestCreate
 	var edit BookRequestEdit
 	switch verb {
@@ -132,44 +117,22 @@ func (b *BookRequestWrites) Serve(w http.ResponseWriter, r *http.Request, inst I
 			return true
 		}
 	}
-	if model == books.ModelTree {
-		var rq books.TreeRequest
-		switch verb {
-		case "":
-			rq, err = b.Requests.TreeCreate(ctx, p, writer, in.Unit, in.Title, in.Changelog)
-		case "edit":
-			rq, err = b.Requests.TreeEdit(ctx, p, writer, id, edit.Version, edit.Body())
-		case "propose":
-			rq, err = b.Requests.TreePropose(ctx, p, writer, id)
-		case "remove":
-			rq, err = b.Requests.TreeRemove(ctx, p, writer, id)
-		}
-		if err != nil {
-			WriteBookRequestError(w, err)
-			return true
-		}
-		writeJSON(w, http.StatusOK, b.Requests.treeRead(ctx, p, rq))
-		return true
-	}
-	var rq books.Request
+	var rq books.TreeRequest
 	switch verb {
 	case "":
-		rq, err = b.Requests.Create(ctx, p, writer, in.Unit, in.Title, in.Changelog)
+		rq, err = b.Requests.TreeCreate(ctx, p, writer, in.Unit, in.Title, in.Changelog)
 	case "edit":
-		var ops []anchors.Op
-		if ops, err = edit.MarksOps(); err == nil {
-			rq, err = b.Requests.Edit(ctx, p, writer, id, edit.Version, ops)
-		}
+		rq, err = b.Requests.TreeEdit(ctx, p, writer, id, edit.Version, edit.Body())
 	case "propose":
-		rq, err = b.Requests.Propose(ctx, p, writer, id)
+		rq, err = b.Requests.TreePropose(ctx, p, writer, id)
 	case "remove":
-		rq, err = b.Requests.Remove(ctx, p, writer, id)
+		rq, err = b.Requests.TreeRemove(ctx, p, writer, id)
 	}
 	if err != nil {
 		WriteBookRequestError(w, err)
 		return true
 	}
-	writeJSON(w, http.StatusOK, BookRequestReadOf(rq))
+	writeJSON(w, http.StatusOK, b.Requests.treeRead(ctx, p, rq))
 	return true
 }
 
@@ -199,52 +162,34 @@ func (b *BookRequestWrites) serveSpec(w http.ResponseWriter, r *http.Request, in
 		WriteBookRequestError(w, err)
 		return true
 	}
+	if model != books.ModelTree {
+		WriteBookRequestError(w, errModelWrite(p, model))
+		return true
+	}
 	var edit BookRequestEdit
 	if verb == "edit" && !decodeBookBody(w, r, &edit) {
 		return true
 	}
-	if model == books.ModelTree {
-		var rq books.TreeRequest
-		switch verb {
-		case "":
-			var out TreeRequestRead
-			if out, err = b.Requests.TreeSpecRead(ctx, p, item); err == nil {
-				writeJSON(w, http.StatusOK, out)
-				return true
-			}
-		case "edit":
-			rq, err = b.Requests.TreeSpecEdit(ctx, p, writer, item, edit.Version, edit.Body())
-		case "propose":
-			rq, err = b.Requests.TreeSpecPropose(ctx, p, writer, item)
-		case "remove":
-			rq, err = b.Requests.TreeSpecRemove(ctx, p, writer, item)
-		}
-		if err != nil {
-			WriteBookRequestError(w, err)
-			return true
-		}
-		writeJSON(w, http.StatusOK, b.Requests.treeRead(ctx, p, rq))
-		return true
-	}
-	var rq books.Request
+	var rq books.TreeRequest
 	switch verb {
 	case "":
-		rq, err = b.Requests.Spec(ctx, p, item)
-	case "edit":
-		var ops []anchors.Op
-		if ops, err = edit.MarksOps(); err == nil {
-			rq, err = b.Requests.SpecEdit(ctx, p, writer, item, edit.Version, ops)
+		var out TreeRequestRead
+		if out, err = b.Requests.TreeSpecRead(ctx, p, item); err == nil {
+			writeJSON(w, http.StatusOK, out)
+			return true
 		}
+	case "edit":
+		rq, err = b.Requests.TreeSpecEdit(ctx, p, writer, item, edit.Version, edit.Body())
 	case "propose":
-		rq, err = b.Requests.SpecPropose(ctx, p, writer, item)
+		rq, err = b.Requests.TreeSpecPropose(ctx, p, writer, item)
 	case "remove":
-		rq, err = b.Requests.SpecRemove(ctx, p, writer, item)
+		rq, err = b.Requests.TreeSpecRemove(ctx, p, writer, item)
 	}
 	if err != nil {
 		WriteBookRequestError(w, err)
 		return true
 	}
-	writeJSON(w, http.StatusOK, BookRequestReadOf(rq))
+	writeJSON(w, http.StatusOK, b.Requests.treeRead(ctx, p, rq))
 	return true
 }
 
@@ -272,18 +217,4 @@ func WriteBookRequestError(w http.ResponseWriter, err error) {
 		return
 	}
 	writeJSON(w, be.Status, BookRequestRefusal{Error: be.Msg, Version: be.Version, Findings: be.Findings})
-}
-
-// BookRequestReadOf is rq as request_read answers it.
-func BookRequestReadOf(rq books.Request) BookRequestRead {
-	out := BookRequestRead{ID: rq.ID, RequestYML: string(rq.Config), Files: []string{}, Lifecycle: rq.State, Version: rq.Version,
-		State: rq.Check, Findings: rq.Findings}
-	if out.Findings == nil {
-		out.Findings = []books.Finding{}
-	}
-	for _, f := range rq.Files {
-		out.Files = append(out.Files, f.Path)
-	}
-	slices.Sort(out.Files)
-	return out
 }

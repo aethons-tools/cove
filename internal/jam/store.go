@@ -154,8 +154,8 @@ type Store interface {
 	// SetAcceptSessionsFrom replaces project's accept-sessions-from list:
 	// project names or ids, or "*" (empty: no other project's sessions).
 	SetAcceptSessionsFrom(project string, from []string) error
-	// SetProjectBooks replaces project's books settings: each importer a
-	// role of the project (empty: no session may import its books).
+	// SetProjectBooks replaces project's books settings: its writers
+	// and reviewer (roles of the project) and its approvers.
 	SetProjectBooks(project string, b ProjectBooks) error
 	// CheckProjectBooks is the error SetProjectBooks would refuse b with,
 	// without writing it.

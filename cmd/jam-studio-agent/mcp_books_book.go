@@ -16,7 +16,7 @@ import (
 // bookPutIn holds the optional fields as pointers, so a left-out field is
 // absent from the body (Jam keeps its value) and an empty one is sent.
 type bookPutIn struct {
-	Folder string            `json:"folder,omitempty" jsonschema:"required: the book's folder under metafore/books/"`
+	Folder string            `json:"folder,omitempty" jsonschema:"required: the book's folder, such as help"`
 	Name   *string           `json:"name,omitempty" jsonschema:"the book's name; a new book needs one"`
 	Title  *string           `json:"title,omitempty" jsonschema:"the book's title; a new book needs one"`
 	Label  *string           `json:"label,omitempty" jsonschema:"the page label prefix: empty, or a prefix ending in /"`

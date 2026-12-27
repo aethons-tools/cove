@@ -1,26 +1,6 @@
 package anchors
 
-import (
-	"testing"
-)
-
-// StripMarksPage took StripPage's place in COV-971: these are its cases on
-// marks, with the page's own blank run next to a mark's lines (COV-1011).
-func TestStripMarksPageDropsTheLinesMarksLeaveBlank(t *testing.T) {
-	for _, tc := range []struct{ name, text, want string }{
-		{"mark between blocks", "A.\n\n:::mf-ins{req=R}\nN.\n:::\n\nB.\n", "A.\n\nB.\n"},
-		{"mark next to the page's own blank run", "A.\n\n:::mf-ins{req=R}\nN.\n:::\n\n\n\nB.\n", "A.\n\nB.\n"},
-		{"mark at the end", "A.\n\n:::mf-ins{req=R}\nN.\n:::\n", "A.\n"},
-		{"mf-del keeps what it holds", "A.\n\n:::mf-del{req=R}\nD.\n:::\n\nB.\n", "A.\n\nD.\n\nB.\n"},
-		{"the page's own blank lines", "A.\n\n\nB.\n", "A.\n\n\nB.\n"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := StripMarksPage(tc.text); got != tc.want {
-				t.Errorf("StripMarksPage(%q) = %q, want %q", tc.text, got, tc.want)
-			}
-		})
-	}
-}
+import "testing"
 
 func TestHashCollapsesWhitespace(t *testing.T) {
 	if Hash("a  b\n c ") != Hash(" a b c") {

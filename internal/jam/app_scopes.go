@@ -5,7 +5,7 @@ import (
 )
 
 // AppScope is a person's scope: whether Common is in it, and the projects
-// they cleared, by name (metafore/books/architecture/usage/jam/app-scope.md).
+// they cleared, by name (the architecture book's app-scope.md).
 type AppScope struct {
 	Common bool
 	Hidden []string

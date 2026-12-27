@@ -4,7 +4,6 @@ package jam
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"github.com/aethons-tools/cove/internal/books"
@@ -92,9 +91,5 @@ func TestPgSpecsMigration(t *testing.T) {
 		if rq, err := bs.Request(ctx, string(prj), id); err != nil || rq.Unit != "" {
 			t.Errorf("%s is on %q (%v); want none", id, rq.Unit, err)
 		}
-	}
-	// A second spec on a unit is refused.
-	if _, err := bs.CreateRequest(ctx, string(prj), books.Request{ID: "ENG-9", Unit: string(moved.ID), Config: []byte("title: x\n")}); !errors.Is(err, books.ErrExists) {
-		t.Errorf("a second spec on ENG-5 = %v; want ErrExists", err)
 	}
 }

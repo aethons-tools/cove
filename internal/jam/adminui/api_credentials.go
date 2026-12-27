@@ -15,7 +15,7 @@ import (
 	"github.com/aethons-tools/cove/internal/jam/condition"
 )
 
-// The Credentials page's API (metafore/books/architecture/usage/jam/ui-credentials.md):
+// The Credentials page's API (the architecture book's ui-credentials.md):
 // every demanded credential and the store that supplies it, and a write-only
 // save to a writable store. No route returns a value, and no log line holds
 // one. Saves are live, like credentials themselves: not a branch path.

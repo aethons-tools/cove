@@ -212,7 +212,7 @@ func (b *BookReader) treePage(ctx context.Context, w http.ResponseWriter, projec
 			want = s.AllOpen()
 		} else {
 			items := strings.Split(requests, ",")
-			if want, err = SpecIDs(ctx, b.Units, ModelRequests{Marks: b.Store, Trees: b.Trees}, ident.ID(project), items); err != nil {
+			if want, err = SpecIDs(ctx, b.Units, ModelRequests{Trees: b.Trees}, ident.ID(project), items); err != nil {
 				return err
 			}
 			for _, id := range want {
@@ -229,7 +229,7 @@ func (b *BookReader) treePage(ctx context.Context, w http.ResponseWriter, projec
 	ref = strings.TrimSpace(ref)
 	p, ok := s.FindPage(pages, ref)
 	if !ok {
-		http.Error(w, "unknown page "+ref+": give its path under metafore/books/, such as help/start.md, or its page id", http.StatusNotFound)
+		http.Error(w, "unknown page "+ref+": give its path, folder first, such as help/start.md, or its page id", http.StatusNotFound)
 		return nil
 	}
 	links := treeLinks(s, p)

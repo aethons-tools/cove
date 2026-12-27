@@ -82,7 +82,7 @@ type serveConfig struct {
 	TLS         tlsFiles           `yaml:"tls"`
 	AdminTLS    tlsFiles           `yaml:"admin-tls"`
 	// Store, IntercomLog and SessionEventsDir are REMOVED file backends
-	// (Postgres-only Jam, metafore/books/architecture/usage/jam/serve.md). They are kept only so
+	// (Postgres-only Jam, the architecture book's serve.md). They are kept only so
 	// validateStorage can reject a config that still sets them.
 	Store            string `yaml:"store"`
 	IntercomLog      string `yaml:"intercom-log"`
@@ -99,11 +99,11 @@ type serveConfig struct {
 	// CredentialsFile is the protected supply file that resolves each demanded
 	// credential's strategy (value/command/global/mint). Empty => the XDG default
 	// (~/.config/jam/credentials.yml). Strategies never live in this serve
-	// config — see metafore/books/architecture/usage/jam/credentials.md.
+	// config — see the architecture book's credentials.md.
 	CredentialsFile string              `yaml:"credentials-file"`
 	Credentials     map[string]credSpec `yaml:"credentials"`
 	// SecretStores is the ordered list of stores that supply credentials
-	// (metafore/books/architecture/usage/jam/secret-stores.md). Empty => one
+	// (the architecture book's secret-stores.md). Empty => one
 	// file store, local, at credentials-file; set, it refuses credentials-file.
 	SecretStores []secretstore.Config `yaml:"secret-stores"`
 	// Pool, when set, enables the subscription-OAuth account pool: the anthropic
@@ -115,32 +115,32 @@ type serveConfig struct {
 
 	// Metrics, when set, serves the operator-attention exposition at /metrics
 	// on the broker listener, gated on a scrape token (a demanded credential).
-	// See metafore/books/architecture/usage/jam/monitoring.md.
+	// See the architecture book's monitoring.md.
 	Metrics *metricsConfig `yaml:"metrics"`
 	// SSH, when set, enables studio SSH collaboration: Jam's SSH user CA (an
 	// ed25519 private key, a demanded credential) issues short-lived certs
 	// that every raised studio's sshd trusts. Absent ⇒ SSH collaboration off.
-	// See metafore/books/architecture/usage/jam/serve.md.
+	// See the architecture book's serve.md.
 	SSH *sshConfig `yaml:"ssh"`
 	// Kits configures git access for kit sources: credentials by URL prefix.
 	// Absent ⇒ only anonymous public repos can be imported. See
-	// metafore/books/architecture/usage/jam/serve.md.
+	// the architecture book's serve.md.
 	Kits *kitsConfig `yaml:"kits"`
 	// Config names the config repo the Jam follows (config.github): git is
-	// the only source of its configuration. See metafore/books/architecture/usage/jam/serve.md and
+	// the only source of its configuration. See the architecture book's serve.md and
 	// config-git-sources.md.
 	Config *configRepoConfig `yaml:"config"`
-	// Blobs enables attachments: an S3-compatible bucket (metafore/books/architecture/usage/jam/attachments.md).
+	// Blobs enables attachments: an S3-compatible bucket (the architecture book's attachments.md).
 	Blobs *blobsConfig `yaml:"blobs"`
 	// Previews, when set, serves studio previews at <name>--<label>.<domain>
 	// (and the login host jam.<domain>) on the admin listener, with its own
 	// wildcard cert picked by SNI. Absent ⇒ previews off. See
-	// metafore/books/architecture/usage/jam/previews.md.
+	// the architecture book's previews.md.
 	Previews *previewsConfig `yaml:"previews"`
 	// Destinations, when set, serves destination endpoints that have a
 	// subdomain at <subdomain>.<domain> on the cove-facing listener, with
 	// their own wildcard cert picked by SNI. Absent ⇒ no endpoint may have a
-	// subdomain. See metafore/books/architecture/usage/jam/serve.md.
+	// subdomain. See the architecture book's serve.md.
 	Destinations *destinationsConfig `yaml:"destinations"`
 	OperatorAuth struct {
 		OIDC *struct {
@@ -184,7 +184,7 @@ type serveConfig struct {
 
 	// deprecated lists the {old, new} key pairs parseServeConfig folded from a
 	// deprecated alias (Harbor → Jam rename); serve warns once for each. See
-	// metafore/books/architecture/usage/jam/renamed-from-harbor.md.
+	// the architecture book's renamed-from-harbor.md.
 	deprecated [][2]string
 	// staleDestinations is set when destinations: was a list of destination
 	// definitions (destinationsConfig.list): ignored, and serve warns.
@@ -784,7 +784,7 @@ func (c serveConfig) storeFixHint(store string) string {
 			continue
 		}
 		if sc.Kind == secretstore.KindGCP {
-			return "check that project " + sc.Project + " is reachable and the Jam's account has the roles in metafore/books/architecture/usage/jam/secret-stores.md#setting-up-google-secret-manager on secrets " + sc.Prefix + "*"
+			return "check that project " + sc.Project + " is reachable and the Jam's account has the roles in the architecture book's secret-stores.md#setting-up-google-secret-manager on secrets " + sc.Prefix + "*"
 		}
 		return "fix the credentials file " + sc.FilePath(nil) + " so it loads (Jam reads it again within 10s)"
 	}
@@ -958,7 +958,7 @@ func (d *requisitionerConfig) pollInterval() string {
 	return d.PollInterval
 }
 
-const removedStorageHint = "Jam is Postgres-only: set store-postgres instead. To keep an existing file Jam's config, run `jam export` against it (on the old version) and `jam import` into the Postgres Jam (metafore/books/architecture/usage/jam/backup.md); squawk history and session events in the old files are not migrated"
+const removedStorageHint = "Jam is Postgres-only: set store-postgres instead. To keep an existing file Jam's config, run `jam export` against it (on the old version) and `jam import` into the Postgres Jam (the architecture book's backup.md); squawk history and session events in the old files are not migrated"
 
 // validateStorage requires store-postgres and rejects the removed file-backend
 // keys with a migration hint.
@@ -974,7 +974,7 @@ func (c serveConfig) validateStorage() error {
 		}
 	}
 	if c.StorePostgres == nil {
-		return requiredKeyError{key: "store-postgres", hint: " (Jam is Postgres-only; see metafore/books/architecture/usage/jam/serve.md)"}
+		return requiredKeyError{key: "store-postgres", hint: " (Jam is Postgres-only; see the architecture book's serve.md)"}
 	}
 	return nil
 }
@@ -1341,7 +1341,7 @@ func (c serveConfig) pluginCheckInterval() (time.Duration, error) {
 
 // errRuntimeLauncherRemoved refuses a config that still has runtime.launcher:
 // Studio Managers run studios now, so the block has no meaning left.
-var errRuntimeLauncherRemoved = errors.New("runtime.launcher was removed: Jam no longer runs studios itself. Run jam-colima next to Colima (metafore/books/architecture/usage/jam-colima/host.md) and set runtime.studio-managers: true. Studios the old launcher raised are dropped on startup and their standing sessions start fresh (metafore/books/architecture/usage/jam/studio-managers.md#retiring-the-in-process-launcher)")
+var errRuntimeLauncherRemoved = errors.New("runtime.launcher was removed: Jam no longer runs studios itself. Run jam-colima next to Colima (the architecture book's jam-colima/host.md) and set runtime.studio-managers: true. Studios the old launcher raised are dropped on startup and their standing sessions start fresh (the architecture book's studio-managers.md#retiring-the-in-process-launcher)")
 
 // parseServeConfig parses the serve config YAML, folding deprecated key
 // aliases into their new names (recorded in c.deprecated for serve to warn
@@ -1458,7 +1458,7 @@ func (c serveConfig) poolCredName() string {
 
 // credentialsFileHint is the shared tail for every "an inline secret is no longer
 // allowed here" error — it points the operator at the supply file + its doc.
-const credentialsFileHint = "supply its strategy in the jam credentials file (see metafore/books/architecture/usage/jam/credentials.md)"
+const credentialsFileHint = "supply its strategy in the jam credentials file (see the architecture book's credentials.md)"
 
 // validateCredentials enforces the demand/supply split: a serve-config
 // credentials: entry names a credential only; an inline command:/value: (the old

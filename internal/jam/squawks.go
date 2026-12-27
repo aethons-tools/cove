@@ -42,7 +42,7 @@ type Squawk struct {
 	// intercom.AskEvent).
 	Parts []intercom.Part `json:"parts,omitempty"`
 	// Quiet is set on a delivery the session's assistant kept from waking it
-	// (metafore/books/help/concepts/session-assistant.md#what-the-session-sees).
+	// (the help book's concepts/session-assistant.md#what-the-session-sees).
 	Quiet *QuietNote `json:"quiet,omitempty"`
 }
 
@@ -89,7 +89,7 @@ func (h *SquawksHandler) SetBoards(b *Boards) { h.brd = b }
 func (h *SquawksHandler) SetQuietNotes(q QuietNotes) { h.quiet = q }
 
 // BooksRoutes are the handlers of /squawks/books/
-// (metafore/books/architecture/usage/jam/books.md): the reading tools',
+// (the architecture book's books.md): the reading tools',
 // map_edit's, and the editing tools'. A nil
 // handler leaves its routes off: 404, or 503 for the reading and editing
 // tools'. With Map nil, POST /squawks/books/map falls through to the
@@ -251,7 +251,7 @@ func (h *SquawksHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // booksRoute serves /squawks/books{rest} for inst's project
-// (metafore/books/architecture/usage/jam/books.md).
+// (the architecture book's books.md).
 func (h *SquawksHandler) booksRoute(w http.ResponseWriter, r *http.Request, inst Instance, rest string) {
 	if h.books == nil {
 		http.Error(w, "books aren't kept on this jam", http.StatusServiceUnavailable)

@@ -13,7 +13,7 @@ import (
 	"github.com/aethons-tools/cove/internal/jam"
 )
 
-// The CI result (metafore/books/architecture/usage/jam/pr-watcher.md#the-ci-result,
+// The CI result (the architecture book's pr-watcher.md#the-ci-result,
 // as request COV-744 adds it): a PR's head commit's check runs and commit
 // statuses, or its GitLab pipeline, each counted as one of these, reduced to
 // one jam.CIResult.

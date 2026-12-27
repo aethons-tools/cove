@@ -1,9 +1,7 @@
 package userui
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -15,24 +13,16 @@ import (
 	"github.com/aethons-tools/cove/internal/books/anchors"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
-	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/signal"
 	"github.com/aethons-tools/cove/internal/signal/signaltest"
 )
 
-// The books API (metafore/books/architecture/usage/jam/books.md#the-books-api)
-// over an in-memory books.Store.
+// The books API (the architecture book's books.md, "The books API") over an
+// in-memory books.Store.
 
-const (
-	booksStart  = "---\nsummary: Start here.\n---\n# Signing in\n\nHello.\n\n:::mf-ins{req=COV-9}\nMore.\n:::\n"
-	booksNav    = "* [Signing in](start/signing-in.md)\n* [Glossary](glossary.md)\n"
-	booksReqYML = "title: \"Say more\"\nchangelog: \"More\"\n"
-)
-
-// booksEnv is the user area with proj's books imported at commit c1: the
-// help book (two pages, two navs, a png, an svg, and an html prototype) and
-// requests COV-9 (with a state, a mark in start/signing-in.md) and
-// COV-10 (none).
+// booksEnv is the user area with proj's books still on marks: the help book
+// (a page) at commit c1, which a project that hasn't converted keeps
+// read-only.
 func booksEnv(t *testing.T) (*env, jam.Participant, http.Handler) {
 	t.Helper()
 	e, p := fixture()
@@ -40,28 +30,15 @@ func booksEnv(t *testing.T) (*env, jam.Participant, http.Handler) {
 	proj, _ := e.st.GetProject("proj")
 	set := books.Set{Commit: "c1",
 		Books: []books.BookFiles{{
-			Book: books.Book{Name: "jam", Folder: "help", Label: "help/",
-				Config: []byte("name: jam\ntitle: Jam manual\nnav: [nav.md, more/nav.md, gone/nav.md]\n")},
-			Files: []books.File{
-				{Path: "start/signing-in.md", Data: []byte(booksStart)},
-				{Path: "glossary.md", Data: []byte("---\nid: terms\n---\n```\n# not a heading\n```\n# Glossary #\n")},
-				{Path: "nav.md", Data: []byte(booksNav)},
-				{Path: "more/nav.md", Data: []byte("* [Terms](../glossary.md)\n")},
-				{Path: "img/shot.png", Data: []byte{0x89, 'P', 'N', 'G'}},
-				{Path: "img/map.svg", Data: []byte(`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`)},
-				{Path: "proto/app.html", Data: []byte("<script>alert(1)</script>")},
-			},
+			Book:  books.Book{Name: "jam", Folder: "help", Label: "help/", Config: []byte("name: jam\ntitle: Jam manual\n")},
+			Files: []books.File{{Path: "glossary.md", Data: []byte("# Glossary\n")}, {Path: "img/shot.png", Data: []byte{0x89, 'P', 'N', 'G'}}},
 		}},
-		Requests: []books.Request{
-			{ID: "COV-9", Config: []byte(booksReqYML), Check: &status.Request{Ready: true},
-				Files: []books.File{{Path: "help/new.md", Data: []byte("# New\n")}, {Path: "help/img/new.png", Data: []byte("png")}}},
-			{ID: "COV-10", Config: []byte("title: \"Other\"\nchangelog: \"x\"\n")},
-		},
+		Requests: []books.Request{{ID: "COV-9", Config: []byte("title: \"Say more\"\nchangelog: \"More\"\n")}},
 	}
 	if _, err := st.Replace(t.Context(), string(proj.ID), set); err != nil {
 		t.Fatal(err)
 	}
-	e.Deps.Books = st
+	e.Deps.Books, e.Deps.Trees = st, st
 	return e, p, Handler(e.Deps, nil)
 }
 
@@ -71,103 +48,45 @@ func booksGet(h http.Handler, p jam.Participant, path string) *httptest.Response
 	return rec
 }
 
-func TestBooksView(t *testing.T) {
+// A project still on marks has no books to show: every route answers the
+// "aren't on the block model yet" conflict.
+func TestBooksRoutesOnMarks(t *testing.T) {
 	_, p, h := booksEnv(t)
-	v := decodeAs[BooksView](t, booksGet(h, p, "proj/books"))
-	want := BooksView{Model: "marks", Project: "proj", Commit: "c1",
-		Books: []BookEntry{{Folder: "help", Name: "jam", Title: "Jam manual", Label: "help/",
-			// book.yml's order; gone/nav.md isn't in the book.
-			Nav: []BookNav{{Path: "nav.md", Text: booksNav}, {Path: "more/nav.md", Text: "* [Terms](../glossary.md)\n"}},
-			Pages: []BookPageEntry{
-				{Path: "glossary.md", Label: "help/terms", Title: "Glossary"},
-				{Path: "start/signing-in.md", Label: "help/start/signing-in", Title: "Signing in"},
-			}}},
-		Requests: []BookRequestEntry{
-			{ID: "COV-10", Title: "Other"},
-			{ID: "COV-9", Title: "Say more", State: &BookCheck{Ready: true, Conflicts: []string{}, Stale: []BookStale{},
-				BlockedBy: []string{}, NotAfter: []string{}, DeadLinks: []string{}},
-				Pages: []string{"help/start/signing-in.md"}},
-		},
-	}
-	if !reflect.DeepEqual(v, want) {
-		t.Errorf("view =\n%+v\nwant\n%+v", v, want)
+	for _, path := range []string{"proj/books", "proj/books/requests/COV-9", "proj/books/help/files/img/shot.png"} {
+		rec := booksGet(h, p, path)
+		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "aren't on the block model yet") {
+			t.Errorf("GET %s = %d %s; want 409", path, rec.Code, rec.Body)
+		}
 	}
 }
 
-// removedHelp is a books store where a re-import removed the help book
-// between Books and its pages, and whose Files fails: the Books view reads
-// pages with Pages, not every file's bytes.
-type removedHelp struct{ books.Store }
-
-func (s removedHelp) Pages(ctx context.Context, project, folder string) ([]books.File, error) {
-	if folder == "help" {
-		return nil, books.ErrNotFound
-	}
-	return s.Store.Pages(ctx, project, folder)
-}
-
-func (removedHelp) Files(context.Context, string, string) ([]books.File, error) {
-	return nil, errors.New("Files read every file's bytes")
-}
-
-// A book removed while the Books view reads it is left out, not a 500.
-func TestBooksViewBookRemoved(t *testing.T) {
+// A project with no books in Jam lists none, so the app says so, and has no
+// request or file to read.
+func TestBooksRoutesWithNoBooks(t *testing.T) {
 	e, p, _ := booksEnv(t)
-	e.Deps.Books = removedHelp{e.Deps.Books}
-	rec := booksGet(Handler(e.Deps, nil), p, "proj/books")
+	empty := books.NewMem(anchors.StripMarks)
+	e.Deps.Books, e.Deps.Trees = empty, empty
+	h := Handler(e.Deps, nil)
+	rec := booksGet(h, p, "proj/books")
 	if rec.Code != http.StatusOK {
-		t.Fatalf("status %d: %s", rec.Code, rec.Body)
+		t.Fatalf("GET proj/books = %d %s; want 200", rec.Code, rec.Body)
 	}
-	v := decodeAs[BooksView](t, rec)
-	if len(v.Books) != 0 || len(v.Requests) != 2 {
-		t.Errorf("view = %+v; want no books and both requests", v)
+	var v TreeBooksView
+	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
+		t.Fatal(err)
 	}
-}
-
-func TestBooksViewEmpty(t *testing.T) {
-	e, p := fixture()
-	e.Deps.Books = books.NewMem(anchors.StripMarks)
-	rec := booksGet(Handler(e.Deps, nil), p, "proj/books")
-	v := decodeAs[BooksView](t, rec)
-	if v.Commit != "" || v.Books == nil || len(v.Books) != 0 || v.Requests == nil || len(v.Requests) != 0 {
-		t.Errorf("view = %+v, want empty lists", v)
+	if v.Books == nil || len(v.Books) != 0 || len(v.Pages) != 0 || len(v.Requests) != 0 {
+		t.Errorf("books = %+v; want empty lists", v)
 	}
-}
-
-func TestBookPage(t *testing.T) {
-	_, p, h := booksEnv(t)
-	for _, path := range []string{"proj/books/help/pages/start/signing-in.md", "proj/books/help/pages/start/signing-in"} {
-		v := decodeAs[BookPage](t, booksGet(h, p, path))
-		if v.Book != "help" || v.Path != "start/signing-in.md" || v.Label != "help/start/signing-in" || v.Title != "Signing in" {
-			t.Errorf("%s: page = %+v", path, v)
-		}
-		if v.Text != booksStart || v.AsIs != anchors.StripMarks(booksStart) || strings.Contains(v.AsIs, "mf-ins") {
-			t.Errorf("%s: text = %q, asIs = %q", path, v.Text, v.AsIs)
-		}
-		if len(v.Revisions) != 1 || v.Revisions[0].N != 1 || v.Revisions[0].Commit != "c1" || v.Revisions[0].At.IsZero() {
-			t.Errorf("%s: revisions = %+v", path, v.Revisions)
-		}
-		if len(v.Requests) != 1 || v.Requests[0].ID != "COV-9" || v.Requests[0].Title != "Say more" || !v.Requests[0].State.Ready {
-			t.Errorf("%s: requests = %+v, want COV-9 alone", path, v.Requests)
-		}
-	}
-	v := decodeAs[BookPage](t, booksGet(h, p, "proj/books/help/pages/glossary"))
-	if v.Requests == nil || len(v.Requests) != 0 || v.Title != "Glossary" {
-		t.Errorf("glossary = %+v", v)
-	}
-	for _, path := range []string{
-		"proj/books/help/pages/nowhere",
-		"proj/books/help/pages/nav.md", // a nav isn't a page
-		"proj/books/architecture/pages/glossary",
-	} {
+	for _, path := range []string{"proj/books/requests/COV-9", "proj/books/help/files/img/shot.png", "proj/books/pages/p1"} {
 		if rec := booksGet(h, p, path); rec.Code != http.StatusNotFound {
-			t.Errorf("%s = %d, want 404", path, rec.Code)
+			t.Errorf("GET %s = %d %s; want 404", path, rec.Code, rec.Body)
 		}
 	}
 }
 
 func TestBookFileHeaders(t *testing.T) {
-	_, p, h := booksEnv(t)
+	_, p, h, _ := treeBooksEnv(t)
 	for _, tc := range []struct {
 		path, typ, disp string
 	}{
@@ -191,29 +110,11 @@ func TestBookFileHeaders(t *testing.T) {
 	}
 }
 
-func TestBookRequest(t *testing.T) {
-	_, p, h := booksEnv(t)
-	v := decodeAs[BookRequest](t, booksGet(h, p, "proj/books/requests/COV-9"))
-	want := BookRequest{ID: "COV-9", Title: "Say more", Config: booksReqYML,
-		Files:     []BookRequestFile{{Path: "help/img/new.png"}, {Path: "help/new.md", Text: "# New\n"}},
-		State:     &BookCheck{Ready: true, Conflicts: []string{}, Stale: []BookStale{}, BlockedBy: []string{}, NotAfter: []string{}, DeadLinks: []string{}},
-		Lifecycle: "approved", Version: 1, Findings: []BookFinding{}, Moves: []string{}} // writing is off
-	if !reflect.DeepEqual(v, want) {
-		t.Errorf("request =\n%+v\nwant\n%+v", v, want)
-	}
-	if v := decodeAs[BookRequest](t, booksGet(h, p, "proj/books/requests/COV-10")); v.State != nil || v.Files == nil {
-		t.Errorf("COV-10 = %+v, want no state and an empty list", v)
-	}
-	if rec := booksGet(h, p, "proj/books/requests/COV-404"); rec.Code != http.StatusNotFound {
-		t.Errorf("unknown request = %d, want 404", rec.Code)
-	}
-}
-
 // A viewer who isn't a member of the project, an unknown project, and
 // books turned off are all 404 on every route.
 func TestBooksAPINotAMember(t *testing.T) {
 	e, p, h := booksEnv(t)
-	routes := []string{"/books", "/books/help/pages/glossary", "/books/help/files/img/shot.png", "/books/requests/COV-9"}
+	routes := []string{"/books", "/books/help/files/img/shot.png", "/books/requests/COV-9"}
 	stranger := p
 	stranger.Projects = nil
 	for _, r := range routes {
@@ -307,7 +208,7 @@ func booksWriteEnv(t *testing.T) (e *env, alice, bob jam.Participant, h http.Han
 	if _, err := units.Create(t.Context(), proj.ID, &jam.UnitRef{Connection: "con_lin", Key: "PROJ-1"}, false); err != nil {
 		t.Fatal(err)
 	}
-	e.Deps.BookRequests = &jam.BookRequests{Store: e.st, Books: e.Deps.Books, Units: units, Talk: e.Intercom}
+	e.Deps.BookRequests = &jam.BookRequests{Store: e.st, Books: e.Deps.Books, Trees: e.Deps.Trees, Units: units, Talk: e.Intercom}
 	return e, alice, bob, Handler(e.Deps, nil)
 }
 
@@ -334,70 +235,41 @@ func booksRefused(t *testing.T, rec *httptest.ResponseRecorder, status int, code
 	return r
 }
 
-func TestBookRequestWrites(t *testing.T) {
-	_, alice, bob, h := booksWriteEnv(t)
-	got := decodeAs[BookRequest](t, booksPost(h, bob, "proj/books/requests", `{"unit":"PROJ-1","title":"One","changelog":"Says one"}`))
-	if got.ID != "PROJ-1" || got.Lifecycle != "draft" || got.Version != 1 || got.Title != "One" {
-		t.Fatalf("create = %+v", got)
+// A project still on marks refuses every write: its books are read-only
+// until it converts.
+func TestBookRequestWritesOnMarks(t *testing.T) {
+	_, alice, _, h := booksWriteEnv(t)
+	for _, c := range []struct{ path, body string }{
+		{"proj/books/requests", `{"unit":"PROJ-1","title":"One","changelog":"x"}`},
+		{"proj/books/requests/COV-9/edit", `{"version":1,"ops":[{"op":"fields","title":"x"}]}`},
+		{"proj/books/requests/COV-9/propose", `{}`},
+		{"proj/books/requests/COV-9/approve", `{"version":1}`},
+		{"proj/books/requests/COV-9/apply", `{}`},
+		{"proj/books/requests/COV-9/remove", `{}`},
+	} {
+		r := booksRefused(t, booksPost(h, alice, c.path, c.body), http.StatusConflict, "conflict")
+		if !strings.Contains(r.Error, "aren't on the block model yet") {
+			t.Errorf("POST %s: refusal = %q", c.path, r.Error)
+		}
 	}
-	// Each answer has the moves its viewer may make: bob, its author, may
-	// edit, propose, and remove his draft; alice, a member and an approver,
-	// may too.
-	if !reflect.DeepEqual(got.Moves, []string{"edit", "propose", "remove"}) {
-		t.Errorf("bob's moves on his draft = %v", got.Moves)
-	}
-	if m := decodeAs[BookRequest](t, booksGet(h, alice, "proj/books/requests/PROJ-1")).Moves; !reflect.DeepEqual(m, []string{"edit", "propose", "remove"}) {
-		t.Errorf("alice's moves on bob's draft = %v", m)
-	}
-	if m := decodeAs[BookRequest](t, booksGet(h, bob, "proj/books/requests/COV-9")).Moves; !reflect.DeepEqual(m, []string{"edit"}) {
-		t.Errorf("bob's moves on an approved request = %v; want edit alone", m)
-	}
-	if m := decodeAs[BookRequest](t, booksGet(h, alice, "proj/books/requests/COV-9")).Moves; !reflect.DeepEqual(m, []string{"edit", "apply", "remove"}) {
-		t.Errorf("alice's moves on an approved request = %v", m)
-	}
-	booksRefused(t, booksPost(h, bob, "proj/books/requests", `{"unit":"PROJ-1","title":"Again","changelog":"x"}`), http.StatusConflict, "conflict")
-	booksRefused(t, booksPost(h, bob, "proj/books/requests", `{"unit":"PROJ-9","title":"None","changelog":"x"}`), http.StatusNotFound, "not_found")
+}
 
-	edit := `{"version":1,"ops":[{"op":"change","page":"help/glossary.md","find":"Glossary","text":"Terms"}]}`
-	if got := decodeAs[BookRequest](t, booksPost(h, bob, "proj/books/requests/PROJ-1/edit", edit)); got.Version != 2 {
-		t.Errorf("edit = %+v; want version 2", got)
-	}
-	if r := booksRefused(t, booksPost(h, bob, "proj/books/requests/PROJ-1/edit", edit), http.StatusConflict, "conflict"); r.Version != 2 {
-		t.Errorf("a stale edit's refusal = %+v; want version 2", r)
-	}
-	bad := `{"version":2,"ops":[{"op":"change","page":"help/glossary.md","find":"Nowhere","text":"x"}]}`
-	if r := booksRefused(t, booksPost(h, bob, "proj/books/requests/PROJ-1/edit", bad), http.StatusUnprocessableEntity, "refused"); !strings.Contains(r.Error, "op 1 (change)") {
-		t.Errorf("refusal = %q; want it to name the op", r.Error)
-	}
-
-	if got := decodeAs[BookRequest](t, booksPost(h, bob, "proj/books/requests/PROJ-1/propose", `{}`)); got.Lifecycle != "proposed" || !reflect.DeepEqual(got.Moves, []string{"edit"}) {
-		t.Errorf("propose = %+v; want bob left with edit alone", got)
-	}
-	if m := decodeAs[BookRequest](t, booksGet(h, alice, "proj/books/requests/PROJ-1")).Moves; !reflect.DeepEqual(m, []string{"edit", "approve", "remove"}) {
-		t.Errorf("alice's moves on a proposed request = %v", m)
-	}
-	booksRefused(t, booksPost(h, bob, "proj/books/requests/PROJ-1/approve", `{}`), http.StatusForbidden, "forbidden")
-	booksRefused(t, booksPost(h, alice, "proj/books/requests/PROJ-1/approve", `{}`), http.StatusBadRequest, "bad_request")
-	if r := booksRefused(t, booksPost(h, alice, "proj/books/requests/PROJ-1/approve", `{"version":1}`), http.StatusConflict, "conflict"); r.Version != 2 {
-		t.Errorf("approving a version not read = %+v; want version 2", r)
-	}
-	if got := decodeAs[BookRequest](t, booksPost(h, alice, "proj/books/requests/PROJ-1/approve", `{"version":2}`)); got.Lifecycle != "approved" {
-		t.Errorf("approve = %+v", got)
-	}
-	booksRefused(t, booksPost(h, bob, "proj/books/requests/PROJ-1/apply", `{}`), http.StatusForbidden, "forbidden")
-	if got := decodeAs[BookRequest](t, booksPost(h, alice, "proj/books/requests/PROJ-1/apply", `{}`)); got.Lifecycle != "applied" {
-		t.Errorf("apply = %+v", got)
-	}
-	page := decodeAs[BookPage](t, booksGet(h, alice, "proj/books/help/pages/glossary.md"))
-	if !strings.Contains(page.AsIs, "# Terms #") || len(page.Revisions) != 2 {
-		t.Errorf("glossary.md = %q, %d revisions; want PROJ-1 applied", page.AsIs, len(page.Revisions))
-	}
-
-	// Bob may remove only his own draft; alice, an approver, any open
-	// request.
-	booksRefused(t, booksPost(h, bob, "proj/books/requests/COV-10/remove", `{}`), http.StatusForbidden, "forbidden")
-	if got := decodeAs[BookRequest](t, booksPost(h, alice, "proj/books/requests/COV-10/remove", `{}`)); got.Lifecycle != "removed" {
-		t.Errorf("remove = %+v", got)
+// A project with no books in Jam refuses every write with the operator's
+// jam books put-book.
+func TestBookRequestWritesWithNoBooks(t *testing.T) {
+	e, alice, _, _ := booksWriteEnv(t)
+	empty := books.NewMem(anchors.StripMarks)
+	e.Deps.BookRequests.Trees = empty
+	e.Deps.Books, e.Deps.Trees = empty, empty
+	h := Handler(e.Deps, nil)
+	for _, c := range []struct{ path, body string }{
+		{"proj/books/requests", `{"unit":"PROJ-1","title":"One","changelog":"x"}`},
+		{"proj/books/requests/COV-9/propose", `{}`},
+	} {
+		r := booksRefused(t, booksPost(h, alice, c.path, c.body), http.StatusConflict, "conflict")
+		if !strings.Contains(r.Error, "jam books put-book") {
+			t.Errorf("POST %s: refusal = %q", c.path, r.Error)
+		}
 	}
 }
 
@@ -410,7 +282,6 @@ func TestBookRequestWritesRefused(t *testing.T) {
 	}
 	booksRefused(t, booksPost(h, alice, "proj/books/requests/COV-9/merge", `{}`), http.StatusNotFound, "not_found")
 	booksRefused(t, booksPost(h, alice, "other/books/requests", `{"unit":"PROJ-1","title":"x","changelog":"x"}`), http.StatusNotFound, "not_found")
-	booksRefused(t, booksPost(h, alice, "proj/books/requests/COV-9/propose", `{}`), http.StatusConflict, "conflict")
 	e.Deps.BookRequests = nil
 	booksRefused(t, booksPost(Handler(e.Deps, nil), alice, "proj/books/requests/COV-9/propose", `{}`), http.StatusServiceUnavailable, "unavailable")
 }

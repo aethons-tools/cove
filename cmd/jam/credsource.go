@@ -13,7 +13,7 @@ import (
 )
 
 // serveCredentials is the Credentials page's source
-// (metafore/books/architecture/usage/jam/ui-credentials.md): serve's secret
+// (the architecture book's ui-credentials.md): serve's secret
 // stores, and the credentials the serve config and the config repo demand.
 // It never returns a value.
 type serveCredentials struct {

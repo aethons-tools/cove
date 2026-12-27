@@ -16,7 +16,7 @@ import (
 	"github.com/aethons-tools/cove/internal/numfmt"
 )
 
-// The session view (metafore/books/architecture/usage/jam/session-view.md#header): a
+// The session view (the architecture book's session-view.md#header): a
 // session's conversation (its unit's log, or the viewer's dm with it) gains
 // a header — who it is, what it's doing, what it costs, quick actions — and
 // tabs for the pane beside the messages.

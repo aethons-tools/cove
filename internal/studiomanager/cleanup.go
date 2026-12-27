@@ -15,7 +15,7 @@ import (
 
 var _ client.HostCache = (*diskPolicy)(nil)
 
-// The disk policy's timings (metafore/books/architecture/usage/jam-colima/host.md#disk-cleanup).
+// The disk policy's timings (the architecture book's jam-colima/host.md#disk-cleanup).
 const (
 	// kitImageMinAge keeps kit images this young: one just prepared is
 	// about to be raised.

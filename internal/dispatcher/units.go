@@ -19,7 +19,7 @@ import (
 )
 
 // Units is a project's Requisitioner working from the units' state
-// (metafore/books/architecture/usage/jam/requisitioner.md#the-flow-per-poll,
+// (the architecture book's requisitioner.md#the-flow-per-poll,
 // as request COV-719 changes it): a pass reads only the UnitStore, and the
 // tracker adapter only for the comments of a unit it raises. A claim and a
 // raise failure are events on the unit, which the adapter pushes to the

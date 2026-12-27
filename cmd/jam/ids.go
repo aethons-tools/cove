@@ -11,7 +11,7 @@ import (
 	"github.com/aethons-tools/cove/internal/textesc"
 )
 
-// Ids on the command line (metafore/books/architecture/usage/jam/ids.md): an
+// Ids on the command line (the architecture book's ids.md): an
 // argument or flag that takes an id takes a short id too, which Jam resolves;
 // a table shows a thing by its name or short id, or by its full id under
 // --full-ids.

@@ -1,20 +1,10 @@
 package anchors
 
-// markapply.go: the marks model's as-is text (StripMarks), and applying and
-// removing a request (ApplyMarks, RemoveMarks), which settle its marks
-// (books-requests.md, "Marks"; books-lifecycle.md, "Applying"). Applying
-// keeps what each of the request's mf-ins holds and drops each of its
-// mf-del with what it holds; removing does the other. A block mark's lines
-// go with it, and a blank line keeps blocks apart where it was, as
-// protophor's apply did for its anchors, so that books converted from
-// protophor's format apply as they did.
+// markapply.go: the marks model's as-is text (StripMarks), which the
+// conversion to the block model reads (the architecture book's books-tree.md).
 
 import (
-	"fmt"
-	"maps"
-	"path"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 )
@@ -24,17 +14,6 @@ import (
 // indentation between a change's mf-del and its mf-ins go with the mf-ins,
 // so a change's as-is text is what its mf-del holds, in its place.
 func StripMarks(text string) string { return stripMarks(text, "") }
-
-// StripMarksPage is StripMarks for a page written out whole: a line that
-// taking a mark out leaves blank goes, and so does a blank line it would
-// leave next to another blank line or at either end of the page. A page converted from protophor's format comes out as
-// protophor's build wrote it before.
-func StripMarksPage(text string) string {
-	if strings.Contains(text, cutMark) {
-		return StripMarks(text)
-	}
-	return pageLines(stripMarks(text, cutMark), cutMark)
-}
 
 // stripMarks is StripMarks, with mark put where each cut was.
 func stripMarks(text, mark string) string {
@@ -127,14 +106,6 @@ func ownParent(marks []Mark, i int) int {
 		}
 	}
 	return -1
-}
-
-// settle returns text with request id's marks settled: with apply, each
-// mf-ins keeps what it holds and each mf-del goes with what it holds;
-// without, the other way round.
-func settle(text, id string, apply bool) string {
-	marks, _ := FindMarks(text)
-	return splice(text, settleEdits(text, marks, id, apply, -1))
 }
 
 // settleEdits returns the edits that settle request id's marks in text
@@ -266,145 +237,6 @@ func spliceSpan(text string, start, end int, edits []edit) string {
 	return splice(text[start:end], shifted)
 }
 
-// MarkResult is what ApplyMarks or RemoveMarks changes: the files under
-// metafore/books/ written (their new content, by path) and deleted; the
-// requests whose fields or new files change (a standing request emptied,
-// or another request's new page with this one's marks taken out), by id;
-// and the request dropped, which is the one applied or removed, unless
-// ApplyMarks kept it as standing.
-type MarkResult struct {
-	Written  map[string]string
-	Deleted  []string
-	Requests map[string]*MarkRequest
-	Dropped  string
-}
-
-// ApplyMarks lands request id in b: each of its mf-ins keeps what it holds
-// and each of its mf-del goes with what it holds; it sets, adds and deletes
-// the front-matter fields its front entries change, removes the pages in
-// removes, and puts the request's new files in the books. A standing
-// request stays, with no removes, front entries or new files left. It
-// refuses a request that Check doesn't give ready, or whose new file is
-// already in the books or needs a folder where the books hold a file.
-func ApplyMarks(b Books, id string) (MarkResult, error) {
-	res := analyzeMarks(b)
-	r := b.Requests[id]
-	if r == nil {
-		return MarkResult{}, refusal("apply", id, missingMarks(b, id))
-	}
-	reasons := notReadyMarks(res, id)
-	removes := map[string]bool{}
-	for _, rm := range r.Removes {
-		removes[rm.Page] = true
-	}
-	inBooks := func(p string) bool {
-		_, page := b.Pages[p]
-		_, file := b.Files[p]
-		return page || file
-	}
-	for _, p := range sortedKeys(r.Files) {
-		if inBooks(p) && !removes[p] {
-			reasons = append(reasons, fmt.Sprintf("its new file %s is already in the books", p))
-		}
-		for d := path.Dir(p); d != "."; d = path.Dir(d) {
-			if inBooks(d) && !removes[d] {
-				reasons = append(reasons, fmt.Sprintf("its new file %s needs a folder where the books have a file, %s", p, d))
-			}
-		}
-	}
-	if len(reasons) > 0 {
-		return MarkResult{}, refusal("apply", id, reasons...)
-	}
-	out := MarkResult{Written: map[string]string{}, Requests: map[string]*MarkRequest{}}
-	// A page it removes isn't edited first.
-	for _, p := range markedPages(res, id) {
-		if !removes[p] {
-			out.Written[p] = settle(b.Pages[p], id, true)
-		}
-	}
-	pages, entries := markFrontPages(r)
-	for _, p := range pages {
-		text, ok := out.Written[p]
-		if !ok {
-			text = b.Pages[p]
-		}
-		out.Written[p] = applyFront(text, entries[p])
-	}
-	for _, rm := range r.Removes {
-		out.Deleted = append(out.Deleted, rm.Page)
-		delete(out.Written, rm.Page)
-	}
-	for _, p := range sortedKeys(r.Files) {
-		out.Written[p] = r.Files[p]
-	}
-	if !r.Standing {
-		out.Dropped = id
-		return out, nil
-	}
-	kept := *r
-	kept.Removes, kept.Front, kept.Files = nil, nil, map[string]string{}
-	out.Requests[id] = &kept
-	return out, nil
-}
-
-// RemoveMarks drops request id from b: each of its mf-ins goes with what it
-// holds, and each of its mf-del keeps what it holds, in the pages and in
-// other requests' new pages, so the as-is text stays. It refuses a request
-// that another request lists in after, since that request's marks may be
-// in its text. A request whose request.yml can't be read can still be
-// removed.
-func RemoveMarks(b Books, id string) (MarkResult, error) {
-	if b.Requests[id] == nil && !b.Broken[id] {
-		return MarkResult{}, refusal("remove", id, missingMarks(b, id))
-	}
-	var later []string
-	for _, q := range sortedKeys(b.Requests) {
-		if slices.Contains(b.Requests[q].After, id) {
-			later = append(later, q)
-		}
-	}
-	if len(later) > 0 {
-		verb := "is"
-		if len(later) > 1 {
-			verb = "are"
-		}
-		return MarkResult{}, refusal("remove", id, fmt.Sprintf("%s %s after it", strings.Join(later, ", "), verb))
-	}
-	res := analyzeMarks(b)
-	out := MarkResult{Written: map[string]string{}, Requests: map[string]*MarkRequest{}, Dropped: id}
-	for _, p := range markedPages(res, id) {
-		out.Written[p] = settle(b.Pages[p], id, false)
-	}
-	for _, m := range res.marks {
-		q := m.place.Req
-		if m.Req != id || q == "" || q == id {
-			continue
-		}
-		r := out.Requests[q]
-		if r == nil {
-			copied := *b.Requests[q]
-			copied.Files = maps.Clone(copied.Files)
-			r = &copied
-			out.Requests[q] = r
-		}
-		r.Files[m.place.Page] = settle(b.Requests[q].Files[m.place.Page], id, false)
-	}
-	return out, nil
-}
-
-// markedPages returns the pages, by their paths, that hold a mark of
-// request id, sorted.
-func markedPages(res markAnalysis, id string) []string {
-	var out []string
-	for _, m := range res.marks {
-		if m.Req == id && m.place.Req == "" && !slices.Contains(out, m.place.Page) {
-			out = append(out, m.place.Page)
-		}
-	}
-	sort.Strings(out)
-	return out
-}
-
 // markFrontPages returns the pages r's front entries change, in the order
 // first named, each with its entries.
 func markFrontPages(r *MarkRequest) ([]string, map[string][]FrontEntry) {
@@ -417,49 +249,4 @@ func markFrontPages(r *MarkRequest) ([]string, map[string][]FrontEntry) {
 		by[f.Page] = append(by[f.Page], FrontEntry{Page: f.Page, Field: f.Field, Text: f.Text})
 	}
 	return pages, by
-}
-
-// missingMarks says why there's no request id to take.
-func missingMarks(b Books, id string) string {
-	if b.Broken[id] {
-		return "its " + RequestYML + " can't be read"
-	}
-	return fmt.Sprintf("there's no open request %s", id)
-}
-
-// notReadyMarks lists why ApplyMarks may not take request id, from its
-// state.
-func notReadyMarks(res markAnalysis, id string) []string {
-	s := res.states[id]
-	var reasons []string
-	var errors []string
-	for _, p := range res.problems {
-		if p.Level == "error" && p.Req == id {
-			errors = append(errors, p.Message)
-		}
-	}
-	if len(errors) > 0 {
-		reasons = append(reasons, "it has format errors: "+strings.Join(errors, ", "))
-	}
-	if len(s.Conflicts) > 0 {
-		reasons = append(reasons, "it's in conflict with "+strings.Join(s.Conflicts, ", "))
-	}
-	for _, x := range s.Stale {
-		if x.Field != "" {
-			reasons = append(reasons, fmt.Sprintf("its front entry for %s in %s is stale: the field has changed or is gone", x.Field, x.Page))
-		} else {
-			reasons = append(reasons, fmt.Sprintf("the page it removes, %s, has changed or is gone", x.Page))
-		}
-	}
-	if len(s.BlockedBy) > 0 {
-		reasons = append(reasons, fmt.Sprintf("it's after %s, still open", strings.Join(s.BlockedBy, ", ")))
-	}
-	if n := len(s.NotAfter); n > 0 {
-		them := "it"
-		if n > 1 {
-			them = "them"
-		}
-		reasons = append(reasons, fmt.Sprintf("its marks are in text %s adds, but it isn't after %s", strings.Join(s.NotAfter, ", "), them))
-	}
-	return reasons
 }

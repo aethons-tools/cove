@@ -15,7 +15,7 @@ import (
 )
 
 // A unit of work's record and its events, read by its issue key or its id
-// (metafore/books/architecture/usage/jam/work-units.md#api and
+// (the architecture book's work-units.md#api and
 // work-unit-stream.md#events-api), from the units store alone.
 
 const (
@@ -196,7 +196,7 @@ func (h *handler) unitSpec(ctx context.Context, st jam.UnitState) *WorkSpec {
 	if h.d.Books == nil {
 		return nil
 	}
-	rq, ok, err := jam.UnitSpec(ctx, jam.ModelRequests{Marks: h.d.Books, Trees: h.d.Trees}, st)
+	rq, ok, err := jam.UnitSpec(ctx, jam.ModelRequests{Trees: h.d.Trees}, st)
 	if err != nil {
 		h.lg.Warn("work API: books store failed", "unit", st.ID, "err", err)
 		return nil
@@ -204,7 +204,7 @@ func (h *handler) unitSpec(ctx context.Context, st jam.UnitState) *WorkSpec {
 	if !ok {
 		return nil
 	}
-	spec := &WorkSpec{ID: rq.ID, Title: requestEntry(rq).Title, State: string(rq.State), Version: rq.Version, Changes: []tree.Change{}}
+	spec := &WorkSpec{ID: rq.ID, Title: requestTitle(rq), State: string(rq.State), Version: rq.Version, Changes: []tree.Change{}}
 	if proj, ok := h.d.Store.GetProject(string(st.Project)); ok {
 		if model, err := jam.BooksModel(ctx, h.d.Trees, string(proj.ID)); err == nil && model == books.ModelTree {
 			if snap, err := h.readTree(ctx, proj); err != nil {

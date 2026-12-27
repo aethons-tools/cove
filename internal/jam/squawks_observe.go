@@ -14,7 +14,7 @@ import (
 	"github.com/aethons-tools/cove/internal/jam/sessionevents"
 )
 
-// The observe endpoints (metafore/books/architecture/usage/jam/session-observe.md):
+// The observe endpoints (the architecture book's session-observe.md):
 // a session whose role has scope.observe reads other sessions, read-only —
 // the listing, a session's activity, its streams and their events. Every
 // route is a GET; nothing here writes to the intercom or the session store.

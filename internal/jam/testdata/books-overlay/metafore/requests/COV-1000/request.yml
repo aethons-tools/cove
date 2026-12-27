@@ -1,4 +1,0 @@
-title: Improve ADR 0001
-changelog: Updated the prerequisites for ADR 0001
-removes:
-  architecture/old.md: 35aef71f79af48cb8fd75eac309bbd2d0be484399e68128e4f2039af68abf4fb

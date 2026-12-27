@@ -5,7 +5,7 @@ package anchors
 // marked as overlay.go says: the text a request adds as
 // ::overlay{kind=new} blocks or :overlay[…] text, and the blocks it
 // removes as ::overlay{kind=old}. A change shows only its new text, as
-// protophor's overlay showed one. The other requests' marks stay as they
+// the book build's overlay showed one. The other requests' marks stay as they
 // are.
 
 import (
@@ -18,14 +18,6 @@ import (
 // the requests in their after with them.
 func OverlayMarks(b Books, ids []string) *Overlaid {
 	return overlayOnMarks(b, ids)
-}
-
-// OverlayAllMarks returns b's pages with every request that can be applied
-// applied: one in conflict is left out, and so is any request after one
-// left out.
-func OverlayAllMarks(b Books) *Overlaid {
-	ids := sortedKeys(b.Requests)
-	return overlayOnMarks(b, append(ids, sortedKeys(b.Broken)...))
 }
 
 func overlayOnMarks(b Books, ids []string) *Overlaid {

@@ -21,23 +21,39 @@ import (
 // The books API over a project on the block model: trees, edits and their
 // change lists (books-lifecycle.md, "The books API").
 
-// isTree reports whether proj's books are on the block model, answering 500
-// itself when the store fails.
-func (h *handler) isTree(w http.ResponseWriter, ctx context.Context, proj jam.Project) (bool, bool) {
+// booksModel is proj's books model (jam.BooksModel), answering 500 itself
+// when the store fails.
+func (h *handler) booksModel(w http.ResponseWriter, ctx context.Context, proj jam.Project) (string, bool) {
 	model, err := jam.BooksModel(ctx, h.d.Trees, string(proj.ID))
 	if err != nil {
 		h.booksFailed(w, proj.Name, "books", err)
-		return false, false
+		return "", false
 	}
-	return model == books.ModelTree, true
+	return model, true
 }
 
-// onTreeConflict answers a marks-only route on a project on the block model.
-func onTreeConflict(w http.ResponseWriter, use string) {
-	writeAPIError(w, http.StatusConflict, "conflict", "this project's books are on the block model: "+use)
+// notTreeRead answers a read route over a project not on the block model:
+// 404 (no such what) for a project with no books in Jam, else notTreeConflict.
+func notTreeRead(w http.ResponseWriter, model, what string) {
+	if model == jam.ModelNone {
+		writeAPIError(w, http.StatusNotFound, "not_found", "no such "+what)
+		return
+	}
+	notTreeConflict(w)
 }
 
-// notTreeConflict answers a route that needs the block model on a project that isn't on it.
+// notTreeWrite answers a request write to a project not on the block model:
+// 409 with the jam books put-book guidance for a project with no books in
+// Jam, else notTreeConflict.
+func notTreeWrite(w http.ResponseWriter, model string) {
+	if model == jam.ModelNone {
+		writeAPIError(w, http.StatusConflict, "conflict", jam.NoBooksText)
+		return
+	}
+	notTreeConflict(w)
+}
+
+// notTreeConflict answers a route that needs the block model on a project still on marks.
 func notTreeConflict(w http.ResponseWriter) {
 	writeAPIError(w, http.StatusConflict, "conflict", "this project's books aren't on the block model yet")
 }
@@ -138,12 +154,12 @@ func (h *handler) apiBookTreePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	isTree, ok := h.isTree(w, ctx, proj)
+	model, ok := h.booksModel(w, ctx, proj)
 	if !ok {
 		return
 	}
-	if !isTree {
-		notTreeConflict(w)
+	if model != books.ModelTree {
+		notTreeRead(w, model, "page")
 		return
 	}
 	snap, err := h.readTree(ctx, proj)

@@ -30,7 +30,7 @@ type FrontEntry struct {
 
 // parseYAML returns the document's root node (nil when it is empty), or why
 // it isn't one valid YAML document. A key twice in a mapping is invalid, as
-// the yaml package protophor uses has it.
+// the book build's yaml package has it.
 //
 // The yaml package reads YAML 1.2, yaml.v3 YAML 1.1 with some of 1.2, and
 // yaml.v3 refuses or misreads some text the yaml package reads, which

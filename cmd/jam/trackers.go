@@ -381,5 +381,5 @@ func checkLegacyRequisitioner(st roleReader, dc *requisitionerConfig) error {
 // runtime.requisitioner block.
 func legacyRequisitionerWarning(dc *requisitionerConfig) string {
 	p := requisitionerProject(dc)
-	return fmt.Sprintf("runtime.requisitioner is deprecated: it is read as project %q's requisitioner block; move it into projects/%s/project.yml without its project field (see metafore/books/architecture/usage/jam/requisitioner-config.md#the-old-runtimerequisitioner-block)", p, p)
+	return fmt.Sprintf("runtime.requisitioner is deprecated: it is read as project %q's requisitioner block; move it into projects/%s/project.yml without its project field (see the architecture book's requisitioner-config.md#the-old-runtimerequisitioner-block)", p, p)
 }

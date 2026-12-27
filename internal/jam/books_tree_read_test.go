@@ -194,14 +194,3 @@ func TestTreeSpecRead(t *testing.T) {
 		t.Errorf("spec = %+v", got)
 	}
 }
-
-func TestMarksBookReadRefusesIDs(t *testing.T) {
-	f := newBooksReadFixture(t)
-	rec := f.get("/pages/architecture/plan.md?ids=1")
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "this project's books aren't on the block model yet") {
-		t.Errorf("ids on marks = %d %s", rec.Code, rec.Body)
-	}
-	if rec := f.get("/pages/architecture/plan.md"); rec.Code != http.StatusOK {
-		t.Errorf("without ids = %d", rec.Code)
-	}
-}

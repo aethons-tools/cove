@@ -138,7 +138,7 @@ export interface OperatorNotes {
   html: string;
 }
 /**
- * AppTokenRow is one of a user's app tokens (metafore/books/architecture/usage/jam/app-tokens.md).
+ * AppTokenRow is one of a user's app tokens (the architecture book's app-tokens.md).
  */
 export interface AppTokenRow {
   id: string;
@@ -1778,7 +1778,7 @@ export interface DispatchStatesSave {
 }
 /**
  * CredentialsResponse is GET /app/admin/api/credentials
- * (metafore/books/architecture/usage/jam/ui-credentials.md): the secret
+ * (the architecture book's ui-credentials.md): the secret
  * stores in the order Jam asks them, and every credential, sorted by name.
  * It never holds a value.
  */

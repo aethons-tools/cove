@@ -13,7 +13,7 @@ import (
 )
 
 // The rail's sections, Me, Work, Agents, and History, and the per-user saved
-// order of Me and Agents (metafore/books/architecture/usage/jam/rail-api.md).
+// order of Me and Agents (the architecture book's rail-api.md).
 
 // railSections fills r's sections for viewer p from their channels (chs:
 // jam.UserChannels) and History (legacy), with selectedID the open

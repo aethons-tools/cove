@@ -1,7 +1,9 @@
 package jam
 
 // books_model.go: which model a project's books are on (marks or the block
-// model), and the request reads and moves that follow it.
+// model), and the request reads and moves that follow it. Only the block
+// model has requests: a project still on marks is read-only until it
+// converts, and has no request or spec.
 
 import (
 	"context"
@@ -16,14 +18,18 @@ import (
 // treeIDBatch is how many node ids newTreeIDs takes from the project's counter at a time.
 const treeIDBatch = 64
 
-// BooksModel is project's books model: books.ModelMarks when trees is nil or the project has no book set.
+// ModelNone is BooksModel's answer for a project with no books in Jam: no book set, or no tree store.
+const ModelNone = "none"
+
+// BooksModel is project's books model: books.ModelTree, books.ModelMarks (a project that hasn't converted), or
+// ModelNone when trees is nil or the project has no book set.
 func BooksModel(ctx context.Context, trees books.TreeReader, project string) (string, error) {
 	if trees == nil {
-		return books.ModelMarks, nil
+		return ModelNone, nil
 	}
 	m, err := trees.Model(ctx, project)
 	if errors.Is(err, books.ErrNotFound) {
-		return books.ModelMarks, nil
+		return ModelNone, nil
 	}
 	if err != nil {
 		return "", err
@@ -34,14 +40,26 @@ func BooksModel(ctx context.Context, trees books.TreeReader, project string) (st
 // errNotTree is the 409 for a route or field that needs a project on the block model.
 var errNotTree = refuseRequest(http.StatusConflict, "%s", errNotTreeText)
 
-// onTree is the 409 for a marks-only route on a project on the block model.
-func onTree(use string) *BookRequestError {
-	return refuseRequest(http.StatusConflict, "this project's books are on the block model: %s", use)
+// NoBooksText is the refusal for a write to a project with no books in Jam (ModelNone).
+const NoBooksText = "this project has no books in Jam yet: an operator starts them with jam books put-book"
+
+// errNoBooks is the 409 for a request write to project p, which has no books in Jam.
+func errNoBooks(p Project) error {
+	return refuseRequest(http.StatusConflict, "project %s has no books in Jam yet: an operator starts them with jam books put-book", p.Name)
 }
 
-// ModelRequests reads and moves a project's requests from the store its model names.
+// errModelWrite is the refusal for a write to p's requests when its model isn't the block model: errNoBooks for a
+// project with no books, else errNotTree.
+func errModelWrite(p Project, model string) error {
+	if model == ModelNone {
+		return errNoBooks(p)
+	}
+	return errNotTree
+}
+
+// ModelRequests reads and moves a project's requests from the block model's store. A project not on it has none
+// (books.ErrNotFound).
 type ModelRequests struct {
-	Marks RequestMover
 	Trees books.TreeStore
 }
 
@@ -54,42 +72,42 @@ func (m ModelRequests) onTree(ctx context.Context, project string) (bool, error)
 func (m ModelRequests) Request(ctx context.Context, project, id string) (books.Request, error) {
 	if t, err := m.onTree(ctx, project); err != nil {
 		return books.Request{}, err
-	} else if t {
-		tr, err := m.Trees.TreeRequest(ctx, project, id)
-		if err != nil {
-			return books.Request{}, err
-		}
-		return TreeRequestAsRequest(tr), nil
+	} else if !t {
+		return books.Request{}, books.ErrNotFound
 	}
-	return m.Marks.Request(ctx, project, id)
+	tr, err := m.Trees.TreeRequest(ctx, project, id)
+	if err != nil {
+		return books.Request{}, err
+	}
+	return TreeRequestAsRequest(tr), nil
 }
 
 // Spec implements RequestReader.
 func (m ModelRequests) Spec(ctx context.Context, project, unit string) (books.Request, error) {
 	if t, err := m.onTree(ctx, project); err != nil {
 		return books.Request{}, err
-	} else if t {
-		tr, err := m.Trees.TreeSpec(ctx, project, unit)
-		if err != nil {
-			return books.Request{}, err
-		}
-		return TreeRequestAsRequest(tr), nil
+	} else if !t {
+		return books.Request{}, books.ErrNotFound
 	}
-	return m.Marks.Spec(ctx, project, unit)
+	tr, err := m.Trees.TreeSpec(ctx, project, unit)
+	if err != nil {
+		return books.Request{}, err
+	}
+	return TreeRequestAsRequest(tr), nil
 }
 
 // SetRequestState implements RequestMover.
 func (m ModelRequests) SetRequestState(ctx context.Context, project, id string, s books.State) (books.Request, error) {
 	if t, err := m.onTree(ctx, project); err != nil {
 		return books.Request{}, err
-	} else if t {
-		tr, err := m.Trees.SetTreeRequestState(ctx, project, id, s)
-		if err != nil {
-			return books.Request{}, err
-		}
-		return TreeRequestAsRequest(tr), nil
+	} else if !t {
+		return books.Request{}, books.ErrNotFound
 	}
-	return m.Marks.SetRequestState(ctx, project, id, s)
+	tr, err := m.Trees.SetTreeRequestState(ctx, project, id, s)
+	if err != nil {
+		return books.Request{}, err
+	}
+	return TreeRequestAsRequest(tr), nil
 }
 
 // TreeRequestAsRequest is tr as the marks-shaped readers take it: ID, Unit, State, Version, Author, Check, Findings, and a Config that
@@ -150,4 +168,4 @@ func (s *BookRequests) model(ctx context.Context, p Project) (string, error) {
 }
 
 // specs reads and moves requests from the store p's model names.
-func (s *BookRequests) specs() ModelRequests { return ModelRequests{Marks: s.Books, Trees: s.Trees} }
+func (s *BookRequests) specs() ModelRequests { return ModelRequests{Trees: s.Trees} }

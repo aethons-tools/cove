@@ -106,7 +106,7 @@ type Store interface {
 }
 
 // ShortIDs reads the short ids of blobs and boards
-// (metafore/books/architecture/usage/jam/ids.md#short-ids): CreateBlob and
+// (the architecture book's ids.md#short-ids): CreateBlob and
 // CreateBoard number each in its kind, in the same step, and a number is
 // never reused. ResolveID takes a blob's or board's short id and returns its
 // full id; ShortID goes the other way. Either is ErrNoShortID when no blob or

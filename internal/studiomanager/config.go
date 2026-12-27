@@ -22,7 +22,7 @@ import (
 	"github.com/aethons-tools/cove/internal/legacynames"
 )
 
-// Config is the jam-colima config file (metafore/books/architecture/usage/jam-colima/host.md).
+// Config is the jam-colima config file (the architecture book's jam-colima/host.md).
 type Config struct {
 	Name       string        `yaml:"name"`        // required; jam.ValidManagerName, not "local"
 	JamAddr    string        `yaml:"jam-addr"`    // required host:port of Jam's cove-facing TLS listener

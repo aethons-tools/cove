@@ -5,7 +5,7 @@
 // assistant session event of the session, and every failure (a timeout, a
 // transport or provider error, an answer the duty can't parse) is an error,
 // never a guess, so a duty fails open. It never logs a credential or a
-// message body. See metafore/books/architecture/usage/jam/session-assistant.md.
+// message body. See the architecture book's session-assistant.md.
 package assistant
 
 import (

@@ -23,7 +23,7 @@ import (
 	"github.com/aethons-tools/cove/internal/tracker"
 )
 
-// The status view's API (metafore/books/architecture/usage/jam/status-view.md):
+// The status view's API (the architecture book's status-view.md):
 // GET api/projects/{project}/status over a fake board and an in-memory
 // books store.
 
@@ -56,34 +56,15 @@ const statusMapJSON = `{"title":"Jam","districts":[
  {"id":"process","name":"Process","at":[0,5],"size":[2,2],"height":1,"outside":true,"teams":["AET"],"pages":[]}],
  "links":[["intercom","books"]]}`
 
-// statusSet is proj's import: the map, the architecture book (labeled
-// arch/) with book-build.md, a page whose front matter names its id, and
-// one with no heading, a second book that also has arch/book-build, and
-// requests COV-3 (conflicts), COV-2 (ready) and COV-8 (no state).
+// statusSet is proj's marks set: the map, and nothing else a status view
+// reads (a project still on marks has no requests or pages there).
 func statusSet(t *testing.T) books.Set {
 	t.Helper()
 	var m status.Map
 	if err := json.Unmarshal([]byte(statusMapJSON), &m); err != nil {
 		t.Fatal(err)
 	}
-	return books.Set{Commit: "c1", Map: &m,
-		Books: []books.BookFiles{
-			{Book: books.Book{Name: "jam", Folder: "architecture", Label: "arch/", Config: []byte("name: jam\n")},
-				Files: []books.File{
-					{Path: "book-build.md", Data: []byte("# The book build\n\nHow it builds.\n")},
-					{Path: "usage/jam/session card.md", Data: []byte("---\nid: usage/jam/session-card\n---\n# Session cards\n")},
-					{Path: "untitled.md", Data: []byte("No heading.\n")},
-					{Path: "nav.md", Data: []byte("* [Build](book-build.md)\n")},
-				}},
-			{Book: books.Book{Name: "copy", Folder: "zcopy", Label: "arch/", Config: []byte("name: copy\n")},
-				Files: []books.File{{Path: "book-build.md", Data: []byte("# Another book build\n")}}},
-		},
-		Requests: []books.Request{
-			{ID: "COV-3", Config: []byte("title: x\n"), Check: &status.Request{Conflicts: []string{"COV-9"}}},
-			{ID: "COV-2", Config: []byte("title: x\n"), Check: &status.Request{Ready: true}},
-			{ID: "COV-8", Config: []byte("title: x\n")},
-		},
-	}
+	return books.Set{Commit: "c1", Map: &m}
 }
 
 // statusIssues is a board: one ticket per status, a canceled one, and one
@@ -118,7 +99,7 @@ func statusEnv(t *testing.T, src StatusSource, set *books.Set) (*env, jam.Partic
 			t.Fatal(err)
 		}
 	}
-	e.Deps.Books = st
+	e.Deps.Books, e.Deps.Trees = st, st
 	var logs bytes.Buffer
 	return e, p, &logs, Handler(e.Deps, slog.New(slog.NewTextHandler(&logs, nil)))
 }
@@ -157,7 +138,7 @@ func TestStatusAPI(t *testing.T) {
 	}
 	// Canceled COV-6 and COV-7, done before the window, aren't shown.
 	want := []row{
-		{"COV-1", "done", "intercom"}, {"COV-2", "ready", "books"}, {"COV-3", "waiting", status.Unplaced},
+		{"COV-1", "done", "intercom"}, {"COV-2", "ready", "books"}, {"COV-3", "ready", status.Unplaced},
 		{"COV-4", "blocked", status.Unplaced}, {"COV-5", "plan", status.Unplaced},
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -167,29 +148,16 @@ func TestStatusAPI(t *testing.T) {
 	for _, tk := range v.Tickets {
 		byID[tk.Identifier] = tk
 	}
-	// The first book by folder has arch/book-build; arch/nowhere is in no
-	// book, so it has no URL.
-	wantPages := []StatusPage{
-		{Label: "arch/book-build", Title: "The book build", URL: "/app/user/p/proj/books/architecture/book-build"},
-		{Label: "arch/nowhere", Title: "arch/nowhere"},
-	}
+	// A project still on marks has no pages to link: each label stands as written.
+	wantPages := []StatusPage{{Label: "arch/book-build", Title: "arch/book-build"}, {Label: "arch/nowhere", Title: "arch/nowhere"}}
 	if got := byID["COV-2"].Pages; !reflect.DeepEqual(got, wantPages) {
 		t.Errorf("COV-2 pages = %+v\nwant %+v", got, wantPages)
-	}
-	// A page's label is its front matter's id when it has one, and its
-	// path is escaped; a page with no heading keeps its label as its title.
-	wantPages = []StatusPage{
-		{Label: "arch/usage/jam/session-card", Title: "Session cards", URL: "/app/user/p/proj/books/architecture/usage/jam/session%20card"},
-		{Label: "arch/untitled", Title: "arch/untitled", URL: "/app/user/p/proj/books/architecture/untitled"},
-	}
-	if got := byID["COV-1"].Pages; !reflect.DeepEqual(got, wantPages) {
-		t.Errorf("COV-1 pages = %+v\nwant %+v", got, wantPages)
 	}
 	if got := byID["COV-2"].WaitsOn; len(got) != 0 {
 		t.Errorf("COV-2 waits on %v, want nothing", got)
 	}
-	if got := byID["COV-3"].WaitsOn; !reflect.DeepEqual(got, []string{"request: conflict"}) {
-		t.Errorf("COV-3 waits on %v", got)
+	if got := byID["COV-3"].WaitsOn; len(got) != 0 {
+		t.Errorf("COV-3 waits on %v, want nothing: a marks project has no requests", got)
 	}
 	if got := byID["COV-4"].WaitsOn; !reflect.DeepEqual(got, []string{"AET-7 (In Review)"}) {
 		t.Errorf("COV-4 waits on %v", got)
@@ -467,45 +435,6 @@ func TestStatusViewParentRequest(t *testing.T) {
 	}
 }
 
-// removedBook is a books store where a re-import removed the architecture
-// book between Books and its pages, and whose Files fails: the status view
-// reads pages with Pages, not every file's bytes.
-type removedBook struct{ books.Store }
-
-func (s removedBook) Pages(ctx context.Context, project, folder string) ([]books.File, error) {
-	if folder == "architecture" {
-		return nil, books.ErrNotFound
-	}
-	return s.Store.Pages(ctx, project, folder)
-}
-
-func (removedBook) Files(context.Context, string, string) ([]books.File, error) {
-	return nil, errors.New("Files read every file's bytes")
-}
-
-// A book removed while the status view reads it is left out, not a 500.
-func TestStatusAPIBookRemoved(t *testing.T) {
-	set := statusSet(t)
-	e, p, _, _ := statusEnv(t, &fakeStatus{board: &fakeBoard{issues: statusIssues(time.Now())}, ownTeam: "COV"}, &set)
-	e.Deps.Books = removedBook{e.Deps.Books}
-	rec := getStatus(Handler(e.Deps, slog.New(slog.DiscardHandler)), p, "proj")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status %d: %s", rec.Code, rec.Body)
-	}
-	v := decodeAs[StatusView](t, rec)
-	want := []StatusPage{
-		{Label: "arch/book-build", Title: "Another book build", URL: "/app/user/p/proj/books/zcopy/book-build"},
-		{Label: "arch/nowhere", Title: "arch/nowhere"},
-	}
-	i := slices.IndexFunc(v.Tickets, func(tk StatusTicket) bool { return tk.Identifier == "COV-2" })
-	if i < 0 {
-		t.Fatalf("tickets = %+v; want COV-2", v.Tickets)
-	}
-	if got := v.Tickets[i].Pages; !reflect.DeepEqual(got, want) {
-		t.Errorf("COV-2 pages = %+v\nwant %+v", got, want)
-	}
-}
-
 // A sub-issue whose parent unit is in another project waits on the parent's
 // draft request, read from the parent's project, as the Requisitioner holds
 // it (jam.ParentRequest).
@@ -516,13 +445,7 @@ func TestStatusAPIParentInAnotherProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	other, _ := e.st.GetProject("other")
-	set := books.Set{Commit: "c1", Requests: []books.Request{{ID: "OTH-10", Config: []byte("title: x\n")}}}
-	if _, err := e.Deps.Books.Replace(t.Context(), string(other.ID), set); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.Deps.Books.SetRequestState(t.Context(), string(other.ID), "OTH-10", books.Proposed); err != nil {
-		t.Fatal(err)
-	}
+	switchTree(t, e.Deps.Books.(*books.Mem), string(other.ID), books.TreeRequest{ID: "OTH-10", Title: "x", Changelog: "x", State: books.Proposed, Version: 1})
 	board.issues = []tracker.BoardIssue{
 		{Identifier: "COV-1", Role: tracker.RoleReady, Team: "COV", Parent: "OTH-10", ParentProject: string(other.ID)},
 		{Identifier: "COV-2", Role: tracker.RoleReady, Team: "COV", Parent: "OTH-11", ParentProject: string(other.ID)}, // its parent has no request
@@ -566,24 +489,16 @@ func TestStatusHeldBySpecs(t *testing.T) {
 	}
 	spec := func(project ident.ID, id string, state books.State) {
 		t.Helper()
-		if _, err := st.Replace(ctx, string(project), books.Set{Commit: "c1", Requests: []books.Request{{ID: id, Config: []byte("title: x\nchangelog: x\n")}}}); err != nil {
-			t.Fatal(err)
-		}
-		if state == books.Approved { // as Replace imports it
-			return
-		}
-		if _, err := st.SetRequestState(ctx, string(project), id, state); err != nil {
-			t.Fatal(err)
-		}
+		switchTree(t, st, string(project), books.TreeRequest{ID: id, Title: "x", Changelog: "x", State: state, Version: 1})
 	}
 	proj := jam.Project{ID: "prj_proj", Name: "proj"}
 	g := unit("prj_other", "OTH-1", "")        // proposed
 	p := unit("prj_other", "OTH-2", g.ID)      // no spec of its own
 	unit(proj.ID, "COV-1", p.ID)               // under both
 	unit(proj.ID, "COV-2", "")                 // no spec over it
-	spec("prj_other", "OTH-1", books.Proposed) // Replace replaces the set:
+	spec("prj_other", "OTH-1", books.Proposed) // switchTree makes the set:
 	spec("prj_proj", "COV-9", books.Approved)  // one request per project
-	h := &handler{d: Deps{Units: units, Books: st}, lg: slog.New(slog.DiscardHandler)}
+	h := &handler{d: Deps{Units: units, Books: st, Trees: st}, lg: slog.New(slog.DiscardHandler)}
 	unit(proj.ID, "COV-3", "") // not on the board: not read
 	board := []tracker.BoardIssue{{Identifier: "COV-1", Role: tracker.RoleReady}, {Identifier: "COV-2", Role: tracker.RoleReady},
 		{Identifier: "COV-4", Role: tracker.RoleCanceled}}
