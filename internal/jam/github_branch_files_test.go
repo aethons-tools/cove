@@ -34,8 +34,12 @@ type fakeGitHub struct {
 	files  map[string]string // the head's tree: path → content
 	blobs  map[string]string // blob sha → content
 	trees  map[string]map[string]string
-	// moves is how many ref updates to refuse with 422 as though the branch had moved.
-	moves int
+	// moves is how many ref updates to refuse with 422 as though the branch
+	// had moved, with moveBody (default: not a fast forward); afterMove, when
+	// set, then changes the branch as the publish that won the race did.
+	moves     int
+	moveBody  string
+	afterMove func(g *fakeGitHub)
 	// refuseRef is the status of every ref update, with refuseBody (default:
 	// a 403's message); 0 = the update stands.
 	refuseRef  int
@@ -109,8 +113,15 @@ func newFakeGitHub(t *testing.T, files map[string]string) (*fakeGitHub, *httptes
 			}
 			if g.moves > 0 {
 				g.moves--
+				body := g.moveBody
+				if body == "" {
+					body = `{"message":"Update is not a fast forward"}`
+				}
 				w.WriteHeader(http.StatusUnprocessableEntity)
-				_, _ = io.WriteString(w, `{"message":"Update is not a fast forward"}`)
+				_, _ = io.WriteString(w, body)
+				if g.afterMove != nil {
+					g.afterMove(g)
+				}
 				return
 			}
 			g.head, g.files = "c1", g.trees["t1"]
@@ -223,6 +234,44 @@ func TestGitHubBranchFilesRetriesAMovedBranch(t *testing.T) {
 	}
 	if n := strings.Count(strings.Join(g.seen(), "|"), "PATCH"); n != branchPutTries {
 		t.Errorf("%d ref updates, want %d", n, branchPutTries)
+	}
+}
+
+// Two first publishes race: the other one creates the branch first, so this
+// one's create is refused, and it commits again on top of the new branch.
+func TestGitHubBranchFilesRetriesABranchCreatedMeanwhile(t *testing.T) {
+	g, ts := newFakeGitHub(t, nil)
+	g.moves, g.moveBody = 1, `{"message":"Reference already exists"}`
+	g.afterMove = func(g *fakeGitHub) {
+		g.trees["t0"], g.files, g.head = map[string]string{"other.json": "o"}, map[string]string{"other.json": "o"}, "c0"
+	}
+	if err := branchFilesFor(ts).PutBranchFile(t.Context(), publishRepo, "books-export", "help.json", []byte("new")); err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(g.seen(), "|")
+	if !strings.Contains(got, "POST "+gitBase+"/refs|GET "+gitBase+"/ref/heads/books-export") || !strings.HasSuffix(got, "PATCH "+gitBase+"/refs/heads/books-export") {
+		t.Fatalf("requests = %v", g.seen())
+	}
+	if g.files["help.json"] != "new" || g.files["other.json"] != "o" {
+		t.Errorf("branch files = %v", g.files)
+	}
+}
+
+// The branch is deleted between the read and the update: the update is
+// refused, and the retry creates the branch again.
+func TestGitHubBranchFilesRetriesABranchDeletedMeanwhile(t *testing.T) {
+	g, ts := newFakeGitHub(t, map[string]string{"help.json": "old"})
+	g.moves, g.moveBody = 1, `{"message":"Reference does not exist"}`
+	g.afterMove = func(g *fakeGitHub) { g.head, g.files = "", nil }
+	if err := branchFilesFor(ts).PutBranchFile(t.Context(), publishRepo, "books-export", "help.json", []byte("new")); err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(g.seen(), "|")
+	if !strings.Contains(got, "PATCH "+gitBase+"/refs/heads/books-export|GET "+gitBase+"/ref/heads/books-export") || !strings.HasSuffix(got, "POST "+gitBase+"/refs") {
+		t.Fatalf("requests = %v", g.seen())
+	}
+	if g.files["help.json"] != "new" || g.head != "c1" {
+		t.Errorf("branch = %s %v", g.head, g.files)
 	}
 }
 

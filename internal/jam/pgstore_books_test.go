@@ -93,3 +93,17 @@ func TestPgSpecsMigration(t *testing.T) {
 		}
 	}
 }
+
+// 0044_books_drop_copy_cursors.sql dropped book_sets.copy_cursors.
+func TestPgBookSetsHaveNoCopyCursors(t *testing.T) {
+	s := openPgForUnits(t)
+	var n int
+	if err := s.Pool().QueryRow(context.Background(),
+		`SELECT count(*) FROM information_schema.columns
+		 WHERE table_schema = current_schema() AND table_name = 'book_sets' AND column_name = 'copy_cursors'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Errorf("book_sets has copy_cursors after the migrations")
+	}
+}
