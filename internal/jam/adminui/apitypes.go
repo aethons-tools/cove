@@ -180,6 +180,7 @@ type PlanOpRow struct {
 	Lines    []DiffLine `json:"lines"`    // Jam → repo
 	TooLarge bool       `json:"tooLarge"` // too large to diff here
 	Diff     string     `json:"diff"`     // a kit update's version diff (text)
+	Summary  string     `json:"summary"`  // a cutover's tracker and units ("linear COV: 812 units, 64 open"); "" for none
 }
 
 // ServeDiff compares the repo's serve config with this serve's.
@@ -224,6 +225,18 @@ type FollowStatus struct {
 	Applied string `json:"applied"`
 	Error   string `json:"error"`
 	Checked string `json:"checked"` // when; "" = not yet
+	// Cutovers are the projects the follower's last cutting apply cut over
+	// (work-cutover.md).
+	Cutovers []CutoverRow `json:"cutovers"`
+}
+
+// CutoverRow is what one project's cutover did (jam.CutoverReport).
+type CutoverRow struct {
+	Project  string   `json:"project"`
+	Tracker  string   `json:"tracker"`
+	Units    int      `json:"units"`    // the units it converted
+	Comments int      `json:"comments"` // the comments it copied to work logs
+	Dropped  []string `json:"dropped"`  // the outbox rows it dropped
 }
 
 // TrackingResult answers a tracking write: the page after it and its message.

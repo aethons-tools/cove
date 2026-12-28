@@ -148,12 +148,12 @@ func TestRequisitionerGitLabSharedConnection(t *testing.T) {
 	}
 	f := &RequisitionerFile{Role: "ic", MaxConcurrent: 1, Connection: "gl-acme", GitLab: &kit.GitLabTracker{URL: "https://gl.example.com", Project: "acme/elm",
 		States: kit.StateMap{Ready: "r", InProgress: "p", InReview: "v", NeedsInput: "n", Blocked: "b"}}}
-	err := SetRequisitioner(st, "elm", f, func(string) bool { return true })
+	err := SetRequisitioner(st, "elm", f, func(string) bool { return true }, nil)
 	if err == nil || !strings.Contains(err.Error(), "requisitioner.gitlab.url https://gl.example.com: project acme's GitLab tracker uses connection gl-acme on https://gitlab.com") {
 		t.Fatalf("SetRequisitioner = %v", err)
 	}
 	f.GitLab.URL = "https://gitlab.com"
-	if err := SetRequisitioner(st, "elm", f, func(string) bool { return true }); err != nil {
+	if err := SetRequisitioner(st, "elm", f, func(string) bool { return true }, nil); err != nil {
 		t.Fatalf("SetRequisitioner agreeing = %v", err)
 	}
 }
@@ -215,9 +215,21 @@ func TestPlanRequisitionerRefusals(t *testing.T) {
 		{name: "poll-interval", edit: func(f map[string]string) {
 			f["projects/donuts/project.yml"] = block(head + "  poll-interval: soon\n" + linear)
 		}, want: "projects/donuts/project.yml: requisitioner.poll-interval"},
-		{name: "no tracker", edit: func(f map[string]string) {
+		{name: "a connection and no tracker", edit: func(f map[string]string) {
 			f["projects/donuts/project.yml"] = block(head)
-		}, want: "projects/donuts/project.yml: requisitioner: set exactly one of linear, github or gitlab"},
+		}, want: "projects/donuts/project.yml: requisitioner.connection is a tracker's connection: set its linear, github or gitlab block, or remove it"},
+		{name: "no tracker and no key prefix", edit: func(f map[string]string) {
+			f["projects/donuts/project.yml"] = block("  role: jam-go\n  max-concurrent: 3\n")
+		}, want: "projects/donuts/project.yml: requisitioner: set one of linear, github or gitlab; a block that names no tracker is a project's whose units are Jam's own, which needs work.key-prefix (work-cutover.md)"},
+		{name: "gitlab-url with a tracker", edit: func(f map[string]string) {
+			f["projects/donuts/project.yml"] = block(head + "  gitlab-url: https://gl.example.com\n" + linear)
+		}, want: "projects/donuts/project.yml: requisitioner.gitlab-url is for a block that names no tracker; a GitLab tracker sets gitlab.url"},
+		{name: "gitlab-url with a user", edit: func(f map[string]string) {
+			f["projects/donuts/project.yml"] = "kind: project\nversion: 1\nwork: {key-prefix: DON}\nrequisitioner:\n  role: jam-go\n  max-concurrent: 3\n  gitlab-url: https://tok@gl.example.com\n"
+		}, want: "projects/donuts/project.yml: requisitioner.gitlab-url must not carry a user, password, query or fragment"},
+		{name: "gitlab-url without a gitlab pull-requests connection", edit: func(f map[string]string) {
+			f["projects/donuts/project.yml"] = "kind: project\nversion: 1\nwork: {key-prefix: DON}\nrequisitioner:\n  role: jam-go\n  max-concurrent: 3\n  gitlab-url: https://gl.example.com\n"
+		}, want: "projects/donuts/project.yml: requisitioner.gitlab-url: set it only with a gitlab pull-requests connection"},
 		{name: "two trackers", edit: func(f map[string]string) {
 			f["projects/donuts/project.yml"] = block(head + linear + "  github: {repo: a/b}\n")
 		}, want: "projects/donuts/project.yml: requisitioner: set exactly one of linear, github or gitlab"},

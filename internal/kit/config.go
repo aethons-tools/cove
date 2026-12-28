@@ -104,15 +104,8 @@ func (g GitLabTracker) Host() string {
 // project a full path (ticketkey.ValidProject), and the five non-terminal
 // state labels are set.
 func (g GitLabTracker) Check(field string) error {
-	if g.URL != "" {
-		u, err := url.Parse(strings.TrimSpace(g.URL))
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return fmt.Errorf("%s.url must be an http or https URL", field)
-		}
-		if u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
-			// a userinfo token would sit in project.yml and be echoed back
-			return fmt.Errorf("%s.url must not carry a user, password, query or fragment (the token is the connection's cred)", field)
-		}
+	if err := CheckGitLabURL(field+".url", g.URL); err != nil {
+		return err
 	}
 	if err := ticketkey.ValidProject(strings.TrimSpace(g.Project)); err != nil {
 		return fmt.Errorf("%s.project: %w", field, err)
@@ -124,6 +117,24 @@ func (g GitLabTracker) Check(field string) error {
 		if strings.TrimSpace(s.label) == "" {
 			return fmt.Errorf("%s.states.%s is required", field, s.name)
 		}
+	}
+	return nil
+}
+
+// CheckGitLabURL validates a GitLab instance's URL (field names it in the
+// refusal, which never echoes it): "" (gitlab.com), or an http or https URL
+// with a host and no userinfo, query or fragment.
+func CheckGitLabURL(field, raw string) error {
+	if raw == "" {
+		return nil
+	}
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("%s must be an http or https URL", field)
+	}
+	if u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		// a userinfo token would sit in project.yml and be echoed back
+		return fmt.Errorf("%s must not carry a user, password, query or fragment (the token is the connection's cred)", field)
 	}
 	return nil
 }

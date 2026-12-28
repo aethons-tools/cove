@@ -254,6 +254,15 @@ func (l *trackerLookup) drain(project string) {
 	l.mu.Unlock()
 }
 
+// removeTracker drops project's tracker and its pollers, keeping its
+// Requisitioner's status: its block names no tracker any longer.
+func (l *trackerLookup) removeTracker(project string) {
+	l.mu.Lock()
+	delete(l.byProject, project)
+	delete(l.pollers, project)
+	l.mu.Unlock()
+}
+
 // remove drops project's tracker and its pollers.
 func (l *trackerLookup) remove(project string) {
 	l.mu.Lock()

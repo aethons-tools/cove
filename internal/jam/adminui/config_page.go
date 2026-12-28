@@ -178,8 +178,12 @@ func applyMsg(res jam.ConfigApplyResult) string {
 		return "nothing to apply" + at
 	}
 	k := res.Counts
-	return fmt.Sprintf("applied%s: %d created, %d updated, %d deleted, %d adopted, %d forgotten", at,
+	msg := fmt.Sprintf("applied%s: %d created, %d updated, %d deleted, %d adopted, %d forgotten", at,
 		k[jam.ConfigCreate], k[jam.ConfigUpdate], k[jam.ConfigDelete], k[jam.ConfigAdopt], k[jam.ConfigForget])
+	for _, c := range res.Cutovers {
+		msg += "; " + jam.CutoverLine(c)
+	}
+	return msg
 }
 
 // configPlanStaleMsg is the page's answer to an Apply whose reviewed plan is

@@ -498,6 +498,60 @@ func (c *Client) Comments(ctx context.Context, issueID string) ([]scheduler.Comm
 	return cs, nil
 }
 
+// IssueComments implements tracker.IssueCommentReader: the comments of
+// the issue key names, oldest first, as CommentFeed gives them, every page,
+// through the rate-limit gate as an import call.
+func (c *Client) IssueComments(ctx context.Context, key string) ([]FeedComment, error) {
+	const q = `query($id:String!,$after:String){issue(id:$id){identifier comments(first:100,after:$after){nodes{id body createdAt user{id displayName} parent{id}} pageInfo{hasNextPage endCursor}}}}`
+	var fs []FeedComment
+	vars := map[string]any{"id": key, "after": nil}
+	for {
+		var out struct {
+			Issue struct {
+				Identifier string `json:"identifier"`
+				Comments   struct {
+					Nodes []struct {
+						ID        string `json:"id"`
+						Body      string `json:"body"`
+						CreatedAt string `json:"createdAt"`
+						User      *struct {
+							ID          string `json:"id"`
+							DisplayName string `json:"displayName"`
+						} `json:"user"`
+						Parent *struct {
+							ID string `json:"id"`
+						} `json:"parent"`
+					} `json:"nodes"`
+					PageInfo struct {
+						HasNextPage bool   `json:"hasNextPage"`
+						EndCursor   string `json:"endCursor"`
+					} `json:"pageInfo"`
+				} `json:"comments"`
+			} `json:"issue"`
+		}
+		if err := c.call(ctx, tracker.PriorityImport, q, vars, &out); err != nil {
+			return nil, err
+		}
+		for _, n := range out.Issue.Comments.Nodes {
+			at, _ := time.Parse(time.RFC3339, n.CreatedAt)
+			fc := FeedComment{ID: n.ID, Body: n.Body, CreatedAt: at, IssueIdentifier: cmp.Or(out.Issue.Identifier, key)}
+			if n.User != nil {
+				fc.Author, fc.AuthorID = n.User.DisplayName, n.User.ID
+			}
+			if n.Parent != nil {
+				fc.ParentID = n.Parent.ID
+			}
+			fs = append(fs, fc)
+		}
+		if !out.Issue.Comments.PageInfo.HasNextPage {
+			break
+		}
+		vars["after"] = out.Issue.Comments.PageInfo.EndCursor
+	}
+	slices.SortStableFunc(fs, func(a, b FeedComment) int { return a.CreatedAt.Compare(b.CreatedAt) })
+	return fs, nil
+}
+
 // FeedComment is one comment from the team-scoped comments feed (Jam's
 // shared shape; ParentID is the Linear parent comment id).
 type FeedComment = tracker.FeedComment

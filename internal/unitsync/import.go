@@ -18,7 +18,10 @@ import (
 // was appended (tracker-adapters.md#import). A failed append keeps the old
 // cursor, so the next read tries the same issues again; re-reading one
 // appends nothing, by the event's id.
-func (e *Engine) Import(ctx context.Context) error {
+func (e *Engine) Import(ctx context.Context) (err error) {
+	e.passMu.Lock()
+	defer e.passMu.Unlock()
+	defer func() { e.setLastErr(err) }()
 	cur, err := e.cfg.Cursors.Cursor(ctx, e.cfg.Connection)
 	if err != nil {
 		return fmt.Errorf("read cursor: %w", err)

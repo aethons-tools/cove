@@ -822,16 +822,27 @@ func isBaseURL(s string, schemes ...string) bool {
 
 // RequisitionerFile is project.yml's requisitioner block
 // (requisitioner-config.md): the project's Requisitioner, its connections
-// by name. Exactly one of Linear, GitHub and GitLab is set.
+// by name. At most one of Linear, GitHub and GitLab is set: a block that
+// sets none names no tracker (no Connection either), and is a project's
+// whose units are Jam's own, which only a project with a work.key-prefix
+// has (work-cutover.md). GitLabURL is a gitlab PullRequests connection's
+// instance, on a block that names no tracker.
 type RequisitionerFile struct {
 	Role          string             `yaml:"role"`
 	MaxConcurrent int                `yaml:"max-concurrent"`
 	PollInterval  string             `yaml:"poll-interval,omitempty"`
-	Connection    string             `yaml:"connection"`
+	Connection    string             `yaml:"connection,omitempty"`
 	PullRequests  string             `yaml:"pull-requests,omitempty"`
+	GitLabURL     string             `yaml:"gitlab-url,omitempty"`
 	Linear        *kit.LinearTracker `yaml:"linear,omitempty"`
 	GitHub        *kit.GitHubTracker `yaml:"github,omitempty"`
 	GitLab        *kit.GitLabTracker `yaml:"gitlab,omitempty"`
+}
+
+// NamesTracker reports whether the block names a tracker: a connection, or
+// a linear, github or gitlab block.
+func (r RequisitionerFile) NamesTracker() bool {
+	return r.Connection != "" || r.Linear != nil || r.GitHub != nil || r.GitLab != nil
 }
 
 // normalize checks the block's own rules (the cross-object ones are the
@@ -854,11 +865,18 @@ func (r *RequisitionerFile) normalize() error {
 		}
 		r.PollInterval = formatConfigDuration(d)
 	}
-	if r.Connection == "" {
-		return errors.New("requisitioner.connection is required")
-	}
-	if n := btoi(r.Linear != nil) + btoi(r.GitHub != nil) + btoi(r.GitLab != nil); n != 1 {
+	r.GitLabURL = strings.TrimSpace(r.GitLabURL)
+	switch n := btoi(r.Linear != nil) + btoi(r.GitHub != nil) + btoi(r.GitLab != nil); {
+	case n > 1:
 		return errors.New("requisitioner: set exactly one of linear, github or gitlab")
+	case n == 0 && r.Connection != "":
+		return errors.New("requisitioner.connection is a tracker's connection: set its linear, github or gitlab block, or remove it")
+	case n == 0:
+		return kit.CheckGitLabURL("requisitioner.gitlab-url", r.GitLabURL)
+	case r.Connection == "":
+		return errors.New("requisitioner.connection is required")
+	case r.GitLabURL != "":
+		return errors.New("requisitioner.gitlab-url is for a block that names no tracker; a GitLab tracker sets gitlab.url")
 	}
 	if l := r.Linear; l != nil {
 		l.Team = strings.TrimSpace(l.Team)
@@ -988,7 +1006,12 @@ func (f *ProjectFile) normalize() error {
 		}
 	}
 	if f.Requisitioner != nil {
-		return f.Requisitioner.normalize()
+		if err := f.Requisitioner.normalize(); err != nil {
+			return err
+		}
+		if !f.Requisitioner.NamesTracker() && f.Work == nil {
+			return errors.New("requisitioner: set one of linear, github or gitlab; a block that names no tracker is a project's whose units are Jam's own, which needs work.key-prefix (work-cutover.md)")
+		}
 	}
 	return nil
 }

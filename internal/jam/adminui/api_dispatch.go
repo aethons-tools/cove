@@ -290,9 +290,9 @@ func apiDispatch(api *http.ServeMux, store jam.Store, d dispatchAPI, log *slog.L
 	}
 	api.HandleFunc("PUT "+path, write("requisitioner set", func(s *DispatchSave, p jam.Project) error {
 		f := dispatchFile(store, p.Requisitioner, *s)
-		return jam.SetRequisitioner(store, p.Name, &f, d.credExists)
+		return jam.SetRequisitioner(store, p.Name, &f, d.credExists, d.units)
 	}))
 	api.HandleFunc("DELETE "+path, write("requisitioner removed", func(_ *DispatchSave, p jam.Project) error {
-		return jam.SetRequisitioner(store, p.Name, nil, d.credExists)
+		return jam.SetRequisitioner(store, p.Name, nil, d.credExists, d.units)
 	}))
 }

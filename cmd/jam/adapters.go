@@ -390,6 +390,58 @@ func pushes(kind jam.UnitEventKind) bool {
 	return false
 }
 
+// lastResync runs a resync of every unit on connection conn now, through
+// its running adapter's import: a cutover's last read of its project's
+// units (work-cutover.md, step 3). It waits for a pass under way.
+func (s *adapterSet) lastResync(ctx context.Context, conn ident.ID) error {
+	s.mu.Lock()
+	var engine *unitsync.Engine
+	if a := s.running[conn]; a != nil {
+		engine = a.engine
+	}
+	s.mu.Unlock()
+	if engine == nil {
+		return fmt.Errorf("connection %s has no tracker adapter reading it", conn)
+	}
+	return engine.Resync(ctx, true)
+}
+
+// issueComments reads the comments of the issue key names through
+// connection conn's running adapter, each with its id (a cutover's copy).
+func (s *adapterSet) issueComments(ctx context.Context, conn ident.ID, key string) ([]tracker.FeedComment, error) {
+	a := s.runningAdapter(conn)
+	if a == nil {
+		return nil, fmt.Errorf("connection %s has no tracker adapter running", conn)
+	}
+	r, ok := a.adapter.forKey(key).(tracker.IssueCommentReader)
+	if !ok {
+		return nil, fmt.Errorf("connection %s's tracker client can't read an issue's comments", a.conn.Name)
+	}
+	return r.IssueComments(ctx, key)
+}
+
+// cutoverReady says why a cutover's last resync on connection conn would
+// fail now (nil: it wouldn't): a rate limit in force on the connection, no
+// adapter reading it, or its last read failed (jam.ConfigEnv.CutoverReady).
+func (s *adapterSet) cutoverReady(conn ident.ID) error {
+	if until := s.gates.For(string(conn)).Until(); time.Now().Before(until) {
+		return fmt.Errorf("a rate limit is in force until %s", until.UTC().Format(time.RFC3339))
+	}
+	s.mu.Lock()
+	var engine *unitsync.Engine
+	if a := s.running[conn]; a != nil {
+		engine = a.engine
+	}
+	s.mu.Unlock()
+	if engine == nil {
+		return errors.New("no tracker adapter reads its connection")
+	}
+	if err := engine.LastErr(); err != nil {
+		return fmt.Errorf("its last read failed: %w", err)
+	}
+	return nil
+}
+
 // commenter is the adapter that reads the issue comments of project's
 // units for a raise's brief (dispatcher.Commenter): its block's tracker
 // connection's.

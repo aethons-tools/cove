@@ -346,3 +346,42 @@ func TestSaveKitSourceFetchFails(t *testing.T) {
 		t.Errorf("the branch moved on a refused save")
 	}
 }
+
+// Merge's check plans against the live Jam as the follower does: it
+// refuses a cutover whose last resync would fail, and a change the
+// project's units refuse, though a branch's own plans have neither.
+func TestMergeRefusedByTheCutoverRules(t *testing.T) {
+	for name, tc := range map[string]struct {
+		env     func(*ConfigEnv)
+		project string
+		want    string
+	}{
+		"rate limited": {func(e *ConfigEnv) {
+			e.CutoverReady = func(ident.ID) error { return errors.New("a rate limit is in force") }
+		}, donJam, "the last resync of linear DON would fail"},
+		"tracked units left": {func(e *ConfigEnv) {
+			e.ProjectUnits = func(ident.ID) ProjectUnitCounts { return ProjectUnitCounts{Tracked: 4} }
+		}, "work: {key-prefix: DON}\n", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b, url, _ := branchesFor(t)
+			live := cutoverStore(t)
+			b.Live = live
+			tc.env(&b.Env)
+			if tc.want == "" { // its block dropped earlier, with no prefix
+				applyPlan(t, live, planOn(t, live, treeOf(t, cutoverFiles(""))))
+				tc.want = "still has 4 units its tracker backs"
+			}
+			files := map[string]string{}
+			for path, body := range cutoverFiles(tc.project) {
+				files["jam/"+path] = body
+			}
+			handPush(t, b, "jam/alice", files)
+			main := gittest.Head(t, url, "main")
+			_, err := b.Merge(context.Background(), "jam/alice", gittest.Head(t, url, "jam/alice"), opAlice)
+			if !errors.Is(err, ErrConfigRefused) || !strings.Contains(err.Error(), tc.want) || gittest.Head(t, url, "main") != main {
+				t.Fatalf("merge = %v; want refused: %q", err, tc.want)
+			}
+		})
+	}
+}
