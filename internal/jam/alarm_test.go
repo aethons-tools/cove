@@ -129,7 +129,7 @@ func unitAlarmKit(t *testing.T, prKind string) (sup *Supervisor, store Store, no
 	units := NewMemUnitStore(nil, nil)
 	unit := func(project, key string) UnitState {
 		p, _ := store.GetProject(project)
-		u, err := units.Create(context.Background(), p.ID, &UnitRef{Connection: string(lin.ID), Key: key}, false)
+		u, err := units.CreateRef(context.Background(), p.ID, &UnitRef{Connection: string(lin.ID), Key: key}, false)
 		if err != nil {
 			t.Fatal(err)
 		}

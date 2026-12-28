@@ -224,7 +224,7 @@ func TestUnitLabelSet(t *testing.T) {
 	units := jam.NewMemUnitStore(nil, l.labels())
 	ctx := t.Context()
 	for project, want := range map[ident.ID][2]string{"pid_a": {"go:now", "kind:go"}, "pid_b": {"dispatch:x", "class:go"}} {
-		u, err := units.Create(ctx, project, &jam.UnitRef{Connection: "con_lin", Key: string(project) + "-1"}, false)
+		u, err := units.CreateRef(ctx, project, &jam.UnitRef{Connection: "con_lin", Key: string(project) + "-1"}, false)
 		if err != nil {
 			t.Fatal(err)
 		}

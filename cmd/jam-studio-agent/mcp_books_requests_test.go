@@ -92,7 +92,7 @@ func editJam(t *testing.T) (func(string) string, treeFacts) {
 		}
 	}
 	units := jam.NewMemUnitStore(nil, nil)
-	if _, err := units.Create(ctx, p.ID, &jam.UnitRef{Connection: "con_lin", Key: "ACME-7"}, false); err != nil {
+	if _, err := units.CreateRef(ctx, p.ID, &jam.UnitRef{Connection: "con_lin", Key: "ACME-7"}, false); err != nil {
 		t.Fatal(err)
 	}
 	log := slog.New(slog.DiscardHandler)

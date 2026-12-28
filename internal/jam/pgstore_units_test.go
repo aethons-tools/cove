@@ -4,14 +4,18 @@ package jam
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"os"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/tracker"
+	"github.com/jackc/pgx/v5"
 )
 
 // openPgForUnits opens the Postgres store at JAM_TEST_POSTGRES_DSN, emptied
@@ -72,6 +76,16 @@ func (p pgUnitsUnderTest) newLog(t *testing.T) ident.ID {
 	return ch.ID
 }
 
+func (p pgUnitsUnderTest) newProject(t *testing.T) ident.ID {
+	t.Helper()
+	name := "p" + strings.ToLower(ident.New(ident.Project).Body())
+	if err := p.s.CreateProject(name); err != nil {
+		t.Fatal(err)
+	}
+	proj, _ := p.s.GetProject(name)
+	return proj.ID
+}
+
 // Migration 0034 backfills a unit for each work_units row: unit.created
 // with the ref from the work log's key, an issue.observed of its title and
 // URL with the zero updated, then its workers, its reported state and its
@@ -118,7 +132,7 @@ func TestPgUnitsBackfill(t *testing.T) {
 		args []any
 	}{
 		{sql: `DROP TABLE unit_outbox, unit_aliases, unit_state, unit_events, units, adapter_cursors`},
-		{sql: `DELETE FROM schema_migrations WHERE version IN (34, 35)`},
+		{sql: `DELETE FROM schema_migrations WHERE version IN (34, 35, 45)`},
 		{sql: `CREATE TABLE work_units (channel_id text PRIMARY KEY REFERENCES channels(id) ON DELETE CASCADE,
 			title text NOT NULL DEFAULT '', url text NOT NULL DEFAULT '', state text NOT NULL DEFAULT '', state_at timestamptz)`},
 		{sql: `CREATE TABLE work_unit_workers (channel_id text NOT NULL REFERENCES work_units(channel_id) ON DELETE CASCADE,
@@ -184,6 +198,10 @@ func TestPgUnitsBackfill(t *testing.T) {
 	}
 	if got, ok := units.UnitByLog(linear.ID); !ok || got.ID != u.ID {
 		t.Errorf("UnitByLog = %s, %v", got.ID, ok)
+	}
+	// 0045 then gave it its ref's key.
+	if got, ok := units.UnitByKey("ACME-1"); !ok || got.ID != u.ID {
+		t.Errorf("UnitByKey = %s, %v", got.ID, ok)
 	}
 	evs := units.Events(u.ID, 0, 0)
 	var kinds []UnitEventKind
@@ -252,7 +270,7 @@ func TestPgUnitsBackfill(t *testing.T) {
 	}
 	var native ident.ID
 	var url *string
-	if err := m.Pool().QueryRow(ctx, `SELECT id, url FROM units WHERE log_channel_id = $1 AND key IS NULL`, old.ID).Scan(&native, &url); err != nil {
+	if err := m.Pool().QueryRow(ctx, `SELECT id, url FROM units WHERE log_channel_id = $1 AND ref_key IS NULL`, old.ID).Scan(&native, &url); err != nil {
 		t.Fatalf("archived log's unit: %v", err)
 	}
 	if url != nil {
@@ -282,6 +300,107 @@ func TestPgUnitsBackfill(t *testing.T) {
 	}
 	if got, _ := reopened.Unit(u.ID); got.Status != UnitDone || got.Seq != 8 {
 		t.Errorf("reopened: status %s, seq %d", got.Status, got.Seq)
+	}
+}
+
+// Migration 0045 gives each unit its ref's key and the number in it: of two
+// units of one key on two connections, the earliest live one holds it, and
+// the other is found by its ref. unit_state gains the lane and the owner.
+// Create mints after the highest number.
+func TestPgUnitsKeyBackfill(t *testing.T) {
+	s := openPgForUnits(t)
+	ctx := context.Background()
+	if err := s.CreateProject("acme"); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := s.GetProject("acme")
+	state := func(id, conn, key, gone string) string {
+		doc, err := json.Marshal(UnitState{ID: ident.ID(id), Project: p.ID, Ref: &UnitRef{Connection: conn, Key: key}, Status: UnitBacklog, Gone: GoneReason(gone),
+			Lane: LaneAttended, Owner: "user:ann"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(doc)
+	}
+	// Undo 0045, as the store was before it, then add units as they were.
+	steps := []struct {
+		sql  string
+		args []any
+	}{
+		{sql: `DROP INDEX units_key`},
+		{sql: `ALTER TABLE units DROP COLUMN key, DROP COLUMN key_number`},
+		{sql: `ALTER TABLE units RENAME COLUMN ref_key TO key`},
+		{sql: `ALTER TABLE unit_state DROP COLUMN lane, DROP COLUMN owner`},
+		{sql: `DELETE FROM schema_migrations WHERE version = 45`},
+		{`INSERT INTO units (id, project_id, connection, key) VALUES
+			('wrk_gone', $1, 'con_a', 'AET-7'), ('wrk_a', $1, 'con_a', 'AET-3'), ('wrk_b', $1, 'con_b', 'AET-7'),
+			('wrk_c', $1, 'con_c', 'AET-7'), ('wrk_gh', $1, 'con_g', 'acme/app#12'), ('wrk_native', $1, NULL, NULL)`, []any{p.ID}},
+		{`INSERT INTO unit_state (unit_id, seq, state, status, gone) VALUES
+			('wrk_gone', 1, $1, 'backlog', 'deleted'), ('wrk_a', 1, $2, 'backlog', ''), ('wrk_b', 1, $3, 'backlog', ''),
+			('wrk_c', 1, $4, 'backlog', ''), ('wrk_gh', 1, $5, 'backlog', ''), ('wrk_native', 1, '{"id":"wrk_native","status":"backlog"}', 'backlog', '')`,
+			[]any{state("wrk_gone", "con_a", "AET-7", "deleted"), state("wrk_a", "con_a", "AET-3", ""), state("wrk_b", "con_b", "AET-7", ""),
+				state("wrk_c", "con_c", "AET-7", ""), state("wrk_gh", "con_g", "acme/app#12", "")}},
+	}
+	for _, step := range steps {
+		if _, err := s.Pool().Exec(ctx, step.sql, step.args...); err != nil {
+			t.Fatalf("%s: %v", step.sql, err)
+		}
+	}
+	m, err := NewPostgresStore(ctx, os.Getenv("JAM_TEST_POSTGRES_DSN"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(m.Close)
+
+	rows, err := m.Pool().Query(ctx, `SELECT id, coalesce(key, ''), coalesce(key_number, 0) FROM units ORDER BY n`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type row struct {
+		id, key string
+		n       int64
+	}
+	got, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (row, error) {
+		var x row
+		return x, r.Scan(&x.id, &x.key, &x.n)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []row{{"wrk_gone", "", 0}, {"wrk_a", "AET-3", 3}, {"wrk_b", "AET-7", 7}, {"wrk_c", "", 0}, {"wrk_gh", "acme/app#12", 0}, {"wrk_native", "", 0}}
+	if !slices.Equal(got, want) {
+		t.Errorf("units' keys =\n%v\nwant\n%v", got, want)
+	}
+	var lanes []string
+	if err := m.Pool().QueryRow(ctx, `SELECT array_agg(lane || ' ' || owner ORDER BY unit_id) FROM unit_state WHERE unit_id IN ('wrk_a', 'wrk_native')`).Scan(&lanes); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(lanes, []string{"attended user:ann", " "}) {
+		t.Errorf("lanes and owners = %q", lanes)
+	}
+
+	units, err := NewPgUnitStore(ctx, m.Pool(), nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, id := range map[string]ident.ID{"AET-7": "wrk_b", "AET-3": "wrk_a", "acme/app#12": "wrk_gh"} {
+		if u, ok := units.UnitByKey(key); !ok || u.ID != id {
+			t.Errorf("UnitByKey(%s) = %s, %v; want %s", key, u.ID, ok, id)
+		}
+	}
+	if u, ok := units.UnitByRef("con_c", "AET-7"); !ok || u.ID != "wrk_c" {
+		t.Errorf("UnitByRef(con_c, AET-7) = %s, %v", u.ID, ok)
+	}
+	auto := LaneAttended
+	if l := units.List(UnitFilter{Lane: &auto, Owner: "user:ann"}); len(l) != 5 {
+		t.Errorf("List by lane and owner = %d units, want 5", len(l))
+	}
+	units.KeyPrefixes(func(ident.ID) (string, bool) { return "AET", true })
+	if u, err := units.Create(ctx, p.ID, UnitFields{Title: "next"}, ""); err != nil || u.UnitKey != "AET-8" {
+		t.Errorf("Create = %q, %v; want AET-8", u.UnitKey, err)
+	}
+	if _, err := units.Create(ctx, "prj_none", UnitFields{Title: "x"}, ""); !errors.Is(err, ErrNotFound) {
+		t.Errorf("Create in no project: err = %v, want not found", err)
 	}
 }
 

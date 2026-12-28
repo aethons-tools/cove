@@ -561,7 +561,7 @@ func TestBlockerResolvesToItsRepositorysUnit(t *testing.T) {
 	if err != nil || len(got) != 1 {
 		t.Fatalf("Issues = %+v, %v", got, err)
 	}
-	other, err := units.Create(context.Background(), "", &jam.UnitRef{Connection: "github", Key: got[0].Key, Issue: got[0].ID}, true)
+	other, err := units.CreateRef(context.Background(), "", &jam.UnitRef{Connection: "github", Key: got[0].Key, Issue: got[0].ID}, true)
 	if err != nil {
 		t.Fatal(err)
 	}

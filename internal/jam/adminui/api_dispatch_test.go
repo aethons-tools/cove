@@ -217,7 +217,7 @@ func TestDispatchAPIStatus(t *testing.T) {
 	donuts, _ := seed.GetProject("donuts")
 	lin, _ := liveConnection(seed, "linear-don")
 	units := jam.NewMemUnitStore(nil, nil)
-	u, err := units.Create(t.Context(), donuts.ID, &jam.UnitRef{Connection: string(lin.ID), Key: "DON-14", URL: "https://linear.app/donuts/issue/DON-14"}, false)
+	u, err := units.CreateRef(t.Context(), donuts.ID, &jam.UnitRef{Connection: string(lin.ID), Key: "DON-14", URL: "https://linear.app/donuts/issue/DON-14"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +226,7 @@ func TestDispatchAPIStatus(t *testing.T) {
 	}
 	// Another project's unit worked by ses_2 lends DON-17 no URL.
 	other, _ := seed.GetProject("other")
-	o, err := units.Create(t.Context(), other.ID, &jam.UnitRef{Connection: string(lin.ID), Key: "OTH-3", URL: "https://linear.app/other/issue/OTH-3"}, false)
+	o, err := units.CreateRef(t.Context(), other.ID, &jam.UnitRef{Connection: string(lin.ID), Key: "OTH-3", URL: "https://linear.app/other/issue/OTH-3"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}

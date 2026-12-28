@@ -5,8 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -373,209 +376,362 @@ func TestCheckUnitEvent(t *testing.T) {
 	}
 }
 
-// The in-memory store creates units in Jam with the project's next key,
-// finds them by it, refuses what CheckUnitEvent refuses, and appending
-// nothing for it.
-func TestMemUnitStoreNative(t *testing.T) {
+// testUnitStoreNative runs the behaviour of units of Jam's own every store
+// shares (testUnitStore runs it): Create's keys, UnitByKey, the checks, a
+// cutover, and List's lane, parent, owner and labels.
+func testUnitStoreNative(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnderTest) {
 	ctx := context.Background()
-	sigs := &unitSignals{}
-	m := NewMemUnitStore(sigs, nil)
-	m.CheckOwners(func(p ident.ID, o string) bool { return o == "user:ann" })
-	imported, err := m.Create(ctx, "prj_a", &UnitRef{Connection: "linear", Key: "COV-41", Issue: "uuid-41"}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := m.Create(ctx, "prj_a", &UnitRef{Connection: "linear", Key: "AET-99"}, false); err != nil {
-		t.Fatal(err)
-	}
-	a, err := m.CreateUnit(ctx, "prj_a", "COV", UnitFields{Title: "First", Owner: "user:ann"}, "user:ann")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if a.UnitKey != "COV-42" || a.Status != UnitBacklog || !a.Own() {
-		t.Fatalf("created %+v; want COV-42, after the imported COV-41", a)
-	}
-	if evs := m.Events(a.ID, 0, 0); len(evs) != 1 || evs[0].Actor != "user:ann" || evs[0].Kind != KindUnitCreated {
-		t.Errorf("events = %+v", evs)
-	}
-	if got := sigs.last(t).Unit; got.Key != "COV-42" || got.Unit != string(a.ID) {
-		t.Errorf("signal = %+v", got)
-	}
-	b, err := m.CreateUnit(ctx, "prj_a", "COV", UnitFields{Title: "Second", Parent: a.ID, Blockers: []ident.ID{imported.ID}}, "")
-	if err != nil || b.UnitKey != "COV-43" {
-		t.Fatalf("second: %+v, %v", b, err)
-	}
-	if got, ok := m.UnitByKey("COV-43"); !ok || got.ID != b.ID {
-		t.Errorf("UnitByKey(COV-43) = %v, %v", got.ID, ok)
-	}
-	for name, f := range map[string]UnitFields{
-		"owner":  {Title: "x", Owner: "user:zed"},
-		"parent": {Title: "x", Parent: "wrk_none"},
-		"title":  {},
-	} {
-		if _, err := m.CreateUnit(ctx, "prj_a", "COV", f, ""); !errors.Is(err, ErrUnitRefused) {
-			t.Errorf("create with bad %s: err = %v, want refused", name, err)
-		}
-	}
-	if _, err := m.CreateUnit(ctx, "prj_a", "cov", UnitFields{Title: "x"}, ""); err == nil {
-		t.Errorf("a lower-case prefix: no error")
-	}
-	if len(m.List(UnitFilter{Project: "prj_a"})) != 4 {
-		t.Errorf("a refused creation made a unit")
+	// fixture is a store whose projects' keys are COV, but AET for aet.
+	fixture := func(t *testing.T, pub UnitPublisher) (st unitStoreUnderTest, prj, aet ident.ID) {
+		t.Helper()
+		st = newStore(pub)
+		prj, aet = st.newProject(t), st.newProject(t)
+		st.KeyPrefixes(func(p ident.ID) (string, bool) {
+			switch p {
+			case prj:
+				return "COV", true
+			case aet:
+				return "AET", true
+			}
+			return "", false
+		})
+		st.CheckOwners(func(p ident.ID, o string) bool { return o == "user:ann" })
+		return st, prj, aet
 	}
 
-	// A's parent can't become its child B: a cycle. Nothing is appended.
-	if _, err := m.Append(ctx, a.ID, jamEv(UnitEditedData{Title: ptrTo("ok")}), jamEv(UnitEditedData{Parent: ptrTo(b.ID)})); !errors.Is(err, ErrUnitRefused) {
-		t.Errorf("cycle: err = %v, want refused", err)
-	}
-	if got, _ := m.Unit(a.ID); got.Seq != 1 || got.Title != "First" {
-		t.Errorf("a refused append changed the unit: %+v", got)
-	}
-	if _, err := m.Append(ctx, a.ID, jamEv(StatusMovedData{Status: UnitReady})); !errors.Is(err, ErrUnitRefused) {
-		t.Errorf("move to ready: err = %v, want refused", err)
-	}
-	st, err := m.Append(ctx, b.ID, jamEv(StatusMovedData{Status: UnitTodo, From: UnitBacklog}), jamEv(UnitEditedData{Lane: ptrTo(LaneAutonomous)}))
-	if err != nil || st.Status != UnitTodo || st.Lane != LaneAutonomous || st.Seq != 3 {
-		t.Errorf("move and edit: %+v, %v", st, err)
-	}
-	// A cutover with no key is refused, and leaves the key minted.
-	if _, err := m.Append(ctx, a.ID, jamEv(UnitCutoverData{Status: UnitTodo})); !errors.Is(err, ErrUnitRefused) {
-		t.Errorf("cutover of a unit of Jam's own: err = %v, want refused", err)
-	}
-	// A new key after a gap in the numbers goes on from the highest.
-	if c, _ := m.CreateUnit(ctx, "prj_a", "AET", UnitFields{Title: "x"}, ""); c.UnitKey != "AET-100" {
-		t.Errorf("AET key = %q, want AET-100", c.UnitKey)
-	}
-}
-
-// A tracker-backed unit's cutover in the in-memory store: it is found by its
-// key and by its issue still, holds no outbox rows after, and its key stays
-// its own.
-func TestMemUnitStoreCutover(t *testing.T) {
-	ctx := context.Background()
-	m := NewMemUnitStore(nil, nil)
-	u, err := m.Create(ctx, "prj_a", &UnitRef{Connection: "linear", Key: "COV-5", Issue: "uuid-5"}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ready := UnitReady
-	if _, err := m.Append(ctx, u.ID, NewUnitEvent("linear", minute(1), IssueObservedData{Updated: minute(1), Status: &ready, Labels: &[]string{"dispatch:go"}})); err != nil {
-		t.Fatal(err)
-	}
-	cur, _ := m.Unit(u.ID)
-	cut := NewUnitEvent(UnitSourceJam, time.Time{}, CutoverOf(cur, LabelPrefixes{}, nil, ""))
-	st, err := m.Append(ctx, u.ID, cut)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !st.Own() || st.Status != UnitTodo || st.Lane != LaneAutonomous || st.Imported == nil {
-		t.Fatalf("after cutover: %+v", st)
-	}
-	if again, err := m.Append(ctx, u.ID, cut); err != nil || again.Seq != st.Seq {
-		t.Errorf("a second cutover appended: seq %d, %v", again.Seq, err)
-	}
-	if got, ok := m.UnitByKey("COV-5"); !ok || got.ID != u.ID {
-		t.Errorf("UnitByKey: %v", ok)
-	}
-	// Units still on the tracker find it by its imported issue, but no
-	// tracker event applies to it.
-	if got, ok := m.UnitByRef("linear", "COV-5"); !ok || got.ID != u.ID {
-		t.Errorf("UnitByRef after cutover: %v", ok)
-	}
-	if got, ok := m.UnitByIssue("linear", "uuid-5"); !ok || got.ID != u.ID {
-		t.Errorf("UnitByIssue after cutover: %v", ok)
-	}
-	if len(m.List(UnitFilter{Connection: "linear"})) != 0 {
-		t.Errorf("List by connection found a cut-over unit")
-	}
-	if _, err := m.Append(ctx, u.ID, NewUnitEvent("linear", minute(2), IssueObservedData{Updated: minute(2), Status: &ready})); !errors.Is(err, ErrUnitRefused) {
-		t.Errorf("issue.observed after the cutover: err = %v, want refused", err)
-	}
-	if got, _ := m.Unit(u.ID); got.Status != UnitTodo || got.Dispatch {
-		t.Errorf("after a refused observation: status %s, dispatch %v", got.Status, got.Dispatch)
-	}
-	rows := len(m.OutboxRows(u.ID))
-	if _, err := m.Append(ctx, u.ID, jamEv(UnitClaimedData{Session: "ses_a", Role: "coder"})); err != nil {
-		t.Fatal(err)
-	}
-	if got := len(m.OutboxRows(u.ID)); got != rows {
-		t.Errorf("a claim after the cutover added %d outbox rows", got-rows)
-	}
-	// Its imported issue is its own: Create with it gives the unit back.
-	for _, ref := range []UnitRef{{Connection: "linear", Key: "COV-5"}, {Connection: "linear", Key: "COV-500", Issue: "uuid-5"}} {
-		if got, err := m.Create(ctx, "prj_a", &ref, false); err != nil || got.ID != u.ID {
-			t.Errorf("Create(%v) = %s, %v; want the cut-over unit", ref, got.ID, err)
-		}
-	}
-	if n := len(m.List(UnitFilter{})); n != 1 {
-		t.Errorf("Create made a second unit with the cut-over key: %d units", n)
-	}
-	if next, err := m.CreateUnit(ctx, "prj_a", "COV", UnitFields{Title: "x"}, ""); err != nil || next.UnitKey != "COV-6" {
-		t.Errorf("next key: %q, %v", next.UnitKey, err)
-	}
-}
-
-// A key an issue held before it was re-keyed (an alias) is never minted
-// again: the numbers go on from it, and no unit takes it.
-func TestMemUnitStoreKeysAfterAliases(t *testing.T) {
-	ctx := context.Background()
-	m := NewMemUnitStore(nil, nil)
-	u, err := m.Create(ctx, "prj_a", &UnitRef{Connection: "linear", Key: "COV-9", Issue: "uuid-9"}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := m.Append(ctx, u.ID, NewUnitEvent("linear", minute(1), IssueObservedData{Updated: minute(1), Key: ptrTo("AET-3")})); err != nil {
-		t.Fatal(err)
-	}
-	if got, ok := m.UnitByRef("linear", "COV-9"); !ok || got.ID != u.ID {
-		t.Fatalf("COV-9 isn't an alias of the unit")
-	}
-	next, err := m.CreateUnit(ctx, "prj_a", "COV", UnitFields{Title: "x"}, "")
-	if err != nil || next.UnitKey != "COV-10" {
-		t.Errorf("minted %q, %v; want COV-10, after the alias COV-9", next.UnitKey, err)
-	}
-	if err := m.checkKey(next.ID, "COV-9"); !errors.Is(err, ErrUnitRefTaken) {
-		t.Errorf("checkKey(alias) = %v, want taken", err)
-	}
-}
-
-// A cutover drops its unit's outbox rows still on their way to the tracker
-// (work-cutover.md step 2): marked failed, so no adapter retries them, while
-// the unit holds the moves; another unit's rows stay.
-func TestMemUnitStoreCutoverDropsOutbox(t *testing.T) {
-	ctx := context.Background()
-	m := NewMemUnitStore(nil, nil)
-	u, err := m.Create(ctx, "prj_a", &UnitRef{Connection: "linear", Key: "AET-1", Issue: "uuid-1"}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	other, err := m.Create(ctx, "prj_a", &UnitRef{Connection: "linear", Key: "AET-2", Issue: "uuid-2"}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, id := range []ident.ID{u.ID, other.ID} {
-		if _, err := m.Append(ctx, id, jamEv(UnitClaimedData{Session: "ses_a", Role: "coder"})); err != nil {
+	t.Run("Create mints the project's next key and checks the unit", func(t *testing.T) {
+		sigs := &unitSignals{}
+		m, prj, aet := fixture(t, sigs)
+		imported, err := m.CreateRef(ctx, prj, &UnitRef{Connection: "linear", Key: "COV-41", Issue: "uuid-41"}, false)
+		if err != nil {
 			t.Fatal(err)
 		}
-	}
-	if got := m.OutboxCounts("linear"); got.Pending != 2 {
-		t.Fatalf("before: %+v, want 2 pending", got)
-	}
-	cur, _ := m.Unit(u.ID)
-	if _, err := m.Append(ctx, u.ID, jamEv(CutoverOf(cur, LabelPrefixes{}, nil, ""))); err != nil {
-		t.Fatal(err)
-	}
-	if got := m.OutboxCounts("linear"); got.Pending != 1 || got.Failed != 1 {
-		t.Errorf("after: %+v, want 1 pending (AET-2's), 1 failed", got)
-	}
-	open := m.OutboxOpen("linear")
-	if len(open) != 1 || open[0].Unit != other.ID {
-		t.Errorf("open rows = %+v, want AET-2's alone", open)
-	}
-	if rows := m.OutboxRows(u.ID); len(rows) != 1 || rows[0].FailedAt.IsZero() || rows[0].Error == "" {
-		t.Errorf("AET-1's rows = %+v, want one failed with a reason", rows)
-	}
-	if st, _ := m.Unit(u.ID); st.Status != UnitInProgress {
-		t.Errorf("status = %s, want the claim's in-progress kept", st.Status)
-	}
+		if _, err := m.CreateRef(ctx, prj, &UnitRef{Connection: "linear", Key: "AET-99"}, false); err != nil {
+			t.Fatal(err)
+		}
+		a, err := m.Create(ctx, prj, UnitFields{Title: "First", Owner: "user:ann"}, "user:ann")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.UnitKey != "COV-42" || a.Status != UnitBacklog || !a.Own() || a.Project != prj {
+			t.Fatalf("created %+v; want COV-42, after the imported COV-41", a)
+		}
+		if evs := m.Events(a.ID, 0, 0); len(evs) != 1 || evs[0].Actor != "user:ann" || evs[0].Kind != KindUnitCreated {
+			t.Errorf("events = %+v", evs)
+		}
+		if got := sigs.last(t).Unit; got.Key != "COV-42" || got.Unit != string(a.ID) {
+			t.Errorf("signal = %+v", got)
+		}
+		if got, ok := m.Unit(a.ID); !ok || !reflect.DeepEqual(got, a) {
+			t.Errorf("Unit = %+v, want %+v", got, a)
+		}
+		b, err := m.Create(ctx, prj, UnitFields{Title: "Second", Parent: a.ID, Blockers: []ident.ID{imported.ID}}, "")
+		if err != nil || b.UnitKey != "COV-43" {
+			t.Fatalf("second: %+v, %v", b, err)
+		}
+		if got, ok := m.UnitByKey("COV-43"); !ok || got.ID != b.ID {
+			t.Errorf("UnitByKey(COV-43) = %v, %v", got.ID, ok)
+		}
+		for name, f := range map[string]UnitFields{
+			"owner":    {Title: "x", Owner: "user:zed"},
+			"parent":   {Title: "x", Parent: "wrk_none"},
+			"title":    {},
+			"lane":     {Title: "x", Lane: "sometimes"},
+			"priority": {Title: "x", Priority: 9},
+		} {
+			if _, err := m.Create(ctx, prj, f, ""); !errors.Is(err, ErrUnitRefused) {
+				t.Errorf("create with bad %s: err = %v, want refused", name, err)
+			}
+		}
+		if _, err := m.Create(ctx, m.newProject(t), UnitFields{Title: "x"}, ""); !errors.Is(err, ErrUnitRefused) {
+			t.Errorf("a project with no key prefix: err = %v, want refused", err)
+		}
+		if len(m.List(UnitFilter{Project: prj})) != 4 {
+			t.Errorf("a refused creation made a unit")
+		}
+		// The numbers go on from the highest, after a gap.
+		if c, err := m.Create(ctx, aet, UnitFields{Title: "x"}, ""); err != nil || c.UnitKey != "AET-100" {
+			t.Errorf("AET key = %q, %v; want AET-100", c.UnitKey, err)
+		}
+	})
+
+	t.Run("an append to a unit of Jam's own is checked", func(t *testing.T) {
+		m, prj, _ := fixture(t, nil)
+		a, err := m.Create(ctx, prj, UnitFields{Title: "First"}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := m.Create(ctx, prj, UnitFields{Title: "Second", Parent: a.ID}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		// A's parent can't become its child B: a cycle. Nothing is appended.
+		if _, err := m.Append(ctx, a.ID, jamEv(UnitEditedData{Title: ptrTo("ok")}), jamEv(UnitEditedData{Parent: ptrTo(b.ID)})); !errors.Is(err, ErrUnitRefused) {
+			t.Errorf("cycle: err = %v, want refused", err)
+		}
+		if got, _ := m.Unit(a.ID); got.Seq != 1 || got.Title != "First" {
+			t.Errorf("a refused append changed the unit: %+v", got)
+		}
+		if _, err := m.Append(ctx, a.ID, jamEv(StatusMovedData{Status: UnitReady})); !errors.Is(err, ErrUnitRefused) {
+			t.Errorf("move to ready: err = %v, want refused", err)
+		}
+		st, err := m.Append(ctx, b.ID, jamEv(StatusMovedData{Status: UnitTodo, From: UnitBacklog}), jamEv(UnitEditedData{Lane: ptrTo(LaneAutonomous), Owner: ptrTo("user:ann")}))
+		if err != nil || st.Status != UnitTodo || st.Lane != LaneAutonomous || st.Owner != "user:ann" || st.Seq != 3 {
+			t.Errorf("move and edit: %+v, %v", st, err)
+		}
+		if got, _ := m.Unit(b.ID); !reflect.DeepEqual(got, st) {
+			t.Errorf("Unit = %+v, want %+v", got, st)
+		}
+		if _, err := m.Append(ctx, a.ID, jamEv(UnitCutoverData{Key: "COV-1", Status: UnitTodo})); !errors.Is(err, ErrUnitRefused) {
+			t.Errorf("cutover of a unit of Jam's own: err = %v, want refused", err)
+		}
+	})
+
+	t.Run("two creations at once mint two keys", func(t *testing.T) {
+		m, prj, _ := fixture(t, nil)
+		const n = 8
+		keys := make([]string, n)
+		errs := make([]error, n)
+		var wg sync.WaitGroup
+		for i := range n {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				u, err := m.Create(ctx, prj, UnitFields{Title: fmt.Sprintf("unit %d", i)}, "")
+				keys[i], errs[i] = u.UnitKey, err
+			}()
+		}
+		wg.Wait()
+		for _, err := range errs {
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		slices.Sort(keys)
+		want := []string{"COV-1", "COV-2", "COV-3", "COV-4", "COV-5", "COV-6", "COV-7", "COV-8"}
+		if !slices.Equal(keys, want) {
+			t.Errorf("keys = %v, want %v", keys, want)
+		}
+	})
+
+	t.Run("UnitByKey finds a unit by its key or an alias", func(t *testing.T) {
+		m, prj, _ := fixture(t, nil)
+		u, err := m.CreateRef(ctx, prj, &UnitRef{Connection: "linear", Key: "COV-9", Issue: "uuid-9"}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// A tracker-backed unit's key is its issue's.
+		if got, ok := m.UnitByKey("COV-9"); !ok || got.ID != u.ID {
+			t.Errorf("UnitByKey(COV-9) = %s, %v", got.ID, ok)
+		}
+		// The issue moves teams: its old key is an alias.
+		if _, err := m.Append(ctx, u.ID, NewUnitEvent("linear", minute(1), IssueObservedData{Updated: minute(1), Key: ptrTo("AET-3")})); err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range []string{"AET-3", "COV-9"} {
+			if got, ok := m.UnitByKey(key); !ok || got.ID != u.ID || got.Key() != "AET-3" {
+				t.Errorf("UnitByKey(%s) = %s %s, %v", key, got.ID, got.Key(), ok)
+			}
+		}
+		if _, ok := m.UnitByKey("COV-10"); ok {
+			t.Errorf("UnitByKey found a key no unit holds")
+		}
+		// The numbers go on from the alias, and no unit takes it.
+		next, err := m.Create(ctx, prj, UnitFields{Title: "x"}, "")
+		if err != nil || next.UnitKey != "COV-10" {
+			t.Errorf("minted %q, %v; want COV-10, after the alias COV-9", next.UnitKey, err)
+		}
+		other, err := m.CreateRef(ctx, prj, &UnitRef{Connection: "linear", Key: "COV-1", Issue: "uuid-1"}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.Append(ctx, other.ID, jamEv(UnitCutoverData{Key: "COV-9", Status: UnitTodo})); !errors.Is(err, ErrUnitRefTaken) {
+			t.Errorf("a cutover to the alias: err = %v, want taken", err)
+		}
+		if _, err := m.Append(ctx, other.ID, jamEv(UnitCutoverData{Key: "COV-10", Status: UnitTodo})); !errors.Is(err, ErrUnitRefTaken) {
+			t.Errorf("a cutover to a unit's key: err = %v, want taken", err)
+		}
+	})
+
+	t.Run("one issue key on two connections", func(t *testing.T) {
+		m, prj, _ := fixture(t, nil)
+		a, err := m.CreateRef(ctx, prj, &UnitRef{Connection: "linear-a", Key: "COV-5", Issue: "a-5"}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := m.CreateRef(ctx, prj, &UnitRef{Connection: "linear-b", Key: "COV-5", Issue: "b-5"}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.ID == b.ID {
+			t.Fatal("one unit for two connections' issues")
+		}
+		if got, ok := m.UnitByKey("COV-5"); !ok || got.ID != a.ID {
+			t.Errorf("UnitByKey(COV-5) = %s, %v; want the earlier unit", got.ID, ok)
+		}
+		if got, ok := m.UnitByRef("linear-b", "COV-5"); !ok || got.ID != b.ID {
+			t.Errorf("UnitByRef(linear-b) = %s, %v", got.ID, ok)
+		}
+		if next, err := m.Create(ctx, prj, UnitFields{Title: "x"}, ""); err != nil || next.UnitKey != "COV-6" {
+			t.Errorf("next key = %q, %v", next.UnitKey, err)
+		}
+	})
+
+	t.Run("a cutover", func(t *testing.T) {
+		m, prj, _ := fixture(t, nil)
+		u, err := m.CreateRef(ctx, prj, &UnitRef{Connection: "linear", Key: "COV-5", Issue: "uuid-5"}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		other, err := m.CreateRef(ctx, prj, &UnitRef{Connection: "linear", Key: "COV-2", Issue: "uuid-2"}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ready := UnitReady
+		if _, err := m.Append(ctx, u.ID, NewUnitEvent("linear", minute(1), IssueObservedData{Updated: minute(1), Status: &ready, Labels: &[]string{"dispatch:go"}})); err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []ident.ID{u.ID, other.ID} {
+			if _, err := m.Append(ctx, id, jamEv(UnitClaimedData{Session: "ses_a", Role: "coder"})); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := m.OutboxCounts("linear"); got.Pending != 2 {
+			t.Fatalf("before: %+v, want 2 pending", got)
+		}
+		cur, _ := m.Unit(u.ID)
+		cut := NewUnitEvent(UnitSourceJam, time.Time{}, CutoverOf(cur, LabelPrefixes{}, nil, ""))
+		st, err := m.Append(ctx, u.ID, cut)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !st.Own() || st.Status != UnitInProgress || st.Lane != LaneAutonomous || st.Imported == nil || st.UnitKey != "COV-5" {
+			t.Fatalf("after cutover: %+v", st)
+		}
+		if again, err := m.Append(ctx, u.ID, cut); err != nil || again.Seq != st.Seq {
+			t.Errorf("a second cutover appended: seq %d, %v", again.Seq, err)
+		}
+		// Its open outbox rows are dropped; the other unit's stay.
+		if got := m.OutboxCounts("linear"); got.Pending != 1 || got.Failed != 1 {
+			t.Errorf("after: %+v, want 1 pending (COV-2's), 1 failed", got)
+		}
+		if rows := m.OutboxRows(u.ID); len(rows) != 1 || rows[0].FailedAt.IsZero() || rows[0].Error == "" {
+			t.Errorf("COV-5's rows = %+v, want one failed with a reason", rows)
+		}
+		if got, ok := m.UnitByKey("COV-5"); !ok || got.ID != u.ID {
+			t.Errorf("UnitByKey: %v", ok)
+		}
+		// Units still on the tracker find it by its imported issue, but no
+		// tracker event applies to it.
+		if got, ok := m.UnitByRef("linear", "COV-5"); !ok || got.ID != u.ID {
+			t.Errorf("UnitByRef after cutover: %v", ok)
+		}
+		if got, ok := m.UnitByIssue("linear", "uuid-5"); !ok || got.ID != u.ID {
+			t.Errorf("UnitByIssue after cutover: %v", ok)
+		}
+		if got := m.List(UnitFilter{Connection: "linear"}); len(got) != 1 || got[0].ID != other.ID {
+			t.Errorf("List by connection = %d units, want COV-2 alone", len(got))
+		}
+		if _, err := m.Append(ctx, u.ID, NewUnitEvent("linear", minute(2), IssueObservedData{Updated: minute(2), Status: &ready})); !errors.Is(err, ErrUnitRefused) {
+			t.Errorf("issue.observed after the cutover: err = %v, want refused", err)
+		}
+		rows := len(m.OutboxRows(u.ID))
+		if _, err := m.Append(ctx, u.ID, jamEv(UnitReportedData{State: ReportInReview, Session: "ses_a"})); err != nil {
+			t.Fatal(err)
+		}
+		if got := len(m.OutboxRows(u.ID)); got != rows {
+			t.Errorf("a report after the cutover added %d outbox rows", got-rows)
+		}
+		// Its imported issue is its own: CreateRef with it gives the unit back.
+		for _, ref := range []UnitRef{{Connection: "linear", Key: "COV-5"}, {Connection: "linear", Key: "COV-500", Issue: "uuid-5"}} {
+			if got, err := m.CreateRef(ctx, prj, &ref, false); err != nil || got.ID != u.ID {
+				t.Errorf("CreateRef(%v) = %s, %v; want the cut-over unit", ref, got.ID, err)
+			}
+		}
+		if n := len(m.List(UnitFilter{})); n != 2 {
+			t.Errorf("CreateRef made a unit with the cut-over key: %d units", n)
+		}
+		if next, err := m.Create(ctx, prj, UnitFields{Title: "x"}, ""); err != nil || next.UnitKey != "COV-6" {
+			t.Errorf("next key: %q, %v", next.UnitKey, err)
+		}
+	})
+
+	t.Run("a settled outbox row stays settled", func(t *testing.T) {
+		m, prj, _ := fixture(t, nil)
+		u, err := m.CreateRef(ctx, prj, &UnitRef{Connection: "linear", Key: "COV-5", Issue: "uuid-5"}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.Append(ctx, u.ID, jamEv(UnitClaimedData{Session: "ses_a", Role: "coder"})); err != nil {
+			t.Fatal(err)
+		}
+		held := m.OutboxOpen("linear")
+		if len(held) != 1 {
+			t.Fatalf("open rows = %+v", held)
+		}
+		cur, _ := m.Unit(u.ID)
+		if _, err := m.Append(ctx, u.ID, jamEv(CutoverOf(cur, LabelPrefixes{}, nil, ""))); err != nil {
+			t.Fatal(err)
+		}
+		// An outbox pass that held a copy of the row can't bring it back.
+		row := held[0]
+		row.Attempts, row.Error = 1, "try again"
+		if err := m.UpdateOutboxRow(ctx, row); err != nil {
+			t.Fatal(err)
+		}
+		if got := m.OutboxRows(u.ID); len(got) != 1 || got[0].FailedAt.IsZero() || got[0].Attempts != 0 {
+			t.Errorf("rows = %+v, want the dropped row as it was", got)
+		}
+	})
+
+	t.Run("List by lane, parent, owner and labels", func(t *testing.T) {
+		m, prj, _ := fixture(t, nil)
+		top, err := m.Create(ctx, prj, UnitFields{Title: "top", Labels: []string{"idea"}}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, err := m.Create(ctx, prj, UnitFields{Title: "a", Parent: top.ID, Lane: LaneAutonomous, Owner: "user:ann", Labels: []string{"page:x", "idea"}}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := m.Create(ctx, prj, UnitFields{Title: "b", Parent: top.ID, Lane: LaneAttended, Labels: []string{"page:x"}}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		keys := func(f UnitFilter) []string {
+			var out []string
+			for _, u := range m.List(f) {
+				out = append(out, u.UnitKey)
+			}
+			return out
+		}
+		none, auto := UnitLane(""), LaneAutonomous
+		for name, c := range map[string]struct {
+			f    UnitFilter
+			want []string
+		}{
+			"lane":         {UnitFilter{Lane: &auto}, []string{a.UnitKey}},
+			"no lane":      {UnitFilter{Lane: &none}, []string{top.UnitKey}},
+			"parent":       {UnitFilter{Parent: top.ID}, []string{a.UnitKey, b.UnitKey}},
+			"owner":        {UnitFilter{Owner: "user:ann"}, []string{a.UnitKey}},
+			"a label":      {UnitFilter{Labels: []string{"idea"}}, []string{top.UnitKey, a.UnitKey}},
+			"every label":  {UnitFilter{Labels: []string{"idea", "page:x"}}, []string{a.UnitKey}},
+			"all together": {UnitFilter{Project: prj, Parent: top.ID, Labels: []string{"page:x"}, Statuses: []UnitStatus{UnitBacklog}}, []string{a.UnitKey, b.UnitKey}},
+			"none":         {UnitFilter{Owner: "user:zed"}, nil},
+		} {
+			if got := keys(c.f); !slices.Equal(got, c.want) {
+				t.Errorf("%s: %v, want %v", name, got, c.want)
+			}
+		}
+		// An edit moves a unit between them.
+		if _, err := m.Append(ctx, b.ID, jamEv(UnitEditedData{Lane: &auto, Owner: ptrTo("user:ann"), Parent: ptrTo(ident.ID(""))})); err != nil {
+			t.Fatal(err)
+		}
+		if got := keys(UnitFilter{Lane: &auto, Owner: "user:ann"}); !slices.Equal(got, []string{a.UnitKey, b.UnitKey}) {
+			t.Errorf("after the edit, lane and owner: %v", got)
+		}
+		if got := keys(UnitFilter{Parent: top.ID}); !slices.Equal(got, []string{a.UnitKey}) {
+			t.Errorf("after the edit, parent: %v", got)
+		}
+	})
 }

@@ -1145,7 +1145,11 @@ type UnitFilter struct {
 	Reference    *bool
 	Gone         *bool // whether the unit is gone, for any reason
 	UpdatedSince time.Time
-	Busy         bool // only units with a claim or a current worker
+	Busy         bool      // only units with a claim or a current worker
+	Lane         *UnitLane // "" selects the units with none
+	Parent       ident.ID  // only the children of this unit
+	Owner        string    // user:<name> or session:<name>
+	Labels       []string  // only units with every one of these labels
 }
 
 // Match reports whether f selects s.
@@ -1157,14 +1161,55 @@ func (f UnitFilter) Match(s UnitState) bool {
 		f.Dispatch != nil && s.Dispatch != *f.Dispatch,
 		f.Reference != nil && s.Reference != *f.Reference,
 		f.Gone != nil && (s.Gone != "") != *f.Gone,
-		!f.UpdatedSince.IsZero() && s.Updated.Before(f.UpdatedSince):
+		!f.UpdatedSince.IsZero() && s.Updated.Before(f.UpdatedSince),
+		f.Lane != nil && s.Lane != *f.Lane,
+		f.Parent != "" && s.Parent != f.Parent,
+		f.Owner != "" && s.Owner != f.Owner:
 		return false
+	}
+	for _, l := range f.Labels {
+		if !slices.Contains(s.Labels, l) {
+			return false
+		}
 	}
 	if f.Busy {
 		_, working := s.CurrentWorker()
 		return s.Claim != nil || working
 	}
 	return true
+}
+
+// UnitKeyPrefixes gives a project's key-prefix (its work block's), the
+// prefix of the keys UnitStore.Create mints for it (ok=false: none).
+type UnitKeyPrefixes func(project ident.ID) (prefix string, ok bool)
+
+// unitKeyPrefix matches a project's key-prefix.
+var unitKeyPrefix = regexp.MustCompile(`^[A-Z][A-Z0-9]{0,9}$`)
+
+// keyOfNumber matches a key of the form <PREFIX>-<n>, as migration 0045's
+// key_number reads it.
+var keyOfNumber = regexp.MustCompile(`^[A-Z][A-Z0-9]*-([1-9][0-9]{0,17})$`)
+
+// keyNumber is the number in key when it is <PREFIX>-<n> (0 otherwise): a
+// units row's key_number.
+func keyNumber(key string) int64 {
+	m := keyOfNumber.FindStringSubmatch(key)
+	if m == nil {
+		return 0
+	}
+	n, err := strconv.ParseInt(m[1], 10, 64)
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+// unitKeyNumber is the number in key when it is prefix-<n> (0 otherwise).
+func unitKeyNumber(key, prefix string) int64 {
+	if !strings.HasPrefix(key, prefix+"-") {
+		return 0
+	}
+	return keyNumber(key)
 }
 
 // ErrUnitMoved is AppendAt's answer when the unit's stream is no longer at
@@ -1182,13 +1227,19 @@ type UnitStore interface {
 	Append(ctx context.Context, unit ident.ID, evs ...UnitEvent) (UnitState, error)
 	// AppendAt appends only while unit's stream is at seq (ErrUnitMoved otherwise).
 	AppendAt(ctx context.Context, unit ident.ID, seq int64, evs ...UnitEvent) (UnitState, error)
-	// Create mints a unit and appends its unit.created; with a ref, it returns the live unit that already holds it.
-	Create(ctx context.Context, project ident.ID, ref *UnitRef, reference bool) (UnitState, error)
+	// Create mints a unit with the project's next key (UnitKeyPrefixes) and appends its unit.created, by actor.
+	Create(ctx context.Context, project ident.ID, f UnitFields, actor string) (UnitState, error)
+	// CreateRef mints a tracker-backed unit and appends its unit.created; with a ref, it returns
+	// the live unit that already holds it. The adapters' create, until the removal release.
+	CreateRef(ctx context.Context, project ident.ID, ref *UnitRef, reference bool) (UnitState, error)
 	Unit(id ident.ID) (UnitState, bool)
-	UnitByRef(connection, key string) (UnitState, bool)
+	UnitByKey(key string) (UnitState, bool)                   // by its key or an alias
+	UnitByRef(connection, key string) (UnitState, bool)       // the tracker path's
 	UnitByIssue(connection, issueID string) (UnitState, bool) // by the tracker's own id
 	UnitByLog(log ident.ID) (UnitState, bool)                 // by its work log's channel id (the newest unit's, should two hold it)
-	List(f UnitFilter) []UnitState                            // by project, connection, statuses, dispatch, reference, gone, updated since, and busy
+	// List selects by project, connection, statuses, dispatch, reference, gone, lane, parent,
+	// owner, labels, updated since, and busy.
+	List(f UnitFilter) []UnitState
 	Events(unit ident.ID, afterSeq int64, limit int) []UnitEvent
 }
 
@@ -1225,7 +1276,7 @@ type UnitOutbox interface {
 	// OutboxOpen lists connection's rows that are neither done nor failed, in id order.
 	OutboxOpen(connection string) []OutboxRow
 	// UpdateOutboxRow saves row's attempts, clock_from, held, next_at, done_at, failed_at and error,
-	// unless the row is done or failed already (MemUnitStore; the Postgres store doesn't guard it yet).
+	// unless the row is done or failed already.
 	UpdateOutboxRow(ctx context.Context, row OutboxRow) error
 	// OutboxCounts counts connection's rows.
 	OutboxCounts(connection string) OutboxCounts

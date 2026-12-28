@@ -123,7 +123,7 @@ func newPRKit(t *testing.T) *prKit {
 func (k *prKit) addUnit(project ident.ID, key string, log ident.ID, pr string) ident.ID {
 	k.t.Helper()
 	ctx := context.Background()
-	u, err := k.units.Create(ctx, project, &jam.UnitRef{Connection: "linear", Key: key}, false)
+	u, err := k.units.CreateRef(ctx, project, &jam.UnitRef{Connection: "linear", Key: key}, false)
 	if err != nil {
 		k.t.Fatal(err)
 	}

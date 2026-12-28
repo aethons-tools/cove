@@ -240,7 +240,7 @@ func (r *rig) kinds(id ident.ID, after int64) []jam.UnitEventKind {
 func (r *rig) backfill(project ident.ID, key string) jam.UnitState {
 	r.t.Helper()
 	ctx := context.Background()
-	st, err := r.units.Create(ctx, project, &jam.UnitRef{Connection: conn, Key: key}, false)
+	st, err := r.units.CreateRef(ctx, project, &jam.UnitRef{Connection: conn, Key: key}, false)
 	if err != nil {
 		r.t.Fatal(err)
 	}

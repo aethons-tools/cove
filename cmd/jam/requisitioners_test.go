@@ -886,7 +886,7 @@ func (f *reqFixture) stoppedClaimingNothing(t *testing.T, project string, d *dis
 // project, as its adapter would.
 func (f *reqFixture) readyUnit(t *testing.T, project, key string) {
 	t.Helper()
-	u, err := f.units.Create(t.Context(), ident.ID(project), &jam.UnitRef{Connection: "con_lin", Key: key}, false)
+	u, err := f.units.CreateRef(t.Context(), ident.ID(project), &jam.UnitRef{Connection: "con_lin", Key: key}, false)
 	if err != nil {
 		t.Fatal(err)
 	}

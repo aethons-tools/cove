@@ -78,7 +78,7 @@ func created(at time.Time) unitOpt { return func(d *jam.IssueObservedData) { d.C
 func (rig *unitsRig) unitIn(project ident.ID, conn, key string, opts ...unitOpt) jam.UnitState {
 	rig.t.Helper()
 	ctx := context.Background()
-	s, err := rig.store.Create(ctx, project, &jam.UnitRef{Connection: conn, Key: key, Issue: "id-" + key, URL: "https://tracker/" + key}, false)
+	s, err := rig.store.CreateRef(ctx, project, &jam.UnitRef{Connection: conn, Key: key, Issue: "id-" + key, URL: "https://tracker/" + key}, false)
 	if err != nil {
 		rig.t.Fatal(err)
 	}
@@ -215,7 +215,7 @@ func TestUnitsGating(t *testing.T) {
 	rig.unit("BOT-12")                           // out of the block's scope
 	gone := rig.unit("AET-13")                   // gone
 	rig.append(gone.ID, jam.IssueGoneData{Reason: jam.GoneOutOfScope})
-	ref, err := rig.store.Create(context.Background(), "", &jam.UnitRef{Connection: connLin, Key: "AET-14"}, true)
+	ref, err := rig.store.CreateRef(context.Background(), "", &jam.UnitRef{Connection: connLin, Key: "AET-14"}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
