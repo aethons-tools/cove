@@ -88,11 +88,34 @@ type Config struct {
 }
 
 // Engine imports one connection's tracker into units of work. Run drives
-// it; Import and Resync are single passes, which Run never overlaps.
+// it; Import and Resync are single passes, which never overlap: a pass
+// called from outside Run (a cutover's last resync) waits for Run's.
 type Engine struct {
 	cfg    Config
 	nudge  chan struct{}
 	scoped chan struct{}
+
+	passMu sync.Mutex // held by each pass
+
+	errMu   sync.Mutex
+	lastErr error // the last pass's error (nil: it read the tracker)
+}
+
+// LastErr is the error of the engine's last pass, nil when it read the
+// tracker (or none has run).
+func (e *Engine) LastErr() error {
+	e.errMu.Lock()
+	defer e.errMu.Unlock()
+	return e.lastErr
+}
+
+func (e *Engine) setLastErr(err error) {
+	if errors.Is(err, context.Canceled) {
+		return // stopped, not failed
+	}
+	e.errMu.Lock()
+	e.lastErr = err
+	e.errMu.Unlock()
 }
 
 // New returns an Engine for cfg.

@@ -141,6 +141,11 @@ func (s *prWatcherSet) wants(pts []projectTracker) map[ident.ID]*prWant {
 				urls[pt.conn.ID] = g.BaseURL() // the blocks on a connection agree on it
 			}
 		}
+		if u := pt.config.GitLabURL; u != "" && !pt.config.NamesTracker() {
+			if _, ok := urls[pt.config.PullRequests]; !ok {
+				urls[pt.config.PullRequests] = u // a block with no tracker names its pull-requests connection's instance
+			}
+		}
 		switch {
 		case pt.config.PullRequests != "":
 			c, ok := s.connection(pt.config.PullRequests)

@@ -2989,7 +2989,13 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		// One planner view of the serve for the config admin API and the UI's
 		// Config page.
 		cfgEnv := jam.ConfigEnv{CredExists: credExists, CredLookup: cfg.credLookup(storeLookup(stores)), PoolConfigured: cfg.Pool != nil, PoolCredName: cfg.poolCredName(), SubdomainsConfigured: destDomain != "", Serve: portable, ServeHostKeys: hostKeys, Conditions: conds,
-			Followed: cfg.followedSource(), UnitKeyProjects: jam.UnitKeyProjects(st, units)}
+			Followed: cfg.followedSource(), UnitKeyProjects: jam.UnitKeyProjects(st, units),
+			// A project's cutover (work-cutover.md): its plan line's counts,
+			// its refusal while the last resync would fail, and its steps.
+			CutoverUnits: cutoverUnits(units), CutoverReady: adapters.cutoverReady,
+			Cutover: &cutoverRunner{reqs: reqs, adapters: adapters, units: units, outbox: units, dir: dir,
+				workLog: func(u jam.UnitState) error { _, err := ic.UnitWorkLog(u); return err },
+				owners:  jam.ProjectUnitOwners(st), log: log}}
 		if src := cfgEnv.Followed; src.Repo != "" {
 			// Named as configured: a config.git url (a local path or ssh)
 			// does not re-parse as a kit source, and carries no password.

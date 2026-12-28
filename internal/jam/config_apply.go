@@ -41,6 +41,9 @@ type ConfigApplyResult struct {
 	Counts  map[string]int `json:"counts,omitempty"`
 	Source  string         `json:"source,omitempty"` // "dir", or the git source planned
 	Commit  string         `json:"commit,omitempty"` // the config commit planned; "" for --dir
+	// Cutovers are the reports of the projects the apply cut over
+	// (work-cutover.md).
+	Cutovers []CutoverReport `json:"cutovers,omitempty"`
 }
 
 // ApplyConfigTree plans tree against store — fetching its .source.yml kits
@@ -69,26 +72,85 @@ func applyConfigTreeLocked(ctx context.Context, store Store, f KitFetcher, tree 
 	if err := configFetchErr(ctx); err != nil {
 		return ConfigApplyResult{}, err
 	}
-	return planAndWriteConfig(store, tree, env, opt, log, actor)
+	return planAndWriteConfig(ctx, store, tree, env, opt, log, actor)
 }
 
 // planAndWriteConfig plans the fetched tree and, unless a dry run, refused
-// or stale, writes it, holding kitMu for just that.
-func planAndWriteConfig(store Store, tree *ConfigTree, env ConfigEnv, opt ConfigApplyOptions, log *slog.Logger, actor string) (ConfigApplyResult, error) {
+// or stale, writes it, holding kitMu for just that. A plan that cuts
+// projects over runs their steps first (env.Cutover), without kitMu, then
+// plans again: it writes only a plan with the same digest, and ends each
+// cutover with whether it did (CutoverDone).
+func planAndWriteConfig(ctx context.Context, store Store, tree *ConfigTree, env ConfigEnv, opt ConfigApplyOptions, log *slog.Logger, actor string) (ConfigApplyResult, error) {
 	kitMu.Lock() // configMu → kitMu → store mu, as every kit writer takes kitMu before the store
-	defer kitMu.Unlock()
-	plan := PlanConfig(ConfigPlanInput{Tree: tree, Snapshot: store.configSnapshot(), Instances: store.ListInstances(),
-		Marks: store.ListConfigMarks(), Env: env, Source: opt.Source, Commit: opt.Commit, Now: opt.Now})
+	locked := true
+	defer func() {
+		if locked {
+			kitMu.Unlock()
+		}
+	}()
+	plan := planConfigFor(store, tree, env, opt)
 	res := ConfigApplyResult{Plan: plan, Source: configSourceLabel(env, opt.Source), Commit: provenanceCommit(opt.Commit)}
 	if opt.DryRun {
 		return res, nil
 	}
+	if err := checkPlan(plan, opt.WantDigest); err != nil {
+		return res, err
+	}
+	if len(plan.Cutovers) > 0 && env.Cutover != nil {
+		// The steps take minutes (the outbox's drain alone up to 10): no kit
+		// push waits on them. configMu still keeps other applies out.
+		kitMu.Unlock()
+		locked = false
+		reports, done, err := runCutovers(ctx, env.Cutover, plan.Cutovers, log)
+		applied := false
+		defer func() {
+			for _, p := range done {
+				env.Cutover.CutoverDone(p, applied)
+			}
+		}()
+		if err != nil {
+			return res, err
+		}
+		kitMu.Lock()
+		locked = true
+		again := planConfigFor(store, tree, env, opt)
+		if err := checkPlan(again, plan.Digest); err != nil {
+			return res, err
+		}
+		res.Plan, res.Cutovers = again, reports
+		res, err = writeConfigPlan(store, env, opt, log, actor, res)
+		applied = err == nil
+		if applied {
+			for _, rep := range reports {
+				logCutover(log, rep)
+			}
+		}
+		return res, err
+	}
+	return writeConfigPlan(store, env, opt, log, actor, res)
+}
+
+// planConfigFor plans tree against store.
+func planConfigFor(store Store, tree *ConfigTree, env ConfigEnv, opt ConfigApplyOptions) ConfigPlan {
+	return PlanConfig(ConfigPlanInput{Tree: tree, Snapshot: store.configSnapshot(), Instances: store.ListInstances(),
+		Marks: store.ListConfigMarks(), Env: env, Source: opt.Source, Commit: opt.Commit, Now: opt.Now})
+}
+
+// checkPlan refuses a plan with refusals, or whose digest isn't want ("" =
+// any).
+func checkPlan(plan ConfigPlan, want string) error {
 	if len(plan.Refusals) > 0 {
-		return res, fmt.Errorf("%w:\n%s", ErrConfigRefused, strings.Join(plan.Refusals, "\n"))
+		return fmt.Errorf("%w:\n%s", ErrConfigRefused, strings.Join(plan.Refusals, "\n"))
 	}
-	if opt.WantDigest != "" && opt.WantDigest != plan.Digest {
-		return res, ErrConfigPlanChanged
+	if want != "" && want != plan.Digest {
+		return ErrConfigPlanChanged
 	}
+	return nil
+}
+
+// writeConfigPlan writes res.Plan to store, holding kitMu.
+func writeConfigPlan(store Store, env ConfigEnv, opt ConfigApplyOptions, log *slog.Logger, actor string, res ConfigApplyResult) (ConfigApplyResult, error) {
+	plan := res.Plan
 	res.Counts = plan.Counts()
 	changes := planChanges(plan)
 	w := plan.write
@@ -127,7 +189,7 @@ func planChanges(plan ConfigPlan) bool {
 // deletes and adopts, and its forgotten marks.
 func ConfigChanges(plan ConfigPlan) int {
 	n := plan.Counts()
-	return n[ConfigCreate] + n[ConfigUpdate] + n[ConfigDelete] + n[ConfigAdopt] + n[ConfigForget]
+	return n[ConfigCreate] + n[ConfigUpdate] + n[ConfigCutover] + n[ConfigDelete] + n[ConfigAdopt] + n[ConfigForget]
 }
 
 // configAuditMsgs is each kind's usual admin audit message by action.
@@ -138,7 +200,7 @@ var configAuditMsgs = map[string]map[string]string{
 	ConfigKindUser:          {ConfigCreate: "admin user created", ConfigUpdate: "admin user updated", ConfigDelete: "admin user removed"},
 	ConfigKindConnection:    {ConfigCreate: "admin connection created", ConfigUpdate: "admin connection cred set", ConfigDelete: "admin connection removed"},
 	ConfigKindKit:           {ConfigCreate: "admin kit pushed", ConfigUpdate: "admin kit pushed", ConfigDelete: "admin kit removed"},
-	ConfigKindProject:       {ConfigCreate: "admin project created", ConfigUpdate: "admin project updated", ConfigDelete: "admin project removed"},
+	ConfigKindProject:       {ConfigCreate: "admin project created", ConfigUpdate: "admin project updated", ConfigCutover: "admin project updated", ConfigDelete: "admin project removed"},
 	ConfigKindRole:          {ConfigCreate: "admin role put", ConfigUpdate: "admin role put", ConfigDelete: "admin role removed"},
 	ConfigKindJamContext:    {ConfigCreate: "admin jam context set", ConfigUpdate: "admin jam context set", ConfigDelete: "admin jam context set"},
 	ConfigKindJamNotes:      {ConfigCreate: "admin jam notes set", ConfigUpdate: "admin jam notes set", ConfigDelete: "admin jam notes set"},
@@ -154,7 +216,7 @@ func logConfigApply(log *slog.Logger, actor string, env ConfigEnv, opt ConfigApp
 	source := configSourceLabel(env, opt.Source)
 	n := plan.Counts()
 	log.Info("config applied", "operator", actor, "source", source, "commit", opt.Commit,
-		"created", n[ConfigCreate], "updated", n[ConfigUpdate], "deleted", n[ConfigDelete],
+		"created", n[ConfigCreate], "updated", n[ConfigUpdate], "cut-over", n[ConfigCutover], "deleted", n[ConfigDelete],
 		"adopted", n[ConfigAdopt], "forgotten", n[ConfigForget], "unchanged", n[ConfigUnchanged])
 	for _, op := range plan.Ops {
 		if msg, ok := configAuditMsgs[op.Kind][op.Action]; ok {

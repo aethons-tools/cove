@@ -105,7 +105,10 @@ type requisitionerSet struct {
 	failed map[string]jam.ProjectRequisitioner
 	// noRole is the role each block waits for, by project: a block whose
 	// role isn't in its project doesn't run, logged once.
-	noRole   map[string]string
+	noRole map[string]string
+	// held are the projects whose cutover holds their Requisitioner
+	// (work-cutover.md, step 1), by id.
+	held     map[string]bool
 	fallback atomic.Pointer[allocator.StaticPolicy]
 	kick     chan struct{} // a pending Kick (buffered 1: kicks coalesce)
 }
@@ -130,6 +133,7 @@ func newRequisitionerSet(st requisitionerStore, lookup *trackerLookup, units jam
 		running: map[string]*projectRequisitioner{},
 		failed:  map[string]jam.ProjectRequisitioner{},
 		noRole:  map[string]string{},
+		held:    map[string]bool{},
 		kick:    make(chan struct{}, 1),
 	}
 	s.fallback.Store(&allocator.StaticPolicy{})
@@ -272,6 +276,10 @@ func (s *requisitionerSet) reconcile(ctx context.Context) error {
 // apply starts project's Requisitioner on block cfg, or updates the running
 // one to it.
 func (s *requisitionerSet) apply(ctx context.Context, project string, cfg jam.ProjectRequisitioner) error {
+	if !cfg.NamesTracker() {
+		s.applyNative(project, cfg)
+		return nil
+	}
 	r := s.running[project]
 	// relaysDown: its relays should run but don't (a restart on it failed).
 	relaysDown := r != nil && s.relays != nil && r.endRelays == nil
@@ -342,19 +350,100 @@ func (s *requisitionerSet) apply(ctx context.Context, project string, cfg jam.Pr
 	if s.adapters != nil {
 		comments = s.adapters.commenter(pt.conn.ID)
 	}
+	s.start(ctx, pt, ucfg, comments, endRelays)
+	s.log.Info("requisitioner: resident", "project", project, "kind", cfg.TrackerKind(), "role", cfg.Role, "tracker", cfg.TrackerRef(), "max-concurrent", cfg.MaxConcurrent)
+	return nil
+}
+
+// start starts pt's project's Requisitioner on ucfg (held while its
+// cutover is under way).
+func (s *requisitionerSet) start(ctx context.Context, pt projectTracker, ucfg dispatcher.UnitsConfig, comments dispatcher.Commenter, endRelays func()) {
 	d := dispatcher.NewUnits(s.units, comments, s.raiser, s.store, s.admit, s.requests, s.signals, ucfg, s.log)
+	if s.held[pt.project] {
+		d.Hold(true)
+	}
 	runCtx, cancel := context.WithCancel(ctx)
-	s.running[project] = &projectRequisitioner{pt: pt, disp: d, cancel: cancel, endRelays: endRelays}
+	s.running[pt.project] = &projectRequisitioner{pt: pt, disp: d, cancel: cancel, endRelays: endRelays}
 	if s.briefs != nil {
 		d.SetBriefs(s.briefs)
 	}
 	if s.logs != nil {
 		d.SetLogs(s.logs)
 	}
-	s.lookup.setRequisitioner(project, d)
+	s.lookup.setRequisitioner(pt.project, d)
 	s.run(runCtx, d)
-	s.log.Info("requisitioner: resident", "project", project, "kind", cfg.TrackerKind(), "role", cfg.Role, "tracker", cfg.TrackerRef(), "max-concurrent", cfg.MaxConcurrent)
-	return nil
+}
+
+// applyNative starts project's Requisitioner on block cfg, which names no
+// tracker (the project's units are Jam's own), or moves the running one to
+// it. A project that had a tracker leaves it here, at the end of its
+// cutover (work-cutover.md, step 6): its comment relay stops, it leaves the
+// lookup, and the adapters' reconcile stops the connection's adapter once
+// no other block names it.
+func (s *requisitionerSet) applyNative(project string, cfg jam.ProjectRequisitioner) {
+	r := s.running[project]
+	if r != nil && r.disp != nil && r.pt.tracker == nil && reflect.DeepEqual(r.pt.config, cfg) {
+		return // unchanged
+	}
+	if r != nil && r.endRelays != nil {
+		r.endRelays()
+		r.endRelays = nil
+		s.log.Info("requisitioner: the project's tracker relay stopped; its units are Jam's own", "project", project)
+	}
+	delete(s.failed, project)
+	s.lookup.removeTracker(project)
+	jam.SetProjectTracker(ident.ID(project), "")
+	pt := projectTracker{project: project, config: cfg}
+	ucfg := dispatcher.UnitsConfig{
+		Role: cfg.Role, Project: project, ProjectID: ident.ID(project), PollInterval: cfg.Poll(),
+		Interval: func() time.Duration { return s.lookup.interval(project) },
+	}
+	if r != nil && r.disp != nil {
+		r.disp.Update(ucfg)
+		r.pt = pt
+		s.log.Info("requisitioner: block changed; used from its next pass", "project", project, "role", cfg.Role, "tracker", "none", "max-concurrent", cfg.MaxConcurrent)
+		return
+	}
+	s.start(context.Background(), pt, ucfg, noComments{}, nil)
+	s.log.Info("requisitioner: resident", "project", project, "kind", "jam", "role", cfg.Role, "max-concurrent", cfg.MaxConcurrent)
+}
+
+// hold holds project's Requisitioner for its cutover (work-cutover.md,
+// step 1): it claims and raises nothing until release, and once hold
+// returns, a pass under way has ended.
+func (s *requisitionerSet) hold(project string) {
+	s.mu.Lock()
+	s.held[project] = true
+	var d *dispatcher.Units
+	if r := s.running[project]; r != nil {
+		d = r.disp
+	}
+	s.mu.Unlock()
+	if d != nil {
+		d.Hold(true)
+	}
+}
+
+// release releases project's Requisitioner from hold.
+func (s *requisitionerSet) release(project string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.held, project)
+	if r := s.running[project]; r != nil && r.disp != nil {
+		r.disp.Hold(false)
+	}
+}
+
+// tracker is project's running tracker: its block, connection and client
+// (false when it runs none).
+func (s *requisitionerSet) tracker(project string) (projectTracker, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r := s.running[project]
+	if r == nil || r.pt.tracker == nil {
+		return projectTracker{}, false
+	}
+	return r.pt, true
 }
 
 // stop stops project's Requisitioner (its block, project or role was

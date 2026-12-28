@@ -162,6 +162,9 @@ func cmdConfig(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 	k := applied.Counts
 	fmt.Fprintf(stdout, "applied: %d created, %d updated, %d deleted, %d adopted, %d forgotten\n",
 		k[jam.ConfigCreate], k[jam.ConfigUpdate], k[jam.ConfigDelete], k[jam.ConfigAdopt], k[jam.ConfigForget])
+	for _, c := range applied.Cutovers {
+		fmt.Fprintln(stdout, jam.CutoverLine(c))
+	}
 	return 0
 }
 
@@ -256,7 +259,11 @@ func printConfigPlan(w io.Writer, p jam.ConfigPlan) {
 			unchanged++
 			continue
 		}
-		fmt.Fprintf(w, "%s  %s %s\n", op.Action, op.Kind, op.Name)
+		if op.Summary != "" {
+			fmt.Fprintf(w, "%s  %s %s  (%s)\n", op.Action, op.Kind, op.Name, op.Summary)
+		} else {
+			fmt.Fprintf(w, "%s  %s %s\n", op.Action, op.Kind, op.Name)
+		}
 		switch {
 		case op.Kind == jam.ConfigKindKit && op.Diff != "":
 			fmt.Fprintln(w, indent(textesc.Escape(op.Diff, true))) // kit.yml's line diff, then the files

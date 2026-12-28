@@ -38,6 +38,9 @@ type ConfigFollowStatus struct {
 	Applied   string    `json:"applied,omitempty"` // the last commit applied from it
 	Error     string    `json:"error,omitempty"`   // why the last tick failed (redacted)
 	CheckedAt time.Time `json:"checkedAt,omitzero"`
+	// Cutovers are the reports of the projects the last apply that cut any
+	// over cut over (work-cutover.md); they stay until the next one.
+	Cutovers []CutoverReport `json:"cutovers,omitempty"`
 }
 
 // ConfigFollower follows Env.Followed. Tick is safe to call concurrently
@@ -87,6 +90,9 @@ func (f *ConfigFollower) Tick(ctx context.Context) {
 	defer f.tickMu.Unlock()
 	src := f.Env.Followed
 	st := ConfigFollowStatus{Source: configSourceLabel(f.Env, src), CheckedAt: f.now()}
+	f.mu.Lock()
+	st.Cutovers = f.status.Cutovers
+	f.mu.Unlock()
 	if src.Repo == "" {
 		st.State = ConfigFollowOff
 		f.set(st)
@@ -138,9 +144,12 @@ func (f *ConfigFollower) Tick(ctx context.Context) {
 	f.mu.Lock()
 	f.applyFailed = ""
 	f.mu.Unlock()
+	if len(res.Cutovers) > 0 {
+		st.Cutovers = res.Cutovers
+	}
 	var projects []string
 	for _, op := range res.Plan.Ops {
-		if op.Kind == ConfigKindProject && (op.Action == ConfigCreate || op.Action == ConfigUpdate) {
+		if op.Kind == ConfigKindProject && (op.Action == ConfigCreate || op.Action == ConfigUpdate || op.Action == ConfigCutover) {
 			projects = append(projects, op.Name)
 		}
 	}

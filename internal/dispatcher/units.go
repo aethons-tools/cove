@@ -43,10 +43,27 @@ type Units struct {
 	now      func() time.Time // the clock (a test's fake)
 	settle   time.Duration    // how long a burst of unit signals gathers; 0: unitSignalSettle
 
+	passMu sync.Mutex // held by each pass
+
 	mu         sync.Mutex
 	cfg        UnitsConfig
 	lastPoll   time.Time // when the last pass started; zero before the first
 	lastResult string    // "ok", or why the last pass failed
+	held       bool      // its project's cutover holds it: a pass raises nothing
+}
+
+// Hold holds the Requisitioner (held) or releases it: while held, a pass
+// claims and raises nothing; sessions already raised go on. Holding waits
+// for a pass under way to end, so once it returns no new claim is made
+// (work-cutover.md, the apply's step 1).
+func (u *Units) Hold(held bool) {
+	u.mu.Lock()
+	u.held = held
+	u.mu.Unlock()
+	if held {
+		u.passMu.Lock()
+		u.passMu.Unlock() //nolint:staticcheck // waits out the pass under way
+	}
 }
 
 // SpecBriefer answers the part of a ticket session's brief that holds the
@@ -229,7 +246,14 @@ type unitsPass struct {
 // Pass makes one pass now: sweep → list ready → gate → dedup → cap → claim
 // → raise.
 func (u *Units) Pass(ctx context.Context) {
+	u.passMu.Lock()
+	defer u.passMu.Unlock()
 	u.mu.Lock()
+	if u.held {
+		u.lastResult = "held: its project's cutover is under way"
+		u.mu.Unlock()
+		return
+	}
 	u.lastPoll = u.now()
 	p := unitsPass{Units: u, cfg: u.cfg}
 	if u.requests != nil {

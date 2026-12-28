@@ -198,6 +198,7 @@ export interface PlanOpRow {
   lines: DiffLine[]; // Jam → repo
   tooLarge: boolean; // too large to diff here
   diff: string; // a kit update's version diff (text)
+  summary: string; // a cutover's tracker and units ("linear COV: 812 units, 64 open"); "" for none
 }
 /**
  * ServeDiff compares the repo's serve config with this serve's.
@@ -246,6 +247,21 @@ export interface FollowStatus {
   applied: string;
   error: string;
   checked: string; // when; "" = not yet
+  /**
+   * Cutovers are the projects the follower's last cutting apply cut over
+   * (work-cutover.md).
+   */
+  cutovers: CutoverRow[];
+}
+/**
+ * CutoverRow is what one project's cutover did (jam.CutoverReport).
+ */
+export interface CutoverRow {
+  project: string;
+  tracker: string;
+  units: number /* int */; // the units it converted
+  comments: number /* int */; // the comments it copied to work logs
+  dropped: string[]; // the outbox rows it dropped
 }
 /**
  * TrackingResult answers a tracking write: the page after it and its message.

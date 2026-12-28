@@ -72,7 +72,7 @@ func planOf(store jam.Store, v *planView) *Plan {
 	}
 	for _, op := range v.Ops {
 		row := PlanOpRow{Action: op.Action, Kind: op.Kind, Name: op.Name, File: op.Path,
-			Lines: diffLines(op.Lines), TooLarge: op.TooLarge, Diff: op.Diff}
+			Lines: diffLines(op.Lines), TooLarge: op.TooLarge, Diff: op.Diff, Summary: op.Summary}
 		if op.Href != "" {
 			row.Path = objectPath(store, op.Kind, op.Name)
 		}
@@ -103,7 +103,7 @@ func followOf(env jam.ConfigEnv) FollowStatus {
 	if env.Follower != nil {
 		s = env.Follower.Status()
 	}
-	f := FollowStatus{State: s.State, Head: jam.ShortConfigCommit(s.Head), Applied: jam.ShortConfigCommit(s.Applied), Error: s.Error}
+	f := FollowStatus{State: s.State, Head: jam.ShortConfigCommit(s.Head), Applied: jam.ShortConfigCommit(s.Applied), Error: s.Error, Cutovers: cutoverRows(s.Cutovers)}
 	if !s.CheckedAt.IsZero() {
 		f.Checked = configTime(s.CheckedAt)
 	}
@@ -179,4 +179,13 @@ func apiTracking(api *http.ServeMux, store jam.Store, f jam.KitFetcher, env jam.
 		}
 		done(w, page(), applyMsg(res))
 	}))
+}
+
+// cutoverRows are cutover reports as the page shows them.
+func cutoverRows(reports []jam.CutoverReport) []CutoverRow {
+	out := []CutoverRow{}
+	for _, r := range reports {
+		out = append(out, CutoverRow{Project: r.Project, Tracker: r.Tracker, Units: r.Units, Comments: r.Comments, Dropped: append([]string{}, r.Dropped...)})
+	}
+	return out
 }

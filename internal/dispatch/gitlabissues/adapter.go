@@ -339,6 +339,49 @@ func (a *Adapter) Comments(ctx context.Context, key string) ([]scheduler.Comment
 	return out, nil
 }
 
+// IssueComments implements tracker.IssueCommentReader: the notes on the
+// issue key names (in the adapter's project), oldest first, as CommentFeed
+// gives them (no system or internal note), through the gate as an import
+// call.
+func (a *Adapter) IssueComments(ctx context.Context, key string) ([]tracker.FeedComment, error) {
+	s, err := a.iid(key)
+	if err != nil {
+		return nil, err
+	}
+	iid, err := strconv.Atoi(s)
+	if err != nil {
+		return nil, fmt.Errorf("gitlabissues: issue %q: %w", key, err)
+	}
+	var out []tracker.FeedComment
+	err = a.gate.Do(ctx, tracker.PriorityImport, func(ctx context.Context) error {
+		notes, err := a.c.notesSince(ctx, iid, time.Time{})
+		if err != nil {
+			return err
+		}
+		out = nil
+		for _, f := range notes {
+			if f.n.System || f.n.Internal {
+				continue
+			}
+			bot, err := a.c.isBot(ctx, f.n.Author.ID, f.n.Author.Username)
+			if err != nil {
+				return err
+			}
+			out = append(out, tracker.FeedComment{
+				ID: strconv.FormatInt(f.n.ID, 10), Body: f.n.Body, CreatedAt: f.at,
+				Author: f.n.Author.Username, AuthorID: strconv.FormatInt(f.n.Author.ID, 10), AuthorBot: bot,
+				IssueIdentifier: a.c.key(iid),
+			})
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	slices.SortStableFunc(out, func(x, y tracker.FeedComment) int { return x.CreatedAt.Compare(y.CreatedAt) })
+	return out, nil
+}
+
 // pushRoles maps each status a push moves an issue to onto its role.
 var pushRoles = map[status.BoardRole]scheduler.Role{
 	status.RoleReady:      scheduler.RoleReady,

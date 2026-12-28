@@ -23,7 +23,10 @@ const issuesBatch = 50
 func (e *Engine) Resync(ctx context.Context, all bool) error { return e.resync(ctx, all, false) }
 
 // resync is Resync; retire marks the connection's last (Retire).
-func (e *Engine) resync(ctx context.Context, all, retire bool) error {
+func (e *Engine) resync(ctx context.Context, all, retire bool) (err error) {
+	e.passMu.Lock()
+	defer e.passMu.Unlock()
+	defer func() { e.setLastErr(err) }()
 	issues, err := e.cfg.Adapter.Snapshot(ctx, e.cfg.Now().Add(-SnapshotWindow))
 	if err != nil {
 		return fmt.Errorf("snapshot: %w", err)

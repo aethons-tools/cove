@@ -43,6 +43,10 @@ type ConfigOp struct {
 	Before string `json:"before,omitempty"` // Jam's canonical form (update, delete)
 	After  string `json:"after,omitempty"`  // the repo's (create, update)
 	Diff   string `json:"diff,omitempty"`   // a kit update's version diff, Jam → repo (kittree.DiffText)
+	// Summary is a cutover's note: its tracker and units ("linear COV: 812
+	// units, 64 open"). Not in the digest: the counts move as the tracker
+	// is read.
+	Summary string `json:"summary,omitempty"`
 }
 
 // ConfigPlan is a config tree planned against a Jam: every object's action,
@@ -56,6 +60,7 @@ type ConfigPlan struct {
 	Warnings    []string          `json:"warnings,omitempty"` // what the plan ignores; none blocks the apply (not in the digest)
 	ServeConfig ServeConfigDiff   `json:"serve_config"`
 	KitSources  []ConfigKitSource `json:"kit_sources,omitempty"` // the .source.yml kits as fetched (not in the digest)
+	Cutovers    []CutoverPlan     `json:"cutovers,omitempty"`    // the projects the apply cuts over, as their cutover ops say (not in the digest)
 	Digest      string            `json:"digest"`
 	write       ConfigWrite
 	// refreshMarks are the marks of unchanged objects whose recorded digest
@@ -127,6 +132,17 @@ type ConfigEnv struct {
 	// refuses a work.key-prefix another project's units' keys have. nil =
 	// no project's units have any.
 	UnitKeyProjects func(prefix string) []string
+	// Cutover runs a project's cutover steps before an apply writes its new
+	// block (work-cutover.md); nil = none run, and the apply only writes
+	// (a scratch store's).
+	Cutover CutoverRunner
+	// CutoverUnits counts a project's units of its tracker, and those
+	// neither done nor canceled, for its cutover's plan line; nil = none.
+	CutoverUnits func(project ident.ID) (units, open int)
+	// CutoverReady says why the last resync on a tracker connection would
+	// fail now: a rate limit in force, or its last read failed (nil = it
+	// wouldn't). nil = it never would.
+	CutoverReady func(conn ident.ID) error
 }
 
 // ConfigPlanInput is one PlanConfig run's input.
@@ -153,6 +169,9 @@ type planner struct {
 	paths map[ConfigKey]string // op paths other than Key.Path(): kits kept by reference
 	plan  ConfigPlan
 	w     ConfigWrite
+	// before is each project as Jam holds it, by name, before the plan's
+	// writes: what a cutover compares against.
+	before map[string]Project
 }
 
 // PlanConfig plans in.Tree against the Jam in in.Snapshot: it classifies
@@ -173,6 +192,10 @@ func PlanConfig(in ConfigPlanInput) ConfigPlan {
 	if err != nil {
 		p.refuse("jam: %s", err)
 	}
+	p.before = map[string]Project{}
+	for n, proj := range m.projects {
+		p.before[n] = copyProject(proj)
+	}
 	for _, mk := range in.Marks {
 		p.marks[mk.Key()] = mk
 	}
@@ -192,6 +215,7 @@ func PlanConfig(in ConfigPlanInput) ConfigPlan {
 	p.checkRequisitioners()
 	p.checkBooks()
 	p.checkWork()
+	p.planCutovers()
 	p.planUnmanaged()
 	slices.Sort(p.plan.Refusals)
 	p.plan.Refusals = slices.Compact(p.plan.Refusals)
@@ -382,12 +406,16 @@ func provenanceCommit(c string) string {
 }
 
 func planDigest(p ConfigPlan) string {
+	ops := slices.Clone(p.Ops)
+	for i := range ops {
+		ops[i].Summary = ""
+	}
 	b, _ := json.Marshal(struct {
 		Ops       []ConfigOp
 		Unmanaged []ConfigKey
 		Forget    []ConfigKey
 		Refusals  []string
-	}{p.Ops, p.Unmanaged, p.Forget, p.Refusals})
+	}{ops, p.Unmanaged, p.Forget, p.Refusals})
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
 }
@@ -939,6 +967,7 @@ func (p *planner) checkRequisitioners() {
 	refs := p.reqRefs()
 	claimed := map[string]string{}   // TrackerRef → project
 	gitlabs := map[ident.ID]string{} // a GitLab tracker's connection → the first project using it
+	prURLs := map[ident.ID]prURL{}   // a gitlab pull-requests connection of a block with no tracker → its first gitlab-url
 	for _, n := range slices.Sorted(maps.Keys(p.m.projects)) {
 		proj := p.m.projects[n]
 		r := proj.Requisitioner
@@ -948,6 +977,12 @@ func (p *planner) checkRequisitioners() {
 		path := ConfigKey{ConfigKindProject, n}.Path()
 		if err := refs.check(proj, *r); err != nil {
 			p.refuse("%s: %s", path, err)
+		}
+		if !r.NamesTracker() {
+			if err := prGitLabURLConflict(*r, n, prURLs); err != nil {
+				p.refuse("%s: %s", path, err)
+			}
+			continue
 		}
 		ref := r.TrackerRef()
 		if other, ok := claimed[ref]; ok {

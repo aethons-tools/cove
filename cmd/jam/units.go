@@ -26,13 +26,8 @@ type unitLabelSet struct {
 func (l *unitLabelSet) set(blocks map[string]jam.ProjectRequisitioner) {
 	m := make(map[ident.ID]jam.LabelPrefixes, len(blocks))
 	for project, r := range blocks {
-		switch {
-		case r.Linear != nil:
-			m[ident.ID(project)] = jam.LabelPrefixes{Dispatch: r.Linear.DispatchLabelPrefix, Class: r.Linear.ClassLabelPrefix}
-		case r.GitHub != nil:
-			m[ident.ID(project)] = jam.LabelPrefixes{Dispatch: r.GitHub.DispatchLabelPrefix, Class: r.GitHub.ClassLabelPrefix}
-		case r.GitLab != nil:
-			m[ident.ID(project)] = jam.LabelPrefixes{Dispatch: r.GitLab.DispatchLabelPrefix, Class: r.GitLab.ClassLabelPrefix}
+		if r.NamesTracker() {
+			m[ident.ID(project)] = labelPrefixes(r)
 		}
 	}
 	l.m.Store(&m)

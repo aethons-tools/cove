@@ -328,3 +328,18 @@ func TestPRWatcherWebhookWithoutATracker(t *testing.T) {
 		t.Fatalf("reads = %v, want the first poll and the signal's", r.reads)
 	}
 }
+
+// A block that names no tracker reads its gitlab pull-requests connection
+// on its gitlab-url.
+func TestPRWatcherSetGitLabURL(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		k := newWatcherKit(jam.Connection{ID: "con_gl", Name: "gl", Kind: "gitlab"})
+		k.stopOnCleanup(t)
+		pt := prsBlock("pid_a", "con_gl")
+		pt.config.GitLabURL = "https://gitlab.example.com"
+		k.reconcile(t, pt)
+		if r, ok := k.byConn()["gl"].prs.(mrReader); !ok || r.WebURL() != "https://gitlab.example.com" || k.urls["gl"] != "https://gitlab.example.com" {
+			t.Errorf("gl's client = %T, opened on %q; want one on the block's gitlab-url", k.byConn()["gl"].prs, k.urls["gl"])
+		}
+	})
+}

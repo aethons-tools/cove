@@ -38,6 +38,19 @@ type fakeTracker struct {
 	reads    int           // Changes reads
 	hold     chan struct{} // set: the next Snapshot waits until it is closed
 	comments map[string][]scheduler.Comment
+	feed     map[string][]tracker.FeedComment // each issue's comments, with their ids (IssueComments)
+	feedErr  map[string]error                 // IssueComments of the key fails with it
+	self     string                           // Jam's identity on it (Viewer)
+}
+
+// IssueComments implements tracker.IssueCommentReader.
+func (f *fakeTracker) IssueComments(_ context.Context, key string) ([]tracker.FeedComment, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.feedErr[key]; err != nil {
+		return nil, err
+	}
+	return slices.Clone(f.feed[key]), nil
 }
 
 // tick is the tracker's clock, a second later each call.
@@ -183,7 +196,11 @@ func (*fakeTracker) PostComment(context.Context, string, string) error          
 func (*fakeTracker) CommentFeed(context.Context, time.Time, int) ([]tracker.FeedComment, error) {
 	return nil, nil
 }
-func (*fakeTracker) Viewer(context.Context) (string, error) { return "", nil }
+func (f *fakeTracker) Viewer(context.Context) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.self, nil
+}
 
 // changeReads is how many times Changes was read.
 func (f *fakeTracker) changeReads() int {

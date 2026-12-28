@@ -82,3 +82,11 @@ type Op struct {
 
 // IsMove reports whether op is a transition rather than a comment.
 func (op Op) IsMove() bool { return op.Status != "" }
+
+// IssueCommentReader is an Adapter that reads one issue's comments as the
+// comment feed gives them, each with its id and its author's: the cutover's
+// copy of the comments the relay hasn't delivered (work-cutover.md). The
+// key must be in the adapter's scope.
+type IssueCommentReader interface {
+	IssueComments(ctx context.Context, key string) ([]FeedComment, error)
+}
