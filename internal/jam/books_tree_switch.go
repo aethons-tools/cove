@@ -109,10 +109,13 @@ func (s *BooksSwitch) Switch(ctx context.Context, project string, apply bool) (T
 		return rep, err
 	}
 	rep.Switched = true
-	if _, err := giveNavIDs(ctx, s.Trees, id); err != nil {
+	// The switch has landed: a signal now mustn't leave the project with
+	// no stored Check.
+	post := context.WithoutCancel(ctx)
+	if _, err := giveNavIDs(post, s.Trees, id); err != nil {
 		s.log().Error("books switch: giving nav entries ids failed; the next start gives them", "project", project, "error", err.Error())
 	}
-	if err := s.Trees.SetTreeCheck(ctx, id, findings, states); err != nil {
+	if err := s.Trees.SetTreeCheck(post, id, findings, states); err != nil {
 		s.log().Error("books switch: storing Check failed", "project", project, "error", err.Error())
 	}
 	if _, err := mapGlobsToIDs(ctx, s.Trees, s.Books, id); err != nil {

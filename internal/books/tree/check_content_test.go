@@ -46,6 +46,12 @@ func TestCheckDeadLinks(t *testing.T) {
 		{"insert .md path", dlBase(), func(Pages) []Edit { return []Edit{dlInsert(linkPara("n40", "b.md#two"))} }, "p1", "n40"},
 		{"title_link .md path", dlBase(), func(Pages) []Edit { return []Edit{dlInsert(titlePara("n40", "b.md"))} }, "p1", "n40"},
 		{"as-is .md path not this request's", dlBase(linkPara("n31", "b.md")), func(Pages) []Edit { return []Edit{dlInsert(ps("n40", "x"))} }, "", ""},
+		{"insert .md path with a query", dlBase(), func(Pages) []Edit { return []Edit{dlInsert(linkPara("n40", "b.md?raw"))} }, "p1", "n40"},
+		{"as-is .md path with a removed node's id", dlBase(linkPara("n31", "b.md#n9")), func(b Pages) []Edit { return []Edit{delN9(b)} }, "", ""},
+		{"re-inserted .md path the request deletes", dlBase(linkPara("n31", "b.md")), func(b Pages) []Edit {
+			n, _, _, _ := locate(b["p3"], "n31")
+			return []Edit{{Op: OpDelete, Page: "p3", Node: "n31", Base: Hash(n)}, dlInsert(linkPara("n40", "b.md"))}
+		}, "", ""},
 		{"insert file link", dlBase(), func(Pages) []Edit { return []Edit{dlInsert(linkPara("n40", "files/x.pdf"))} }, "", ""},
 		{"insert url", dlBase(), func(Pages) []Edit { return []Edit{dlInsert(linkPara("n40", "https://example.com/x"))} }, "", ""},
 		{"text edit adds dead link", dlBase(ps("n31", "old")), func(Pages) []Edit {

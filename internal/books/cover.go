@@ -161,7 +161,11 @@ func MapGlobsToIDs(yml []byte, pages []GlobPage, known map[string]bool) (out []b
 			d.Style &^= yaml.FlowStyle
 			for i := 0; i+1 < len(d.Content); i += 2 {
 				if d.Content[i].Value == "pages" {
-					d.Content[i].HeadComment = "no page matched the old globs " + strings.Join(none, ", ")
+					note := "# no page matched the old globs " + strings.Join(none, ", ")
+					if c := d.Content[i].HeadComment; c != "" {
+						note = c + "\n" + note
+					}
+					d.Content[i].HeadComment = note
 				}
 			}
 		}

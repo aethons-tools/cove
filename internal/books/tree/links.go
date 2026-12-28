@@ -32,10 +32,13 @@ func (idLinks) Page(string, string) (string, bool) { return "", false }
 // leading slash.
 var external = regexp.MustCompile(`(?i)^([a-z][a-z0-9+.-]*:|/)`)
 
-// mdLink reports whether href is a relative .md link: a path, which names no
-// page of a book (books-tree.md, "Links").
+// mdLink reports whether href is a relative .md link: a path, with any query
+// or fragment, which names no page of a book (books-tree.md, "Links").
 func mdLink(href string) bool {
-	p, _, _ := strings.Cut(href, "#")
+	p := href
+	if i := strings.IndexAny(href, "?#"); i >= 0 {
+		p = href[:i]
+	}
 	return !external.MatchString(href) && strings.HasSuffix(p, ".md")
 }
 
@@ -43,10 +46,11 @@ func mdLink(href string) bool {
 // page ids, in place (books-tree.md, "Links"). A bare #slug resolves against
 // p itself, with p.ID as it is now; so does a .md link to p's own book and
 // path, unless links is IDLinks, which resolves no .md link. A dead .md link
-// keeps its href and gives a dead-link info problem; a fragment matching no heading or node keeps the page link, holds the
-// fragment in attrs.fragment and gives a link-fragment info problem. Hrefs
-// with a scheme, absolute paths, non-.md files and page: hrefs are left
-// alone, so a second call changes nothing.
+// keeps its href and gives a dead-link info problem; a fragment matching no
+// heading or node keeps the page link, holds the fragment in attrs.fragment
+// and gives a link-fragment info problem. Hrefs with a scheme, absolute
+// paths, non-.md files and page: hrefs are left alone, so a second call
+// changes nothing.
 func ResolveLinks(p *Page, links LinkResolver) []Problem {
 	if p == nil || p.Doc == nil || links == nil {
 		return nil
@@ -159,9 +163,9 @@ type pagesResolver struct {
 type slugged struct{ id, slug string }
 
 // PagesResolver is the LinkResolver for converting a project's old Markdown
-// books, over a set of pages: a page by book and path, a heading by its slug, failing that any node with that id.
-// Where two pages share a book and path, the smaller id wins. It indexes the
-// pages as they are when it is called.
+// books, over a set of pages: a page by book and path, a heading by its slug,
+// failing that any node with that id. Where two pages share a book and path,
+// the smaller id wins. It indexes the pages as they are when it is called.
 func PagesResolver(pages Pages) LinkResolver {
 	byPath := map[[2]string]string{}
 	for id, p := range pages {
@@ -225,9 +229,9 @@ func (r *pagesResolver) Heading(pageID, slug string) (string, bool) {
 }
 
 // RelativeLinks is MarkdownOptions.Links for converting a project's old
-// Markdown books, for a page from (books-tree.md, "Links"): the relative path, and #slug or
-// #node id, that reaches a node of a page in pages. ok is false for a page
-// not in pages.
+// Markdown books, for a page from (books-tree.md, "Links"): the relative
+// path, and #slug or #node id, that reaches a node of a page in pages. ok is
+// false for a page not in pages.
 func RelativeLinks(from *Page, pages Pages) func(pageID, nodeID string) (string, bool) {
 	return func(pageID, nodeID string) (string, bool) {
 		to := pages[pageID]

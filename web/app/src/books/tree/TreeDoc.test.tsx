@@ -123,8 +123,12 @@ describe("TreeDoc", () => {
     expect(r.container.querySelector("a")).toBeNull();
     r.unmount();
     const d = draw(page(para("n2", tl("old.md"))));
-    expect(d.container.querySelector("article")?.textContent).toBe("old.md");
+    expect(d.container.querySelector("span.broken-link")?.textContent).toBe("old.md");
     expect(d.container.querySelector("a")).toBeNull();
+    d.unmount();
+    const u = draw(page(para("n2", tl("https://example.com/"))));
+    expect(u.container.querySelector("article")?.textContent).toBe("https://example.com/");
+    expect(u.container.querySelector(".broken-link")).toBeNull();
   });
 
   it("shows a soft break as a space", () => {

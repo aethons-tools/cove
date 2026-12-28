@@ -100,7 +100,15 @@ func TestPgSpecsMigration(t *testing.T) {
 // 0044_books_drop_copy_cursors.sql dropped book_sets.copy_cursors.
 func TestPgBookSetsHaveNoCopyCursors(t *testing.T) {
 	s := openPgForUnits(t)
-	var n int
+	var tables, n int
+	if err := s.Pool().QueryRow(context.Background(),
+		`SELECT count(*) FROM information_schema.tables
+		 WHERE table_schema = current_schema() AND table_name = 'book_sets'`).Scan(&tables); err != nil {
+		t.Fatal(err)
+	}
+	if tables != 1 {
+		t.Fatalf("no book_sets table in the current schema")
+	}
 	if err := s.Pool().QueryRow(context.Background(),
 		`SELECT count(*) FROM information_schema.columns
 		 WHERE table_schema = current_schema() AND table_name = 'book_sets' AND column_name = 'copy_cursors'`).Scan(&n); err != nil {
