@@ -100,10 +100,12 @@ type WorkRow struct {
 // (the architecture book's work-units.md).
 type WorkUnit struct {
 	ID       string `json:"id"`                              // the unit's wrk_ id; "" = not in the units store yet
-	Key      string `json:"key"`                             // the issue key; a native unit's id
-	Title    string `json:"title"`                           // the issue title; "" = not known
-	URL      string `json:"url"`                             // the issue's page on the tracker; "" = not known
-	Log      string `json:"log"`                             // the work log's channel id
+	Key      string `json:"key"`                             // its key, else the issue key, else its id
+	Title    string `json:"title"`                           // its title; "" = not known
+	Body     string `json:"body"`                            // its body (Markdown); "" = none
+	URL      string `json:"url"`                             // the issue's page on the tracker backing it; "" = none, or not known
+	Log      string `json:"log"`                             // the work log's channel id; "" = none yet
+	Project  string `json:"project"`                         // its project's name; "" = not known
 	ShortLog string `json:"short_log,omitempty" short:"Log"` // the short id of log (absent = none)
 	// State is the unit's state as last reported: in-progress, in-review,
 	// needs-input, blocked or done; "" = none reported.
@@ -115,6 +117,22 @@ type WorkUnit struct {
 	// Gone is why its issue can't be read in scope: deleted, out-of-scope or
 	// unreadable; "" = it can.
 	Gone string `json:"gone"`
+	// Own is whether it is Jam's own, which Edit and the status menu change;
+	// false = its tracker backs it, before its project's cutover.
+	Own      bool     `json:"own"`
+	Priority int      `json:"priority"` // 1 (urgent) to 4 (low); 0 = none
+	Labels   []string `json:"labels"`
+	Owner    string   `json:"owner"` // user:<name> or session:<name>; "" = none
+	Lane     string   `json:"lane"`  // autonomous | attended; "" = none
+	// Parent is the unit it is under; absent = none.
+	Parent *WorkRef `json:"parent,omitempty"`
+	// Blockers are the units that block it, in its order.
+	Blockers []WorkRef `json:"blockers"`
+	// Children are the units whose parent it is, oldest first.
+	Children []WorkRef `json:"children"`
+	// Imported is the tracker issue it came from at its project's cutover;
+	// absent = created in Jam, or still backed by its tracker.
+	Imported *WorkImported `json:"imported,omitempty"`
 	// Workers is every session that has been its worker, in the order they
 	// started.
 	Workers []UnitWorker `json:"workers"`
@@ -136,6 +154,19 @@ type WorkPage struct {
 	ID    string `json:"id"`    // the page's id
 	Title string `json:"title"` // its title; "" = no page has the id, or it has none
 	URL   string `json:"url"`   // its route in the Books view; "" = no page has the id
+}
+
+// WorkRef is another unit, as a unit's page names it.
+type WorkRef struct {
+	Key    string `json:"key"`
+	Title  string `json:"title"`  // "" = not known
+	Status string `json:"status"` // "" = not known
+}
+
+// WorkImported is the tracker issue a unit came from.
+type WorkImported struct {
+	Key string `json:"key"`
+	URL string `json:"url"` // "" = not known
 }
 
 // WorkSpec is a unit's spec, as its page shows it.

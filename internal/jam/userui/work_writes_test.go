@@ -523,3 +523,69 @@ func TestWorkPages(t *testing.T) {
 		t.Errorf("with no books, pages = %+v, want p3 by its id", got.Pages)
 	}
 }
+
+// GET api/work/{key} answers a unit's item fields: its priority, labels,
+// owner and lane, its parent and blockers and its children by key, title
+// and status, and, for a unit cut over from its tracker, the issue it came
+// from.
+func TestWorkReadItemFields(t *testing.T) {
+	e := newWritesEnv(t)
+	e.create(t, `{"title":"Parent"}`)
+	e.create(t, `{"title":"Blocker","status":"todo"}`)
+	both := e.p
+	both.Projects = []string{"proj", "other"}
+	decodeAs[WorkUnit](t, e.do(both, "POST", "/app/user/api/projects/proj/work", `{"title":"Child","body":"the body","parent":"PRJ-1","blockers":["PRJ-2","OTH-1"],
+		"priority":2,"labels":["idea","ui"],"owner":"session:spider","lane":"attended"}`))
+	child := decodeAs[WorkUnit](t, e.do(both, "GET", "/app/user/api/work/PRJ-3", ""))
+	if !child.Own || child.Body != "the body" || child.Priority != 2 || !reflect.DeepEqual(child.Labels, []string{"idea", "ui"}) ||
+		child.Owner != "session:spider" || child.Lane != "attended" || child.Imported != nil {
+		t.Errorf("PRJ-3 = %+v", child)
+	}
+	if want := (&WorkRef{Key: "PRJ-1", Title: "Parent", Status: "backlog"}); !reflect.DeepEqual(child.Parent, want) {
+		t.Errorf("parent = %+v, want %+v", child.Parent, want)
+	}
+	if want := []WorkRef{{Key: "PRJ-2", Title: "Blocker", Status: "todo"}, {Key: "OTH-1", Title: "theirs", Status: "backlog"}}; !reflect.DeepEqual(child.Blockers, want) {
+		t.Errorf("blockers = %+v, want %+v", child.Blockers, want)
+	}
+	if len(child.Children) != 0 {
+		t.Errorf("children = %+v, want none", child.Children)
+	}
+	// A reader not in other sees OTH-1 by its key alone, as a parent too.
+	decodeAs[WorkUnit](t, e.do(both, "POST", "/app/user/api/projects/proj/work", `{"title":"Under theirs","parent":"OTH-1","blockers":["OTH-1"]}`))
+	for _, u := range []WorkUnit{
+		decodeAs[WorkUnit](t, e.do(e.p, "GET", "/app/user/api/work/PRJ-3", "")),
+		decodeAs[WorkUnit](t, e.do(e.p, "GET", "/app/user/api/work/PRJ-4", "")),
+	} {
+		if got := u.Blockers[len(u.Blockers)-1]; got != (WorkRef{Key: "OTH-1"}) {
+			t.Errorf("%s: OTH-1 to a reader not in other = %+v, want its key alone", u.Key, got)
+		}
+	}
+	if u := decodeAs[WorkUnit](t, e.do(e.p, "GET", "/app/user/api/work/PRJ-4", "")); u.Project != "proj" || !reflect.DeepEqual(u.Parent, &WorkRef{Key: "OTH-1"}) {
+		t.Errorf("PRJ-4: project %q, parent %+v, want proj and OTH-1 by its key alone", u.Project, u.Parent)
+	}
+	// By its wrk_ id too.
+	parent := decodeAs[WorkUnit](t, e.do(e.p, "GET", "/app/user/api/work/"+e.create(t, `{"title":"Second child","parent":"PRJ-1"}`).Parent.Key, ""))
+	byID := decodeAs[WorkUnit](t, e.do(e.p, "GET", "/app/user/api/work/"+parent.ID, ""))
+	for _, u := range []WorkUnit{parent, byID} {
+		if want := []WorkRef{{Key: "PRJ-3", Title: "Child", Status: "backlog"}, {Key: "PRJ-5", Title: "Second child", Status: "backlog"}}; !reflect.DeepEqual(u.Children, want) {
+			t.Errorf("children = %+v, want %+v", u.Children, want)
+		}
+		if u.Parent != nil || len(u.Blockers) != 0 || u.Labels == nil || u.Blockers == nil {
+			t.Errorf("PRJ-1's parent %+v, blockers %#v, labels %#v: want none, as empty lists", u.Parent, u.Blockers, u.Labels)
+		}
+	}
+
+	// A unit cut over from its tracker names the issue it came from.
+	ref := &jam.UnitRef{Connection: "lin", Key: "AET-42", Issue: "iss_1", URL: "https://linear.app/acme/issue/AET-42"}
+	u, err := e.units.CreateRef(context.Background(), e.proj.ID, ref, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.units.Append(context.Background(), u.ID, jam.NewUnitEvent(jam.UnitSourceJam, time.Now(), jam.UnitCutoverData{Key: "AET-42", Status: jam.UnitTodo})); err != nil {
+		t.Fatal(err)
+	}
+	cut := decodeAs[WorkUnit](t, e.do(e.p, "GET", "/app/user/api/work/AET-42", ""))
+	if want := (&WorkImported{Key: "AET-42", URL: "https://linear.app/acme/issue/AET-42"}); !reflect.DeepEqual(cut.Imported, want) || cut.URL != "" || !cut.Own {
+		t.Errorf("AET-42's imported %+v, url %q; want %+v, no url, and Jam's own", cut.Imported, cut.URL, want)
+	}
+}

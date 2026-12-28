@@ -113,10 +113,12 @@ export interface WorkRow {
  */
 export interface WorkUnit {
   id: string; // the unit's wrk_ id; "" = not in the units store yet
-  key: string; // the issue key; a native unit's id
-  title: string; // the issue title; "" = not known
-  url: string; // the issue's page on the tracker; "" = not known
-  log: string; // the work log's channel id
+  key: string; // its key, else the issue key, else its id
+  title: string; // its title; "" = not known
+  body: string; // its body (Markdown); "" = none
+  url: string; // the issue's page on the tracker backing it; "" = none, or not known
+  log: string; // the work log's channel id; "" = none yet
+  project: string; // its project's name; "" = not known
   short_log?: string; // the short id of log (absent = none)
   /**
    * State is the unit's state as last reported: in-progress, in-review,
@@ -134,6 +136,32 @@ export interface WorkUnit {
    * unreadable; "" = it can.
    */
   gone: string;
+  /**
+   * Own is whether it is Jam's own, which Edit and the status menu change;
+   * false = its tracker backs it, before its project's cutover.
+   */
+  own: boolean;
+  priority: number /* int */; // 1 (urgent) to 4 (low); 0 = none
+  labels: string[];
+  owner: string; // user:<name> or session:<name>; "" = none
+  lane: string; // autonomous | attended; "" = none
+  /**
+   * Parent is the unit it is under; absent = none.
+   */
+  parent?: WorkRef;
+  /**
+   * Blockers are the units that block it, in its order.
+   */
+  blockers: WorkRef[];
+  /**
+   * Children are the units whose parent it is, oldest first.
+   */
+  children: WorkRef[];
+  /**
+   * Imported is the tracker issue it came from at its project's cutover;
+   * absent = created in Jam, or still backed by its tracker.
+   */
+  imported?: WorkImported;
   /**
    * Workers is every session that has been its worker, in the order they
    * started.
@@ -166,6 +194,21 @@ export interface WorkPage {
   id: string; // the page's id
   title: string; // its title; "" = no page has the id, or it has none
   url: string; // its route in the Books view; "" = no page has the id
+}
+/**
+ * WorkRef is another unit, as a unit's page names it.
+ */
+export interface WorkRef {
+  key: string;
+  title: string; // "" = not known
+  status: string; // "" = not known
+}
+/**
+ * WorkImported is the tracker issue a unit came from.
+ */
+export interface WorkImported {
+  key: string;
+  url: string; // "" = not known
 }
 /**
  * WorkSpec is a unit's spec, as its page shows it.

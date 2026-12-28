@@ -13,7 +13,8 @@ import { useAppBadge } from "../push/useAppBadge";
 import { Problem } from "../Problem";
 import { workPath, conversationPath, sessionPath } from "../paths";
 import { useScope } from "../scope/useScope";
-import { scoped } from "../scope/scope";
+import { inScope, scoped } from "../scope/scope";
+import { NewItem } from "../work/NewItem";
 import { allOutOfScope, NothingInScope } from "../scope/NothingInScope";
 
 export function Rail() {
@@ -24,6 +25,7 @@ export function Rail() {
   const here = useLocation();
   const [picking, picker] = useDisclosure(false);
   const [starting, starter] = useDisclosure(false);
+  const [creating, creator] = useDisclosure(false);
   const boot = useBoot();
   const nav = useNavigate();
   const [q, setQ] = useState("");
@@ -51,8 +53,16 @@ export function Rail() {
   }
   // The scope filters the rows client-side; the History isn't filtered.
   if (allOutOfScope(data, scoped(data, scope))) return frame(<NothingInScope />);
+  // New item makes a unit in a project of the member's the rail shows.
+  const projects = boot.projects.filter((p) => inScope(scope, p));
+  const newItem = projects.length > 0 && (
+    <>
+      <Button size="compact-xs" variant="subtle" onClick={creator.open}>New item</Button>
+      <NewItem projects={projects} opened={creating} onClose={creator.close} />
+    </>
+  );
   return frame(
-    <RailSections rail={data} scope={scope} active={channel} activeSession={session} activeWork={key}
+    <RailSections newItem={newItem || undefined} rail={data} scope={scope} active={channel} activeSession={session} activeWork={key}
       rowProps={(r) => ({ component: RouterLink, to: conversationPath(r.id, r.short_id) })}
       workProps={(w) => ({ component: RouterLink, to: workPath(w.key) })}
       cardProps={(a) => ({ component: RouterLink, to: sessionPath(a.session, a.short_session) })}
