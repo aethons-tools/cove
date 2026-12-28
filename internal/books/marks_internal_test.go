@@ -26,6 +26,13 @@ func TestMarkInternal(t *testing.T) {
 				{Op: tree.OpMovePage, Page: "p3", Path: "ops/b.md"},
 				{Op: tree.OpMovePage, Page: "p1", Path: "ops/c.md"},
 			}},
+			{ID: "COV-3", State: Proposed, Edits: []tree.Edit{
+				{Op: tree.OpMovePage, Page: "p3", Path: "ops/b.md"},
+				{Op: tree.OpFront, Page: "p3", Field: "internal", Value: str("true"), Base: ""},
+				{Op: tree.OpAddPage, Page: "p10", Book: "help", Path: "n.md"},
+				{Op: tree.OpMovePage, Page: "p10", Path: "ops/n.md"},
+				{Op: tree.OpMovePage, Page: "p11", Path: "ops/z.md"},
+			}},
 			{ID: "COV-2", State: Applied, Edits: []tree.Edit{{Op: tree.OpAddPage, Page: "p7", Book: "help", Path: "ops/old.md"}}},
 		},
 	}
@@ -53,7 +60,14 @@ func TestMarkInternal(t *testing.T) {
 	if want := []tree.Edit{p9, p2, p3}; !reflect.DeepEqual(got, want) {
 		t.Errorf("added edits = %+v\nwant %+v", got, want)
 	}
-	if len(ts.Requests[1].Edits) != 1 {
-		t.Errorf("a closed request got edits: %+v", ts.Requests[1].Edits)
+	// COV-3 sets p3's internal itself; p10 is a page it adds, then moves
+	// under ops; p11 is no page.
+	p10 := noBase
+	p10.Page = "p10"
+	if got, want := ts.Requests[1].Edits[5:], []tree.Edit{p10}; !reflect.DeepEqual(got, want) {
+		t.Errorf("COV-3's added edits = %+v\nwant %+v", got, want)
+	}
+	if len(ts.Requests[2].Edits) != 1 {
+		t.Errorf("a closed request got edits: %+v", ts.Requests[2].Edits)
 	}
 }

@@ -131,6 +131,7 @@ func TestPgBooksInternalPagesMigration(t *testing.T) {
 		page("p4", "start.md"),
 		page("p5", "hr/a.md"),
 		page("p6", "b.md", tree.Field{Key: "internal", Value: "no"}),
+		page("p7", "c.md", tree.Field{Key: "internal", Value: "a<b&c>"}),
 	}
 	yes := "true"
 	req := books.TreeRequest{ID: "COV-1", Title: "One", Base: 1, State: books.Approved, Version: 1, Edits: []tree.Edit{
@@ -141,6 +142,15 @@ func TestPgBooksInternalPagesMigration(t *testing.T) {
 		{Op: tree.OpMovePage, Page: "p3", Path: "opsy2.md"},
 		{Op: tree.OpAddPage, Page: "p9", Book: "help", Path: "ops/new2.md", Content: page("p9", "ops/new.md").Doc},
 	}}
+	// COV-3 sets p3's internal itself, adds p10 and moves it under ops, and
+	// moves p7, whose internal value Go's JSON escapes, under hr.
+	own := books.TreeRequest{ID: "COV-3", Title: "Three", Base: 1, State: books.Proposed, Version: 1, Edits: []tree.Edit{
+		{Op: tree.OpMovePage, Page: "p3", Path: "ops/opsy.md"},
+		{Op: tree.OpFront, Page: "p3", Field: "internal", Value: &yes},
+		{Op: tree.OpAddPage, Page: "p10", Book: "help", Path: "n.md", Content: page("p10", "n.md").Doc},
+		{Op: tree.OpMovePage, Page: "p10", Path: "ops/n.md"},
+		{Op: tree.OpMovePage, Page: "p7", Path: "hr/c.md"},
+	}}
 	closed := books.TreeRequest{ID: "COV-2", Title: "Two", Base: 1, State: books.Applied, Version: 1, Edits: []tree.Edit{
 		{Op: tree.OpAddPage, Page: "p8", Book: "help", Path: "ops/old.md", Content: page("p8", "ops/old.md").Doc},
 	}}
@@ -148,7 +158,7 @@ func TestPgBooksInternalPagesMigration(t *testing.T) {
 	if _, err := bs.Replace(ctx, prj, books.Set{Commit: "c1"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := bs.SwitchToTree(ctx, prj, bk, pages, nil, []books.TreeRequest{req, closed}); err != nil {
+	if err := bs.SwitchToTree(ctx, prj, bk, pages, nil, []books.TreeRequest{req, own, closed}); err != nil {
 		t.Fatal(err)
 	}
 	// Run the migration as an upgrade does, on a book with areas.
@@ -172,6 +182,7 @@ func TestPgBooksInternalPagesMigration(t *testing.T) {
 		"p4": nil,
 		"p5": {{Key: "internal", Value: "true"}},
 		"p6": {{Key: "internal", Value: "no"}},
+		"p7": {{Key: "internal", Value: "a<b&c>"}},
 	}
 	check := func(what string, got []tree.Page) {
 		t.Helper()
@@ -211,10 +222,15 @@ func TestPgBooksInternalPagesMigration(t *testing.T) {
 		if p6.Base == "" {
 			t.Fatal("p6's front edit has no base")
 		}
+		p7 := tree.FillBase(tree.Pages{"p7": &pages[6]}, front("p7"))
 		for _, c := range []struct {
 			id   string
 			want []tree.Edit
-		}{{"COV-1", append(slices.Clone(req.Edits), front("p9"), p6, front("p4"))}, {"COV-2", closed.Edits}} {
+		}{
+			{"COV-1", append(slices.Clone(req.Edits), front("p9"), p6, front("p4"))},
+			{"COV-3", append(slices.Clone(own.Edits), front("p10"), p7)},
+			{"COV-2", closed.Edits},
+		} {
 			got, err := r.TreeRequest(ctx, prj, c.id)
 			if err != nil {
 				return err

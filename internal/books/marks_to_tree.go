@@ -149,8 +149,9 @@ func inArea(p string, areas []string) bool {
 
 // markInternal sets internal: true in the front matter of each page of ts
 // under one of its book's areas (by folder), and gives each open request
-// that adds a page under one, or moves a page there, a front edit setting
-// internal: true on it after its edits.
+// that adds a page under one, or moves a page there (an as-is page not
+// internal already, or one it adds), a front edit setting internal: true on
+// it after its edits, unless it sets the page's internal field itself.
 func markInternal(ts *TreeSet, areas map[string][]string) {
 	byID := tree.Pages{}
 	for i := range ts.Pages {
@@ -165,26 +166,39 @@ func markInternal(ts *TreeSet, areas map[string][]string) {
 		if !r.State.Open() {
 			continue
 		}
-		done := map[string]bool{}
+		// A page whose internal field the request sets already is left as it
+		// is; a page the request adds can be moved by it too.
+		done, added := map[string]bool{}, map[string]string{}
+		for _, e := range r.Edits {
+			if e.Op == tree.OpFront && e.Field == "internal" {
+				done[e.Page] = true
+			}
+		}
 		var extra []tree.Edit
 		for _, e := range r.Edits {
+			if e.Op == tree.OpAddPage {
+				added[e.Page] = e.Book
+			}
 			if e.Op != tree.OpAddPage && e.Op != tree.OpMovePage || done[e.Page] {
 				continue
 			}
-			book := e.Book
-			if book == "" && byID[e.Page] != nil {
-				book = byID[e.Page].Book
+			p, book := byID[e.Page], e.Book
+			if book == "" && p != nil {
+				book = p.Book
+			} else if book == "" {
+				book = added[e.Page]
 			}
-			if !inArea(e.Path, areas[book]) || e.Op == tree.OpMovePage && (byID[e.Page] == nil || byID[e.Page].Internal()) {
+			if !inArea(e.Path, areas[book]) {
+				continue
+			}
+			if e.Op == tree.OpMovePage && (p == nil && added[e.Page] == "" || p != nil && p.Internal()) {
 				continue
 			}
 			done[e.Page] = true
 			v := "true"
-			f := tree.Edit{Op: tree.OpFront, Page: e.Page, Field: "internal", Value: &v}
-			if e.Op == tree.OpMovePage {
-				f = tree.FillBase(byID, f)
-			}
-			extra = append(extra, f)
+			// FillBase leaves an added page's edit with no base, as its page
+			// has no front matter.
+			extra = append(extra, tree.FillBase(byID, tree.Edit{Op: tree.OpFront, Page: e.Page, Field: "internal", Value: &v}))
 		}
 		r.Edits = append(r.Edits, extra...)
 	}
