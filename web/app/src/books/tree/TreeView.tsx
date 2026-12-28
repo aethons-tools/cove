@@ -115,12 +115,14 @@ export function TreeView({ project, view }: { project: string; view: TreeBooksVi
     const src = sourceOf(f);
     return !!src && canMove(src, to);
   };
+  // A move while one saves would be written against the version before it:
+  // it is ignored, and the menus offer none.
   const move = async (f: TreeFrom, to: NavTarget) => {
     const src = sourceOf(f);
-    if (src) await edit.moveEntry(book.folder, shownNav, src, to);
+    if (src && !edit.saving) await edit.moveEntry(book.folder, shownNav, src, to);
   };
   const allFolders = navFolders(navs.flat());
-  const movesOf = (m: TreeMoves): Moves => ({
+  const movesOf = (m: TreeMoves): Moves | undefined => edit.saving ? undefined : ({
     ...(m.up && { up: () => void move(m.from, m.up!) }),
     ...(m.down && { down: () => void move(m.from, m.down!) }),
     to: (at) => void move(m.from, { parent: at }),
