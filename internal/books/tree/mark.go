@@ -268,11 +268,6 @@ func mirror(ma *applier, g Pages, e Edit, req string) {
 			setChange(p.Doc, ChangeOld, req)
 		}
 		return
-	case OpMovePage:
-		if mp, gp := m[e.Page], g[e.Page]; mp != nil && gp != nil {
-			mp.Book, mp.Path = gp.Book, gp.Path
-		}
-		return
 	case OpFront:
 		if mp, gp := m[e.Page], g[e.Page]; mp != nil && gp != nil {
 			mp.Front = slices.Clone(gp.Front)

@@ -102,17 +102,17 @@ func TestBookReadTools(t *testing.T) {
 		wants []string
 	}{
 		{"book_pages", map[string]any{}, "/squawks/books/pages",
-			[]string{`"path":"help/start.md"`, `"label":"help/start"`, `"title":"Start"`}},
+			[]string{`"pages":[{"id":"p1","title":"Start"}]`}},
 		{"book_pages", map[string]any{"book": "help"}, "/squawks/books/pages?book=help", []string{`"folder":"help"`}},
-		{"book_read", map[string]any{"page": "help/start.md"}, "/squawks/books/pages/help/start.md",
+		{"book_read", map[string]any{"page": "p1"}, "/squawks/books/pages/p1",
 			[]string{`"text":"# Start\n\nSign in first.\n"`}},
 		// COV-2 is after COV-1: asking for it applies COV-1 first.
-		{"book_read", map[string]any{"page": "help/start.md", "requests": []string{"COV-2"}}, "/squawks/books/pages/help/start.md?requests=COV-2",
+		{"book_read", map[string]any{"page": "p1", "requests": []string{"COV-2"}}, "/squawks/books/pages/p1?requests=COV-2",
 			[]string{`Sign in :mf-ins[with your key ]{req=COV-1}first.`, `"applied":["COV-1","COV-2"]`}},
-		{"book_read", map[string]any{"page": "help/start.md", "requests": []string{"all"}}, "/squawks/books/pages/help/start.md?requests=all",
+		{"book_read", map[string]any{"page": "p1", "requests": []string{"all"}}, "/squawks/books/pages/p1?requests=all",
 			[]string{`"applied":["COV-1","COV-2"]`}},
 		// all anywhere in the list is all.
-		{"book_read", map[string]any{"page": "help/start.md", "requests": []string{"COV-1", "all"}}, "/squawks/books/pages/help/start.md?requests=all",
+		{"book_read", map[string]any{"page": "p1", "requests": []string{"COV-1", "all"}}, "/squawks/books/pages/p1?requests=all",
 			[]string{`"applied":["COV-1","COV-2"]`}},
 		{"request_read", map[string]any{"id": "COV-2"}, "/squawks/books/requests/COV-2",
 			[]string{`"title":"Two"`, `"after":["COV-1"]`, `"blockedBy":["COV-1"]`, `"pages":[]`}},
@@ -131,6 +131,34 @@ func TestBookReadTools(t *testing.T) {
 	}
 }
 
+// book_pages and book_read name pages by id, in nav order.
+func TestBookReadToolsDescribePagesByID(t *testing.T) {
+	env, _ := booksJam(t)
+	sess := connectBookTools(t, env)
+	res, err := sess.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][]string{
+		"book_pages": {"by id (what book_read and spec_edit take) and title", "in the book's nav order, then the pages no nav entry lists"},
+		"book_read":  {"by its id, as book_pages lists it"},
+	}
+	for _, tool := range res.Tools {
+		for _, w := range want[tool.Name] {
+			if !strings.Contains(tool.Description, w) {
+				t.Errorf("%s's description lacks %q: %s", tool.Name, w, tool.Description)
+			}
+		}
+		if _, ok := want[tool.Name]; ok && (strings.Contains(tool.Description, "path") || strings.Contains(tool.Description, "label")) {
+			t.Errorf("%s's description still names paths or labels: %s", tool.Name, tool.Description)
+		}
+		delete(want, tool.Name)
+	}
+	if len(want) > 0 {
+		t.Errorf("tools not listed: %v", want)
+	}
+}
+
 func TestBookReadToolsRefuse(t *testing.T) {
 	env, _ := booksJam(t)
 	sess := connectBookTools(t, env)
@@ -139,14 +167,15 @@ func TestBookReadToolsRefuse(t *testing.T) {
 		args map[string]any
 		want string
 	}{
-		{"book_read", map[string]any{"page": "help/missing.md"}, "unknown page help/missing.md"},
-		{"book_read", map[string]any{"page": "help/start.md", "requests": []string{"COV-9"}}, "unknown request COV-9"},
+		{"book_read", map[string]any{"page": "p999"}, "unknown page p999"},
+		{"book_read", map[string]any{"page": "help/start.md"}, "not a page id"},
+		{"book_read", map[string]any{"page": "p1", "requests": []string{"COV-9"}}, "unknown request COV-9"},
 		{"request_read", map[string]any{"id": "COV-9"}, "unknown request COV-9"},
 		{"book_pages", map[string]any{"book": "nope"}, "unknown book nope"},
-		{"book_read", map[string]any{"page": "help/../x.md"}, "not a page path"},
+		{"book_read", map[string]any{"page": "../x"}, "not a page id"},
 		{"book_read", map[string]any{"page": ""}, "page is required"},
-		{"book_read", map[string]any{"page": "help/start.md", "requests": []string{"a/b"}}, "not a work item"},
-		{"book_read", map[string]any{"page": "help/start.md", "specs": []string{"a/b"}}, "not a work item"},
+		{"book_read", map[string]any{"page": "p1", "requests": []string{"a/b"}}, "not a work item"},
+		{"book_read", map[string]any{"page": "p1", "specs": []string{"a/b"}}, "not a work item"},
 		{"request_read", map[string]any{"id": "../map"}, "not a request id"},
 	} {
 		text, isErr := toolText(t, sess, c.tool, c.args)
@@ -163,7 +192,7 @@ func TestBookReadToolsIDs(t *testing.T) {
 		args map[string]any
 		uri  string
 	}{
-		{map[string]any{"page": "help/start.md", "ids": true}, "/squawks/books/pages/help/start.md?ids=1"},
+		{map[string]any{"page": "p1", "ids": true}, "/squawks/books/pages/p1?ids=1"},
 		{map[string]any{"page": "p1a"}, "/squawks/books/pages/p1a"},
 	} {
 		*uri = ""
@@ -174,7 +203,7 @@ func TestBookReadToolsIDs(t *testing.T) {
 	}
 	*uri = ""
 	text, isErr := toolText(t, sess, "book_read", map[string]any{"page": "p1a/../x"})
-	if !isErr || !strings.Contains(text, "not a page path") || *uri != "" {
+	if !isErr || !strings.Contains(text, "not a page id") || *uri != "" {
 		t.Errorf("p1a/../x: err=%v %s, Jam called with %q", isErr, text, *uri)
 	}
 }

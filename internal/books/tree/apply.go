@@ -337,7 +337,9 @@ func (a *applier) apply(e Edit) *Problem {
 		return nil
 	case OpAddPage:
 		return a.addPage(e)
-	case OpInsert, OpDelete, OpMove, OpText, OpAttrs, OpRemovePage, OpMovePage, OpFront:
+	case OpInsert, OpDelete, OpMove, OpText, OpAttrs, OpRemovePage, OpFront:
+	case "move-page":
+		return fail(badEdit(e, "a page moves by a nav edit, not move-page"))
 	default:
 		return fail(badEdit(e, "unknown op "+e.Op))
 	}
@@ -369,10 +371,6 @@ func (a *applier) apply(e Edit) *Problem {
 		if e.After != "" && e.After == e.Node {
 			return fail(badEdit(e, "a node can't follow itself"))
 		}
-	case OpMovePage:
-		if e.Path == "" {
-			return fail(badEdit(e, "no path"))
-		}
 	case OpFront:
 		if e.Field == "" {
 			return fail(badEdit(e, "no field"))
@@ -391,18 +389,6 @@ func (a *applier) apply(e Edit) *Problem {
 		}
 		a.unindex(p.Doc)
 		delete(ps, e.Page)
-		return nil
-	case OpMovePage:
-		book := e.Book
-		if book == "" {
-			book = p.Book
-		}
-		for _, q := range ps {
-			if q != p && q.Book == book && q.Path == e.Path {
-				return fail(stale(e, book+"/"+e.Path+" is taken"))
-			}
-		}
-		p.Book, p.Path = book, e.Path
 		return nil
 	case OpFront:
 		return applyFront(p, e)

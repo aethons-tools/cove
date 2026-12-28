@@ -5,6 +5,7 @@ package jam
 // "Editing a request"; books-tree.md, "The Markdown form").
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -17,12 +18,10 @@ import (
 	"github.com/aethons-tools/cove/internal/metafore/status"
 )
 
-// TreePageText is GET /squawks/books/pages/{ref} on a tree project: the page
+// TreePageText is GET /squawks/books/pages/{id} on a tree project: the page
 // as Markdown, with the requests marked when asked.
 type TreePageText struct {
-	Page    string   `json:"page"` // "<folder>/<path>"
 	ID      string   `json:"id"`
-	Label   string   `json:"label"`
 	Title   string   `json:"title"`
 	Text    string   `json:"text"`
 	Applied []string `json:"applied,omitempty"` // the requests marked, in order
@@ -42,7 +41,7 @@ type TreeRequestRead struct {
 	State     *status.Request `json:"state"`
 	Findings  []books.Finding `json:"findings"`
 	Changes   []tree.Change   `json:"changes"`
-	Pages     []string        `json:"pages"` // "<folder>/<path>" of each page it changes, for book_read
+	Pages     []BookPageRef   `json:"pages"` // each page it changes, by id and title, for book_read
 	Edits     []tree.Edit     `json:"edits"` // add-file Data left out
 }
 
@@ -51,7 +50,7 @@ func TreeRequestReadOf(s TreeSnap, rq books.TreeRequest) TreeRequestRead {
 	out := TreeRequestRead{
 		ID: rq.ID, Title: rq.Title, Changelog: rq.Changelog, After: rq.After, Lifecycle: rq.State,
 		Version: rq.Version, Base: rq.Base, State: rq.Check, Findings: rq.Findings,
-		Changes: s.Changes(rq.ID), Pages: []string{}, Edits: []tree.Edit{},
+		Changes: s.Changes(rq.ID), Pages: []BookPageRef{}, Edits: []tree.Edit{},
 	}
 	if out.After == nil {
 		out.After = []string{}
@@ -63,15 +62,15 @@ func TreeRequestReadOf(s TreeSnap, rq books.TreeRequest) TreeRequestRead {
 		out.Changes = []tree.Change{}
 	}
 	base, goal, _ := s.Goal(rq.ID)
+	seen := map[string]bool{}
 	for _, c := range out.Changes {
-		if c.Page == "" {
+		if c.Page == "" || seen[c.Page] {
 			continue
 		}
 		for _, pages := range []tree.Pages{goal, base, s.AsIs} {
 			if p := pages[c.Page]; p != nil {
-				if path := s.PagePath(p); !slices.Contains(out.Pages, path) {
-					out.Pages = append(out.Pages, path)
-				}
+				seen[c.Page] = true
+				out.Pages = append(out.Pages, BookPageRef{ID: p.ID, Title: p.Title})
 				break
 			}
 		}
@@ -165,14 +164,7 @@ func (b *BookReader) treePages(ctx context.Context, w http.ResponseWriter, proje
 			if book != "" && book != bk.Folder && book != bk.Name {
 				continue
 			}
-			ob := BookPagesBook{Name: bk.Name, Folder: bk.Folder, Label: bk.Label, Pages: []BookPageRef{}}
-			for _, p := range s.AsIs {
-				if p.Book == bk.Folder {
-					ob.Pages = append(ob.Pages, BookPageRef{Path: s.PagePath(p), ID: p.ID, Label: p.Label, Title: p.Title})
-				}
-			}
-			slices.SortFunc(ob.Pages, func(x, y BookPageRef) int { return strings.Compare(x.Path, y.Path) })
-			out.Books = append(out.Books, ob)
+			out.Books = append(out.Books, BookPagesBook{Name: bk.Name, Folder: bk.Folder, Pages: bookPageRefs(bk, s.AsIs)})
 		}
 		return nil
 	})
@@ -187,7 +179,35 @@ func (b *BookReader) treePages(ctx context.Context, w http.ResponseWriter, proje
 	return nil
 }
 
-// treePage answers a page (by "<folder>/<path>.md" or page id) as Markdown:
+// bookPageRefs is bk's pages in its nav's order, then the pages no nav entry
+// lists, by title and then id.
+func bookPageRefs(bk books.TreeBook, pages tree.Pages) []BookPageRef {
+	out := []BookPageRef{}
+	seen := map[string]bool{}
+	var walk func([]tree.NavEntry)
+	walk = func(nav []tree.NavEntry) {
+		for _, e := range nav {
+			if p := pages[e.Page]; p != nil && p.Book == bk.Folder && !seen[p.ID] {
+				seen[p.ID] = true
+				out = append(out, BookPageRef{ID: p.ID, Title: p.Title})
+			}
+			walk(e.Children)
+		}
+	}
+	walk(bk.Nav)
+	var rest []BookPageRef
+	for _, p := range pages {
+		if p.Book == bk.Folder && !seen[p.ID] {
+			rest = append(rest, BookPageRef{ID: p.ID, Title: p.Title})
+		}
+	}
+	slices.SortFunc(rest, func(x, y BookPageRef) int {
+		return cmp.Or(strings.Compare(x.Title, y.Title), strings.Compare(x.ID, y.ID))
+	})
+	return append(out, rest...)
+}
+
+// treePage answers a page (by its id) as Markdown:
 // as is, or with requests (ids or items, comma-separated, or all) marked.
 func (b *BookReader) treePage(ctx context.Context, w http.ResponseWriter, project, ref, requests string, ids bool) error {
 	var s TreeSnap
@@ -224,10 +244,10 @@ func (b *BookReader) treePage(ctx context.Context, w http.ResponseWriter, projec
 	ref = strings.TrimSpace(ref)
 	p, ok := s.FindPage(pages, ref)
 	if !ok {
-		http.Error(w, "unknown page "+ref+": give its path, folder first, such as help/start.md, or its page id", http.StatusNotFound)
+		http.Error(w, "unknown page "+ref+": give its page id, such as p1a, as book_pages lists it", http.StatusNotFound)
 		return nil
 	}
 	text := tree.ToMarkdown(p, tree.MarkdownOptions{IDs: ids, Marks: ov})
-	writeJSON(w, http.StatusOK, TreePageText{Page: s.PagePath(p), ID: p.ID, Label: p.Label, Title: p.Title, Text: text, Applied: applied})
+	writeJSON(w, http.StatusOK, TreePageText{ID: p.ID, Title: p.Title, Text: text, Applied: applied})
 	return nil
 }

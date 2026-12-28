@@ -88,8 +88,6 @@ func applyCases() []struct {
 			func() Pages { w := applyBase(); w["p9"] = pg("p9", "b.md", doc(heading("n9", 1, "B"))); return w }},
 		{"remove page", []Edit{{Op: OpRemovePage, Page: "p1", Base: PageHash(b["p1"])}},
 			func() Pages { w := applyBase(); delete(w, "p1"); return w }},
-		{"move page", []Edit{{Op: OpMovePage, Page: "p1", Book: "arch", Path: "c/a.md"}},
-			mod(func(p1, _ *Page) { p1.Path = "c/a.md" })},
 		{"title follows", []Edit{{Op: OpText, Page: "p1", Node: "n1", Was: n1.Content, Now: []*Node{txt("AA")}, Base: hashRuns(n1.Content)}},
 			mod(func(p1, _ *Page) { p1.Doc.Content[0].Content = []*Node{txt("AA")}; p1.Title = "AA" })},
 		{"title follows hard break", []Edit{{Op: OpText, Page: "p1", Node: "n1", Was: n1.Content, Now: []*Node{txt("A"), hardBreak(), txt("B")}, Base: hashRuns(n1.Content)}},
@@ -142,7 +140,6 @@ func TestApplyStale(t *testing.T) {
 		{"front changed", Edit{Op: OpFront, Page: "p1", Field: "summary", Value: strp("S"), Base: hashText("else")}, ""},
 		{"front appeared", Edit{Op: OpFront, Page: "p1", Field: "summary", Value: strp("S")}, ""},
 		{"add page taken", taken, ""},
-		{"move page taken", Edit{Op: OpMovePage, Page: "p1", Book: "arch", Path: "two.md"}, ""},
 		{"page gone", Edit{Op: OpText, Page: "p99", Node: "n2", Was: runs("a"), Now: runs("b"), Base: hashRuns(runs("a"))}, "n2"},
 		{"front on gone page", Edit{Op: OpFront, Page: "p99", Field: "x", Value: strp("1")}, ""},
 	}
@@ -167,9 +164,9 @@ func TestApplyStale(t *testing.T) {
 func TestApplyMessages(t *testing.T) {
 	_, probs := Apply(applyBase(), []Edit{
 		{Op: OpDelete, Page: "p1", Node: "n99"},
-		{Op: OpMovePage, Page: "p1", Book: "arch", Path: "two.md"},
+		{Op: "move-page", Page: "p1", Book: "arch", Path: "two.md"},
 	})
-	want := []string{"delete of n99 no longer applies: the node is gone", "move-page of p1 no longer applies: arch/two.md is taken"}
+	want := []string{"delete of n99 no longer applies: the node is gone", "move-page of p1 is malformed: a page moves by a nav edit, not move-page"}
 	for i, w := range want {
 		if probs[i].Message != w {
 			t.Errorf("message %d = %q, want %q", i, probs[i].Message, w)

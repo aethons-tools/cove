@@ -181,7 +181,7 @@ func TestTreeLandStaleBlocks(t *testing.T) {
 	if got := f.treeRequest("ACME-7").State; got != books.Approved || !strings.Contains(f.treeText("start.md"), "Sign in second.") {
 		t.Fatalf("state = %s, text %q; want A not applied", got, f.treeText("start.md"))
 	}
-	if !f.posted("Jam didn't apply request ACME-7 when ACME-7 was done: its edits are stale: help/start.md node " + sign) {
+	if !f.posted("Jam didn't apply request ACME-7 when ACME-7 was done: its edits are stale: p1 \"Start\" node " + sign) {
 		t.Fatalf("work log = %+v", f.log())
 	}
 
@@ -406,48 +406,6 @@ func TestTreeLandKeepsStandingOpen(t *testing.T) {
 			t.Errorf("round %d: text %q, request %+v", i, f.treeText("start.md"), got)
 		}
 	}
-}
-
-func TestTreeLandMovePageKeepsLinksLabelDistrict(t *testing.T) {
-	f := newTreeFixture(t)
-	ctx, project := context.Background(), string(f.project.ID)
-	start := f.treePage("start.md")
-	// other.md links to start by id; it is put in the books through a request of its own.
-	other := newPage(t, "other.md", "# Other\n\nSee [the start](start.md).\n", 100)
-	other.Doc = &tree.Node{Type: tree.TypeDoc, Content: []*tree.Node{
-		{Type: tree.TypeHeading, Attrs: map[string]any{"id": "n101", "level": float64(1)}, Content: []*tree.Node{tree.Text("Other")}},
-		{Type: tree.TypeParagraph, Attrs: map[string]any{"id": "n102"}, Content: []*tree.Node{
-			tree.Text("See "), {Type: tree.TypeText, Text: "the start", Marks: []tree.Mark{{Type: tree.MarkLink, Attrs: map[string]any{"href": "page:" + start.ID}}}},
-		}},
-	}}
-	f.treeReq("SETUP", nil, []tree.Edit{addPageEdit(other)})
-	f.landTree("SETUP")
-	yml := "title: App\ndistricts:\n  - {id: h, name: H, at: [0, 0], size: [1, 1], pages: [" + start.ID + ", " + f.treePage("other.md").ID + "]}\n"
-	if _, err := f.books.SetMap(ctx, project, []byte(yml), 0); err != nil {
-		t.Fatal(err)
-	}
-
-	f.sevenReq(nil, tree.Edit{Op: tree.OpMovePage, Page: start.ID, Book: "help", Path: "guides/start.md"})
-	f.landTree("ACME-7")
-
-	got := decodeOK[TreePageText](t, treeGet(t, treeReader(f), project, "/pages/help/other.md"))
-	if !strings.Contains(got.Text, "(page:"+start.ID+")") {
-		t.Errorf("other.md = %q; want its link to start by id", got.Text)
-	}
-	moved := f.treePage("guides/start.md")
-	if moved.ID != start.ID || moved.Label != "help/start" {
-		t.Errorf("moved page = %+v; want the same id and label help/start", moved)
-	}
-	fs, err := f.books.TreeFindings(ctx, project)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, x := range fs {
-		if x.Code == "map-uncovered-page" {
-			t.Errorf("finding %+v: the district no longer covers a page", x)
-		}
-	}
-	// The status card's Pages and LinkMap's follow in Tasks 16 and 18, on this fixture.
 }
 
 func TestTreeApplyApproverOnly(t *testing.T) {

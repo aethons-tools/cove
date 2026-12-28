@@ -8,7 +8,6 @@ import { editTreeRequest, treePageQuery } from "./api";
 import type { TreeEditorHandle } from "./editor/TreeEditor";
 import { sameTree, walkTree } from "./model";
 import { liveNav, movedNav, placeOf, withEntry, type NavSource, type NavTarget } from "./nav";
-import { slug } from "../render/path";
 
 // The edit session of a request on a tree project (books-view.md, "Editing"):
 // the goal pages opened so far, each as the editor gives it back, the images
@@ -56,16 +55,9 @@ export function treeImagePath(book: string, name: string, taken: (path: string) 
   return { path: `${book}/images/${file}`, src: `images/${file}` };
 }
 
-// newPath is where New folder (ext "") or Add page (ext ".md") puts an entry
-// titled title in folder, both paths in the book with "" for its top: the
-// title's slug (or fallback, for a title with none) in the folder, with -2,
-// -3 and so on added while taken says the path is taken.
-export function newPath(folder: string, title: string, ext: string, taken: (path: string) => boolean, fallback = ext ? "page" : "folder"): string {
-  const stem = `${folder ? `${folder}/` : ""}${slug(title) || fallback}`;
-  let path = `${stem}${ext}`;
-  for (let n = 2; taken(path); n++) path = `${stem}-${n}${ext}`;
-  return path;
-}
+// addedPages is the ids of the pages a request's add-page edits add.
+export const addedPages = (r?: TreeBookRequest): Set<string> =>
+  new Set((r?.edits ?? []).filter((e) => e.op === "add-page" && e.page).map((e) => e.page!));
 
 // saveBody is what Save sends: each page changed or kept, whole, and an
 // add-file for each image a draft still shows. undefined when there is
@@ -219,25 +211,30 @@ export function useTreeEdit(project: string, request?: TreeBookRequest) {
     return r;
   }, [send, start]);
   const writeAfter = useCallback((id: string) => again([{ op: "fields", after: [...(session?.after ?? []), id] }]), [again, session]);
-  // addPage adds a page at path in the book folder; removePage removes the
-  // page by its id. Both go through the ops: the server gives the page its
-  // id, label and heading id. An added page goes in the folder at (in),
-  // by a nav edit sent once the page has its id; a refused one shows over
-  // the request with the page added.
-  const addPage = useCallback(async (book: string, path: string, title: string, into?: NavPlace) => {
-    const r = await send([{ op: "add-page", path: `${book}/${path}`, text: `# ${title}\n` }]);
+  // addPage adds a page titled title to the book (its folder); removePage
+  // removes a page by its id. Both go through the ops: the server gives the
+  // page its id and its heading's. The new page is the add-page whose page
+  // the request didn't add before. It goes in the folder at (into), by a nav
+  // edit sent once it has its id, or else last in the book's nav when the
+  // request lands; a refused nav edit shows over the request with the page
+  // added. addPage answers the request as it is then and the new page's id,
+  // which it leaves out when the nav edit was refused.
+  const addPage = useCallback(async (book: string, title: string, into?: NavPlace) => {
+    const before = addedPages(session ? qc.getQueryData<TreeBookRequest>(["books", project, "request", session.id]) ?? request : request);
+    const r = await send([{ op: "add-page", book, text: `# ${title}\n` }]);
     if (!r) return;
-    const page = r.edits.find((e) => e.op === "add-page" && e.book === book && e.path === path)?.page;
+    const page = [...addedPages(r)].find((id) => !before.has(id));
     if (!into || !page) {
       start(r);
-      return r;
+      return { request: r, page };
     }
     const s = newTreeSession(r);
     begin(s);
     const listed = await send([], [navEdit(book, into, { page }, page)], s);
-    if (listed) start(listed);
-    return listed;
-  }, [send, start, begin]);
+    if (!listed) return { request: r }; // the refusal shows where it is
+    start(listed);
+    return { request: listed, page };
+  }, [send, start, begin, session, qc, project, request]);
   // addFolder adds a heading titled title last in the folder at (in), by the
   // nav edit: the book's whole nav. It answers the request as it is then and
   // the heading's place in the nav sent, or undefined when Jam refused it.

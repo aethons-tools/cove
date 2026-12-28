@@ -14,12 +14,12 @@ export type Moves = {
 // PageMenu is a page's menu in the tree in edit mode (books-view.md,
 // "Editing"): Add page, a new page beside it, and Remove page. Each saves
 // the edit with its op, and the edit goes on. Add page asks only for the
-// page's title: onAdd picks its path. moves moves the page in the nav.
-export function PageMenu({ path, title, onAdd, onRemove, moves }: {
-  path: string; // in the book, with .md
+// page's title. moves moves the page in the nav.
+export function PageMenu({ page, title, onAdd, onRemove, moves }: {
+  page: string; // the page's id
   title: string;
   onAdd: (title: string) => Promise<unknown>;
-  onRemove: (path: string) => Promise<unknown>;
+  onRemove: (page: string) => Promise<unknown>;
   moves?: Moves;
 }) {
   const [open, setOpen] = useState<"add" | "remove" | "move">();
@@ -39,10 +39,10 @@ export function PageMenu({ path, title, onAdd, onRemove, moves }: {
       {open === "move" && moves && <MoveTo moves={moves} onClose={() => setOpen(undefined)} />}
       {open === "remove" && (
         <Modal opened onClose={() => setOpen(undefined)} title="Remove page">
-          <Text size="sm">This request will remove {title || path}. Your changes so far are saved with it.</Text>
+          <Text size="sm">This request will remove {title || page}. Your changes so far are saved with it.</Text>
           <Group justify="flex-end" gap={6} mt="md">
             <Button variant="default" onClick={() => setOpen(undefined)}>Cancel</Button>
-            <Button color="red" onClick={() => { setOpen(undefined); void onRemove(path); }}>Remove page</Button>
+            <Button color="red" onClick={() => { setOpen(undefined); void onRemove(page); }}>Remove page</Button>
           </Group>
         </Modal>
       )}
@@ -50,11 +50,10 @@ export function PageMenu({ path, title, onAdd, onRemove, moves }: {
   );
 }
 
-// FolderMenu is a folder's menu in the tree in edit mode, or with folder ""
-// the book's: New folder, a folder in it, and Add page, a page in it. Each
-// asks only for a title: onFolder and onAdd pick the path. label names the
-// menu, and icon is its button's. moves moves a folder in the nav, with
-// everything under it.
+// FolderMenu is a folder's menu in the tree in edit mode, or the book's: New
+// folder, a folder in it, and Add page, a page in it. Each asks only for a
+// title. label names the menu, and icon is its button's. moves moves a
+// folder in the nav, with everything under it.
 export function FolderMenu({ label, icon = "⋯", onFolder, onAdd, moves }: {
   label: string;
   icon?: string;

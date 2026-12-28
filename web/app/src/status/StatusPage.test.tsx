@@ -603,10 +603,10 @@ describe("the status view's Board", () => {
     renderStatus();
     await toBoard(user);
     await within(chats()).findByText("Morning. Part B is close.");
-    expect(within(chats()).getByText("help/start.md")).toBeInTheDocument();
+    expect(within(chats()).getByText("p2")).toBeInTheDocument();
     await user.type(within(chats()).getByRole("textbox", { name: "Message j.editor" }), "Say when");
     await user.click(within(chats()).getByRole("button", { name: "Send" }));
-    await waitFor(() => expect(sent).toEqual([{ to: "session:j.editor", body: "Say when\n\nPointing at: help/start.md" }]));
+    await waitFor(() => expect(sent).toEqual([{ to: "session:j.editor", body: "Say when\n\nPointing at: p2" }]));
   });
 
   it("points the chats at a selection, by its nodes in the page", async () => {
@@ -622,7 +622,7 @@ describe("the status view's Board", () => {
     window.getSelection()!.removeAllRanges();
     window.getSelection()!.addRange(range);
     fireEvent.mouseUp(within(board()).getByText("Hello."));
-    expect(within(chats()).getByText('help/start.md#n2 "Hello"')).toBeInTheDocument();
+    expect(within(chats()).getByText('p2#n2 "Hello"')).toBeInTheDocument();
     window.getSelection()!.removeAllRanges();
   });
 
@@ -634,9 +634,9 @@ describe("the status view's Board", () => {
     await toBoard(user);
     await user.selectOptions(within(board()).getByRole("combobox", { name: "Spec" }), "COV-1");
     await within(board()).findByText("New words.");
-    expect(within(chats()).getByText("COV-1 help/start.md")).toBeInTheDocument();
+    expect(within(chats()).getByText("COV-1 p2")).toBeInTheDocument();
     fireEvent.mouseUp(within(board()).getByText("New words."));
-    expect(within(chats()).getByText("COV-1 help/start.md#n3")).toBeInTheDocument();
+    expect(within(chats()).getByText("COV-1 p2#n3")).toBeInTheDocument();
     expect(screen.queryByText(/^Books view/)).toBeNull();
   });
 
@@ -649,13 +649,13 @@ describe("the status view's Board", () => {
     await user.click(marker("COV-3")!);
     await within(chats()).findByText("COV-3");
     await user.click(screen.getByRole("button", { name: "Board" }));
-    await within(chats()).findByText("help/start.md");
+    await within(chats()).findByText("p2");
     expect(within(chats()).queryByText("COV-3")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Map" }));
     expect(within(chats()).getByText("COV-3")).toBeInTheDocument();
-    expect(within(chats()).queryByText("help/start.md")).toBeNull();
+    expect(within(chats()).queryByText("p2")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Board" }));
-    expect(within(chats()).getByText("help/start.md")).toBeInTheDocument();
+    expect(within(chats()).getByText("p2")).toBeInTheDocument();
   });
 
   it("sends a node point to the agent chats", async () => {
@@ -673,9 +673,9 @@ describe("the status view's Board", () => {
       return el!;
     });
     fireEvent.mouseUp(within(row).getByText("two"));
-    expect(within(chats()).getByText("COV-1 help/start.md#n7")).toBeInTheDocument();
+    expect(within(chats()).getByText("COV-1 p2#n7")).toBeInTheDocument();
     await user.type(within(chats()).getByRole("textbox", { name: "Message j.editor" }), "Is this close?");
     await user.click(within(chats()).getByRole("button", { name: "Send" }));
-    await waitFor(() => expect(sent).toEqual([{ to: "session:j.editor", body: "Is this close?\n\nPointing at: COV-1 help/start.md#n7" }]));
+    await waitFor(() => expect(sent).toEqual([{ to: "session:j.editor", body: "Is this close?\n\nPointing at: COV-1 p2#n7" }]));
   });
 });

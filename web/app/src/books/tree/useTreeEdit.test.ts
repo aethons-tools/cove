@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { TreeNode, TreePage } from "../../api/tree";
-import { moveEdit, navEdit, newPath, newTreeSession, saveBody, treeImagePath, type TreeDraft, type TreeSession } from "./useTreeEdit";
+import type { TreeBookRequest } from "../../api/types";
+import { addedPages, moveEdit, navEdit, newTreeSession, saveBody, treeImagePath, type TreeDraft, type TreeSession } from "./useTreeEdit";
 
 const para = (id: string, t: string): TreeNode => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text: t }] });
 const doc = (...content: TreeNode[]): TreeNode => ({ type: "doc", content });
@@ -51,22 +52,14 @@ describe("treeImagePath", () => {
   });
 });
 
-describe("newPath", () => {
-  it("is the title's slug in the folder, with .md for a page", () => {
-    expect(newPath("usage", "How to: Bake", ".md", () => false)).toBe("usage/how-to-bake.md");
-    expect(newPath("", "Intro", ".md", () => false)).toBe("intro.md");
-    expect(newPath("usage", "Deep", "", () => false)).toBe("usage/deep");
-  });
-  it("adds -2, -3 and so on while the path is taken", () => {
-    const taken = new Set(["usage/books.md", "usage/books-2.md"]);
-    expect(newPath("usage", "Books", ".md", (p) => taken.has(p))).toBe("usage/books-3.md");
-    expect(newPath("", "Usage", "", (p) => p === "usage")).toBe("usage-2");
-  });
-  it("falls back for a title with no slug", () => {
-    expect(newPath("", "!!", ".md", () => false)).toBe("page.md");
-    expect(newPath("a", "…", "", () => false)).toBe("a/folder");
+describe("addedPages", () => {
+  it("is the ids of the pages a request's add-page edits add", () => {
+    const r = { edits: [{ op: "add-page", page: "p9", book: "help" }, { op: "text", page: "p1", node: "n2" }, { op: "add-page", page: "p10", book: "help" }] } as unknown as TreeBookRequest;
+    expect([...addedPages(r)]).toEqual(["p9", "p10"]);
+    expect(addedPages(undefined).size).toBe(0);
   });
 });
+
 
 describe("moveEdit", () => {
   const nav = [{ page: "p1" }, { page: "gone" }, { title: "Usage", children: [{ page: "p2" }] }];

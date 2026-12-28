@@ -1,16 +1,16 @@
 import { useState, type DragEvent, type ReactNode } from "react";
 import { BooksLink } from "./where";
 
-// NavItem is an entry of a book's nav: a link to a page (path, in the book),
-// or a heading over the items under it. mark says a request adds it ("new")
-// or removes it ("old") in the version shown. An entry of a tree book's nav
-// has at, its place in the nav (an index per level), and a heading folder,
-// where the pages added under it go in the book ("" for its top).
-export type NavItem = { title: string; path?: string; url?: string; items: NavItem[]; mark?: "new" | "old"; at?: number[]; folder?: string };
+// NavItem is an entry of a book's nav: a link to a page (by its id), a link
+// outside the books, or a heading over the items under it, which an item can
+// be moved into. mark says a request adds it ("new") or removes it ("old") in
+// the version shown. An entry of the nav has at, its place in the nav (an
+// index per level); a page under Other pages has none.
+export type NavItem = { title: string; page?: string; url?: string; items: NavItem[]; mark?: "new" | "old"; at?: number[]; heading?: boolean };
 
 // TreeFrom is what a move in the tree takes: an entry of the nav, by its
-// place, or a page from Other pages, by its path.
-export type TreeFrom = { at: number[] } | { path: string };
+// place, or a page from Other pages, by its id.
+export type TreeFrom = { at: number[] } | { page: string };
 
 // TreeTo is where a move in the tree puts it: in the heading at parent ([]
 // for the nav's top), before its entry index, or last with none.
@@ -20,12 +20,12 @@ export type TreeTo = { parent: number[]; index?: number };
 // down, before the sibling above it and after the one below, when it has one.
 export type TreeMoves = { from: TreeFrom; up?: TreeTo; down?: TreeTo };
 
-type Menu = (path: string, title: string, moves: TreeMoves) => ReactNode;
+type Menu = (page: string, title: string, moves: TreeMoves) => ReactNode;
 type FolderMenu = (item: NavItem, moves: TreeMoves) => ReactNode;
 type Where = "before" | "after" | "into";
 
-// PageTree is a book's nav, from its nav.md files, with the open page
-// highlighted, and the pages no nav.md lists under Other pages. An entry a
+// PageTree is a book's nav, with the open page highlighted, and the pages no
+// nav entry lists under Other pages. Pages go by id: open, href and menu take one. An entry a
 // request adds shows in green, one it removes struck through in red. In edit
 // mode, menu is each page's menu, folderMenu each heading's, and top the
 // tree's first row; with onMove, an entry of the nav or a page from Other
@@ -34,8 +34,8 @@ type Where = "before" | "after" | "into";
 export function PageTree({ navs, other, open, href, menu, folderMenu, top, onMove, canMove = () => true }: {
   navs: NavItem[][];
   other: NavItem[];
-  open: string; // the open page's path
-  href: (path: string) => string;
+  open: string; // the open page's id
+  href: (page: string) => string;
   menu?: Menu;
   folderMenu?: FolderMenu;
   top?: ReactNode;
@@ -113,12 +113,12 @@ function whereIn(e: DragEvent<HTMLElement>, heading: boolean): Where {
 const sameAt = (a: number[], b: number[]) => a.length === b.length && a.every((n, k) => b[k] === n);
 
 function Items({ items, open, href, menu, folderMenu, drag }: {
-  items: NavItem[]; open: string; href: (path: string) => string; menu?: Menu; folderMenu?: FolderMenu; drag?: Drag;
+  items: NavItem[]; open: string; href: (page: string) => string; menu?: Menu; folderMenu?: FolderMenu; drag?: Drag;
 }) {
   // The siblings shown above and below each item, the places Move up and Move down go by.
   const placed = items.map((i) => i.at).filter((at) => at !== undefined);
   const movesOf = (item: NavItem): TreeMoves => {
-    if (!item.at) return { from: { path: item.path ?? "" } };
+    if (!item.at) return { from: { page: item.page ?? "" } };
     const k = placed.indexOf(item.at);
     const above = placed[k - 1];
     const below = placed[k + 1];
@@ -127,15 +127,15 @@ function Items({ items, open, href, menu, folderMenu, drag }: {
   return (
     <ul>
       {items.map((item, i) => {
-        const here = item.path === open;
-        const heading = item.folder !== undefined; // a folder, which an item can be dropped into
+        const here = !!item.page && item.page === open;
+        const heading = !!item.heading; // a folder, which an item can be dropped into
         const at = item.at;
         const key = at?.join(".");
         const cls = [item.mark && `mark-${item.mark}`, drag?.over && drag.over.at === key && `drop-${drag.over.where}`].filter(Boolean).join(" ") || undefined;
         // In edit mode an entry of the nav, and a page from Other pages, drags.
-        const from: TreeFrom | undefined = drag && (at ? { at } : item.path ? { path: item.path } : undefined);
-        const row = item.path
-          ? <><BooksLink to={href(item.path)} className={here ? "on" : undefined} aria-current={here ? "page" : undefined} draggable={from ? false : undefined}>{item.title}</BooksLink>{menu?.(item.path, item.title, movesOf(item))}</>
+        const from: TreeFrom | undefined = drag && (at ? { at } : item.page ? { page: item.page } : undefined);
+        const row = item.page
+          ? <><BooksLink to={href(item.page)} className={here ? "on" : undefined} aria-current={here ? "page" : undefined} draggable={from ? false : undefined}>{item.title}</BooksLink>{menu?.(item.page, item.title, movesOf(item))}</>
           : item.url
             ? <a href={item.url} target="_blank" rel="noreferrer" draggable={from ? false : undefined}>{item.title}</a>
             : <><span className="book-tree-head">{item.title}</span>{item.at && folderMenu?.(item, movesOf(item))}</>;

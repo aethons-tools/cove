@@ -20,7 +20,6 @@ func TestFillBase(t *testing.T) {
 		{"remove-page", Edit{Op: OpRemovePage, Page: "p2"}},
 		{"insert", Edit{Op: OpInsert, Page: "p1", After: "n2", Content: ps("n40", "new")}},
 		{"move", Edit{Op: OpMove, Page: "p1", Node: "n6", After: "n1"}},
-		{"move-page", Edit{Op: OpMovePage, Page: "p2", Path: "moved.md"}},
 		{"add-page", Edit{Op: OpAddPage, Page: "p9", Book: "help", Path: "n.md", Content: doc(heading("n50", 1, "N"))}},
 	}
 	for _, tc := range tests {
@@ -30,7 +29,7 @@ func TestFillBase(t *testing.T) {
 				t.Errorf("Apply(FillBase(e)) = %+v", probs)
 			}
 			switch tc.e.Op {
-			case OpInsert, OpMove, OpAddPage, OpMovePage:
+			case OpInsert, OpMove, OpAddPage:
 				if filled.Base != "" {
 					t.Errorf("Base = %q, want empty", filled.Base)
 				}

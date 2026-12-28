@@ -456,7 +456,7 @@ func TestTreeRequestEditOneBody(t *testing.T) {
 	goal.Doc.Content[1].Content[0].Text = "Hello there."
 	after, text := []string{"PROJ-1"}, "# New\n"
 	raw, err := json.Marshal(BookRequestEdit{Version: 1, Pages: []tree.Page{goal},
-		Ops:   []BookEditOp{{Op: "fields", After: &after}, {Op: "add-page", Path: "help/new.md", Text: &text}},
+		Ops:   []BookEditOp{{Op: "fields", After: &after}, {Op: "add-page", Book: "help", Text: &text}},
 		Edits: []tree.Edit{{Op: tree.OpAddFile, Path: "help/img/x.png", Data: base64.StdEncoding.EncodeToString([]byte("x"))}}})
 	if err != nil {
 		t.Fatal(err)
@@ -472,8 +472,8 @@ func TestTreeRequestEditOneBody(t *testing.T) {
 			texts++
 		case tree.OpAddPage:
 			adds++
-			if e.Page == "" || e.Label == "" || e.Path != "new.md" || e.Content == nil || len(e.Content.Content) == 0 || e.Content.Content[0].ID() == "" {
-				t.Errorf("add-page = %+v; want a page id, a label, a heading id", e)
+			if e.Page == "" || e.Book != "help" || e.Path != e.Page+".md" || e.Content == nil || len(e.Content.Content) == 0 || e.Content.Content[0].ID() == "" {
+				t.Errorf("add-page = %+v; want a page id in help, a heading id", e)
 			}
 		case tree.OpAddFile:
 			files++

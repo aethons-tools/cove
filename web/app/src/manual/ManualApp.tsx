@@ -5,7 +5,7 @@ import type { TreePage } from "../api/tree";
 import type { PublicBookExport } from "../api/types";
 import { pageSlug } from "../paths";
 import { PageTree } from "../books/PageTree";
-import { firstPath, treeNav } from "../books/tree/nav";
+import { firstPage, treeNav } from "../books/tree/nav";
 import { TreeDoc, type TreeContext } from "../books/tree/TreeDoc";
 import { Problem } from "../Problem";
 import { ApiError } from "../api/client";
@@ -38,9 +38,9 @@ const pageRoute = (p: { id: string; title: string }) => {
 };
 
 // Manual is the book's page with the route's id, or its start page, with its
-// nav beside it. The export's pages have no path: PageTree and TreeDoc get
-// the page's id as its path, and "" for relative links to files, which name
-// them from the book's root.
+// nav beside it. The export's pages have no path: PageTree names pages by
+// id, and TreeDoc gets "" as a page's path for relative links to files,
+// which name them from the book's root.
 function Manual({ brand }: { brand?: string }): ReactNode {
   const { pageID = "", slug = "", "*": rest = "" } = useParams();
   const { hash } = useLocation();
@@ -51,7 +51,7 @@ function Manual({ brand }: { brand?: string }): ReactNode {
     const pages = data.pages.map((p): TreePage => ({ ...p, book, path: "", label: "" }));
     const entries = pages.map((p) => ({ id: p.id, book, path: p.id, label: "", title: p.title }));
     const { navs, other } = treeNav({ ...data.book, label: "" }, entries, new Map());
-    const start = firstPath(navs.flat()) ?? entries[0]?.id;
+    const start = firstPage(navs.flat()) ?? entries[0]?.id;
     const byID = new Map(pages.map((p) => [p.id, p]));
     const hrefOf = (id: string) => {
       const p = byID.get(id);

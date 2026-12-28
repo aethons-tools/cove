@@ -16,7 +16,7 @@ import (
 // Jam's store. Every route is a GET; nothing here writes.
 //
 //	GET /squawks/books/pages[?book=]                 book_pages
-//	GET /squawks/books/pages/{path}[?requests=]      book_read (requests: request ids or items)
+//	GET /squawks/books/pages/{id}[?requests=]        book_read (requests: request ids or items)
 //	GET /squawks/books/requests/{id}                 request_read
 //	GET /squawks/books/map                           map_read
 //
@@ -35,20 +35,17 @@ type BookPagesView struct {
 	Books []BookPagesBook `json:"books"`
 }
 
-// BookPagesBook is one book and its pages (not its nav.md files, images,
-// or attachments).
+// BookPagesBook is one book and its pages, in its nav's order, then the
+// pages no nav entry lists (not its images or attachments).
 type BookPagesBook struct {
 	Name   string        `json:"name"`
 	Folder string        `json:"folder"`
-	Label  string        `json:"label"`
 	Pages  []BookPageRef `json:"pages"`
 }
 
-// BookPageRef is one page: its path (folder and file, what book_read takes), its label, and its title.
+// BookPageRef is one page: its id, what book_read takes, and its title.
 type BookPageRef struct {
-	ID    string `json:"id,omitempty"` // the page's id, on the block model
-	Path  string `json:"path"`
-	Label string `json:"label"`
+	ID    string `json:"id"`
 	Title string `json:"title"`
 }
 

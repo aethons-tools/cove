@@ -179,7 +179,7 @@ func markInternal(ts *TreeSet, areas map[string][]string) {
 			if e.Op == tree.OpAddPage {
 				added[e.Page] = e.Book
 			}
-			if e.Op != tree.OpAddPage && e.Op != tree.OpMovePage || done[e.Page] {
+			if e.Op != tree.OpAddPage && e.Op != opMovePage || done[e.Page] {
 				continue
 			}
 			p, book := byID[e.Page], e.Book
@@ -191,7 +191,7 @@ func markInternal(ts *TreeSet, areas map[string][]string) {
 			if !inArea(e.Path, areas[book]) {
 				continue
 			}
-			if e.Op == tree.OpMovePage && (p == nil && added[e.Page] == "" || p != nil && p.Internal()) {
+			if e.Op == opMovePage && (p == nil && added[e.Page] == "" || p != nil && p.Internal()) {
 				continue
 			}
 			done[e.Page] = true
@@ -203,6 +203,10 @@ func markInternal(ts *TreeSet, areas map[string][]string) {
 		r.Edits = append(r.Edits, extra...)
 	}
 }
+
+// opMovePage is a stored edit of an open request from before move-page was
+// gone (a page moves by a nav edit now); tree.Apply refuses one.
+const opMovePage = "move-page"
 
 // setInternal is front with internal: true: an internal field is set where
 // it is, else the field is added last.

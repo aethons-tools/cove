@@ -74,7 +74,7 @@ func briefSection(snap TreeSnap, rq books.TreeRequest, a UnitState, own bool) st
 		return id
 	}
 	changes := snap.Changes(rq.ID)
-	var pages []string
+	var pages []string // ids, in the order of their first change
 	for i, c := range changes {
 		if i < maxBriefChanges {
 			if c.Page == "" {
@@ -83,21 +83,22 @@ func briefSection(snap TreeSnap, rq books.TreeRequest, a UnitState, own bool) st
 				fmt.Fprintf(&b, "- %s: %s\n", title(c.Page), c.Line)
 			}
 		}
-		if p := goal[c.Page]; c.Page != "" && p != nil {
-			if path := snap.PagePath(p); !slices.Contains(pages, path) {
-				pages = append(pages, path)
-			}
+		if p := goal[c.Page]; c.Page != "" && p != nil && !slices.Contains(pages, p.ID) {
+			pages = append(pages, p.ID)
 		}
 	}
 	if len(changes) > maxBriefChanges {
 		fmt.Fprintf(&b, "- … and %d more: spec_read(%s) lists them all\n", len(changes)-maxBriefChanges, rq.ID)
 	}
 	b.WriteString("\nRead the pages as they will be, with the changes marked: ")
-	for i, path := range pages {
+	for i, id := range pages {
 		if i > 0 {
 			b.WriteString(", ")
 		}
-		fmt.Fprintf(&b, "`book_read(%s, specs: [%s], ids: true)`", path, rq.ID)
+		fmt.Fprintf(&b, "`book_read(%s, specs: [%s], ids: true)`", id, rq.ID)
+		if t := goal[id].Title; t != "" {
+			fmt.Fprintf(&b, " (%s)", t)
+		}
 	}
 	if len(pages) == 0 {
 		fmt.Fprintf(&b, "`book_read(<page>, specs: [%s], ids: true)`", rq.ID)

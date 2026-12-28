@@ -25,15 +25,15 @@ import (
 
 // TreeOp is one of request_edit's ops on the block model; its fields are the ops of request_edit's description, with node and book for the block model.
 type TreeOp struct {
-	Op        string    `json:"op"`                  // page, change, insert, delete, drop, front, add-page, remove-page, move-page, add-file, fields
-	Page      string    `json:"page,omitempty"`      // a page id or "<folder>/<path>.md"
-	Path      string    `json:"path,omitempty"`      // add-page, move-page (the new path), add-file: "<folder>/<path>"
+	Op        string    `json:"op"`                  // page, change, insert, delete, drop, front, add-page, remove-page, add-file, fields
+	Page      string    `json:"page,omitempty"`      // a page id
+	Path      string    `json:"path,omitempty"`      // add-file: "<folder>/<path>"
 	Field     string    `json:"field,omitempty"`     // front
 	Find      string    `json:"find,omitempty"`      // change, insert, delete: the text, in the page's Markdown without its id tags
 	Before    bool      `json:"before,omitempty"`    // insert: put the text before find
 	In        string    `json:"in,omitempty"`        // refused on trees (422): edit the goal instead
 	Node      string    `json:"node,omitempty"`      // drop: the node whose edits go
-	Book      string    `json:"book,omitempty"`      // drop: the book whose nav edit goes (decision 7)
+	Book      string    `json:"book,omitempty"`      // add-page: the page's book folder; drop: the book whose nav edit goes (decision 7)
 	Text      *string   `json:"text,omitempty"`      // page, change, insert, add-page, front
 	Data      string    `json:"data,omitempty"`      // add-file: base64
 	Title     *string   `json:"title,omitempty"`     // fields
@@ -121,7 +121,7 @@ func applyTreeOp(s TreeSnap, w *treeWork, op TreeOp, ids tree.IDs) error {
 		w.touched = true
 		return nil
 	case "move-page":
-		return treeMovePageOp(s, w, op)
+		return errMovePage
 	case "add-file":
 		e := tree.Edit{Op: tree.OpAddFile, Path: op.Path, Data: op.Data}
 		if err := checkAddFile(s, e); err != nil {
@@ -146,6 +146,9 @@ func applyTreeOp(s TreeSnap, w *treeWork, op TreeOp, ids tree.IDs) error {
 	}
 	return unprocessable("unknown op %q", op.Op)
 }
+
+// errMovePage refuses move-page: a page has no path, and its place is its book's nav.
+var errMovePage = unprocessable("move-page is gone: a page's place is its book's nav, so a move is a nav edit")
 
 // opPage is the page op.Page names in the goal.
 func opPage(s TreeSnap, w *treeWork, op TreeOp) (*tree.Page, error) {
@@ -241,7 +244,7 @@ func putPage(w *treeWork, pg *tree.Page, rec *recordedIDs) error {
 		return err
 	}
 	if probs := tree.Validate(pg.Doc); len(probs) > 0 {
-		return unprocessable("%s isn't valid: %s", pg.Book+"/"+pg.Path, problemList(probs))
+		return unprocessable("%s isn't valid: %s", PageName(pg), problemList(probs))
 	}
 	w.Goal = goal
 	w.touched = true
@@ -275,54 +278,50 @@ func treePageOp(s TreeSnap, w *treeWork, op TreeOp, ids tree.IDs) error {
 	return nil
 }
 
-// treeAddPageOp is add-page: path "<folder>/<path>.md" and the page's Markdown.
+// treeAddPageOp is add-page: the page's book and its Markdown, its title the
+// first heading. The page goes last in its book's nav when the request lands,
+// unless a nav edit places it (books-lifecycle.md, "Landing").
 func treeAddPageOp(s TreeSnap, w *treeWork, op TreeOp, ids tree.IDs) error {
-	b, rel, err := bookOf(s, op.Path)
+	b, err := addPageBook(s, op.Book, op.Path)
 	if err != nil {
 		return err
-	}
-	if !strings.HasSuffix(rel, ".md") {
-		return unprocessable("a page's path ends in .md")
-	}
-	for _, q := range w.Goal {
-		if q.Book == b.Folder && q.Path == rel {
-			return unprocessable("%s is taken", op.Path)
-		}
 	}
 	text := ""
 	if op.Text != nil {
 		text = *op.Text
 	}
 	rec := newRecordedIDs(ids)
-	pg, _ := tree.FromMarkdown(b.Folder, rel, text, rec, nil)
-	pg.Label = books.PageLabel(b.Label, rel, text)
+	pg, _ := tree.FromMarkdown(b.Folder, "", text, rec, nil)
+	if pg.ID == "" { // the id counter failed: newPageID says why
+		if _, err := newPageID(ids); err != nil {
+			return err
+		}
+		return errors.New("no page id could be allocated")
+	}
+	pg.Path = storedPath(pg.ID)
+	pg.Label = books.PageLabel(b.Label, pg.Path, text)
 	return putPage(w, pg, rec)
 }
 
-// treeMovePageOp is move-page: page and its new path "<folder>/<path>.md".
-func treeMovePageOp(s TreeSnap, w *treeWork, op TreeOp) error {
-	p, err := opPage(s, w, op)
-	if err != nil {
-		return err
+// addPageBook is the book an add-page names by its folder; an add-page
+// naming a path is refused, as a page has none.
+func addPageBook(s TreeSnap, folder, path string) (books.TreeBook, error) {
+	if path != "" {
+		return books.TreeBook{}, unprocessable("add-page takes book, not path: a page has no path, and its place is its book's nav")
 	}
-	b, rel, err := bookOf(s, op.Path)
-	if err != nil {
-		return err
+	if folder == "" {
+		return books.TreeBook{}, unprocessable("it needs book, the folder of the page's book")
 	}
-	if !strings.HasSuffix(rel, ".md") {
-		return unprocessable("a page's path ends in .md")
+	i := slices.IndexFunc(s.Books, func(b books.TreeBook) bool { return b.Folder == folder })
+	if i < 0 {
+		return books.TreeBook{}, unprocessable("no book %s", folder)
 	}
-	for _, q := range w.Goal {
-		if q.ID != p.ID && q.Book == b.Folder && q.Path == rel {
-			return unprocessable("%s is taken", op.Path)
-		}
-	}
-	np := *p
-	np.Book, np.Path = b.Folder, rel
-	w.Goal[p.ID] = &np
-	w.touched = true
-	return nil
+	return s.Books[i], nil
 }
+
+// storedPath is the path Jam stores for a page it adds: its id. Nothing reads
+// a page by it; it goes when the pages' paths do.
+func storedPath(id string) string { return id + ".md" }
 
 // treeFrontOp is front: set the field to text (raw YAML), or delete it when text is null.
 func treeFrontOp(s TreeSnap, w *treeWork, op TreeOp) error {
@@ -498,7 +497,7 @@ func treeFindOp(s TreeSnap, w *treeWork, op TreeOp, ids tree.IDs) error {
 	if err != nil {
 		return err
 	}
-	where := s.PagePath(p)
+	where := PageName(p)
 	if op.Find == "" {
 		return unprocessable("it needs find")
 	}
@@ -768,35 +767,20 @@ func applyDirectEdit(s TreeSnap, w *treeWork, e tree.Edit, ids tree.IDs) error {
 		w.Files = putFile(w.Files, tree.Edit{Op: tree.OpAddFile, Path: e.Path, Data: e.Data})
 		return nil
 	case tree.OpAddPage:
-		b, _, err := bookOf(s, e.Book+"/"+e.Path)
+		b, err := addPageBook(s, e.Book, e.Path)
 		if err != nil {
 			return err
-		}
-		if !strings.HasSuffix(e.Path, ".md") {
-			return unprocessable("a page's path ends in .md")
 		}
 		if e.Page == "" {
 			if e.Page, err = newPageID(ids); err != nil {
 				return err
 			}
 		}
-		if e.Label == "" {
-			e.Label = books.PageLabel(b.Label, e.Path, "")
-		}
+		e.Path = storedPath(e.Page)
+		e.Label = books.PageLabel(b.Label, e.Path, "")
 		fillContentIDs(e.Content, ids)
-	case tree.OpMovePage:
-		book := e.Book
-		if p := w.Goal[e.Page]; book == "" && p != nil {
-			book = p.Book
-		}
-		if e.Path != "" {
-			if _, _, err := bookOf(s, book+"/"+e.Path); err != nil {
-				return err
-			}
-			if !strings.HasSuffix(e.Path, ".md") {
-				return unprocessable("a page's path ends in .md")
-			}
-		}
+	case "move-page":
+		return errMovePage
 	case tree.OpInsert:
 		fillContentIDs(e.Content, ids)
 	}
@@ -821,7 +805,7 @@ func applyDirectEdit(s TreeSnap, w *treeWork, e tree.Edit, ids tree.IDs) error {
 	for _, id := range changed {
 		if p := goal[id]; p != nil && p.Doc != nil {
 			if vp := tree.Validate(p.Doc); len(vp) > 0 {
-				return unprocessable("%s isn't valid: %s", p.Book+"/"+p.Path, problemList(vp))
+				return unprocessable("%s isn't valid: %s", PageName(p), problemList(vp))
 			}
 		}
 	}
