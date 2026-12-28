@@ -1,4 +1,4 @@
-package gitlabissues_test
+package codehost_test
 
 import (
 	"errors"
@@ -7,28 +7,27 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aethons-tools/cove/internal/dispatch/gitlabissues"
-	"github.com/aethons-tools/cove/internal/tracker"
+	"github.com/aethons-tools/cove/internal/codehost"
 	"github.com/aethons-tools/cove/internal/tracker/trackertest"
 )
 
-func mrReader(t *testing.T, g *trackertest.GitLab) *gitlabissues.Client {
+func mrReader(t *testing.T, g *trackertest.GitLab) *codehost.GitLab {
 	t.Helper()
-	c, err := gitlabissues.NewReader(g.URL(), trackertest.Token, nil)
+	c, err := codehost.NewGitLab(g.URL(), trackertest.Token, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return c
 }
 
-func TestNewReader(t *testing.T) {
-	if _, err := gitlabissues.NewReader("https://gitlab.example.com", "", nil); err == nil {
+func TestNewGitLab(t *testing.T) {
+	if _, err := codehost.NewGitLab("https://gitlab.example.com", "", nil); err == nil {
 		t.Error("an empty token: want an error")
 	}
-	if _, err := gitlabissues.NewReader("https://user:pw@gitlab.example.com", "tok", nil); err == nil {
+	if _, err := codehost.NewGitLab("https://user:pw@gitlab.example.com", "tok", nil); err == nil {
 		t.Error("a URL with credentials: want an error")
 	}
-	c, err := gitlabissues.NewReader("https://gitlab.example.com/sub/", "tok", nil)
+	c, err := codehost.NewGitLab("https://gitlab.example.com/sub/", "tok", nil)
 	if err != nil || c.WebURL() != "https://gitlab.example.com/sub" {
 		t.Fatalf("WebURL = %q, %v", c.WebURL(), err)
 	}
@@ -49,7 +48,7 @@ func TestMergeRequests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if mr.IID != 7 || mr.Title != "Fix" || mr.State != gitlabissues.MergeRequestOpen || mr.SHA != "abc1234" || mr.WebURL != g.MRWebURL(7) {
+	if mr.IID != 7 || mr.Title != "Fix" || mr.State != codehost.MergeRequestOpen || mr.SHA != "abc1234" || mr.WebURL != g.MRWebURL(7) {
 		t.Fatalf("MergeRequest = %+v", mr)
 	}
 	if p := mr.Pipeline; p == nil || p.ID != 90 || p.ProjectID != trackertest.GLProjectID || p.Status != "failed" || p.SHA != "abc1234" {
@@ -58,7 +57,7 @@ func TestMergeRequests(t *testing.T) {
 
 	g.SetApprovers(7, ann, trackertest.GLUser{ID: 8, Username: "bob"})
 	us, err := c.MergeRequestApprovers(ctx, "acme/ops/app", 7)
-	if err != nil || len(us) != 2 || us[0] != (gitlabissues.User{ID: 7, Username: "ann"}) {
+	if err != nil || len(us) != 2 || us[0] != (codehost.GitLabUser{ID: 7, Username: "ann"}) {
 		t.Fatalf("approvers = %+v, %v", us, err)
 	}
 
@@ -81,7 +80,7 @@ func TestMergeRequests(t *testing.T) {
 	}
 
 	g.AddMergeRequest(trackertest.GLMergeRequest{IID: 7, Title: "Fix", State: "merged", By: ann})
-	if mr, err = c.MergeRequest(ctx, "acme/ops/app", 7); err != nil || mr.State != gitlabissues.MergeRequestMerged || mr.By.Username != "ann" || mr.Pipeline != nil {
+	if mr, err = c.MergeRequest(ctx, "acme/ops/app", 7); err != nil || mr.State != codehost.MergeRequestMerged || mr.By.Username != "ann" || mr.Pipeline != nil {
 		t.Fatalf("merged = %+v, %v", mr, err)
 	}
 	g.AddMergeRequest(trackertest.GLMergeRequest{IID: 7, Title: "Fix", State: "merged", By: ann, OldMerge: true})
@@ -89,11 +88,11 @@ func TestMergeRequests(t *testing.T) {
 		t.Fatalf("merged, by merged_by only = %+v, %v", mr, err)
 	}
 	g.AddMergeRequest(trackertest.GLMergeRequest{IID: 7, Title: "Fix", State: "closed", By: ann})
-	if mr, err = c.MergeRequest(ctx, "acme/ops/app", 7); err != nil || mr.State != gitlabissues.MergeRequestClosed || mr.By.ID != 7 {
+	if mr, err = c.MergeRequest(ctx, "acme/ops/app", 7); err != nil || mr.State != codehost.MergeRequestClosed || mr.By.ID != 7 {
 		t.Fatalf("closed = %+v, %v", mr, err)
 	}
 	g.AddMergeRequest(trackertest.GLMergeRequest{IID: 7, Title: "Fix", State: "locked"})
-	if mr, err = c.MergeRequest(ctx, "acme/ops/app", 7); err != nil || mr.State != gitlabissues.MergeRequestOpen {
+	if mr, err = c.MergeRequest(ctx, "acme/ops/app", 7); err != nil || mr.State != codehost.MergeRequestOpen {
 		t.Fatalf("locked = %+v, %v", mr, err)
 	}
 }
@@ -101,18 +100,18 @@ func TestMergeRequests(t *testing.T) {
 func TestMergeRequestMissingAndLimited(t *testing.T) {
 	g := trackertest.NewGitLab(t, "acme/ops/app", "jam-bot")
 	c := mrReader(t, g)
-	if _, err := c.MergeRequest(t.Context(), "acme/ops/app", 9); !errors.Is(err, gitlabissues.ErrNoMergeRequest) {
+	if _, err := c.MergeRequest(t.Context(), "acme/ops/app", 9); !errors.Is(err, codehost.ErrNoMergeRequest) {
 		t.Fatalf("a missing merge request = %v, want ErrNoMergeRequest", err)
 	}
 	// A pipeline it can't read is its own error: the merge request still is.
-	if _, err := c.Pipeline(t.Context(), "acme/ops/app", 99); !errors.Is(err, gitlabissues.ErrNoPipeline) || errors.Is(err, gitlabissues.ErrNoMergeRequest) {
+	if _, err := c.Pipeline(t.Context(), "acme/ops/app", 99); !errors.Is(err, codehost.ErrNoPipeline) || errors.Is(err, codehost.ErrNoMergeRequest) {
 		t.Fatalf("a missing pipeline = %v, want ErrNoPipeline only", err)
 	}
 	if _, err := c.MergeRequest(t.Context(), "acme/../x", 9); err == nil {
 		t.Fatal("an invalid project: want an error")
 	}
 	g.Limited = time.Now().Add(time.Minute)
-	var rl *tracker.RateLimitError
+	var rl *codehost.RateLimitError
 	if _, err := c.MergeRequestApprovers(t.Context(), "acme/ops/app", 9); !errors.As(err, &rl) {
 		t.Fatalf("rate limited = %v, want a RateLimitError", err)
 	}

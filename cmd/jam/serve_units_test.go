@@ -143,7 +143,7 @@ func newUnitsServeRunning(t *testing.T, live bool) *unitsServe {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { // stops the adapters, after their last resyncs
-		_ = s.adapters.reconcile(context.Background(), nil)
+		s.adapters.reconcile(context.Background(), nil)
 		s.adapters.retired.Wait()
 	})
 	rh := jam.NewReportHandler(s.st, &ticketHolder{lookup: lookup, store: s.st}, reportSetter{s.st}, time.Now, slog.New(slog.DiscardHandler))
