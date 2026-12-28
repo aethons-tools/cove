@@ -334,6 +334,11 @@ export interface WorkEditFields {
 export interface WorkMove {
   status: string;
   note?: string;
+  /**
+   * ID, when given, makes a retry append and post nothing more: the move's
+   * event and its note's work log entry take ids made from it.
+   */
+  id?: string;
 }
 /**
  * WorkList is GET /app/user/api/projects/{project}/work?status=&lane=&parent=&owner=&label=&page=&text=
@@ -1259,6 +1264,7 @@ export interface StatusTicket {
   labels: string[];
   owner: string; // user:<name> or session:<name>; "" for none
   lane: string; // autonomous, attended, or "" for none
+  own: boolean; // a unit of Jam's own, not a tracker-backed one
   waitsOn: string[]; // readable reasons; empty unless blocked or waiting
   blockers: StatusBlocker[];
 }

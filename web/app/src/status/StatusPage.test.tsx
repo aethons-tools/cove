@@ -16,7 +16,7 @@ import { serveTree } from "../books/tree/serve";
 
 const ticket = (identifier: string, status: string, over: Partial<StatusTicket> = {}): StatusTicket => ({
   identifier, title: `Title of ${identifier}`, url: `https://linear.app/acme/issue/${identifier}`, state: "Todo", status,
-  district: "intercom", pages: [], specUrl: "", changes: [], labels: [], owner: "", lane: "", waitsOn: [], blockers: [], ...over,
+  district: "intercom", pages: [], specUrl: "", changes: [], labels: [], owner: "", lane: "", own: false, waitsOn: [], blockers: [], ...over,
 });
 
 const aet66: StatusBlocker = {
@@ -194,7 +194,7 @@ describe("the status view", () => {
     const oth1: StatusBlocker = { identifier: "OTH-1", title: "", url: "", state: "in-progress", team: "OTH", satisfied: false, district: "" };
     const min1: StatusBlocker = { identifier: "MIN-1", title: "Mine", url: "/app/user/w/MIN-1", state: "todo", team: "MIN", satisfied: false, district: "" };
     serve(view({ tickets: [ticket("COV-1", "waiting", {
-      url: "/app/user/w/COV-1", state: "todo", owner: "user:ann", lane: "attended", blockers: [oth1, min1], waitsOn: ["OTH-1 (in-progress)", "MIN-1 (todo)"],
+      url: "/app/user/w/COV-1", state: "todo", owner: "user:ann", lane: "attended", own: true, blockers: [oth1, min1], waitsOn: ["OTH-1 (in-progress)", "MIN-1 (todo)"],
     })] }));
     const user = userEvent.setup();
     renderStatus();
@@ -211,7 +211,8 @@ describe("the status view", () => {
   });
 
   it("says a unit with no lane is picked up by nobody, and shows no lane for a tracker-backed ticket", async () => {
-    serve(view({ tickets: [ticket("COV-1", "plan", { state: "todo", url: "/app/user/w/COV-1" }), ticket("COV-2", "ready")] }));
+    // A tracker-backed ticket is told by its flag, not its URL.
+    serve(view({ tickets: [ticket("COV-1", "plan", { state: "todo", url: "/app/user/w/COV-1", own: true }), ticket("COV-2", "ready", { url: "/app/user/w/COV-2" })] }));
     const user = userEvent.setup();
     renderStatus();
     await screen.findByRole("group", { name: "Jam map" });

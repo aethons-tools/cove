@@ -28,7 +28,10 @@ func WithLiveProjects(live jam.Store) Option {
 }
 
 // liveID is the id the units of project p (as the handler's store holds
-// it) are keyed by: the live project's of p's name, else p's own.
+// it) are keyed by: the live project's of p's name, else p's own. A project
+// renamed on the branch that cuts it over has no live project of its new
+// name until the branch merges: liveID is then p's own, which keys none of
+// its units, and the Tracker card counts 0 of them.
 func (wk workAPI) liveID(p jam.Project) ident.ID {
 	if wk.live != nil {
 		if lp, ok := wk.live.GetProject(p.Name); ok && lp.Status != jam.StatusRemoved {

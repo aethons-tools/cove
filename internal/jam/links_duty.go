@@ -75,9 +75,9 @@ func (l *OutboundLinks) log() *slog.Logger {
 }
 
 // LinkMap is inst's link map: its project's tracker (the Requisitioner's
-// connection), or, with none, its units of Jam's own (a cut-over project's),
-// repos:, docs-site: and live sessions, and inst's own open pull request. A
-// connection that isn't live gives nothing.
+// connection), or, with no tracker configured, its units of Jam's own (a
+// cut-over project's), repos:, docs-site: and live sessions, and inst's own
+// open pull request. A connection that isn't live gives nothing.
 func (ic *Intercom) LinkMap(inst Instance) links.Map {
 	var m links.Map
 	p, ok := ic.store.GetProject(orDefaultProject(inst.Project))
@@ -100,7 +100,7 @@ func (ic *Intercom) LinkMap(inst Instance) links.Map {
 			m.Tracker = t
 		}
 	}
-	if m.Tracker == nil && ic.units != nil {
+	if !namesTracker(p) && ic.units != nil {
 		// A cut-over project's tickets are its units: checked against
 		// Jam's records, never a tracker's API.
 		m.Unit = func(key string) (string, bool) {

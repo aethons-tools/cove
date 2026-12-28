@@ -61,6 +61,7 @@ type itemMoveIn struct {
 	Key    string `json:"key" jsonschema:"the unit, by key (such as COV-766) or wrk_ id"`
 	Status string `json:"status" jsonschema:"backlog, todo, in-progress, in-review, needs-input, blocked, done, or canceled"`
 	Note   string `json:"note,omitempty" jsonschema:"optional: why, posted to the unit's work log with the move"`
+	ID     string `json:"id,omitempty" jsonschema:"optional: the move's own id; a retry with it appends and posts nothing more"`
 }
 
 type itemKeyIn struct {
@@ -110,7 +111,7 @@ func (c *messagingClient) workCall(ctx context.Context, tool, method, path strin
 func addWorkTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "item_create",
-		Description: "Create a unit of work in your project, keyed with the project's next key (such as COV-767). Answers the unit, as item_read does. Refused (422) with the rule it breaks: no title, a parent or blocker that isn't a live unit, a priority, lane, status, or owner the unit can't have, more than 20 pages, or a project with no work.key-prefix.",
+		Description: "Create a unit of work in your project, keyed with the project's next key (such as COV-767). Answers the unit, as item_read does. Refused (422) with the rule it breaks: no title, a parent or blocker that isn't a live unit, a priority, lane, status, or owner the unit can't have, more than 20 pages, a page that isn't a page id (p…), or a project with no work.key-prefix.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in itemCreateIn) (*mcp.CallToolResult, any, error) {
 		if cfgErr != nil {
 			return nil, nil, cfgErr
@@ -119,7 +120,7 @@ func addWorkTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "item_edit",
-		Description: "Edit a unit of your project: one edit with the fields given that differ from the unit's (title, body, parent, blockers, priority, labels, pages, owner, lane; not its status: item_move). blockers, labels, and pages are whole lists; add_ and remove_ lists change them in place. With id, a retry appends nothing more. With seq, the unit's seq you read, Jam edits only while the unit is still at it, else refuses (409). Refused (422) with the rule it breaks. Answers the unit.",
+		Description: "Edit a unit of your project: one edit with the fields given that differ from the unit's (title, body, parent, blockers, priority, labels, pages, owner, lane; not its status: item_move). blockers, labels, and pages are whole lists; add_ and remove_ lists change them in place. With id, a retry appends nothing more. With seq, the unit's seq you read, Jam edits only while the unit is still at it, else refuses (409); without seq, Jam reads the unit again when another write lands first, and still refuses (409) after 5 tries. Refused (422) with the rule it breaks. Answers the unit.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in itemEditIn) (*mcp.CallToolResult, any, error) {
 		if cfgErr != nil {
 			return nil, nil, cfgErr
@@ -136,7 +137,7 @@ func addWorkTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "item_move",
-		Description: "Move a unit of your project to a status, when it isn't in it already; the note is posted to the unit's work log with the move. A ticket session moves its own unit with report, not item_move. Answers the unit.",
+		Description: "Move a unit of your project to a status, when it isn't in it already; the note is posted to the unit's work log with the move. With id, a retry appends and posts nothing more. A ticket session moves its own unit with report, not item_move. Answers the unit.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in itemMoveIn) (*mcp.CallToolResult, any, error) {
 		if cfgErr != nil {
 			return nil, nil, cfgErr
@@ -148,7 +149,8 @@ func addWorkTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 		return client.workCall(ctx, "item_move", http.MethodPost, path, struct {
 			Status string `json:"status"`
 			Note   string `json:"note,omitempty"`
-		}{in.Status, in.Note})
+			ID     string `json:"id,omitempty"`
+		}{in.Status, in.Note, in.ID})
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "item_read",

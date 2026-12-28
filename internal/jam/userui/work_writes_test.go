@@ -288,6 +288,29 @@ func TestWorkMove(t *testing.T) {
 	wantStatus(t, "not /status", e.do(e.p, "POST", "/app/user/api/work/PRJ-1", `{"status":"todo"}`), http.StatusNotFound, "not_found")
 }
 
+// item_move with an id is idempotent: a retry, whether the move landed or
+// the unit already had the status, appends and posts nothing more.
+func TestWorkMoveRetry(t *testing.T) {
+	e := newWritesEnv(t)
+	e.create(t, `{"title":"First"}`)
+	move := func(body string) {
+		t.Helper()
+		decodeAs[WorkUnit](t, e.do(e.p, "POST", "/app/user/api/work/PRJ-1/status", body))
+	}
+	move(`{"status":"todo","note":"Ready to go.","id":"m1"}`)
+	move(`{"status":"todo","note":"Ready to go.","id":"m1"}`)
+	move(`{"status":"todo","note":"Still ready.","id":"s1"}`)
+	move(`{"status":"todo","note":"Still ready.","id":"s1"}`)
+	if evs := e.events(t, "PRJ-1"); len(evs) != 2 {
+		t.Errorf("events = %d, want 2: unit.created, then the move", len(evs))
+	}
+	u, _ := e.units.UnitByKey("PRJ-1")
+	msgs := e.lg.ChannelSince(u.Log, 0, 0)
+	if len(msgs) != 2 || !strings.Contains(msgs[0].Body, "to **todo**") || !strings.Contains(msgs[1].Body, "stays **todo**") {
+		t.Errorf("work log = %+v, want the move's note, then one stays note", msgs)
+	}
+}
+
 // item_list is the project's units that match, newest first, at most 200.
 func TestWorkList(t *testing.T) {
 	e := newWritesEnv(t)

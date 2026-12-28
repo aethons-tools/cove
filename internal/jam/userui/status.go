@@ -21,8 +21,8 @@ import (
 
 // StatusSource gives a project's board for the status view, and its own
 // team: while it has a requisitioner block, its tracker team key or
-// repository (the block's Team, Repo or Project), else its key-prefix. It returns
-// ErrNoBoard for a project with no units and no work block.
+// repository (the block's Team, Repo or Project), else its key-prefix. It
+// returns ErrNoBoard for a project with no units and no work block.
 type StatusSource interface {
 	Board(ctx context.Context, projectID string) (status.BoardLister, string, error)
 }
@@ -376,7 +376,7 @@ func statusView(proj jam.Project, m *status.Map, byPage map[string]string, reqs,
 		t := StatusTicket{Identifier: i.Identifier, Title: i.Title, URL: i.URL, State: i.State,
 			Status: string(status.Classify(i, req)), District: status.Place(placing, ownTeam, i, byPage),
 			Pages: []StatusPage{}, SpecURL: specURL(proj, i, reqs), Changes: nonNil(changes[i.Identifier]), Labels: nonNil(i.Labels),
-			Owner: i.Owner, Lane: i.Lane, WaitsOn: nonNil(status.WaitsOn(i, req)), Blockers: []StatusBlocker{}}
+			Owner: i.Owner, Lane: i.Lane, Own: i.Own, WaitsOn: nonNil(status.WaitsOn(i, req)), Blockers: []StatusBlocker{}}
 		for _, id := range i.Pages {
 			pg, ok := pages[id]
 			if !ok {

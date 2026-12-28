@@ -1039,7 +1039,10 @@ func TestUnitLogsRecent(t *testing.T) {
 		{From: "ses_gone", Body: "three", At: at},
 		{From: "usr_who", Body: "four", At: at},
 	}}, names: fakeNames{}}
-	got := l.Recent(jam.UnitState{Log: "chn_log"}, 4)
+	got, err := l.Recent(jam.UnitState{Log: "chn_log"}, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
 	want := []dispatcher.LogEntry{
 		{Author: "alice", At: at, Body: "one"}, {Author: "j.pm", At: at, Body: "two"},
 		{Author: "ses_gone", At: at, Body: "three"}, {Author: "usr_who", At: at, Body: "four"},
@@ -1047,7 +1050,7 @@ func TestUnitLogsRecent(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("Recent = %+v, want %+v", got, want)
 	}
-	if got := l.Recent(jam.UnitState{}, 4); got != nil {
+	if got, err := l.Recent(jam.UnitState{}, 4); got != nil || err != nil {
 		t.Fatalf("Recent without a log = %+v, want none", got)
 	}
 }

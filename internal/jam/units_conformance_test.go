@@ -511,6 +511,7 @@ func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnder
 			{"reference", UnitFilter{Reference: ptrTo(true)}, []ident.ID{ref}},
 			{"updated since", UnitFilter{UpdatedSince: minute(2)}, []ident.ID{ready}},
 			{"backlog", UnitFilter{Statuses: []UnitStatus{UnitBacklog}}, []ident.ID{ref, native}},
+			{"limited, oldest first", UnitFilter{Project: "prj_a", Limit: 2}, []ident.ID{ready, unlabeled}},
 		}
 		for _, c := range cases {
 			if got := ids(c.f); !slices.Equal(got, c.want) {

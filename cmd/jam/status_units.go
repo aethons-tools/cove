@@ -31,7 +31,7 @@ type unitBoard struct {
 // newUnitBoard is project's board over units, and its own team: its
 // requisitioner block's tracker team key or repository (ownTeam), else its
 // key-prefix. It is userui.ErrNoBoard for a removed project, and for one
-// with no units, no work block, and no requisitioner block.
+// with no units on its board, no work block, and no requisitioner block.
 func newUnitBoard(st jam.Store, units jam.UnitStore, project string) (unitBoard, string, error) {
 	p, ok := st.GetProject(project)
 	if !ok || p.Status == jam.StatusRemoved {
@@ -39,10 +39,11 @@ func newUnitBoard(st jam.Store, units jam.UnitStore, project string) (unitBoard,
 	}
 	b := unitBoard{units: units, project: p.ID}
 	own := p.Work.KeyPrefix
+	no := false
 	if r := p.Requisitioner; r != nil {
 		b.canceledSatisfies = r.TrackerKind() == "github"
 		own = cmp.Or(ownTeam(*r), own)
-	} else if own == "" && len(units.List(jam.UnitFilter{Project: p.ID})) == 0 {
+	} else if own == "" && len(units.List(jam.UnitFilter{Project: p.ID, Reference: &no, Gone: &no, Limit: 1})) == 0 {
 		return unitBoard{}, "", userui.ErrNoBoard
 	}
 	return b, own, nil
@@ -58,7 +59,7 @@ func (b unitBoard) ListBoard(_ context.Context, doneSince time.Time) ([]status.B
 	for _, u := range b.units.List(jam.UnitFilter{Project: b.project, Reference: &no, Gone: &no}) {
 		issue := status.BoardIssue{
 			Identifier: u.Key(), Title: u.Title, URL: unitURL(u), State: unitState(u), Role: status.BoardRole(u.Status),
-			Team: unitTeam(u), Labels: u.Labels, Pages: u.Pages, Owner: u.Owner, Lane: string(u.Lane), Updated: u.Updated,
+			Team: unitTeam(u), Labels: u.Labels, Pages: u.Pages, Owner: u.Owner, Lane: string(u.Lane), Own: u.Own(), Updated: u.Updated,
 		}
 		switch u.Status {
 		case jam.UnitCanceled:

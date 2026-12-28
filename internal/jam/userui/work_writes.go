@@ -425,20 +425,28 @@ func editedList[T comparable](cur []T, whole *[]T, add, remove []T) []T {
 // moveItem is item_move: status.moved, when req's status differs from the
 // unit's, appended while the unit is at the seq it read (read again when
 // another write landed in between), and its note posted to the unit's work
-// log; a note with no move is posted too, saying so.
+// log; a note with no move is posted too, saying so. The event and the note
+// share one id: req's, so that a retry of either adds nothing, else a new
+// one.
 func (h *handler) moveItem(w http.ResponseWriter, r *http.Request, c workCaller, u jam.UnitState, req WorkMove) {
 	to := jam.UnitStatus(strings.TrimSpace(req.Status))
 	note := strings.TrimSpace(req.Note)
+	id := ident.New(ident.WorkUnit).Body()
+	if req.ID != "" {
+		// Its own kind's prefix, as an edit's: a caller's id never takes
+		// another event's.
+		id = "move:" + req.ID
+	}
 	for try := 1; ; try++ {
 		if to == u.Status {
 			if note != "" {
-				u = h.postNote(u, c, ident.New(ident.WorkUnit).Body(), fmt.Sprintf("%s stays **%s**.\n\n%s", u.Key(), to, note))
+				u = h.postNote(u, c, id, fmt.Sprintf("%s stays **%s**.\n\n%s", u.Key(), to, note))
 			}
 			h.writeJSON(w, r, http.StatusOK, h.unitAnswer(r, c.p, c.sees, u))
 			return
 		}
 		ev := jam.NewUnitEvent(jam.UnitSourceJam, time.Now(), jam.StatusMovedData{Status: to, From: u.Status, Note: req.Note})
-		ev.ID, ev.Actor = ident.New(ident.WorkUnit).Body(), c.actor
+		ev.ID, ev.Actor = id, c.actor
 		st, err := h.d.Units.AppendAt(r.Context(), u.ID, u.Seq, ev)
 		if errors.Is(err, jam.ErrUnitMoved) && try < workRetries {
 			if u, err = h.reread(u.ID); err == nil {
