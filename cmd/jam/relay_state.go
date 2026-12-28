@@ -159,7 +159,7 @@ func newFileMarkers(path string) (*fileMarkers, error) {
 // copyEgressMark deep-copies an EgressMark's nested Pending maps so a caller can
 // mutate the returned mark without touching fileMarkers' stored state, and so a
 // stored mark can't be mutated by the caller after SetEgress. This is load-
-// bearing: Jam runs two relay engines (linear + discord) sharing one
+// bearing: Jam runs two relay engines (discord + push) sharing one
 // *fileMarkers, and one engine's SetEgress marshals the whole map while the
 // other engine mutates its own Pending — without this copy that's a concurrent
 // map iteration/write (fatal).

@@ -898,8 +898,8 @@ func (e *Engine) idleLadder(ctx context.Context, inst jam.Instance) bool {
 // replies returns the external-origin inbound messages addressed to the cove
 // after its WaitSeq position (the log tail's append-order Seq, baselined when
 // its run started and advanced past each reply it was woken for while Running). Seq is append order, not a lexical id compare — so this
-// is correct regardless of which id-namespaced source (Linear vs. Discord
-// ingress, etc.) produced a reply's id (COV-184: a lexical-id compare could
+// is correct regardless of which id-namespaced source (Discord ingress,
+// the app, etc.) produced a reply's id (COV-184: a lexical-id compare could
 // wrongly treat a later reply as "before" the baseline when the two ids come
 // from different, non-interleaved namespaces). A nil inbox (squawk log
 // unconfigured) always returns none — reply-waking is off, but the max-wait

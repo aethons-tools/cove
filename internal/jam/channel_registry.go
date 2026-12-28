@@ -97,8 +97,8 @@ const (
 	BindEgress BindingMode = "egress"
 )
 
-// Binding is a surface a channel is rendered on: a ref (a Linear issue key, a
-// Discord channel id) on a connection.
+// Binding is a surface a channel is rendered on: a ref (a Discord channel
+// id) on a connection.
 type Binding struct {
 	ConnectionID ident.ID    `json:"connection_id"`
 	Ref          string      `json:"ref"`

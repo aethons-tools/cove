@@ -5,9 +5,8 @@
 // Service and appends foreign events (human replies) back into the Log
 // (idempotently). This package is the pure engine + its contract: it imports
 // ONLY internal/intercom + stdlib and is proven hermetically against fakes. The
-// concrete Linear/Discord Surface implementations, the Jam-backed
-// Directory, and the cmd wiring are later slices — this package is wired to
-// nothing.
+// concrete Surface implementations (Discord, push), the Jam-backed Directory,
+// and the wiring live in cmd/jam.
 package relay
 
 import (
@@ -22,16 +21,16 @@ import (
 // Delivery is one External-bound message already resolved to a concrete
 // Service surface.
 type Delivery struct {
-	Service      string // "linear" | "discord" | "push" — the owning Service
-	Address      string // the surface to post onto (a Linear ticket identifier, a Discord channel id)
+	Service      string // "discord" | "push" — the owning Service
+	Address      string // the surface to post onto (a Discord channel id)
 	BodyPrefix   string // literal string prepended to m.Body at delivery ("" = none); Surfaces sets it, Deliver renders it
-	SenderName   string // the From actor's display identity (Discord webhook username override; a "<name>:" prefix on Linear)
+	SenderName   string // the From actor's display identity (Discord webhook username override)
 	SenderAvatar string
 }
 
 // Event is one Service-native foreign artifact (a human reply), pre-routing.
 type Event struct {
-	ForeignID      string // stable Service id (Linear comment id / Discord snowflake) — the dedup anchor
+	ForeignID      string // stable Service id (a Discord snowflake) — the dedup anchor
 	Surface        string // Service-native surface it occurred on (ticket/channel id)
 	Author         string // Service-native author handle
 	AuthorID       string // Service-native immutable author id (Discord user snowflake); "" if unknown
@@ -43,13 +42,12 @@ type Event struct {
 }
 
 // Surface is the egress+ingress+lifecycle contract for ONE Service; the
-// concrete client (over *linear.Client, the Discord webhook client) is wired
-// at cmd.
+// concrete client (the Discord webhook client) is wired at cmd.
 type Surface interface {
 	// Service selects which External Log targets this engine owns; keys markers/cursors.
 	Service() string
 	// EGRESS: render+deliver one already-resolved message; return the Service-native id (receipt).
-	// m.ID is passed as the Service-side dedup key (Discord nonce / Linear body footer).
+	// m.ID is passed as the Service-side dedup key (Discord nonce).
 	// An error wrapping ErrPermanent is never retried: the delivery is skipped.
 	Deliver(ctx context.Context, d Delivery, m intercom.Squawk) (foreignID string, err error)
 	// INGRESS: foreign events strictly after `since`, plus the opaque watermark to persist next.

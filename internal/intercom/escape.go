@@ -6,7 +6,7 @@ import "strings"
 type Flavor int
 
 const (
-	// FlavorCommonMark is CommonMark/GFM (Linear comments): single newlines
+	// FlavorCommonMark is CommonMark/GFM: single newlines
 	// join lines and leading indentation makes a code block.
 	FlavorCommonMark Flavor = iota
 	// FlavorDiscord is Discord's markdown: newlines and indentation are shown
@@ -15,7 +15,7 @@ const (
 )
 
 // EscapeMarkdown makes plain text s display literally on a surface that renders
-// markdown in flavor f — how a text/plain squawk is delivered to Linear or
+// markdown in flavor f — how a text/plain squawk is delivered to
 // Discord. It backslash-escapes the characters that trigger markdown anywhere
 // in a line and the block markers that only matter at a line's start, leaving
 // other punctuation alone so bare URLs still auto-link. For CommonMark it also

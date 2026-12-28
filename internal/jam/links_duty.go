@@ -74,35 +74,18 @@ func (l *OutboundLinks) log() *slog.Logger {
 	return slog.Default()
 }
 
-// LinkMap is inst's link map: its project's tracker (the Requisitioner's
-// connection), or, with no tracker configured, its units of Jam's own (a
-// cut-over project's), repos:, docs-site: and live sessions, and inst's own
-// open pull request. A connection that isn't live gives nothing.
+// LinkMap is inst's link map: its project's units, repos:, docs-site: and
+// live sessions, and inst's own open pull request. A connection that isn't
+// live gives nothing.
 func (ic *Intercom) LinkMap(inst Instance) links.Map {
 	var m links.Map
 	p, ok := ic.store.GetProject(orDefaultProject(inst.Project))
 	if !ok {
 		return m
 	}
-	live := func(id ident.ID, kind string) (Connection, bool) {
-		c, ok := ic.store.GetConnection(id)
-		return c, ok && c.Status == StatusLive && (kind == "" || c.Kind == kind)
-	}
-	if r := p.Requisitioner; r != nil {
-		if c, ok := live(r.Connection, r.TrackerKind()); ok {
-			t := &links.Tracker{Kind: c.Kind, Cred: c.CredName}
-			switch {
-			case r.GitHub != nil:
-				t.Repo = r.GitHub.Repo
-			case r.GitLab != nil:
-				t.Repo, t.BaseURL = r.GitLab.Project, r.GitLab.BaseURL()
-			}
-			m.Tracker = t
-		}
-	}
-	if !namesTracker(p) && ic.units != nil {
-		// A cut-over project's tickets are its units: checked against
-		// Jam's records, never a tracker's API.
+	if ic.units != nil {
+		// The project's tickets are its units: checked against Jam's
+		// records, never a tracker's API.
 		m.Unit = func(key string) (string, bool) {
 			u, ok := ic.jamUnit(p.ID, key)
 			if !ok {
@@ -112,7 +95,7 @@ func (ic *Intercom) LinkMap(inst Instance) links.Map {
 		}
 	}
 	for _, r := range p.Repos {
-		if c, ok := live(r.Connection, "github"); ok {
+		if c, ok := ic.store.GetConnection(r.Connection); ok && c.Status == StatusLive && c.Kind == "github" {
 			m.Repos = append(m.Repos, links.Repo{Name: r.Repo, Cred: c.CredName})
 		}
 	}
