@@ -33,7 +33,7 @@ func TreeFixture() ([]books.TreeBook, []tree.Page, []books.File, []books.TreeReq
 			{URL: "https://example.com", Title: "Elsewhere"},
 		}},
 		{Folder: "architecture", Name: "architecture", Title: "Architecture", Label: "arch/", Public: true,
-			InternalAreas: []string{"secret"}, Nav: []books.NavEntry{{Page: "p3"}}},
+			Nav: []books.NavEntry{{Page: "p3"}}},
 	}
 	ps := []tree.Page{
 		{ID: "p1", Book: "help", Path: "start.md", Label: "help/start.md", Title: "Start",

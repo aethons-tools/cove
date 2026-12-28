@@ -84,9 +84,6 @@ func TestTreeBooksView(t *testing.T) {
 	if n := v.Books[0].Nav[0]; n.URL != "https://example.com" || n.Title != "Site" || n.Page != "" {
 		t.Errorf("url entry = %+v", n)
 	}
-	if v.Books[0].InternalAreas == nil {
-		t.Error("internalAreas is null")
-	}
 	want := TreePageEntry{ID: start.ID, Book: "help", Path: "start.md", Label: "help/start", Title: "Start"}
 	if len(v.Pages) != 1 || v.Pages[0] != want {
 		t.Errorf("pages = %+v; want %+v", v.Pages, want)

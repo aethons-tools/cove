@@ -22,28 +22,27 @@ import (
 
 // PublicBookExport is a book as it is published: team-only content removed.
 type PublicBookExport struct {
-	Book  books.TreeBook    `json:"book"` // InternalAreas emptied
+	Book  books.TreeBook    `json:"book"`
 	Pages []tree.Page       `json:"pages"`
 	Files map[string]string `json:"files"` // path in the book → base64
 }
 
 // stripTeamOnly is the export of book b with its pages and files, in this
-// order: it drops the internal pages (front internal: true, or under one of
-// b.InternalAreas); the internal nodes and internal_phrase text runs of the
-// rest; the links to dropped pages (a link keeps its text, a title link goes);
+// order: it drops the internal pages (front internal: true); the internal
+// nodes and internal_phrase text runs of the rest; the links to dropped pages
+// (a link keeps its text, a title link goes);
 // the containers that stripping left empty, up the tree; the nav entries of
 // dropped pages; and every file that no kept image or link names. Its input
 // isn't changed.
 func stripTeamOnly(b books.TreeBook, pages []tree.Page, files []books.File) PublicBookExport {
 	dropped := map[string]bool{}
 	for i := range pages {
-		if pages[i].Internal() || inInternalArea(pages[i].Path, b.InternalAreas) {
+		if pages[i].Internal() {
 			dropped[pages[i].ID] = true
 		}
 	}
 	out := PublicBookExport{Pages: []tree.Page{}, Files: map[string]string{}}
 	out.Book = b
-	out.Book.InternalAreas = nil
 	out.Book.Nav = stripNav(b.Nav, dropped)
 	if out.Book.Nav == nil {
 		out.Book.Nav = []books.NavEntry{}
@@ -74,17 +73,6 @@ func stripTeamOnly(b books.TreeBook, pages []tree.Page, files []books.File) Publ
 		}
 	}
 	return out
-}
-
-// inInternalArea reports whether page path p is under one of areas.
-func inInternalArea(p string, areas []string) bool {
-	for _, a := range areas {
-		a = strings.Trim(a, "/")
-		if a != "" && strings.HasPrefix(p, a+"/") {
-			return true
-		}
-	}
-	return false
 }
 
 // stripNav is nav without the dropped pages: an entry whose page is dropped

@@ -49,7 +49,7 @@ func newBookFixture(t *testing.T, kind int) *bookFixture {
 			t.Fatalf("FromMarkdown: %v", probs)
 		}
 		bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help", Label: "help/", Nav: []books.NavEntry{{Page: pg.ID, Title: "Start"}},
-			InternalAreas: []string{"ops"}, Public: true}}
+			Public: true}}
 		if err := f.store.SwitchToTree(ctx, id, bk, []tree.Page{*pg}, nil, nil); err != nil {
 			t.Fatal(err)
 		}
@@ -124,21 +124,19 @@ func TestBooksBookKeepsWhatItLeavesOut(t *testing.T) {
 		t.Fatalf("put = %d %s", code, body)
 	}
 	after, _ := f.book(t, "help")
-	if after.Title != "Help!" || after.Label != before.Label || len(after.Nav) != len(before.Nav) || len(after.InternalAreas) != 1 || !after.Public || after.Name != before.Name {
+	if after.Title != "Help!" || after.Label != before.Label || len(after.Nav) != len(before.Nav) || !after.Public || after.Name != before.Name {
 		t.Fatalf("book after = %+v, before %+v: only the title should change", after, before)
 	}
 }
 
-func TestBooksBookPublicAndAreasAreOperators(t *testing.T) {
+func TestBooksBookPublicIsOperators(t *testing.T) {
 	f := newBookFixture(t, bookTree)
 	for _, body := range []string{
 		`{"folder":"guide","name":"guide","title":"Guide","public":true}`,
 		`{"folder":"help","public":false}`,
 		`{"folder":"help","public":true}`,
-		`{"folder":"help","internalAreas":[]}`,
 		`{"folder":"help","Public":false}`,
-		`{"folder":"help","INTERNALAREAS":[]}`,
-		`{"folder":"help","internalareas":[]}`,
+		`{"folder":"help","PUBLIC":true}`,
 	} {
 		if code, out := f.post(body); code != 403 || !strings.Contains(out, "jam books put-book") {
 			t.Errorf("%s = %d %s, want 403 naming jam books put-book", body, code, out)
@@ -147,8 +145,8 @@ func TestBooksBookPublicAndAreasAreOperators(t *testing.T) {
 	if _, ok := f.book(t, "guide"); ok {
 		t.Error("a refused put stored a book")
 	}
-	if help, _ := f.book(t, "help"); !help.Public || len(help.InternalAreas) != 1 {
-		t.Errorf("help = %+v, want public with its internal areas", help)
+	if help, _ := f.book(t, "help"); !help.Public {
+		t.Errorf("help = %+v, want public", help)
 	}
 }
 

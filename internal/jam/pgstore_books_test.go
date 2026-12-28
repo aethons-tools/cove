@@ -4,10 +4,12 @@ package jam
 
 import (
 	"context"
+	"reflect"
 	"testing"
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/books/bookstest"
+	"github.com/aethons-tools/cove/internal/books/tree"
 	"github.com/aethons-tools/cove/internal/ident"
 )
 
@@ -105,5 +107,93 @@ func TestPgBookSetsHaveNoCopyCursors(t *testing.T) {
 	}
 	if n != 0 {
 		t.Errorf("book_sets has copy_cursors after the migrations")
+	}
+}
+
+// 0048_books_internal_pages.sql marks each page in one of its book's
+// internal_areas internal: true, as-is and at its revisions, then drops
+// internal_areas.
+func TestPgBooksInternalPagesMigration(t *testing.T) {
+	ctx := context.Background()
+	s := openPgForUnits(t)
+	bs := NewPgBookStore(s.Pool(), bookstest.AsIs)
+	const prj = "prj_a"
+	page := func(id, path string, front ...tree.Field) tree.Page {
+		return tree.Page{ID: id, Book: "help", Path: path, Label: "help/" + path, Title: id, Front: front,
+			Doc: &tree.Node{Type: tree.TypeDoc, Content: []*tree.Node{{Type: tree.TypeHeading, Attrs: map[string]any{"id": "n" + id[1:], "level": 1},
+				Content: []*tree.Node{{Type: tree.TypeText, Text: id}}}}}}
+	}
+	pages := []tree.Page{
+		page("p1", "ops/run.md", tree.Field{Key: "summary", Value: "s"}),
+		page("p2", "ops/deep/x.md", tree.Field{Key: "internal", Value: "false"}, tree.Field{Key: "summary", Value: "s"}),
+		page("p3", "opsy.md"),
+		page("p4", "start.md"),
+		page("p5", "hr/a.md"),
+	}
+	bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help", Public: true}}
+	if _, err := bs.Replace(ctx, prj, books.Set{Commit: "c1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := bs.SwitchToTree(ctx, prj, bk, pages, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	// Run the migration as an upgrade does, on a book with areas.
+	sql, err := migrationFiles.ReadFile("migrations/0048_books_internal_pages.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Pool().Exec(ctx, `ALTER TABLE book_tree_books ADD COLUMN IF NOT EXISTS internal_areas jsonb NOT NULL DEFAULT '[]'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Pool().Exec(ctx, `UPDATE book_tree_books SET internal_areas = '["/ops/", "", "hr"]'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Pool().Exec(ctx, string(sql)); err != nil {
+		t.Fatalf("0048_books_internal_pages.sql: %v", err)
+	}
+	want := map[string][]tree.Field{
+		"p1": {{Key: "summary", Value: "s"}, {Key: "internal", Value: "true"}},
+		"p2": {{Key: "internal", Value: "true"}, {Key: "summary", Value: "s"}},
+		"p3": nil,
+		"p4": nil,
+		"p5": {{Key: "internal", Value: "true"}},
+	}
+	check := func(what string, got []tree.Page) {
+		t.Helper()
+		if len(got) != len(want) {
+			t.Fatalf("%s: %d pages, want %d", what, len(got), len(want))
+		}
+		for _, p := range got {
+			if !reflect.DeepEqual(p.Front, want[p.ID]) {
+				t.Errorf("%s: %s front = %+v, want %+v", what, p.ID, p.Front, want[p.ID])
+			}
+		}
+	}
+	err = bs.ViewTree(ctx, prj, func(r books.TreeReader) error {
+		got, err := r.TreePages(ctx, prj, "help")
+		if err != nil {
+			return err
+		}
+		check("as-is", got)
+		rev, err := r.AsIsRevision(ctx, prj)
+		if err != nil {
+			return err
+		}
+		if got, err = r.TreePagesAt(ctx, prj, rev); err != nil {
+			return err
+		}
+		check("at its revision", got)
+		if b, err := r.TreeBooks(ctx, prj); err != nil || len(b) != 1 || !b[0].Public {
+			t.Errorf("books = %+v, %v", b, err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := s.Pool().QueryRow(ctx, `SELECT count(*) FROM information_schema.columns
+		WHERE table_schema = current_schema() AND table_name = 'book_tree_books' AND column_name = 'internal_areas'`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("book_tree_books keeps internal_areas (%d, %v)", n, err)
 	}
 }

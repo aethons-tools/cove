@@ -4,7 +4,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"strings"
 
 	"github.com/aethons-tools/cove/internal/cli"
 	"github.com/aethons-tools/cove/internal/jam"
@@ -77,7 +76,7 @@ func cmdBooksSwitch(args []string, stdout, stderr io.Writer) int {
 
 // cmdBooksPutBook is `jam books put-book`: it stores one book's settings. It
 // sends only the flags given, so a flag left out keeps the stored value;
-// --label "" and --internal-areas "" clear theirs.
+// --label "" clears its label.
 func cmdBooksPutBook(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("books put-book", flag.ContinueOnError)
 	af := addBooksAdminFlags(fs, stderr)
@@ -86,7 +85,6 @@ func cmdBooksPutBook(args []string, stdout, stderr io.Writer) int {
 	title := fs.String("title", "", "the book's title")
 	label := fs.String("label", "", "the page-label prefix, ending in / (\"\" clears it)")
 	public := fs.Bool("public", false, "publish the book (--public=false withdraws it)")
-	areas := fs.String("internal-areas", "", "comma-separated areas the export strips (\"\" clears them)")
 	pos, code, ok := cli.ParseFlags(fs, args, stdout, stderr)
 	if !ok {
 		return code
@@ -114,14 +112,6 @@ func cmdBooksPutBook(args []string, stdout, stderr io.Writer) int {
 			b.Label = label
 		case "public":
 			b.Public = public
-		case "internal-areas":
-			list := []string{}
-			for _, a := range strings.Split(*areas, ",") {
-				if a = strings.TrimSpace(a); a != "" {
-					list = append(list, a)
-				}
-			}
-			b.InternalAreas = &list
 		}
 	})
 	out, err := af.client(stderr).PutBook(firstNonEmpty(*af.project, jam.DefaultProject), b)

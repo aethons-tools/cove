@@ -73,8 +73,8 @@ func (b *BooksBook) Handle(w http.ResponseWriter, r *http.Request, inst Instance
 	}
 	// encoding/json matches field names without regard to case, so the check does too.
 	for k := range keys {
-		if strings.EqualFold(k, "public") || strings.EqualFold(k, "internalAreas") {
-			refuse(http.StatusForbidden, "only an operator may change a book's public or internalAreas: jam books put-book")
+		if strings.EqualFold(k, "public") {
+			refuse(http.StatusForbidden, "only an operator may change whether a book is public: jam books put-book")
 			return
 		}
 	}
@@ -82,7 +82,7 @@ func (b *BooksBook) Handle(w http.ResponseWriter, r *http.Request, inst Instance
 		refuse(http.StatusBadRequest, "invalid book: %v", err)
 		return
 	}
-	put.Public, put.InternalAreas = nil, nil
+	put.Public = nil
 	out, err := b.Settings.Put(r.Context(), p, put)
 	switch {
 	case err == nil:

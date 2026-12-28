@@ -66,7 +66,7 @@ func TestMarksToTreeBooks(t *testing.T) {
 		t.Fatalf("errors: %+v", errs)
 	}
 	id := func(path string) string { return pageAt(t, ts, "help", path).ID }
-	want := books.TreeBook{Folder: "help", Name: "jam", Title: "Jam manual", InternalAreas: []string{"ops"}, Nav: []books.NavEntry{
+	want := books.TreeBook{Folder: "help", Name: "jam", Title: "Jam manual", Nav: []books.NavEntry{
 		{Page: id("start.md"), Title: "Start"},
 		{Title: "Concepts", Children: []books.NavEntry{{Page: id("usage/run.md"), Title: "Run"}}},
 		{Page: id("change.md"), Title: "Change"},

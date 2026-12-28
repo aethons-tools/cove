@@ -960,13 +960,12 @@ type TreeBooksView struct {
 
 // TreeBook is a book of a project on the block model.
 type TreeBook struct {
-	Folder        string         `json:"folder"`
-	Name          string         `json:"name"`
-	Title         string         `json:"title"`
-	Label         string         `json:"label"`
-	Nav           []TreeNavEntry `json:"nav"`
-	InternalAreas []string       `json:"internalAreas"`
-	Public        bool           `json:"public"`
+	Folder string         `json:"folder"`
+	Name   string         `json:"name"`
+	Title  string         `json:"title"`
+	Label  string         `json:"label"`
+	Nav    []TreeNavEntry `json:"nav"`
+	Public bool           `json:"public"`
 }
 
 // TreeNavEntry is an entry of a book's nav: a page by id, or a link outside

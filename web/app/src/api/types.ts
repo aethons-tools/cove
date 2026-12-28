@@ -1163,7 +1163,6 @@ export interface TreeBook {
   title: string;
   label: string;
   nav: TreeNavEntry[];
-  internalAreas: string[];
   public: boolean;
 }
 /**

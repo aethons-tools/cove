@@ -14,13 +14,12 @@ import (
 // BookPut is a book's settings as the admin route (and phase 4's book_put) take them. Every field
 // but Folder is optional: a nil field keeps what is stored. A new book needs Name and Title (422).
 type BookPut struct {
-	Folder        string            `json:"folder"`
-	Name          *string           `json:"name,omitempty"`
-	Title         *string           `json:"title,omitempty"`
-	Label         *string           `json:"label,omitempty"`
-	Nav           *[]books.NavEntry `json:"nav,omitempty"`
-	InternalAreas *[]string         `json:"internalAreas,omitempty"`
-	Public        *bool             `json:"public,omitempty"`
+	Folder string            `json:"folder"`
+	Name   *string           `json:"name,omitempty"`
+	Title  *string           `json:"title,omitempty"`
+	Label  *string           `json:"label,omitempty"`
+	Nav    *[]books.NavEntry `json:"nav,omitempty"`
+	Public *bool             `json:"public,omitempty"`
 }
 
 // errNotTreeText is the 409 text for a route that needs a project on the block model.
@@ -81,9 +80,6 @@ func (s *BookSettings) Put(ctx context.Context, p Project, b BookPut) (books.Tre
 			return books.TreeBook{}, fmt.Errorf("%w: book %s: %v", books.ErrInvalid, b.Folder, err)
 		}
 		out.Nav = tree.CarryNavIDs(out.Nav, *b.Nav)
-	}
-	if b.InternalAreas != nil {
-		out.InternalAreas = *b.InternalAreas
 	}
 	if b.Public != nil {
 		out.Public = *b.Public

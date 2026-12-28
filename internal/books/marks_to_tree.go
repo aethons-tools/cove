@@ -6,8 +6,6 @@ import (
 	"sort"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/aethons-tools/cove/internal/books/anchors"
 	"github.com/aethons-tools/cove/internal/books/tree"
 )
@@ -42,9 +40,7 @@ func MarksToTree(set Set, ids tree.IDs) (TreeSet, []tree.Problem) {
 			problems = append(problems, tree.Problem{Level: "error", Code: "bad-book", Message: file + ": " + f.Message})
 		}
 		out.Books = append(out.Books, TreeBook{
-			Folder: b.Folder, Name: cfg.Name, Title: BookTitle(b.Book), Label: b.Label,
-			InternalAreas: internalAreas(b.Book),
-		})
+			Folder: b.Folder, Name: cfg.Name, Title: BookTitle(b.Book), Label: b.Label})
 	}
 
 	// 2. Pages, pass 1: each as-is page, its links as written.
@@ -168,15 +164,6 @@ func sortedFiles(files []File) []File {
 	out := slices.Clone(files)
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out
-}
-
-// internalAreas is book.yml's internal_areas.
-func internalAreas(b Book) []string {
-	var y struct {
-		Areas []string `yaml:"internal_areas"`
-	}
-	_ = yaml.Unmarshal(b.Config, &y)
-	return y.Areas
 }
 
 // navEntries reads a nav file as the book's entries: the first bullet list's
