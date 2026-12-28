@@ -7,10 +7,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/aethons-tools/cove/internal/books"
+	"github.com/aethons-tools/cove/internal/books/anchors"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 )
@@ -322,7 +325,7 @@ func TestWorkList(t *testing.T) {
 		}
 	}
 	got := decodeAs[WorkList](t, e.do(e.p, "GET", "/app/user/api/projects/proj/work?parent=PRJ-1", "")).Items
-	want := []WorkItem{{Key: "PRJ-2", Title: "Fix login", Status: "backlog", Priority: 1, Owner: "user:alice", Parent: "PRJ-1", Labels: []string{"ui", "bug"}}}
+	want := []WorkItem{{Key: "PRJ-2", Title: "Fix login", Status: "backlog", Priority: 1, Owner: "user:alice", Parent: "PRJ-1", Labels: []string{"ui", "bug"}, Pages: []string{}}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("PRJ-1's children = %+v, want %+v", got, want)
 	}
@@ -456,3 +459,67 @@ func TestWorkWritesRace(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// A unit names book pages by id: item_create and item_edit (pages,
+// add_pages, remove_pages) set them, item_read answers each with its title
+// and route in the Books view (an id that names no page only by its id), and
+// item_list filters by one and lists them.
+func TestWorkPages(t *testing.T) {
+	e := newWritesEnv(t)
+	st := books.NewMem(anchors.StripMarks)
+	switchTree(t, st, string(e.proj.ID))
+	e.Deps.Books, e.Deps.Trees = st, st
+	pages, err := st.TreePages(t.Context(), string(e.proj.ID), "help")
+	if err != nil || len(pages) != 1 {
+		t.Fatalf("pages = %v (%v)", pages, err)
+	}
+	start := pages[0].ID
+
+	u := e.create(t, `{"title":"Docs","pages":[" `+start+`","pgone","",  "pgone"]}`)
+	want := []WorkPage{{ID: start, Title: "Start", URL: "/app/user/p/proj/books/help/" + start + "/start"}, {ID: "pgone"}}
+	if !reflect.DeepEqual(u.Pages, want) {
+		t.Errorf("created pages = %+v, want %+v", u.Pages, want)
+	}
+	e.create(t, `{"title":"Other"}`)
+	if got := decodeAs[WorkUnit](t, e.do(e.p, "GET", "/app/user/api/work/PRJ-2", "")); got.Pages == nil || len(got.Pages) != 0 {
+		t.Errorf("a unit with no pages answers %#v, want []", got.Pages)
+	}
+
+	edit := func(key, body string) WorkUnit {
+		t.Helper()
+		return decodeAs[WorkUnit](t, e.do(e.p, "PATCH", "/app/user/api/work/"+key, body))
+	}
+	edit("PRJ-1", `{"fields":{"add_pages":["p3",`+strconv.Quote(start)+`],"remove_pages":["pgone"]}}`)
+	if u, _ := e.units.UnitByKey("PRJ-1"); !reflect.DeepEqual(u.Pages, []string{start, "p3"}) {
+		t.Errorf("PRJ-1's pages = %v, want [%s p3]", u.Pages, start)
+	}
+	edit("PRJ-2", `{"fields":{"pages":["p3"]}}`)
+
+	list := func(q string) []WorkItem {
+		t.Helper()
+		return decodeAs[WorkList](t, e.do(e.p, "GET", "/app/user/api/projects/proj/work"+q, "")).Items
+	}
+	if got := list("?page=p3"); len(got) != 2 || got[0].Key != "PRJ-2" || !reflect.DeepEqual(got[1].Pages, []string{start, "p3"}) {
+		t.Errorf("list ?page=p3 = %+v, want PRJ-2, then PRJ-1 with its pages", got)
+	}
+	if got := list("?page=" + start); len(got) != 1 || got[0].Key != "PRJ-1" {
+		t.Errorf("list ?page=%s = %+v, want PRJ-1", start, got)
+	}
+
+	edit("PRJ-1", `{"fields":{"pages":[]}}`)
+	if u, _ := e.units.UnitByKey("PRJ-1"); len(u.Pages) != 0 {
+		t.Errorf("PRJ-1's pages = %v, want none", u.Pages)
+	}
+	many := make([]string, jam.MaxUnitPages+1)
+	for i := range many {
+		many[i] = strconv.Quote(fmt.Sprint("p", i))
+	}
+	wantStatus(t, "too many pages", e.do(e.p, "PATCH", "/app/user/api/work/PRJ-1", `{"fields":{"pages":[`+strings.Join(many, ",")+`]}}`),
+		http.StatusUnprocessableEntity, "at most 20")
+
+	// A project with no books on the block model names each page by its id.
+	e.Deps.Books, e.Deps.Trees = nil, nil
+	if got := decodeAs[WorkUnit](t, e.do(e.p, "GET", "/app/user/api/work/PRJ-2", "")); !reflect.DeepEqual(got.Pages, []WorkPage{{ID: "p3"}}) {
+		t.Errorf("with no books, pages = %+v, want p3 by its id", got.Pages)
+	}
+}

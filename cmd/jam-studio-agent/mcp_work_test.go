@@ -78,12 +78,12 @@ func TestWorkTools(t *testing.T) {
 		}
 		return text
 	}
-	created := unitOf(t, call("item_create", map[string]any{"title": "Second", "parent": "ACME-1", "labels": []string{"idea"}, "lane": "attended"}))
-	if created.Key != "ACME-2" || created.Title != "Second" || created.Seq != 1 {
+	created := unitOf(t, call("item_create", map[string]any{"title": "Second", "parent": "ACME-1", "labels": []string{"idea"}, "pages": []string{"p1"}, "lane": "attended"}))
+	if created.Key != "ACME-2" || created.Title != "Second" || created.Seq != 1 || len(created.Pages) != 1 || created.Pages[0].ID != "p1" {
 		t.Fatalf("item_create = %+v, want ACME-2 at seq 1", created)
 	}
-	edited := unitOf(t, call("item_edit", map[string]any{"key": "ACME-2", "fields": map[string]any{"title": "Second!", "add_labels": []string{"ui"}}, "seq": 1, "id": "e1"}))
-	if edited.Title != "Second!" || edited.Seq != 2 {
+	edited := unitOf(t, call("item_edit", map[string]any{"key": "ACME-2", "fields": map[string]any{"title": "Second!", "add_labels": []string{"ui"}, "add_pages": []string{"p2"}, "remove_pages": []string{"p1"}}, "seq": 1, "id": "e1"}))
+	if edited.Title != "Second!" || edited.Seq != 2 || len(edited.Pages) != 1 || edited.Pages[0].ID != "p2" {
 		t.Errorf("item_edit = %+v, want Second! at seq 2", edited)
 	}
 	moved := unitOf(t, call("item_move", map[string]any{"key": "ACME-2", "status": "todo", "note": "ready"}))
@@ -97,6 +97,10 @@ func TestWorkTools(t *testing.T) {
 	if err := json.Unmarshal([]byte(call("item_list", map[string]any{"parent": "ACME-1", "label": "ui"})), &list); err != nil ||
 		len(list.Items) != 1 || list.Items[0].Key != "ACME-2" || list.Items[0].Parent != "ACME-1" || list.Items[0].Lane != "attended" {
 		t.Errorf("item_list = %+v (%v), want ACME-2", list, err)
+	}
+	if err := json.Unmarshal([]byte(call("item_list", map[string]any{"page": "p2"})), &list); err != nil ||
+		len(list.Items) != 1 || list.Items[0].Key != "ACME-2" || len(list.Items[0].Pages) != 1 || list.Items[0].Pages[0] != "p2" {
+		t.Errorf("item_list page p2 = %+v (%v), want ACME-2 with its pages", list, err)
 	}
 	for _, c := range []struct {
 		tool string

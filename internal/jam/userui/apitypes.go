@@ -121,11 +121,21 @@ type WorkUnit struct {
 	// PullRequests is the pull requests reported for it, in the order first
 	// reported.
 	PullRequests []UnitPR `json:"pullRequests"`
+	// Pages is the book pages the unit names, in its order (never null).
+	Pages []WorkPage `json:"pages"`
 	// Spec is the unit's spec, its change to the project's books
 	// (the architecture book's specs.md); absent = none.
 	Spec *WorkSpec `json:"spec,omitempty"`
 	// Seq is the unit's last event's seq: an edit's seq (WorkEdit.Seq).
 	Seq int64 `json:"seq"`
+}
+
+// WorkPage is a book page a unit names
+// (the architecture book's work-unit-stream.md#the-state).
+type WorkPage struct {
+	ID    string `json:"id"`    // the page's id
+	Title string `json:"title"` // its title; "" = no page has the id, or it has none
+	URL   string `json:"url"`   // its route in the Books view; "" = no page has the id
 }
 
 // WorkSpec is a unit's spec, as its page shows it.
@@ -187,6 +197,7 @@ type WorkCreate struct {
 	Blockers []string `json:"blockers,omitempty"`
 	Priority int      `json:"priority,omitempty"` // 1 (urgent) to 4 (low); 0 = none
 	Labels   []string `json:"labels,omitempty"`
+	Pages    []string `json:"pages,omitempty"`  // book pages, by page id
 	Owner    string   `json:"owner,omitempty"`  // user:<name> or session:<name>
 	Lane     string   `json:"lane,omitempty"`   // autonomous | attended; "" = none
 	Status   string   `json:"status,omitempty"` // "" = backlog
@@ -205,8 +216,8 @@ type WorkEdit struct {
 }
 
 // WorkEditFields are the fields an edit sets; an absent one stays as it is.
-// Blockers and labels are whole lists; the add_ and remove_ lists change
-// them in place. An empty parent, owner or lane is none.
+// Blockers, labels and pages are whole lists; the add_ and remove_ lists
+// change them in place. An empty parent, owner or lane is none.
 type WorkEditFields struct {
 	Title          *string   `json:"title,omitempty"`
 	Body           *string   `json:"body,omitempty"`
@@ -218,6 +229,9 @@ type WorkEditFields struct {
 	Labels         *[]string `json:"labels,omitempty"`
 	AddLabels      []string  `json:"add_labels,omitempty"`
 	RemoveLabels   []string  `json:"remove_labels,omitempty"`
+	Pages          *[]string `json:"pages,omitempty"` // book pages, by page id
+	AddPages       []string  `json:"add_pages,omitempty"`
+	RemovePages    []string  `json:"remove_pages,omitempty"`
 	Owner          *string   `json:"owner,omitempty"`
 	Lane           *string   `json:"lane,omitempty"`
 }
@@ -229,7 +243,7 @@ type WorkMove struct {
 	Note   string `json:"note,omitempty"`
 }
 
-// WorkList is GET /app/user/api/projects/{project}/work?status=&lane=&parent=&owner=&label=&text=
+// WorkList is GET /app/user/api/projects/{project}/work?status=&lane=&parent=&owner=&label=&page=&text=
 // (item_list): the project's units that match, newest first, at most 200.
 type WorkList struct {
 	Items []WorkItem `json:"items"`
@@ -245,6 +259,7 @@ type WorkItem struct {
 	Owner    string   `json:"owner"`  // "" = none
 	Parent   string   `json:"parent"` // its parent's key; "" = none
 	Labels   []string `json:"labels"`
+	Pages    []string `json:"pages"` // book pages, by page id
 }
 
 // WorkEvents is GET /app/user/api/work/{key}/events?after=&limit=: the

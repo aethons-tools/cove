@@ -145,6 +145,10 @@ export interface WorkUnit {
    */
   pullRequests: UnitPR[];
   /**
+   * Pages is the book pages the unit names, in its order (never null).
+   */
+  pages: WorkPage[];
+  /**
    * Spec is the unit's spec, its change to the project's books
    * (the architecture book's specs.md); absent = none.
    */
@@ -153,6 +157,15 @@ export interface WorkUnit {
    * Seq is the unit's last event's seq: an edit's seq (WorkEdit.Seq).
    */
   seq: number /* int64 */;
+}
+/**
+ * WorkPage is a book page a unit names
+ * (the architecture book's work-unit-stream.md#the-state).
+ */
+export interface WorkPage {
+  id: string; // the page's id
+  title: string; // its title; "" = no page has the id, or it has none
+  url: string; // its route in the Books view; "" = no page has the id
 }
 /**
  * WorkSpec is a unit's spec, as its page shows it.
@@ -227,6 +240,7 @@ export interface WorkCreate {
   blockers?: string[];
   priority?: number /* int */; // 1 (urgent) to 4 (low); 0 = none
   labels?: string[];
+  pages?: string[]; // book pages, by page id
   owner?: string; // user:<name> or session:<name>
   lane?: string; // autonomous | attended; "" = none
   status?: string; // "" = backlog
@@ -250,8 +264,8 @@ export interface WorkEdit {
 }
 /**
  * WorkEditFields are the fields an edit sets; an absent one stays as it is.
- * Blockers and labels are whole lists; the add_ and remove_ lists change
- * them in place. An empty parent, owner or lane is none.
+ * Blockers, labels and pages are whole lists; the add_ and remove_ lists
+ * change them in place. An empty parent, owner or lane is none.
  */
 export interface WorkEditFields {
   title?: string;
@@ -264,6 +278,9 @@ export interface WorkEditFields {
   labels?: string[];
   add_labels?: string[];
   remove_labels?: string[];
+  pages?: string[]; // book pages, by page id
+  add_pages?: string[];
+  remove_pages?: string[];
   owner?: string;
   lane?: string;
 }
@@ -276,7 +293,7 @@ export interface WorkMove {
   note?: string;
 }
 /**
- * WorkList is GET /app/user/api/projects/{project}/work?status=&lane=&parent=&owner=&label=&text=
+ * WorkList is GET /app/user/api/projects/{project}/work?status=&lane=&parent=&owner=&label=&page=&text=
  * (item_list): the project's units that match, newest first, at most 200.
  */
 export interface WorkList {
@@ -294,6 +311,7 @@ export interface WorkItem {
   owner: string; // "" = none
   parent: string; // its parent's key; "" = none
   labels: string[];
+  pages: string[]; // book pages, by page id
 }
 /**
  * WorkEvents is GET /app/user/api/work/{key}/events?after=&limit=: the

@@ -31,10 +31,10 @@ func at(n int, d any) UnitEvent { return NewUnitEvent(UnitSourceJam, minute(n), 
 // A unit created in Jam has its key, its fields, backlog unless given, and
 // is Jam's own; its created and updated are its event's time.
 func TestUnitCreatedNative(t *testing.T) {
-	s := projectNative(UnitFields{Body: "b", Parent: "wrk_p", Blockers: []ident.ID{"wrk_b"}, Priority: 2, Labels: []string{"idea"}, Owner: "user:ann", Lane: LaneAttended})
+	s := projectNative(UnitFields{Body: "b", Parent: "wrk_p", Blockers: []ident.ID{"wrk_b"}, Priority: 2, Labels: []string{"idea"}, Pages: []string{"p76z", "pnone"}, Owner: "user:ann", Lane: LaneAttended})
 	want := UnitState{
 		ID: testUnit, Project: "prj_a", UnitKey: "COV-7", Title: "Add lanes", Body: "b", Parent: "wrk_p",
-		Blockers: []ident.ID{"wrk_b"}, Priority: 2, Labels: []string{"idea"}, Owner: "user:ann", Lane: LaneAttended,
+		Blockers: []ident.ID{"wrk_b"}, Priority: 2, Labels: []string{"idea"}, Pages: []string{"p76z", "pnone"}, Owner: "user:ann", Lane: LaneAttended,
 		Status: UnitBacklog, Created: minute(0), Updated: minute(0), Seq: 1,
 	}
 	if !reflect.DeepEqual(s, want) {
@@ -54,19 +54,22 @@ func TestUnitCreatedNative(t *testing.T) {
 
 // A unit.edited sets the fields it carries, and only those.
 func TestUnitEdited(t *testing.T) {
-	base := UnitFields{Body: "b", Parent: "wrk_p", Blockers: []ident.ID{"wrk_b"}, Priority: 2, Labels: []string{"idea"}, Owner: "user:ann", Lane: LaneAttended}
+	base := UnitFields{Body: "b", Parent: "wrk_p", Blockers: []ident.ID{"wrk_b"}, Priority: 2, Labels: []string{"idea"}, Pages: []string{"p1"}, Owner: "user:ann", Lane: LaneAttended}
 	s := projectNative(base, at(5, UnitEditedData{Title: ptrTo("Lanes"), Labels: &[]string{"x", "y"}, Lane: ptrTo(LaneAutonomous)}))
 	if s.Title != "Lanes" || !reflect.DeepEqual(s.Labels, []string{"x", "y"}) || s.Lane != LaneAutonomous {
 		t.Errorf("edited: title %q, labels %v, lane %q", s.Title, s.Labels, s.Lane)
 	}
-	if s.Body != "b" || s.Parent != "wrk_p" || s.Priority != 2 || s.Owner != "user:ann" || len(s.Blockers) != 1 || s.Status != UnitBacklog {
+	if s.Body != "b" || s.Parent != "wrk_p" || s.Priority != 2 || s.Owner != "user:ann" || len(s.Blockers) != 1 || s.Status != UnitBacklog || !slices.Equal(s.Pages, []string{"p1"}) {
 		t.Errorf("an edit changed a field it doesn't carry: %+v", s)
 	}
 	if s.Updated != minute(5) || s.Created != minute(0) {
 		t.Errorf("created %v, updated %v; want minute 0, minute 5", s.Created, s.Updated)
 	}
-	cleared := projectNative(base, at(1, UnitEditedData{Parent: ptrTo[ident.ID](""), Blockers: &[]ident.ID{}, Owner: ptrTo(""), Lane: ptrTo(UnitLane("")), Priority: ptrTo(0), Body: ptrTo("")}))
-	if cleared.Parent != "" || len(cleared.Blockers) != 0 || cleared.Owner != "" || cleared.Lane != "" || cleared.Priority != 0 || cleared.Body != "" {
+	if s := projectNative(base, at(1, UnitEditedData{Pages: &[]string{"p2", "p3"}})); !slices.Equal(s.Pages, []string{"p2", "p3"}) {
+		t.Errorf("pages edited: %v, want the whole list [p2 p3]", s.Pages)
+	}
+	cleared := projectNative(base, at(1, UnitEditedData{Parent: ptrTo[ident.ID](""), Blockers: &[]ident.ID{}, Pages: &[]string{}, Owner: ptrTo(""), Lane: ptrTo(UnitLane("")), Priority: ptrTo(0), Body: ptrTo("")}))
+	if cleared.Parent != "" || len(cleared.Blockers) != 0 || len(cleared.Pages) != 0 || cleared.Owner != "" || cleared.Lane != "" || cleared.Priority != 0 || cleared.Body != "" {
 		t.Errorf("clearing edit left %+v", cleared)
 	}
 }
@@ -220,6 +223,17 @@ func TestNativeReplayDeterminism(t *testing.T) {
 	if s.Labels[0] != "x" {
 		t.Errorf("state shares an edit's labels")
 	}
+	pages := []string{"p1"}
+	s = ApplyUnitEvent(a, at(5, UnitEditedData{Pages: &pages}), nil)
+	pages[0] = "changed"
+	if s.Pages[0] != "p1" || s.Clone().Pages[0] != "p1" {
+		t.Errorf("state shares an edit's pages")
+	}
+	ed := UnitEditedData{Pages: &[]string{"p1"}}
+	(*cloneUnitData(ed).(UnitEditedData).Pages)[0] = "changed"
+	if (*ed.Pages)[0] != "p1" {
+		t.Errorf("cloneUnitData shares an edit's pages")
+	}
 	orig := UnitCutoverData{Labels: []string{"x"}}
 	cloneUnitData(orig).(UnitCutoverData).Labels[0] = "y"
 	if orig.Labels[0] != "x" {
@@ -272,6 +286,10 @@ func TestCheckUnitEvent(t *testing.T) {
 	for i := range many {
 		many[i] = "l"
 	}
+	manyPages := make([]string, MaxUnitPages+1)
+	for i := range manyPages {
+		manyPages[i] = fmt.Sprintf("p%d", i)
+	}
 	edit := func(d UnitEditedData) UnitEvent { return jamEv(d) }
 	create := func(f UnitFields) UnitEvent {
 		f.Title = cmp.Or(f.Title, "t")
@@ -305,6 +323,8 @@ func TestCheckUnitEvent(t *testing.T) {
 		{"create: lane", create(UnitFields{Lane: "x"})},
 		{"create: owner", create(UnitFields{Owner: "user:zed"})},
 		{"create: labels", create(UnitFields{Labels: many})},
+		{"too many pages", edit(UnitEditedData{Pages: &manyPages})},
+		{"create: pages", create(UnitFields{Pages: manyPages})},
 	}
 	for _, r := range refused {
 		if err := CheckUnitEvent(self, r.ev, c); !errors.Is(err, ErrUnitRefused) {
@@ -325,6 +345,7 @@ func TestCheckUnitEvent(t *testing.T) {
 		{"owner a session", edit(UnitEditedData{Owner: ptrTo("session:pm")})},
 		{"no owner", edit(UnitEditedData{Owner: ptrTo("")})},
 		{"labels at the limits", edit(UnitEditedData{Labels: ptrTo(append(make([]string, MaxUnitLabels-1), strings.Repeat("x", MaxUnitLabelBytes)))})},
+		{"pages at the limit, one naming no page", edit(UnitEditedData{Pages: ptrTo(manyPages[:MaxUnitPages])})},
 		{"move to todo", jamEv(StatusMovedData{Status: UnitTodo})},
 		{"create", create(UnitFields{Parent: "wrk_p", Blockers: []ident.ID{"wrk_gp"}, Priority: 1, Labels: []string{"a"}, Owner: "user:ann", Lane: LaneAutonomous, Status: UnitTodo})},
 		{"tracker unit's create", created()},
@@ -705,13 +726,13 @@ func testUnitStoreNative(t *testing.T, newStore func(pub UnitPublisher) unitStor
 		}
 	})
 
-	t.Run("List by lane, parent, owner and labels", func(t *testing.T) {
+	t.Run("List by lane, parent, owner, labels and page", func(t *testing.T) {
 		m, prj, _ := fixture(t, nil)
 		top, err := m.Create(ctx, prj, UnitFields{Title: "top", Labels: []string{"idea"}}, "")
 		if err != nil {
 			t.Fatal(err)
 		}
-		a, err := m.Create(ctx, prj, UnitFields{Title: "a", Parent: top.ID, Lane: LaneAutonomous, Owner: "user:ann", Labels: []string{"page:x", "idea"}}, "")
+		a, err := m.Create(ctx, prj, UnitFields{Title: "a", Parent: top.ID, Lane: LaneAutonomous, Owner: "user:ann", Labels: []string{"page:x", "idea"}, Pages: []string{"p1", "p2"}}, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -739,6 +760,8 @@ func testUnitStoreNative(t *testing.T, newStore func(pub UnitPublisher) unitStor
 			"every label":  {UnitFilter{Labels: []string{"idea", "page:x"}}, []string{a.UnitKey}},
 			"all together": {UnitFilter{Project: prj, Parent: top.ID, Labels: []string{"page:x"}, Statuses: []UnitStatus{UnitBacklog}}, []string{a.UnitKey, b.UnitKey}},
 			"none":         {UnitFilter{Owner: "user:zed"}, nil},
+			"page":         {UnitFilter{Page: "p2"}, []string{a.UnitKey}},
+			"no such page": {UnitFilter{Page: "p9"}, nil},
 		} {
 			if got := keys(c.f); !slices.Equal(got, c.want) {
 				t.Errorf("%s: %v, want %v", name, got, c.want)
@@ -753,6 +776,18 @@ func testUnitStoreNative(t *testing.T, newStore func(pub UnitPublisher) unitStor
 		}
 		if got := keys(UnitFilter{Parent: top.ID}); !slices.Equal(got, []string{a.UnitKey}) {
 			t.Errorf("after the edit, parent: %v", got)
+		}
+		if _, err := m.Append(ctx, b.ID, jamEv(UnitEditedData{Pages: &[]string{"p2"}})); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.Append(ctx, a.ID, jamEv(UnitEditedData{Pages: &[]string{"p1"}})); err != nil {
+			t.Fatal(err)
+		}
+		if got := keys(UnitFilter{Page: "p2"}); !slices.Equal(got, []string{b.UnitKey}) {
+			t.Errorf("after the edits, page: %v", got)
+		}
+		if got, _ := m.Unit(a.ID); !slices.Equal(got.Pages, []string{"p1"}) {
+			t.Errorf("a's pages = %v, want [p1]", got.Pages)
 		}
 	})
 }

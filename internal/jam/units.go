@@ -58,6 +58,9 @@ const (
 	MaxUnitLabels     = 50
 )
 
+// MaxUnitPages is the most book pages a unit names (work-unit-stream.md#the-state).
+const MaxUnitPages = 20
+
 // GoneReason is why a unit's issue can't be read in scope ("" = it can).
 type GoneReason string
 
@@ -131,6 +134,7 @@ type UnitFields struct {
 	Blockers []ident.ID `json:"blockers,omitempty"`
 	Priority int        `json:"priority,omitempty"`
 	Labels   []string   `json:"labels,omitempty"`
+	Pages    []string   `json:"pages,omitempty"` // book pages, by page id
 	Owner    string     `json:"owner,omitempty"` // user:<name> or session:<name>
 	Lane     UnitLane   `json:"lane,omitempty"`
 	Status   UnitStatus `json:"status,omitempty"`
@@ -166,6 +170,7 @@ type (
 		Blockers *[]ident.ID `json:"blockers,omitempty"`
 		Priority *int        `json:"priority,omitempty"`
 		Labels   *[]string   `json:"labels,omitempty"`
+		Pages    *[]string   `json:"pages,omitempty"` // the whole list
 		Owner    *string     `json:"owner,omitempty"` // "" for none
 		Lane     *UnitLane   `json:"lane,omitempty"`  // "" for none
 	}
@@ -411,7 +416,7 @@ func cloneUnitData(d any) any {
 			r := *d.Ref
 			d.Ref = &r
 		}
-		d.Blockers, d.Labels = slices.Clone(d.Blockers), slices.Clone(d.Labels)
+		d.Blockers, d.Labels, d.Pages = slices.Clone(d.Blockers), slices.Clone(d.Labels), slices.Clone(d.Pages)
 		return d
 	case UnitCutoverData:
 		d.Labels = slices.Clone(d.Labels)
@@ -419,6 +424,9 @@ func cloneUnitData(d any) any {
 	case UnitEditedData:
 		if d.Labels != nil {
 			d.Labels = ptrTo(slices.Clone(*d.Labels))
+		}
+		if d.Pages != nil {
+			d.Pages = ptrTo(slices.Clone(*d.Pages))
 		}
 		if d.Blockers != nil {
 			d.Blockers = ptrTo(slices.Clone(*d.Blockers))
@@ -603,6 +611,7 @@ type UnitState struct {
 	Status   UnitStatus   `json:"status"`
 	Priority int          `json:"priority,omitempty"`
 	Labels   []string     `json:"labels,omitempty"`
+	Pages    []string     `json:"pages,omitempty"` // book pages, by page id; one may name no page
 	Owner    string       `json:"owner,omitempty"` // user:<name> or session:<name>
 	Lane     UnitLane     `json:"lane,omitempty"`
 	Dispatch bool         `json:"dispatch,omitempty"`
@@ -677,6 +686,7 @@ func (s UnitState) Clone() UnitState {
 		s.Reported = &r
 	}
 	s.Labels = slices.Clone(s.Labels)
+	s.Pages = slices.Clone(s.Pages)
 	s.Blockers = slices.Clone(s.Blockers)
 	s.Observed.Labels = slices.Clone(s.Observed.Labels)
 	s.Observed.Blockers = slices.Clone(s.Observed.Blockers)
@@ -818,7 +828,7 @@ func ApplyUnitEvent(s UnitState, ev UnitEvent, labels UnitLabels) UnitState {
 // copy, with its id and project).
 func (s *UnitState) create(d UnitCreatedData, at time.Time) {
 	s.UnitKey, s.Title, s.Body, s.Parent = d.Key, d.Title, d.Body, d.Parent
-	s.Blockers, s.Labels = slices.Clone(d.Blockers), slices.Clone(d.Labels)
+	s.Blockers, s.Labels, s.Pages = slices.Clone(d.Blockers), slices.Clone(d.Labels), slices.Clone(d.Pages)
 	s.Priority, s.Owner, s.Lane = d.Priority, d.Owner, d.Lane
 	s.Status = cmp.Or(d.Status, UnitBacklog)
 	s.Created = at
@@ -855,6 +865,9 @@ func (s *UnitState) edit(d UnitEditedData) {
 	}
 	if d.Labels != nil {
 		s.Labels = slices.Clone(*d.Labels)
+	}
+	if d.Pages != nil {
+		s.Pages = slices.Clone(*d.Pages)
 	}
 }
 
@@ -1039,12 +1052,12 @@ func CheckUnitEvent(s UnitState, ev UnitEvent, c UnitChecks) error {
 			return fmt.Errorf("unit %s: no title: %w", d.Key, ErrUnitRefused)
 		}
 		f := d.UnitFields
-		return checkUnitFields(s.ID, d.Key, d.Project, c, &d.Parent, &f.Blockers, &f.Priority, &f.Labels, &f.Owner, &f.Lane, &f.Status)
+		return checkUnitFields(s.ID, d.Key, d.Project, c, &d.Parent, &f.Blockers, &f.Priority, &f.Labels, &f.Pages, &f.Owner, &f.Lane, &f.Status)
 	case UnitEditedData:
 		if !s.Own() {
 			return refuse("only a unit of Jam's own is edited in Jam; its tracker backs this one")
 		}
-		return checkUnitFields(s.ID, s.Key(), s.Project, c, d.Parent, d.Blockers, d.Priority, d.Labels, d.Owner, d.Lane, nil)
+		return checkUnitFields(s.ID, s.Key(), s.Project, c, d.Parent, d.Blockers, d.Priority, d.Labels, d.Pages, d.Owner, d.Lane, nil)
 	case StatusMovedData:
 		if !s.Own() {
 			return refuse("only a unit of Jam's own is moved in Jam; its tracker backs this one")
@@ -1063,7 +1076,7 @@ func CheckUnitEvent(s UnitState, ev UnitEvent, c UnitChecks) error {
 		}
 		project := cmp.Or(s.Project, d.Project)
 		// Its labels are its issue's, as they were: a limit doesn't refuse them.
-		return checkUnitFields(s.ID, s.Key(), project, c, nil, nil, nil, nil, &d.Owner, &d.Lane, &d.Status)
+		return checkUnitFields(s.ID, s.Key(), project, c, nil, nil, nil, nil, nil, &d.Owner, &d.Lane, &d.Status)
 	case IssueObservedData, IssueGoneData, IssueBackData, UnitMovedData, PushStartedData, PushFailedData:
 		if s.Own() {
 			return refuse("it is Jam's own: no tracker event applies to it (%s)", ev.Kind)
@@ -1074,7 +1087,7 @@ func CheckUnitEvent(s UnitState, ev UnitEvent, c UnitChecks) error {
 
 // checkUnitFields checks the fields a creation or an edit gives (nil: not
 // given) of unit id, keyed key, in project.
-func checkUnitFields(id ident.ID, key string, project ident.ID, c UnitChecks, parent *ident.ID, blockers *[]ident.ID, priority *int, labels *[]string, owner *string, lane *UnitLane, status *UnitStatus) error {
+func checkUnitFields(id ident.ID, key string, project ident.ID, c UnitChecks, parent *ident.ID, blockers *[]ident.ID, priority *int, labels *[]string, pages *[]string, owner *string, lane *UnitLane, status *UnitStatus) error {
 	refuse := func(format string, args ...any) error {
 		return fmt.Errorf("unit %s: %s: %w", cmp.Or(key, string(id)), fmt.Sprintf(format, args...), ErrUnitRefused)
 	}
@@ -1134,6 +1147,10 @@ func checkUnitFields(id ident.ID, key string, project ident.ID, c UnitChecks, pa
 			}
 		}
 	}
+	// A page id that names no page stays: a page can go, and its id with it.
+	if pages != nil && len(*pages) > MaxUnitPages {
+		return refuse("%d pages: a unit names at most %d", len(*pages), MaxUnitPages)
+	}
 	return nil
 }
 
@@ -1151,6 +1168,7 @@ type UnitFilter struct {
 	Parent       ident.ID  // only the children of this unit
 	Owner        string    // user:<name> or session:<name>
 	Labels       []string  // only units with every one of these labels
+	Page         string    // only units whose pages name this page id
 }
 
 // Match reports whether f selects s.
@@ -1172,6 +1190,9 @@ func (f UnitFilter) Match(s UnitState) bool {
 		if !slices.Contains(s.Labels, l) {
 			return false
 		}
+	}
+	if f.Page != "" && !slices.Contains(s.Pages, f.Page) {
+		return false
 	}
 	if f.Busy {
 		_, working := s.CurrentWorker()
@@ -1248,7 +1269,7 @@ type UnitStore interface {
 	UnitByIssue(connection, issueID string) (UnitState, bool) // by the tracker's own id
 	UnitByLog(log ident.ID) (UnitState, bool)                 // by its work log's channel id (the newest unit's, should two hold it)
 	// List selects by project, connection, statuses, dispatch, reference, gone, lane, parent,
-	// owner, labels, updated since, and busy.
+	// owner, labels, page, updated since, and busy.
 	List(f UnitFilter) []UnitState
 	Events(unit ident.ID, afterSeq int64, limit int) []UnitEvent
 }

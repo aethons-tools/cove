@@ -39,6 +39,7 @@ type Units struct {
 	signals  signal.Bus        // nil: the poll alone
 	briefs   SpecBriefer       // adds the unit's specs to its brief (nil: none)
 	logs     WorkLogs          // a unit's work log, for a native brief (nil: none)
+	pages    Pages             // the book pages a unit names, for a native brief (nil: each by its id)
 	log      *slog.Logger
 	now      func() time.Time // the clock (a test's fake)
 	settle   time.Duration    // how long a burst of unit signals gathers; 0: unitSignalSettle
@@ -100,6 +101,20 @@ func (u *Units) SetLogs(l WorkLogs) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.logs = l
+}
+
+// Pages reads the book pages a unit names, for a native project's ticket
+// session's brief (satisfied by jam.BookPages).
+type Pages interface {
+	UnitPages(ctx context.Context, project string, ids []string) ([]jam.UnitPage, error)
+}
+
+// SetPages has the Requisitioner name a native unit's brief's pages by
+// their titles, read through p.
+func (u *Units) SetPages(p Pages) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.pages = p
 }
 
 // Commenter reads an issue's comments, for a ticket session's brief

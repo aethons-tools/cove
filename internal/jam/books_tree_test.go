@@ -225,3 +225,29 @@ func TestReadTree(t *testing.T) {
 		t.Error("start.md not found")
 	}
 }
+
+// UnitPages names each id a page has by its book and title, in the ids'
+// order, and keeps an id that names no page, as it does every id of a
+// project with no books on the block model.
+func TestUnitPages(t *testing.T) {
+	f := newTreeFixture(t)
+	ctx := context.Background()
+	got, err := BookPages{Trees: f.books}.UnitPages(ctx, string(f.project.ID), []string{"pgone", treeStartID})
+	want := []UnitPage{{ID: "pgone"}, {ID: treeStartID, Folder: "help", Title: "Start"}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("pages = %+v (%v), want %+v", got, err, want)
+	}
+	if got[0].Named() || !got[1].Named() {
+		t.Errorf("Named = %v, %v; want false, true", got[0].Named(), got[1].Named())
+	}
+	for name, trees := range map[string]books.TreeStore{"no book set": f.books, "no store": nil} {
+		got, err := UnitPages(ctx, trees, "prj_none", []string{treeStartID})
+		if err != nil || !reflect.DeepEqual(got, []UnitPage{{ID: treeStartID}}) {
+			t.Errorf("%s: pages = %+v (%v), want %s by its id", name, got, err, treeStartID)
+		}
+	}
+	marks := newReqFixture(t) // its books are on the marks model
+	if got, err := UnitPages(ctx, marks.books, string(marks.project.ID), []string{"p1"}); err != nil || !reflect.DeepEqual(got, []UnitPage{{ID: "p1"}}) {
+		t.Errorf("marks: pages = %+v (%v), want p1 by its id", got, err)
+	}
+}
