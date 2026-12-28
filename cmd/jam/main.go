@@ -2746,7 +2746,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			// An unknown name is dropped here: prConn stays "", so a GitHub
 			// or GitLab tracker's own connection reads its pull requests. A
 			// known one neither github nor gitlab is skipped, with a warning,
-			// in adapterSet.wants.
+			// in prWatcherSet.wants.
 			prConn, _ = st.LookupName(ident.Connection, dc.PullRequests)
 		}
 		// The legacy block runs through the same per-project path as a

@@ -62,8 +62,9 @@ if ! jq -e 'all(.pages[]; (.id | type == "string" and length > 0) and (.doc | ty
 fi
 
 # Every file is base64, as jam decodes it: one that isn't leaves jam with no
-# manual to serve.
-if ! jq -e '(.files // {}) | type == "object" and all(.[]; type == "string" and (length % 4 == 0) and test("^[A-Za-z0-9+/]*={0,2}$"))' "$tmp/book.json" >/dev/null 2>&1; then
+# manual to serve. \A and \z anchor on the whole string: ^ and $ match at a
+# line break too, so they would pass "AAA\n".
+if ! jq -e '(.files // {}) | type == "object" and all(.[]; type == "string" and (length % 4 == 0) and test("\\A[A-Za-z0-9+/]*={0,2}\\z"))' "$tmp/book.json" >/dev/null 2>&1; then
   skip "the help export is not a valid export (a file that isn't base64)"
 fi
 

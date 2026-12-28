@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/aethons-tools/cove/internal/codehost"
@@ -146,6 +148,41 @@ func TestCommitCIReadsPages(t *testing.T) {
 		}
 		if _, err := c.CommitStatuses(ctx, "acme/app", sha); !errors.Is(err, codehost.ErrCIUnreadable) || errors.Is(err, codehost.ErrNoPullRequest) {
 			t.Errorf("statuses on a %d = %v, want ErrCIUnreadable alone", code, err)
+		}
+	}
+}
+
+// roundTrip is an http.RoundTripper from a func.
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// TestNextPageStaysOnTheAPIHost pins the paging guard: a Link rel="next"
+// off the API host, or on a host that only starts like it, is never
+// followed, so the token doesn't go with it.
+func TestNextPageStaysOnTheAPIHost(t *testing.T) {
+	const sha = "abc1234abc1234abc1234abc1234abc1234abc12"
+	for _, next := range []string{
+		"https://evil.example/steal?page=2",
+		"https://api.github.com.evil.example/steal?page=2",
+	} {
+		var seen []string
+		httpc := &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+			seen = append(seen, r.URL.String())
+			if r.URL.Host != "api.github.com" {
+				t.Errorf("followed a next link off the API host: %s (token %q)", r.URL, r.Header.Get("Authorization"))
+			}
+			h := http.Header{"Content-Type": {"application/json"}, "Link": {"<" + next + `>; rel="next"`}}
+			body := `{"check_runs":[{"name":"c0","status":"completed","conclusion":"success"}]}`
+			return &http.Response{StatusCode: http.StatusOK, Header: h, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+		})}
+		c, err := codehost.NewGitHub("tok", httpc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		runs, err := c.CheckRuns(context.Background(), "acme/app", sha)
+		if err != nil || len(runs) != 1 || len(seen) != 1 {
+			t.Errorf("next %s: check runs = %+v, %v after %q; want the first page alone", next, runs, err, seen)
 		}
 	}
 }

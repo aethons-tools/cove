@@ -278,6 +278,9 @@ func TestTitlebarManualFollowsManual(t *testing.T) {
 			if served := rec.Code == http.StatusOK; served != tc.want {
 				t.Fatalf("/app/manual/ = %d, want served %v", rec.Code, tc.want)
 			}
+			if body := strings.TrimSpace(rec.Body.String()); !tc.want && body != "The manual isn't built into this Jam." {
+				t.Errorf("/app/manual/ not served: body %q, want the not-built message", body)
+			}
 			if got := manualOf(m); got != tc.want {
 				t.Errorf("Manual = %v, want %v", got, tc.want)
 			}

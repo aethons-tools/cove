@@ -35,7 +35,8 @@ Read and write the issue on the project's board: with the `item_read`,
 `item_edit`, and `item_move` tools when your session has them and your context
 names a key prefix (Jam's own units — never the Linear MCP or API, or `gh`
 issues, for those), else through your session's connections to its tracker
-(the Linear MCP or API, or `gh` for GitHub Issues).
+(the Linear MCP or API, or `gh` for GitHub Issues). A ticket session reads the
+issue but never moves it with `item_move`: it moves it with `report`.
 
 ## Procedure
 
@@ -51,8 +52,10 @@ issues, for those), else through your session's connections to its tracker
    unrelated fixes you notice; capture those as new issues via board-intake.
 6. **Finish**: push the branch and open the PR against main (one PR per issue),
    and link it on the issue. A ticket session reports `in-review` with the PR and
-   follows it to merge. On Jam's own units, a collaborator links it by posting
-   the PR URL to the unit's work log (`send` to `work:<key>`).
+   follows it to merge. On Jam's own units, a collaborator making a direct fix
+   links it by posting the PR URL to the unit's work log (`send` to
+   `work:<key>`); in the attended loop, board-attend's move to in-review
+   carries it.
 
 ## When you hit a wall
 
