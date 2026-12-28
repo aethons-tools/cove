@@ -83,6 +83,13 @@ describe("the rail pane", () => {
     expect(await screen.findByRole("button", { name: "New session" })).toBeInTheDocument();
   });
 
+  it("keeps the Work section and Me's work logs, having no Work tab", async () => {
+    mount(undefined, { "GET /app/user/api/rail": json({ ...rail, me: [...rail.me, row(CHN_LOG, "ACME-42", { kind: "work" })] }) });
+    const me = await screen.findByRole("list", { name: "Me" });
+    expect(within(me).getByText("ACME-42")).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Work" })).getByText("ACME-42")).toBeInTheDocument();
+  });
+
   it("a Me row shows its session's state or its kind, the needs-you dot, and its unread", async () => {
     mount();
     const ada = await meRow(/Ada/);

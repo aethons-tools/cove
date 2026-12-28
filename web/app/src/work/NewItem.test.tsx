@@ -1,20 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { server } from "../test/server";
-import { boot, renderApp } from "../test/render";
+import { useState } from "react";
+import { MantineProvider } from "@mantine/core";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryRouter, RouterProvider } from "react-router";
+import { theme } from "../theme";
+import { NewItem } from "./NewItem";
 import { POLL_MS } from "../api/client";
-import type { RailResponse, TreeBooksView, WorkList, WorkUnit } from "../api/types";
+import type { TreeBooksView, WorkList, WorkUnit } from "../api/types";
 
 // jsdom has no scrollIntoView, which a Select's dropdown calls.
 Element.prototype.scrollIntoView ??= () => {};
 
-const rail: RailResponse = {
-  unreadTotal: 0, agents: [], history: [], work: [],
-  me: [{ id: "chn_general", label: "general", kind: "room", project: "acme", needsYou: false, phase: "live", unread: 0, openAsks: 0, lastSeq: 1,
-    selected: false, mission: "", session: "", ssh: false, sessionView: "" }],
-};
 const made: WorkUnit = {
   id: "wrk_acme43", key: "ACME-43", title: "Retry once", body: "", url: "", log: "", project: "acme", state: "", status: "backlog", gone: "", seq: 1,
   own: true, priority: 0, labels: [], owner: "", lane: "", blockers: [], children: [], workers: [], pullRequests: [], pages: [],
@@ -27,12 +27,11 @@ const books: TreeBooksView = {
   pages: [{ id: "p1", book: "help", title: "Signing in" }],
 };
 
-// serve answers the rail, the projects' units and books, and item_create (refuse: a
+// serve answers the projects' units and books, and item_create (refuse: a
 // 422 saying so); it returns the requests, by project.
 function serve(refuse = "") {
   const created: { project: string; body: unknown }[] = [];
   server.use(
-    http.get("/app/user/api/rail", () => HttpResponse.json(rail)),
     http.get("/app/user/api/projects/:p/work", () => HttpResponse.json(items)),
     http.get("/app/user/api/projects/:p/books", ({ params }) => HttpResponse.json({ ...books, project: String(params.p) })),
     http.post("/app/user/api/projects/:p/work", async ({ request, params }) => {
@@ -41,30 +40,39 @@ function serve(refuse = "") {
       return HttpResponse.json(made, { status: 201 });
     }),
     http.get("/app/user/api/work/*", () => HttpResponse.json(made)),
-    http.get("/app/user/api/conversations/:c", () => HttpResponse.json({ error: "no such conversation", code: "not_found" }, { status: 404 })),
   );
   return created;
 }
 
-describe("the rail's New item", () => {
-  it("is under Work, even with no work rows, for a member of a project", async () => {
-    serve();
-    renderApp({ ...boot, projects: ["acme"] });
-    expect(await screen.findByRole("button", { name: "New item" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Work" })).toBeInTheDocument();
-  });
+// Host opens the form from a New item button, as the Work tab does.
+function Host({ projects }: { projects: string[] }) {
+  const [opened, setOpened] = useState(false);
+  return (
+    <>
+      <button onClick={() => setOpened(true)}>New item</button>
+      <NewItem projects={projects} opened={opened} onClose={() => setOpened(false)} />
+    </>
+  );
+}
 
-  it("isn't there for one in no project", async () => {
-    serve();
-    renderApp(boot);
-    await screen.findByRole("list", { name: "Me" });
-    expect(screen.queryByRole("button", { name: "New item" })).toBeNull();
-  });
+// show renders Host at /app/user/ and returns its router.
+function show(projects: string[]) {
+  const router = createMemoryRouter([{ path: "*", element: <Host projects={projects} /> }], { initialEntries: ["/app/user/"] });
+  render(
+    <MantineProvider theme={theme} env="test">
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    </MantineProvider>,
+  );
+  return { router };
+}
 
+describe("New item", () => {
   it("creates a unit with item_create and opens its page", async () => {
     const created = serve();
     const user = userEvent.setup();
-    const { router } = renderApp({ ...boot, projects: ["acme"] });
+    const { router } = show(["acme"]);
     await user.click(await screen.findByRole("button", { name: "New item" }));
     const form = await screen.findByRole("dialog", { name: "New item" });
     // One project: no project to pick.
@@ -85,7 +93,7 @@ describe("the rail's New item", () => {
     const why = "project beta has no key-prefix in its work block, so Jam can't key a new unit: an operator sets work.key-prefix first";
     const created = serve(why);
     const user = userEvent.setup();
-    const { router } = renderApp({ ...boot, projects: ["acme", "beta"] });
+    const { router } = show(["acme", "beta"]);
     await user.click(await screen.findByRole("button", { name: "New item" }));
     const form = await screen.findByRole("dialog", { name: "New item" });
     await user.click(within(form).getByRole("combobox", { name: "Project" }));
@@ -107,7 +115,7 @@ describe("the rail's New item", () => {
         return HttpResponse.json(books);
       }));
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-      renderApp({ ...boot, projects: ["acme"] });
+      show(["acme"]);
       await user.click(await screen.findByRole("button", { name: "New item" }));
       const form = await screen.findByRole("dialog", { name: "New item" });
       await user.type(within(form).getByRole("combobox", { name: "Pages" }), "sign");
@@ -122,7 +130,7 @@ describe("the rail's New item", () => {
   it("drops the pages picked in one project when it switches to another", async () => {
     const created = serve();
     const user = userEvent.setup();
-    renderApp({ ...boot, projects: ["acme", "beta"] });
+    show(["acme", "beta"]);
     await user.click(await screen.findByRole("button", { name: "New item" }));
     const form = await screen.findByRole("dialog", { name: "New item" });
     await user.type(within(form).getByRole("textbox", { name: "Title" }), "Retry once");

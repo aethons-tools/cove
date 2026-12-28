@@ -63,8 +63,8 @@ describe("the conversation view", () => {
     await waitFor(() => expect(reads).toEqual([2]));
   });
 
-  it("names the conversation's kind: DM, group, room, or work", async () => {
-    for (const [kind, shown] of [["dm", "test · DM"], ["group", "test · group"], ["room", "test · room"], ["work", "test · work"]] as const) {
+  it("names the conversation's kind: DM, group, or room", async () => {
+    for (const [kind, shown] of [["dm", "test · DM"], ["group", "test · group"], ["room", "test · room"]] as const) {
       serve(conv({ kind, channelId: `chn_${kind}` }));
       const { unmount } = renderApp(boot, `/app/user/c/chn_${kind}`);
       expect(await screen.findByText(shown)).toBeInTheDocument();
