@@ -61,6 +61,13 @@ const (
 // MaxUnitPages is the most book pages a unit names (work-unit-stream.md#the-state).
 const MaxUnitPages = 20
 
+// MaxUnitPageIDBytes is the longest page id a unit names.
+const MaxUnitPageIDBytes = 32
+
+// unitPageID matches a page id a unit names: p, then lowercase letters and
+// digits, at most MaxUnitPageIDBytes in all.
+var unitPageID = regexp.MustCompile(fmt.Sprintf(`^p[0-9a-z]{1,%d}$`, MaxUnitPageIDBytes-1))
+
 // GoneReason is why a unit's issue can't be read in scope ("" = it can).
 type GoneReason string
 
@@ -1167,8 +1174,15 @@ func checkUnitFields(id ident.ID, key string, project ident.ID, c UnitChecks, pa
 		}
 	}
 	// A page id that names no page stays: a page can go, and its id with it.
-	if pages != nil && len(*pages) > MaxUnitPages {
-		return refuse("%d pages: a unit names at most %d", len(*pages), MaxUnitPages)
+	if pages != nil {
+		if len(*pages) > MaxUnitPages {
+			return refuse("%d pages: a unit names at most %d", len(*pages), MaxUnitPages)
+		}
+		for _, id := range *pages {
+			if !unitPageID.MatchString(id) {
+				return refuse("page %.40q isn't a page id: p, then at most %d lowercase letters and digits", id, MaxUnitPageIDBytes-1)
+			}
+		}
 	}
 	return nil
 }
@@ -1188,6 +1202,7 @@ type UnitFilter struct {
 	Owner        string    // user:<name> or session:<name>
 	Labels       []string  // only units with every one of these labels
 	Page         string    // only units whose pages name this page id
+	Limit        int       // at most this many units, the oldest (<= 0: all); Match ignores it
 }
 
 // Match reports whether f selects s.

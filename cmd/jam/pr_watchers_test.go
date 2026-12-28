@@ -23,16 +23,18 @@ import (
 // until their context ends.
 type watcherKit struct {
 	s      *prWatcherSet
+	gates  *codehost.Gates // the gates the set shares with the trackers
 	mu     sync.Mutex
 	starts []prStart // each PR watcher started, in order
 	opened []string  // the connections opened, in order
 	urls   map[string]string
 }
 
-// prStart is a PR watcher's start: its connection, its client and its
-// projects, until ctx ends.
+// prStart is a PR watcher's start: its connection, its gate, its client
+// and its projects, until ctx ends.
 type prStart struct {
 	conn     string
+	gate     *codehost.Gate
 	prs      prReader
 	projects func() []ident.ID
 	ctx      context.Context
@@ -53,7 +55,8 @@ func (r prRunner) Run(ctx context.Context) {
 
 // newWatcherKit is a watcher set over conns, live, by id.
 func newWatcherKit(conns ...jam.Connection) *watcherKit {
-	k := &watcherKit{s: newPRWatcherSet(nil, nil), urls: map[string]string{}}
+	gates := &codehost.Gates{}
+	k := &watcherKit{s: newPRWatcherSet(gates, nil), gates: gates, urls: map[string]string{}}
 	byID := map[ident.ID]jam.Connection{}
 	for _, c := range conns {
 		c.Status = jam.StatusLive
@@ -69,8 +72,8 @@ func newWatcherKit(conns ...jam.Connection) *watcherKit {
 		}
 		return codehost.NewGitHub("tok", nil)
 	}
-	k.s.watcher = func(c jam.Connection, _ *codehost.Gate, prs prReader, projects func() []ident.ID, _ func() time.Duration) loopRunner {
-		return prRunner{k: k, start: prStart{conn: c.Name, prs: prs, projects: projects}}
+	k.s.watcher = func(c jam.Connection, gate *codehost.Gate, prs prReader, projects func() []ident.ID, _ func() time.Duration) loopRunner {
+		return prRunner{k: k, start: prStart{conn: c.Name, gate: gate, prs: prs, projects: projects}}
 	}
 	return k
 }
@@ -142,6 +145,13 @@ func TestPRWatcherSetFollowsBlocks(t *testing.T) {
 		}
 		if p := by["gh"]; !slices.Equal(p.projects(), []ident.ID{"pid_a"}) {
 			t.Errorf("the pull-requests connection's watcher = %+v", p)
+		}
+		// Each watcher waits on its connection's gate, the one the
+		// connection's trackers share.
+		for name, id := range map[string]string{"repo": "con_repo", "gh": "con_gh"} {
+			if g := by[name].gate; g == nil || g != k.gates.For(id) {
+				t.Errorf("the %s watcher's gate = %p, want the shared gate %p", name, g, k.gates.For(id))
+			}
 		}
 		// Another project on gh: the same watcher reads both.
 		other := prsBlock("pid_b", "con_gh")

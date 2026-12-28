@@ -50,6 +50,9 @@ describe("TreeEditor", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add row after" }));
     fireEvent.click(screen.getByRole("button", { name: "Insertion: show the diff" }));
     expect(scroll.contains(screen.getByRole("dialog", { name: "Added row" }))).toBe(false);
+    // Scrolling the document would leave the window off its change: it closes.
+    fireEvent.scroll(scroll);
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("adds a row with the toolbar, the new row without an id", () => {

@@ -1,14 +1,17 @@
 package jam
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/books/anchors"
 	"github.com/aethons-tools/cove/internal/books/tree"
+	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/signal"
 	"github.com/aethons-tools/cove/internal/signal/signaltest"
 )
@@ -247,5 +250,52 @@ func TestBooksSwitchGivesNavIDs(t *testing.T) {
 	nav := bs[0].Nav
 	if len(nav) != 2 || len(nav[1].Children) != 1 || tree.NavMissingIDs(nav) || tree.CheckNavIDs(nav) != nil {
 		t.Fatalf("nav = %+v; want every entry given its own id", nav)
+	}
+}
+
+// cancelAfterSwitchTrees is a TreeStore that cancels the run's context once
+// SwitchToTree has landed, and whose TreeBooks and SetTreeCheck refuse a
+// done context, as a database's do.
+type cancelAfterSwitchTrees struct {
+	books.TreeStore
+	cancel context.CancelFunc
+}
+
+func (c cancelAfterSwitchTrees) SwitchToTree(ctx context.Context, project string, bs []books.TreeBook, pages []tree.Page, files []books.File, requests []books.TreeRequest) error {
+	err := c.TreeStore.SwitchToTree(ctx, project, bs, pages, files, requests)
+	c.cancel()
+	return err
+}
+
+func (c cancelAfterSwitchTrees) TreeBooks(ctx context.Context, project string) ([]books.TreeBook, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return c.TreeStore.TreeBooks(ctx, project)
+}
+
+func (c cancelAfterSwitchTrees) SetTreeCheck(ctx context.Context, project string, findings []books.Finding, states map[string]status.Request) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return c.TreeStore.SetTreeCheck(ctx, project, findings, states)
+}
+
+// A signal after the switch has landed still lets it give nav ids and store
+// Check.
+func TestBooksSwitchFinishesAfterCancel(t *testing.T) {
+	f := newSwitchFixture(t, switchReq)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f.sw.Trees = cancelAfterSwitchTrees{TreeStore: f.books, cancel: cancel}
+	var logs bytes.Buffer
+	f.sw.Log = testLoggerTo(&logs)
+
+	rep, err := f.sw.Switch(ctx, "acme", true)
+	if err != nil || !rep.Switched {
+		t.Fatalf("Switch = %+v, %v; want switched", rep, err)
+	}
+	if out := logs.String(); strings.Contains(out, "level=ERROR") {
+		t.Errorf("log has an error:\n%s", out)
 	}
 }

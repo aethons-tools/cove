@@ -71,7 +71,9 @@ type BoardIssue struct {
 	Owner string `json:"owner,omitempty"`
 	// Lane is how its work is picked up: LaneAutonomous, LaneAttended, or ""
 	// for none.
-	Lane     string         `json:"lane,omitempty"`
+	Lane string `json:"lane,omitempty"`
+	// Own reports a unit of Jam's own, not a tracker-backed one.
+	Own      bool           `json:"own,omitempty"`
 	Updated  time.Time      `json:"updated"`
 	DoneAt   time.Time      `json:"doneAt"` // zero unless Role is RoleDone
 	Blockers []BoardBlocker `json:"blockers"`

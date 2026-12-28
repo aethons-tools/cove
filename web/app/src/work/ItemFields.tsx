@@ -1,8 +1,7 @@
 import { MultiSelect, Select, Stack, TagsInput, Textarea, TextInput } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
 import { apiGet, type ApiError } from "../api/client";
-import type { WorkCreate, WorkEditFields, WorkList, WorkPage, WorkUnit } from "../api/types";
-import { useBooks } from "../books/api";
+import type { TreeBooksView, WorkCreate, WorkEditFields, WorkList, WorkPage, WorkUnit } from "../api/types";
 
 // A unit's item fields as Edit and New item have them (the architecture
 // book's work-units.md#the-page): its title, body, priority, labels, pages,
@@ -93,7 +92,13 @@ export function ItemFields({ project, self, pages = [], value: v, onChange }: {
   for (const k of [v.parent, ...v.blockers]) {
     if (k && !options.some((o) => o.value === k)) options.push({ value: k, label: k });
   }
-  const books = useBooks(project);
+  // The books, for the Pages picker: read once when the form opens, not
+  // polled as useBooks is (its key, so a books view's read serves it).
+  const books = useQuery<TreeBooksView, ApiError>({
+    queryKey: ["books", project],
+    queryFn: () => apiGet<TreeBooksView>(`projects/${encodeURIComponent(project)}/books`),
+    enabled: project !== "",
+  });
   // Every page is offered by its title, under its book's; one picked already
   // stays offered when the books don't have it, by the title the unit has
   // for it, else its id.

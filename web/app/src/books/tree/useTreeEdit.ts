@@ -103,10 +103,14 @@ export function navEdit(book: string, p: NavPlace, entry: TreeNavEntry, page?: s
 
 // moveEdit is the nav edit that moves from to to in the nav shown (p): the
 // book's whole nav, with the entries of pages not in the version taken out;
-// undefined when the move can't go there or changes nothing.
+// undefined when the move can't go there or changes nothing, once those are
+// out (a page the request removes moves nowhere).
 export function moveEdit(book: string, p: Omit<NavPlace, "at">, from: NavSource, to: NavTarget): TreeEdit | undefined {
+  const live = (id: string) => p.live.has(id);
   const moved = movedNav(p.nav, from, to);
-  return moved && { op: "nav", book, nav: liveNav(moved, (id) => p.live.has(id)), ...(p.base && { base: p.base }) };
+  const nav = moved && liveNav(moved, live);
+  if (!nav || JSON.stringify(nav) === JSON.stringify(liveNav(p.nav, live))) return;
+  return { op: "nav", book, nav, ...(p.base && { base: p.base }) };
 }
 
 // draftOf is the draft of a goal page.

@@ -76,6 +76,10 @@ echo '{"pages":[]}' >"$WORK/empty.json"
 echo 'not json' >"$WORK/bad.json"
 # A file jam can't decode: jam would serve no manual.
 echo '{"pages":[{"id":"p1","title":"A","doc":{"type":"doc","content":[]}}],"files":{"img/a.png":"not base64!"}}' >"$WORK/badfile.json"
+# Base64 with a trailing line break: four characters, but jam can't decode it.
+cat >"$WORK/badfile-newline.json" <<'JSON'
+{"pages":[{"id":"p1","title":"A","doc":{"type":"doc","content":[]}}],"files":{"img/a.png":"AAA\n"}}
+JSON
 
 # A page the manual can't open by id, or can't show.
 echo '{"pages":[{"title":"A","doc":{"type":"doc","content":[]}}]}' >"$WORK/noid.json"
@@ -168,7 +172,7 @@ assert_eq "download fails, required: exit" 1 "$rc"
 assert_eq "download fails, required: out unchanged" "$before" "$(snap)"
 
 # --- bad export ---
-for f in bad empty badfile noid nodoc; do
+for f in bad empty badfile badfile-newline noid nodoc; do
   fresh
   before="$(snap)"
   run MANUAL_FILE="$WORK/$f.json" MANUAL_REQUIRED=1

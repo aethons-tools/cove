@@ -100,7 +100,15 @@ func TestPgSpecsMigration(t *testing.T) {
 // 0044_books_drop_copy_cursors.sql dropped book_sets.copy_cursors.
 func TestPgBookSetsHaveNoCopyCursors(t *testing.T) {
 	s := openPgForUnits(t)
-	var n int
+	var tables, n int
+	if err := s.Pool().QueryRow(context.Background(),
+		`SELECT count(*) FROM information_schema.tables
+		 WHERE table_schema = current_schema() AND table_name = 'book_sets'`).Scan(&tables); err != nil {
+		t.Fatal(err)
+	}
+	if tables != 1 {
+		t.Fatalf("no book_sets table in the current schema")
+	}
 	if err := s.Pool().QueryRow(context.Background(),
 		`SELECT count(*) FROM information_schema.columns
 		 WHERE table_schema = current_schema() AND table_name = 'book_sets' AND column_name = 'copy_cursors'`).Scan(&n); err != nil {
@@ -249,5 +257,223 @@ func TestPgBooksInternalPagesMigration(t *testing.T) {
 	if err := s.Pool().QueryRow(ctx, `SELECT count(*) FROM information_schema.columns
 		WHERE table_schema = current_schema() AND table_name = 'book_tree_books' AND column_name = 'internal_areas'`).Scan(&n); err != nil || n != 0 {
 		t.Errorf("book_tree_books keeps internal_areas (%d, %v)", n, err)
+	}
+}
+
+// Before 0048 Jam stored a book with no internal_areas, and a request with no
+// edits, as JSON null (Go's nil slice), not []: the migration reads both as
+// empty, and still marks another book's pages.
+func TestPgBooksInternalPagesMigrationNullLists(t *testing.T) {
+	ctx := context.Background()
+	s := openPgForUnits(t)
+	bs := NewPgBookStore(s.Pool(), bookstest.AsIs)
+	const prj = "prj_a"
+	page := func(id, book, path string) tree.Page {
+		return tree.Page{ID: id, Book: book, Path: path, Label: book + "/" + path, Title: id,
+			Doc: &tree.Node{Type: tree.TypeDoc, Content: []*tree.Node{{Type: tree.TypeHeading, Attrs: map[string]any{"id": "n" + id[1:], "level": 1},
+				Content: []*tree.Node{{Type: tree.TypeText, Text: id}}}}}}
+	}
+	if _, err := bs.Replace(ctx, prj, books.Set{Commit: "c1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := bs.SwitchToTree(ctx, prj,
+		[]books.TreeBook{{Folder: "arch", Name: "arch", Title: "Arch"}, {Folder: "help", Name: "help", Title: "Help"}},
+		[]tree.Page{page("p1", "arch", "ops/a.md"), page("p2", "help", "ops/b.md")}, nil,
+		[]books.TreeRequest{
+			{ID: "COV-1", Title: "One", Base: 1, State: books.Draft, Version: 1},
+			{ID: "COV-2", Title: "Two", Base: 1, State: books.Draft, Version: 1, Edits: []tree.Edit{
+				{Op: tree.OpAddPage, Page: "p9", Book: "help", Path: "ops/new.md", Content: page("p9", "help", "ops/new.md").Doc}}},
+		}); err != nil {
+		t.Fatal(err)
+	}
+	sql, err := migrationFiles.ReadFile("migrations/0048_books_internal_pages.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`ALTER TABLE book_tree_books ADD COLUMN internal_areas jsonb NOT NULL DEFAULT '[]'`,
+		`UPDATE book_tree_books SET internal_areas = CASE folder WHEN 'help' THEN '["ops"]'::jsonb ELSE 'null' END`,
+		`UPDATE book_tree_requests SET edits = 'null' WHERE id = 'COV-1'`,
+		string(sql),
+	} {
+		if _, err := s.Pool().Exec(ctx, q); err != nil {
+			t.Fatalf("%.60s: %v", q, err)
+		}
+	}
+	err = bs.ViewTree(ctx, prj, func(r books.TreeReader) error {
+		for book, want := range map[string]bool{"arch": false, "help": true} {
+			got, err := r.TreePages(ctx, prj, book)
+			if err != nil {
+				return err
+			}
+			if len(got) != 1 || got[0].Internal() != want {
+				t.Errorf("%s pages = %+v, want one with internal %v", book, got, want)
+			}
+		}
+		for id, want := range map[string]int{"COV-1": 0, "COV-2": 2} {
+			got, err := r.TreeRequest(ctx, prj, id)
+			if err != nil {
+				return err
+			}
+			if len(got.Edits) != want {
+				t.Errorf("%s has %d edits, want %d", id, len(got.Edits), want)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// jsonbKinds is jsonb_typeof of each books list column, by table, row and column.
+func jsonbKinds(t *testing.T, s *PostgresStore) map[string]string {
+	t.Helper()
+	rows, err := s.Pool().Query(context.Background(), `
+		SELECT 'book ' || folder || ' nav', jsonb_typeof(nav) FROM book_tree_books
+		UNION ALL SELECT 'request ' || id || ' after', jsonb_typeof(after) FROM book_tree_requests
+		UNION ALL SELECT 'request ' || id || ' edits', jsonb_typeof(edits) FROM book_tree_requests`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	got := map[string]string{}
+	for rows.Next() {
+		var col, kind string
+		if err := rows.Scan(&col, &kind); err != nil {
+			t.Fatal(err)
+		}
+		got[col] = kind
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+// The store writes an empty list (a book's nav, a request's after and edits)
+// as [], not JSON null, so SQL can read the column as an array; it still
+// reads one back as nil.
+func TestPgBooksEmptyListsAreArrays(t *testing.T) {
+	ctx := context.Background()
+	s := openPgForUnits(t)
+	bs := NewPgBookStore(s.Pool(), bookstest.AsIs)
+	const prj = "prj_a"
+	if _, err := bs.Replace(ctx, prj, books.Set{Commit: "c1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := bs.SwitchToTree(ctx, prj, []books.TreeBook{{Folder: "arch", Name: "arch", Title: "Arch"}}, nil, nil,
+		[]books.TreeRequest{{ID: "COV-1", Title: "One", Base: 1, State: books.Draft, Version: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := bs.PutBook(ctx, prj, books.TreeBook{Folder: "help", Name: "help", Title: "Help"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bs.CreateTreeRequest(ctx, prj, books.TreeRequest{ID: "COV-2", Title: "Two", Base: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bs.CreateTreeRequest(ctx, prj, books.TreeRequest{ID: "COV-3", Title: "Three", Base: 1, After: []string{"COV-2"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bs.UpdateTreeRequest(ctx, prj, "COV-3", 1, func(r *books.TreeRequest) error {
+		r.After = nil
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got := jsonbKinds(t, s)
+	if len(got) != 8 {
+		t.Fatalf("columns = %v, want 2 books and 3 requests", got)
+	}
+	for col, kind := range got {
+		if kind != "array" {
+			t.Errorf("%s holds JSON %s, want array", col, kind)
+		}
+	}
+	err := bs.ViewTree(ctx, prj, func(r books.TreeReader) error {
+		bks, err := r.TreeBooks(ctx, prj)
+		if err != nil {
+			return err
+		}
+		for _, b := range bks {
+			if b.Nav != nil {
+				t.Errorf("book %s nav = %#v, want nil", b.Folder, b.Nav)
+			}
+		}
+		reqs, err := r.TreeRequests(ctx, prj)
+		if err != nil {
+			return err
+		}
+		for _, q := range reqs {
+			if q.After != nil || q.Edits != nil {
+				t.Errorf("request %s after %#v, edits %#v, want nil", q.ID, q.After, q.Edits)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// 0052_books_lists_arrays.sql sets each books list column that holds JSON
+// null, as Jam wrote an empty list before, to [], and leaves a list as it is.
+func TestPgBooksListsArraysMigration(t *testing.T) {
+	ctx := context.Background()
+	s := openPgForUnits(t)
+	bs := NewPgBookStore(s.Pool(), bookstest.AsIs)
+	const prj = "prj_a"
+	if _, err := bs.Replace(ctx, prj, books.Set{Commit: "c1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := bs.SwitchToTree(ctx, prj, []books.TreeBook{{Folder: "arch", Name: "arch", Title: "Arch"}}, nil, nil,
+		[]books.TreeRequest{
+			{ID: "COV-1", Title: "One", Base: 1, State: books.Draft, Version: 1},
+			{ID: "COV-2", Title: "Two", Base: 1, State: books.Draft, Version: 1, After: []string{"COV-1"}},
+		}); err != nil {
+		t.Fatal(err)
+	}
+	sql, err := migrationFiles.ReadFile("migrations/0052_books_lists_arrays.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`UPDATE book_tree_books SET nav = 'null'`,
+		`UPDATE book_tree_requests SET edits = 'null'`,
+		`UPDATE book_tree_requests SET after = 'null' WHERE id = 'COV-1'`,
+		string(sql),
+	} {
+		if _, err := s.Pool().Exec(ctx, q); err != nil {
+			t.Fatalf("%.60s: %v", q, err)
+		}
+	}
+	rows, err := s.Pool().Query(ctx, `
+		SELECT 'book ' || folder || ' nav', nav::text FROM book_tree_books
+		UNION ALL SELECT 'request ' || id || ' after', after::text FROM book_tree_requests
+		UNION ALL SELECT 'request ' || id || ' edits', edits::text FROM book_tree_requests`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	want := map[string]string{
+		"book arch nav":       "[]",
+		"request COV-1 after": "[]",
+		"request COV-1 edits": "[]",
+		"request COV-2 after": `["COV-1"]`,
+		"request COV-2 edits": "[]",
+	}
+	got := map[string]string{}
+	for rows.Next() {
+		var col, v string
+		if err := rows.Scan(&col, &v); err != nil {
+			t.Fatal(err)
+		}
+		got[col] = v
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("after 0052: %v, want %v", got, want)
 	}
 }

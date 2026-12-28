@@ -32,8 +32,8 @@ of two places, and your session tells you which:
   writes through your session's connections: the Linear MCP or API for Linear,
   `gh` for GitHub Issues.
 
-If your context names neither a key prefix nor a tracker, ask a human. Never
-guess a team, repo, state, or label.
+If neither your context nor the ticket names a key prefix or a tracker, ask a
+human. Never guess a team, repo, state, or label.
 
 ## Shape the issue (the house form)
 

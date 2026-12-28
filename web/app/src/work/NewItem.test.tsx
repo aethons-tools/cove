@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { server } from "../test/server";
 import { boot, renderApp } from "../test/render";
+import { POLL_MS } from "../api/client";
 import type { RailResponse, TreeBooksView, WorkList, WorkUnit } from "../api/types";
 
 // jsdom has no scrollIntoView, which a Select's dropdown calls.
@@ -94,6 +95,28 @@ describe("the rail's New item", () => {
     expect(await within(form).findByText(why)).toBeInTheDocument();
     expect(created.map((c) => c.project)).toEqual(["beta"]);
     expect(router.state.location.pathname).toBe("/app/user/");
+  });
+
+  it("reads the books for the Pages picker once, without polling them", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      serve();
+      let reads = 0;
+      server.use(http.get("/app/user/api/projects/:p/books", () => {
+        reads++;
+        return HttpResponse.json(books);
+      }));
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      renderApp({ ...boot, projects: ["acme"] });
+      await user.click(await screen.findByRole("button", { name: "New item" }));
+      const form = await screen.findByRole("dialog", { name: "New item" });
+      await user.type(within(form).getByRole("combobox", { name: "Pages" }), "sign");
+      expect(await screen.findByRole("option", { name: "Signing in" })).toBeInTheDocument();
+      await act(async () => { await vi.advanceTimersByTimeAsync(3 * POLL_MS); });
+      expect(reads).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("drops the pages picked in one project when it switches to another", async () => {

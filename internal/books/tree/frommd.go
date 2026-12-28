@@ -28,8 +28,9 @@ func FromMarkdown(book, path, src string, ids IDs, links LinkResolver) (*Page, [
 }
 
 // FromMarkdownFile is FromMarkdown for a file of a project's old Markdown
-// books, at path in book: an image's relative src is read from the file's
-// directory (books-tree.md, "Links"). Its links stay as written.
+// books, at path in book: an image's relative src and a link's relative file
+// path are read from the file's directory and stored from the book's root
+// (books-tree.md, "Links"). Its .md links stay as written, for ResolveLinks.
 func FromMarkdownFile(book, path, src string, ids IDs) (*Page, []Problem) {
 	return fromMarkdown(book, path, src, ids, nil, true)
 }
@@ -110,7 +111,7 @@ type pendingProblem struct {
 type converter struct {
 	book, path, src string
 	ids             IDs
-	fileRelative    bool // an image's src is relative to path's directory, not the book's root
+	fileRelative    bool // relative images and file links are read from path's directory, not the book's root
 	page            *Page
 	used            map[string]bool
 	pending         []pendingProblem
@@ -754,13 +755,21 @@ func (ib *inlineBuilder) walk(in []*anchors.InlineNode, marks []Mark) {
 				title = n.Title
 			}
 			href, frag := pageHref(n.URL)
+			href, leaves := ib.c.fileLink(href)
 			attrs := map[string]any{"href": href, "title": title, "fragment": frag}
+			left := func(at *Node) {
+				if leaves {
+					ib.c.problem(at, "info", "dead-link", "the link %q leaves its book", href)
+				}
+			}
 			if len(n.Children) == 0 && n.URL == "" {
 				ib.text(ib.c.src[n.Start:n.End], marks) // a title link needs an href: keep []() as written
 				break
 			}
 			if len(n.Children) == 0 {
-				ib.inline(NewNode(TypeTitleLink, attrs), marks)
+				tl := NewNode(TypeTitleLink, attrs)
+				ib.inline(tl, marks)
+				left(tl)
 				break
 			}
 			if n.URL == "" {
@@ -771,7 +780,9 @@ func (ib *inlineBuilder) walk(in []*anchors.InlineNode, marks []Mark) {
 			ib.walk(n.Children, with(Mark{Type: MarkLink, Attrs: attrs}))
 			if ib.linked == before {
 				ib.failed = true // marks sit on text only: the link would vanish
+				break
 			}
+			left(ib.out[len(ib.out)-1])
 		case "footnoteReference":
 			ib.inline(NewNode(TypeFootnoteRef, map[string]any{"label": n.Label}), marks)
 		case "textDirective":
@@ -809,13 +820,25 @@ func (ib *inlineBuilder) walk(in []*anchors.InlineNode, marks []Mark) {
 	}
 }
 
-// from is the path a relative image is read from: the file's for
-// FromMarkdownFile, the book's root otherwise.
+// from is the path a relative image or file link is read from: the file's
+// for FromMarkdownFile, the book's root otherwise.
 func (c *converter) from() string {
 	if c.fileRelative {
 		return c.path
 	}
 	return ""
+}
+
+// fileLink is the href stored for a link written href: a relative file path
+// read from the file's directory is rebased to the book's root for
+// FromMarkdownFile (FileHrefFromRoot), and any other href is kept as written.
+// A file path that leaves the book is kept as written, and leaves says so.
+func (c *converter) fileLink(href string) (stored string, leaves bool) {
+	stored, leaves = FileHrefFromRoot(c.from(), href)
+	if !c.fileRelative {
+		return href, leaves
+	}
+	return stored, leaves
 }
 
 // pageHref splits a page: href whose fragment isn't a node id into the page

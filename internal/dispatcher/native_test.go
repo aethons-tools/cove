@@ -1,8 +1,10 @@
 package dispatcher
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -138,12 +140,16 @@ func (f unitSpecs) Request(context.Context, string, string) (books.Request, erro
 
 type fakeLogs struct {
 	entries map[ident.ID][]LogEntry
+	err     error
 	n       []int
 }
 
-func (f *fakeLogs) Recent(u jam.UnitState, n int) []LogEntry {
+func (f *fakeLogs) Recent(u jam.UnitState, n int) ([]LogEntry, error) {
 	f.n = append(f.n, n)
-	return f.entries[u.ID]
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.entries[u.ID], nil
 }
 
 // fakePages titles the pages in titles; an id not in it names no page.
@@ -233,6 +239,26 @@ func TestNativeBriefPagesUnread(t *testing.T) {
 	}
 	if p := rig.r.specs[0].Prompt; !strings.Contains(p, "**Pages:** `p7`, `p8`") {
 		t.Fatalf("prompt:\n%s", p)
+	}
+}
+
+// A brief whose work log can't be read leaves the log out, and says so in
+// a warning.
+func TestNativeBriefLogUnread(t *testing.T) {
+	rig := newNativeRig(t)
+	var logged bytes.Buffer
+	rig.u.log = slog.New(slog.NewTextHandler(&logged, nil))
+	rig.own(projAcme, jam.UnitFields{Title: "logged"})
+	rig.u.SetLogs(&fakeLogs{err: errors.New("log down")})
+	rig.u.Pass(context.Background())
+	if len(rig.r.specs) != 1 {
+		t.Fatalf("raises = %d, want 1", len(rig.r.specs))
+	}
+	if p := rig.r.specs[0].Prompt; strings.Contains(p, "## Work log") {
+		t.Fatalf("prompt has a work log:\n%s", p)
+	}
+	if got := logged.String(); !strings.Contains(got, "level=WARN") || !strings.Contains(got, "log down") || !strings.Contains(got, "COV-1") {
+		t.Fatalf("log = %q, want a warning naming the unit and the error", got)
 	}
 }
 

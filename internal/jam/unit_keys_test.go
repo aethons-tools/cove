@@ -12,6 +12,7 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam/links"
+	"github.com/aethons-tools/cove/internal/kit"
 )
 
 // cutOverFixture is an sqFixture whose project acme is cut over: it has no
@@ -184,6 +185,40 @@ func TestCutOverImportedUnitTarget(t *testing.T) {
 	}
 }
 
+// A cut-over unit is still reached by a key its issue held before its
+// cutover: the key is its alias.
+func TestCutOverUnitByAlias(t *testing.T) {
+	f := newCutOverFixture(t, "ticket:*")
+	gh, err := f.store.CreateConnection(Connection{Kind: "github", Name: "gh"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := f.units.CreateRef(context.Background(), f.project.ID, &UnitRef{Connection: string(gh.ID), Key: "acme/old#7", Issue: "I_7"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log, err := f.store.CreateChannel(Channel{ProjectID: f.project.ID, Kind: SourceWork, Key: string(gh.ID) + "/acme/old#7", Label: "acme/old#7"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.units.SetUnitLog(context.Background(), u.ID, log.ID); err != nil {
+		t.Fatal(err)
+	}
+	// The issue moves repositories, then its project cuts over.
+	if _, err := f.units.Append(context.Background(), u.ID, NewUnitEvent(string(gh.ID), time.Now(), IssueObservedData{Updated: time.Now(), Key: ptrTo("acme/board#12")})); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.units.Append(context.Background(), u.ID, NewUnitEvent(UnitSourceJam, time.Now(), UnitCutoverData{Key: "acme/board#12", Status: UnitTodo})); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := f.units.UnitByKey("acme/old#7"); !ok || got.ID != u.ID {
+		t.Fatalf("UnitByKey(acme/old#7) = %s, %v; want the cut-over unit", got.ID, ok)
+	}
+	if pl := f.mustPlan(f.personal, "work:acme/old#7"); pl.Channel.ID != log.ID {
+		t.Errorf("work:acme/old#7 = %s, want the unit's log", pl.Channel.ID)
+	}
+}
+
 // A tracker project's units aren't Jam's own: the key lookup finds none of
 // them, so its lookups stay the tracker's.
 func TestOwnUnitByKeySkipsTrackerUnits(t *testing.T) {
@@ -276,5 +311,11 @@ func TestLinkMapCutOver(t *testing.T) {
 	g.ic.SetUnits(NewMemUnitStore(nil, nil))
 	if m := g.ic.LinkMap(g.ticket); m.Unit != nil || m.Tracker == nil {
 		t.Fatalf("a tracker project's map %+v", m)
+	}
+	// A tracker project whose connection isn't live has no tracker, and
+	// still no units: it isn't cut over.
+	must(t, g.store.SetProjectRequisitioner("acme", &ProjectRequisitioner{Role: "impl", MaxConcurrent: 1, Connection: "con_gone", Linear: &kit.LinearTracker{Team: "ACME"}}))
+	if m := g.ic.LinkMap(g.ticket); m.Unit != nil || m.Tracker != nil {
+		t.Fatalf("a tracker project's map with no live connection %+v", m)
 	}
 }

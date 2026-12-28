@@ -38,6 +38,7 @@ describe("a project's pages", () => {
     // The same cases as internal/jam's TestBookPageRoute.
     expect(pageSlug("Signing in")).toBe("signing-in");
     expect(pageSlug("Café — Ünïcode")).toBe("caf-n-code");
+    expect(pageSlug("İstanbul")).toBe("stanbul");
     expect(pageSlug("?!")).toBe("");
   });
 

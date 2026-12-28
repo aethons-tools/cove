@@ -95,7 +95,7 @@ func treeBooksQ(ctx context.Context, q pgQuerier, project string) ([]books.TreeB
 		if err := r.Scan(&b.Folder, &b.Name, &b.Title, &b.Label, &nav, &b.Public); err != nil {
 			return b, err
 		}
-		if err := json.Unmarshal(nav, &b.Nav); err != nil {
+		if err := readJSONList(nav, &b.Nav); err != nil {
 			return b, fmt.Errorf("nav: %w", err)
 		}
 		return b, nil
@@ -299,10 +299,10 @@ func treeRequestsQ(ctx context.Context, q pgQuerier, project, id, unit string) (
 			return t, err
 		}
 		t.State = books.State(state)
-		if err := json.Unmarshal(after, &t.After); err != nil {
+		if err := readJSONList(after, &t.After); err != nil {
 			return t, fmt.Errorf("request %s after: %w", t.ID, err)
 		}
-		if err := json.Unmarshal(edits, &t.Edits); err != nil {
+		if err := readJSONList(edits, &t.Edits); err != nil {
 			return t, fmt.Errorf("request %s edits: %w", t.ID, err)
 		}
 		if check != nil {
@@ -408,9 +408,30 @@ func (s *PgBookStore) CreateBookSet(ctx context.Context, project string) error {
 	return nil
 }
 
+// jsonList is list as JSON, [] when it is empty: json.Marshal writes a nil
+// slice as null, which SQL reading the column as an array can't take.
+func jsonList[T any](list []T) ([]byte, error) {
+	if list == nil {
+		list = []T{}
+	}
+	return json.Marshal(list)
+}
+
+// readJSONList reads a list jsonList wrote into list, an empty one as nil, as
+// the TreeReader answers it.
+func readJSONList[T any](data []byte, list *[]T) error {
+	if err := json.Unmarshal(data, list); err != nil {
+		return err
+	}
+	if len(*list) == 0 {
+		*list = nil
+	}
+	return nil
+}
+
 // putBookTx is the book's settings and nav written in tx.
 func putBookTx(ctx context.Context, tx pgx.Tx, project string, b books.TreeBook) error {
-	nav, err := json.Marshal(b.Nav)
+	nav, err := jsonList(b.Nav)
 	if err != nil {
 		return err
 	}
@@ -484,11 +505,11 @@ func (s *PgBookStore) CreateTreeRequest(ctx context.Context, project string, r b
 
 // insertTreeRequestTx writes r's row (not its findings).
 func insertTreeRequestTx(ctx context.Context, tx pgx.Tx, project string, r books.TreeRequest) error {
-	after, err := json.Marshal(r.After)
+	after, err := jsonList(r.After)
 	if err != nil {
 		return err
 	}
-	edits, err := json.Marshal(r.Edits)
+	edits, err := jsonList(r.Edits)
 	if err != nil {
 		return err
 	}
@@ -525,11 +546,11 @@ func (s *PgBookStore) UpdateTreeRequest(ctx context.Context, project, id string,
 		if e.State != r.State && !books.CanSet(r.State, e.State) {
 			return books.ErrState
 		}
-		after, err := json.Marshal(e.After)
+		after, err := jsonList(e.After)
 		if err != nil {
 			return err
 		}
-		edits, err := json.Marshal(e.Edits)
+		edits, err := jsonList(e.Edits)
 		if err != nil {
 			return err
 		}

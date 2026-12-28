@@ -304,3 +304,25 @@ func TestMarksToTreeNavDeadLinkAndFragment(t *testing.T) {
 		t.Errorf("ValidateTree: %v", err)
 	}
 }
+
+// A nested page's relative images and file links name files from its own
+// folder in the old books; the converted page stores them from the book's
+// root, and the round trip writes them back as they were.
+func TestMarksToTreeNestedFileLinks(t *testing.T) {
+	set := treeSet("name: jam\ntitle: Jam\n", map[string]string{
+		"concepts/books.md":  "# Books\n\n![Up](../images/a.png)\n\nGet [the guide](guide.pdf), [x](../files/x.pdf?v=1#p) and [y](pics/y.png).\n",
+		"concepts/guide.pdf": "PDF", "files/x.pdf": "X", "images/a.png": "PNG", "concepts/pics/y.png": "Y",
+	})
+	ts, problems := books.MarksToTree(set, &tree.Counter{})
+	if errs := errorsOf(problems); len(errs) > 0 {
+		t.Fatalf("errors = %+v", errs)
+	}
+	p := pageAt(t, ts, "help", "concepts/books.md")
+	want := []string{"concepts/guide.pdf|", "files/x.pdf?v=1#p|", "concepts/pics/y.png|"}
+	if got := hrefs(p.Doc); !reflect.DeepEqual(got, want) {
+		t.Errorf("links = %q, want %q", got, want)
+	}
+	if got := p.Doc.Content[1].AttrString("src"); got != "images/a.png" {
+		t.Errorf("image src = %q, want images/a.png", got)
+	}
+}

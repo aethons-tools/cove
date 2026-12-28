@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -50,7 +51,7 @@ type requestEditOp struct {
 	In        string    `json:"in,omitempty" jsonschema:"not used on the block model: edit the goal pages, which hold the changes of the requests in after"`
 	Text      *string   `json:"text,omitempty" jsonschema:"page: the whole page with the request applied; change, insert: the new text (an insert ending in a line break is blocks); add-page: the page's Markdown, its title the first heading; front: the field's value as YAML, or null or left out to delete the field"`
 	Data      string    `json:"data,omitempty" jsonschema:"add-file: the file's bytes in base64, up to 10 MiB; or localPath"`
-	LocalPath string    `json:"localPath,omitempty" jsonschema:"add-file: the path of a file in your studio, up to 10 MiB, which the tool reads and sends as data; or data"`
+	LocalPath string    `json:"localPath,omitempty" jsonschema:"add-file: the absolute path of a file in your studio, up to 10 MiB, which the tool reads and sends as data; or data"`
 	Title     *string   `json:"title,omitempty" jsonschema:"fields: the new title"`
 	Changelog *string   `json:"changelog,omitempty" jsonschema:"fields: the new changelog"`
 	After     *[]string `json:"after,omitempty" jsonschema:"fields: the requests this one is written after"`
@@ -120,16 +121,14 @@ func editBody(tool string, version int, ops []requestEditOp, edits []treeEdit) (
 }
 
 // readLocalFiles is ops with each add-file op's localPath read into its data
-// (base64), or an error the agent reads: an add-file op takes exactly one of
-// data and localPath, and the file must be a regular one up to Jam's file
-// cap (tree.MaxFileSize).
+// (base64), or an error the agent reads: an add-file op takes at most one of
+// data and localPath, and the file must be a regular one, named by an
+// absolute path, up to Jam's file cap (tree.MaxFileSize). Jam decides
+// whether an empty file will do, whichever way it came.
 func readLocalFiles(tool string, ops []requestEditOp) ([]requestEditOp, error) {
 	var out []requestEditOp
 	for i, op := range ops {
 		if op.LocalPath == "" {
-			if op.Op == "add-file" && op.Data == "" {
-				return nil, fmt.Errorf("%s: op %d (add-file) needs data or localPath", tool, i+1)
-			}
 			continue
 		}
 		if op.Op != "add-file" {
@@ -154,21 +153,30 @@ func readLocalFiles(tool string, ops []requestEditOp) ([]requestEditOp, error) {
 	return out, nil
 }
 
-// readLocalFile reads the regular file at path, refusing one over
-// tree.MaxFileSize before reading it.
+// readLocalFile reads the regular file at the absolute path, refusing one
+// over tree.MaxFileSize before reading it. It checks the file before opening
+// it, so a FIFO or a device doesn't hang the tool. A relative path would
+// resolve against the MCP server's working directory, not the session's
+// shell, so it is refused.
 func readLocalFile(path string) ([]byte, error) {
-	f, err := os.Open(path)
+	if !filepath.IsAbs(path) {
+		return nil, fmt.Errorf("localPath %s: not an absolute path", path)
+	}
+	st, err := os.Stat(path)
 	if err != nil {
 		return nil, fmt.Errorf("localPath %s: %w", path, err)
 	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil || !st.Mode().IsRegular() {
+	if !st.Mode().IsRegular() {
 		return nil, fmt.Errorf("localPath %s: not a regular file", path)
 	}
 	if st.Size() > tree.MaxFileSize {
 		return nil, fmt.Errorf("localPath %s: the file is over %d MiB", path, tree.MaxFileSize>>20)
 	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("localPath %s: %w", path, err)
+	}
+	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, tree.MaxFileSize+1))
 	if err != nil {
 		return nil, fmt.Errorf("localPath %s: %w", path, err)
@@ -209,7 +217,7 @@ const editOps = "A page is named by its id, as book_pages lists it. " +
 	"{op: front, page, field, text} sets a front-matter field to text, a YAML value, or deletes it when text is null or left out; " +
 	"{op: drop, node} takes the spec's edits on a node out, and {op: drop, book} its nav edit for the book; " +
 	"{op: add-page, book, text} adds a page to book (its folder), its title the first heading of text; {op: remove-page, page}; " +
-	"{op: add-file, path, data (base64)} or {op: add-file, path, localPath}, a file in your studio the tool reads and sends as data, path folder first; {op: fields, title?, changelog?, after?}. " +
+	"{op: add-file, path, data (base64)} or {op: add-file, path, localPath}, the absolute path of a file in your studio the tool reads and sends as data, path folder first; {op: fields, title?, changelog?, after?}. " +
 	"Edits go by node id: insert {page, parent, after, content}, delete {page, node}, move {page, node, parent, after}, text {page, node, now}, attrs {page, node, attrs}, add-page {book, content}, " +
 	"and nav {book, nav}, which sets a book's whole nav when the request lands (base may be left out: Jam fills it). " +
 	"A page has no path: its place is its book's nav, so a page moves by a nav edit. A page the request adds goes last in its book's nav at landing unless a nav edit places it."

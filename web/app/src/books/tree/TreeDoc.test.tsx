@@ -123,8 +123,12 @@ describe("TreeDoc", () => {
     expect(r.container.querySelector("a")).toBeNull();
     r.unmount();
     const d = draw(page(para("n2", tl("old.md"))));
-    expect(d.container.querySelector("article")?.textContent).toBe("old.md");
+    expect(d.container.querySelector("span.broken-link")?.textContent).toBe("old.md");
     expect(d.container.querySelector("a")).toBeNull();
+    d.unmount();
+    const u = draw(page(para("n2", tl("https://example.com/"))));
+    expect(u.container.querySelector("article")?.textContent).toBe("https://example.com/");
+    expect(u.container.querySelector(".broken-link")).toBeNull();
   });
 
   it("shows a soft break as a space", () => {
@@ -349,9 +353,9 @@ describe("TreeDoc", () => {
     });
   });
 
-  it("links a book file relative to the page's folder as a download", () => {
+  it("links a book file from the book's root as a download, wherever the page is", () => {
     const link = (href: string) => text("file", { type: "link", attrs: { href, title: null } });
-    const sub = { ...page(para("n1", link("../attachments/x.html"), link("y.pdf?a=1#b"), link("#top"))), path: "inbox/composer.md" };
+    const sub = { ...page(para("n1", link("attachments/x.html"), link("inbox/y.pdf?a=1#b"), link("#top"), link("../out.pdf"))), path: "inbox/composer.md" };
     const { container } = draw(sub);
     const a = [...container.querySelectorAll("a")];
     expect(a[0]!.getAttribute("href")).toBe("/files/attachments/x.html");
@@ -359,6 +363,7 @@ describe("TreeDoc", () => {
     expect(a[0]!.getAttribute("download")).toBe("x.html");
     expect(a[1]!.getAttribute("href")).toBe("/files/inbox/y.pdf");
     expect(a[2]!.getAttribute("href")).toBe("#top");
+    expect(a[3]!.classList.contains("book-download")).toBe(false);
   });
 
   it("shows a relative .md link as broken: it names no page", () => {

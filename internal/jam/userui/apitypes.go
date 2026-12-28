@@ -272,6 +272,9 @@ type WorkEditFields struct {
 type WorkMove struct {
 	Status string `json:"status"`
 	Note   string `json:"note,omitempty"`
+	// ID, when given, makes a retry append and post nothing more: the move's
+	// event and its note's work log entry take ids made from it.
+	ID string `json:"id,omitempty"`
 }
 
 // WorkList is GET /app/user/api/projects/{project}/work?status=&lane=&parent=&owner=&label=&page=&text=
@@ -1042,6 +1045,7 @@ type StatusTicket struct {
 	Labels   []string        `json:"labels"`
 	Owner    string          `json:"owner"`   // user:<name> or session:<name>; "" for none
 	Lane     string          `json:"lane"`    // autonomous, attended, or "" for none
+	Own      bool            `json:"own"`     // a unit of Jam's own, not a tracker-backed one
 	WaitsOn  []string        `json:"waitsOn"` // readable reasons; empty unless blocked or waiting
 	Blockers []StatusBlocker `json:"blockers"`
 }

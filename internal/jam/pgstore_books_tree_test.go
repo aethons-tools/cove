@@ -40,3 +40,19 @@ func TestPgPageAliasesMigration(t *testing.T) {
 		}
 	})
 }
+
+// 0050_books_page_relative_file_links.sql marks the projects already on the
+// block model; MoveFileLinksToRoot moves their file links once.
+func TestPgFileLinksMigration(t *testing.T) {
+	s := openPgForUnits(t)
+	bookstest.RunFileLinks(t, func(t *testing.T) bookstest.FileLinkStores {
+		if err := s.TruncateAllForTest(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		return NewPgBookStore(s.Pool(), bookstest.AsIs)
+	}, func(t *testing.T, _ bookstest.FileLinkStores, project string) {
+		if _, err := s.Pool().Exec(context.Background(), `UPDATE book_sets SET page_relative_file_links = true WHERE project_id = $1`, project); err != nil {
+			t.Fatal(err)
+		}
+	})
+}

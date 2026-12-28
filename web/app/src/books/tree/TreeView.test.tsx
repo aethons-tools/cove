@@ -136,6 +136,23 @@ describe("the Books view on a tree project", () => {
     expect(await screen.findByText("Nothing here.")).toBeInTheDocument();
   });
 
+  it("opens a path in the book before a page of another book whose id it is", async () => {
+    const start = { id: "start", book: "architecture", path: "other.md", label: "arch/other", title: "Other" };
+    serveTree({ view: { ...treeView, pages: [...treeView.pages, start] } });
+    const { router } = open("/app/user/p/jam/books/help/start");
+    await screen.findByText("Old words.");
+    expect(router.state.location.pathname).toBe("/app/user/p/jam/books/help/p2/start");
+  });
+
+  it("shows a failed path lookup as an error, not as not found", async () => {
+    serveTree();
+    server.use(http.get("/app/user/api/projects/jam/books/:book/aliases/*", () =>
+      HttpResponse.json({ error: "the store is down", code: "internal" }, { status: 500 })));
+    open("/app/user/p/jam/books/help/old/start");
+    expect(await screen.findByText(/the store is down/)).toBeInTheDocument();
+    expect(screen.queryByText("Nothing here.")).toBeNull();
+  });
+
   it("rewrites a stale or missing slug, and a page in another book, to the page's route", async () => {
     serveTree();
     const { router, unmount } = open("/app/user/p/jam/books/help/p2/an-old-title?v=COV-1#n9");

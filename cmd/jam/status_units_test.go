@@ -264,7 +264,7 @@ func TestUnitBoardNative(t *testing.T) {
 		t.Fatalf("board = %+v; want BET-1 alone", got)
 	}
 	if i.Title != "Native" || i.URL != "/app/user/w/BET-1" || i.State != "todo" || i.Role != status.RoleTodo || i.Team != "BET" ||
-		i.Owner != "user:ann" || i.Lane != status.LaneAttended {
+		i.Owner != "user:ann" || i.Lane != status.LaneAttended || !i.Own {
 		t.Errorf("BET-1 = %+v; want the todo unit on lane attended, owned by user:ann", i)
 	}
 	if !slices.Equal(i.Pages, []string{"p1aa", "p2bb"}) {
@@ -291,6 +291,11 @@ func TestUnitBoardNoBoard(t *testing.T) {
 	f.block(t, "acme", nil)
 	if _, _, err := newUnitBoard(f.st, f.units, string(f.acme)); !errors.Is(err, userui.ErrNoBoard) {
 		t.Errorf("block removed: err = %v; want ErrNoBoard", err)
+	}
+	// Gone units alone don't keep it.
+	f.unit(t, f.acme, "COV-2", observed("Gone", "Todo", jam.UnitReady), jam.IssueGoneData{Reason: jam.GoneOutOfScope})
+	if _, _, err := newUnitBoard(f.st, f.units, string(f.acme)); !errors.Is(err, userui.ErrNoBoard) {
+		t.Errorf("block removed, only a gone unit: err = %v; want ErrNoBoard", err)
 	}
 	// Once it has units, a project keeps its board without the block.
 	f.unit(t, f.acme, "COV-1", observed("Kept", "Todo", jam.UnitReady))

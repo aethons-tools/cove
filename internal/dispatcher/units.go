@@ -85,7 +85,7 @@ func (u *Units) SetBriefs(b SpecBriefer) {
 type WorkLogs interface {
 	// Recent is the last n entries of u's work log, oldest first (none
 	// when it has no log).
-	Recent(u jam.UnitState, n int) []LogEntry
+	Recent(u jam.UnitState, n int) ([]LogEntry, error)
 }
 
 // LogEntry is one work log entry as a brief shows it.

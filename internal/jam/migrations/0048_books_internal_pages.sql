@@ -5,9 +5,17 @@
 -- a page with no front matter holds JSON null or none), open requests'
 -- added and moved pages follow (below), and the books drop internal_areas.
 -- This is the last read of a page's path for team-only content.
+--
+-- Jam wrote an empty list as JSON null, so a book with no internal_areas and
+-- a request with no edits hold null, not []: books_list reads either as [].
+CREATE OR REPLACE FUNCTION pg_temp.books_list(list jsonb) RETURNS jsonb
+    LANGUAGE sql IMMUTABLE AS $$
+    SELECT CASE WHEN jsonb_typeof(list) = 'array' THEN list ELSE '[]' END
+$$;
+
 CREATE OR REPLACE FUNCTION pg_temp.books_in_area(areas jsonb, path text) RETURNS boolean
     LANGUAGE sql IMMUTABLE AS $$
-    SELECT EXISTS (SELECT 1 FROM jsonb_array_elements_text(areas) a
+    SELECT EXISTS (SELECT 1 FROM jsonb_array_elements_text(pg_temp.books_list(areas)) a
         WHERE btrim(a, '/') <> '' AND starts_with(path, btrim(a, '/') || '/'))
 $$;
 
@@ -47,9 +55,9 @@ UPDATE book_tree_requests r SET edits = r.edits || x.extra
                            replace(replace(replace(to_jsonb(iv.value)::text, '<', '\u003c'), '>', '\u003e'), '&', '\u0026'),
                            'UTF8')), 1, 8), 'hex')) END AS edit
             FROM book_tree_requests q
-            CROSS JOIN LATERAL jsonb_array_elements(q.edits) WITH ORDINALITY ed(e, i)
+            CROSS JOIN LATERAL jsonb_array_elements(pg_temp.books_list(q.edits)) WITH ORDINALITY ed(e, i)
             LEFT JOIN book_tree_pages p ON p.project_id = q.project_id AND p.page_id = e->>'page'
-            LEFT JOIN LATERAL (SELECT a->>'book' AS book FROM jsonb_array_elements(q.edits) WITH ORDINALITY ae(a, j)
+            LEFT JOIN LATERAL (SELECT a->>'book' AS book FROM jsonb_array_elements(pg_temp.books_list(q.edits)) WITH ORDINALITY ae(a, j)
                 WHERE j < i AND a->>'op' = 'add-page' AND a->>'page' = e->>'page' ORDER BY j LIMIT 1) ad ON true
             JOIN book_tree_books b ON b.project_id = q.project_id
                 AND b.folder = COALESCE(NULLIF(e->>'book', ''), p.folder, ad.book)
@@ -62,7 +70,7 @@ UPDATE book_tree_requests r SET edits = r.edits || x.extra
               AND (e->>'op' = 'add-page'
                    OR (p.page_id IS NOT NULL AND iv.value IS DISTINCT FROM 'true')
                    OR (p.page_id IS NULL AND ad.book IS NOT NULL))
-              AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(q.edits) fe
+              AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(pg_temp.books_list(q.edits)) fe
                   WHERE fe->>'op' = 'front' AND fe->>'field' = 'internal' AND fe->>'page' = e->>'page')
             ORDER BY q.project_id, q.id, e->>'page', i) adds
           GROUP BY project_id, id) x
@@ -71,3 +79,4 @@ UPDATE book_tree_requests r SET edits = r.edits || x.extra
 ALTER TABLE book_tree_books DROP COLUMN internal_areas;
 DROP FUNCTION pg_temp.books_in_area(jsonb, text);
 DROP FUNCTION pg_temp.books_internal_front(jsonb);
+DROP FUNCTION pg_temp.books_list(jsonb);

@@ -297,11 +297,76 @@ func TestMarkdownFileImageRoundTrip(t *testing.T) {
 	}
 }
 
-// On a book page, an image's relative src is read from the book's root, so a
-// leading .. leaves the book even when it climbs back in.
-func TestBookPageImageLeavingTheBook(t *testing.T) {
+// A file of the old books reads its file links from its own folder and
+// stores them from the book's root; RelativeToFile writes them back.
+func TestMarkdownFileLinksRoundTrip(t *testing.T) {
+	md := "Get [g](guide.pdf), [x](../files/x.pdf?v=1#p), [o](../../out.pdf), [p](b.md) and [](https://x/y.pdf).\n"
+	p, probs := FromMarkdownFile("help", "concepts/page.md", md, &Counter{})
+	if len(probs) != 1 || probs[0].Code != "dead-link" || probs[0].Level != "info" || probs[0].Node == "" {
+		t.Errorf("problems = %+v; want one dead-link info for the link out of the book", probs)
+	}
+	var got []string
+	for _, n := range p.Doc.Content[0].Content {
+		if n.Type == TypeTitleLink {
+			got = append(got, n.AttrString("href"))
+		}
+		for _, m := range n.Marks {
+			if m.Type == MarkLink {
+				got = append(got, m.Attrs["href"].(string))
+			}
+		}
+	}
+	want := []string{"concepts/guide.pdf", "files/x.pdf?v=1#p", "../../out.pdf", "b.md", "https://x/y.pdf"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("hrefs = %q; want %q", got, want)
+	}
+	if got := ToMarkdown(p, MarkdownOptions{RelativeToFile: true}); got != md {
+		t.Errorf("ToMarkdown = %q; want %q", got, md)
+	}
+	if probs := RoundTrip(md, p, nil, MarkdownOptions{RelativeToFile: true}); len(probs) > 0 {
+		t.Errorf("RoundTrip: %+v", probs)
+	}
+}
+
+// On a book page, a relative path is read from the book's root, so a leading
+// .. leaves the book even when it climbs back in.
+func TestBookPagePathsLeavingTheBook(t *testing.T) {
 	p, probs := FromMarkdown("help", "a.md", "![A](../help/img/a.png)\n", &Counter{}, nil)
 	if len(probs) != 1 || probs[0].Code != "unsupported-markdown" || p.Doc.Content[0].Type != TypeHTMLBlock {
 		t.Errorf("image: %+v; want unsupported-markdown", probs)
+	}
+	p, probs = FromMarkdown("help", "a.md", "See [f](../other/f.pdf).\n", &Counter{}, nil)
+	if len(probs) != 1 || probs[0].Code != "dead-link" || probs[0].Level != "info" || probs[0].Node != p.Doc.Content[0].ID() {
+		t.Errorf("file link: %+v; want a dead-link info on its paragraph", probs)
+	}
+	if got := lastLink(t, p)["href"]; got != "../other/f.pdf" {
+		t.Errorf("href = %v; want it kept as written", got)
+	}
+}
+
+// FileHrefFromRoot reads a relative file path from the page's folder and
+// names it from the book's root; anything else stays as written.
+func TestFileHrefFromRoot(t *testing.T) {
+	for _, c := range []struct {
+		page, href, want string
+		leaves           bool
+	}{
+		{"concepts/deep/page.md", "../attachments/x.html", "concepts/attachments/x.html", false},
+		{"inbox/composer.md", "../attachments/x.html", "attachments/x.html", false},
+		{"concepts/page.md", "guide.pdf?v=1#p", "concepts/guide.pdf?v=1#p", false},
+		{"concepts/page.md", "./a%20b.pdf", "concepts/a%20b.pdf", false},
+		{"start.md", "attachments/x.html", "attachments/x.html", false},
+		{"concepts/page.md", "../../out.pdf", "../../out.pdf", true},
+		{"concepts/page.md", "b.md#s", "b.md#s", false},
+		{"concepts/page.md", "page:p9#n1", "page:p9#n1", false},
+		{"concepts/page.md", "https://x.test/y.pdf", "https://x.test/y.pdf", false},
+		{"concepts/page.md", "/abs.pdf", "/abs.pdf", false},
+		{"concepts/page.md", "#top", "#top", false},
+		{"concepts/page.md", "", "", false},
+	} {
+		got, leaves := FileHrefFromRoot(c.page, c.href)
+		if got != c.want || leaves != c.leaves {
+			t.Errorf("FileHrefFromRoot(%q, %q) = %q, %v; want %q, %v", c.page, c.href, got, leaves, c.want, c.leaves)
+		}
 	}
 }

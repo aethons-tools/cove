@@ -33,7 +33,8 @@ project's work:
   reads/writes through your session's connections (the Linear MCP or API, or
   `gh` for GitHub Issues).
 
-If your context names neither, ask a human; never guess.
+If neither your context nor the ticket names a key prefix or a tracker, ask a
+human; never guess.
 
 ## Each iteration works one attended ticket
 

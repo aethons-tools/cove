@@ -338,6 +338,11 @@ func TestCheckUnitEvent(t *testing.T) {
 		{"create: labels", create(UnitFields{Labels: many})},
 		{"too many pages", edit(UnitEditedData{Pages: &manyPages})},
 		{"create: pages", create(UnitFields{Pages: manyPages})},
+		{"page id not a page's", edit(UnitEditedData{Pages: &[]string{"p1", "n1"}})},
+		{"page id empty", edit(UnitEditedData{Pages: &[]string{""}})},
+		{"page id with capitals", edit(UnitEditedData{Pages: &[]string{"P1A"}})},
+		{"page id too long", edit(UnitEditedData{Pages: &[]string{"p" + strings.Repeat("a", MaxUnitPageIDBytes)}})},
+		{"create: page id", create(UnitFields{Pages: []string{"page one"}})},
 	}
 	for _, r := range refused {
 		if err := CheckUnitEvent(self, r.ev, c); !errors.Is(err, ErrUnitRefused) {
@@ -359,6 +364,7 @@ func TestCheckUnitEvent(t *testing.T) {
 		{"no owner", edit(UnitEditedData{Owner: ptrTo("")})},
 		{"labels at the limits", edit(UnitEditedData{Labels: ptrTo(append(make([]string, MaxUnitLabels-1), strings.Repeat("x", MaxUnitLabelBytes)))})},
 		{"pages at the limit, one naming no page", edit(UnitEditedData{Pages: ptrTo(manyPages[:MaxUnitPages])})},
+		{"page id at the limit", edit(UnitEditedData{Pages: &[]string{"p" + strings.Repeat("a", MaxUnitPageIDBytes-1)}})},
 		{"move to todo", jamEv(StatusMovedData{Status: UnitTodo})},
 		{"create", create(UnitFields{Parent: "wrk_p", Blockers: []ident.ID{"wrk_gp"}, Priority: 1, Labels: []string{"a"}, Owner: "user:ann", Lane: LaneAutonomous, Status: UnitTodo})},
 		{"tracker unit's create", created()},
@@ -451,6 +457,33 @@ func testUnitStoreNative(t *testing.T, newStore func(pub UnitPublisher) unitStor
 		}
 		if use := m.KeyPrefixUse("CO"); use.Projects != nil || use.Last != 0 {
 			t.Fatalf("KeyPrefixUse(CO) = %+v; want none", use)
+		}
+	})
+
+	t.Run("KeyPrefixUse names no project for a reference unit", func(t *testing.T) {
+		m, _, _ := fixture(t, nil)
+		if _, err := m.CreateRef(ctx, "", &UnitRef{Connection: "linear", Key: "COV-7", Issue: "uuid-7"}, true); err != nil {
+			t.Fatal(err)
+		}
+		if use := m.KeyPrefixUse("COV"); use.Projects != nil || use.Last != 7 {
+			t.Fatalf("KeyPrefixUse(COV) = %+v; want no project, 7", use)
+		}
+	})
+
+	t.Run("KeyPrefixUse names the project of each unit of an issue key", func(t *testing.T) {
+		m, prj, aet := fixture(t, nil)
+		// One issue key on two connections: the second unit doesn't hold it
+		// as its key, but its project uses the prefix all the same.
+		if _, err := m.CreateRef(ctx, prj, &UnitRef{Connection: "linear", Key: "COV-41", Issue: "uuid-41"}, false); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.CreateRef(ctx, aet, &UnitRef{Connection: "other", Key: "COV-41", Issue: "uuid-41"}, false); err != nil {
+			t.Fatal(err)
+		}
+		want := []ident.ID{prj, aet}
+		slices.Sort(want)
+		if use := m.KeyPrefixUse("COV"); !slices.Equal(use.Projects, want) || use.Last != 41 {
+			t.Fatalf("KeyPrefixUse(COV) = %+v; want %v, 41", use, want)
 		}
 	})
 
@@ -566,6 +599,37 @@ func testUnitStoreNative(t *testing.T, newStore func(pub UnitPublisher) unitStor
 		want := []string{"COV-1", "COV-2", "COV-3", "COV-4", "COV-5", "COV-6", "COV-7", "COV-8"}
 		if !slices.Equal(keys, want) {
 			t.Errorf("keys = %v, want %v", keys, want)
+		}
+	})
+
+	t.Run("creations at once in two projects of one prefix mint distinct keys", func(t *testing.T) {
+		m, prj, aet := fixture(t, nil)
+		m.KeyPrefixes(func(ident.ID) (string, bool) { return "COV", true })
+		const n = 16
+		keys := make([]string, n)
+		errs := make([]error, n)
+		var wg sync.WaitGroup
+		for i := range n {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				p := prj
+				if i%2 == 1 {
+					p = aet
+				}
+				u, err := m.Create(ctx, p, UnitFields{Title: fmt.Sprintf("unit %d", i)}, "")
+				keys[i], errs[i] = u.UnitKey, err
+			}()
+		}
+		wg.Wait()
+		for _, err := range errs {
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		slices.Sort(keys)
+		if keys = slices.Compact(keys); len(keys) != n {
+			t.Errorf("keys = %v, want %d distinct", keys, n)
 		}
 	})
 

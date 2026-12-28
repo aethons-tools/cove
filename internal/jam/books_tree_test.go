@@ -140,6 +140,7 @@ func TestBookPageRoute(t *testing.T) {
 		{"jam", "help", "p7", "Signing in", "/app/user/p/jam/books/help/p7/signing-in"},
 		{"my app", "a b", "p1a", "  Books: the view (v2)!  ", "/app/user/p/my%20app/books/a%20b/p1a/books-the-view-v2"},
 		{"jam", "help", "p7", "Café — Ünïcode", "/app/user/p/jam/books/help/p7/caf-n-code"},
+		{"jam", "help", "p7", "İstanbul", "/app/user/p/jam/books/help/p7/stanbul"},
 		{"jam", "help", "p7", "", "/app/user/p/jam/books/help/p7"},
 		{"jam", "help", "p7", "?!", "/app/user/p/jam/books/help/p7"},
 	} {
