@@ -104,9 +104,6 @@ func (ic *Intercom) LinkMap(inst Instance) links.Map {
 		}
 	}
 	m.DocsSite = p.DocsSite
-	if pages := ic.bookPageLinks(p); pages != nil {
-		m.Pages = pages
-	}
 	m.Session = func(label string) (string, bool) {
 		var found []string
 		for _, s := range ic.store.ListInstances() {

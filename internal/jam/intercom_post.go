@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam/sessionctx"
@@ -74,7 +73,6 @@ type Intercom struct {
 	onAsks  func(session ident.ID) // SetOnAsksChanged
 	links   *OutboundLinks         // SetLinks; nil: the links duty is off
 	now     func() time.Time       // when unit events are recorded (unit_events.go)
-	trees   books.TreeReader       // SetBooks; nil: every project's pages are on the book site
 	units   UnitStore              // SetUnits; nil: no unit events (unit_events.go)
 }
 
