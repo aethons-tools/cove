@@ -1091,8 +1091,8 @@ export interface StatusDistrict {
 export interface StatusTicket {
   identifier: string;
   title: string;
-  url: string;
-  state: string; // the tracker's state name
+  url: string; // its page in the Jam app, or a tracker-backed unit's issue
+  state: string; // its unit's status, or a tracker-backed unit's state name
   /**
    * Status is done, review, progress, ready, waiting, blocked or plan.
    */
@@ -1112,6 +1112,8 @@ export interface StatusTicket {
    */
   changes: TreeChange[];
   labels: string[];
+  owner: string; // user:<name> or session:<name>; "" for none
+  lane: string; // autonomous, attended, or "" for none
   waitsOn: string[]; // readable reasons; empty unless blocked or waiting
   blockers: StatusBlocker[];
 }
@@ -1132,6 +1134,10 @@ export interface StatusPage {
  */
 export interface StatusBlocker {
   identifier: string;
+  /**
+   * Title and URL are "" for a blocker in a project the viewer isn't a
+   * member of.
+   */
   title: string;
   url: string;
   state: string; // "unknown" when the token can't read it

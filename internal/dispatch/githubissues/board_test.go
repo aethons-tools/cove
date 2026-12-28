@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/logging"
-	"github.com/aethons-tools/cove/internal/tracker"
+	"github.com/aethons-tools/cove/internal/metafore/status"
 )
 
 var boardSince = time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
@@ -57,13 +57,13 @@ func boardMux(t *testing.T, open, closed string) *http.ServeMux {
 	return mux
 }
 
-func listBoard(t *testing.T, h http.Handler) map[string]tracker.BoardIssue {
+func listBoard(t *testing.T, h http.Handler) map[string]status.BoardIssue {
 	t.Helper()
 	got, err := newJamClient(t, h).ListBoard(context.Background(), boardSince)
 	if err != nil {
 		t.Fatalf("ListBoard: %v", err)
 	}
-	byKey := map[string]tracker.BoardIssue{}
+	byKey := map[string]status.BoardIssue{}
 	for _, i := range got {
 		byKey[i.Identifier] = i
 	}
@@ -84,12 +84,12 @@ func TestListBoardRoles(t *testing.T) {
 	 {"number":7,"title":"A merged PR","state":"closed","closed_at":"2026-12-10T08:00:00Z","pull_request":{}}]`))
 
 	want := map[string]struct {
-		role  tracker.BoardRole
+		role  status.BoardRole
 		state string
 	}{
-		"acme/board#1": {tracker.RoleReady, "status:ready"}, // updated before doneSince, still listed
-		"acme/board#2": {tracker.RoleUnmapped, "open"},
-		"acme/board#4": {tracker.RoleDone, "closed"},
+		"acme/board#1": {status.RoleReady, "status:ready"}, // updated before doneSince, still listed
+		"acme/board#2": {status.RoleUnmapped, "open"},
+		"acme/board#4": {status.RoleDone, "closed"},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("ListBoard = %v; want only %v", slices.Sorted(maps.Keys(got)), want)
@@ -115,7 +115,7 @@ func TestListBoardBlockers(t *testing.T) {
 	 {"number":1,"title":"Waits","state":"open","labels":[{"name":"status:ready"}],
 	  "body":"Blocked by #10\nDepends on #11\nBlocked by #404\nBlocked by #410\nBlocked by other/repo#3\nRelated to #12"}]`, `[]`))
 	bs := got["acme/board#1"].Blockers
-	want := []tracker.BoardBlocker{
+	want := []status.BoardBlocker{
 		{Identifier: "acme/board#10", Title: "Base", URL: "https://github.com/acme/board/issues/10", State: "closed", Team: "acme/board", Satisfied: true},
 		{Identifier: "acme/board#11", Title: "Other", URL: "https://github.com/acme/board/issues/11", State: "status:in-review", Team: "acme/board"},
 		{Identifier: "acme/board#404", State: "unknown"},
@@ -156,7 +156,7 @@ func TestListBoardBlockersFromListing(t *testing.T) {
 		})
 	}
 	bs := listBoard(t, mux)["acme/board#1"].Blockers
-	want := []tracker.BoardBlocker{
+	want := []status.BoardBlocker{
 		{Identifier: "acme/board#2", Title: "Open one", URL: "https://github.com/acme/board/issues/2", State: "status:in-progress", Team: "acme/board"},
 		{Identifier: "acme/board#3", Title: "Closed one", URL: "https://github.com/acme/board/issues/3", State: "closed", Team: "acme/board", Satisfied: true},
 	}
@@ -175,7 +175,7 @@ func TestListBoardTransferredBlocker(t *testing.T) {
 		 "repository_url":"https://api.github.com/repos/acme/other","state":"open"}`)
 	})
 	bs := listBoard(t, mux)["acme/board#1"].Blockers
-	want := []tracker.BoardBlocker{{Identifier: "acme/other#3", Title: "Moved", URL: "https://github.com/acme/other/issues/3", State: "open", Team: "acme/other"}}
+	want := []status.BoardBlocker{{Identifier: "acme/other#3", Title: "Moved", URL: "https://github.com/acme/other/issues/3", State: "open", Team: "acme/other"}}
 	if !slices.Equal(bs, want) {
 		t.Errorf("Blockers = %+v\nwant %+v", bs, want)
 	}

@@ -17,6 +17,7 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/kit"
+	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/tracker"
 	"github.com/aethons-tools/cove/internal/unitsync"
 )
@@ -74,12 +75,12 @@ func cmpOr(a, b string) string {
 // ready adds dispatch-labeled ready issues.
 func (f *fakeTracker) ready(keys ...string) {
 	for _, k := range keys {
-		f.put(tracker.Issue{Key: k, Title: "do " + k, Status: tracker.RoleReady, State: "Todo", Labels: []string{"dispatch:go"}})
+		f.put(tracker.Issue{Key: k, Title: "do " + k, Status: status.RoleReady, State: "Todo", Labels: []string{"dispatch:go"}})
 	}
 }
 
 // move sets key's status, as a person in the tracker does.
-func (f *fakeTracker) move(key string, status tracker.BoardRole) {
+func (f *fakeTracker) move(key string, status status.BoardRole) {
 	f.mu.Lock()
 	is := f.issues[key]
 	f.mu.Unlock()

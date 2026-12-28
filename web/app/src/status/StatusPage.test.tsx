@@ -16,7 +16,7 @@ import { serveTree } from "../books/tree/serve";
 
 const ticket = (identifier: string, status: string, over: Partial<StatusTicket> = {}): StatusTicket => ({
   identifier, title: `Title of ${identifier}`, url: `https://linear.app/acme/issue/${identifier}`, state: "Todo", status,
-  district: "intercom", pages: [], specUrl: "", changes: [], labels: [], waitsOn: [], blockers: [], ...over,
+  district: "intercom", pages: [], specUrl: "", changes: [], labels: [], owner: "", lane: "", waitsOn: [], blockers: [], ...over,
 });
 
 const aet66: StatusBlocker = {
@@ -188,6 +188,35 @@ describe("the status view", () => {
     expect(within(c).getByRole("link", { name: /AET-66/ })).toHaveAttribute("href", "https://linear.app/acme/issue/AET-66");
     expect(within(c).getByText("Backlog")).toBeInTheDocument();
     expect(within(c).getByText("request: stale")).toBeInTheDocument();
+  });
+
+  it("shows a unit's owner and lane, opens its page in the Jam app, and names a blocker of another project without a link", async () => {
+    const oth1: StatusBlocker = { identifier: "OTH-1", title: "", url: "", state: "in-progress", team: "OTH", satisfied: false, district: "" };
+    const min1: StatusBlocker = { identifier: "MIN-1", title: "Mine", url: "/app/user/w/MIN-1", state: "todo", team: "MIN", satisfied: false, district: "" };
+    serve(view({ tickets: [ticket("COV-1", "waiting", {
+      url: "/app/user/w/COV-1", state: "todo", owner: "user:ann", lane: "attended", blockers: [oth1, min1], waitsOn: ["OTH-1 (in-progress)", "MIN-1 (todo)"],
+    })] }));
+    const user = userEvent.setup();
+    renderStatus();
+    await screen.findByRole("group", { name: "Jam map" });
+    await user.click(marker("COV-1")!);
+    const c = screen.getByRole("dialog", { name: "COV-1" });
+    expect(within(c).getByText("user:ann")).toBeInTheDocument();
+    expect(within(c).getByText("attended")).toBeInTheDocument();
+    expect(within(c).getByRole("link", { name: "Open" })).toHaveAttribute("href", "/app/user/w/COV-1");
+    expect(within(c).getByText("OTH-1")).toBeInTheDocument();
+    expect(within(c).getByText("in-progress")).toBeInTheDocument();
+    expect(within(c).queryByRole("link", { name: /OTH-1/ })).toBeNull();
+    expect(within(c).getByRole("link", { name: /MIN-1/ })).toHaveAttribute("href", "/app/user/w/MIN-1");
+  });
+
+  it("says a ticket with no lane is picked up by nobody", async () => {
+    serve(view({ tickets: [ticket("COV-1", "plan", { state: "todo" })] }));
+    const user = userEvent.setup();
+    renderStatus();
+    await screen.findByRole("group", { name: "Jam map" });
+    await user.click(marker("COV-1")!);
+    expect(within(screen.getByRole("dialog", { name: "COV-1" })).getByText("none: nobody picks it up")).toBeInTheDocument();
   });
 
   it("lists a ticket's spec changes on its card, each opening the Books view at its node", async () => {

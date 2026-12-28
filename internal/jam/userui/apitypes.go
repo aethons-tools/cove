@@ -909,8 +909,8 @@ type StatusDistrict struct {
 type StatusTicket struct {
 	Identifier string `json:"identifier"`
 	Title      string `json:"title"`
-	URL        string `json:"url"`
-	State      string `json:"state"` // the tracker's state name
+	URL        string `json:"url"`   // its page in the Jam app, or a tracker-backed unit's issue
+	State      string `json:"state"` // its unit's status, or a tracker-backed unit's state name
 	// Status is done, review, progress, ready, waiting, blocked or plan.
 	Status string `json:"status"`
 	// District is the district id it stands on, or "_unplaced".
@@ -922,6 +922,8 @@ type StatusTicket struct {
 	// model (never null).
 	Changes  []tree.Change   `json:"changes"`
 	Labels   []string        `json:"labels"`
+	Owner    string          `json:"owner"`   // user:<name> or session:<name>; "" for none
+	Lane     string          `json:"lane"`    // autonomous, attended, or "" for none
 	WaitsOn  []string        `json:"waitsOn"` // readable reasons; empty unless blocked or waiting
 	Blockers []StatusBlocker `json:"blockers"`
 }
@@ -938,11 +940,13 @@ type StatusPage struct {
 // StatusBlocker is one ticket a ticket waits on.
 type StatusBlocker struct {
 	Identifier string `json:"identifier"`
-	Title      string `json:"title"`
-	URL        string `json:"url"`
-	State      string `json:"state"` // "unknown" when the token can't read it
-	Team       string `json:"team"`  // "" when unreadable
-	Satisfied  bool   `json:"satisfied"`
+	// Title and URL are "" for a blocker in a project the viewer isn't a
+	// member of.
+	Title     string `json:"title"`
+	URL       string `json:"url"`
+	State     string `json:"state"` // "unknown" when the token can't read it
+	Team      string `json:"team"`  // "" when unreadable
+	Satisfied bool   `json:"satisfied"`
 	// District is the outside district it is drawn on; "" = not drawn on its own.
 	District string `json:"district"`
 }

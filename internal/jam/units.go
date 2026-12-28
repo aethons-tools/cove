@@ -14,6 +14,7 @@ import (
 
 	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
 	"github.com/aethons-tools/cove/internal/ident"
+	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/tracker"
 )
 
@@ -1289,7 +1290,7 @@ func outboxOps(s UnitState, ev UnitEvent) []tracker.Op {
 		return nil // a native unit has no issue to push to
 	}
 	op := tracker.Op{Key: s.Ref.Key, Issue: s.Ref.Issue}
-	move := func(st string) tracker.Op { o := op; o.Status = tracker.BoardRole(st); return o }
+	move := func(st string) tracker.Op { o := op; o.Status = status.BoardRole(st); return o }
 	comment := func(text string) tracker.Op { o := op; o.Comment = text; return o }
 	switch d := ev.Data.(type) {
 	case UnitClaimedData:

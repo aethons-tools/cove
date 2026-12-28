@@ -8,6 +8,7 @@ import (
 
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
+	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/tracker"
 )
 
@@ -50,7 +51,7 @@ func TestResyncTeamHandedToAnotherProject(t *testing.T) {
 	r := newRig(t, Project{ID: projP, Scope: "AET"})
 	r.fake.put(issue("AET-42", "AET", 1))
 	old := issue("AET-7", "AET", 0)
-	old.Status, old.DoneAt = tracker.RoleDone, t0.Add(-30*24*time.Hour)
+	old.Status, old.DoneAt = status.RoleDone, t0.Add(-30*24*time.Hour)
 	r.fake.put(old)
 	r.fake.archived["AET-7"] = true
 	r.resync(false)
@@ -201,7 +202,7 @@ func TestResyncUnreadableAndOpenOnly(t *testing.T) {
 	r := newRig(t, Project{ID: projP, Scope: "AET"})
 	r.fake.put(issue("AET-1", "AET", 1))
 	done := issue("AET-2", "AET", 1)
-	done.Status, done.DoneAt = tracker.RoleDone, t0
+	done.Status, done.DoneAt = status.RoleDone, t0
 	r.fake.put(done)
 	r.resync(false)
 
@@ -254,7 +255,7 @@ func TestRetireMarksEveryUnitOutOfScope(t *testing.T) {
 	r := newRig(t, Project{ID: projP, Scope: "AET"})
 	r.fake.put(issue("AET-1", "AET", 1))
 	done := issue("AET-2", "AET", 1)
-	done.Status, done.DoneAt = tracker.RoleDone, t0.Add(-30*24*time.Hour)
+	done.Status, done.DoneAt = status.RoleDone, t0.Add(-30*24*time.Hour)
 	r.fake.put(done)
 	r.importOnce()
 	r.setProjects()

@@ -15,6 +15,7 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam"
+	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/signal"
 	"github.com/aethons-tools/cove/internal/signal/signaltest"
 	"github.com/aethons-tools/cove/internal/tracker"
@@ -286,7 +287,7 @@ func TestServeUnitsFlow(t *testing.T) {
 	}
 
 	// Moved by a person: the tracker's status moves the unit.
-	s.linear.move("ACME-1", tracker.RoleNeedsInput)
+	s.linear.move("ACME-1", status.RoleNeedsInput)
 	s.read()
 	if u = s.unit("ACME-1"); u.Status != jam.UnitNeedsInput {
 		t.Fatalf("a person's move: %+v", u)

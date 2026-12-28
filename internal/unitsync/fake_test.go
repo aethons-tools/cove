@@ -12,6 +12,7 @@ import (
 	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
+	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/tracker"
 )
 
@@ -92,7 +93,7 @@ func (f *fakeAdapter) Snapshot(_ context.Context, doneSince time.Time) ([]tracke
 	f.calls = append(f.calls, "snapshot")
 	var out []tracker.Issue
 	for _, is := range f.sorted() {
-		done := is.Status == tracker.RoleDone || is.Status == tracker.RoleCanceled
+		done := is.Status == status.RoleDone || is.Status == status.RoleCanceled
 		if f.inScope(is) && (!done || !is.DoneAt.Before(doneSince)) {
 			out = append(out, is)
 		}
@@ -155,7 +156,7 @@ var t0 = time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 func issue(key, team string, minutes int) tracker.Issue {
 	return tracker.Issue{
 		Key: key, ID: "id-" + key, Team: team, Title: "Title of " + key, URL: "https://linear.app/x/issue/" + key,
-		State: "Todo", Status: tracker.RoleReady, Created: t0, Updated: t0.Add(time.Duration(minutes) * time.Minute),
+		State: "Todo", Status: status.RoleReady, Created: t0, Updated: t0.Add(time.Duration(minutes) * time.Minute),
 	}
 }
 

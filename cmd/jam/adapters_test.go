@@ -15,6 +15,7 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/kit"
+	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/tracker"
 	"github.com/aethons-tools/cove/internal/unitsync"
 )
@@ -95,7 +96,7 @@ func TestScopedAdapterRoutesByKey(t *testing.T) {
 	ops.ready("OPS-1")
 	a := &scopedAdapter{}
 	a.set([]scopeClient{{scope: "ACME", adapter: acme}, {scope: "OPS", adapter: ops}})
-	for _, op := range []tracker.Op{{Key: "OPS-1", Status: tracker.RoleInProgress}, {Key: "acme-1", Comment: "hi"}, {Key: "X-9", Status: tracker.RoleDone}} {
+	for _, op := range []tracker.Op{{Key: "OPS-1", Status: status.RoleInProgress}, {Key: "acme-1", Comment: "hi"}, {Key: "X-9", Status: status.RoleDone}} {
 		if err := a.Push(ctx, op); err != nil {
 			t.Fatal(err)
 		}
