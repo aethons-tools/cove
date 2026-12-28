@@ -26,6 +26,8 @@ export type ItemValues = {
 export const PRIORITIES: Record<number, string> = { 0: "None", 1: "Urgent", 2: "High", 3: "Medium", 4: "Low" };
 // LANES are the lanes; none is "none" in the menu, "" in the values.
 const LANES = [{ value: "none", label: "None" }, { value: "autonomous", label: "Autonomous" }, { value: "attended", label: "Attended" }];
+// MAX_PAGES is the most pages a unit names (MaxUnitPages).
+const MAX_PAGES = 20;
 
 // itemValues are unit u's values, or a new unit's.
 export function itemValues(u?: WorkUnit): ItemValues {
@@ -117,7 +119,7 @@ export function ItemFields({ project, self, pages = [], value: v, onChange }: {
         data={Object.entries(PRIORITIES).map(([value, label]) => ({ value, label }))} />
       <TagsInput label="Labels" value={v.labels} onChange={(labels) => set({ labels })} />
       <MultiSelect label="Pages" searchable value={v.pages} onChange={(p) => set({ pages: p })}
-        data={pageOptions} nothingFoundMessage="No such page" />
+        data={pageOptions} maxValues={MAX_PAGES} nothingFoundMessage="No such page" />
       <TextInput label="Owner" description="user:<name> or session:<name>" value={v.owner} onChange={(e) => set({ owner: e.currentTarget.value })} />
       <Select label="Lane" allowDeselect={false} value={v.lane || "none"}
         onChange={(lane) => set({ lane: !lane || lane === "none" ? "" : lane })} data={LANES} />

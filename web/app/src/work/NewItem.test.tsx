@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { server } from "../test/server";
 import { boot, renderApp } from "../test/render";
-import type { RailResponse, WorkList, WorkUnit } from "../api/types";
+import type { RailResponse, TreeBooksView, WorkList, WorkUnit } from "../api/types";
 
 // jsdom has no scrollIntoView, which a Select's dropdown calls.
 Element.prototype.scrollIntoView ??= () => {};
@@ -20,13 +20,20 @@ const made: WorkUnit = {
 };
 const items: WorkList = { items: [{ key: "ACME-40", title: "Login epic", status: "todo", priority: 0, lane: "", owner: "", parent: "", labels: [], pages: [] }] };
 
-// serve answers the rail, the projects' units, and item_create (refuse: a
+const books: TreeBooksView = {
+  model: "tree", project: "acme", requests: [],
+  books: [{ folder: "help", name: "help", title: "The manual", label: "", nav: [], public: true }],
+  pages: [{ id: "p1", book: "help", path: "", label: "", title: "Signing in" }],
+};
+
+// serve answers the rail, the projects' units and books, and item_create (refuse: a
 // 422 saying so); it returns the requests, by project.
 function serve(refuse = "") {
   const created: { project: string; body: unknown }[] = [];
   server.use(
     http.get("/app/user/api/rail", () => HttpResponse.json(rail)),
     http.get("/app/user/api/projects/:p/work", () => HttpResponse.json(items)),
+    http.get("/app/user/api/projects/:p/books", ({ params }) => HttpResponse.json({ ...books, project: String(params.p) })),
     http.post("/app/user/api/projects/:p/work", async ({ request, params }) => {
       created.push({ project: String(params.p), body: await request.json() });
       if (refuse) return HttpResponse.json({ error: refuse, code: "refused" }, { status: 422 });
@@ -87,5 +94,20 @@ describe("the rail's New item", () => {
     expect(await within(form).findByText(why)).toBeInTheDocument();
     expect(created.map((c) => c.project)).toEqual(["beta"]);
     expect(router.state.location.pathname).toBe("/app/user/");
+  });
+
+  it("drops the pages picked in one project when it switches to another", async () => {
+    const created = serve();
+    const user = userEvent.setup();
+    renderApp({ ...boot, projects: ["acme", "beta"] });
+    await user.click(await screen.findByRole("button", { name: "New item" }));
+    const form = await screen.findByRole("dialog", { name: "New item" });
+    await user.type(within(form).getByRole("textbox", { name: "Title" }), "Retry once");
+    await user.type(within(form).getByRole("combobox", { name: "Pages" }), "sign");
+    await user.click(await screen.findByRole("option", { name: "Signing in" }));
+    await user.click(within(form).getByRole("combobox", { name: "Project" }));
+    await user.click(await screen.findByRole("option", { name: "beta" }));
+    await user.click(within(form).getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(created).toEqual([{ project: "beta", body: { title: "Retry once" } }]));
   });
 });

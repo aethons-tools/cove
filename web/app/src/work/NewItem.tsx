@@ -45,7 +45,7 @@ function NewItemForm({ projects, onClose }: { projects: string[]; onClose: () =>
       <Stack>
         {projects.length > 1 && (
           <Select label="Project" allowDeselect={false} value={project} data={projects}
-            onChange={(p) => { setProject(p ?? ""); setV({ ...v, parent: "", blockers: [] }); }} />
+            onChange={(p) => { setProject(p ?? ""); setV({ ...v, parent: "", blockers: [], pages: [] }); }} />
         )}
         <ItemFields project={project} value={v} onChange={setV} />
         {problem && <Alert color="red">{problem}</Alert>}
