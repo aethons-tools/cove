@@ -4,7 +4,6 @@
 package status
 
 import (
-	"path"
 	"slices"
 	"strings"
 
@@ -77,7 +76,7 @@ type District struct {
 	Height  float64   `json:"height"`
 	Outside bool      `json:"outside"` // a system the project talks to
 	Teams   []string  `json:"teams"`   // tracker teams or repos whose tickets land here
-	Pages   []string  `json:"pages"`   // page-label globs
+	Pages   []string  `json:"pages"`   // the page (p…) and nav entry (n…) ids it covers
 }
 
 // Classify gives a ticket's status. req is the ticket's request: its own,
@@ -158,10 +157,12 @@ func WaitsOn(i tracker.BoardIssue, req *Request) []string {
 
 // Place gives the district a ticket stands on: for a ticket from another team
 // than ownTeam (as for PlaceBlocker), the one whose teams name its team; else
-// the one its first matching page: label leads to; else Unplaced. A ticket is
-// never placed by its title. Teams compare without regard to case: an issue
-// key names a GitHub or GitLab repository in lowercase.
-func Place(m Map, ownTeam string, i tracker.BoardIssue) string {
+// the one that covers its first page: label that a district covers
+// (byLabel, a page's label to the district that covers the page, by
+// books.Cover); else Unplaced. A ticket is never placed by its title. Teams
+// compare without regard to case: an issue key names a GitHub or GitLab
+// repository in lowercase.
+func Place(m Map, ownTeam string, i tracker.BoardIssue, byLabel map[string]string) string {
 	if !strings.EqualFold(i.Team, ownTeam) {
 		if d := byTeam(m, i.Team); d != "" {
 			return d
@@ -172,12 +173,8 @@ func Place(m Map, ownTeam string, i tracker.BoardIssue) string {
 		if !ok {
 			continue
 		}
-		for _, d := range m.Districts {
-			for _, glob := range d.Pages {
-				if ok, _ := path.Match(glob, label); ok {
-					return d.ID
-				}
-			}
+		if d := byLabel[label]; d != "" {
+			return d
 		}
 	}
 	return Unplaced

@@ -1083,7 +1083,7 @@ export interface StatusDistrict {
   height: number /* float64 */;
   outside: boolean; // a system the project talks to
   teams: string[];
-  pages: string[]; // page-label globs
+  pages: string[]; // the page (p…) and nav entry (n…) ids it covers
 }
 /**
  * StatusTicket is one ticket on the status view.

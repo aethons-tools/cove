@@ -115,6 +115,9 @@ func (s *BooksSwitch) Switch(ctx context.Context, project string, apply bool) (T
 	if err := s.Trees.SetTreeCheck(ctx, id, findings, states); err != nil {
 		s.log().Error("books switch: storing Check failed", "project", project, "error", err.Error())
 	}
+	if _, err := mapGlobsToIDs(ctx, s.Trees, s.Books, id); err != nil {
+		s.log().Error("books switch: turning the map's globs into ids failed; the next start does", "project", project, "error", err.Error())
+	}
 	if s.Bus != nil {
 		now := time.Now()
 		s.Bus.Publish(signal.Signal{V: signal.Version, ID: fmt.Sprintf("books:%s:%d", p.ID, now.UnixNano()), At: now, Source: signal.SourceBooks,

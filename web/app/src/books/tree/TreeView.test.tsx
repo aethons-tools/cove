@@ -6,6 +6,7 @@ import { server } from "../../test/server";
 import { boot, renderApp } from "../../test/render";
 import { treeRequest, treeView } from "./fixtures";
 import { serveTree } from "./serve";
+import type { StatusView } from "../../api/types";
 
 const tabs = [...boot.tabs, { key: "books", label: "Books", href: "/app/user/p/jam/books", badge: 0, badgeRed: false, badgeTitle: "" }];
 const open = (path: string) => renderApp({ ...boot, tabs, projects: ["jam"] }, path);
@@ -251,5 +252,21 @@ describe("the Books view on a tree project", () => {
       expect(p.queryByRole("button", { name: "Keep the page as shown" })).toBeNull();
       expect(await p.findByText("building")).toBeInTheDocument();
     });
+  });
+
+  it("names the page's district by the nav entry nearest it", async () => {
+    const help = treeView.books[0]!;
+    const nav = [{ id: "n6", page: "p2" }, { id: "n7", title: "Usage", children: [{ id: "n8", page: "p3" }] }];
+    serveTree({ view: { ...treeView, books: [{ ...help, nav }, ...treeView.books.slice(1)] } });
+    const district = (id: string, name: string, pages: string[]) => ({ id, name, at: [0, 0], size: [1, 1], height: 1, outside: false, teams: [], pages });
+    const status = { project: "jam", mapMissing: false, fetched: "2026-12-21T10:00:00Z", outside: [], agents: [], tickets: [],
+      map: { title: "Jam", links: [], districts: [district("other", "Other", ["n99"]), district("usage", "Usage lot", ["n7"])] } } as unknown as StatusView;
+    server.use(http.get("/app/user/api/projects/jam/status", () => HttpResponse.json(status)));
+    const { unmount } = open("/app/user/p/jam/books/help/p3/books");
+    const panel = await screen.findByRole("complementary", { name: "Page" });
+    expect(await within(panel).findByRole("link", { name: "Usage lot" })).toHaveAttribute("href", "/app/user/p/jam/status?district=usage");
+    unmount();
+    open("/app/user/p/jam/books/help/p2/start");
+    expect(await within(await screen.findByRole("complementary", { name: "Page" })).findByText("On no district of the map.")).toBeInTheDocument();
   });
 });

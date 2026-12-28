@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/aethons-tools/cove/internal/books"
+	"github.com/aethons-tools/cove/internal/books/tree"
 	"github.com/aethons-tools/cove/internal/metafore/status"
 )
 
@@ -22,10 +23,10 @@ func TestParseMapCove(t *testing.T) {
 }
 
 func TestParseMapDefaults(t *testing.T) {
-	m, fs := books.ParseMap([]byte("title: T\ndistricts:\n  - {id: a, name: A, at: [0, 0], size: [1, 2]}\n  - {id: b, name: B, at: [-4.6, 7], size: [3.4, 4], height: 2, outside: true, teams: [AET], pages: ['arch/*']}\nlinks:\n  - [a, b]\n"))
+	m, fs := books.ParseMap([]byte("title: T\ndistricts:\n  - {id: a, name: A, at: [0, 0], size: [1, 2]}\n  - {id: b, name: B, at: [-4.6, 7], size: [3.4, 4], height: 2, outside: true, teams: [AET], pages: [n1, p2]}\nlinks:\n  - [a, b]\n"))
 	want := &status.Map{Title: "T", Districts: []status.District{
 		{ID: "a", Name: "A", At: []float64{0, 0}, Size: []float64{1, 2}, Height: 1, Teams: []string{}, Pages: []string{}},
-		{ID: "b", Name: "B", At: []float64{-4.6, 7}, Size: []float64{3.4, 4}, Height: 2, Outside: true, Teams: []string{"AET"}, Pages: []string{"arch/*"}},
+		{ID: "b", Name: "B", At: []float64{-4.6, 7}, Size: []float64{3.4, 4}, Height: 2, Outside: true, Teams: []string{"AET"}, Pages: []string{"n1", "p2"}},
 	}, Links: [][]string{{"a", "b"}}}
 	if len(fs) > 0 || !reflect.DeepEqual(m, want) {
 		t.Fatalf("map = %+v, findings = %+v", m, fs)
@@ -48,13 +49,6 @@ func TestParseMapFindings(t *testing.T) {
 			[]f{{5, "link a – nowhere names nowhere, which is no district"}}},
 		{"missing fields", "title: T\ndistricts:\n  - {id: a, at: [0], size: [1, 1], pages: x}\n",
 			[]f{{3, "district a has no name"}, {3, "district a's at is not two numbers"}, {3, "district a's pages is not a list of strings"}}},
-		{"bad globs", "title: T\ndistricts:\n  - {id: a, name: A, at: [0, 0], size: [1, 1], pages: [arch/x, \"arch/[z-a]\", \"arch/[\", \"a\\\\\", \"[]]\"]}\n",
-			[]f{
-				{3, "district a's page glob arch/[z-a]: the range z-a runs backwards"},
-				{3, "district a's page glob arch/[: a [ has no ]"},
-				{3, `district a's page glob a\: it ends in \`},
-				{3, "district a's page glob []]: a class has a bad character"},
-			}},
 		{"districts alias", "title: T\nx: &l\n  - &d {id: a, name: A, at: [0, 0], size: [1, 1]}\ndistricts: *l\n", []f{{0, "map.yml has no list of districts"}}},
 		{"links alias", "title: T\ndistricts:\n  - &d {id: a, name: A, at: [0, 0], size: [1, 1]}\nl: &l [[a, a]]\nlinks: *l\n", []f{{0, "map.yml's links is not a list"}}},
 		{"unplaced", "title: T\ndistricts:\n  - {id: _unplaced, name: A, at: [0, 0], size: [1, 1]}\n", []f{{3, "district _unplaced: the id is the view's own lot"}}},
@@ -115,18 +109,27 @@ func TestParseBookConfig(t *testing.T) {
 	}
 }
 
-// MapFindings keys the coverage findings by page id for trees, with no file.
-func TestMapFindingsByPageID(t *testing.T) {
-	yml := []byte("title: T\ndistricts:\n  - {id: a, name: A, at: [0, 0], size: [1, 1], pages: ['arch/*']}\n")
-	fs := books.MapFindings(yml, nil, []books.LabelledPage{{Page: "p1", Label: "help/start"}})
-	got := map[string]books.Finding{}
+// MapFindings reports, by coverage, the district that covers no page (even
+// one naming a page or entry that an earlier district names too) and the
+// page no district covers, by its id.
+func TestMapFindingsByCoverage(t *testing.T) {
+	yml := []byte("title: T\ndistricts:\n  - {id: a, name: A, at: [0, 0], size: [1, 1], pages: [n1]}\n" +
+		"  - {id: b, name: B, at: [0, 0], size: [1, 1], pages: [n1]}\n  - {id: c, name: C, at: [0, 0], size: [1, 1], pages: ['arch/*']}\n")
+	navs := [][]tree.NavEntry{{{ID: "n1", Title: "Start", Children: []tree.NavEntry{{ID: "n2", Page: "p2"}}}, {ID: "n3", Page: "p3"}}}
+	fs := books.MapFindings(yml, nil, navs, []books.MapPage{{ID: "p2", Title: "Two"}, {ID: "p3", Title: "Three"}})
+	var got []string
 	for _, f := range fs {
-		got[f.Code] = f
+		got = append(got, f.Code+" "+f.Page+" "+f.Message)
 	}
-	if f, ok := got["map-uncovered-page"]; !ok || f.Page != "p1" || f.File != "" {
-		t.Errorf("map-uncovered-page = %+v in %+v", f, fs)
+	want := []string{
+		"map-empty-district  district b covers no page",
+		"map-empty-district  district c covers no page",
+		"map-uncovered-page p3 no district covers Three (p3)",
 	}
-	if _, ok := got["map-empty-district"]; !ok || len(fs) != 2 {
-		t.Errorf("findings = %+v; want an empty district and an uncovered page", fs)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("findings = %q, want %q", got, want)
+	}
+	if fs[0].Line != 4 || fs[1].Line != 5 || fs[2].File != "" {
+		t.Errorf("findings = %+v", fs)
 	}
 }
