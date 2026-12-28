@@ -120,7 +120,7 @@ func TestEventsStreamsChangedOnAUnitAppend(t *testing.T) {
 	defer resp.Body.Close()
 	sc := bufio.NewScanner(resp.Body)
 	readUntil(t, sc, "retry: 3000")
-	if _, err := units.Create(t.Context(), e.room.ProjectID, &jam.UnitRef{Connection: "con_lin", Key: "AET-1"}, false); err != nil {
+	if _, err := units.CreateRef(t.Context(), e.room.ProjectID, &jam.UnitRef{Connection: "con_lin", Key: "AET-1"}, false); err != nil {
 		t.Fatal(err)
 	}
 	readUntil(t, sc, "event: changed")

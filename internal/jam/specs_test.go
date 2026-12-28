@@ -78,7 +78,7 @@ func TestUnitSpec(t *testing.T) {
 	rig := newBuildsRig(t, nil)
 	ctx := context.Background()
 	p10 := rig.unit("COV-10", "", UnitBacklog)
-	native, err := rig.units.Create(ctx, buildsProject, nil, false)
+	native, err := rig.units.CreateRef(ctx, buildsProject, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}

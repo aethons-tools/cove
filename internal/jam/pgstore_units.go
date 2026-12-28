@@ -29,6 +29,9 @@ type PgUnitStore struct {
 	log    *slog.Logger
 	now    func() time.Time
 	logs   *PostgresStore // KeepLogs; nil: the units' work logs aren't kept
+
+	owners   func(project ident.ID, owner string) bool // CheckOwners; nil: no owner is allowed
+	prefixes UnitKeyPrefixes                           // KeyPrefixes; nil: Create refuses every project
 }
 
 var _ UnitStore = (*PgUnitStore)(nil)
@@ -38,6 +41,36 @@ var _ UnitStore = (*PgUnitStore)(nil)
 // project writes its log's change in the append's transaction. store must
 // be on the same database. Call before using the store.
 func (s *PgUnitStore) KeepLogs(store *PostgresStore) { s.logs = store }
+
+// CheckOwners has the store allow an owner of a unit of a project only when
+// isOwner says it is a member or a standing session of the project. Call
+// before using the store; without it, no owner is allowed.
+func (s *PgUnitStore) CheckOwners(isOwner func(project ident.ID, owner string) bool) {
+	s.owners = isOwner
+}
+
+// KeyPrefixes has the store mint a project's keys with the key-prefix
+// prefixes gives it. Call before using the store; without it, Create
+// refuses every project.
+func (s *PgUnitStore) KeyPrefixes(prefixes UnitKeyPrefixes) { s.prefixes = prefixes }
+
+// checksTx are the UnitChecks of an append to unit, whose state is st so
+// far, reading the other units in tx.
+func (s *PgUnitStore) checksTx(ctx context.Context, tx pgx.Tx, unit ident.ID, st UnitState) UnitChecks {
+	return UnitChecks{
+		Unit: func(id ident.ID) (UnitState, bool) {
+			if id == unit {
+				return st, true
+			}
+			u, ok, err := unitWhereTx(ctx, tx, `u.id = $1`, id)
+			if err != nil {
+				s.log.Error("pgstore: units: read for a check failed", "unit", id, "err", err)
+			}
+			return u, ok
+		},
+		Owner: s.owners,
+	}
+}
 
 var _ UnitLogs = (*PgUnitStore)(nil)
 
@@ -90,13 +123,14 @@ func (s *PgUnitStore) SetUnitLog(ctx context.Context, unit, log ident.ID) error 
 	return nil
 }
 
-// heldKeysTx is the keys on st's ref's connection that its ref held before
-// (its aliases).
+// heldKeysTx is the keys on the connection of st's issue (its ref, or the
+// one it was imported from) that its ref held before (its aliases).
 func heldKeysTx(ctx context.Context, tx pgx.Tx, st UnitState) ([]string, error) {
-	if st.Ref == nil {
+	ref := st.issueRef()
+	if ref == nil {
 		return nil, nil
 	}
-	rows, err := tx.Query(ctx, `SELECT key FROM unit_aliases WHERE unit_id = $1 AND connection = $2`, st.ID, st.Ref.Connection)
+	rows, err := tx.Query(ctx, `SELECT key FROM unit_aliases WHERE unit_id = $1 AND connection = $2`, st.ID, ref.Connection)
 	if err != nil {
 		return nil, err
 	}
@@ -217,20 +251,34 @@ func (s *PgUnitStore) append(ctx context.Context, unit ident.ID, seq int64, evs 
 				ev.At = now
 			}
 			ev.At = ev.At.UTC().Truncate(time.Microsecond) // as timestamptz keeps it
+			if err := CheckUnitEvent(st, *ev, s.checksTx(ctx, tx, unit, st)); err != nil {
+				return err
+			}
 			before := st
 			st = ApplyUnitEvent(st, *ev, s.labels)
-			if before.Ref != nil && before.Ref.Key != st.Ref.Key {
+			if before.Ref != nil && st.Ref != nil && before.Ref.Key != st.Ref.Key {
 				oldKeys = append(oldKeys, before.Ref.Key)
 			}
 			for _, op := range outboxOps(st, *ev) {
 				rows = append(rows, OutboxRow{Unit: unit, Seq: ev.Seq, Connection: st.Ref.Connection, Op: op, ClockFrom: now, NextAt: now})
 			}
 		}
-		if err := checkUnitRefTx(ctx, tx, unit, st.Ref); err != nil {
+		if err := checkUnitRefTx(ctx, tx, unit, st.issueRef()); err != nil {
+			return err
+		}
+		if err := checkUnitKeyTx(ctx, tx, unit, st.UnitKey); err != nil {
 			return err
 		}
 		if err := putUnitRowTx(ctx, tx, st, oldKeys); err != nil {
 			return err
+		}
+		if !prev.Own() && st.Own() {
+			// Its cutover drops the moves and comments still on their way to
+			// its tracker, which no longer backs it (work-cutover.md, step 2).
+			if _, err := tx.Exec(ctx, `UPDATE unit_outbox SET failed_at = $2, error = 'dropped at the unit''s cutover'
+				WHERE unit_id = $1 AND done_at IS NULL AND failed_at IS NULL`, unit, now); err != nil {
+				return err
+			}
 		}
 		if logs != nil {
 			held, err := heldKeysTx(ctx, tx, st)
@@ -260,7 +308,8 @@ func (s *PgUnitStore) append(ctx context.Context, unit ident.ID, seq int64, evs 
 			}
 		}
 		if err := putUnitStateTx(ctx, tx, st, `ON CONFLICT (unit_id) DO UPDATE SET seq = EXCLUDED.seq, state = EXCLUDED.state,
-			status = EXCLUDED.status, dispatch = EXCLUDED.dispatch, gone = EXCLUDED.gone, priority = EXCLUDED.priority, updated = EXCLUDED.updated`); err != nil {
+			status = EXCLUDED.status, dispatch = EXCLUDED.dispatch, gone = EXCLUDED.gone, priority = EXCLUDED.priority, updated = EXCLUDED.updated,
+			lane = EXCLUDED.lane, owner = EXCLUDED.owner`); err != nil {
 			return err
 		}
 		g, err := unitSignalTx(ctx, tx, st, fresh[len(fresh)-1], now)
@@ -326,7 +375,7 @@ func checkUnitRefTx(ctx context.Context, tx pgx.Tx, unit ident.ID, ref *UnitRef)
 		return nil
 	}
 	var n int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM units WHERE connection = $1 AND key = $2 AND id <> $3`, ref.Connection, ref.Key, unit).Scan(&n); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM units WHERE connection = $1 AND ref_key = $2 AND id <> $3`, ref.Connection, ref.Key, unit).Scan(&n); err != nil {
 		return err
 	}
 	if n > 0 {
@@ -344,33 +393,74 @@ func checkUnitRefTx(ctx context.Context, tx pgx.Tx, unit ident.ID, ref *UnitRef)
 	return nil
 }
 
-// putUnitRowTx writes st's identity to its units row and keeps each key its
-// ref held before (oldKeys) as an alias, as MemUnitStore.indexRef does: a
+// checkUnitKeyTx reports whether unit may hold key as Jam's own: no other
+// unit holds it, as its key or its issue's, or as an alias ("" = no key).
+func checkUnitKeyTx(ctx context.Context, tx pgx.Tx, unit ident.ID, key string) error {
+	if key == "" {
+		return nil
+	}
+	var n int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM units WHERE (key = $1 OR (key IS NULL AND ref_key = $1)) AND id <> $2`, key, unit).Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		return fmt.Errorf("key %s: %w", key, ErrUnitRefTaken)
+	}
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM unit_aliases WHERE key = $1 AND unit_id <> $2`, key, unit).Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		return fmt.Errorf("key %s, an alias: %w", key, ErrUnitRefTaken)
+	}
+	return nil
+}
+
+// putUnitRowTx writes st's identity to its units row, with its issue (its
+// ref, or the one it was imported from), and keeps each key its ref held
+// before (oldKeys) as an alias, as MemUnitStore.indexRef does: a
 // key is one unit's alias at most, the last one that held it, and a unit's
 // current key wins over another unit's alias.
 func putUnitRowTx(ctx context.Context, tx pgx.Tx, st UnitState, oldKeys []string) error {
-	var conn, key, issue, url *string
-	if r := st.Ref; r != nil {
-		conn, key, issue, url = &r.Connection, &r.Key, nullString(r.Issue), nullString(r.URL)
+	var conn, refKey, issue, url *string
+	ref := st.issueRef()
+	if ref != nil {
+		conn, refKey, issue, url = &ref.Connection, &ref.Key, nullString(ref.Issue), nullString(ref.URL)
 	}
-	if _, err := tx.Exec(ctx, `UPDATE units SET project_id = $2, connection = $3, key = $4, issue_id = $5, url = $6, reference = $7 WHERE id = $1`,
-		st.ID, nullString(string(st.Project)), conn, key, issue, url, st.Reference); err != nil {
+	// Its key: its own (checkUnitKeyTx kept it unique), or its issue's, unless
+	// another unit holds that one (a unit of the same key on another
+	// connection, or one of Jam's own).
+	var key *string
+	if st.UnitKey != "" || st.Ref != nil {
+		k := st.Key()
+		key = &k
+	}
+	var keyNum *int64
+	if key != nil {
+		if n := keyNumber(*key); n > 0 {
+			keyNum = &n
+		}
+	}
+	if _, err := tx.Exec(ctx, `UPDATE units SET project_id = $2, connection = $3, ref_key = $4, issue_id = $5, url = $6, reference = $7,
+		key = CASE WHEN $10 AND EXISTS (SELECT 1 FROM units o WHERE o.key = $8 AND o.id <> $1) THEN NULL ELSE $8::text END,
+		key_number = CASE WHEN $10 AND EXISTS (SELECT 1 FROM units o WHERE o.key = $8 AND o.id <> $1) THEN NULL ELSE $9::bigint END
+		WHERE id = $1`,
+		st.ID, nullString(string(st.Project)), conn, refKey, issue, url, st.Reference, key, keyNum, !st.Own()); err != nil {
 		return err
 	}
-	if st.Ref == nil {
+	if ref == nil {
 		return nil
 	}
 	for _, k := range oldKeys {
-		if k == st.Ref.Key {
+		if k == ref.Key {
 			continue
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO unit_aliases (connection, key, unit_id)
-			SELECT $1, $2, $3 WHERE NOT EXISTS (SELECT 1 FROM units WHERE connection = $1 AND key = $2)
-			ON CONFLICT (connection, key) DO UPDATE SET unit_id = EXCLUDED.unit_id`, st.Ref.Connection, k, st.ID); err != nil {
+			SELECT $1, $2, $3 WHERE NOT EXISTS (SELECT 1 FROM units WHERE connection = $1 AND ref_key = $2)
+			ON CONFLICT (connection, key) DO UPDATE SET unit_id = EXCLUDED.unit_id`, ref.Connection, k, st.ID); err != nil {
 			return err
 		}
 	}
-	_, err := tx.Exec(ctx, `DELETE FROM unit_aliases WHERE connection = $1 AND key = $2`, st.Ref.Connection, st.Ref.Key)
+	_, err := tx.Exec(ctx, `DELETE FROM unit_aliases WHERE connection = $1 AND key = $2`, ref.Connection, ref.Key)
 	return err
 }
 
@@ -391,8 +481,9 @@ func putUnitStateTx(ctx context.Context, tx pgx.Tx, st UnitState, onConflict str
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO unit_state (unit_id, seq, state, status, dispatch, gone, priority, updated) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) `+onConflict,
-		st.ID, st.Seq, doc, string(st.Status), st.Dispatch, string(st.Gone), st.Priority, nullTime(st.Updated))
+	_, err = tx.Exec(ctx, `INSERT INTO unit_state (unit_id, seq, state, status, dispatch, gone, priority, updated, lane, owner)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) `+onConflict,
+		st.ID, st.Seq, doc, string(st.Status), st.Dispatch, string(st.Gone), st.Priority, nullTime(st.Updated), string(st.Lane), st.Owner)
 	return err
 }
 
@@ -419,21 +510,86 @@ func unitSignalTx(ctx context.Context, tx pgx.Tx, st UnitState, ev UnitEvent, no
 		projects = slices.Compact(projects)
 	}
 	b := &signal.Unit{Unit: string(st.ID), Projects: projects, Kind: string(ev.Kind), Seq: ev.Seq}
-	if st.Ref != nil {
-		b.Key = st.Ref.Key
+	if st.UnitKey != "" || st.Ref != nil {
+		b.Key = st.Key()
 	}
 	return signal.Signal{V: signal.Version, ID: signal.UnitID(string(st.ID), ev.Seq), At: now, Source: signal.SourceUnit, Unit: b}, nil
 }
 
-// Create implements UnitStore.
-func (s *PgUnitStore) Create(ctx context.Context, project ident.ID, ref *UnitRef, reference bool) (UnitState, error) {
+// Create implements UnitStore (work-unit-stream.md#identity): it mints the
+// key <prefix>-<n>, n one more than the highest number of any unit's key or
+// alias with the project's prefix, and appends its unit.created, by actor,
+// after CheckUnitEvent. It locks the project's row while it reads the
+// numbers, so two creations never mint one key.
+func (s *PgUnitStore) Create(ctx context.Context, project ident.ID, f UnitFields, actor string) (UnitState, error) {
+	prefix, err := projectKeyPrefix(s.prefixes, project)
+	if err != nil {
+		return UnitState{}, err
+	}
+	var st UnitState
+	var sig *signal.Signal
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		sig = nil
+		var locked int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM (SELECT 1 FROM projects WHERE doc->>'id' = $1 FOR UPDATE) p`, string(project)).Scan(&locked); err != nil {
+			return err
+		}
+		if locked == 0 {
+			return fmt.Errorf("project %s: %w", project, ErrNotFound)
+		}
+		var n int64
+		if err := tx.QueryRow(ctx, `SELECT greatest(
+			(SELECT coalesce(max(key_number), 0) FROM units WHERE key LIKE $1 || '-%'),
+			(SELECT coalesce(max(substring(key from '^' || $1 || '-([1-9][0-9]{0,17})$')::bigint), 0) FROM unit_aliases))`, prefix).Scan(&n); err != nil {
+			return err
+		}
+		now := s.now().UTC().Truncate(time.Microsecond)
+		id := ident.New(ident.WorkUnit)
+		d := UnitCreatedData{Project: project, Key: fmt.Sprintf("%s-%d", prefix, n+1), UnitFields: f}
+		ev := UnitEvent{Unit: id, Seq: 1, ID: ident.New(ident.WorkUnit).Body(), Kind: KindUnitCreated, Source: UnitSourceJam, Actor: actor, At: now, Recorded: now, Data: cloneUnitData(d)}
+		empty := UnitState{ID: id, Project: project}
+		if err := CheckUnitEvent(empty, ev, s.checksTx(ctx, tx, id, empty)); err != nil {
+			return err
+		}
+		if err := checkUnitKeyTx(ctx, tx, id, d.Key); err != nil {
+			return err
+		}
+		st = ApplyUnitEvent(UnitState{}, ev, s.labels)
+		if _, err := tx.Exec(ctx, `INSERT INTO units (id) VALUES ($1)`, id); err != nil {
+			return err
+		}
+		if err := putUnitRowTx(ctx, tx, st, nil); err != nil {
+			return err
+		}
+		if err := insertUnitEventTx(ctx, tx, ev); err != nil {
+			return err
+		}
+		if err := putUnitStateTx(ctx, tx, st, ""); err != nil {
+			return err
+		}
+		g, err := unitSignalTx(ctx, tx, st, ev, now)
+		sig = &g
+		return err
+	})
+	if err != nil {
+		if isRefViolation(err) {
+			err = fmt.Errorf("unit %s: %w", st.Key(), ErrUnitRefTaken)
+		}
+		return UnitState{}, unitTxErr("create", err)
+	}
+	s.publish(sig)
+	return st, nil
+}
+
+// CreateRef implements UnitStore.
+func (s *PgUnitStore) CreateRef(ctx context.Context, project ident.ID, ref *UnitRef, reference bool) (UnitState, error) {
 	if ref != nil && (ref.Connection == "" || ref.Key == "") {
 		return UnitState{}, fmt.Errorf("unit ref needs a connection and a key: %+v", *ref)
 	}
-	st, sig, err := s.create(ctx, project, ref, reference)
+	st, sig, err := s.createRef(ctx, project, ref, reference)
 	if isRefViolation(err) {
 		// Another Create took the ref meanwhile: return its unit.
-		st, sig, err = s.create(ctx, project, ref, reference)
+		st, sig, err = s.createRef(ctx, project, ref, reference)
 	}
 	if err != nil {
 		return UnitState{}, unitTxErr("create", err)
@@ -442,13 +598,13 @@ func (s *PgUnitStore) Create(ctx context.Context, project ident.ID, ref *UnitRef
 	return st, nil
 }
 
-func (s *PgUnitStore) create(ctx context.Context, project ident.ID, ref *UnitRef, reference bool) (UnitState, *signal.Signal, error) {
+func (s *PgUnitStore) createRef(ctx context.Context, project ident.ID, ref *UnitRef, reference bool) (UnitState, *signal.Signal, error) {
 	var st UnitState
 	var sig *signal.Signal
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		sig = nil
 		if ref != nil {
-			if held, ok, err := unitWhereTx(ctx, tx, `u.connection = $1 AND u.key = $2`, ref.Connection, ref.Key); err != nil || ok {
+			if held, ok, err := unitWhereTx(ctx, tx, `u.connection = $1 AND u.ref_key = $2`, ref.Connection, ref.Key); err != nil || ok {
 				st = held
 				return err
 			}
@@ -539,10 +695,19 @@ func (s *PgUnitStore) Unit(id ident.ID) (UnitState, bool) {
 // UnitByRef implements UnitStore: by a unit's current key first, then by a
 // key a unit's ref held before.
 func (s *PgUnitStore) UnitByRef(connection, key string) (UnitState, bool) {
-	if st, ok := s.unitWhere("UnitByRef", `u.connection = $1 AND u.key = $2`, connection, key); ok {
+	if st, ok := s.unitWhere("UnitByRef", `u.connection = $1 AND u.ref_key = $2`, connection, key); ok {
 		return st, true
 	}
 	return s.unitWhere("UnitByRef", `u.id = (SELECT unit_id FROM unit_aliases WHERE connection = $1 AND key = $2)`, connection, key)
+}
+
+// UnitByKey implements UnitStore: by a unit's key, then by a key a unit's
+// ref held before (the newest unit's, should two connections hold it).
+func (s *PgUnitStore) UnitByKey(key string) (UnitState, bool) {
+	if st, ok := s.unitWhere("UnitByKey", `u.key = $1`, key); ok {
+		return st, true
+	}
+	return s.unitWhere("UnitByKey", `u.id = (SELECT a.unit_id FROM unit_aliases a JOIN units x ON x.id = a.unit_id WHERE a.key = $1 ORDER BY x.n DESC LIMIT 1)`, key)
 }
 
 // UnitByIssue implements UnitStore.
@@ -567,7 +732,9 @@ func (s *PgUnitStore) List(f UnitFilter) []UnitState {
 		arg("u.project_id = $%d", f.Project)
 	}
 	if f.Connection != "" {
-		arg("u.connection = $%d", f.Connection)
+		// A cut-over unit keeps its imported issue's connection, but no
+		// tracker backs it.
+		arg("u.connection = $%d AND s.state ? 'ref'", f.Connection)
 	}
 	if len(f.Statuses) > 0 {
 		statuses := make([]string, len(f.Statuses))
@@ -587,6 +754,23 @@ func (s *PgUnitStore) List(f UnitFilter) []UnitState {
 	}
 	if !f.UpdatedSince.IsZero() {
 		arg("s.updated >= $%d", f.UpdatedSince)
+	}
+	if f.Lane != nil {
+		arg("s.lane = $%d", string(*f.Lane))
+	}
+	if f.Parent != "" {
+		arg("s.state->>'parent' = $%d", string(f.Parent))
+	}
+	if f.Owner != "" {
+		arg("s.owner = $%d", f.Owner)
+	}
+	if len(f.Labels) > 0 {
+		labels, err := json.Marshal(f.Labels)
+		if err != nil {
+			s.log.Error("pgstore: units: list failed", "err", err)
+			return nil
+		}
+		arg("s.state->'labels' @> $%d::jsonb", string(labels))
 	}
 	if f.Busy {
 		where = append(where, `(s.state ? 'claim' OR EXISTS (SELECT 1 FROM jsonb_array_elements(s.state->'workers') w WHERE NOT coalesce((w->>'stopped')::boolean, false)))`)
@@ -694,16 +878,16 @@ func nullString(s string) *string {
 }
 
 // isRefViolation reports whether err is Postgres refusing a second unit
-// with a ref's key or issue id.
+// with a ref's key or issue id, or with a key.
 func isRefViolation(err error) bool {
 	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == "23505" && (pgErr.ConstraintName == "units_ref" || pgErr.ConstraintName == "units_issue")
+	return errors.As(err, &pgErr) && pgErr.Code == "23505" && (pgErr.ConstraintName == "units_ref" || pgErr.ConstraintName == "units_issue" || pgErr.ConstraintName == "units_key")
 }
 
 // unitTxErr wraps a transaction's error, leaving the errors callers test for
 // as they are.
 func unitTxErr(op string, err error) error {
-	for _, e := range []error{ErrNotFound, ErrUnitMoved, ErrUnitRefTaken} {
+	for _, e := range []error{ErrNotFound, ErrUnitMoved, ErrUnitRefTaken, ErrUnitRefused} {
 		if errors.Is(err, e) {
 			return err
 		}

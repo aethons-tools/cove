@@ -24,9 +24,14 @@ type unitStoreUnderTest interface {
 	UnitOutbox
 	UnitLogs
 	OutboxRows(unit ident.ID) []OutboxRow
+	CheckOwners(isOwner func(project ident.ID, owner string) bool)
+	KeyPrefixes(prefixes UnitKeyPrefixes)
 	// newLog is a new work log's channel id, one the store's units may
 	// record (Postgres's units reference a channel).
 	newLog(t *testing.T) ident.ID
+	// newProject is a new project's id, one the store may create units in
+	// (Postgres locks its row).
+	newProject(t *testing.T) ident.ID
 }
 
 // memUnitsUnderTest is a MemUnitStore under the conformance suite: its
@@ -34,6 +39,8 @@ type unitStoreUnderTest interface {
 type memUnitsUnderTest struct{ *MemUnitStore }
 
 func (memUnitsUnderTest) newLog(*testing.T) ident.ID { return ident.New(ident.Channel) }
+
+func (memUnitsUnderTest) newProject(*testing.T) ident.ID { return ident.New(ident.Project) }
 
 // unitSignals records the signals a store publishes.
 type unitSignals struct {
@@ -66,12 +73,13 @@ func (p *unitSignals) count() int {
 // testUnitStore runs the UnitStore behaviour every implementation shares.
 func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnderTest) {
 	ctx := context.Background()
+	t.Run("native", func(t *testing.T) { testUnitStoreNative(t, newStore) })
 	fixture := func(t *testing.T) (unitStoreUnderTest, *unitSignals, UnitState) {
 		t.Helper()
 		pub := &unitSignals{}
 		st := newStore(pub)
 		r := aet42
-		u, err := st.Create(ctx, "prj_a", &r, false)
+		u, err := st.CreateRef(ctx, "prj_a", &r, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -106,27 +114,27 @@ func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnder
 		st, pub, u := fixture(t)
 		n := pub.count()
 		r := aet42
-		again, err := st.Create(ctx, "prj_b", &r, false)
+		again, err := st.CreateRef(ctx, "prj_b", &r, false)
 		if err != nil || again.ID != u.ID {
 			t.Fatalf("Create again = %s, %v; want %s", again.ID, err, u.ID)
 		}
-		byIssue, err := st.Create(ctx, "prj_a", &UnitRef{Connection: "linear", Key: "AET-99", Issue: aet42.Issue}, false)
+		byIssue, err := st.CreateRef(ctx, "prj_a", &UnitRef{Connection: "linear", Key: "AET-99", Issue: aet42.Issue}, false)
 		if err != nil || byIssue.ID != u.ID {
 			t.Fatalf("Create by its issue id = %s, %v; want %s", byIssue.ID, err, u.ID)
 		}
 		if pub.count() != n {
 			t.Error("a Create that made nothing published a signal")
 		}
-		other, err := st.Create(ctx, "prj_a", &UnitRef{Connection: "github", Key: "AET-42"}, false)
+		other, err := st.CreateRef(ctx, "prj_a", &UnitRef{Connection: "github", Key: "AET-42"}, false)
 		if err != nil || other.ID == u.ID {
 			t.Fatalf("Create on another connection = %s, %v", other.ID, err)
 		}
-		a, _ := st.Create(ctx, "prj_a", nil, false)
-		b, _ := st.Create(ctx, "prj_a", nil, false)
+		a, _ := st.CreateRef(ctx, "prj_a", nil, false)
+		b, _ := st.CreateRef(ctx, "prj_a", nil, false)
 		if a.ID == b.ID || a.Ref != nil {
 			t.Fatalf("two native units: %+v, %+v", a, b)
 		}
-		if _, err := st.Create(ctx, "prj_a", &UnitRef{Connection: "linear"}, false); err == nil {
+		if _, err := st.CreateRef(ctx, "prj_a", &UnitRef{Connection: "linear"}, false); err == nil {
 			t.Error("Create with no key succeeded")
 		}
 	})
@@ -340,7 +348,7 @@ func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnder
 
 	t.Run("a native unit has no outbox rows", func(t *testing.T) {
 		st := newStore(nil)
-		u, err := st.Create(ctx, "prj_a", nil, false)
+		u, err := st.CreateRef(ctx, "prj_a", nil, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -372,7 +380,7 @@ func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnder
 		}
 		// Linear gives AET-42 to another issue: its unit's current key wins
 		// over the alias.
-		other, err := st.Create(ctx, "prj_a", &UnitRef{Connection: "linear", Key: "AET-42", Issue: "uuid-77"}, false)
+		other, err := st.CreateRef(ctx, "prj_a", &UnitRef{Connection: "linear", Key: "AET-42", Issue: "uuid-77"}, false)
 		if err != nil || other.ID == u.ID {
 			t.Fatalf("Create AET-42 for another issue = %s, %v", other.ID, err)
 		}
@@ -399,7 +407,7 @@ func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnder
 
 	t.Run("two units never share a ref", func(t *testing.T) {
 		st, _, u := fixture(t)
-		other, err := st.Create(ctx, "prj_a", &UnitRef{Connection: "linear", Key: "AET-43", Issue: "uuid-43"}, false)
+		other, err := st.CreateRef(ctx, "prj_a", &UnitRef{Connection: "linear", Key: "AET-43", Issue: "uuid-43"}, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -421,11 +429,11 @@ func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnder
 
 	t.Run("two repositories' issue #3 are two units", func(t *testing.T) {
 		st := newStore(nil)
-		proj, err := st.Create(ctx, "prj_a", &UnitRef{Connection: "gitlab", Key: "grp/proj#3", Issue: "1003"}, false)
+		proj, err := st.CreateRef(ctx, "prj_a", &UnitRef{Connection: "gitlab", Key: "grp/proj#3", Issue: "1003"}, false)
 		if err != nil {
 			t.Fatal(err)
 		}
-		other, err := st.Create(ctx, "", &UnitRef{Connection: "gitlab", Key: "grp/other#3", Issue: "2003"}, true)
+		other, err := st.CreateRef(ctx, "", &UnitRef{Connection: "gitlab", Key: "grp/other#3", Issue: "2003"}, true)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -446,7 +454,7 @@ func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnder
 
 	t.Run("a backfilled unit's first observation sets its issue id", func(t *testing.T) {
 		st := newStore(nil)
-		u, err := st.Create(ctx, "prj_a", &UnitRef{Connection: "linear", Key: "AET-42"}, false)
+		u, err := st.CreateRef(ctx, "prj_a", &UnitRef{Connection: "linear", Key: "AET-42"}, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -466,7 +474,7 @@ func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnder
 			if key != "" {
 				ref = &UnitRef{Connection: "linear", Key: key}
 			}
-			u, err := st.Create(ctx, project, ref, reference)
+			u, err := st.CreateRef(ctx, project, ref, reference)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -513,7 +521,7 @@ func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnder
 	t.Run("List busy", func(t *testing.T) {
 		st := newStore(nil)
 		mk := func(key string, evs ...UnitEvent) ident.ID {
-			u, err := st.Create(ctx, "prj_a", &UnitRef{Connection: "linear", Key: key}, false)
+			u, err := st.CreateRef(ctx, "prj_a", &UnitRef{Connection: "linear", Key: key}, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -577,7 +585,7 @@ func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnder
 		if got, ok := st.UnitByLog(log); !ok || got.ID != a.ID || got.Log != log {
 			t.Fatalf("UnitByLog = %+v, %v", got, ok)
 		}
-		b, err := st.Create(ctx, "prj_a", &UnitRef{Connection: "linear", Key: "AET-43"}, false)
+		b, err := st.CreateRef(ctx, "prj_a", &UnitRef{Connection: "linear", Key: "AET-43"}, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -625,7 +633,7 @@ func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnder
 
 	t.Run("a signal names the last event and its projects", func(t *testing.T) {
 		st, pub, u := fixture(t)
-		ref, err := st.Create(ctx, "", &UnitRef{Connection: "linear", Key: "OPS-3"}, true)
+		ref, err := st.CreateRef(ctx, "", &UnitRef{Connection: "linear", Key: "OPS-3"}, true)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -635,7 +643,7 @@ func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnder
 		blocks := NewUnitEvent("linear", minute(1), IssueObservedData{Updated: minute(1), Blockers: ptrTo([]ident.ID{ref.ID})})
 		appendOK(t, st, u.ID, blocks)
 		r2 := UnitRef{Connection: "linear", Key: "CORE-1"}
-		other, _ := st.Create(ctx, "prj_c", &r2, false)
+		other, _ := st.CreateRef(ctx, "prj_c", &r2, false)
 		appendOK(t, st, other.ID, blocks)
 		s := appendOK(t, st, ref.ID, observed(1, UnitDone), jamEv(IssueGoneData{Reason: GoneOutOfScope}))
 		sig := pub.last(t)

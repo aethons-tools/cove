@@ -162,7 +162,7 @@ func issueID(st jam.UnitState) string {
 func (p *pass) create(ctx context.Context, is tracker.Issue) (jam.UnitState, error) {
 	ref := &jam.UnitRef{Connection: p.e.cfg.Connection, Key: is.Key, Issue: is.ID, URL: is.URL}
 	project, inScope := p.scopeOf(is.Team, "")
-	st, err := p.e.cfg.Units.Create(ctx, project, ref, !inScope)
+	st, err := p.e.cfg.Units.CreateRef(ctx, project, ref, !inScope)
 	if err != nil {
 		return jam.UnitState{}, fmt.Errorf("create unit for %s: %w", is.Key, err)
 	}
@@ -307,7 +307,7 @@ func (p *pass) unitByKey(k string) (jam.UnitState, bool) {
 // read: status unmapped, and its key as its title.
 func (p *pass) unreadableBlocker(ctx context.Context, key string) error {
 	conn := p.e.cfg.Connection
-	st, err := p.e.cfg.Units.Create(ctx, "", &jam.UnitRef{Connection: conn, Key: key}, true)
+	st, err := p.e.cfg.Units.CreateRef(ctx, "", &jam.UnitRef{Connection: conn, Key: key}, true)
 	if err != nil {
 		return fmt.Errorf("create unit for blocker %s: %w", key, err)
 	}

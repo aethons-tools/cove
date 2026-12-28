@@ -46,7 +46,7 @@ func (f *unitBoardFixture) block(t *testing.T, project string, r *jam.ProjectReq
 func (f *unitBoardFixture) unit(t *testing.T, project ident.ID, key string, obs jam.IssueObservedData, evs ...any) ident.ID {
 	t.Helper()
 	ctx := context.Background()
-	u, err := f.units.Create(ctx, project, &jam.UnitRef{Connection: "linear", Key: key, URL: "https://linear.app/x/issue/" + key}, project == "")
+	u, err := f.units.CreateRef(ctx, project, &jam.UnitRef{Connection: "linear", Key: key, URL: "https://linear.app/x/issue/" + key}, project == "")
 	if err != nil {
 		t.Fatal(err)
 	}

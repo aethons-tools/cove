@@ -87,7 +87,7 @@ func (r *outboxRig) advance(d time.Duration) { r.now = r.now.Add(d) }
 
 func (r *outboxRig) unit(key string) ident.ID {
 	r.t.Helper()
-	u, err := r.store.Create(r.ctx, "prj_a", &jam.UnitRef{Connection: "linear", Key: key, Issue: "id-" + key}, false)
+	u, err := r.store.CreateRef(r.ctx, "prj_a", &jam.UnitRef{Connection: "linear", Key: key, Issue: "id-" + key}, false)
 	if err != nil {
 		r.t.Fatal(err)
 	}

@@ -479,7 +479,7 @@ func TestStatusHeldBySpecs(t *testing.T) {
 	st := books.NewMem(anchors.StripMarks)
 	unit := func(project ident.ID, key string, parent ident.ID) jam.UnitState {
 		t.Helper()
-		u, err := units.Create(ctx, project, &jam.UnitRef{Connection: "linear", Key: key}, false)
+		u, err := units.CreateRef(ctx, project, &jam.UnitRef{Connection: "linear", Key: key}, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -544,7 +544,7 @@ func TestStatusHeldByTreeSpec(t *testing.T) {
 	units := jam.NewMemUnitStore(nil, nil)
 	st := books.NewMem(anchors.StripMarks)
 	proj := jam.Project{ID: "prj_proj", Name: "proj"}
-	u, err := units.Create(ctx, proj.ID, &jam.UnitRef{Connection: "linear", Key: "COV-1"}, false)
+	u, err := units.CreateRef(ctx, proj.ID, &jam.UnitRef{Connection: "linear", Key: "COV-1"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}

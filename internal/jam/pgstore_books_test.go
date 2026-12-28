@@ -40,7 +40,7 @@ func TestPgSpecsMigration(t *testing.T) {
 	const prj ident.ID = "prj_a"
 	unit := func(project ident.ID, ref *UnitRef) UnitState {
 		t.Helper()
-		u, err := us.Create(ctx, project, ref, false)
+		u, err := us.CreateRef(ctx, project, ref, false)
 		if err != nil {
 			t.Fatal(err)
 		}

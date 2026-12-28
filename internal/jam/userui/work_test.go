@@ -43,7 +43,7 @@ func unitsEnv(t *testing.T) (c *convEnv, cov1, cov2 jam.UnitState) {
 	ctx := t.Context()
 	units := jam.NewMemUnitStore(nil, nil)
 	proj, _ := c.st.GetProject("proj")
-	cov1, err := units.Create(ctx, proj.ID, &jam.UnitRef{Connection: "linear", Key: "COV-1", URL: "https://linear.app/acme/issue/COV-1"}, false)
+	cov1, err := units.CreateRef(ctx, proj.ID, &jam.UnitRef{Connection: "linear", Key: "COV-1", URL: "https://linear.app/acme/issue/COV-1"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func unitsEnv(t *testing.T) (c *convEnv, cov1, cov2 jam.UnitState) {
 		t.Fatal(err)
 	}
 	cov1, _ = units.Unit(cov1.ID)
-	cov2, err = units.Create(ctx, proj.ID, &jam.UnitRef{Connection: "linear", Key: "COV-2"}, false)
+	cov2, err = units.CreateRef(ctx, proj.ID, &jam.UnitRef{Connection: "linear", Key: "COV-2"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,11 +212,11 @@ func TestWorkUnitAPIOtherProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	units := c.Deps.Units.(*jam.MemUnitStore)
-	noLog, err := units.Create(ctx, other.ID, &jam.UnitRef{Connection: "linear", Key: "OTH-1"}, false)
+	noLog, err := units.CreateRef(ctx, other.ID, &jam.UnitRef{Connection: "linear", Key: "OTH-1"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	logged, err := units.Create(ctx, other.ID, &jam.UnitRef{Connection: "linear", Key: "OTH-2"}, false)
+	logged, err := units.CreateRef(ctx, other.ID, &jam.UnitRef{Connection: "linear", Key: "OTH-2"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +255,7 @@ func TestWorkUnitAPINative(t *testing.T) {
 	ctx := t.Context()
 	proj, _ := c.st.GetProject("proj")
 	units := c.Deps.Units.(*jam.MemUnitStore)
-	native, err := units.Create(ctx, proj.ID, nil, false)
+	native, err := units.CreateRef(ctx, proj.ID, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -338,7 +338,7 @@ func TestWorkUnitAPIByProjectTracker(t *testing.T) {
 	if got, ok := jam.ProjectTracker(c.st, proj.ID); !ok || got.ID != conn.ID {
 		t.Fatalf("project tracker = %+v, %v; want %s", got, ok, conn.ID)
 	}
-	cov9, err := c.Deps.Units.Create(t.Context(), proj.ID, &jam.UnitRef{Connection: string(conn.ID), Key: "COV-9"}, false)
+	cov9, err := c.Deps.Units.CreateRef(t.Context(), proj.ID, &jam.UnitRef{Connection: string(conn.ID), Key: "COV-9"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}

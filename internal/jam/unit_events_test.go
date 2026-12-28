@@ -30,7 +30,7 @@ func (u *failingUnits) Append(ctx context.Context, unit ident.ID, evs ...UnitEve
 func (f *icFixture) withUnits() (*failingUnits, UnitState) {
 	f.t.Helper()
 	units := &failingUnits{MemUnitStore: NewMemUnitStore(nil, nil)}
-	u, err := units.Create(context.Background(), f.project.ID, &UnitRef{Connection: string(f.tracker.ID), Key: "ACME-7"}, false)
+	u, err := units.CreateRef(context.Background(), f.project.ID, &UnitRef{Connection: string(f.tracker.ID), Key: "ACME-7"}, false)
 	if err != nil {
 		f.t.Fatal(err)
 	}

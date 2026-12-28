@@ -5,10 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"regexp"
 	"slices"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -34,6 +31,8 @@ type MemUnitStore struct {
 
 	// CheckOwners; nil: no owner is allowed.
 	owners func(project ident.ID, owner string) bool
+	// KeyPrefixes; nil: Create refuses every project.
+	prefixes UnitKeyPrefixes
 
 	mu      sync.Mutex
 	units   map[ident.ID]*memUnit
@@ -342,8 +341,8 @@ func (m *MemUnitStore) indexRef(unit ident.ID, old, next *UnitRef, oldKeys []str
 	}
 }
 
-// Create implements UnitStore.
-func (m *MemUnitStore) Create(_ context.Context, project ident.ID, ref *UnitRef, reference bool) (UnitState, error) {
+// CreateRef implements UnitStore.
+func (m *MemUnitStore) CreateRef(_ context.Context, project ident.ID, ref *UnitRef, reference bool) (UnitState, error) {
 	if ref != nil && (ref.Connection == "" || ref.Key == "") {
 		return UnitState{}, fmt.Errorf("unit ref needs a connection and a key: %+v", *ref)
 	}
@@ -376,23 +375,32 @@ func (m *MemUnitStore) Create(_ context.Context, project ident.ID, ref *UnitRef,
 	return st.Clone(), nil
 }
 
-// CreateUnit creates a unit in Jam (work-unit-stream.md#identity): it mints
-// the key prefix-<n>, n one more than the highest number of any unit whose
-// key has prefix, and appends its unit.created, by actor, after
-// CheckUnitEvent. The UnitStore interface's Create takes its place once the
-// Postgres store has it.
-func (m *MemUnitStore) CreateUnit(_ context.Context, project ident.ID, prefix string, f UnitFields, actor string) (UnitState, error) {
-	if !unitKeyPrefix.MatchString(prefix) {
-		return UnitState{}, fmt.Errorf("key prefix %q isn't 1 to 10 capital letters or digits, starting with a letter", prefix)
-	}
+// KeyPrefixes has the store mint a project's keys with the key-prefix
+// prefixes gives it. Call before using the store; without it, Create
+// refuses every project.
+func (m *MemUnitStore) KeyPrefixes(prefixes UnitKeyPrefixes) {
 	m.mu.Lock()
-	n := 0
+	defer m.mu.Unlock()
+	m.prefixes = prefixes
+}
+
+// Create implements UnitStore (work-unit-stream.md#identity): it mints the
+// key <prefix>-<n>, n one more than the highest number of any unit's key or
+// alias with the project's prefix, and appends its unit.created, by actor,
+// after CheckUnitEvent.
+func (m *MemUnitStore) Create(_ context.Context, project ident.ID, f UnitFields, actor string) (UnitState, error) {
+	m.mu.Lock()
+	prefix, err := projectKeyPrefix(m.prefixes, project)
+	if err != nil {
+		m.mu.Unlock()
+		return UnitState{}, err
+	}
+	var n int64
 	for _, u := range m.units {
-		k := u.state.UnitKey
-		if r := u.state.issueRef(); k == "" && r != nil {
-			k = r.Key
+		n = max(n, unitKeyNumber(u.state.Key(), prefix))
+		if r := u.state.issueRef(); r != nil {
+			n = max(n, unitKeyNumber(r.Key, prefix))
 		}
-		n = max(n, unitKeyNumber(k, prefix))
 	}
 	for k := range m.aliases {
 		n = max(n, unitKeyNumber(k.key, prefix))
@@ -418,32 +426,47 @@ func (m *MemUnitStore) CreateUnit(_ context.Context, project ident.ID, prefix st
 	return st.Clone(), nil
 }
 
-// unitKeyPrefix matches a project's key-prefix.
-var unitKeyPrefix = regexp.MustCompile(`^[A-Z][A-Z0-9]{0,9}$`)
-
-// unitKeyNumber is the number in key when it is prefix-<n> (0 otherwise).
-func unitKeyNumber(key, prefix string) int {
-	rest, ok := strings.CutPrefix(key, prefix+"-")
+// projectKeyPrefix is project's key-prefix by prefixes.
+func projectKeyPrefix(prefixes UnitKeyPrefixes, project ident.ID) (string, error) {
+	if prefixes == nil {
+		return "", fmt.Errorf("project %s: no key prefix: %w", project, ErrUnitRefused)
+	}
+	prefix, ok := prefixes(project)
 	if !ok {
-		return 0
+		return "", fmt.Errorf("project %s: no key prefix: %w", project, ErrUnitRefused)
 	}
-	n, err := strconv.Atoi(rest)
-	if err != nil || n < 0 || strconv.Itoa(n) != rest {
-		return 0
+	if !unitKeyPrefix.MatchString(prefix) {
+		return "", fmt.Errorf("project %s: key prefix %q isn't 1 to 10 capital letters or digits, starting with a letter", project, prefix)
 	}
-	return n
+	return prefix, nil
 }
 
-// UnitByKey finds a unit of Jam's own by its key; the UnitStore interface
-// has it once the Postgres store does.
+// UnitByKey implements UnitStore: by a unit of Jam's own's key, then by a
+// tracker-backed unit's issue key (the earliest unit's, should two
+// connections hold it), then by an alias (the newest unit's).
 func (m *MemUnitStore) UnitByKey(key string) (UnitState, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	id, ok := m.byKey[key]
-	if !ok {
+	if id, ok := m.byKey[key]; ok {
+		return m.units[id].state.Clone(), true
+	}
+	var found *memUnit
+	for k, id := range m.byRef {
+		if u := m.units[id]; k.key == key && !u.state.Own() && (found == nil || u.n < found.n) {
+			found = u
+		}
+	}
+	if found == nil {
+		for k, id := range m.aliases {
+			if u := m.units[id]; k.key == key && (found == nil || u.n > found.n) {
+				found = u
+			}
+		}
+	}
+	if found == nil {
 		return UnitState{}, false
 	}
-	return m.units[id].state.Clone(), true
+	return found.state.Clone(), true
 }
 
 // Unit implements UnitStore.

@@ -30,7 +30,7 @@ func newLogsFixture(t *testing.T, addressing ...string) *logsFixture {
 	f.units = NewMemUnitStore(nil, nil)
 	f.units.KeepLogs(f.store, slog.New(slog.NewTextHandler(f.warned, nil)))
 	var err error
-	f.unit, err = f.units.Create(context.Background(), f.project.ID, &UnitRef{Connection: string(f.tracker.ID), Key: "ACME-7", Issue: "iss-7"}, false)
+	f.unit, err = f.units.CreateRef(context.Background(), f.project.ID, &UnitRef{Connection: string(f.tracker.ID), Key: "ACME-7", Issue: "iss-7"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -409,7 +409,7 @@ func TestUnitLogTakesTheNewKeyFromARoom(t *testing.T) {
 func TestUnitLogsOff(t *testing.T) {
 	f := newICFixture(t)
 	units := NewMemUnitStore(nil, nil)
-	u, err := units.Create(context.Background(), f.project.ID, &UnitRef{Connection: string(f.tracker.ID), Key: "ACME-7"}, false)
+	u, err := units.CreateRef(context.Background(), f.project.ID, &UnitRef{Connection: string(f.tracker.ID), Key: "ACME-7"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
