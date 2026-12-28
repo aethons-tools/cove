@@ -247,6 +247,9 @@ func (m *MemUnitStore) append(unit ident.ID, seq int64, evs []UnitEvent) (UnitSt
 		rows[i].ID = m.lastRow
 	}
 	m.outbox = append(m.outbox, rows...)
+	if !u.state.Own() && st.Own() {
+		m.dropOutboxLocked(unit, now)
+	}
 	for _, ev := range fresh {
 		u.ids[ev.ID] = ev.Seq
 	}
@@ -274,6 +277,18 @@ func (m *MemUnitStore) checkRef(unit ident.ID, old, next *UnitRef) error {
 		}
 	}
 	return nil
+}
+
+// dropOutboxLocked marks unit's open outbox rows failed at now: its
+// cutover drops the moves and comments still on their way to its tracker,
+// which no longer backs it (work-cutover.md#what-jam-does-on-apply). The
+// caller holds m.mu.
+func (m *MemUnitStore) dropOutboxLocked(unit ident.ID, now time.Time) {
+	for i := range m.outbox {
+		if r := &m.outbox[i]; r.Unit == unit && r.DoneAt.IsZero() && r.FailedAt.IsZero() {
+			r.FailedAt, r.Error = now, "dropped at the unit's cutover"
+		}
+	}
 }
 
 // checkKey reports whether unit may hold key as Jam's own: no other unit

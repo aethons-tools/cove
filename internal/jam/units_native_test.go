@@ -538,3 +538,44 @@ func TestMemUnitStoreKeysAfterAliases(t *testing.T) {
 		t.Errorf("checkKey(alias) = %v, want taken", err)
 	}
 }
+
+// A cutover drops its unit's outbox rows still on their way to the tracker
+// (work-cutover.md step 2): marked failed, so no adapter retries them, while
+// the unit holds the moves; another unit's rows stay.
+func TestMemUnitStoreCutoverDropsOutbox(t *testing.T) {
+	ctx := context.Background()
+	m := NewMemUnitStore(nil, nil)
+	u, err := m.Create(ctx, "prj_a", &UnitRef{Connection: "linear", Key: "AET-1", Issue: "uuid-1"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := m.Create(ctx, "prj_a", &UnitRef{Connection: "linear", Key: "AET-2", Issue: "uuid-2"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []ident.ID{u.ID, other.ID} {
+		if _, err := m.Append(ctx, id, jamEv(UnitClaimedData{Session: "ses_a", Role: "coder"})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := m.OutboxCounts("linear"); got.Pending != 2 {
+		t.Fatalf("before: %+v, want 2 pending", got)
+	}
+	cur, _ := m.Unit(u.ID)
+	if _, err := m.Append(ctx, u.ID, jamEv(CutoverOf(cur, LabelPrefixes{}, nil, ""))); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.OutboxCounts("linear"); got.Pending != 1 || got.Failed != 1 {
+		t.Errorf("after: %+v, want 1 pending (AET-2's), 1 failed", got)
+	}
+	open := m.OutboxOpen("linear")
+	if len(open) != 1 || open[0].Unit != other.ID {
+		t.Errorf("open rows = %+v, want AET-2's alone", open)
+	}
+	if rows := m.OutboxRows(u.ID); len(rows) != 1 || rows[0].FailedAt.IsZero() || rows[0].Error == "" {
+		t.Errorf("AET-1's rows = %+v, want one failed with a reason", rows)
+	}
+	if st, _ := m.Unit(u.ID); st.Status != UnitInProgress {
+		t.Errorf("status = %s, want the claim's in-progress kept", st.Status)
+	}
+}

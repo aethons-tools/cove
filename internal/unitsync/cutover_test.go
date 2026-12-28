@@ -64,3 +64,26 @@ func TestCutOverUnitOnASharedConnection(t *testing.T) {
 		t.Errorf("COV-2 = %+v, want Q's unit", got)
 	}
 }
+
+// A push still pending when its unit is cut over is dropped, not retried:
+// the outbox pushes nothing for it and counts nothing open.
+func TestOutboxRowDroppedAtCutover(t *testing.T) {
+	r := newOutboxRig(t)
+	u := r.unit("AET-1")
+	r.observe(u, jam.UnitReady)
+	st := r.claim(u, "ses_1")
+	if c := r.outbox.Counts(); c.Pending != 1 {
+		t.Fatalf("before the cutover: %+v, want the claim's move pending", c)
+	}
+	r.append(u, jam.CutoverOf(st, jam.LabelPrefixes{}, nil, ""))
+	for range 20 {
+		r.outbox.Pass(r.ctx)
+		r.advance(13 * time.Hour)
+	}
+	if ops := r.adapter.ops(); len(ops) != 0 {
+		t.Errorf("pushed %+v after the cutover", ops)
+	}
+	if c := r.outbox.Counts(); c.Pending != 0 || c.Held != 0 {
+		t.Errorf("counts %+v, want nothing pending or held", c)
+	}
+}
