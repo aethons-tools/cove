@@ -106,6 +106,15 @@ func TestCutoverOf(t *testing.T) {
 		}
 		return ""
 	}
+	pages := func(label string) string {
+		switch label {
+		case "arch/books", "arch/books-old":
+			return "p1w7"
+		case "help/start":
+			return "p6r"
+		}
+		return ""
+	}
 	tracked := func(st UnitStatus, labels ...string) UnitState {
 		r := aet42
 		return UnitState{ID: testUnit, Project: "prj_a", Ref: &r, Status: st, Labels: labels}
@@ -130,12 +139,16 @@ func TestCutoverOf(t *testing.T) {
 			UnitCutoverData{Key: "AET-42", Status: UnitTodo, Owner: "session:pm", Labels: []string{"owner:ann"}}},
 		{"owner: neither stays a label", tracked(UnitTodo, "owner:zed", "owner:ann"), LabelPrefixes{}, "",
 			UnitCutoverData{Key: "AET-42", Status: UnitTodo, Owner: "user:ann", Labels: []string{"owner:zed"}}},
+		{"page: labels become pages, once each, in order", tracked(UnitTodo, "page:help/start", "bug", "page:arch/books", "page:arch/books-old"), LabelPrefixes{}, "",
+			UnitCutoverData{Key: "AET-42", Status: UnitTodo, Labels: []string{"bug"}, Pages: []string{"p6r", "p1w7"}}},
+		{"a page: label that names no page stays", tracked(UnitTodo, "page:gone", "page:help/start"), LabelPrefixes{}, "",
+			UnitCutoverData{Key: "AET-42", Status: UnitTodo, Labels: []string{"page:gone"}, Pages: []string{"p6r"}}},
 		{"a unit with a project keeps it", tracked(UnitTodo), LabelPrefixes{}, "prj_b", UnitCutoverData{Key: "AET-42", Status: UnitTodo}},
 		{"a unit with none takes the one given", UnitState{ID: testUnit, Ref: &UnitRef{Connection: "gh", Key: "acme/app#12"}, Reference: true, Status: UnitDone}, LabelPrefixes{}, "prj_b",
 			UnitCutoverData{Key: "acme/app#12", Status: UnitDone, Project: "prj_b"}},
 	}
 	for _, c := range cases {
-		if got := CutoverOf(c.s, c.p, owners, c.project); !reflect.DeepEqual(got, c.want) {
+		if got := CutoverOf(c.s, c.p, owners, pages, c.project); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: CutoverOf =\n%+v\nwant\n%+v", c.name, got, c.want)
 		}
 	}
@@ -152,7 +165,7 @@ func TestUnitCutover(t *testing.T) {
 	if !before.Dispatch || before.Own() {
 		t.Fatalf("before: dispatch %v, own %v", before.Dispatch, before.Own())
 	}
-	d := CutoverOf(before, LabelPrefixes{}, nil, "")
+	d := CutoverOf(before, LabelPrefixes{}, nil, nil, "")
 	ev := at(9, d)
 	if ev.Kind != KindUnitCutover || ev.ID != "cutover" {
 		t.Fatalf("kind %q, id %q; want unit.cutover, cutover", ev.Kind, ev.ID)
@@ -642,7 +655,7 @@ func testUnitStoreNative(t *testing.T, newStore func(pub UnitPublisher) unitStor
 			t.Fatalf("before: %+v, want 2 pending", got)
 		}
 		cur, _ := m.Unit(u.ID)
-		cut := NewUnitEvent(UnitSourceJam, time.Time{}, CutoverOf(cur, LabelPrefixes{}, nil, ""))
+		cut := NewUnitEvent(UnitSourceJam, time.Time{}, CutoverOf(cur, LabelPrefixes{}, nil, nil, ""))
 		st, err := m.Append(ctx, u.ID, cut)
 		if err != nil {
 			t.Fatal(err)
@@ -712,7 +725,7 @@ func testUnitStoreNative(t *testing.T, newStore func(pub UnitPublisher) unitStor
 			t.Fatalf("open rows = %+v", held)
 		}
 		cur, _ := m.Unit(u.ID)
-		if _, err := m.Append(ctx, u.ID, jamEv(CutoverOf(cur, LabelPrefixes{}, nil, ""))); err != nil {
+		if _, err := m.Append(ctx, u.ID, jamEv(CutoverOf(cur, LabelPrefixes{}, nil, nil, ""))); err != nil {
 			t.Fatal(err)
 		}
 		// An outbox pass that held a copy of the row can't bring it back.

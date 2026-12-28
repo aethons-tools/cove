@@ -162,6 +162,7 @@ type (
 		Project ident.ID   `json:"project,omitempty"` // for a unit with none
 		Owner   string     `json:"owner,omitempty"`
 		Labels  []string   `json:"labels,omitempty"` // the whole list
+		Pages   []string   `json:"pages,omitempty"`  // the whole list, by page id
 	}
 	UnitEditedData struct {
 		Title    *string     `json:"title,omitempty"`
@@ -419,7 +420,7 @@ func cloneUnitData(d any) any {
 		d.Blockers, d.Labels, d.Pages = slices.Clone(d.Blockers), slices.Clone(d.Labels), slices.Clone(d.Pages)
 		return d
 	case UnitCutoverData:
-		d.Labels = slices.Clone(d.Labels)
+		d.Labels, d.Pages = slices.Clone(d.Labels), slices.Clone(d.Pages)
 		return d
 	case UnitEditedData:
 		if d.Labels != nil {
@@ -845,7 +846,7 @@ func (s *UnitState) cutover(d UnitCutoverData) {
 		s.Imported, s.Ref = s.Ref, nil
 	}
 	s.UnitKey, s.Status, s.Lane, s.Owner = d.Key, d.Status, d.Lane, d.Owner
-	s.Labels = slices.Clone(d.Labels)
+	s.Labels, s.Pages = slices.Clone(d.Labels), slices.Clone(d.Pages)
 	s.Reference, s.Dispatch, s.Class = false, false, ""
 	if s.Project == "" {
 		s.Project = d.Project
@@ -984,8 +985,10 @@ func UnitBlockerSatisfied(unit, blocker UnitState, canceledSatisfies bool) bool 
 // last resync left it, Jam's own (work-cutover.md#each-unit). p are its
 // project's label prefixes; owner gives an owner: label's name as the owner
 // it names, session:<name> or user:<name> ("" = neither: the label stays);
-// project is the project of the first unit s blocks, for a unit with none.
-func CutoverOf(s UnitState, p LabelPrefixes, owner func(name string) string, project ident.ID) UnitCutoverData {
+// page gives a page: label's page label as the id of the page it names, by
+// book_page_aliases ("" = none: the label stays); project is the project of
+// the first unit s blocks, for a unit with none.
+func CutoverOf(s UnitState, p LabelPrefixes, owner, page func(name string) string, project ident.ID) UnitCutoverData {
 	p.Dispatch, p.Class = cmp.Or(p.Dispatch, "dispatch:"), cmp.Or(p.Class, "class:")
 	d := UnitCutoverData{Key: s.Key(), Status: s.Status}
 	switch s.Status {
@@ -995,6 +998,13 @@ func CutoverOf(s UnitState, p LabelPrefixes, owner func(name string) string, pro
 		d.Status = UnitBacklog
 	}
 	attended := p.Class + "attended"
+	pageOf := func(l string) string {
+		name, ok := strings.CutPrefix(l, PageLabelPrefix)
+		if !ok || page == nil {
+			return ""
+		}
+		return page(name)
+	}
 	for _, l := range s.Labels {
 		switch {
 		case l == attended:
@@ -1005,6 +1015,10 @@ func CutoverOf(s UnitState, p LabelPrefixes, owner func(name string) string, pro
 			}
 		case strings.HasPrefix(l, "owner:") && d.Owner == "" && owner != nil && owner(strings.TrimPrefix(l, "owner:")) != "":
 			d.Owner = owner(strings.TrimPrefix(l, "owner:"))
+		case pageOf(l) != "":
+			if id := pageOf(l); !slices.Contains(d.Pages, id) {
+				d.Pages = append(d.Pages, id)
+			}
 		default:
 			d.Labels = append(d.Labels, l)
 		}
@@ -1014,6 +1028,11 @@ func CutoverOf(s UnitState, p LabelPrefixes, owner func(name string) string, pro
 	}
 	return d
 }
+
+// PageLabelPrefix starts a tracker label that names a book page by its old
+// label (page:arch/usage/jam/books), which a unit's cutover turns into one of
+// its pages.
+const PageLabelPrefix = "page:"
 
 // ErrUnitRefused is an append's or a creation's answer when Jam refuses the
 // change (work-unit-stream.md#events), and appends nothing.
@@ -1075,7 +1094,7 @@ func CheckUnitEvent(s UnitState, ev UnitEvent, c UnitChecks) error {
 			return refuse("a cutover needs a key and a status")
 		}
 		project := cmp.Or(s.Project, d.Project)
-		// Its labels are its issue's, as they were: a limit doesn't refuse them.
+		// Its labels are its issue's, as they were, and its pages theirs: a limit doesn't refuse them.
 		return checkUnitFields(s.ID, s.Key(), project, c, nil, nil, nil, nil, nil, &d.Owner, &d.Lane, &d.Status)
 	case IssueObservedData, IssueGoneData, IssueBackData, UnitMovedData, PushStartedData, PushFailedData:
 		if s.Own() {
