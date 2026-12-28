@@ -2,12 +2,14 @@ package unitsync
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
+	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 // A unit cut over from its tracker (work-cutover.md) is Jam's own: the
@@ -66,7 +68,7 @@ func TestCutOverUnitOnASharedConnection(t *testing.T) {
 }
 
 // A push still pending when its unit is cut over is dropped, not retried:
-// the outbox pushes nothing for it and counts nothing open.
+// the outbox pushes nothing for it, and counts it failed.
 func TestOutboxRowDroppedAtCutover(t *testing.T) {
 	r := newOutboxRig(t)
 	u := r.unit("AET-1")
@@ -83,7 +85,91 @@ func TestOutboxRowDroppedAtCutover(t *testing.T) {
 	if ops := r.adapter.ops(); len(ops) != 0 {
 		t.Errorf("pushed %+v after the cutover", ops)
 	}
-	if c := r.outbox.Counts(); c.Pending != 0 || c.Held != 0 {
-		t.Errorf("counts %+v, want nothing pending or held", c)
+	if c := r.outbox.Counts(); c != (jam.OutboxCounts{Failed: 1}) {
+		t.Errorf("counts %+v, want the dropped row failed", c)
 	}
+}
+
+// A cutover during an outbox pass drops the unit's rows too: the pass's
+// copy of a row doesn't bring it back, whether the cutover comes after the
+// pass has listed the row but before its push starts, or while its push is
+// in flight and the tracker then fails or succeeds.
+func TestOutboxRowDroppedAtCutoverInAPass(t *testing.T) {
+	cases := []struct {
+		name     string
+		inFlight bool // the cutover runs during the unit's push, not once the pass has listed the rows
+		fail     bool
+	}{
+		{"listed, push not started", false, false},
+		{"push in flight, tracker fails", true, true},
+		{"push in flight, tracker succeeds", true, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := newOutboxRig(t)
+			u := r.unit("AET-1")
+			r.claim(u, "ses_1")
+			ran := false
+			cutover := func() {
+				if ran {
+					return
+				}
+				ran = true
+				st, _ := r.store.Unit(u)
+				if _, err := r.store.Append(r.ctx, u, jam.NewUnitEvent(jam.UnitSourceJam, r.now, jam.CutoverOf(st, jam.LabelPrefixes{}, nil, ""))); err != nil {
+					t.Error(err)
+				}
+			}
+			rows := &listHook{MemUnitStore: r.store}
+			if !c.inFlight {
+				rows.after = cutover
+			}
+			r.outbox = NewOutbox("linear", r.adapter, r.store, rows, tracker.NewGate(), nil, nil)
+			r.outbox.now = func() time.Time { return r.now }
+			r.adapter.fail = func(tracker.Op) error {
+				if c.inFlight {
+					cutover()
+				}
+				if c.fail {
+					return errors.New("tracker down")
+				}
+				return nil
+			}
+			for range 20 {
+				r.outbox.Pass(r.ctx)
+				r.advance(13 * time.Hour)
+			}
+			if !ran {
+				t.Fatal("the cutover never ran")
+			}
+			want := 0
+			if c.inFlight {
+				want = 1 // the push in flight at the cutover
+			}
+			if got := len(r.adapter.ops()); got != want {
+				t.Errorf("pushed %d times, want %d", got, want)
+			}
+			if rows := r.store.OutboxRows(u); len(rows) != 1 || rows[0].FailedAt.IsZero() || !rows[0].DoneAt.IsZero() {
+				t.Errorf("rows = %+v, want one, dropped (failed)", rows)
+			}
+			if c := r.outbox.Counts(); c != (jam.OutboxCounts{Failed: 1}) {
+				t.Errorf("counts %+v, want the dropped row failed", c)
+			}
+		})
+	}
+}
+
+// listHook is the store's outbox, running after (when set) once each time
+// the outbox lists its open rows.
+type listHook struct {
+	*jam.MemUnitStore
+	after func()
+}
+
+func (l *listHook) OutboxOpen(connection string) []jam.OutboxRow {
+	rows := l.MemUnitStore.OutboxOpen(connection)
+	if l.after != nil {
+		l.after()
+	}
+	return rows
 }

@@ -1224,7 +1224,8 @@ type OutboxCounts struct {
 type UnitOutbox interface {
 	// OutboxOpen lists connection's rows that are neither done nor failed, in id order.
 	OutboxOpen(connection string) []OutboxRow
-	// UpdateOutboxRow saves row's attempts, clock_from, held, next_at, done_at, failed_at and error.
+	// UpdateOutboxRow saves row's attempts, clock_from, held, next_at, done_at, failed_at and error,
+	// unless the row is done or failed already (MemUnitStore; the Postgres store doesn't guard it yet).
 	UpdateOutboxRow(ctx context.Context, row OutboxRow) error
 	// OutboxCounts counts connection's rows.
 	OutboxCounts(connection string) OutboxCounts

@@ -569,7 +569,9 @@ func (m *MemUnitStore) OutboxOpen(connection string) []OutboxRow {
 	return out
 }
 
-// UpdateOutboxRow implements UnitOutbox.
+// UpdateOutboxRow implements UnitOutbox. A row already done or failed,
+// such as one its unit's cutover dropped while an adapter held a copy,
+// stays as it is.
 func (m *MemUnitStore) UpdateOutboxRow(_ context.Context, row OutboxRow) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -578,6 +580,9 @@ func (m *MemUnitStore) UpdateOutboxRow(_ context.Context, row OutboxRow) error {
 		return fmt.Errorf("outbox row %d: %w", row.ID, ErrNotFound)
 	}
 	r := &m.outbox[i]
+	if !r.DoneAt.IsZero() || !r.FailedAt.IsZero() {
+		return nil
+	}
 	r.Attempts, r.ClockFrom, r.Held, r.NextAt = row.Attempts, row.ClockFrom, row.Held, row.NextAt
 	r.DoneAt, r.FailedAt, r.Error = row.DoneAt, row.FailedAt, row.Error
 	return nil
