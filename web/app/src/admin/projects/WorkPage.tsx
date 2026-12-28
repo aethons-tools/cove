@@ -1,9 +1,10 @@
 import { Alert, Badge, Button, Group, Input, Stack, Text, TextInput, Title } from "@mantine/core";
 import { useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../../api/client";
-import type { ProjectDetail, ProjectWorkSave } from "../api/types";
+import type { ProjectDetail, ProjectWorkSave, WorkTracker } from "../api/types";
 import { useConfigEditable } from "../branch/branch";
 import { Cancelled } from "../ui/cancelled";
+import { Confirm } from "../ui/Confirm";
 import { Section } from "../ui/Section";
 import { ProjectGate } from "./ProjectPage";
 import { useProjectWrite } from "./useProject";
@@ -22,6 +23,7 @@ function Work({ d }: { d: ProjectDetail }) {
       </div>
       {/* Keyed by the stored prefix: a save's answer resets the draft to it. */}
       <Settings key={d.keyPrefix} d={d} />
+      {d.tracker && <Cutover key={d.keyPrefix} d={d} tracker={d.tracker} />}
     </Stack>
   );
 }
@@ -55,8 +57,8 @@ function Settings({ d }: { d: ProjectDetail }) {
       setFailure("");
     } catch (e: unknown) {
       if (e instanceof Cancelled) return;
-      const at = e instanceof ApiError ? e.fields.find((f) => f.field === "keyPrefix") : undefined;
-      if (at) { setProblem(at.message.charAt(0).toUpperCase() + at.message.slice(1)); setFailure(""); }
+      const at = fieldProblem(e);
+      if (at) { setProblem(at); setFailure(""); }
       else setFailure(e instanceof Error ? e.message : String(e));
     } finally {
       running.current = false;
@@ -88,6 +90,76 @@ function Settings({ d }: { d: ProjectDetail }) {
         </Field>
         {failure && <Alert color="red" p="xs">{failure}</Alert>}
       </Stack>
+    </Section>
+  );
+}
+
+// fieldProblem is a refusal's problem at the key prefix, capitalized; ""
+// when the refusal names no field.
+function fieldProblem(e: unknown): string {
+  const at = e instanceof ApiError ? e.fields.find((f) => f.field === "keyPrefix") : undefined;
+  return at ? at.message.charAt(0).toUpperCase() + at.message.slice(1) : "";
+}
+
+// Cutover is the tracker the project's requisitioner block still names,
+// with its units, and Cut over (work-cutover.md): after a confirm that
+// names the tracker, it sets the key prefix and drops the tracker in one
+// commit. The server's problem shows at the prefix.
+function Cutover({ d, tracker }: { d: ProjectDetail; tracker: WorkTracker }) {
+  const write = useProjectWrite(d.name);
+  const editable = useConfigEditable();
+  const [prefix, setPrefix] = useState(d.keyPrefix);
+  const [asking, setAsking] = useState(false);
+  const [problem, setProblem] = useState("");
+  const [failure, setFailure] = useState("");
+  const [busy, setBusy] = useState(false);
+  const running = useRef(false);
+
+  const run = async () => {
+    if (running.current) return;
+    running.current = true;
+    setBusy(true);
+    try {
+      const body: ProjectWorkSave = { keyPrefix: prefix.trim() };
+      await write.mutateAsync({ path: "work/cutover", body });
+    } catch (e: unknown) {
+      if (e instanceof Cancelled) return;
+      const at = fieldProblem(e);
+      setProblem(at);
+      setFailure(at ? "" : e instanceof Error ? e.message : String(e));
+    } finally {
+      setAsking(false);
+      running.current = false;
+      setBusy(false);
+    }
+  };
+
+  const footer = editable && (
+    <Group justify="flex-end" gap="xs">
+      <Button color="red" data-action="cutover" onClick={() => { setFailure(""); setAsking(true); }} disabled={busy || !!problem || !prefix.trim()} loading={busy}>Cut over</Button>
+    </Group>
+  );
+
+  return (
+    <Section title="Tracker" sub="the requisitioner block's" footer={footer || undefined}>
+      <Stack gap="lg">
+        <Field label="Tracker" help="Jam holds a unit for each of its issues, and keeps them in step with it until the project cuts over.">
+          <Text size="sm">{tracker.name}</Text>
+        </Field>
+        <Field label="Units" help="The project's units the tracker's issues back.">
+          <Text size="sm">{tracker.units} units, {tracker.open} open</Text>
+        </Field>
+        {editable && (
+          <Field label="Key prefix" error={problem}
+            help="Cut over sets the key prefix and removes the tracker from the block in one commit. The cutover runs when the branch's merge is applied, and is final.">
+            <TextInput aria-label="Cutover key prefix" maw={200} value={prefix} error={!!problem} maxLength={10}
+              onChange={(e) => { setPrefix(e.currentTarget.value.toUpperCase()); setProblem(""); }} />
+          </Field>
+        )}
+        {failure && <Alert color="red" p="xs">{failure}</Alert>}
+      </Stack>
+      <Confirm opened={asking} action="Cut over" color="red" busy={busy} onCancel={() => setAsking(false)} onConfirm={() => void run()}
+        text={`Cut ${d.name} over from ${tracker.name}? New units are ${prefix.trim()}-<n>, and once the branch's merge is applied Jam never reads or writes ${tracker.name} again. A cutover is final.`} />
     </Section>
   );
 }

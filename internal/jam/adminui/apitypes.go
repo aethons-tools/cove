@@ -424,10 +424,23 @@ type ProjectDetail struct {
 	// units store to count from).
 	KeyPrefix string `json:"keyPrefix"`
 	NextKey   string `json:"nextKey"`
+	// Tracker is the tracker the project's requisitioner block still
+	// names, which Cut over leaves (work-cutover.md); null once it names
+	// none.
+	Tracker *WorkTracker `json:"tracker"`
 }
 
-// ProjectWorkSave is PUT .../work's body: the key prefix ("" clears it). A
-// refusal names the problem at keyPrefix.
+// WorkTracker is the tracker a project's block names, with the units Jam
+// holds for it.
+type WorkTracker struct {
+	Name  string `json:"name"`  // its kind and scope: "linear COV", "github acme/web"
+	Units int    `json:"units"` // the project's units an issue of it backs
+	Open  int    `json:"open"`  // of those, the ones neither done nor canceled
+}
+
+// ProjectWorkSave is PUT .../work's body: the key prefix ("" clears it);
+// and POST .../work/cutover's, the key prefix the cutover sets. A refusal
+// names the problem at keyPrefix.
 type ProjectWorkSave struct {
 	KeyPrefix string `json:"keyPrefix"`
 }

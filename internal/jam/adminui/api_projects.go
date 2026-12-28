@@ -246,6 +246,9 @@ func apiProjects(api *http.ServeMux, src frameSource, msgs SquawkReader, wk work
 	api.HandleFunc("PUT "+apiPrefix+"projects/{project}/work", edit("work set", func(_ *http.Request, project string, f fields) error {
 		return wk.set(store, project, f.ProjectWorkSave)
 	}))
+	api.HandleFunc("POST "+apiPrefix+"projects/{project}/work/cutover", edit("work cut over", func(_ *http.Request, project string, f fields) error {
+		return wk.cutover(store, project, f.ProjectWorkSave)
+	}))
 }
 
 // setAcceptSessionsFrom replaces project's accept-sessions-from with from:
