@@ -286,11 +286,15 @@ func BookPageRoute(project, folder, id, title string) string {
 }
 
 // PageSlug is a page title as its route's slug, as the app's pageSlug makes
-// it: lowercase, each run of other than a-z and 0-9 one "-", none at the ends.
+// it: A-Z lowercased, each run of other than a-z and 0-9 one "-", none at the
+// ends. Only ASCII is lowercased, so the two agree on every title.
 func PageSlug(title string) string {
 	var b strings.Builder
 	dash := false
-	for _, r := range strings.ToLower(title) {
+	for _, r := range title {
+		if r >= 'A' && r <= 'Z' {
+			r += 'a' - 'A'
+		}
 		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
 			if dash && b.Len() > 0 {
 				b.WriteByte('-')
