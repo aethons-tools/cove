@@ -105,9 +105,10 @@ func noAlt(r RequestEdits, goal Pages) []Problem {
 // pageLink is a link to a page, or to a block on it, in block.
 type pageLink struct{ href, block string }
 
-// pageLinks lists the page: links in n's subtree, and its relative .md links, link marks and title_link
-// nodes, each with the nearest block holding it; block is the id of the block
-// n sits in. A link repeated in one block is listed once.
+// pageLinks lists the page: links in n's subtree, and its relative .md
+// links, link marks and title_link nodes, each with the nearest block holding
+// it; block is the id of the block n sits in. A link repeated in one block is
+// listed once.
 func pageLinks(n *Node, block string) []pageLink {
 	var out []pageLink
 	seen := map[pageLink]bool{}
@@ -146,10 +147,11 @@ func linkTarget(href string) (page, node string) {
 	return
 }
 
-// deadLinks reports the page: links that point at nothing in goal (r applied)
-// and are r's doing: links r adds, relative .md links among them, and links that r left dangling by removing
-// their target (a page, or a node or an ancestor) or moving it to another
-// page. base is the tree before r.
+// deadLinks reports the page: links that point at nothing in goal (r
+// applied) and are r's doing: links r adds, relative .md links among them,
+// and links that r left dangling by removing their target (a page, or a node
+// or an ancestor) or moving it to another page. A link r removes and adds
+// again isn't one it adds. base is the tree before r.
 func deadLinks(r RequestEdits, base, goal Pages) []Problem {
 	dead := func(href string) bool {
 		if mdLink(href) {
@@ -195,9 +197,27 @@ func deadLinks(r RequestEdits, base, goal Pages) []Problem {
 		}
 		report(page, l.block, l.href, why)
 	}
+	// dropped is the hrefs of the links in the blocks and pages r removes.
+	dropped := map[string]bool{}
+	for _, e := range r.Edits {
+		var n *Node
+		switch e.Op {
+		case OpDelete:
+			n, _, _, _ = locate(base[e.Page], e.Node)
+		case OpRemovePage:
+			if p := base[e.Page]; p != nil {
+				n = p.Doc
+			}
+		}
+		if n != nil {
+			for _, l := range pageLinks(n, "") {
+				dropped[l.href] = true
+			}
+		}
+	}
 	added := func(page string, n *Node, block string) {
 		for _, l := range pageLinks(n, block) {
-			if dead(l.href) {
+			if !dropped[l.href] && dead(l.href) {
 				addedDead(page, l)
 			}
 		}
@@ -253,6 +273,8 @@ func deadLinks(r RequestEdits, base, goal Pages) []Problem {
 		for _, l := range pageLinks(goal[pid].Doc, "") {
 			tp, tn := linkTarget(l.href)
 			switch {
+			case mdLink(l.href):
+				// A path names no node: its fragment isn't a node id.
 			case !dead(l.href):
 			case removed[tp] || tn != "" && removed[tn]:
 				report(pid, l.block, l.href, fmt.Sprintf("%s links to %s, which request %s removes", title(pid), l.href, r.ID))

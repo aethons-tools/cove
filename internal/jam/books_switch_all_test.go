@@ -238,3 +238,55 @@ func TestSwitchRemainingGivesNavIDs(t *testing.T) {
 		t.Errorf("a second start changed the id: %+v, was %+v", again, nav)
 	}
 }
+
+// cancellingTrees is a TreeStore that cancels the run's context, then fails
+// with its error, in Model for the projects in model and in SwitchToTree for
+// those in switches: a signal arriving mid-loop.
+type cancellingTrees struct {
+	books.TreeStore
+	cancel          context.CancelFunc
+	model, switches map[string]bool
+}
+
+func (c cancellingTrees) Model(ctx context.Context, project string) (string, error) {
+	if c.model[project] {
+		c.cancel()
+		return "", ctx.Err()
+	}
+	return c.TreeStore.Model(ctx, project)
+}
+
+func (c cancellingTrees) SwitchToTree(ctx context.Context, project string, bs []books.TreeBook, pages []tree.Page, files []books.File, requests []books.TreeRequest) error {
+	if c.switches[project] {
+		c.cancel()
+		return ctx.Err()
+	}
+	return c.TreeStore.SwitchToTree(ctx, project, bs, pages, files, requests)
+}
+
+// A cancelled run logs no project as failed: it only returns ctx's error.
+func TestSwitchRemainingLogsNoFailureWhenCancelled(t *testing.T) {
+	for _, where := range []string{"model", "switch"} {
+		t.Run(where, func(t *testing.T) {
+			f := newSwitchFixture(t, switchReq)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			c := cancellingTrees{TreeStore: f.books, cancel: cancel}
+			if where == "model" {
+				c.model = map[string]bool{string(f.project.ID): true}
+			} else {
+				c.switches = map[string]bool{string(f.project.ID): true}
+			}
+			f.sw.Trees = c
+			var logs bytes.Buffer
+			f.sw.Log = testLoggerTo(&logs)
+
+			if err := f.sw.SwitchRemaining(ctx); !errors.Is(err, context.Canceled) {
+				t.Fatalf("SwitchRemaining = %v; want context.Canceled", err)
+			}
+			if out := logs.String(); strings.Contains(out, "level=ERROR") {
+				t.Errorf("log has an error:\n%s", out)
+			}
+		})
+	}
+}

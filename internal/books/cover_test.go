@@ -2,6 +2,7 @@ package books_test
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/aethons-tools/cove/internal/books"
@@ -79,6 +80,19 @@ func TestCoverFollowsTheNav(t *testing.T) {
 // the ids it named already; a bare label shaped like an id (notes) is a glob,
 // an unknown id that matches no label stays, globs that match nothing stay
 // as a comment, and a map with no glob is left alone.
+// The note on globs that matched no page goes under a comment the pages key
+// has already.
+func TestMapGlobsToIDsKeepsPagesComment(t *testing.T) {
+	yml := "title: T\ndistricts:\n  - id: a\n    name: A\n    at: [0, 0]\n    size: [1, 1]\n    # Keep this.\n    pages:\n      - none/*\n"
+	out, changed, err := books.MapGlobsToIDs([]byte(yml), nil, nil)
+	if err != nil || !changed {
+		t.Fatalf("MapGlobsToIDs = %v, %v", changed, err)
+	}
+	if want := "    # Keep this.\n    # no page matched the old globs none/*\n    pages: []\n"; !strings.Contains(string(out), want) {
+		t.Errorf("out:\n%s\nwant it to hold:\n%s", out, want)
+	}
+}
+
 func TestMapGlobsToIDs(t *testing.T) {
 	pages := []books.GlobPage{{ID: "p3", Label: "arch/b", Title: "B"}, {ID: "p1", Label: "arch/a", Title: "A"}, {ID: "p2", Label: "help/x", Title: "X"}, {ID: "p4", Label: "notes", Title: "Notes"}}
 	known := map[string]bool{"p1": true, "p2": true, "p3": true, "p4": true, "n9": true}

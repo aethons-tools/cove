@@ -440,6 +440,31 @@ func TestTreeOpsDropTakesWhatAnInsertAdded(t *testing.T) {
 	}
 }
 
+// A nav edit's entry with no id takes the id its page has in the nav it is
+// written against, rather than a fresh one.
+func TestTreeDirectNavCarriesIDs(t *testing.T) {
+	s, w, pages, ctr := opsFixture(t, "# Start\n", "# Other\n")
+	ctr.N = 100
+	start, other := pages[0].ID, pages[1].ID
+	s.Books[0].Nav = []books.NavEntry{{ID: "n50", Page: start}, {ID: "n51", Page: other}}
+	nav := []books.NavEntry{{Page: other}, {Page: start}, {Title: "New", URL: "https://example.com"}}
+	if err := applyDirectEdits(s, w, []tree.Edit{{Op: tree.OpNav, Book: "help", Nav: nav}}, ctr); err != nil {
+		t.Fatal(err)
+	}
+	got := w.Nav[0].Nav
+	if got[0].ID != "n51" || got[1].ID != "n50" || got[2].ID == "" || got[2].ID == "n50" || got[2].ID == "n51" {
+		t.Errorf("nav ids = %+v; want n51, n50 and a fresh one", got)
+	}
+}
+
+// A stale nav is a 409, even when it holds an id gone from the nav now.
+func TestTreeDirectNavStaleBeforeUnknownID(t *testing.T) {
+	s, w, pages, ctr := opsFixture(t, "# Start\n")
+	ctr.N = 100
+	stale := tree.Edit{Op: tree.OpNav, Book: "help", Base: "1111111111111111", Nav: []books.NavEntry{{ID: "n50", Page: pages[0].ID}}}
+	wantRefusal(t, applyDirectEdits(s, w, []tree.Edit{stale}, ctr), 409, "nav of help")
+}
+
 func TestTreeDirectEditsFillBase(t *testing.T) {
 	src := "# Start\n\nHello.\n\nSign in first.\n"
 	setup := func() (TreeSnap, *treeWork, *tree.Page, *tree.Counter) {

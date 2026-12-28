@@ -839,10 +839,21 @@ func fillContentIDs(n *tree.Node, ids tree.IDs) {
 // directNav sets a book's nav edit: its Base is the hash of the nav it is
 // written against (the stored nav, with the nav edits of the requests this is
 // after), and it names only pages of the book in the goal. An entry with no
-// id gets a fresh one, and a nav giving two entries one id is refused.
+// id takes the id its page (or URL and title) has in that nav, as
+// BookSettings.Put does, or else a fresh one; a nav giving two entries one id
+// is refused.
 func directNav(s TreeSnap, w *treeWork, e tree.Edit, ids tree.IDs) error {
 	if !slices.ContainsFunc(s.Books, func(b books.TreeBook) bool { return b.Folder == e.Book }) {
 		return unprocessable("no book %q", e.Book)
+	}
+	// A stale nav is a conflict before any of its ids is unknown.
+	base := s.navAfter(w.After, e.Book)
+	want := books.NavHash(base)
+	switch {
+	case e.Base == "":
+		e.Base = want
+	case e.Base != want:
+		return refuseRequest(http.StatusConflict, "the nav of %s has changed", e.Book)
 	}
 	if err := tree.CheckNavIDsKnown(e.Nav, s.navIDsKnown(w, e.Book)); err != nil {
 		return unprocessable("%v", err)
@@ -852,14 +863,7 @@ func directNav(s TreeSnap, w *treeWork, e tree.Edit, ids tree.IDs) error {
 			return unprocessable("the nav names %s, which isn't a page of %s", id, e.Book)
 		}
 	}
-	want := books.NavHash(s.navAfter(w.After, e.Book))
-	switch {
-	case e.Base == "":
-		e.Base = want
-	case e.Base != want:
-		return refuseRequest(http.StatusConflict, "the nav of %s has changed", e.Book)
-	}
-	nav, ok := tree.WithNavIDs(e.Nav, ids)
+	nav, ok := tree.WithNavIDs(tree.CarryNavIDs(base, e.Nav), ids)
 	if !ok {
 		if er, has := ids.(interface{ Err() error }); has && er.Err() != nil {
 			return er.Err()

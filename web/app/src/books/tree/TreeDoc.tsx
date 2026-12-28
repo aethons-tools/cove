@@ -326,7 +326,8 @@ function route(href: string, fragment: unknown, ctx: TreeContext): { to?: string
 function titleLink(a: Record<string, unknown>, ctx: TreeContext): ReactNode {
   const href = str(a.href);
   const r = route(href, a.fragment, ctx);
-  if (!r) return href;
+  // A page links to another by id: a relative .md link names no page.
+  if (!r) return relativePath(href).endsWith(".md") ? <span className="broken-link">{href}</span> : href;
   if (r.to === undefined) return <span className="broken-link">{href}</span>;
   return <Anchor component={BooksLink} to={r.to}>{ctx.pageTitle(r.page!) ?? href}</Anchor>;
 }
