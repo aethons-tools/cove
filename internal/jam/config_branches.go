@@ -199,11 +199,21 @@ func (b *ConfigBranches) Unchanged(ws *ConfigWorkspace) bool {
 	return len(ch.Put) == 0 && len(ch.Delete) == 0
 }
 
-// planEnv is Env without the follower: a branch's plans never touch it.
+// planEnv is Env without the follower, for a branch's plans on a scratch
+// store: they never touch it, and have no units and run no cutover.
 func (b *ConfigBranches) planEnv() ConfigEnv {
 	env := b.Env
 	env.Follower, env.Conditions = nil, nil
 	env.Cutover, env.CutoverReady, env.ProjectUnits = nil, nil, nil // a scratch store has no units, and runs no cutover
+	return env
+}
+
+// mergeEnv is Env as Merge's check plans against the live Jam: as the
+// follower plans, so it refuses what the follower would (a cutover's
+// readiness, the units' rules), but a dry run, which runs no cutover.
+func (b *ConfigBranches) mergeEnv() ConfigEnv {
+	env := b.Env
+	env.Follower, env.Conditions, env.Cutover = nil, nil, nil
 	return env
 }
 
@@ -473,7 +483,7 @@ func (b *ConfigBranches) Merge(ctx context.Context, branch, head string, author 
 		if err != nil {
 			return err
 		}
-		res, err := ApplyConfigTree(ctx, b.Live, b.Fetcher, tree, b.planEnv(), ConfigApplyOptions{DryRun: true, Source: b.Env.Followed, Now: time.Now()}, nil, "merge:"+branch)
+		res, err := ApplyConfigTree(ctx, b.Live, b.Fetcher, tree, b.mergeEnv(), ConfigApplyOptions{DryRun: true, Source: b.Env.Followed, Now: time.Now()}, nil, "merge:"+branch)
 		if err != nil {
 			return err
 		}

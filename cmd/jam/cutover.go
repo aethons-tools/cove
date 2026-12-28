@@ -265,10 +265,11 @@ func (c *cutoverRunner) convertOne(ctx context.Context, u jam.UnitState, prefixe
 		if !errors.Is(err, jam.ErrUnitMoved) || try == cutoverTries {
 			return false, fmt.Errorf("unit %s: %w", u.Key(), err)
 		}
-		var ok bool
-		if u, ok = c.units.Unit(u.ID); !ok {
+		fresh, ok := c.units.Unit(u.ID)
+		if !ok {
 			return false, fmt.Errorf("unit %s: gone from the store", u.Key())
 		}
+		u = fresh
 	}
 }
 
