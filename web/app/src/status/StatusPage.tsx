@@ -18,6 +18,7 @@ import { ModelMap } from "./model/ModelMap";
 import { StatusLists } from "./StatusLists";
 import { MORNING, STATUS, statusOf, type Pointer, type Status } from "./statuses";
 import { BlockerCard, TicketCard } from "./TicketCard";
+import "../panes/look.css";
 import "./status.css";
 
 // statusQueryKey is a project's status view's query key; a `changed` event
@@ -158,7 +159,7 @@ function View({ v, stale }: { v: StatusView; stale: ApiError | null }) {
   const pointing = onBoard ? (boardPoint && { label: pointLabel(boardPoint), url: "" }) : mapPointing;
 
   return (
-    <div className="status-view">
+    <div className="status-view jam-look">
       <header className="topbar" aria-label="Status">
         <div className="title"><b>{v.map?.title || v.project}</b><small>status · {v.project}</small></div>
         <div className="switch" role="group" aria-label="View">
