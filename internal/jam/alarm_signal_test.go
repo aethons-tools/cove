@@ -8,7 +8,6 @@ import (
 
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/signal"
-	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 // signalSession raises w1, a member of one room, waiting since 12:00, with
@@ -157,7 +156,7 @@ func TestSignalGitHubOnProjectConnectionOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := store.SetProjectRequisitioner("default", &ProjectRequisitioner{Role: "te", Connection: conn.ID,
-		GitHub: &tracker.GitHub{Repo: "aethons-tools/cove"}}); err != nil {
+		GitHub: &GitHubBlock{Repo: "aethons-tools/cove"}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := sup.SetAlarm("w1", "pr", "@hourly", "", "./gate.sh", []string{"github:aethons-tools/cove#812"}); err != nil {
@@ -189,7 +188,7 @@ func TestSignalGitLabIssue(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := store.SetProjectRequisitioner("default", &ProjectRequisitioner{Role: "te", Connection: conn.ID,
-		GitLab: &tracker.GitLab{Project: "Acme/Ops/Board"}}); err != nil {
+		GitLab: &GitLabBlock{Project: "Acme/Ops/Board"}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := sup.SetAlarm("w1", "other", "@hourly", "", "", []string{"gitlab:acme/ops/other#12"}); err == nil {

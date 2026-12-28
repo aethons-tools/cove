@@ -1,6 +1,6 @@
 // Command jam-hub is the signal hub's webhook receiver
-// (usage/jam-hub/receiver.md): it checks a GitHub, Linear or GitLab webhook,
-// reduces it to one signal, and publishes it to the hub's topic. It has no
+// (usage/jam-hub/receiver.md): it checks a GitHub or GitLab webhook, reduces
+// it to one signal, and publishes it to the hub's topic. It has no
 // store and no state, and runs on Cloud Run (usage/jam-hub/gcp.md). Its
 // config is the environment: JAM_HUB_TOPIC, JAM_HUB_SOURCES, one
 // JAM_HUB_SECRET_<NAME> per source, and PORT.

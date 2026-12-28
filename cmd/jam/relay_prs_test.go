@@ -10,12 +10,11 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/codehost"
+	"github.com/aethons-tools/cove/internal/codehost/codehosttest"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/signal"
-	"github.com/aethons-tools/cove/internal/tracker"
-	"github.com/aethons-tools/cove/internal/tracker/trackertest"
 )
 
 // loggedUnits is a MemUnitStore whose units' work logs the test sets (no
@@ -95,18 +94,18 @@ func (u *loggedUnits) AppendAt(ctx context.Context, unit ident.ID, seq int64, ev
 // with connection gh-acme.
 type prKit struct {
 	*relayKit
-	gh    *trackertest.GitHub
+	gh    *codehosttest.GitHub
 	log   jam.Channel
 	units *loggedUnits
 	unit  ident.ID
 	acme  ident.ID
-	gate  *tracker.Gate
+	gate  *codehost.Gate
 	w     *prWatcher
 }
 
 func newPRKit(t *testing.T) *prKit {
 	t.Helper()
-	k := &prKit{relayKit: newRelayKit(t), gh: trackertest.NewGitHub(t, "acme/app", "jam-bot"), gate: tracker.NewGate()}
+	k := &prKit{relayKit: newRelayKit(t), gh: codehosttest.NewGitHub(t, "acme/app", "jam-bot"), gate: codehost.NewGate()}
 	var err error
 	if k.log, err = k.ticketChannel(); err != nil {
 		t.Fatal(err)
@@ -114,7 +113,7 @@ func newPRKit(t *testing.T) *prKit {
 	k.acme, _ = jam.ProjectIDOf(k.st, "acme")
 	k.units = &loggedUnits{MemUnitStore: jam.NewMemUnitStore(nil, nil), logs: map[ident.ID]ident.ID{}}
 	k.unit = k.addUnit(k.acme, "ACME-7", k.log.ID, prURL)
-	k.gh.AddPull(trackertest.GHPull{Number: 5, Title: "Fix the thing"})
+	k.gh.AddPull(codehosttest.GHPull{Number: 5, Title: "Fix the thing"})
 	k.w = k.watcher()
 	return k
 }
@@ -138,7 +137,7 @@ func (k *prKit) addUnit(project ident.ID, key string, log ident.ID, pr string) i
 // a fresh one is a restart.
 func (k *prKit) watcher() *prWatcher {
 	k.t.Helper()
-	gh, err := codehost.NewGitHub(trackertest.Token, k.gh.HTTPClient())
+	gh, err := codehost.NewGitHub(codehosttest.Token, k.gh.HTTPClient())
 	if err != nil {
 		k.t.Fatal(err)
 	}
@@ -212,9 +211,9 @@ func (k *prKit) wantOnce(ids ...string) {
 // with the same id, even across a re-poll and a restart.
 func TestPRWatcherReviewsAndMergeOnce(t *testing.T) {
 	k := newPRKit(t)
-	ann, bot := trackertest.GHUser{Login: "ann", ID: 7}, trackertest.GHUser{Login: "review-bot[bot]", ID: 9, Bot: true}
-	k.gh.AddReview(trackertest.GHReview{ID: 101, Pull: 5, State: "CHANGES_REQUESTED", User: ann})
-	k.gh.AddReview(trackertest.GHReview{ID: 102, Pull: 5, State: "PENDING", User: ann})
+	ann, bot := codehosttest.GHUser{Login: "ann", ID: 7}, codehosttest.GHUser{Login: "review-bot[bot]", ID: 9, Bot: true}
+	k.gh.AddReview(codehosttest.GHReview{ID: 101, Pull: 5, State: "CHANGES_REQUESTED", User: ann})
+	k.gh.AddReview(codehosttest.GHReview{ID: 102, Pull: 5, State: "PENDING", User: ann})
 	k.tick()
 	k.wantOnce("pr:acme/app#5:review:101")
 	es := k.entries()
@@ -243,8 +242,8 @@ func TestPRWatcherReviewsAndMergeOnce(t *testing.T) {
 		t.Fatalf("after a re-poll and a restart: %d events, want %d", got, n)
 	}
 
-	k.gh.AddReview(trackertest.GHReview{ID: 103, Pull: 5, State: "APPROVED", User: bot})
-	k.gh.AddPull(trackertest.GHPull{Number: 5, Title: "Fix the thing", Merged: true, MergedBy: ann, ClosedBy: ann, MergeCommit: "c0ffee"})
+	k.gh.AddReview(codehosttest.GHReview{ID: 103, Pull: 5, State: "APPROVED", User: bot})
+	k.gh.AddPull(codehosttest.GHPull{Number: 5, Title: "Fix the thing", Merged: true, MergedBy: ann, ClosedBy: ann, MergeCommit: "c0ffee"})
 	k.tick()
 	k.tick()
 	k.wantOnce("pr:acme/app#5:review:101", "pr:acme/app#5:review:103", "pr:acme/app#5:merged")
@@ -262,7 +261,7 @@ func TestPRWatcherReviewsAndMergeOnce(t *testing.T) {
 
 func TestPRWatcherClosedOnce(t *testing.T) {
 	k := newPRKit(t)
-	k.gh.AddPull(trackertest.GHPull{Number: 5, Title: "Fix [the] thing", Closed: true, ClosedBy: trackertest.GHUser{Login: "bob-gh", ID: 8}})
+	k.gh.AddPull(codehosttest.GHPull{Number: 5, Title: "Fix [the] thing", Closed: true, ClosedBy: codehosttest.GHUser{Login: "bob-gh", ID: 8}})
 	k.tick()
 	k.w = k.watcher()
 	k.tick()
@@ -280,7 +279,7 @@ func TestPRWatcherClosedOnce(t *testing.T) {
 func TestPRWatcherAppendsAfterAFailedAppend(t *testing.T) {
 	k := newPRKit(t)
 	k.tick() // the title
-	k.gh.AddPull(trackertest.GHPull{Number: 5, Title: "Fix the thing", Merged: true, MergedBy: trackertest.GHUser{Login: "ann", ID: 7}})
+	k.gh.AddPull(codehosttest.GHPull{Number: 5, Title: "Fix the thing", Merged: true, MergedBy: codehosttest.GHUser{Login: "ann", ID: 7}})
 	k.units.fails = 1
 	if err := k.w.Tick(context.Background()); !errors.Is(err, errAppendFailed) {
 		t.Fatalf("Tick = %v, want the failed append", err)
@@ -305,7 +304,7 @@ func TestPRWatcherObservesATitle(t *testing.T) {
 	k := newPRKit(t)
 	k.tick()
 	// An open PR's merge_commit_sha is a test merge's, which isn't read.
-	k.gh.AddPull(trackertest.GHPull{Number: 5, Title: "Fix the other thing", MergeCommit: "test-merge"})
+	k.gh.AddPull(codehosttest.GHPull{Number: 5, Title: "Fix the other thing", MergeCommit: "test-merge"})
 	k.tick()
 	k.tick()
 	var titles []string
@@ -328,7 +327,7 @@ func TestPRWatcherObservesATitle(t *testing.T) {
 func TestPRWatcherReadsItsProjectsUnits(t *testing.T) {
 	k := newPRKit(t)
 	other := k.addUnit("prj_other", "ACME-8", k.log.ID, "https://github.com/acme/app/pull/6")
-	k.gh.AddPull(trackertest.GHPull{Number: 6, Title: "Elsewhere"})
+	k.gh.AddPull(codehosttest.GHPull{Number: 6, Title: "Elsewhere"})
 	r := &countingReader{pullReader: k.w.gh}
 	k.w.gh = r
 	k.tick()
@@ -348,7 +347,7 @@ type rateLimited struct {
 
 func (r *rateLimited) PullRequest(context.Context, string, int) (codehost.PullRequest, error) {
 	r.calls++
-	return codehost.PullRequest{}, &tracker.RateLimitError{Service: tracker.KindGitHub, RetryAfter: time.Hour}
+	return codehost.PullRequest{}, &codehost.RateLimitError{Service: codehost.KindGitHub, RetryAfter: time.Hour}
 }
 
 // A rate limit closes the connection's gate, which every caller on it
@@ -358,7 +357,7 @@ func TestPRWatcherSharesTheGate(t *testing.T) {
 	k := newPRKit(t)
 	rl := &rateLimited{pullReader: k.w.gh}
 	k.w.gh = rl
-	var e *tracker.RateLimitError
+	var e *codehost.RateLimitError
 	if err := k.w.Tick(context.Background()); !errors.As(err, &e) {
 		t.Fatalf("Tick = %v, want the rate limit", err)
 	}
@@ -380,8 +379,8 @@ func TestPRWatcherSharesTheGate(t *testing.T) {
 	k2 := newPRKit(t)
 	r := &countingReader{pullReader: k2.w.gh}
 	k2.w.gh = r
-	_ = k2.gate.Do(context.Background(), tracker.PriorityImport, func(context.Context) error {
-		return &tracker.RateLimitError{Service: tracker.KindGitHub, RetryAfter: time.Hour}
+	_ = k2.gate.Do(context.Background(), codehost.PriorityImport, func(context.Context) error {
+		return &codehost.RateLimitError{Service: codehost.KindGitHub, RetryAfter: time.Hour}
 	})
 	k2.tick()
 	if r.total() != 0 {
@@ -394,7 +393,7 @@ func TestPRWatcherReadsASignaledPROnce(t *testing.T) {
 	k := newPRKit(t)
 	r := &countingReader{pullReader: k.w.gh}
 	k.w.gh = r
-	k.gh.AddReview(trackertest.GHReview{ID: 300, Pull: 5, State: "APPROVED", User: trackertest.GHUser{Login: "ann", ID: 7}})
+	k.gh.AddReview(codehosttest.GHReview{ID: 300, Pull: 5, State: "APPROVED", User: codehosttest.GHUser{Login: "ann", ID: 7}})
 	burst := []signal.Signal{
 		ghSignal("s1", "acme/app", "pull_request_review", 5),
 		ghSignal("s2", "Acme/App", "pull_request_review_comment", 5),
@@ -426,7 +425,7 @@ func TestPRWatcherRun(t *testing.T) {
 		t.Fatalf("filter = %+v, want github on gh-acme", f)
 	}
 	waitFor(t, func() bool { return len(k.events()) == 1 }) // the first poll, which records the title
-	k.gh.AddReview(trackertest.GHReview{ID: 400, Pull: 5, State: "APPROVED", User: trackertest.GHUser{Login: "ann", ID: 7}})
+	k.gh.AddReview(codehosttest.GHReview{ID: 400, Pull: 5, State: "APPROVED", User: codehosttest.GHUser{Login: "ann", ID: 7}})
 	bus.Publish(ghSignal("s1", "acme/app", "pull_request_review", 5))
 	waitFor(t, func() bool { return len(k.entries()) == 1 })
 	if n := r.total(); n != 2 {
@@ -514,7 +513,7 @@ const prURL = "https://github.com/acme/app/pull/5"
 // connection hit a rate limit, mid-poll, and closes read once it is made.
 type limitingReader struct {
 	*countingReader
-	gate *tracker.Gate
+	gate *codehost.Gate
 	once sync.Once
 	read chan struct{}
 }
@@ -523,8 +522,8 @@ func (r *limitingReader) PullRequest(ctx context.Context, repo string, n int) (c
 	first := false
 	r.once.Do(func() {
 		first = true
-		_ = r.gate.Do(ctx, tracker.PriorityImport, func(context.Context) error {
-			return &tracker.RateLimitError{Service: tracker.KindGitHub, RetryAfter: time.Hour}
+		_ = r.gate.Do(ctx, codehost.PriorityImport, func(context.Context) error {
+			return &codehost.RateLimitError{Service: codehost.KindGitHub, RetryAfter: time.Hour}
 		})
 	})
 	pr, err := r.countingReader.PullRequest(ctx, repo, n)
@@ -540,7 +539,7 @@ func (r *limitingReader) PullRequest(ctx context.Context, repo string, n int) (c
 func TestPRWatcherWaitsForARateLimitMidPoll(t *testing.T) {
 	k := newPRKit(t)
 	k.addUnit(k.acme, "ACME-8", k.log.ID, "https://github.com/acme/app/pull/6")
-	k.gh.AddPull(trackertest.GHPull{Number: 6, Title: "Another"})
+	k.gh.AddPull(codehosttest.GHPull{Number: 6, Title: "Another"})
 	r := &limitingReader{countingReader: &countingReader{pullReader: k.w.gh}, gate: k.gate, read: make(chan struct{})}
 	k.w.gh = r
 	ctx, cancel := context.WithCancel(context.Background())

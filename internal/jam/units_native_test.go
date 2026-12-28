@@ -688,9 +688,6 @@ func testUnitStoreNative(t *testing.T, newStore func(pub UnitPublisher) unitStor
 		if got, ok := m.UnitByKey("COV-5"); !ok || got.ID != a.ID {
 			t.Errorf("UnitByKey(COV-5) = %s, %v; want the earlier unit", got.ID, ok)
 		}
-		if got, ok := m.UnitByRef("linear-b", "COV-5"); !ok || got.ID != b.ID {
-			t.Errorf("UnitByRef(linear-b) = %s, %v", got.ID, ok)
-		}
 		if next, err := m.Create(ctx, prj, UnitFields{Title: "x"}, ""); err != nil || next.UnitKey != "COV-6" {
 			t.Errorf("next key = %q, %v", next.UnitKey, err)
 		}
@@ -715,9 +712,6 @@ func testUnitStoreNative(t *testing.T, newStore func(pub UnitPublisher) unitStor
 				t.Fatal(err)
 			}
 		}
-		if got := m.OutboxCounts("linear"); got.Pending != 2 {
-			t.Fatalf("before: %+v, want 2 pending", got)
-		}
 		cur, _ := m.Unit(u.ID)
 		cut := NewUnitEvent(UnitSourceJam, time.Time{}, CutoverOf(cur, LabelPrefixes{}, nil, nil, ""))
 		st, err := m.Append(ctx, u.ID, cut)
@@ -730,23 +724,8 @@ func testUnitStoreNative(t *testing.T, newStore func(pub UnitPublisher) unitStor
 		if again, err := m.Append(ctx, u.ID, cut); err != nil || again.Seq != st.Seq {
 			t.Errorf("a second cutover appended: seq %d, %v", again.Seq, err)
 		}
-		// Its open outbox rows are dropped; the other unit's stay.
-		if got := m.OutboxCounts("linear"); got.Pending != 1 || got.Failed != 1 {
-			t.Errorf("after: %+v, want 1 pending (COV-2's), 1 failed", got)
-		}
-		if rows := m.OutboxRows(u.ID); len(rows) != 1 || rows[0].FailedAt.IsZero() || rows[0].Error == "" {
-			t.Errorf("COV-5's rows = %+v, want one failed with a reason", rows)
-		}
 		if got, ok := m.UnitByKey("COV-5"); !ok || got.ID != u.ID {
 			t.Errorf("UnitByKey: %v", ok)
-		}
-		// Units still on the tracker find it by its imported issue, but no
-		// tracker event applies to it.
-		if got, ok := m.UnitByRef("linear", "COV-5"); !ok || got.ID != u.ID {
-			t.Errorf("UnitByRef after cutover: %v", ok)
-		}
-		if got, ok := m.UnitByIssue("linear", "uuid-5"); !ok || got.ID != u.ID {
-			t.Errorf("UnitByIssue after cutover: %v", ok)
 		}
 		if got := m.List(UnitFilter{Connection: "linear"}); len(got) != 1 || got[0].ID != other.ID {
 			t.Errorf("List by connection = %d units, want COV-2 alone", len(got))
@@ -754,12 +733,8 @@ func testUnitStoreNative(t *testing.T, newStore func(pub UnitPublisher) unitStor
 		if _, err := m.Append(ctx, u.ID, NewUnitEvent("linear", minute(2), IssueObservedData{Updated: minute(2), Status: &ready})); !errors.Is(err, ErrUnitRefused) {
 			t.Errorf("issue.observed after the cutover: err = %v, want refused", err)
 		}
-		rows := len(m.OutboxRows(u.ID))
 		if _, err := m.Append(ctx, u.ID, jamEv(UnitReportedData{State: ReportInReview, Session: "ses_a"})); err != nil {
 			t.Fatal(err)
-		}
-		if got := len(m.OutboxRows(u.ID)); got != rows {
-			t.Errorf("a report after the cutover added %d outbox rows", got-rows)
 		}
 		// Its imported issue is its own: CreateRef with it gives the unit back.
 		for _, ref := range []UnitRef{{Connection: "linear", Key: "COV-5"}, {Connection: "linear", Key: "COV-500", Issue: "uuid-5"}} {
@@ -772,34 +747,6 @@ func testUnitStoreNative(t *testing.T, newStore func(pub UnitPublisher) unitStor
 		}
 		if next, err := m.Create(ctx, prj, UnitFields{Title: "x"}, ""); err != nil || next.UnitKey != "COV-6" {
 			t.Errorf("next key: %q, %v", next.UnitKey, err)
-		}
-	})
-
-	t.Run("a settled outbox row stays settled", func(t *testing.T) {
-		m, prj, _ := fixture(t, nil)
-		u, err := m.CreateRef(ctx, prj, &UnitRef{Connection: "linear", Key: "COV-5", Issue: "uuid-5"}, false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := m.Append(ctx, u.ID, jamEv(UnitClaimedData{Session: "ses_a", Role: "coder"})); err != nil {
-			t.Fatal(err)
-		}
-		held := m.OutboxOpen("linear")
-		if len(held) != 1 {
-			t.Fatalf("open rows = %+v", held)
-		}
-		cur, _ := m.Unit(u.ID)
-		if _, err := m.Append(ctx, u.ID, jamEv(CutoverOf(cur, LabelPrefixes{}, nil, nil, ""))); err != nil {
-			t.Fatal(err)
-		}
-		// An outbox pass that held a copy of the row can't bring it back.
-		row := held[0]
-		row.Attempts, row.Error = 1, "try again"
-		if err := m.UpdateOutboxRow(ctx, row); err != nil {
-			t.Fatal(err)
-		}
-		if got := m.OutboxRows(u.ID); len(got) != 1 || got[0].FailedAt.IsZero() || got[0].Attempts != 0 {
-			t.Errorf("rows = %+v, want the dropped row as it was", got)
 		}
 	})
 

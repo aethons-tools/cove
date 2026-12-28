@@ -11,10 +11,10 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/codehost"
+	"github.com/aethons-tools/cove/internal/codehost/codehosttest"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/signal"
-	"github.com/aethons-tools/cove/internal/tracker/trackertest"
 )
 
 // glKit is prKit's work log, with a unit in project acme whose merge
@@ -23,21 +23,21 @@ import (
 // GitLab watcher skips it.
 type glKit struct {
 	*prKit
-	gl  *trackertest.GitLab
+	gl  *codehosttest.GitLab
 	url string // !7's
 }
 
 var (
-	glAnn = trackertest.GLUser{ID: 7, Username: "ann"}
-	glBob = trackertest.GLUser{ID: 8, Username: "bob"}
+	glAnn = codehosttest.GLUser{ID: 7, Username: "ann"}
+	glBob = codehosttest.GLUser{ID: 8, Username: "bob"}
 )
 
 func newGLKit(t *testing.T) *glKit {
 	t.Helper()
-	k := &glKit{prKit: newPRKit(t), gl: trackertest.NewGitLab(t, "acme/ops/app", "jam-bot")}
+	k := &glKit{prKit: newPRKit(t), gl: codehosttest.NewGitLab(t, "acme/ops/app", "jam-bot")}
 	k.url = k.gl.MRWebURL(7)
 	k.unit = k.addUnit(k.acme, "ACME-9", k.log.ID, k.url)
-	k.gl.AddMergeRequest(trackertest.GLMergeRequest{IID: 7, Title: "Fix the thing", SHA: headA})
+	k.gl.AddMergeRequest(codehosttest.GLMergeRequest{IID: 7, Title: "Fix the thing", SHA: headA})
 	k.w = k.watcher()
 	return k
 }
@@ -45,7 +45,7 @@ func newGLKit(t *testing.T) *glKit {
 // watcher is a new PR watcher on gl-acme: a fresh one is a restart.
 func (k *glKit) watcher() *prWatcher {
 	k.t.Helper()
-	gl, err := codehost.NewGitLab(k.gl.URL(), trackertest.Token, nil)
+	gl, err := codehost.NewGitLab(k.gl.URL(), codehosttest.Token, nil)
 	if err != nil {
 		k.t.Fatal(err)
 	}
@@ -255,8 +255,8 @@ func TestPRWatcherGitLabUnreadablePipeline(t *testing.T) {
 	k := newGLKit(t)
 	var logs strings.Builder
 	k.w.log = slog.New(slog.NewTextHandler(&logs, nil))
-	k.gl.SetPipeline(trackertest.GLPipeline{ID: 90, SHA: headA, Status: "success"})
-	k.gl.AddMergeRequest(trackertest.GLMergeRequest{IID: 7, Title: "Fix the thing", SHA: headA, Pipeline: 90})
+	k.gl.SetPipeline(codehosttest.GLPipeline{ID: 90, SHA: headA, Status: "success"})
+	k.gl.AddMergeRequest(codehosttest.GLMergeRequest{IID: 7, Title: "Fix the thing", SHA: headA, Pipeline: 90})
 	k.gl.SetApprovers(7, glAnn)
 	k.w.gl = noPipeline{k.w.gl}
 	for range 2 {
@@ -284,8 +284,8 @@ func TestPRWatcherGitLabWarnsAFailingPipelineReadOncePerMR(t *testing.T) {
 			t.Fatalf("logged the CI warning %d times, want %d; logs:\n%s", n, want, logs.String())
 		}
 	}
-	k.gl.SetPipeline(trackertest.GLPipeline{ID: 90, SHA: headA, Status: "success"})
-	k.gl.AddMergeRequest(trackertest.GLMergeRequest{IID: 7, Title: "Fix the thing", SHA: headA, Pipeline: 90})
+	k.gl.SetPipeline(codehosttest.GLPipeline{ID: 90, SHA: headA, Status: "success"})
+	k.gl.AddMergeRequest(codehosttest.GLMergeRequest{IID: 7, Title: "Fix the thing", SHA: headA, Pipeline: 90})
 	gl := k.w.gl
 	k.w.gl = noPipeline{gl}
 	for range 3 {
@@ -301,7 +301,7 @@ func TestPRWatcherGitLabWarnsAFailingPipelineReadOncePerMR(t *testing.T) {
 	k.tick()
 	warned(2)
 
-	k.gl.AddMergeRequest(trackertest.GLMergeRequest{IID: 7, Title: "Fix the thing", SHA: headB, Pipeline: 90})
+	k.gl.AddMergeRequest(codehosttest.GLMergeRequest{IID: 7, Title: "Fix the thing", SHA: headB, Pipeline: 90})
 	k.tick()
 	k.tick()
 	warned(3)
@@ -339,7 +339,7 @@ func (k *prKit) prOf(url string) jam.UnitPR {
 func TestPRWatcherGitLabMergedAndClosedOnce(t *testing.T) {
 	k := newGLKit(t)
 	k.tick()
-	k.gl.AddMergeRequest(trackertest.GLMergeRequest{IID: 7, Title: "Fix the thing", State: "merged", By: glBob})
+	k.gl.AddMergeRequest(codehosttest.GLMergeRequest{IID: 7, Title: "Fix the thing", State: "merged", By: glBob})
 	k.tick()
 	k.w = k.watcher()
 	k.tick()
@@ -355,7 +355,7 @@ func TestPRWatcherGitLabMergedAndClosedOnce(t *testing.T) {
 	}
 
 	k2 := newGLKit(t)
-	k2.gl.AddMergeRequest(trackertest.GLMergeRequest{IID: 7, Title: "Fix the thing", State: "closed", By: glAnn})
+	k2.gl.AddMergeRequest(codehosttest.GLMergeRequest{IID: 7, Title: "Fix the thing", State: "closed", By: glAnn})
 	k2.tick()
 	k2.tick()
 	k2.wantOnce("mr:acme/ops/app!7:closed")
@@ -387,11 +387,11 @@ func TestPRWatcherGitLabFailedPipelineJobs(t *testing.T) {
 	k := newGLKit(t)
 	k.tick()
 	k.wantCI("none@abc")
-	k.gl.SetPipeline(trackertest.GLPipeline{ID: 90, SHA: headA, Status: "failed", Jobs: []trackertest.GLJob{
+	k.gl.SetPipeline(codehosttest.GLPipeline{ID: 90, SHA: headA, Status: "failed", Jobs: []codehosttest.GLJob{
 		{Name: "test", Status: "failed"}, {Name: "build", Status: "success"}, {Name: "lint", Status: "failed"},
 		{Name: "flaky", Status: "failed", AllowFailure: true}, {Name: "deploy", Status: "skipped"},
 	}})
-	k.gl.AddMergeRequest(trackertest.GLMergeRequest{IID: 7, Title: "Fix the thing", SHA: headA, Pipeline: 90})
+	k.gl.AddMergeRequest(codehosttest.GLMergeRequest{IID: 7, Title: "Fix the thing", SHA: headA, Pipeline: 90})
 	k.tick()
 	k.tick()
 	k.w = k.watcher()
@@ -406,7 +406,7 @@ func TestPRWatcherGitLabFailedPipelineJobs(t *testing.T) {
 	// A passing pipeline reads no jobs.
 	r := &countingMRReader{mrReader: k.w.gl}
 	k.w.gl = r
-	k.gl.SetPipeline(trackertest.GLPipeline{ID: 90, SHA: headA, Status: "success"})
+	k.gl.SetPipeline(codehosttest.GLPipeline{ID: 90, SHA: headA, Status: "success"})
 	k.tick()
 	k.wantCI("none@abc", "failing@abc", "passing@abc")
 	if r.jobs != 0 {
@@ -419,13 +419,13 @@ func TestPRWatcherGitLabFailedPipelineJobs(t *testing.T) {
 // its own. Each is read once.
 func TestPRWatcherGitLabSignals(t *testing.T) {
 	k := newGLKit(t)
-	k.gl.SetPipeline(trackertest.GLPipeline{ID: 90, SHA: headA, Status: "running"})
-	k.gl.AddMergeRequest(trackertest.GLMergeRequest{IID: 7, Title: "Fix the thing", SHA: headA, Pipeline: 90})
+	k.gl.SetPipeline(codehosttest.GLPipeline{ID: 90, SHA: headA, Status: "running"})
+	k.gl.AddMergeRequest(codehosttest.GLMergeRequest{IID: 7, Title: "Fix the thing", SHA: headA, Pipeline: 90})
 	k.tick()
 	k.wantCI("pending@abc")
 	r := &countingMRReader{mrReader: k.w.gl}
 	k.w.gl = r
-	k.gl.SetPipeline(trackertest.GLPipeline{ID: 90, SHA: headA, Status: "success"})
+	k.gl.SetPipeline(codehosttest.GLPipeline{ID: 90, SHA: headA, Status: "success"})
 	sig := func(id, event, mr, sha string) signal.Signal {
 		return signal.Signal{V: signal.Version, ID: id, At: time.Now(), Source: signal.SourceGitLab, Connection: "gl-acme",
 			GitLab: &signal.GitLab{Project: "acme/ops/app", Event: event, MR: mr, SHA: sha}}

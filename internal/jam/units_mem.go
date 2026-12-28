@@ -20,8 +20,7 @@ type UnitPublisher interface {
 }
 
 // MemUnitStore is the in-memory UnitStore: the units' streams, their state,
-// their aliases and their outbox rows, kept in one lock so each append is
-// one step.
+// and their aliases, kept in one lock so each append is one step.
 type MemUnitStore struct {
 	pub    UnitPublisher // nil: no signals
 	labels UnitLabels
@@ -40,8 +39,6 @@ type MemUnitStore struct {
 	byIssue map[unitKey]ident.ID // the refs' tracker ids
 	aliases map[unitKey]ident.ID // keys a ref held before (unit_aliases)
 	byKey   map[string]ident.ID  // the keys of the units that are Jam's own
-	outbox  []OutboxRow
-	lastRow int64
 }
 
 type memUnit struct {
@@ -199,7 +196,6 @@ func (m *MemUnitStore) append(unit ident.ID, seq int64, evs []UnitEvent) (UnitSt
 	}
 	now := m.now()
 	st := u.state
-	var rows []OutboxRow
 	var oldKeys []string
 	for i := range fresh {
 		ev := &fresh[i]
@@ -216,9 +212,6 @@ func (m *MemUnitStore) append(unit ident.ID, seq int64, evs []UnitEvent) (UnitSt
 		st = ApplyUnitEvent(st, *ev, m.labels)
 		if prev.Ref != nil && st.Ref != nil && prev.Ref.Key != st.Ref.Key {
 			oldKeys = append(oldKeys, prev.Ref.Key)
-		}
-		for _, op := range outboxOps(st, *ev) {
-			rows = append(rows, OutboxRow{Unit: unit, Seq: ev.Seq, Connection: st.Ref.Connection, Op: op, ClockFrom: now, NextAt: now})
 		}
 	}
 	if err := m.checkRef(unit, u.state.issueRef(), st.issueRef()); err != nil {
@@ -240,14 +233,6 @@ func (m *MemUnitStore) append(unit ident.ID, seq int64, evs []UnitEvent) (UnitSt
 	m.indexRef(unit, u.state.issueRef(), st.issueRef(), oldKeys)
 	if st.UnitKey != "" {
 		m.byKey[st.UnitKey] = unit
-	}
-	for i := range rows {
-		m.lastRow++
-		rows[i].ID = m.lastRow
-	}
-	m.outbox = append(m.outbox, rows...)
-	if !u.state.Own() && st.Own() {
-		m.dropOutboxLocked(unit, now)
 	}
 	for _, ev := range fresh {
 		u.ids[ev.ID] = ev.Seq
@@ -276,18 +261,6 @@ func (m *MemUnitStore) checkRef(unit ident.ID, old, next *UnitRef) error {
 		}
 	}
 	return nil
-}
-
-// dropOutboxLocked marks unit's open outbox rows failed at now: its
-// cutover drops the moves and comments still on their way to its tracker,
-// which no longer backs it (work-cutover.md, the apply's step 2). The
-// caller holds m.mu.
-func (m *MemUnitStore) dropOutboxLocked(unit ident.ID, now time.Time) {
-	for i := range m.outbox {
-		if r := &m.outbox[i]; r.Unit == unit && r.DoneAt.IsZero() && r.FailedAt.IsZero() {
-			r.FailedAt, r.Error = now, "dropped at the unit's cutover"
-		}
-	}
 }
 
 // checkKey reports whether unit may hold key as Jam's own: no other unit
@@ -505,36 +478,6 @@ func (m *MemUnitStore) Unit(id ident.ID) (UnitState, bool) {
 	return u.state.Clone(), true
 }
 
-// UnitByRef implements UnitStore: by a unit's current key first, then by a
-// key a unit's ref held before. A unit cut over from its tracker is found
-// by its imported issue, as the units still on the tracker name it (its
-// Ref is nil: see UnitState.Own).
-func (m *MemUnitStore) UnitByRef(connection, key string) (UnitState, bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	k := unitKey{connection, key}
-	id, ok := m.byRef[k]
-	if !ok {
-		id, ok = m.aliases[k]
-	}
-	if !ok {
-		return UnitState{}, false
-	}
-	return m.units[id].state.Clone(), true
-}
-
-// UnitByIssue implements UnitStore; as UnitByRef, it finds a cut-over unit
-// by its imported issue.
-func (m *MemUnitStore) UnitByIssue(connection, issueID string) (UnitState, bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	id, ok := m.byIssue[unitKey{connection, issueID}]
-	if !ok {
-		return UnitState{}, false
-	}
-	return m.units[id].state.Clone(), true
-}
-
 // UnitByLog implements UnitStore.
 func (m *MemUnitStore) UnitByLog(log ident.ID) (UnitState, bool) {
 	m.mu.Lock()
@@ -590,72 +533,6 @@ func (m *MemUnitStore) Events(unit ident.ID, afterSeq int64, limit int) []UnitEv
 		out[i].Data = cloneUnitData(out[i].Data)
 	}
 	return out
-}
-
-// OutboxRows lists unit's outbox rows, in order.
-func (m *MemUnitStore) OutboxRows(unit ident.ID) []OutboxRow {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	var out []OutboxRow
-	for _, r := range m.outbox {
-		if r.Unit == unit {
-			out = append(out, r)
-		}
-	}
-	return out
-}
-
-var _ UnitOutbox = (*MemUnitStore)(nil)
-
-// OutboxOpen implements UnitOutbox.
-func (m *MemUnitStore) OutboxOpen(connection string) []OutboxRow {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	var out []OutboxRow
-	for _, r := range m.outbox {
-		if r.Connection == connection && r.DoneAt.IsZero() && r.FailedAt.IsZero() {
-			out = append(out, r)
-		}
-	}
-	return out
-}
-
-// UpdateOutboxRow implements UnitOutbox. A row already done or failed,
-// such as one its unit's cutover dropped while an adapter held a copy,
-// stays as it is.
-func (m *MemUnitStore) UpdateOutboxRow(_ context.Context, row OutboxRow) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	i := slices.IndexFunc(m.outbox, func(r OutboxRow) bool { return r.ID == row.ID })
-	if i < 0 {
-		return fmt.Errorf("outbox row %d: %w", row.ID, ErrNotFound)
-	}
-	r := &m.outbox[i]
-	if !r.DoneAt.IsZero() || !r.FailedAt.IsZero() {
-		return nil
-	}
-	r.Attempts, r.ClockFrom, r.Held, r.NextAt = row.Attempts, row.ClockFrom, row.Held, row.NextAt
-	r.DoneAt, r.FailedAt, r.Error = row.DoneAt, row.FailedAt, row.Error
-	return nil
-}
-
-// OutboxCounts implements UnitOutbox.
-func (m *MemUnitStore) OutboxCounts(connection string) OutboxCounts {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	var c OutboxCounts
-	for _, r := range m.outbox {
-		switch {
-		case r.Connection != connection, !r.DoneAt.IsZero():
-		case !r.FailedAt.IsZero():
-			c.Failed++
-		case r.Held:
-			c.Held++
-		default:
-			c.Pending++
-		}
-	}
-	return c
 }
 
 // signalLocked is the `unit` signal for st after ev, its last event: it

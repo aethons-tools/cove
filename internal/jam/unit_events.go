@@ -21,9 +21,8 @@ func (ic *Intercom) SetUnits(units UnitStore) { ic.units = units }
 func (ic *Intercom) Units() UnitStore { return ic.units }
 
 // unitOf is the unit inst works on: by its UnitID, or, when it has none, by
-// its ticket key: a unit of Jam's own's in its project (ownUnitByKey), else
-// by its project's tracker connection. ok=false when the
-// intercom has no units, or inst no unit.
+// its ticket key: a unit of Jam's own's in its project (ownUnitByKey).
+// ok=false when the intercom has no units, or inst no unit.
 func (ic *Intercom) unitOf(inst Instance) (UnitState, bool) {
 	if ic.units == nil {
 		return UnitState{}, false
@@ -38,18 +37,7 @@ func (ic *Intercom) unitOf(inst Instance) (UnitState, bool) {
 	if !ok {
 		return UnitState{}, false
 	}
-	if u, ok := ic.jamUnit(p.ID, inst.Unit); ok {
-		return u, true
-	}
-	conn, ok := ic.tracker(p.ID)
-	if !ok {
-		return UnitState{}, false
-	}
-	key, ok := TicketUnit(ic.store, conn, inst.Unit)
-	if !ok {
-		return UnitState{}, false
-	}
-	return ic.units.UnitByRef(string(conn), key)
+	return ic.jamUnit(p.ID, inst.Unit)
 }
 
 // workerStarted appends worker.started for inst, now its unit's worker

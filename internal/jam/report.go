@@ -66,9 +66,9 @@ func ValidateReport(r *TicketReport) error {
 	return nil
 }
 
-// TicketReporter moves a session's ticket to the reported state. Implemented
-// in cmd/jam over the Requisitioner's tracker. The summary isn't its: the
-// handler posts it to the unit's work log, which the tracker relay mirrors.
+// TicketReporter accepts a session's report of its ticket before the
+// handler records it (cmd/jam's ticketReporter). The summary isn't its: the
+// handler posts it to the unit's work log.
 type TicketReporter interface {
 	Report(ctx context.Context, inst Instance, r TicketReport) error
 }
@@ -79,11 +79,11 @@ type reportSetter interface {
 }
 
 // ReportHandler is Jam's brokered POST /report, self-scoped to the caller's
-// OWN instance: it validates the report, has the tracker move the ticket
+// OWN instance: it validates the report, has the reporter accept it
 // (synchronously: a failure is a 502 the agent can retry), appends it to the
 // unit's stream (unit.reported; a retry appends nothing), posts the summary
-// to the unit's work log as the session (the tracker relay mirrors it to the
-// issue as a comment), then stamps Instance.Report. Implements http.Handler.
+// to the unit's work log as the session, then stamps Instance.Report.
+// Implements http.Handler.
 type ReportHandler struct {
 	store    escalateStore
 	reporter TicketReporter

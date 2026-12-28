@@ -14,7 +14,6 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/adminui"
-	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 // fakeLog is a SquawkReader holding fixed entries.
@@ -496,7 +495,7 @@ func TestProjectWorkCutoverAPI(t *testing.T) {
 	if c, ok := liveConnection(e.Store(), "gh-donuts"); !ok {
 		t.Fatal("no gh-donuts")
 	} else if err := e.Store().SetProjectRequisitioner("donuts", &jam.ProjectRequisitioner{Role: "jam-go", MaxConcurrent: 3, Connection: c.ID,
-		GitHub: &tracker.GitHub{Repo: "acme/donuts"}}); err != nil {
+		GitHub: &jam.GitHubBlock{Repo: "acme/donuts"}}); err != nil {
 		t.Fatal(err)
 	}
 	// The units are the live Jam's, keyed by the live project's id: the

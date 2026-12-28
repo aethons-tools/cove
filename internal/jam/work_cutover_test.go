@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/aethons-tools/cove/internal/ident"
-	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 // cutoverFiles is project donuts on Linear team DON (connection
@@ -47,7 +46,7 @@ func putDonTracker(t *testing.T, st *MemStore) {
 	lin, _ := st.LookupName(ident.Connection, "linear-don")
 	gh, _ := st.LookupName(ident.Connection, "gh-don")
 	if err := st.SetProjectRequisitioner("donuts", &ProjectRequisitioner{Role: "jam-go", MaxConcurrent: 3, Connection: lin, PullRequests: gh,
-		Linear: &tracker.Linear{Team: "DON"}}); err != nil {
+		Linear: &LinearBlock{Team: "DON"}}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -251,7 +250,7 @@ func TestSetRequisitionerCutover(t *testing.T) {
 	if err := SetRequisitioner(st, "donuts", none, creds, nil); err != nil {
 		t.Fatalf("a block with no tracker = %v", err)
 	}
-	back := &RequisitionerFile{Role: "jam-go", MaxConcurrent: 2, Connection: "linear-don", Linear: &tracker.Linear{Team: "DON"}}
+	back := &RequisitionerFile{Role: "jam-go", MaxConcurrent: 2, Connection: "linear-don", Linear: &LinearBlock{Team: "DON"}}
 	if err := SetRequisitioner(st, "donuts", back, creds, nil); err == nil || err.Error() != "requisitioner.linear: Jam holds the units; remove the tracker (work-cutover.md)" {
 		t.Errorf("back on a tracker: %v", err)
 	}
@@ -334,7 +333,7 @@ func TestCheckWorkWrite(t *testing.T) {
 		t.Errorf("dropping the prefix = %v", err)
 	}
 	back := noPrefix
-	back.Requisitioner = &ProjectRequisitioner{Role: "jam-go", MaxConcurrent: 1, Connection: "con_x", Linear: &tracker.Linear{Team: "DON"}}
+	back.Requisitioner = &ProjectRequisitioner{Role: "jam-go", MaxConcurrent: 1, Connection: "con_x", Linear: &LinearBlock{Team: "DON"}}
 	if err := CheckWorkWrite(noPrefix, back, ownUnits); err == nil || !strings.Contains(err.Error(), "a cutover is final") {
 		t.Errorf("a tracker after the prefix went = %v", err)
 	}

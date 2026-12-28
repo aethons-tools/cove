@@ -1,11 +1,9 @@
 package main
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
 
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
@@ -13,85 +11,24 @@ import (
 	"github.com/aethons-tools/cove/internal/jam/notify"
 	"github.com/aethons-tools/cove/internal/jam/push"
 	"github.com/aethons-tools/cove/internal/relay"
-	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 // directory is the concrete relay.Directory over the channel registry
 // (intercom slice 2b): a squawk is rendered onto its channel's surfaces —
 // ticket and room bindings, a chat's members' inboxes — and a foreign event
-// is routed by its surface (a ticket's binding, a room's channel) or by the
-// receipt of the post it replies to (Discord). It is the Discord, push and
-// notify engines' directory; each project's tracker relay routes by its own
-// view of it (trackerRelay). The push service is egress only: a squawk's
-// notified people's devices. So is notify: the same people's open Jam
-// streams.
+// is routed by its surface (a room's channel) or by the receipt of the post
+// it replies to (Discord). It is the Discord, push and notify engines'
+// directory. The push service is egress only: a squawk's notified people's
+// devices. So is notify: the same people's open Jam streams.
 type directory struct {
 	store     jam.Store
 	ic        *jam.Intercom
-	tracker   jam.TrackerFor  // a project's tracker connection (its ticket bindings')
-	trackers  func() []string // the projects with a tracker relay, by id (nil: none)
-	discord   ident.ID        // the Discord connection (Jam's bot); "" without one
-	receipts  *fileReceipts   // discord-msg-id → receipt (nil when discord unconfigured)
-	log       *slog.Logger    // optional: debug attribution notes
-	pushOn    bool            // runtime.push is set: Surfaces("push") lists devices
-	pushFocus *push.Focus     // who has which conversation open (nil: nobody's suppressed)
-	notifyOn  bool            // the user app is served: Surfaces("notify") lists recipients
-	units     jam.UnitStore   // a comment's unit, whose work log it goes to (nil: by the issue's binding only)
-}
-
-// trackerRelay is one project's tracker relay as its engine routes by: the
-// directory, scoped to the project's channels and its tracker connection's
-// bindings, so it carries comments both ways on that project's tickets only.
-type trackerRelay struct {
-	*directory
-	project      string   // the project's id
-	conn         ident.ID // its tracker connection
-	kind         string   // the connection's kind (relay service); "" = linear
-	selfIdentity string   // Jam's tracker identity (Linear user id, GitHub login): the self-post filter
-}
-
-func (t *trackerRelay) service() string { return cmp.Or(t.kind, tracker.KindLinear) }
-
-// owns reports whether ch is a channel of the relay's project.
-func (t *trackerRelay) owns(ch jam.Channel) bool { return inProject(t.store, t.project, ch) }
-
-// inProject reports whether ch is a channel of project: by id, or by the
-// name serve resolved it by while the project didn't exist yet.
-func inProject(store jam.Store, project string, ch jam.Channel) bool {
-	if string(ch.ProjectID) == project {
-		return true
-	}
-	id, ok := jam.ProjectIDOf(store, project)
-	return ok && id == ch.ProjectID
-}
-
-// Projects is the relay's project: its tracker's feed is polled once, under
-// it.
-func (t *trackerRelay) Projects(string) []string { return []string{t.project} }
-
-// Surfaces lists where m goes on the project's tracker (directory.surfaces).
-func (t *trackerRelay) Surfaces(service string, m intercom.Squawk) []relay.Delivery {
-	if service != t.service() {
-		return nil
-	}
-	return t.surfaces(service, m, t)
-}
-
-// Route maps a comment on the project's tracker (routeTracker).
-func (t *trackerRelay) Route(service, _ string, e relay.Event) (relay.Routed, bool) {
-	if service != t.service() {
-		return relay.Routed{}, false
-	}
-	return t.routeTracker(service, e)
-}
-
-// trackerOf is project's (by id) tracker connection; false when it has none
-// (or the directory knows no trackers).
-func (d *directory) trackerOf(project ident.ID) (ident.ID, bool) {
-	if d.tracker == nil {
-		return "", false
-	}
-	return d.tracker(project)
+	discord   ident.ID      // the Discord connection (Jam's bot); "" without one
+	receipts  *fileReceipts // discord-msg-id → receipt (nil when discord unconfigured)
+	log       *slog.Logger  // optional: debug attribution notes
+	pushOn    bool          // runtime.push is set: Surfaces("push") lists devices
+	pushFocus *push.Focus   // who has which conversation open (nil: nobody's suppressed)
+	notifyOn  bool          // the user app is served: Surfaces("notify") lists recipients
 }
 
 func (d *directory) debug(msg string, args ...any) {
@@ -101,9 +38,8 @@ func (d *directory) debug(msg string, args ...any) {
 }
 
 // Projects lists the projects a relay engine polls, by id. Discord covers every
-// project whose chat service is discord, plus each project with a tracker
-// relay; a tracker's feed is polled by its project's relay (trackerRelay).
-// Push and notify poll nothing (no ingress).
+// project whose chat service is discord. Push and notify poll nothing (no
+// ingress).
 func (d *directory) Projects(service string) []string {
 	if service != "discord" {
 		return nil
@@ -114,14 +50,6 @@ func (d *directory) Projects(service string) []string {
 		if p, ok := d.store.GetProject(name); ok && jam.ChatKind(d.store, p) == "discord" && !seen[string(p.ID)] {
 			seen[string(p.ID)] = true
 			out = append(out, string(p.ID)) // by id: cursors outlive a rename
-		}
-	}
-	if d.trackers != nil {
-		for _, p := range d.trackers() {
-			if p != "" && !seen[p] {
-				seen[p] = true
-				out = append(out, p)
-			}
 		}
 	}
 	return out
@@ -145,7 +73,7 @@ func isSession(id ident.ID) bool {
 
 // Surfaces lists where m goes on service, minus the surface it came from:
 // on Discord (directory.surfaces), push (pushSurfaces) and notify
-// (notifySurfaces). A tracker's surfaces are its relay's (trackerRelay).
+// (notifySurfaces).
 func (d *directory) Surfaces(service string, m intercom.Squawk) []relay.Delivery {
 	switch service {
 	case push.Service:
@@ -153,39 +81,27 @@ func (d *directory) Surfaces(service string, m intercom.Squawk) []relay.Delivery
 	case notify.Service:
 		return d.notifySurfaces(m) // likewise
 	case "discord":
-		return d.surfaces(service, m, nil)
+		return d.surfaces(service, m)
 	}
 	return nil
 }
 
 // surfaces lists where m goes on service, minus the surface it came from.
-// On a tracker (t, the project's relay) only a channel of t's project goes
-// anywhere.
 //
-//   - A ticket or room: each of its bindings on a connection of service (on
-//     a tracker, on t's connection).
+//   - A ticket or room: each of its bindings on a connection of service.
 //   - A dm or a group: each person in it (but the author) on their Discord
-//     inbox when the project chats over Discord; anyone without one is
-//     @-mentioned on the tracker ticket of a session in it (the pre-channel "user:x
-//     from a ticket session" delivery).
+//     inbox when the project chats over Discord.
 //
-// Discord shows "<author>: " before every body; the tracker before a person's
-// (Jam posts as itself), never before a session's.
-func (d *directory) surfaces(service string, m intercom.Squawk, t *trackerRelay) []relay.Delivery {
+// Discord shows "<author>: " before every body.
+func (d *directory) surfaces(service string, m intercom.Squawk) []relay.Delivery {
 	if len(m.Parts) > 0 {
 		return nil // relays are paused for parts (asks): the Inbox (/app/user) only
 	}
 	ch, ok := d.store.GetChannel(m.Channel)
-	if !ok || t != nil && !t.owns(ch) {
+	if !ok {
 		return nil
 	}
-	from := d.ic.PartyOf(m.From)
-	prefix := func(svc string) string {
-		if svc == "discord" || !isSession(m.From) {
-			return from.Label + ": "
-		}
-		return ""
-	}
+	prefix := d.ic.PartyOf(m.From).Label + ": "
 	cameFrom := func(conn ident.ID, ref string) bool { return m.Origin == conn && m.OriginRef == ref }
 	var out []relay.Delivery
 	switch ch.Kind {
@@ -195,52 +111,29 @@ func (d *directory) surfaces(service string, m intercom.Squawk, t *trackerRelay)
 		}
 		for _, b := range ch.Bindings {
 			conn, ok := d.store.GetConnection(b.ConnectionID)
-			if !ok || conn.Kind != service || t != nil && b.ConnectionID != t.conn || cameFrom(b.ConnectionID, b.Ref) {
+			if !ok || conn.Kind != service || cameFrom(b.ConnectionID, b.Ref) {
 				continue
 			}
-			out = append(out, relay.Delivery{Service: service, Address: b.Ref, BodyPrefix: prefix(service)})
+			out = append(out, relay.Delivery{Service: service, Address: b.Ref, BodyPrefix: prefix})
 		}
 	case jam.SourceDM, jam.SourceGroup:
 		p, ok := d.projectOf(ch)
 		if !ok {
 			return nil
 		}
-		discordChat := jam.ChatKind(d.store, p) == "discord"
-		var ticket string
-		var mentions []string
+		if jam.ChatKind(d.store, p) != "discord" {
+			return nil
+		}
 		for _, mm := range d.store.ChannelMembers(ch.ID) {
-			if isSession(mm.ParticipantID) {
-				if inst, ok := d.store.GetInstance(string(mm.ParticipantID)); ok && inst.Phase != jam.PhaseGone && inst.Unit != "" && ticket == "" {
-					ticket = inst.Unit
-				}
-				continue
-			}
-			if mm.ParticipantID == m.From || mm.ParticipantID.Kind() != ident.User {
+			if isSession(mm.ParticipantID) || mm.ParticipantID == m.From || mm.ParticipantID.Kind() != ident.User {
 				continue
 			}
 			mem, ok := jam.MemberOf(d.store, p.ID, mm.ParticipantID)
 			if !ok {
 				continue // no longer a member of the project: nothing to deliver to
 			}
-			if inbox, ok := mem.Inbox("discord"); ok && discordChat {
-				if service == "discord" && !cameFrom(d.discord, inbox) {
-					out = append(out, relay.Delivery{Service: "discord", Address: inbox, BodyPrefix: prefix("discord")})
-				}
-				continue
-			}
-			if h := mem.HandleOn(service); t != nil && h != "" {
-				mentions = append(mentions, "@"+strings.TrimPrefix(h, "@"))
-			}
-		}
-		// The tracker fallback carries a session's message to a person (the
-		// pre-channel "user:x from a ticket session"); a person's chat
-		// message is never made a public comment.
-		// The session's unit must be a ticket on the tracker (canonical on
-		// github; another repo's would never land). An escalation notice
-		// takes no fallback: its copy in the unit's log is the issue's comment.
-		if t != nil && isSession(m.From) && len(mentions) > 0 && !jam.IsEscalationNotice(m.ID) {
-			if key, onTicket := jam.TicketUnit(d.store, t.conn, ticket); onTicket && !cameFrom(t.conn, key) {
-				out = append(out, relay.Delivery{Service: service, Address: key, BodyPrefix: strings.Join(mentions, " ") + " " + prefix(service)})
+			if inbox, ok := mem.Inbox("discord"); ok && service == "discord" && !cameFrom(d.discord, inbox) {
+				out = append(out, relay.Delivery{Service: "discord", Address: inbox, BodyPrefix: prefix})
 			}
 		}
 	}
@@ -271,60 +164,12 @@ func (d *directory) pushSurfaces(m intercom.Squawk) []relay.Delivery {
 }
 
 // Route maps a Discord event into the channel log (push and notify have no
-// ingress; a tracker's events are its relay's, trackerRelay).
+// ingress).
 func (d *directory) Route(service, project string, e relay.Event) (relay.Routed, bool) {
 	if service == "discord" {
 		return d.routeDiscord(e)
 	}
 	return relay.Routed{}, false
-}
-
-// routeTracker drops Jam's own comments (its posts, echoed back on the feed),
-// then maps the issue to its channel in the project (channelFor). A
-// comment on an issue no channel of the project holds is unroutable.
-// On GitHub and GitLab it drops Jam's own by login or username, and any bot
-// account's comment; an unknown viewer (a GitHub App token's ErrNoViewer)
-// drops nobody by name. On Linear it drops an author id equal to the
-// viewer's, even an empty one: never a display name, which another person
-// may share (COV-359).
-func (t *trackerRelay) routeTracker(service string, e relay.Event) (relay.Routed, bool) {
-	if service == tracker.KindGitHub || service == tracker.KindGitLab {
-		if e.AuthorBot || (t.selfIdentity != "" && e.Author == t.selfIdentity) {
-			return relay.Routed{}, false
-		}
-	} else if e.AuthorID == t.selfIdentity {
-		return relay.Routed{}, false
-	}
-	ch, ok := t.channelFor(e.Surface)
-	if !ok || !t.owns(ch) {
-		return relay.Routed{}, false
-	}
-	from, ok := t.author(service, ch, e.Surface, e.AuthorID, e.Author)
-	if !ok {
-		return relay.Routed{}, false
-	}
-	r := relay.Routed{Channel: ch.ID, From: from, Origin: t.conn, OriginRef: e.Surface}
-	if e.ReplyToForeign != "" {
-		r.ReplyTo = "in:" + service + ":" + e.ReplyToForeign
-	}
-	return r, true
-}
-
-// channelFor is the channel a comment on issue ref goes to: the work log of
-// the unit ref names (its key, or a key it held before), found through the
-// unit (work-unit-stream.md#identity), so a comment on an issue's new key
-// reaches the log a session works in; else, when no unit has a live log,
-// the channel holding the issue's binding on the relay's connection (a
-// ticket's, or a room bound to it).
-func (t *trackerRelay) channelFor(ref string) (jam.Channel, bool) {
-	if t.units != nil {
-		if u, ok := t.units.UnitByRef(string(t.conn), ref); ok && u.Log != "" {
-			if ch, ok := t.store.GetChannel(u.Log); ok && ch.Status == jam.StatusLive {
-				return ch, true
-			}
-		}
-	}
-	return t.store.ChannelByBinding(t.conn, ref)
 }
 
 // routeDiscord maps a Discord message: a reply goes to the conversation of
@@ -389,7 +234,7 @@ func (d *directory) author(kind string, ch jam.Channel, surface, uid, label stri
 	if uid == "" {
 		return "", false
 	}
-	conn, ok := d.authorConnection(kind, p.ID)
+	conn, ok := d.store.ConnectionOfKind(kind)
 	if !ok {
 		var err error
 		if conn, err = d.store.CreateConnection(jam.Connection{Kind: kind, Name: kind}); err != nil {
@@ -413,18 +258,6 @@ func (d *directory) author(kind string, ch jam.Channel, surface, uid, label stri
 		}
 	}
 	return a.ID, true
-}
-
-// authorConnection is the connection kind's authors are recorded on in
-// project: its tracker connection when that is of kind (a Jam may hold
-// several connections of its kind), else the store's one of that kind.
-func (d *directory) authorConnection(kind string, project ident.ID) (jam.Connection, bool) {
-	if id, ok := d.trackerOf(project); ok {
-		if c, ok := d.store.GetConnection(id); ok && c.Kind == kind {
-			return c, true
-		}
-	}
-	return d.store.ConnectionOfKind(kind)
 }
 
 // Post appends a routed foreign event to its channel, trusted (its surface

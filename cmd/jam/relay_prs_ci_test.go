@@ -10,10 +10,10 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/codehost"
+	"github.com/aethons-tools/cove/internal/codehost/codehosttest"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/signal"
-	"github.com/aethons-tools/cove/internal/tracker/trackertest"
 )
 
 const (
@@ -109,23 +109,23 @@ func (k *prKit) wantCI(want ...string) {
 // finds the same, but on each result of a re-run. It posts nothing.
 func TestPRWatcherAppendsCIChanged(t *testing.T) {
 	k := newPRKit(t)
-	k.gh.AddPull(trackertest.GHPull{Number: 5, Title: "Fix the thing", Head: headA})
+	k.gh.AddPull(codehosttest.GHPull{Number: 5, Title: "Fix the thing", Head: headA})
 	k.tick()
 	k.wantCI("none@abc")
 
-	k.gh.SetCheckRun(headA, trackertest.GHCheckRun{Name: "gate", Status: "queued"})
+	k.gh.SetCheckRun(headA, codehosttest.GHCheckRun{Name: "gate", Status: "queued"})
 	k.tick()
 	// A burst that changes nothing: more checks running, a status pending.
-	k.gh.SetCheckRun(headA, trackertest.GHCheckRun{Name: "gate", Status: "in_progress"})
-	k.gh.SetCheckRun(headA, trackertest.GHCheckRun{Name: "lint", Status: "queued"})
-	k.gh.SetStatus(headA, trackertest.GHStatus{Context: "deploy", State: "pending"})
+	k.gh.SetCheckRun(headA, codehosttest.GHCheckRun{Name: "gate", Status: "in_progress"})
+	k.gh.SetCheckRun(headA, codehosttest.GHCheckRun{Name: "lint", Status: "queued"})
+	k.gh.SetStatus(headA, codehosttest.GHStatus{Context: "deploy", State: "pending"})
 	k.tick()
 	k.tick()
 	k.wantCI("none@abc", "pending@abc")
 
-	k.gh.SetCheckRun(headA, trackertest.GHCheckRun{Name: "gate", Status: "completed", Conclusion: "failure"})
+	k.gh.SetCheckRun(headA, codehosttest.GHCheckRun{Name: "gate", Status: "completed", Conclusion: "failure"})
 	k.tick()
-	k.gh.SetCheckRun(headA, trackertest.GHCheckRun{Name: "lint", Status: "completed", Conclusion: "failure"})
+	k.gh.SetCheckRun(headA, codehosttest.GHCheckRun{Name: "lint", Status: "completed", Conclusion: "failure"})
 	k.tick()
 	k.w = k.watcher() // a restart finds the same
 	k.tick()
@@ -142,14 +142,14 @@ func TestPRWatcherAppendsCIChanged(t *testing.T) {
 	}
 
 	// A re-run on the same commit: pending, then passing.
-	k.gh.SetCheckRun(headA, trackertest.GHCheckRun{Name: "gate", Status: "in_progress"})
-	k.gh.SetCheckRun(headA, trackertest.GHCheckRun{Name: "lint", Status: "completed", Conclusion: "success"})
-	k.gh.SetStatus(headA, trackertest.GHStatus{Context: "deploy", State: "success"})
+	k.gh.SetCheckRun(headA, codehosttest.GHCheckRun{Name: "gate", Status: "in_progress"})
+	k.gh.SetCheckRun(headA, codehosttest.GHCheckRun{Name: "lint", Status: "completed", Conclusion: "success"})
+	k.gh.SetStatus(headA, codehosttest.GHStatus{Context: "deploy", State: "success"})
 	k.tick()
-	k.gh.SetCheckRun(headA, trackertest.GHCheckRun{Name: "gate", Status: "completed", Conclusion: "success"})
+	k.gh.SetCheckRun(headA, codehosttest.GHCheckRun{Name: "gate", Status: "completed", Conclusion: "success"})
 	k.tick()
 	// A new head commit whose CI hasn't started.
-	k.gh.AddPull(trackertest.GHPull{Number: 5, Title: "Fix the thing", Head: headB})
+	k.gh.AddPull(codehosttest.GHPull{Number: 5, Title: "Fix the thing", Head: headB})
 	k.tick()
 	k.wantCI("none@abc", "pending@abc", "failing@abc", "failing@abc", "pending@abc", "passing@abc", "none@def")
 	if n := len(k.entries()); n != 0 {
@@ -161,9 +161,9 @@ func TestPRWatcherAppendsCIChanged(t *testing.T) {
 // names its kind.
 func TestPRWatcherAppendsCIOnItsOwn(t *testing.T) {
 	k := newPRKit(t)
-	k.gh.AddPull(trackertest.GHPull{Number: 5, Title: "Fix the thing", Head: headA})
-	k.gh.AddReview(trackertest.GHReview{ID: 101, Pull: 5, State: "APPROVED", User: trackertest.GHUser{Login: "ann", ID: 7}})
-	k.gh.SetCheckRun(headA, trackertest.GHCheckRun{Name: "gate", Status: "completed", Conclusion: "success"})
+	k.gh.AddPull(codehosttest.GHPull{Number: 5, Title: "Fix the thing", Head: headA})
+	k.gh.AddReview(codehosttest.GHReview{ID: 101, Pull: 5, State: "APPROVED", User: codehosttest.GHUser{Login: "ann", ID: 7}})
+	k.gh.SetCheckRun(headA, codehosttest.GHCheckRun{Name: "gate", Status: "completed", Conclusion: "success"})
 	before := k.units.Events(k.unit, 0, 100)
 	k.tick()
 	evs := k.units.Events(k.unit, before[len(before)-1].Seq, 100)
@@ -183,7 +183,7 @@ func TestPRWatcherAppendsCIOnItsOwn(t *testing.T) {
 // after that the next read appends it.
 func TestPRWatcherRetriesAMovedUnit(t *testing.T) {
 	k := newPRKit(t)
-	k.gh.AddPull(trackertest.GHPull{Number: 5, Title: "Fix the thing", Head: headA})
+	k.gh.AddPull(codehosttest.GHPull{Number: 5, Title: "Fix the thing", Head: headA})
 	k.units.moves = 3
 	k.tick()
 	k.wantCI("none@abc")
@@ -191,7 +191,7 @@ func TestPRWatcherRetriesAMovedUnit(t *testing.T) {
 		t.Fatalf("%d AppendAts, want 3 moved and the one that appended", k.units.ats)
 	}
 
-	k.gh.SetCheckRun(headA, trackertest.GHCheckRun{Name: "gate", Status: "completed", Conclusion: "success"})
+	k.gh.SetCheckRun(headA, codehosttest.GHCheckRun{Name: "gate", Status: "completed", Conclusion: "success"})
 	k.units.moves, k.units.ats = 100, 0
 	k.tick()
 	if k.units.ats != ciRetries+1 {
@@ -207,7 +207,7 @@ func TestPRWatcherRetriesAMovedUnit(t *testing.T) {
 // nothing.
 func TestPRWatcherHoldsTheSameCI(t *testing.T) {
 	k := newPRKit(t)
-	k.gh.AddPull(trackertest.GHPull{Number: 5, Title: "Fix the thing", Head: headA})
+	k.gh.AddPull(codehosttest.GHPull{Number: 5, Title: "Fix the thing", Head: headA})
 	d := jam.CIChangedData{URL: prURL, SHA: headA, Result: jam.CINone, Link: prURL + "/checks"}
 	if _, err := k.units.MemUnitStore.Append(context.Background(), k.unit, jam.NewUnitEvent("con_ghacme", time.Now(), d)); err != nil {
 		t.Fatal(err)
@@ -223,11 +223,11 @@ func TestPRWatcherHoldsTheSameCI(t *testing.T) {
 // once; a CI signal on another commit reads nothing.
 func TestPRWatcherReadsACISignalBySHA(t *testing.T) {
 	k := newPRKit(t)
-	k.gh.AddPull(trackertest.GHPull{Number: 5, Title: "Fix the thing", Head: headA})
+	k.gh.AddPull(codehosttest.GHPull{Number: 5, Title: "Fix the thing", Head: headA})
 	k.tick()
 	r := &countingReader{pullReader: k.w.gh}
 	k.w.gh = r
-	k.gh.SetStatus(headA, trackertest.GHStatus{Context: "deploy", State: "failure"})
+	k.gh.SetStatus(headA, codehosttest.GHStatus{Context: "deploy", State: "failure"})
 	sig := func(id, event, sha string) signal.Signal {
 		s := ghSignal(id, "acme/app", event, 0)
 		s.GitHub.SHA = sha
@@ -260,8 +260,8 @@ func TestPRWatcherReadsACISignalBySHA(t *testing.T) {
 // A CI read that fails still lets a merge or a close through, and is
 // warned, not the read's error.
 func TestPRWatcherMergesWhenTheCIReadFails(t *testing.T) {
-	ann := trackertest.GHUser{Login: "ann", ID: 7}
-	for _, pr := range []trackertest.GHPull{
+	ann := codehosttest.GHUser{Login: "ann", ID: 7}
+	for _, pr := range []codehosttest.GHPull{
 		{Number: 5, Title: "Fix the thing", Head: headA, Merged: true, MergedBy: ann, ClosedBy: ann},
 		{Number: 5, Title: "Fix the thing", Head: headA, Closed: true, ClosedBy: ann},
 	} {
@@ -294,7 +294,7 @@ func TestPRWatcherWatchesAPRWithUnreadableCI(t *testing.T) {
 		k := newPRKit(t)
 		var logs strings.Builder
 		k.w.log = slog.New(slog.NewTextHandler(&logs, nil))
-		k.gh.AddPull(trackertest.GHPull{Number: 5, Title: "Fix the thing", Head: headA})
+		k.gh.AddPull(codehosttest.GHPull{Number: 5, Title: "Fix the thing", Head: headA})
 		k.gh.CIStatus = code
 		k.tick()
 		k.tick()
@@ -304,12 +304,12 @@ func TestPRWatcherWatchesAPRWithUnreadableCI(t *testing.T) {
 		}
 
 		k.gh.CIStatus = 0
-		k.gh.SetCheckRun(headA, trackertest.GHCheckRun{Name: "gate", Status: "completed", Conclusion: "success"})
+		k.gh.SetCheckRun(headA, codehosttest.GHCheckRun{Name: "gate", Status: "completed", Conclusion: "success"})
 		k.tick()
 		k.wantCI("passing@abc")
 
 		k.gh.CIStatus = code
-		k.gh.AddPull(trackertest.GHPull{Number: 5, Title: "Fix the thing", Head: headA, Merged: true, MergedBy: trackertest.GHUser{Login: "ann", ID: 7}})
+		k.gh.AddPull(codehosttest.GHPull{Number: 5, Title: "Fix the thing", Head: headA, Merged: true, MergedBy: codehosttest.GHUser{Login: "ann", ID: 7}})
 		k.tick()
 		k.wantOnce("pr:acme/app#5:merged")
 	}
@@ -327,7 +327,7 @@ func TestPRWatcherWarnsAFailingCIReadOncePerPR(t *testing.T) {
 			t.Fatalf("logged the CI warning %d times, want %d; logs:\n%s", n, want, logs.String())
 		}
 	}
-	k.gh.AddPull(trackertest.GHPull{Number: 5, Title: "Fix the thing", Head: headA})
+	k.gh.AddPull(codehosttest.GHPull{Number: 5, Title: "Fix the thing", Head: headA})
 	k.gh.CIStatus = http.StatusInternalServerError
 	for range 3 {
 		k.tick()
@@ -341,7 +341,7 @@ func TestPRWatcherWarnsAFailingCIReadOncePerPR(t *testing.T) {
 	k.tick()
 	warned(2)
 
-	k.gh.AddPull(trackertest.GHPull{Number: 5, Title: "Fix the thing", Head: headB})
+	k.gh.AddPull(codehosttest.GHPull{Number: 5, Title: "Fix the thing", Head: headB})
 	k.tick()
 	k.tick()
 	warned(3)
@@ -358,7 +358,7 @@ func TestPRWatcherWarnsACIReadAgainAfterLeavingScope(t *testing.T) {
 	k := newPRKit(t)
 	var logs strings.Builder
 	k.w.log = slog.New(slog.NewTextHandler(&logs, nil))
-	k.gh.AddPull(trackertest.GHPull{Number: 5, Title: "Fix the thing", Head: headA})
+	k.gh.AddPull(codehosttest.GHPull{Number: 5, Title: "Fix the thing", Head: headA})
 	k.gh.CIStatus = http.StatusInternalServerError
 	k.tick()
 	k.tick()
@@ -380,12 +380,12 @@ func TestPRWatcherWarnsUnreadableCIApartFromNotWatching(t *testing.T) {
 	k := newPRKit(t)
 	var logs strings.Builder
 	k.w.log = slog.New(slog.NewTextHandler(&logs, nil))
-	k.gh.AddPull(trackertest.GHPull{Number: 5, Title: "Fix the thing", Head: headA})
+	k.gh.AddPull(codehosttest.GHPull{Number: 5, Title: "Fix the thing", Head: headA})
 	k.gh.CIStatus = http.StatusForbidden
 	k.tick()
 
 	// A GitHub without the pull request: reading it is a 404.
-	gh, err := codehost.NewGitHub(trackertest.Token, trackertest.NewGitHub(t, "acme/app", "jam-bot").HTTPClient())
+	gh, err := codehost.NewGitHub(codehosttest.Token, codehosttest.NewGitHub(t, "acme/app", "jam-bot").HTTPClient())
 	if err != nil {
 		t.Fatal(err)
 	}

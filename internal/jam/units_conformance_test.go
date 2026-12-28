@@ -7,24 +7,18 @@ import (
 	"slices"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/aethons-tools/cove/internal/ident"
-	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/signal"
-	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 // The UnitStore conformance suite: every store runs it, the in-memory one
 // (TestMemUnitStore) and the one on Postgres (TestPgUnitStore, under the
 // integration build tag).
-// unitStoreUnderTest is a UnitStore whose outbox rows a test can read, and
-// whose units a test can give a work log.
+// unitStoreUnderTest is a UnitStore whose units a test can give a work log.
 type unitStoreUnderTest interface {
 	UnitStore
-	UnitOutbox
 	UnitLogs
-	OutboxRows(unit ident.ID) []OutboxRow
 	CheckOwners(isOwner func(project ident.ID, owner string) bool)
 	KeyPrefixes(prefixes UnitKeyPrefixes)
 	// newLog is a new work log's channel id, one the store's units may
@@ -176,7 +170,7 @@ func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnder
 		if _, err := st.AppendAt(ctx, u.ID, 1, claimed("ses_a")); !errors.Is(err, ErrUnitMoved) {
 			t.Fatalf("AppendAt at an old seq = %v, want ErrUnitMoved", err)
 		}
-		if got, _ := st.Unit(u.ID); got.Seq != 2 || got.Claim != nil || pub.count() != n || len(st.OutboxRows(u.ID)) != 0 {
+		if got, _ := st.Unit(u.ID); got.Seq != 2 || got.Claim != nil || pub.count() != n {
 			t.Fatalf("a refused AppendAt changed the unit: %+v", got)
 		}
 		// Two claims read at one seq: only the first wins.
@@ -276,89 +270,6 @@ func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnder
 		}
 	})
 
-	t.Run("outbox rows", func(t *testing.T) {
-		st, _, u := fixture(t)
-		appendOK(t, st, u.ID, claimed("ses_a"), raiseFailed())
-		appendOK(t, st, u.ID, reported(ReportInReview), jamEv(UnitBlockedData{Session: "ses_b", Reason: "its session ended unfinished"}))
-		appendOK(t, st, u.ID, pushed(1, UnitInProgress), observed(1, UnitInProgress), jamEv(WorkerStartedData{Session: "ses_c"}))
-		appendOK(t, st, u.ID, claimed("ses_a")) // held: no row
-		rows := st.OutboxRows(u.ID)
-		type row struct {
-			seq int64
-			op  tracker.Op
-		}
-		var got []row
-		for i, r := range rows {
-			if r.Unit != u.ID || r.Connection != "linear" || r.ClockFrom.IsZero() || r.NextAt.IsZero() || r.Held || r.Attempts != 0 {
-				t.Errorf("row %d = %+v", i, r)
-			}
-			if i > 0 && r.ID <= rows[i-1].ID {
-				t.Errorf("row ids not in order: %d after %d", r.ID, rows[i-1].ID)
-			}
-			got = append(got, row{r.Seq, r.Op})
-		}
-		op := tracker.Op{Key: "AET-42", Issue: "uuid-42"}
-		move := func(st status.BoardRole) tracker.Op { o := op; o.Status = st; return o }
-		comment := func(s string) tracker.Op { o := op; o.Comment = s; return o }
-		want := []row{
-			{2, move(status.RoleInProgress)},
-			{3, comment("Jam couldn't raise a session for this issue (project `prj_a`, role `coder`):\n\n```\nno capacity\n```\n\nFix the cause, then move the ticket back to ready.")},
-			{3, move(status.RoleNeedsInput)},
-			{4, move(status.RoleInReview)},
-			{5, comment("Jam marked this issue blocked: its session ended unfinished")},
-			{5, move(status.RoleBlocked)},
-		}
-		if !slices.Equal(got, want) {
-			t.Fatalf("rows =\n%+v\nwant\n%+v", got, want)
-		}
-	})
-
-	t.Run("the adapter reads, saves and counts its outbox", func(t *testing.T) {
-		st, _, u := fixture(t)
-		appendOK(t, st, u.ID, claimed("ses_a"), raiseFailed())
-		open := st.OutboxOpen("linear")
-		if len(open) != 3 || open[0].Op.Status != status.RoleInProgress || open[2].Op.Status != status.RoleNeedsInput {
-			t.Fatalf("open = %+v", open)
-		}
-		if other := st.OutboxOpen("github"); len(other) != 0 {
-			t.Fatalf("another connection's rows: %+v", other)
-		}
-		now := time.Now().UTC().Truncate(time.Microsecond)
-		done, held, failed := open[0], open[1], open[2]
-		done.Attempts, done.DoneAt = 1, now
-		held.Held, held.Attempts, held.NextAt, held.ClockFrom, held.Error = true, 2, now.Add(time.Hour), now, "unreachable"
-		failed.FailedAt, failed.Error = now, "gave up"
-		for _, r := range []OutboxRow{done, held, failed} {
-			if err := st.UpdateOutboxRow(ctx, r); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if c := st.OutboxCounts("linear"); c != (OutboxCounts{Held: 1, Failed: 1}) {
-			t.Errorf("counts = %+v", c)
-		}
-		open = st.OutboxOpen("linear")
-		if len(open) != 1 || open[0].ID != held.ID || !open[0].Held || open[0].Attempts != 2 || !open[0].NextAt.Equal(held.NextAt) ||
-			!open[0].ClockFrom.Equal(now) || open[0].Error != "unreachable" {
-			t.Fatalf("open after the updates = %+v, want %+v", open, held)
-		}
-		held.ID = 1 << 40
-		if err := st.UpdateOutboxRow(ctx, held); !errors.Is(err, ErrNotFound) {
-			t.Errorf("updating a row that isn't there: %v", err)
-		}
-	})
-
-	t.Run("a native unit has no outbox rows", func(t *testing.T) {
-		st := newStore(nil)
-		u, err := st.CreateRef(ctx, "prj_a", nil, false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		appendOK(t, st, u.ID, claimed("ses_a"), raiseFailed(), reported(ReportDone))
-		if rows := st.OutboxRows(u.ID); len(rows) != 0 {
-			t.Fatalf("rows = %+v", rows)
-		}
-	})
-
 	t.Run("a changed key is an alias", func(t *testing.T) {
 		st, pub, u := fixture(t)
 		s := appendOK(t, st, u.ID, NewUnitEvent("linear", minute(1), IssueObservedData{Updated: minute(1), Key: ptrTo("BLD-3")}))
@@ -369,15 +280,9 @@ func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnder
 			t.Errorf("signal key = %q, want the new key", got)
 		}
 		for _, key := range []string{"BLD-3", "AET-42"} {
-			if got, ok := st.UnitByRef("linear", key); !ok || got.ID != u.ID {
-				t.Errorf("UnitByRef(%s) = %s, %v; want %s", key, got.ID, ok, u.ID)
+			if got, ok := st.UnitByKey(key); !ok || got.ID != u.ID {
+				t.Errorf("UnitByKey(%s) = %s, %v; want %s", key, got.ID, ok, u.ID)
 			}
-		}
-		if got, ok := st.UnitByIssue("linear", "uuid-42"); !ok || got.ID != u.ID {
-			t.Errorf("UnitByIssue = %s, %v", got.ID, ok)
-		}
-		if _, ok := st.UnitByRef("github", "AET-42"); ok {
-			t.Error("an alias found on another connection")
 		}
 		// Linear gives AET-42 to another issue: its unit's current key wins
 		// over the alias.
@@ -385,13 +290,13 @@ func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnder
 		if err != nil || other.ID == u.ID {
 			t.Fatalf("Create AET-42 for another issue = %s, %v", other.ID, err)
 		}
-		if got, _ := st.UnitByRef("linear", "AET-42"); got.ID != other.ID {
-			t.Errorf("UnitByRef(AET-42) = %s, want the unit that holds it now, %s", got.ID, other.ID)
+		if got, _ := st.UnitByKey("AET-42"); got.ID != other.ID {
+			t.Errorf("UnitByKey(AET-42) = %s, want the unit that holds it now, %s", got.ID, other.ID)
 		}
 		// When that unit's key changes in turn, the key is its alias.
 		appendOK(t, st, other.ID, NewUnitEvent("linear", minute(1), IssueObservedData{Updated: minute(1), Key: ptrTo("OPS-1")}))
-		if got, _ := st.UnitByRef("linear", "AET-42"); got.ID != other.ID {
-			t.Errorf("UnitByRef(AET-42) = %s, want its last holder, %s", got.ID, other.ID)
+		if got, _ := st.UnitByKey("AET-42"); got.ID != other.ID {
+			t.Errorf("UnitByKey(AET-42) = %s, want its last holder, %s", got.ID, other.ID)
 		}
 	})
 
@@ -400,8 +305,8 @@ func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnder
 		appendOK(t, st, u.ID, NewUnitEvent("linear", minute(1), IssueObservedData{Updated: minute(1), Key: ptrTo("BLD-3")}))
 		appendOK(t, st, u.ID, NewUnitEvent("linear", minute(2), IssueObservedData{Updated: minute(2), Key: ptrTo("AET-42")}))
 		for _, key := range []string{"AET-42", "BLD-3"} {
-			if got, ok := st.UnitByRef("linear", key); !ok || got.ID != u.ID {
-				t.Errorf("UnitByRef(%s) = %s, %v; want %s", key, got.ID, ok, u.ID)
+			if got, ok := st.UnitByKey(key); !ok || got.ID != u.ID {
+				t.Errorf("UnitByKey(%s) = %s, %v; want %s", key, got.ID, ok, u.ID)
 			}
 		}
 	})
@@ -420,7 +325,7 @@ func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnder
 				t.Errorf("taking another unit's %s = %v, want ErrUnitRefTaken", name, err)
 			}
 		}
-		if got, _ := st.UnitByRef("linear", "AET-42"); got.ID != u.ID {
+		if got, _ := st.UnitByKey("AET-42"); got.ID != u.ID {
 			t.Errorf("AET-42 is now %s's", got.ID)
 		}
 		if got, _ := st.Unit(other.ID); got.Seq != 1 {
@@ -442,13 +347,8 @@ func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnder
 			t.Fatalf("grp/other#3 got grp/proj#3's unit %s", proj.ID)
 		}
 		for key, want := range map[string]ident.ID{"grp/proj#3": proj.ID, "grp/other#3": other.ID} {
-			if got, ok := st.UnitByRef("gitlab", key); !ok || got.ID != want {
-				t.Errorf("UnitByRef(%s) = %s, %v; want %s", key, got.ID, ok, want)
-			}
-		}
-		for issue, want := range map[string]ident.ID{"1003": proj.ID, "2003": other.ID} {
-			if got, ok := st.UnitByIssue("gitlab", issue); !ok || got.ID != want {
-				t.Errorf("UnitByIssue(%s) = %s, %v; want %s", issue, got.ID, ok, want)
+			if got, ok := st.UnitByKey(key); !ok || got.ID != want {
+				t.Errorf("UnitByKey(%s) = %s, %v; want %s", key, got.ID, ok, want)
 			}
 		}
 	})
@@ -459,12 +359,9 @@ func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnder
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, ok := st.UnitByIssue("linear", "uuid-42"); ok {
-			t.Fatal("found by an issue id it doesn't have")
-		}
 		appendOK(t, st, u.ID, NewUnitEvent("linear", unitT0, IssueObservedData{Issue: ptrTo("uuid-42")}))
-		if got, ok := st.UnitByIssue("linear", "uuid-42"); !ok || got.ID != u.ID {
-			t.Fatalf("UnitByIssue = %s, %v", got.ID, ok)
+		if got, _ := st.Unit(u.ID); got.Ref == nil || got.Ref.Issue != "uuid-42" {
+			t.Fatalf("ref = %+v", got.Ref)
 		}
 	})
 

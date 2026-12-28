@@ -12,10 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
 	"github.com/aethons-tools/cove/internal/ident"
-	"github.com/aethons-tools/cove/internal/metafore/status"
-	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 // A unit of work's event stream (the architecture book's work-unit-stream.md):
@@ -955,7 +952,7 @@ func set[T any](state, observed *T, v *T) {
 // classify sets Dispatch and Class from Labels and the project's prefixes.
 func (s *UnitState) classify(labels UnitLabels) {
 	p := labels.of(s.Project)
-	s.Class, s.Dispatch = scheduler.ClassifyLabels(s.Labels, p.Class, p.Dispatch)
+	s.Class, s.Dispatch = classifyLabels(s.Labels, p.Class, p.Dispatch)
 }
 
 // stopWorker stops session's turn as the current worker at at ("" = whoever
@@ -1297,77 +1294,28 @@ type UnitStore interface {
 	// the live unit that already holds it. The adapters' create, until the removal release.
 	CreateRef(ctx context.Context, project ident.ID, ref *UnitRef, reference bool) (UnitState, error)
 	Unit(id ident.ID) (UnitState, bool)
-	UnitByKey(key string) (UnitState, bool)                   // by its key or an alias
-	KeyPrefixUse(prefix string) KeyPrefixUse                  // the units whose keys have prefix
-	UnitByRef(connection, key string) (UnitState, bool)       // the tracker path's
-	UnitByIssue(connection, issueID string) (UnitState, bool) // by the tracker's own id
-	UnitByLog(log ident.ID) (UnitState, bool)                 // by its work log's channel id (the newest unit's, should two hold it)
+	UnitByKey(key string) (UnitState, bool)   // by its key or an alias
+	KeyPrefixUse(prefix string) KeyPrefixUse  // the units whose keys have prefix
+	UnitByLog(log ident.ID) (UnitState, bool) // by its work log's channel id (the newest unit's, should two hold it)
 	// List selects by project, connection, statuses, dispatch, reference, gone, lane, parent,
 	// owner, labels, page, updated since, and busy.
 	List(f UnitFilter) []UnitState
 	Events(unit ident.ID, afterSeq int64, limit int) []UnitEvent
 }
 
-// OutboxRow is one change an adapter must push to a unit's issue
-// (tracker-adapters.md#the-outbox), added in the same append as the event
-// it comes from. ID orders a unit's rows.
-type OutboxRow struct {
-	ID         int64      `json:"id"`
-	Unit       ident.ID   `json:"unit"`
-	Seq        int64      `json:"seq"` // the event's
-	Connection string     `json:"connection"`
-	Op         tracker.Op `json:"op"`
-	Attempts   int        `json:"attempts,omitempty"`
-	ClockFrom  time.Time  `json:"clock_from"` // where its 24-hour failure clock starts
-	Held       bool       `json:"held,omitempty"`
-	NextAt     time.Time  `json:"next_at"`
-	DoneAt     time.Time  `json:"done_at,omitzero"`
-	FailedAt   time.Time  `json:"failed_at,omitzero"`
-	Error      string     `json:"error,omitempty"`
-}
-
-// OutboxCounts are a connection's outbox rows by where they stand, for its
-// adapter's status: Pending ones wait to be pushed, Held ones wait for their
-// unit's issue.back, and Failed ones were marked failed.
-type OutboxCounts struct {
-	Pending int `json:"pending"`
-	Held    int `json:"held"`
-	Failed  int `json:"failed"`
-}
-
-// UnitOutbox is the store's side of the outbox (tracker-adapters.md#the-outbox):
-// the rows that appends add, read and settled by the connection's adapter.
-type UnitOutbox interface {
-	// OutboxOpen lists connection's rows that are neither done nor failed, in id order.
-	OutboxOpen(connection string) []OutboxRow
-	// UpdateOutboxRow saves row's attempts, clock_from, held, next_at, done_at, failed_at and error,
-	// unless the row is done or failed already.
-	UpdateOutboxRow(ctx context.Context, row OutboxRow) error
-	// OutboxCounts counts connection's rows.
-	OutboxCounts(connection string) OutboxCounts
-}
-
-// outboxOps are the changes ev asks of the issue of a unit in state s (the
-// state after ev), in the order they are pushed: one per change.
-func outboxOps(s UnitState, ev UnitEvent) []tracker.Op {
-	if s.Ref == nil {
-		return nil // a native unit has no issue to push to
-	}
-	op := tracker.Op{Key: s.Ref.Key, Issue: s.Ref.Issue}
-	move := func(st string) tracker.Op { o := op; o.Status = status.BoardRole(st); return o }
-	comment := func(text string) tracker.Op { o := op; o.Comment = text; return o }
-	switch d := ev.Data.(type) {
-	case UnitClaimedData:
-		return []tracker.Op{move(string(UnitInProgress))}
-	case RaiseFailedData:
-		return []tracker.Op{
-			comment(fmt.Sprintf("Jam couldn't raise a session for this issue (project `%s`, role `%s`):\n\n```\n%s\n```\n\nFix the cause, then move the ticket back to ready.", s.Project, d.Role, d.Error)),
-			move(string(UnitNeedsInput)),
+// classifyLabels derives an issue's handler class (the value after
+// classPrefix; the first match wins) and whether it is tagged for dispatch
+// (any label under dispatchPrefix; presence-only). An empty dispatchPrefix
+// means no gate: every issue is dispatchable.
+func classifyLabels(labels []string, classPrefix, dispatchPrefix string) (class string, dispatchLabeled bool) {
+	dispatchLabeled = dispatchPrefix == ""
+	for _, name := range labels {
+		if class == "" && strings.HasPrefix(name, classPrefix) {
+			class = strings.TrimPrefix(name, classPrefix)
 		}
-	case UnitReportedData:
-		return []tracker.Op{move(d.State)}
-	case UnitBlockedData:
-		return []tracker.Op{comment("Jam marked this issue blocked: " + d.Reason), move(string(UnitBlocked))}
+		if dispatchPrefix != "" && strings.HasPrefix(name, dispatchPrefix) {
+			dispatchLabeled = true
+		}
 	}
-	return nil
+	return class, dispatchLabeled
 }

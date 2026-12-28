@@ -15,15 +15,11 @@ import (
 	"github.com/aethons-tools/cove/internal/codehost"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
-	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 // prWatcherSet runs one PR watcher per github or gitlab connection that
 // some project's requisitioner block names as its pull-requests (the
-// architecture book's pr-watcher.md), on a client of its own, whether or
-// not a tracker adapter runs on the connection. Until a project's cutover,
-// a block without pull-requests whose tracker is GitHub's or GitLab's reads
-// pull requests with its tracker's connection, as before.
+// architecture book's pr-watcher.md), on a client of its own.
 //
 // reconcile keeps it in step with the blocks, running and draining: a
 // connection's watcher starts when a block first names it, and stops when
@@ -67,7 +63,7 @@ type connWatcher struct {
 // prWant is what the blocks ask of one connection's PR watcher.
 type prWant struct {
 	conn      jam.Connection
-	gitlabURL string // the gitlab.url of the blocks whose GitLab tracker is on it ("": gitlab.com)
+	gitlabURL string // the gitlab-url of the blocks that name it ("": gitlab.com)
 	projects  []ident.ID
 	polls     []time.Duration
 }
@@ -84,12 +80,12 @@ func newPRWatcherSet(gates *codehost.Gates, log *slog.Logger) *prWatcherSet {
 	}
 }
 
-// reconcile brings the running watchers in step with pts, the running
+// reconcile brings the running watchers in step with pbs, the running
 // requisitioner blocks and the draining ones. It returns the errors of the
 // connections whose watcher it couldn't start; it tries them again on the
 // next reconcile.
-func (s *prWatcherSet) reconcile(ctx context.Context, pts []projectTracker) error {
-	want := s.wants(pts)
+func (s *prWatcherSet) reconcile(ctx context.Context, pbs []projectBlock) error {
+	want := s.wants(pbs)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for id, w := range s.running {
@@ -117,12 +113,12 @@ func (s *prWatcherSet) reconcile(ctx context.Context, pts []projectTracker) erro
 	return errors.Join(errs...)
 }
 
-// wants is what pts ask of each connection's PR watcher, by connection id:
-// a block's pull-requests connection, else its GitHub or GitLab tracker's.
-func (s *prWatcherSet) wants(pts []projectTracker) map[ident.ID]*prWant {
+// wants is what pbs ask of each connection's PR watcher, by connection id:
+// each block's pull-requests connection.
+func (s *prWatcherSet) wants(pbs []projectBlock) map[ident.ID]*prWant {
 	want := map[ident.ID]*prWant{}
-	urls := map[ident.ID]string{} // each connection's GitLab trackers' gitlab.url
-	add := func(c jam.Connection, pt projectTracker) {
+	urls := map[ident.ID]string{} // each connection's blocks' gitlab-url
+	add := func(c jam.Connection, pt projectBlock) {
 		w := want[c.ID]
 		if w == nil {
 			w = &prWant{conn: c}
@@ -130,37 +126,30 @@ func (s *prWatcherSet) wants(pts []projectTracker) map[ident.ID]*prWant {
 		}
 		w.projects, w.polls = append(w.projects, ident.ID(pt.project)), append(w.polls, pt.config.Poll())
 	}
-	// The running blocks before the draining ones, as the adapters order them.
-	pts = slices.Clone(pts)
-	slices.SortFunc(pts, func(a, b projectTracker) int {
+	// The running blocks before the draining ones.
+	pbs = slices.Clone(pbs)
+	slices.SortFunc(pbs, func(a, b projectBlock) int {
 		return cmp.Or(cmp.Compare(boolRank(a.draining), boolRank(b.draining)), strings.Compare(a.project, b.project))
 	})
-	for _, pt := range pts {
-		if g := pt.config.GitLab; g != nil && pt.conn.ID != "" {
-			if _, ok := urls[pt.conn.ID]; !ok {
-				urls[pt.conn.ID] = g.BaseURL() // the blocks on a connection agree on it
-			}
+	for _, pt := range pbs {
+		if pt.config.PullRequests == "" {
+			continue
 		}
-		if u := pt.config.GitLabURL; u != "" && !pt.config.NamesTracker() {
+		if u := pt.config.GitLabURL; u != "" {
 			if _, ok := urls[pt.config.PullRequests]; !ok {
-				urls[pt.config.PullRequests] = u // a block with no tracker names its pull-requests connection's instance
+				urls[pt.config.PullRequests] = u // the block names its pull-requests connection's instance
 			}
 		}
-		switch {
-		case pt.config.PullRequests != "":
-			c, ok := s.connection(pt.config.PullRequests)
-			if !ok {
-				s.warnOnce("pr watcher: the block's pull-requests connection is not in Jam; its pull requests aren't read", "project", pt.project, "connection", pt.config.PullRequests)
-				continue
-			}
-			if c.Kind != tracker.KindGitHub && c.Kind != tracker.KindGitLab {
-				s.warnOnce("pr watcher: no PR watcher for the block's pull-requests connection's kind; its pull requests aren't read", "project", pt.project, "connection", c.Name, "kind", c.Kind)
-				continue
-			}
-			add(c, pt)
-		case pt.conn.ID != "" && (pt.config.GitHub != nil || pt.config.GitLab != nil):
-			add(pt.conn, pt)
+		c, ok := s.connection(pt.config.PullRequests)
+		if !ok {
+			s.warnOnce("pr watcher: the block's pull-requests connection is not in Jam; its pull requests aren't read", "project", pt.project, "connection", pt.config.PullRequests)
+			continue
 		}
+		if c.Kind != "github" && c.Kind != "gitlab" {
+			s.warnOnce("pr watcher: no PR watcher for the block's pull-requests connection's kind; its pull requests aren't read", "project", pt.project, "connection", c.Name, "kind", c.Kind)
+			continue
+		}
+		add(c, pt)
 	}
 	for id, w := range want {
 		w.gitlabURL = urls[id]
@@ -215,10 +204,9 @@ func (s *prWatcherSet) start(ctx context.Context, pw *prWant) (*connWatcher, err
 
 // prWebhook is serve's prWatcherSet.hook: it resolves a connection's
 // webhook-cred with resolve and holds the secret in l, which checks the
-// webhooks to Jam's own route with it (pr-watcher.md#webhooks), with or
-// without a tracker on the connection. A connection without a webhook-cred
-// takes none.
-func prWebhook(resolve func(cred string) (string, error), l *trackerLookup, log *slog.Logger) func(jam.Connection) error {
+// webhooks to Jam's own route with it (pr-watcher.md#webhooks). A
+// connection without a webhook-cred takes none.
+func prWebhook(resolve func(cred string) (string, error), l *connSignals, log *slog.Logger) func(jam.Connection) error {
 	return func(c jam.Connection) error {
 		if c.WebhookCred == "" {
 			return nil
@@ -258,4 +246,26 @@ func (w *connWatcher) pollIntervals() []time.Duration {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return slices.Clone(w.polls)
+}
+
+// boolRank orders false before true.
+func boolRank(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// loopRunner is something that runs until its context ends.
+type loopRunner interface{ Run(ctx context.Context) }
+
+// shortest is the shortest of ds that is set; a minute when none is.
+func shortest(ds []time.Duration) time.Duration {
+	var out time.Duration
+	for _, d := range ds {
+		if d > 0 && (out == 0 || d < out) {
+			out = d
+		}
+	}
+	return cmp.Or(out, time.Minute)
 }

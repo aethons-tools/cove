@@ -25,7 +25,6 @@ import (
 	"github.com/aethons-tools/cove/internal/jam/sessionctx"
 	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/ticketkey"
-	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 // ConfigFileVersion is the `version:` every config file carries.
@@ -828,15 +827,15 @@ func isBaseURL(s string, schemes ...string) bool {
 // tracker (work-cutover.md). GitLabURL is a gitlab PullRequests
 // connection's instance.
 type RequisitionerFile struct {
-	Role          string          `yaml:"role"`
-	MaxConcurrent int             `yaml:"max-concurrent"`
-	PollInterval  string          `yaml:"poll-interval,omitempty"`
-	Connection    string          `yaml:"connection,omitempty"`
-	PullRequests  string          `yaml:"pull-requests,omitempty"`
-	GitLabURL     string          `yaml:"gitlab-url,omitempty"`
-	Linear        *tracker.Linear `yaml:"linear,omitempty"`
-	GitHub        *tracker.GitHub `yaml:"github,omitempty"`
-	GitLab        *tracker.GitLab `yaml:"gitlab,omitempty"`
+	Role          string       `yaml:"role"`
+	MaxConcurrent int          `yaml:"max-concurrent"`
+	PollInterval  string       `yaml:"poll-interval,omitempty"`
+	Connection    string       `yaml:"connection,omitempty"`
+	PullRequests  string       `yaml:"pull-requests,omitempty"`
+	GitLabURL     string       `yaml:"gitlab-url,omitempty"`
+	Linear        *LinearBlock `yaml:"linear,omitempty"`
+	GitHub        *GitHubBlock `yaml:"github,omitempty"`
+	GitLab        *GitLabBlock `yaml:"gitlab,omitempty"`
 }
 
 // NamesTracker reports whether the block names a tracker: a connection, or

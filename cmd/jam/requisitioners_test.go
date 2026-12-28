@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
-	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -12,227 +10,11 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/allocator"
-	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
 	"github.com/aethons-tools/cove/internal/dispatcher"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam"
-	"github.com/aethons-tools/cove/internal/metafore/status"
-	"github.com/aethons-tools/cove/internal/tracker"
-	"github.com/aethons-tools/cove/internal/unitsync"
 )
-
-// fakeTracker is an in-memory tracker: a tracker.Tracker for the comment
-// relay, and a tracker.Adapter over its issues for the units. Changes and
-// Snapshot read the issues whose Team is in its scopes (any, when it has
-// none); Issues reads any. A push records itself, and a move sets the
-// issue's status, as the tracker would, and bumps its updated time.
-type fakeTracker struct {
-	mu       sync.Mutex
-	scopes   []string
-	issues   map[string]tracker.Issue
-	clock    time.Time
-	pushed   []string      // "<key> <status>", or "<key> comment: <text>"
-	snaps    int           // Snapshot reads
-	reads    int           // Changes reads
-	hold     chan struct{} // set: the next Snapshot waits until it is closed
-	comments map[string][]scheduler.Comment
-	feed     map[string][]tracker.FeedComment // each issue's comments, with their ids (IssueComments)
-	feedErr  map[string]error                 // IssueComments of the key fails with it
-	self     string                           // Jam's identity on it (Viewer)
-}
-
-// IssueComments implements tracker.IssueCommentReader.
-func (f *fakeTracker) IssueComments(_ context.Context, key string) ([]tracker.FeedComment, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if err := f.feedErr[key]; err != nil {
-		return nil, err
-	}
-	return slices.Clone(f.feed[key]), nil
-}
-
-// tick is the tracker's clock, a second later each call.
-func (f *fakeTracker) tick() time.Time {
-	if f.clock.IsZero() {
-		f.clock = time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
-	}
-	f.clock = f.clock.Add(time.Second)
-	return f.clock
-}
-
-// put adds or changes an issue, updated now: its Team is its key's scope
-// unless set, and it is created now unless set.
-func (f *fakeTracker) put(is tracker.Issue) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.issues == nil {
-		f.issues = map[string]tracker.Issue{}
-	}
-	is.Team = cmpOr(is.Team, keyScope(is.Key))
-	is.Updated = f.tick()
-	if is.Created.IsZero() {
-		is.Created = is.Updated
-	}
-	is.ID = cmpOr(is.ID, "id-"+is.Key)
-	f.issues[is.Key] = is
-}
-
-func cmpOr(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
-}
-
-// ready adds dispatch-labeled ready issues.
-func (f *fakeTracker) ready(keys ...string) {
-	for _, k := range keys {
-		f.put(tracker.Issue{Key: k, Title: "do " + k, Status: status.RoleReady, State: "Todo", Labels: []string{"dispatch:go"}})
-	}
-}
-
-// move sets key's status, as a person in the tracker does.
-func (f *fakeTracker) move(key string, status status.BoardRole) {
-	f.mu.Lock()
-	is := f.issues[key]
-	f.mu.Unlock()
-	is.Status, is.State = status, string(status)
-	f.put(is)
-}
-
-// issue is key's issue as the tracker holds it now.
-func (f *fakeTracker) issue(key string) tracker.Issue {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.issues[key]
-}
-
-func (f *fakeTracker) inScope(is tracker.Issue) bool {
-	return len(f.scopes) == 0 || slices.ContainsFunc(f.scopes, func(s string) bool { return strings.EqualFold(s, is.Team) })
-}
-
-func (f *fakeTracker) sorted() []tracker.Issue {
-	out := slices.Collect(maps.Values(f.issues))
-	slices.SortFunc(out, func(a, b tracker.Issue) int { return a.Updated.Compare(b.Updated) })
-	return out
-}
-
-func (f *fakeTracker) Changes(_ context.Context, since tracker.Cursor) ([]tracker.Issue, tracker.Cursor, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.reads++
-	var out []tracker.Issue
-	next := tracker.Cursor{Updated: since.Updated}
-	for _, is := range f.sorted() {
-		if f.inScope(is) && !is.Updated.Before(since.Updated) {
-			out = append(out, is)
-			next.Updated = is.Updated
-		}
-	}
-	return out, next, nil
-}
-
-func (f *fakeTracker) Snapshot(context.Context, time.Time) ([]tracker.Issue, error) {
-	f.mu.Lock()
-	hold := f.hold
-	f.hold = nil // it holds one read
-	f.mu.Unlock()
-	if hold != nil {
-		<-hold
-	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.snaps++
-	var out []tracker.Issue
-	for _, is := range f.sorted() {
-		if f.inScope(is) {
-			out = append(out, is)
-		}
-	}
-	return out, nil
-}
-
-func (f *fakeTracker) Issues(_ context.Context, keys []string, _ bool) ([]tracker.Issue, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	var out []tracker.Issue
-	for _, k := range keys {
-		if is, ok := f.issues[k]; ok {
-			out = append(out, is)
-		}
-	}
-	return out, nil
-}
-
-func (f *fakeTracker) Push(_ context.Context, op tracker.Op) error {
-	f.mu.Lock()
-	if !op.IsMove() {
-		f.pushed = append(f.pushed, op.Key+" comment: "+op.Comment)
-		f.mu.Unlock()
-		return nil
-	}
-	f.pushed = append(f.pushed, op.Key+" "+string(op.Status))
-	is, ok := f.issues[op.Key]
-	f.mu.Unlock()
-	if ok {
-		is.Status, is.State = op.Status, string(op.Status)
-		f.put(is)
-	}
-	return nil
-}
-
-func (f *fakeTracker) Comments(_ context.Context, key string) ([]scheduler.Comment, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.comments[key], nil
-}
-
-func (*fakeTracker) ListReady(context.Context) ([]scheduler.Issue, error)            { return nil, nil }
-func (*fakeTracker) Transition(context.Context, string, scheduler.Role) error        { return nil }
-func (*fakeTracker) IssueByIdentifier(_ context.Context, key string) (string, error) { return key, nil }
-func (*fakeTracker) PostComment(context.Context, string, string) error               { return nil }
-func (*fakeTracker) CommentFeed(context.Context, time.Time, int) ([]tracker.FeedComment, error) {
-	return nil, nil
-}
-func (f *fakeTracker) Viewer(context.Context) (string, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.self, nil
-}
-
-// changeReads is how many times Changes was read.
-func (f *fakeTracker) changeReads() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.reads
-}
-
-// snapshotted reports whether a resync has read the tracker's snapshot.
-func (f *fakeTracker) snapshotted() bool { return f.snapsRead() > 0 }
-
-// snapsRead is how many times Snapshot was read.
-func (f *fakeTracker) snapsRead() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.snaps
-}
-
-// moves are the moves pushed, "<key> <status>", in order.
-func (f *fakeTracker) moves() []string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return slices.DeleteFunc(slices.Clone(f.pushed), func(p string) bool { return strings.Contains(p, " comment: ") })
-}
-
-// pushes are every push, moves and comments, in order.
-func (f *fakeTracker) pushes() []string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return slices.Clone(f.pushed)
-}
-
-var _ tracker.Adapter = (*fakeTracker)(nil)
 
 // recordingRaiser is a dispatcher.Raiser that records its raises and puts
 // each raised instance in the store, as the supervisor does.
@@ -267,61 +49,26 @@ type grantAll struct{}
 func (grantAll) Grant(context.Context, allocator.Request) (bool, error)      { return true, nil }
 func (grantAll) RecordRelease(context.Context, string, string, string) error { return nil }
 
-// reqFixture is a requisitionerSet over a MemStore and a MemUnitStore whose
-// opener hands out a fake tracker per Linear team, with the tracker
-// adapters; the Requisitioners and adapters are driven by hand (poll).
+// reqFixture is a requisitionerSet over a MemStore and a MemUnitStore; the
+// Requisitioners are driven by hand (poll).
 type reqFixture struct {
-	st       *jam.MemStore
-	units    *jam.MemUnitStore
-	lookup   *trackerLookup
-	set      *requisitionerSet
-	adapters *adapterSet
-	raiser   *recordingRaiser
-	teams    map[string]*fakeTracker
-	opens    []string // the teams opened, in order
-	openFn   func(team string) error
-	ctxs     map[string]context.Context // each started Requisitioner's run context, by project
-	relays   []relayRun                 // each relay start, in order
-}
-
-// relayRun is one start of a project's relay: on team's tracker, until ctx
-// ends.
-type relayRun struct {
-	team string
-	ctx  context.Context
+	st     *jam.MemStore
+	units  *jam.MemUnitStore
+	set    *requisitionerSet
+	raiser *recordingRaiser
+	ctxs   map[string]context.Context // each started Requisitioner's run context, by project
 }
 
 func newReqFixture(t *testing.T) *reqFixture {
 	t.Helper()
-	f := &reqFixture{st: jam.NewMemStore(), units: jam.NewMemUnitStore(nil, nil), teams: map[string]*fakeTracker{}, ctxs: map[string]context.Context{}}
-	f.lookup = newTrackerLookup(f.st, 10*time.Minute)
-	f.lookup.instances = f.st.ListInstances
-	f.raiser = &recordingRaiser{st: f.st}
-	open := func(project string, r jam.ProjectRequisitioner) (jam.Connection, tracker.Tracker, error) {
-		team := r.Linear.Team
-		if f.openFn != nil {
-			if err := f.openFn(team); err != nil {
-				return jam.Connection{}, nil, err
-			}
-		}
-		f.opens = append(f.opens, team)
-		return jam.Connection{ID: r.Connection, Name: string(r.Connection), Kind: "linear"}, f.team(team), nil
-	}
-	f.set = newRequisitionerSet(f.st, f.lookup, f.units, f.raiser, grantAll{}, open, nil)
-	f.adapters = newAdapterSet(f.units, f.units, &unitsync.MemCursors{}, nil, nil)
-	f.adapters.runLoop = func(context.Context, loopRunner) {}
-	f.set.adapters = f.adapters
-	t.Cleanup(func() { // the set records each project's tracker connection in jam's registry
-		for _, name := range f.st.ListProjects() {
-			id, _ := jam.ProjectIDOf(f.st, name)
-			jam.SetProjectTracker(id, "")
-		}
+	f := &reqFixture{st: jam.NewMemStore(), units: jam.NewMemUnitStore(nil, nil), ctxs: map[string]context.Context{}}
+	// Each project's units are keyed by its name's first three letters.
+	f.units.KeyPrefixes(func(id ident.ID) (string, bool) {
+		name := jam.ProjectName(f.st, string(id))
+		return strings.ToUpper(name[:min(3, len(name))]), name != ""
 	})
-	f.set.relays = func(ctx context.Context, pt projectTracker) (func(), error) {
-		ctx, cancel := context.WithCancel(ctx)
-		f.relays = append(f.relays, relayRun{team: pt.config.Linear.Team, ctx: ctx})
-		return cancel, nil
-	}
+	f.raiser = &recordingRaiser{st: f.st}
+	f.set = newRequisitionerSet(f.st, f.units, f.raiser, grantAll{}, nil)
 	f.set.run = func(ctx context.Context, d *dispatcher.Units) {
 		for p, r := range f.set.running {
 			if r.disp == d {
@@ -330,16 +77,6 @@ func newReqFixture(t *testing.T) *reqFixture {
 		}
 	}
 	return f
-}
-
-// team is the fake tracker of Linear team key, reading only that team.
-func (f *reqFixture) team(key string) *fakeTracker {
-	trk, ok := f.teams[key]
-	if !ok {
-		trk = &fakeTracker{scopes: []string{key}}
-		f.teams[key] = trk
-	}
-	return trk
 }
 
 // project creates project name with role and returns its id.
@@ -368,63 +105,46 @@ func (f *reqFixture) reconcile(t *testing.T) {
 	}
 }
 
-// adapter is the running tracker adapter of project's block's connection.
-func (f *reqFixture) adapter(t *testing.T, project string) *connAdapter {
-	t.Helper()
-	r, ok := f.set.running[project]
-	if !ok {
-		t.Fatalf("no Requisitioner runs for %s", project)
-	}
-	a := f.adapters.running[r.pt.conn.ID]
-	if a == nil || a.engine == nil {
-		t.Fatalf("no tracker adapter runs for %s's connection %s", project, r.pt.conn.ID)
-	}
-	return a
-}
-
-// poll has project's connection's adapter read its tracker's changes, its
-// Requisitioner make one pass, and the adapter push what it claimed; it
-// fails when none runs.
+// poll has project's Requisitioner make one pass; it fails when none runs.
 func (f *reqFixture) poll(t *testing.T, project string) {
 	t.Helper()
 	r, ok := f.set.running[project]
 	if !ok || r.disp == nil {
 		t.Fatalf("no Requisitioner runs for %s", project)
 	}
-	a := f.adapter(t, project)
-	if err := a.engine.Import(t.Context()); err != nil {
-		t.Fatal(err)
-	}
 	r.disp.Pass(t.Context())
-	a.outbox.Pass(t.Context())
 }
 
-func linearBlock(role, team string, max int) *jam.ProjectRequisitioner {
-	return &jam.ProjectRequisitioner{Role: role, MaxConcurrent: max, Connection: ident.ID("con_lin"), Linear: &tracker.Linear{Team: team}}
+// ready makes autonomous todo units in project (an id), titled each of
+// titles, and returns their keys.
+func (f *reqFixture) ready(t *testing.T, project string, titles ...string) []string {
+	t.Helper()
+	var keys []string
+	for _, title := range titles {
+		u, err := f.units.Create(t.Context(), ident.ID(project), jam.UnitFields{Title: title, Lane: jam.LaneAutonomous, Status: jam.UnitTodo}, "user:ann")
+		if err != nil {
+			t.Fatal(err)
+		}
+		keys = append(keys, u.Key())
+	}
+	return keys
 }
 
-// Two projects with blocks on different Linear teams each raise their own
-// ready tickets, with their own role, in their own project.
+func reqBlock(role string, max int) *jam.ProjectRequisitioner {
+	return &jam.ProjectRequisitioner{Role: role, MaxConcurrent: max}
+}
+
+// Two projects with blocks each raise their own ready units, with their own
+// role, in their own project.
 func TestRequisitionersRaiseEachProjectsTickets(t *testing.T) {
 	f := newReqFixture(t)
 	alpha := f.project(t, "alpha", "a-worker")
 	bravo := f.project(t, "bravo", "b-worker")
-	lin, err := f.st.CreateConnection(jam.Connection{Kind: "linear", Name: "lin"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	a, b := linearBlock("a-worker", "ALP", 2), linearBlock("b-worker", "BRV", 5)
-	a.Connection, b.Connection = lin.ID, lin.ID
-	f.block(t, "alpha", a)
-	f.block(t, "bravo", b)
-	f.team("ALP").ready("ALP-1")
-	f.team("BRV").ready("BRV-7", "BRV-8")
+	f.block(t, "alpha", reqBlock("a-worker", 2))
+	f.block(t, "bravo", reqBlock("b-worker", 5))
+	a := f.ready(t, alpha, "do one")
+	b := f.ready(t, bravo, "do seven", "do eight")
 	f.reconcile(t)
-	for _, p := range []string{alpha, bravo} { // its sessions' ticket channels key on it
-		if c, ok := jam.ProjectTracker(f.st, ident.ID(p)); !ok || c.ID != lin.ID {
-			t.Errorf("project %s tracker connection = %v %v, want %s", p, c.ID, ok, lin.ID)
-		}
-	}
 	f.poll(t, alpha)
 	f.poll(t, bravo)
 
@@ -432,7 +152,7 @@ func TestRequisitionersRaiseEachProjectsTickets(t *testing.T) {
 	for _, s := range f.raiser.raised() {
 		got[s.Unit] = s.Project + " " + s.Role
 	}
-	want := map[string]string{"ALP-1": alpha + " a-worker", "BRV-7": bravo + " b-worker", "BRV-8": bravo + " b-worker"}
+	want := map[string]string{a[0]: alpha + " a-worker", b[0]: bravo + " b-worker", b[1]: bravo + " b-worker"}
 	if len(got) != len(want) {
 		t.Fatalf("raised %v, want %v", got, want)
 	}
@@ -440,13 +160,6 @@ func TestRequisitionersRaiseEachProjectsTickets(t *testing.T) {
 		if got[k] != v {
 			t.Errorf("%s raised as %q, want %q", k, got[k], v)
 		}
-	}
-	// The claims are pushed to the tracker from the outbox.
-	if m := f.teams["ALP"].moves(); !slices.Equal(m, []string{"ALP-1 in-progress"}) {
-		t.Errorf("ALP moves = %q", m)
-	}
-	if m := f.teams["BRV"].moves(); len(m) != 2 {
-		t.Errorf("BRV moves = %q", m)
 	}
 
 	// Each block's max-concurrent is the Allocator's fallback for its own
@@ -463,18 +176,21 @@ func TestRequisitionersRaiseEachProjectsTickets(t *testing.T) {
 	}
 
 	// The status counts each project's own.
-	st, ok := f.lookup.status(t.Context(), bravo)
+	st, ok := f.set.status(t.Context(), bravo)
 	if !ok || st.Status.Running != 2 || st.Status.Cap != 5 || len(st.Tickets) != 2 || st.Status.LastResult != "ok" || st.Status.LastPoll.IsZero() {
 		t.Errorf("bravo status = %+v, %v", st, ok)
 	}
-	if st.Tickets[0].Ticket != "BRV-7" || st.Tickets[0].Title != "do BRV-7" || !strings.HasPrefix(st.Tickets[0].Agent, "ses_") {
+	if st.Status.Webhooks != jam.WebhooksOff || st.Status.PollInterval != st.Config.Poll() {
+		t.Errorf("bravo status run = %+v", st.Status)
+	}
+	if st.Tickets[0].Ticket != b[0] || st.Tickets[0].Title != "do seven" || !strings.HasPrefix(st.Tickets[0].Agent, "ses_") {
 		t.Errorf("bravo tickets = %+v", st.Tickets)
 	}
 }
 
 // Adding, changing and removing a block take effect on the next reconcile,
-// with no restart; a removed block's tracker stays open for its sessions'
-// reports until the last of them ends.
+// with no restart; a removed block drains until the last session on one of
+// its project's tickets ends.
 func TestRequisitionersFollowTheirBlocks(t *testing.T) {
 	f := newReqFixture(t)
 	alpha := f.project(t, "alpha", "a-worker")
@@ -485,39 +201,36 @@ func TestRequisitionersFollowTheirBlocks(t *testing.T) {
 	if len(f.set.running) != 0 {
 		t.Fatalf("running without a block: %v", f.set.running)
 	}
-	if _, ok := f.lookup.status(t.Context(), alpha); ok {
+	if _, ok := f.set.status(t.Context(), alpha); ok {
 		t.Fatal("a status without a block")
 	}
 
 	// Added: it starts.
-	f.block(t, "alpha", linearBlock("a-worker", "ALP", 2))
-	f.team("ALP").ready("ALP-1")
+	f.block(t, "alpha", reqBlock("a-worker", 2))
+	f.ready(t, alpha, "one")
 	f.reconcile(t)
 	f.poll(t, alpha)
 	if r := f.raiser.raised(); len(r) != 1 || r[0].Role != "a-worker" {
 		t.Fatalf("raised %+v", r)
 	}
 	d := f.set.running[alpha].disp
-	if len(f.relays) != 1 || f.relays[0].team != "ALP" {
-		t.Fatalf("relays at start = %+v", f.relays)
+
+	// Unchanged: nothing restarts.
+	f.reconcile(t)
+	if f.set.running[alpha].disp != d {
+		t.Error("an unchanged block restarted")
 	}
 
-	// Unchanged: nothing reopens or restarts.
+	// Changed role and cap: the same Requisitioner, the new role from its
+	// next pass.
+	f.block(t, "alpha", reqBlock("a-lead", 4))
+	two := f.ready(t, alpha, "two")
 	f.reconcile(t)
-	if f.set.running[alpha].disp != d || len(f.opens) != 1 {
-		t.Errorf("an unchanged block restarted: opens %v", f.opens)
-	}
-
-	// Changed role and cap on the same tracker: the same Requisitioner and
-	// tracker client, the new role from its next poll.
-	f.block(t, "alpha", linearBlock("a-lead", "ALP", 4))
-	f.team("ALP").ready("ALP-2")
-	f.reconcile(t)
-	if f.set.running[alpha].disp != d || len(f.opens) != 1 || len(f.relays) != 1 {
-		t.Errorf("a role change restarted: opens %v, relays %+v", f.opens, f.relays)
+	if f.set.running[alpha].disp != d {
+		t.Error("a role change restarted")
 	}
 	f.poll(t, alpha)
-	if r := f.raiser.raised(); len(r) != 2 || r[1].Unit != "ALP-2" || r[1].Role != "a-lead" {
+	if r := f.raiser.raised(); len(r) != 2 || r[1].Unit != two[0] || r[1].Role != "a-lead" {
 		t.Fatalf("raised after the change %+v", r)
 	}
 	if pol, ok := f.set.Policy(alpha, "a-lead"); !ok || pol.MaxEphemeral != 4 {
@@ -527,279 +240,87 @@ func TestRequisitionersFollowTheirBlocks(t *testing.T) {
 		t.Error("the old role keeps a fallback")
 	}
 
-	// Changed team: a new tracker client, polled from the next poll.
-	f.block(t, "alpha", linearBlock("a-lead", "ALX", 4))
-	f.team("ALX").ready("ALX-1")
-	f.reconcile(t)
-	if !slices.Equal(f.opens, []string{"ALP", "ALX"}) || f.set.running[alpha].disp != d {
-		t.Errorf("a team change: opens %v", f.opens)
-	}
-	// Its relays move to the new tracker.
-	if len(f.relays) != 2 || f.relays[0].ctx.Err() == nil || f.relays[1].team != "ALX" || f.relays[1].ctx.Err() != nil {
-		t.Errorf("relays after the team change = %+v", f.relays)
-	}
-	f.poll(t, alpha)
-	if r := f.raiser.raised(); len(r) != 3 || r[2].Unit != "ALX-1" {
-		t.Fatalf("raised after the team change %+v", r)
-	}
-
-	// Removed: it stops raising, but its sessions still report to it.
+	// Removed: it stops raising, and drains while its sessions live.
 	f.block(t, "alpha", nil)
 	f.reconcile(t)
 	if f.ctxs[alpha].Err() == nil {
 		t.Error("the removed block's Requisitioner still runs")
 	}
-	if f.relays[1].ctx.Err() != nil {
-		t.Error("the removed block's relays ended with its sessions still live")
-	}
-	if _, ok := f.lookup.status(t.Context(), alpha); ok {
+	if _, ok := f.set.status(t.Context(), alpha); ok {
 		t.Error("a status for a removed block")
 	}
 	if _, ok := f.set.Policy(alpha, "a-lead"); ok {
 		t.Error("a removed block keeps its fallback")
 	}
-	tickets := &ticketHolder{lookup: f.lookup, store: f.st}
-	live := f.st.ListInstances()
-	if len(live) != 3 {
-		t.Fatalf("instances = %+v", live)
-	}
-	for _, inst := range live {
-		if err := tickets.Report(t.Context(), inst, jam.TicketReport{State: "in-review"}); err != nil {
-			t.Errorf("report from %s after removal: %v", inst.Unit, err)
-		}
-	}
-	// Its connection's adapter runs on: a report is pushed.
-	a := f.adapters.runningAdapter("con_lin")
-	if a == nil || a.outbox == nil {
-		t.Fatal("the removed block's adapter stopped with its sessions still live")
-	}
-	alx, _ := f.units.UnitByRef("con_lin", "ALX-1")
-	if _, err := f.units.Append(t.Context(), alx.ID, jam.NewUnitEvent(jam.UnitSourceJam, time.Now(), jam.UnitReportedData{State: jam.ReportInReview, Summary: "up"})); err != nil {
-		t.Fatal(err)
-	}
-	a.outbox.Pass(t.Context())
-	if m := f.teams["ALX"].moves(); !slices.Contains(m, "ALX-1 in-review") {
-		t.Errorf("a draining block's report wasn't pushed: %q", m)
+	if r := f.set.running[alpha]; r == nil || r.disp != nil {
+		t.Fatalf("the removed block isn't draining: %+v", r)
 	}
 
-	// The last ticket session ends: the tracker closes.
+	// The last ticket session ends: the block closes.
+	live := f.st.ListInstances()
+	if len(live) != 2 {
+		t.Fatalf("instances = %+v", live)
+	}
 	for i, inst := range live {
 		inst.Phase = jam.PhaseGone
 		if err := f.st.PutInstance(inst); err != nil {
 			t.Fatal(err)
 		}
 		f.reconcile(t)
-		_, open := f.lookup.forProject(alpha)
-		if want := i < len(live)-1; open != want {
-			t.Errorf("after %d of %d ended: tracker open = %v", i+1, len(live), open)
+		_, draining := f.set.running[alpha]
+		if want := i < len(live)-1; draining != want {
+			t.Errorf("after %d of %d ended: draining = %v", i+1, len(live), draining)
 		}
-	}
-	if f.relays[1].ctx.Err() == nil {
-		t.Error("the relays outlive the closed tracker")
-	}
-	// The adapter stops, after a last resync that finds its units out of
-	// every scope.
-	f.adapters.retired.Wait()
-	if a := f.adapters.runningAdapter("con_lin"); a != nil {
-		t.Error("the adapter outlives the closed tracker")
-	}
-	if u, _ := f.units.Unit(alx.ID); u.Gone != jam.GoneOutOfScope {
-		t.Errorf("after the last resync: gone %q, want out-of-scope", u.Gone)
-	}
-	if err := tickets.Report(t.Context(), live[0], jam.TicketReport{State: "done"}); !errors.Is(err, jam.ErrNoTracker) {
-		t.Errorf("report after the tracker closed: %v", err)
 	}
 
 	// Added again: a fresh Requisitioner.
-	f.block(t, "alpha", linearBlock("a-worker", "ALP", 2))
+	f.block(t, "alpha", reqBlock("a-worker", 2))
 	f.reconcile(t)
 	if r := f.set.running[alpha]; r == nil || r.disp == nil || r.disp == d {
 		t.Errorf("re-added: %+v", r)
 	}
 }
 
-// A removed block whose sessions still run is draining for the adapters:
-// when another project's block reads its team, the units are that block's.
-func TestRequisitionersPassDrainingToTheAdapters(t *testing.T) {
+// A block whose role isn't in its project doesn't run until the role is
+// back.
+func TestRequisitionersWaitForTheirRole(t *testing.T) {
 	f := newReqFixture(t)
 	alpha := f.project(t, "alpha", "a-worker")
-	bravo := f.project(t, "bravo", "b-worker")
-	f.block(t, "alpha", linearBlock("a-worker", "ALP", 2))
-	f.team("ALP").ready("ALP-1")
+	f.block(t, "alpha", reqBlock("a-lead", 2))
 	f.reconcile(t)
-	f.poll(t, alpha) // a live session on ALP-1
-	f.block(t, "alpha", nil)
-	f.block(t, "bravo", linearBlock("b-worker", "ALP", 2))
-	f.reconcile(t)
-	ps := f.adapters.runningAdapter("con_lin").importProjects()
-	if len(ps) != 1 || ps[0].ID != ident.ID(bravo) {
-		t.Fatalf("places = %+v, want bravo's alone", ps)
-	}
-	f.adapters.runningAdapter("con_lin").engine.ScopeChanged()
-	if err := f.adapters.runningAdapter("con_lin").engine.Resync(t.Context(), true); err != nil {
-		t.Fatal(err)
-	}
-	if u, _ := f.units.UnitByRef("con_lin", "ALP-1"); u.Project != ident.ID(bravo) {
-		t.Fatalf("ALP-1 = %+v, want it in bravo", u)
-	}
-}
-
-// A block whose tracker doesn't open is refused, logged once, and retried
-// once the block changes; the other projects run meanwhile.
-func TestRequisitionersTrackerThatDoesNotOpen(t *testing.T) {
-	f := newReqFixture(t)
-	alpha := f.project(t, "alpha", "a-worker")
-	bravo := f.project(t, "bravo", "b-worker")
-	f.block(t, "alpha", linearBlock("a-worker", "BAD", 2))
-	f.block(t, "bravo", linearBlock("b-worker", "BRV", 2))
-	tries := 0
-	f.openFn = func(team string) error {
-		if team == "BAD" {
-			tries++
-			return errors.New("no token")
-		}
-		return nil
-	}
-	err := f.set.reconcile(t.Context())
-	if err == nil || !strings.Contains(err.Error(), "no token") {
-		t.Fatalf("reconcile = %v", err)
-	}
 	if _, ok := f.set.running[alpha]; ok {
-		t.Error("a Requisitioner without its tracker")
+		t.Fatal("a block runs without its role")
 	}
-	if _, ok := f.set.running[bravo]; !ok {
-		t.Error("the other project doesn't run")
-	}
-	_ = f.set.reconcile(t.Context())
-	if tries != 1 {
-		t.Errorf("tries = %d, want the unchanged block tried once", tries)
-	}
-	f.block(t, "alpha", linearBlock("a-worker", "ALP", 2))
-	f.reconcile(t)
-	if _, ok := f.set.running[alpha]; !ok {
-		t.Error("the fixed block doesn't run")
-	}
-
-	// A change whose tracker doesn't open keeps the last good block running,
-	// with its fallback.
-	f.block(t, "alpha", linearBlock("a-worker", "BAD", 9))
-	if err := f.set.reconcile(t.Context()); err == nil {
-		t.Fatal("no error for the bad change")
-	}
-	if r := f.set.running[alpha]; r == nil || r.disp == nil || r.pt.config.Linear.Team != "ALP" {
-		t.Errorf("after a bad change: %+v", r)
-	}
-	if pol, ok := f.set.Policy(alpha, "a-worker"); !ok || pol.MaxEphemeral != 2 {
-		t.Errorf("fallback after a bad change = %+v, %v", pol, ok)
-	}
-}
-
-// A changed poll-interval restarts the project's tracker relay on the same
-// tracker, the old one first; a role or pull-requests change doesn't (the
-// PR watcher is the connection's adapter's).
-func TestRequisitionersRestartRelaysOnTheirSettings(t *testing.T) {
-	f := newReqFixture(t)
-	f.project(t, "alpha", "a-worker")
 	if err := f.st.PutRole("alpha", jam.Role{Name: "a-lead"}); err != nil {
 		t.Fatal(err)
 	}
-	b := linearBlock("a-worker", "ALP", 2)
-	f.block(t, "alpha", b)
 	f.reconcile(t)
-
-	steps := []struct {
-		name    string
-		change  func(*jam.ProjectRequisitioner)
-		restart bool
-	}{
-		{"pull-requests added", func(r *jam.ProjectRequisitioner) { r.PullRequests = "con_gh" }, false},
-		{"poll-interval changed", func(r *jam.ProjectRequisitioner) { r.PollInterval = 2 * time.Minute }, true},
-		{"role changed", func(r *jam.ProjectRequisitioner) { r.Role = "a-lead" }, false},
-		{"pull-requests removed", func(r *jam.ProjectRequisitioner) { r.PullRequests = "" }, false},
-		{"poll-interval back", func(r *jam.ProjectRequisitioner) { r.PollInterval = 0 }, true},
-	}
-	for _, step := range steps {
-		before := len(f.relays)
-		step.change(b)
-		f.block(t, "alpha", b)
-		f.reconcile(t)
-		if len(f.opens) != 1 {
-			t.Fatalf("%s: reopened the tracker: %v", step.name, f.opens)
-		}
-		last := f.relays[len(f.relays)-1]
-		switch {
-		case !step.restart && len(f.relays) != before:
-			t.Errorf("%s: relays restarted", step.name)
-		case step.restart && len(f.relays) != before+1:
-			t.Errorf("%s: relays = %d, want %d", step.name, len(f.relays), before+1)
-		case step.restart && (f.relays[before-1].ctx.Err() == nil || last.ctx.Err() != nil):
-			t.Errorf("%s: relays = %+v", step.name, f.relays)
-		}
-	}
-}
-
-// A relay start that fails isn't retried until the block changes; the
-// Requisitioner keeps running meanwhile, and the old block put back starts
-// its relays again.
-func TestRequisitionersRelayStartFailure(t *testing.T) {
-	f := newReqFixture(t)
-	alpha := f.project(t, "alpha", "a-worker")
-	b := linearBlock("a-worker", "ALP", 2)
-	f.block(t, "alpha", b)
-	f.reconcile(t)
-	starts := 0
-	relays := f.set.relays
-	f.set.relays = func(context.Context, projectTracker) (func(), error) {
-		starts++
-		return nil, errors.New("no such connection")
-	}
-	b.PollInterval = 2 * time.Minute
-	f.block(t, "alpha", b)
-	for range 2 {
-		if err := f.set.reconcile(t.Context()); err == nil {
-			t.Error("reconcile hid the relay failure")
-		}
-	}
-	if starts != 1 {
-		t.Errorf("relay starts = %d, want 1 (not retried until the block changes)", starts)
-	}
-	if f.set.running[alpha].disp == nil || f.relays[0].ctx.Err() == nil {
-		t.Errorf("after the failure: running %+v, old relays ended %v", f.set.running[alpha], f.relays[0].ctx.Err() != nil)
-	}
-
-	// The old block put back: its relays start again.
-	f.set.relays = relays
-	b.PollInterval = 0
-	f.block(t, "alpha", b)
-	f.reconcile(t)
-	if len(f.relays) != 2 || f.relays[1].ctx.Err() != nil {
-		t.Errorf("relays after the old block came back = %+v", f.relays)
+	if r := f.set.running[alpha]; r == nil || r.disp == nil {
+		t.Fatal("the block doesn't run once its role is back")
 	}
 }
 
 // An older instance holds its project by name: it still keeps a removed
-// block's tracker open, and counts in its status.
+// block draining, and counts in its status.
 func TestRequisitionersCountSessionsByProjectName(t *testing.T) {
 	f := newReqFixture(t)
 	alpha := f.project(t, "alpha", "a-worker")
-	f.block(t, "alpha", linearBlock("a-worker", "ALP", 2))
+	f.block(t, "alpha", reqBlock("a-worker", 2))
 	f.reconcile(t)
 	inst := jam.Instance{ActorID: "act_old", Project: alpha, Role: "a-worker", Unit: "ALP-9", Phase: jam.PhaseLive, RaisedAt: time.Now()}
 	if err := f.st.PutInstance(inst); err != nil {
 		t.Fatal(err)
 	}
 	// The store writes ids; an older row read back holds the name.
-	byName := byNameStore{f.st}
-	f.set.store = byName
-	f.lookup.instances = byName.ListInstances
-	st, ok := f.lookup.status(t.Context(), alpha)
+	f.set.store = byNameStore{f.st}
+	st, ok := f.set.status(t.Context(), alpha)
 	if !ok || st.Status.Running != 1 || len(st.Tickets) != 1 {
 		t.Errorf("status = %+v, %v", st, ok)
 	}
 	f.block(t, "alpha", nil)
 	f.reconcile(t)
-	if _, open := f.lookup.forProject(alpha); !open {
-		t.Error("the tracker closed under a live session that holds its project by name")
+	if _, draining := f.set.running[alpha]; !draining {
+		t.Error("the block closed under a live session that holds its project by name")
 	}
 }
 
@@ -815,15 +336,14 @@ func (s byNameStore) ListInstances() []jam.Instance {
 	return out
 }
 
-// reqConfig is a config tree: project donuts with role jam-go, the
-// requisitioner block block (none when ""), and a Linear connection.
+// reqConfig is a config tree: project donuts with role jam-go, and the
+// requisitioner block block (none when "").
 func reqConfig(block string) map[string]string {
 	project := "kind: project\nversion: 1\nwork: {key-prefix: DON}\n"
 	if block != "" {
 		project += "requisitioner:\n" + block
 	}
 	return map[string]string{
-		"connections/linear-don.yml":       "kind: connection\nversion: 1\nservice: linear\ncred: linear-don-bot\n",
 		"projects/donuts/project.yml":      project,
 		"projects/donuts/roles/jam-go.yml": "kind: role\nversion: 1\n",
 	}
@@ -857,7 +377,7 @@ func (f *reqFixture) stoppedClaimingNothing(t *testing.T, project string, d *dis
 	if ctx.Err() == nil {
 		t.Fatal("its Requisitioner's run didn't end")
 	}
-	f.readyUnit(t, project)
+	f.ready(t, project, "ready")
 	before := len(f.raiser.raised())
 	d.Pass(ctx)
 	if r := f.raiser.raised(); len(r) != before {
@@ -867,15 +387,6 @@ func (f *reqFixture) stoppedClaimingNothing(t *testing.T, project string, d *dis
 		if u.Claim != nil {
 			t.Errorf("a stopped Requisitioner claimed %s", u.Key())
 		}
-	}
-}
-
-// readyUnit makes an autonomous todo unit in project, DON-<n>.
-func (f *reqFixture) readyUnit(t *testing.T, project string) {
-	t.Helper()
-	f.units.KeyPrefixes(func(ident.ID) (string, bool) { return "DON", true })
-	if _, err := f.units.Create(t.Context(), ident.ID(project), jam.UnitFields{Title: "ready", Lane: jam.LaneAutonomous, Status: jam.UnitTodo}, "user:ann"); err != nil {
-		t.Fatal(err)
 	}
 }
 

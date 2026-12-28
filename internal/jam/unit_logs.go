@@ -3,7 +3,6 @@ package jam
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -201,8 +200,9 @@ func channelEqual(a, b Channel) bool {
 
 // ---- the intercom's side: finding a log through its unit ----
 
-// unitByKey is the unit that key names on connection conn: its ref's key,
-// a key its ref held before, or its wrk_ id. ok=false when the intercom has
+// unitByKey is the unit that key names (conn is the tracker connection the
+// key was read on, which no longer narrows it): its key, a key it held
+// before, or its wrk_ id. ok=false when the intercom has
 // no units, or none answers to key.
 func (ic *Intercom) unitByKey(conn ident.ID, key string) (UnitState, bool) {
 	if ic.units == nil || key == "" {
@@ -211,7 +211,7 @@ func (ic *Intercom) unitByKey(conn ident.ID, key string) (UnitState, bool) {
 	if id, err := ident.Parse(key); err == nil && id.Kind() == ident.WorkUnit {
 		return ic.units.Unit(id)
 	}
-	return ic.units.UnitByRef(string(conn), key)
+	return ic.units.UnitByKey(key)
 }
 
 // unitsByKey is the part of UnitStore a unit of Jam's own is found by.
@@ -280,17 +280,6 @@ func (ic *Intercom) isOwnKey(inst Instance, conn ident.ID, key string) bool {
 	}
 	own, ok := TicketUnit(ic.store, conn, inst.Unit)
 	return ok && own == key
-}
-
-// UnitWorkLog is unit u's work log, made, bound to its issue and recorded
-// as the unit's when it has none (unitTicketChannel): a cutover gives each
-// open unit one (work-cutover.md, step 4).
-func (ic *Intercom) UnitWorkLog(u UnitState) (Channel, error) {
-	ch, ok, err := ic.unitTicketChannel(Instance{}, u, true)
-	if err == nil && !ok {
-		err = fmt.Errorf("unit %s: no work log", u.Key())
-	}
-	return ch, err
 }
 
 // unitTicketChannel is unit u's work log, inst's ticket's: the log the unit

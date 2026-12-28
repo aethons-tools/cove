@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/aethons-tools/cove/internal/codehost"
-	"github.com/aethons-tools/cove/internal/tracker/trackertest"
+	"github.com/aethons-tools/cove/internal/codehost/codehosttest"
 )
 
 // TestPullRequestReads pins the PR watcher's reads against the fake: a merged
@@ -20,16 +20,16 @@ import (
 // ErrNoPullRequest.
 func TestPullRequestReads(t *testing.T) {
 	ctx := context.Background()
-	gh := trackertest.NewGitHub(t, "acme/app", "jam-bot")
+	gh := codehosttest.NewGitHub(t, "acme/app", "jam-bot")
 	gh.PerPage = 2
-	ann, bot := trackertest.GHUser{Login: "ann", ID: 7}, trackertest.GHUser{Login: "review-bot[bot]", ID: 9, Bot: true}
-	gh.AddPull(trackertest.GHPull{Number: 5, Title: "Fix it", Merged: true, MergedBy: ann, ClosedBy: ann, MergeCommit: "c0ffee"})
-	gh.AddPull(trackertest.GHPull{Number: 6, Title: "Drop it", Closed: true, ClosedBy: bot})
-	gh.AddPull(trackertest.GHPull{Number: 8, Title: "Open", MergeCommit: "test-merge"})
+	ann, bot := codehosttest.GHUser{Login: "ann", ID: 7}, codehosttest.GHUser{Login: "review-bot[bot]", ID: 9, Bot: true}
+	gh.AddPull(codehosttest.GHPull{Number: 5, Title: "Fix it", Merged: true, MergedBy: ann, ClosedBy: ann, MergeCommit: "c0ffee"})
+	gh.AddPull(codehosttest.GHPull{Number: 6, Title: "Drop it", Closed: true, ClosedBy: bot})
+	gh.AddPull(codehosttest.GHPull{Number: 8, Title: "Open", MergeCommit: "test-merge"})
 	for _, st := range []string{"COMMENTED", "CHANGES_REQUESTED", "APPROVED"} {
-		gh.AddReview(trackertest.GHReview{Pull: 5, State: st, User: bot})
+		gh.AddReview(codehosttest.GHReview{Pull: 5, State: st, User: bot})
 	}
-	c, err := codehost.NewGitHub(trackertest.Token, gh.HTTPClient())
+	c, err := codehost.NewGitHub(codehosttest.Token, gh.HTTPClient())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,14 +75,14 @@ func TestPullRequestReads(t *testing.T) {
 // sha that isn't one refused before any call.
 func TestCommitCIReads(t *testing.T) {
 	ctx := context.Background()
-	gh := trackertest.NewGitHub(t, "acme/app", "jam-bot")
+	gh := codehosttest.NewGitHub(t, "acme/app", "jam-bot")
 	const sha = "abc1234abc1234abc1234abc1234abc1234abc12"
-	gh.AddPull(trackertest.GHPull{Number: 8, Title: "Open", Head: sha})
-	gh.SetCheckRun(sha, trackertest.GHCheckRun{Name: "gate", Status: "completed", Conclusion: "failure"})
-	gh.SetCheckRun(sha, trackertest.GHCheckRun{Name: "lint", Status: "in_progress", Conclusion: "success"})
-	gh.SetCheckRun(sha, trackertest.GHCheckRun{Name: "gate", Status: "completed", Conclusion: "success"})
-	gh.SetStatus(sha, trackertest.GHStatus{Context: "deploy", State: "pending"})
-	c, err := codehost.NewGitHub(trackertest.Token, gh.HTTPClient())
+	gh.AddPull(codehosttest.GHPull{Number: 8, Title: "Open", Head: sha})
+	gh.SetCheckRun(sha, codehosttest.GHCheckRun{Name: "gate", Status: "completed", Conclusion: "failure"})
+	gh.SetCheckRun(sha, codehosttest.GHCheckRun{Name: "lint", Status: "in_progress", Conclusion: "success"})
+	gh.SetCheckRun(sha, codehosttest.GHCheckRun{Name: "gate", Status: "completed", Conclusion: "success"})
+	gh.SetStatus(sha, codehosttest.GHStatus{Context: "deploy", State: "pending"})
+	c, err := codehost.NewGitHub(codehosttest.Token, gh.HTTPClient())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,14 +114,14 @@ func TestCommitCIReads(t *testing.T) {
 // didn't read never reads as passing.
 func TestCommitCIReadsPages(t *testing.T) {
 	ctx := context.Background()
-	gh := trackertest.NewGitHub(t, "acme/app", "jam-bot")
+	gh := codehosttest.NewGitHub(t, "acme/app", "jam-bot")
 	gh.PerPage = 1
 	const sha = "abc1234abc1234abc1234abc1234abc1234abc12"
 	for i := range 10 {
-		gh.SetCheckRun(sha, trackertest.GHCheckRun{Name: fmt.Sprint("c", i), Status: "completed", Conclusion: "success"})
-		gh.SetStatus(sha, trackertest.GHStatus{Context: fmt.Sprint("s", i), State: "success"})
+		gh.SetCheckRun(sha, codehosttest.GHCheckRun{Name: fmt.Sprint("c", i), Status: "completed", Conclusion: "success"})
+		gh.SetStatus(sha, codehosttest.GHStatus{Context: fmt.Sprint("s", i), State: "success"})
 	}
-	c, err := codehost.NewGitHub(trackertest.Token, gh.HTTPClient())
+	c, err := codehost.NewGitHub(codehosttest.Token, gh.HTTPClient())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,8 +132,8 @@ func TestCommitCIReadsPages(t *testing.T) {
 		t.Fatalf("10 pages of statuses = %+v, %v: want all 10", sts, err)
 	}
 
-	gh.SetCheckRun(sha, trackertest.GHCheckRun{Name: "c10", Status: "completed", Conclusion: "failure"})
-	gh.SetStatus(sha, trackertest.GHStatus{Context: "s10", State: "failure"})
+	gh.SetCheckRun(sha, codehosttest.GHCheckRun{Name: "c10", Status: "completed", Conclusion: "failure"})
+	gh.SetStatus(sha, codehosttest.GHStatus{Context: "s10", State: "failure"})
 	if runs, err := c.CheckRuns(ctx, "acme/app", sha); !errors.Is(err, codehost.ErrCIUnreadable) {
 		t.Errorf("11 pages of check runs = %+v, %v: want ErrCIUnreadable", runs, err)
 	}

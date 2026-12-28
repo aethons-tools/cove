@@ -11,7 +11,6 @@ import (
 
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/kit"
-	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 // DefaultRequisitionerPoll is a Requisitioner's poll interval when its block
@@ -34,10 +33,10 @@ type ProjectRequisitioner struct {
 	PullRequests ident.ID `json:"pull_requests,omitempty"`
 	// GitLabURL is a gitlab PullRequests connection's instance on a block
 	// that names no tracker ("": gitlab.com).
-	GitLabURL string          `json:"gitlab_url,omitempty"`
-	Linear    *tracker.Linear `json:"linear,omitempty"`
-	GitHub    *tracker.GitHub `json:"github,omitempty"`
-	GitLab    *tracker.GitLab `json:"gitlab,omitempty"`
+	GitLabURL string       `json:"gitlab_url,omitempty"`
+	Linear    *LinearBlock `json:"linear,omitempty"`
+	GitHub    *GitHubBlock `json:"github,omitempty"`
+	GitLab    *GitLabBlock `json:"gitlab,omitempty"`
 }
 
 // TrackerKind is the kind of the block's tracker (and of its connection):

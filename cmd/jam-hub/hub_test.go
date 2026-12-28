@@ -27,9 +27,8 @@ import (
 )
 
 const (
-	ghSecret  = "gh-s3cret"
-	linSecret = "lin-s3cret"
-	glSecret  = "gl-s3cret"
+	ghSecret = "gh-s3cret"
+	glSecret = "gl-s3cret"
 )
 
 var topicN atomic.Int64
@@ -39,15 +38,14 @@ func env(m map[string]string) func(string) string {
 	return func(k string) string { return m[k] }
 }
 
-// goodEnv is a config with one GitHub, one Linear and one GitLab source on
-// a fresh mem:// topic.
+// goodEnv is a config with one GitHub and one GitLab source on a fresh
+// mem:// topic.
 func goodEnv() map[string]string {
 	return map[string]string{
-		"JAM_HUB_TOPIC":              fmt.Sprintf("mem://jam-hub-test-%d", topicN.Add(1)),
-		"JAM_HUB_SOURCES":            "gh-acme=github  linear-acme=linear gl-acme=gitlab",
-		"JAM_HUB_SECRET_GH_ACME":     ghSecret,
-		"JAM_HUB_SECRET_LINEAR_ACME": linSecret,
-		"JAM_HUB_SECRET_GL_ACME":     glSecret,
+		"JAM_HUB_TOPIC":          fmt.Sprintf("mem://jam-hub-test-%d", topicN.Add(1)),
+		"JAM_HUB_SOURCES":        "gh-acme=github  gl-acme=gitlab",
+		"JAM_HUB_SECRET_GH_ACME": ghSecret,
+		"JAM_HUB_SECRET_GL_ACME": glSecret,
 	}
 }
 
@@ -60,18 +58,14 @@ func TestLoadConfig(t *testing.T) {
 	if cfg.Topic != m["JAM_HUB_TOPIC"] {
 		t.Errorf("topic = %q", cfg.Topic)
 	}
-	gh, lin := cfg.Sources["gh-acme"], cfg.Sources["linear-acme"]
-	if gh.Kind != signal.SourceGitHub || string(gh.Secret) != ghSecret {
+	if gh := cfg.Sources["gh-acme"]; gh.Kind != signal.SourceGitHub || string(gh.Secret) != ghSecret {
 		t.Errorf("gh-acme = %v, %q", gh.Kind, gh.Secret)
-	}
-	if lin.Kind != signal.SourceLinear || string(lin.Secret) != linSecret {
-		t.Errorf("linear-acme = %v, %q", lin.Kind, lin.Secret)
 	}
 	if gl := cfg.Sources["gl-acme"]; gl.Kind != signal.SourceGitLab || string(gl.Secret) != glSecret {
 		t.Errorf("gl-acme = %v, %q", gl.Kind, gl.Secret)
 	}
-	if len(cfg.Sources) != 3 {
-		t.Errorf("sources = %d, want 3", len(cfg.Sources))
+	if len(cfg.Sources) != 2 {
+		t.Errorf("sources = %d, want 2", len(cfg.Sources))
 	}
 }
 
@@ -83,13 +77,13 @@ func TestLoadConfigRefuses(t *testing.T) {
 	}{
 		{"no topic", func(m map[string]string) { delete(m, "JAM_HUB_TOPIC") }, "JAM_HUB_TOPIC"},
 		{"no sources", func(m map[string]string) { m["JAM_HUB_SOURCES"] = " " }, "JAM_HUB_SOURCES"},
-		{"no secret", func(m map[string]string) { delete(m, "JAM_HUB_SECRET_LINEAR_ACME") }, "JAM_HUB_SECRET_LINEAR_ACME"},
+		{"no secret", func(m map[string]string) { delete(m, "JAM_HUB_SECRET_GL_ACME") }, "JAM_HUB_SECRET_GL_ACME"},
 		{"unknown kind", func(m map[string]string) { m["JAM_HUB_SOURCES"] = "gh-acme=bitbucket" }, `unknown kind "bitbucket"`},
 		{"intercom is not a webhook kind", func(m map[string]string) { m["JAM_HUB_SOURCES"] = "gh-acme=intercom" }, `unknown kind "intercom"`},
 		{"no kind", func(m map[string]string) { m["JAM_HUB_SOURCES"] = "gh-acme" }, "<name>=<kind>"},
 		{"no name", func(m map[string]string) { m["JAM_HUB_SOURCES"] = "=github" }, "<name>=<kind>"},
 		{"bad name", func(m map[string]string) { m["JAM_HUB_SOURCES"] = "gh/acme=github" }, "name"},
-		{"twice", func(m map[string]string) { m["JAM_HUB_SOURCES"] = "gh-acme=github gh-acme=linear" }, "twice"},
+		{"twice", func(m map[string]string) { m["JAM_HUB_SOURCES"] = "gh-acme=github gh-acme=gitlab" }, "twice"},
 		{"two names, one secret", func(m map[string]string) {
 			m["JAM_HUB_SOURCES"] = "gh-acme=github gh_acme=github"
 		}, "JAM_HUB_SECRET_GH_ACME"},
@@ -205,13 +199,6 @@ func ghHeader(event string, body []byte) http.Header {
 	return h
 }
 
-func linHeader(body []byte) http.Header {
-	h := http.Header{}
-	h.Set("Linear-Delivery", "ld-1")
-	h.Set("Linear-Signature", hexMAC(linSecret, body))
-	return h
-}
-
 // received is the one message the hub published, decoded.
 func (h *harness) received(t *testing.T) (signal.Signal, map[string]string) {
 	t.Helper()
@@ -268,27 +255,6 @@ func TestGitHubWebhookPublishesOneSignal(t *testing.T) {
 	}
 	h.nothingPublished(t)
 	h.logHasNo(t, ghSecret, s.GitHub.Repo)
-}
-
-func TestLinearWebhookPublishesOneSignal(t *testing.T) {
-	h := newHarness(t)
-	body := fixture(t, "linear", "Issue")
-	resp := h.post(t, "linear-acme", linHeader(body), body)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status = %d, want 200", resp.StatusCode)
-	}
-	s, attrs := h.received(t)
-	if s.Source != signal.SourceLinear || s.Connection != "linear-acme" || s.ID != "linear:ld-1" || s.Linear == nil {
-		t.Fatalf("signal = %+v", s)
-	}
-	if s.Origin != "" {
-		t.Errorf("origin = %q, want none", s.Origin)
-	}
-	if attrs["team"] != s.Linear.Team {
-		t.Errorf("attributes = %v", attrs)
-	}
-	h.nothingPublished(t)
-	h.logHasNo(t, linSecret, s.Linear.Issue)
 }
 
 func glHeader(hook, token string) http.Header {
@@ -348,7 +314,7 @@ func TestBadSignatureIs401(t *testing.T) {
 		// Signed with the other source's secret.
 		"wrong secret": func() http.Header {
 			hdr := ghHeader("pull_request", body)
-			hdr.Set("X-Hub-Signature-256", "sha256="+hexMAC(linSecret, body))
+			hdr.Set("X-Hub-Signature-256", "sha256="+hexMAC(glSecret, body))
 			return hdr
 		}(),
 	}
@@ -359,12 +325,12 @@ func TestBadSignatureIs401(t *testing.T) {
 			}
 		})
 	}
-	// A Linear signature on a GitHub source is no signature at all.
-	if resp := h.post(t, "gh-acme", linHeader(body), body); resp.StatusCode != http.StatusUnauthorized {
+	// A GitLab token on a GitHub source is no signature at all.
+	if resp := h.post(t, "gh-acme", glHeader("Issue Hook", ghSecret), body); resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("status = %d, want 401", resp.StatusCode)
 	}
 	h.nothingPublished(t)
-	h.logHasNo(t, ghSecret, linSecret)
+	h.logHasNo(t, ghSecret, glSecret)
 }
 
 func TestUnknownSourceIs404(t *testing.T) {
