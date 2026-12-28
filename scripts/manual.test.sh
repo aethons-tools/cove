@@ -77,7 +77,9 @@ echo 'not json' >"$WORK/bad.json"
 # A file jam can't decode: jam would serve no manual.
 echo '{"pages":[{"id":"p1","title":"A","doc":{"type":"doc","content":[]}}],"files":{"img/a.png":"not base64!"}}' >"$WORK/badfile.json"
 # Base64 with a trailing line break: four characters, but jam can't decode it.
-echo '{"pages":[{"id":"p1","title":"A","doc":{"type":"doc","content":[]}}],"files":{"img/a.png":"AAA\n"}}' >"$WORK/badfile-newline.json"
+cat >"$WORK/badfile-newline.json" <<'JSON'
+{"pages":[{"id":"p1","title":"A","doc":{"type":"doc","content":[]}}],"files":{"img/a.png":"AAA\n"}}
+JSON
 
 # A page the manual can't open by id, or can't show.
 echo '{"pages":[{"title":"A","doc":{"type":"doc","content":[]}}]}' >"$WORK/noid.json"
