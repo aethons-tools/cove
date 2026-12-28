@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { server } from "../test/server";
 import { boot, renderApp } from "../test/render";
-import type { Conversation, MessageRow, RailResponse, WorkList, WorkUnit } from "../api/types";
+import type { Conversation, MessageRow, RailResponse, TreeBooksView, WorkList, WorkUnit } from "../api/types";
 import { when } from "./WorkPanel";
 
 const unit = (over: Partial<WorkUnit> = {}): WorkUnit => ({
@@ -63,9 +63,24 @@ const native = (over: Partial<WorkUnit> = {}): WorkUnit => unit({
   ...over,
 });
 
+// books is the project's books: two pages in the help book, one in the
+// architecture book.
+const books: TreeBooksView = {
+  model: "tree", project: "acme", requests: [],
+  books: [
+    { folder: "help", name: "help", title: "The manual", label: "", nav: [], public: true },
+    { folder: "architecture", name: "architecture", title: "Architecture", label: "", nav: [], public: false },
+  ],
+  pages: [
+    { id: "p1", book: "help", path: "", label: "", title: "Signing in" },
+    { id: "p2", book: "help", path: "", label: "", title: "Logging out" },
+    { id: "p3", book: "architecture", path: "", label: "", title: "The login route" },
+  ],
+};
+
 // serveWrites answers the unit's moves and edits as the unit moved or
-// edited (conflict: an edit answers 409), and the project's units; it
-// returns the requests.
+// edited (conflict: an edit answers 409), the project's units, and its
+// books; it returns the requests.
 function serveWrites(opts: { conflict?: boolean } = {}) {
   const got = { moved: [] as unknown[], edited: [] as unknown[], conflict: !!opts.conflict };
   const items: WorkList = { items: [
@@ -74,6 +89,7 @@ function serveWrites(opts: { conflict?: boolean } = {}) {
   ] };
   server.use(
     http.get("/app/user/api/projects/:p/work", () => HttpResponse.json(items)),
+    http.get("/app/user/api/projects/:p/books", () => HttpResponse.json(books)),
     http.post("/app/user/api/work/*", async ({ request }) => {
       const body = await request.json() as { status: string };
       got.moved.push(body);
@@ -287,6 +303,47 @@ describe("a unit of work's page", () => {
     const children = within(screen.getByRole("list", { name: "Children" })).getAllByRole("listitem");
     expect(children[0]).toHaveTextContent("ACME-43 Retry once");
     expect(children[0]).toHaveTextContent("done");
+  });
+
+  it("lists the pages it names, each linked to it in the Books view", async () => {
+    serve(native({ pages: [
+      { id: "p1", title: "Signing in", url: "/app/user/p/acme/books/help/p1/signing-in" },
+      { id: "p9", title: "", url: "" },
+    ] }));
+    renderApp(boot, "/app/user/w/ACME-42");
+    const pages = within(await screen.findByRole("list", { name: "Pages" })).getAllByRole("listitem");
+    expect(within(pages[0]!).getByRole("link", { name: "Signing in" })).toHaveAttribute("href", "/app/user/p/acme/books/help/p1/signing-in");
+    // A page no page has the id of is its id, not linked.
+    expect(pages[1]).toHaveTextContent("p9");
+    expect(within(pages[1]!).queryByRole("link")).toBeNull();
+  });
+
+  it("lists no pages for a unit that names none", async () => {
+    serve(native());
+    renderApp(boot, "/app/user/w/ACME-42");
+    expect(await screen.findByText("stop flaking")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Pages" })).toBeNull();
+  });
+
+  it("edits the pages, each picked by its title, as a whole list", async () => {
+    serve(native({ pages: [
+      { id: "p1", title: "Signing in", url: "/app/user/p/acme/books/help/p1/signing-in" },
+      { id: "p9", title: "Gone", url: "" },
+    ] }));
+    const writes = serveWrites();
+    const user = userEvent.setup();
+    renderApp(boot, "/app/user/w/ACME-42");
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    const form = await screen.findByRole("dialog", { name: "Edit ACME-42" });
+    // The pages it names show by their titles, one the books don't have by
+    // the title the unit has for it.
+    await waitFor(() => expect(form).toHaveTextContent("Signing in"));
+    expect(form).toHaveTextContent("Gone");
+    await user.click(within(form).getByRole("combobox", { name: "Pages" }));
+    await user.type(within(form).getByRole("combobox", { name: "Pages" }), "login");
+    await user.click(await screen.findByRole("option", { name: "The login route" }));
+    await user.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(writes.edited).toEqual([{ fields: { pages: ["p1", "p9", "p3"] }, seq: 9 }]));
   });
 
   it("moves the unit with its status menu", async () => {
