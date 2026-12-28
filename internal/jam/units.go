@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
@@ -20,11 +21,14 @@ import (
 // every change to a unit is an event appended to its stream, and its state
 // is projected from its events. Nothing writes the state directly.
 
-// UnitStatus is a unit's normalized status.
+// UnitStatus is a unit's normalized status. A unit of Jam's own has one of
+// UnitStatuses; ready and unmapped are a tracker-backed unit's until its
+// project's cutover, which converts them (work-cutover.md#each-unit).
 type UnitStatus string
 
 const (
 	UnitBacklog    UnitStatus = "backlog"
+	UnitTodo       UnitStatus = "todo"
 	UnitReady      UnitStatus = "ready"
 	UnitInProgress UnitStatus = "in-progress"
 	UnitInReview   UnitStatus = "in-review"
@@ -33,6 +37,24 @@ const (
 	UnitDone       UnitStatus = "done"
 	UnitCanceled   UnitStatus = "canceled"
 	UnitUnmapped   UnitStatus = "unmapped"
+)
+
+// UnitStatuses are the statuses of a unit of Jam's own, in board order
+// (work-unit-stream.md#the-state).
+var UnitStatuses = []UnitStatus{UnitBacklog, UnitTodo, UnitInProgress, UnitInReview, UnitNeedsInput, UnitBlocked, UnitDone, UnitCanceled}
+
+// UnitLane is how a unit's work is picked up ("" = none: nothing picks it up).
+type UnitLane string
+
+const (
+	LaneAutonomous UnitLane = "autonomous" // the Requisitioner dispatches it once it is todo and ready
+	LaneAttended   UnitLane = "attended"   // a person works it with an interactive session
+)
+
+// A unit's labels' limits (work-unit-stream.md#the-state).
+const (
+	MaxUnitLabelBytes = 200
+	MaxUnitLabels     = 50
 )
 
 // GoneReason is why a unit's issue can't be read in scope ("" = it can).
@@ -59,6 +81,9 @@ type UnitEventKind string
 
 const (
 	KindUnitCreated   UnitEventKind = "unit.created"
+	KindUnitCutover   UnitEventKind = "unit.cutover"
+	KindUnitEdited    UnitEventKind = "unit.edited"
+	KindStatusMoved   UnitEventKind = "status.moved"
 	KindIssueObserved UnitEventKind = "issue.observed"
 	KindIssueGone     UnitEventKind = "issue.gone"
 	KindIssueBack     UnitEventKind = "issue.back"
@@ -96,13 +121,57 @@ type UnitEvent struct {
 	Data     any           `json:"data"`
 }
 
+// UnitFields are the fields a unit created in Jam may start with, besides
+// its project, key and title. A zero Status is backlog.
+type UnitFields struct {
+	Title    string     `json:"title,omitempty"`
+	Body     string     `json:"body,omitempty"`
+	Parent   ident.ID   `json:"parent,omitempty"`
+	Blockers []ident.ID `json:"blockers,omitempty"`
+	Priority int        `json:"priority,omitempty"`
+	Labels   []string   `json:"labels,omitempty"`
+	Owner    string     `json:"owner,omitempty"` // user:<name> or session:<name>
+	Lane     UnitLane   `json:"lane,omitempty"`
+	Status   UnitStatus `json:"status,omitempty"`
+}
+
 // The kinds' data. A pointer field of IssueObservedData is one the tracker
 // changed since the adapter's previous observation; nil leaves it as it is.
+// So is a pointer field of UnitEditedData one the edit changes.
 type (
+	// UnitCreatedData has one of two forms: a unit created in Jam has a Key
+	// and its UnitFields; a tracker-backed unit's (from before its project's
+	// cutover) has a Ref or is a Reference, and neither.
 	UnitCreatedData struct {
 		Project   ident.ID `json:"project,omitempty"`
 		Ref       *UnitRef `json:"ref,omitempty"`
 		Reference bool     `json:"reference,omitempty"`
+		Key       string   `json:"key,omitempty"`
+		UnitFields
+	}
+	// UnitCutoverData makes a tracker-backed unit Jam's own (CutoverOf).
+	UnitCutoverData struct {
+		Key     string     `json:"key"`
+		Status  UnitStatus `json:"status"`
+		Lane    UnitLane   `json:"lane,omitempty"`
+		Project ident.ID   `json:"project,omitempty"` // for a unit with none
+		Owner   string     `json:"owner,omitempty"`
+		Labels  []string   `json:"labels,omitempty"` // the whole list
+	}
+	UnitEditedData struct {
+		Title    *string     `json:"title,omitempty"`
+		Body     *string     `json:"body,omitempty"`
+		Parent   *ident.ID   `json:"parent,omitempty"` // "" for none
+		Blockers *[]ident.ID `json:"blockers,omitempty"`
+		Priority *int        `json:"priority,omitempty"`
+		Labels   *[]string   `json:"labels,omitempty"`
+		Owner    *string     `json:"owner,omitempty"` // "" for none
+		Lane     *UnitLane   `json:"lane,omitempty"`  // "" for none
+	}
+	StatusMovedData struct {
+		Status UnitStatus `json:"status"`
+		From   UnitStatus `json:"from,omitempty"`
+		Note   string     `json:"note,omitempty"`
 	}
 	IssueObservedData struct {
 		Updated  time.Time   `json:"updated"`
@@ -202,6 +271,12 @@ func unitEventKindOf(d any) UnitEventKind {
 	switch d.(type) {
 	case UnitCreatedData:
 		return KindUnitCreated
+	case UnitCutoverData:
+		return KindUnitCutover
+	case UnitEditedData:
+		return KindUnitEdited
+	case StatusMovedData:
+		return KindStatusMoved
 	case IssueObservedData:
 		return KindIssueObserved
 	case IssueGoneData:
@@ -241,6 +316,9 @@ func unitEventKindOf(d any) UnitEventKind {
 // unitDataDecoders decode each kind's data from JSON.
 var unitDataDecoders = map[UnitEventKind]func(json.RawMessage) (any, error){
 	KindUnitCreated:   decodeUnitData[UnitCreatedData],
+	KindUnitCutover:   decodeUnitData[UnitCutoverData],
+	KindUnitEdited:    decodeUnitData[UnitEditedData],
+	KindStatusMoved:   decodeUnitData[StatusMovedData],
 	KindIssueObserved: decodeUnitData[IssueObservedData],
 	KindIssueGone:     decodeUnitData[IssueGoneData],
 	KindIssueBack:     decodeUnitData[IssueBackData],
@@ -299,6 +377,8 @@ func (ev *UnitEvent) UnmarshalJSON(b []byte) error {
 func NewUnitEvent(source string, at time.Time, d any) UnitEvent {
 	ev := UnitEvent{Kind: unitEventKindOf(d), Source: source, At: at, Data: d}
 	switch d := d.(type) {
+	case UnitCutoverData:
+		ev.ID = "cutover"
 	case UnitClaimedData:
 		ev.ID = "claim:" + string(d.Session)
 	case ClaimReleasedData:
@@ -330,6 +410,19 @@ func cloneUnitData(d any) any {
 			r := *d.Ref
 			d.Ref = &r
 		}
+		d.Blockers, d.Labels = slices.Clone(d.Blockers), slices.Clone(d.Labels)
+		return d
+	case UnitCutoverData:
+		d.Labels = slices.Clone(d.Labels)
+		return d
+	case UnitEditedData:
+		if d.Labels != nil {
+			d.Labels = ptrTo(slices.Clone(*d.Labels))
+		}
+		if d.Blockers != nil {
+			d.Blockers = ptrTo(slices.Clone(*d.Blockers))
+		}
+		d.Title, d.Body, d.Parent, d.Priority, d.Owner, d.Lane = clonePtr(d.Title), clonePtr(d.Body), clonePtr(d.Parent), clonePtr(d.Priority), clonePtr(d.Owner), clonePtr(d.Lane)
 		return d
 	case IssueObservedData:
 		if d.Labels != nil {
@@ -489,10 +582,15 @@ type UnitReport struct {
 
 // UnitState is a unit's state, projected from its events
 // (work-unit-stream.md#the-state). Seq is the last event applied.
+//
+// A unit is Jam's own (Own) once it has a key: it was created in Jam, or its
+// unit.cutover moved its Ref to Imported. Before that, its key is its Ref's.
 type UnitState struct {
 	ID        ident.ID `json:"id"`
 	Project   ident.ID `json:"project,omitempty"`
+	UnitKey   string   `json:"key,omitempty"` // its key, once it is Jam's own (Key gives any unit's)
 	Ref       *UnitRef `json:"ref,omitempty"`
+	Imported  *UnitRef `json:"imported,omitempty"` // the issue it came from, at its cutover
 	Reference bool     `json:"reference,omitempty"`
 	Log       ident.ID `json:"log,omitempty"` // its work log; no event sets it
 
@@ -504,6 +602,8 @@ type UnitState struct {
 	Status   UnitStatus   `json:"status"`
 	Priority int          `json:"priority,omitempty"`
 	Labels   []string     `json:"labels,omitempty"`
+	Owner    string       `json:"owner,omitempty"` // user:<name> or session:<name>
+	Lane     UnitLane     `json:"lane,omitempty"`
 	Dispatch bool         `json:"dispatch,omitempty"`
 	Class    string       `json:"class,omitempty"`
 	Blockers []ident.ID   `json:"blockers,omitempty"`
@@ -531,14 +631,30 @@ func (s UnitState) CurrentWorker() (UnitWorker, bool) {
 	return UnitWorker{}, false
 }
 
-// Key is s's issue key (an unreadable blocker's is its tracker id), else
-// its unit id (a native unit): the id of the request whose parent unit s is
-// (books-lifecycle.md).
+// Key is s's key once it is Jam's own, else its issue key (an unreadable
+// blocker's is its tracker id), else its unit id: the id of the request
+// whose parent unit s is (books-lifecycle.md).
 func (s UnitState) Key() string {
+	if s.UnitKey != "" {
+		return s.UnitKey
+	}
 	if s.Ref != nil && s.Ref.Key != "" {
 		return s.Ref.Key
 	}
 	return string(s.ID)
+}
+
+// Own reports whether s is Jam's own: created in Jam, or cut over from its
+// tracker. No tracker backs it.
+func (s UnitState) Own() bool { return s.Ref == nil && s.UnitKey != "" }
+
+// issueRef is the tracker issue s holds: its Ref, or the one it was
+// imported from. A store keeps it unique and finds the unit by it.
+func (s UnitState) issueRef() *UnitRef {
+	if s.Ref != nil {
+		return s.Ref
+	}
+	return s.Imported
 }
 
 // Clone returns a deep copy of s.
@@ -546,6 +662,10 @@ func (s UnitState) Clone() UnitState {
 	if s.Ref != nil {
 		r := *s.Ref
 		s.Ref = &r
+	}
+	if s.Imported != nil {
+		r := *s.Imported
+		s.Imported = &r
 	}
 	if s.Claim != nil {
 		c := *s.Claim
@@ -610,12 +730,25 @@ func ApplyUnitEvent(s UnitState, ev UnitEvent, labels UnitLabels) UnitState {
 	switch d := ev.Data.(type) {
 	case UnitCreatedData:
 		s.ID, s.Project, s.Reference, s.Status = ev.Unit, d.Project, d.Reference, UnitBacklog
+		if d.Key != "" {
+			s.create(d, ev.At)
+			break
+		}
 		if d.Ref != nil {
 			r := *d.Ref
 			s.Ref = &r
 			s.URL = r.URL
 		}
 		s.classify(labels)
+	case UnitCutoverData:
+		s.cutover(d)
+	case UnitEditedData:
+		s.edit(d)
+	case StatusMovedData:
+		s.Status, s.DoneAt = d.Status, time.Time{}
+		if d.Status == UnitDone || d.Status == UnitCanceled {
+			s.DoneAt = ev.At
+		}
 	case IssueObservedData:
 		s.observe(d, labels)
 	case IssueGoneData:
@@ -674,7 +807,61 @@ func ApplyUnitEvent(s UnitState, ev UnitEvent, labels UnitLabels) UnitState {
 	case PushFailedData:
 		s.Echoes = slices.DeleteFunc(s.Echoes, func(e UnitEcho) bool { return e.Push == d.Push })
 	}
+	if s.Own() {
+		s.Updated = ev.At // when its last event happened; a tracker-backed unit's is its issue's
+	}
 	return s
+}
+
+// create applies a unit.created of a unit created in Jam (s is already a
+// copy, with its id and project).
+func (s *UnitState) create(d UnitCreatedData, at time.Time) {
+	s.UnitKey, s.Title, s.Body, s.Parent = d.Key, d.Title, d.Body, d.Parent
+	s.Blockers, s.Labels = slices.Clone(d.Blockers), slices.Clone(d.Labels)
+	s.Priority, s.Owner, s.Lane = d.Priority, d.Owner, d.Lane
+	s.Status = cmp.Or(d.Status, UnitBacklog)
+	s.Created = at
+	if s.Status == UnitDone || s.Status == UnitCanceled {
+		s.DoneAt = at
+	}
+}
+
+// cutover applies a unit.cutover (s is already a copy): its Ref becomes
+// Imported, and d's fields are set. The lane replaces the labels' dispatch
+// and class.
+func (s *UnitState) cutover(d UnitCutoverData) {
+	if s.Ref != nil {
+		s.Imported, s.Ref = s.Ref, nil
+	}
+	s.UnitKey, s.Status, s.Lane, s.Owner = d.Key, d.Status, d.Lane, d.Owner
+	s.Labels = slices.Clone(d.Labels)
+	s.Reference, s.Dispatch, s.Class = false, false, ""
+	if s.Project == "" {
+		s.Project = d.Project
+	}
+}
+
+// edit applies a unit.edited (s is already a copy).
+func (s *UnitState) edit(d UnitEditedData) {
+	setTo(&s.Title, d.Title)
+	setTo(&s.Body, d.Body)
+	setTo(&s.Parent, d.Parent)
+	setTo(&s.Priority, d.Priority)
+	setTo(&s.Owner, d.Owner)
+	setTo(&s.Lane, d.Lane)
+	if d.Blockers != nil {
+		s.Blockers = slices.Clone(*d.Blockers)
+	}
+	if d.Labels != nil {
+		s.Labels = slices.Clone(*d.Labels)
+	}
+}
+
+// setTo sets *field to *v when v is non-nil.
+func setTo[T any](field *T, v *T) {
+	if v != nil {
+		*field = *v
+	}
 }
 
 // observe applies an issue.observed (s is already a copy).
@@ -771,6 +958,184 @@ func BlockerSatisfied(blocker UnitState, canceledSatisfies bool) bool {
 	return blocker.Status == UnitDone || canceledSatisfies && blocker.Status == UnitCanceled
 }
 
+// UnitBlockerSatisfied reports whether blocker no longer holds up unit: as
+// BlockerSatisfied, but when either is Jam's own, only when blocker is done:
+// a canceled blocker still blocks, until a person removes it from unit's
+// blockers or reopens it (work-unit-stream.md#the-state).
+func UnitBlockerSatisfied(unit, blocker UnitState, canceledSatisfies bool) bool {
+	return BlockerSatisfied(blocker, canceledSatisfies && !unit.Own() && !blocker.Own())
+}
+
+// CutoverOf is the unit.cutover that makes s, a tracker-backed unit as the
+// last resync left it, Jam's own (work-cutover.md#each-unit). p are its
+// project's label prefixes; owner gives an owner: label's name as the owner
+// it names, session:<name> or user:<name> ("" = neither: the label stays);
+// project is the project of the first unit s blocks, for a unit with none.
+func CutoverOf(s UnitState, p LabelPrefixes, owner func(name string) string, project ident.ID) UnitCutoverData {
+	p.Dispatch, p.Class = cmp.Or(p.Dispatch, "dispatch:"), cmp.Or(p.Class, "class:")
+	d := UnitCutoverData{Key: s.Key(), Status: s.Status}
+	switch s.Status {
+	case UnitReady:
+		d.Status = UnitTodo
+	case UnitUnmapped:
+		d.Status = UnitBacklog
+	}
+	attended := p.Class + "attended"
+	for _, l := range s.Labels {
+		switch {
+		case l == attended:
+			d.Lane = LaneAttended
+		case strings.HasPrefix(l, p.Dispatch):
+			if d.Lane == "" {
+				d.Lane = LaneAutonomous
+			}
+		case strings.HasPrefix(l, "owner:") && d.Owner == "" && owner != nil && owner(strings.TrimPrefix(l, "owner:")) != "":
+			d.Owner = owner(strings.TrimPrefix(l, "owner:"))
+		default:
+			d.Labels = append(d.Labels, l)
+		}
+	}
+	if s.Project == "" {
+		d.Project = project
+	}
+	return d
+}
+
+// ErrUnitRefused is an append's or a creation's answer when Jam refuses the
+// change (work-unit-stream.md#events), and appends nothing.
+var ErrUnitRefused = errors.New("refused")
+
+// UnitChecks are what CheckUnitEvent reads beyond the unit itself.
+type UnitChecks struct {
+	// Unit is another unit, by id.
+	Unit func(id ident.ID) (UnitState, bool)
+	// Owner reports whether owner (user:<name> or session:<name>) is a member
+	// or a standing session of project; nil: none is.
+	Owner func(project ident.ID, owner string) bool
+}
+
+// CheckUnitEvent reports whether ev may be applied to s, the unit's state
+// before it (for a unit.created, a state with only the new unit's id): an
+// error wrapping ErrUnitRefused when it is a creation, an edit or a move that
+// names a parent or a blocker that isn't a live unit, makes the unit its own
+// ancestor or its own blocker, or gives a priority, a lane, a status, an
+// owner or labels the state doesn't allow (work-unit-stream.md#events and
+// #the-state). It refuses an edit or a move of a tracker-backed unit, whose
+// tracker would never hear of it; a tracker's event, or a second cutover, on
+// a unit of Jam's own (#storage: none is appended after its unit.cutover);
+// and a cutover of a unit with no issue, or to a key, status, lane or owner
+// the state doesn't allow. A store calls it before appending ev.
+func CheckUnitEvent(s UnitState, ev UnitEvent, c UnitChecks) error {
+	refuse := func(format string, args ...any) error {
+		return fmt.Errorf("unit %s: %s: %w", s.Key(), fmt.Sprintf(format, args...), ErrUnitRefused)
+	}
+	switch d := ev.Data.(type) {
+	case UnitCreatedData:
+		if d.Key == "" {
+			return nil // a tracker-backed unit's: its adapter's
+		}
+		if d.Title == "" {
+			return fmt.Errorf("unit %s: no title: %w", d.Key, ErrUnitRefused)
+		}
+		f := d.UnitFields
+		return checkUnitFields(s.ID, d.Project, c, &d.Parent, &f.Blockers, &f.Priority, &f.Labels, &f.Owner, &f.Lane, &f.Status)
+	case UnitEditedData:
+		if !s.Own() {
+			return refuse("only a unit of Jam's own is edited in Jam; its tracker backs this one")
+		}
+		return checkUnitFields(s.ID, s.Project, c, d.Parent, d.Blockers, d.Priority, d.Labels, d.Owner, d.Lane, nil)
+	case StatusMovedData:
+		if !s.Own() {
+			return refuse("only a unit of Jam's own is moved in Jam; its tracker backs this one")
+		}
+		if !slices.Contains(UnitStatuses, d.Status) {
+			return refuse("status %q isn't one of %v", d.Status, UnitStatuses)
+		}
+	case UnitCutoverData:
+		switch {
+		case s.Own():
+			return refuse("it is Jam's own already")
+		case s.Ref == nil:
+			return refuse("no tracker issue backs it")
+		case d.Key == "" || d.Status == "":
+			return refuse("a cutover needs a key and a status")
+		}
+		project := cmp.Or(s.Project, d.Project)
+		// Its labels are its issue's, as they were: a limit doesn't refuse them.
+		return checkUnitFields(s.ID, project, c, nil, nil, nil, nil, &d.Owner, &d.Lane, &d.Status)
+	case IssueObservedData, IssueGoneData, IssueBackData, UnitMovedData, PushStartedData, PushFailedData:
+		if s.Own() {
+			return refuse("it is Jam's own: no tracker event applies to it (%s)", ev.Kind)
+		}
+	}
+	return nil
+}
+
+// checkUnitFields checks the fields a creation or an edit gives (nil: not
+// given) of unit id in project.
+func checkUnitFields(id, project ident.ID, c UnitChecks, parent *ident.ID, blockers *[]ident.ID, priority *int, labels *[]string, owner *string, lane *UnitLane, status *UnitStatus) error {
+	refuse := func(format string, args ...any) error {
+		return fmt.Errorf("unit %s: %s: %w", id, fmt.Sprintf(format, args...), ErrUnitRefused)
+	}
+	live := func(u ident.ID) (UnitState, bool) {
+		if c.Unit == nil {
+			return UnitState{}, false
+		}
+		st, ok := c.Unit(u)
+		return st, ok && st.Gone != GoneDeleted
+	}
+	if parent != nil && *parent != "" {
+		if *parent == id {
+			return refuse("it can't be its own parent")
+		}
+		if _, ok := live(*parent); !ok {
+			return refuse("parent %s isn't a live unit", *parent)
+		}
+		seen := map[ident.ID]bool{}
+		for p := *parent; p != "" && !seen[p]; {
+			if p == id {
+				return refuse("parent %s would make it its own ancestor", *parent)
+			}
+			seen[p] = true
+			st, _ := live(p)
+			p = st.Parent
+		}
+	}
+	if blockers != nil {
+		for _, b := range *blockers {
+			if b == id {
+				return refuse("it can't block itself")
+			}
+			if _, ok := live(b); !ok {
+				return refuse("blocker %s isn't a live unit", b)
+			}
+		}
+	}
+	if priority != nil && (*priority < 0 || *priority > 4) {
+		return refuse("priority %d isn't 0 (none) to 4 (low)", *priority)
+	}
+	if lane != nil && *lane != "" && *lane != LaneAutonomous && *lane != LaneAttended {
+		return refuse("lane %q isn't %s, %s, or none", *lane, LaneAutonomous, LaneAttended)
+	}
+	if status != nil && *status != "" && !slices.Contains(UnitStatuses, *status) {
+		return refuse("status %q isn't one of %v", *status, UnitStatuses)
+	}
+	if owner != nil && *owner != "" && (c.Owner == nil || !c.Owner(project, *owner)) {
+		return refuse("owner %q isn't a member or a standing session of its project", *owner)
+	}
+	if labels != nil {
+		if len(*labels) > MaxUnitLabels {
+			return refuse("%d labels: a unit has at most %d", len(*labels), MaxUnitLabels)
+		}
+		for _, l := range *labels {
+			if len(l) > MaxUnitLabelBytes {
+				return refuse("label %.20q… is %d bytes: a label is at most %d", l, len(l), MaxUnitLabelBytes)
+			}
+		}
+	}
+	return nil
+}
+
 // UnitFilter selects units for UnitStore.List. A zero field selects any.
 type UnitFilter struct {
 	Project      ident.ID
@@ -859,7 +1224,8 @@ type OutboxCounts struct {
 type UnitOutbox interface {
 	// OutboxOpen lists connection's rows that are neither done nor failed, in id order.
 	OutboxOpen(connection string) []OutboxRow
-	// UpdateOutboxRow saves row's attempts, clock_from, held, next_at, done_at, failed_at and error.
+	// UpdateOutboxRow saves row's attempts, clock_from, held, next_at, done_at, failed_at and error,
+	// unless the row is done or failed already (MemUnitStore; the Postgres store doesn't guard it yet).
 	UpdateOutboxRow(ctx context.Context, row OutboxRow) error
 	// OutboxCounts counts connection's rows.
 	OutboxCounts(connection string) OutboxCounts
