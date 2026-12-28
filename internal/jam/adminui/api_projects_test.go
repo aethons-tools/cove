@@ -493,7 +493,13 @@ func TestProjectWorkCutoverAPI(t *testing.T) {
 		t.Errorf("cutover with no tracker = %d %s; want 409", rec.Code, rec.Body)
 	}
 	apiDo(t, h, "PUT", dispatchPath, adminui.DispatchSave{Connection: ptr("gh-donuts"), Repo: ptr("acme/donuts"), Role: ptr("jam-go"), MaxConcurrent: ptr(3)}, nil)
-	donuts, _ := e.Store().GetProject("donuts")
+	// The units are the live Jam's, keyed by the live project's id: the
+	// branch's scratch store gives donuts an id of its own.
+	mustCreateProject(t, e.Live, "donuts")
+	donuts, _ := e.Live.GetProject("donuts")
+	if b, _ := e.Store().GetProject("donuts"); b.ID == donuts.ID {
+		t.Fatalf("the branch's project has the live id %s; the test needs them apart", b.ID)
+	}
 	gh, _ := liveConnection(e.Store(), "gh-donuts")
 	for i, done := range []bool{false, false, true} {
 		u, err := units.CreateRef(t.Context(), donuts.ID, &jam.UnitRef{Connection: string(gh.ID), Key: fmt.Sprintf("acme/donuts#%d", i+1), Issue: fmt.Sprint(i + 1)}, false)
