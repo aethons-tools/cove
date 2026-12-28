@@ -28,7 +28,7 @@ func TestCutOverUnitOnASharedConnection(t *testing.T) {
 	r.importOnce()
 
 	aet := r.unit("AET-42")
-	cut, err := r.units.Append(context.Background(), aet.ID, jam.NewUnitEvent(jam.UnitSourceJam, t0.Add(time.Hour), jam.CutoverOf(aet, jam.LabelPrefixes{}, nil, "")))
+	cut, err := r.units.Append(context.Background(), aet.ID, jam.NewUnitEvent(jam.UnitSourceJam, t0.Add(time.Hour), jam.CutoverOf(aet, jam.LabelPrefixes{}, nil, nil, "")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestOutboxRowDroppedAtCutover(t *testing.T) {
 	if c := r.outbox.Counts(); c.Pending != 1 {
 		t.Fatalf("before the cutover: %+v, want the claim's move pending", c)
 	}
-	r.append(u, jam.CutoverOf(st, jam.LabelPrefixes{}, nil, ""))
+	r.append(u, jam.CutoverOf(st, jam.LabelPrefixes{}, nil, nil, ""))
 	for range 20 {
 		r.outbox.Pass(r.ctx)
 		r.advance(13 * time.Hour)
@@ -116,7 +116,7 @@ func TestOutboxRowDroppedAtCutoverInAPass(t *testing.T) {
 				}
 				ran = true
 				st, _ := r.store.Unit(u)
-				if _, err := r.store.Append(r.ctx, u, jam.NewUnitEvent(jam.UnitSourceJam, r.now, jam.CutoverOf(st, jam.LabelPrefixes{}, nil, ""))); err != nil {
+				if _, err := r.store.Append(r.ctx, u, jam.NewUnitEvent(jam.UnitSourceJam, r.now, jam.CutoverOf(st, jam.LabelPrefixes{}, nil, nil, ""))); err != nil {
 					t.Error(err)
 				}
 			}

@@ -2995,7 +2995,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			ProjectUnits: func(p ident.ID) jam.ProjectUnitCounts { return jam.CountProjectUnits(units, p) }, CutoverReady: adapters.cutoverReady,
 			Cutover: &cutoverRunner{reqs: reqs, adapters: adapters, units: units, outbox: units, dir: dir,
 				workLog: func(u jam.UnitState) error { _, err := ic.UnitWorkLog(u); return err },
-				owners:  jam.ProjectUnitOwners(st), log: log}}
+				owners:  jam.ProjectUnitOwners(st), pageAlias: bookStore.PageAliasByLabel, log: log}}
 		if src := cfgEnv.Followed; src.Repo != "" {
 			// Named as configured: a config.git url (a local path or ssh)
 			// does not re-parse as a kit source, and carries no password.

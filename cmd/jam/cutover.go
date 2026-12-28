@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam"
@@ -42,10 +43,13 @@ type cutoverRunner struct {
 	workLog func(u jam.UnitState) error
 	// owners says whether owner may own a unit of project (jam.UnitOwners).
 	owners func(project ident.ID, owner string) bool
-	drain  time.Duration // how long the outbox drains; 0: outboxDrain
-	poll   time.Duration // how often the drain looks at the rows; 0: a second
-	now    func() time.Time
-	log    *slog.Logger
+	// pageAlias gives the id of the page of project's books that had label
+	// (books.TreeStore.PageAliasByLabel); nil: none had any.
+	pageAlias func(ctx context.Context, project, label string) (string, error)
+	drain     time.Duration // how long the outbox drains; 0: outboxDrain
+	poll      time.Duration // how often the drain looks at the rows; 0: a second
+	now       func() time.Time
+	log       *slog.Logger
 }
 
 var _ jam.CutoverRunner = (*cutoverRunner)(nil)
@@ -257,8 +261,12 @@ func (c *cutoverRunner) convertOne(ctx context.Context, u jam.UnitState, prefixe
 		case u.Ref == nil:
 			return false, nil // no issue backs it: nothing to convert
 		}
-		ev := jam.NewUnitEvent(jam.UnitSourceJam, c.clock(), jam.CutoverOf(u, prefixes, owner, project))
-		_, err := c.units.AppendAt(ctx, u.ID, u.Seq, ev)
+		page, err := c.pageLabels(ctx, u, cmp.Or(u.Project, project))
+		if err != nil {
+			return false, fmt.Errorf("unit %s: %w", u.Key(), err)
+		}
+		ev := jam.NewUnitEvent(jam.UnitSourceJam, c.clock(), jam.CutoverOf(u, prefixes, owner, page, project))
+		_, err = c.units.AppendAt(ctx, u.ID, u.Seq, ev)
 		if err == nil {
 			return true, nil
 		}
@@ -271,6 +279,29 @@ func (c *cutoverRunner) convertOne(ctx context.Context, u jam.UnitState, prefixe
 		}
 		u = fresh
 	}
+}
+
+// pageLabels is CutoverOf's page lookup for u, a unit of project: each of
+// its page: labels' page label as the id of the page of project's books
+// that had it, by book_page_aliases ("" = none); nil when it has no
+// pageAlias.
+func (c *cutoverRunner) pageLabels(ctx context.Context, u jam.UnitState, project ident.ID) (func(label string) string, error) {
+	if c.pageAlias == nil {
+		return nil, nil
+	}
+	ids := map[string]string{}
+	for _, l := range u.Labels {
+		label, ok := strings.CutPrefix(l, jam.PageLabelPrefix)
+		if !ok {
+			continue
+		}
+		id, err := c.pageAlias(ctx, string(project), label)
+		if err != nil && !errors.Is(err, books.ErrNotFound) {
+			return nil, fmt.Errorf("page label %s: %w", label, err)
+		}
+		ids[label] = id
+	}
+	return func(label string) string { return ids[label] }, nil
 }
 
 // labelPrefixes is a tracker block's label prefixes.
