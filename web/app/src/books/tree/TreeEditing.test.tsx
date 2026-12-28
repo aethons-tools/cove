@@ -376,8 +376,13 @@ describe("editing a spec on a tree project", () => {
     open(url);
     await startEditing(user);
     const add = async () => {
-      await user.click(screen.getAllByRole("button", { name: "Page menu: Books" })[0]!);
-      await user.click(await screen.findByText("Add page"));
+      // The tree can redraw as the last add's answers come in, taking the
+      // button clicked with it: click the one that's there until the menu opens.
+      await waitFor(async () => {
+        if (!screen.queryByText("Add page")) await user.click(screen.getAllByRole("button", { name: "Page menu: Books" })[0]!);
+        expect(screen.getByText("Add page")).toBeInTheDocument();
+      });
+      await user.click(screen.getByText("Add page"));
       await user.type(await screen.findByLabelText("Title"), "Books");
       await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add page" }));
     };
