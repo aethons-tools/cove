@@ -15,12 +15,16 @@ type workAPI struct {
 	unitKeyProjects func(prefix string) []string // ConfigEnv's UnitKeyProjects; nil: no units have keys
 }
 
-// workOf fills out's work block from p: its key prefix and the key its next
-// unit takes.
+// workOf fills out's work block from p: its key prefix, the key its next
+// unit takes, and the tracker its block still names, with its units.
 func (wk workAPI) workOf(p jam.Project, out *ProjectDetail) {
 	out.KeyPrefix = p.Work.KeyPrefix
 	if out.KeyPrefix != "" && wk.units != nil {
 		out.NextKey = fmt.Sprintf("%s-%d", out.KeyPrefix, wk.units.KeyPrefixUse(out.KeyPrefix).Last+1)
+	}
+	if r := p.Requisitioner; r != nil && r.NamesTracker() {
+		c := jam.CountProjectUnits(wk.units, p.ID)
+		out.Tracker = &WorkTracker{Name: r.TrackerKind() + " " + r.TrackerScope(), Units: c.Tracked, Open: c.Open}
 	}
 }
 
@@ -42,6 +46,51 @@ func (wk workAPI) set(store jam.Store, project string, f ProjectWorkSave) error 
 		}
 	}
 	return store.SetProjectWork(project, jam.ProjectWork{KeyPrefix: prefix})
+}
+
+// cutover cuts project over from its tracker (work-cutover.md) in one
+// write, so one commit on a branch: it sets f's key prefix and drops the
+// tracker from the project's requisitioner block. The config plan shows
+// the commit as the cutover, and the apply of the branch's merge runs it.
+// A refusal of the prefix is at keyPrefix, as the plan refuses it; a
+// project whose block names no tracker has nothing to cut over (409).
+func (wk workAPI) cutover(store jam.Store, project string, f ProjectWorkSave) error {
+	p, ok := store.GetProject(project)
+	if !ok {
+		return fmt.Errorf("%w: %q", jam.ErrProjectNotFound, project)
+	}
+	if p.Requisitioner == nil || !p.Requisitioner.NamesTracker() {
+		return &jam.WriteError{Status: http.StatusConflict, Msg: "project " + p.Name + "'s requisitioner block names no tracker: there is nothing to cut over"}
+	}
+	prefix := strings.TrimSpace(f.KeyPrefix)
+	if prefix == "" {
+		return &jam.WriteError{Status: http.StatusBadRequest, Msg: "work.key-prefix: a cutover sets the project's key prefix",
+			Fields: sessionctx.FieldErrors{{Field: "keyPrefix", Message: "a cutover needs one"}}}
+	}
+	if err := jam.CheckKeyPrefix(p.Name, prefix, wk.unitKeyProjects); err != nil {
+		return err
+	}
+	// The work block first: the store refuses a malformed or taken prefix
+	// before anything changes.
+	if err := store.SetProjectWork(project, jam.ProjectWork{KeyPrefix: prefix}); err != nil {
+		return err
+	}
+	return store.SetProjectRequisitioner(project, withoutTracker(*p.Requisitioner))
+}
+
+// withoutTracker is block r with its tracker dropped. A GitHub or GitLab
+// tracker's connection becomes the pull-requests connection when the block
+// names none (and a GitLab tracker's url its gitlab-url), so the PR
+// watcher reads the same pull requests after the cutover.
+func withoutTracker(r jam.ProjectRequisitioner) *jam.ProjectRequisitioner {
+	switch {
+	case r.GitHub != nil && r.PullRequests == "":
+		r.PullRequests = r.Connection
+	case r.GitLab != nil && (r.PullRequests == "" || r.PullRequests == r.Connection):
+		r.PullRequests, r.GitLabURL = r.Connection, strings.TrimSpace(r.GitLab.URL)
+	}
+	r.Connection, r.Linear, r.GitHub, r.GitLab = "", nil, nil, nil
+	return &r
 }
 
 // workRefused is a 400 for err at the key prefix's field.
