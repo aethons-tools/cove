@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/books"
+	"github.com/aethons-tools/cove/internal/books/tree"
 	"github.com/aethons-tools/cove/internal/signal"
 )
 
@@ -72,7 +73,14 @@ func (s *BookSettings) Put(ctx context.Context, p Project, b BookPut) (books.Tre
 		out.Label = *b.Label
 	}
 	if b.Nav != nil {
-		out.Nav = *b.Nav
+		// An entry keeps an id the book's nav has, or takes the one its page
+		// (or URL and title) had; any other id is refused.
+		known := map[string]bool{}
+		tree.AddNavIDs(known, out.Nav)
+		if err := tree.CheckNavIDsKnown(*b.Nav, known); err != nil {
+			return books.TreeBook{}, fmt.Errorf("%w: book %s: %v", books.ErrInvalid, b.Folder, err)
+		}
+		out.Nav = tree.CarryNavIDs(out.Nav, *b.Nav)
 	}
 	if b.InternalAreas != nil {
 		out.InternalAreas = *b.InternalAreas
@@ -90,6 +98,15 @@ func (s *BookSettings) Put(ctx context.Context, p Project, b BookPut) (books.Tre
 		if err := s.Trees.CreateBookSet(ctx, id); err != nil && !errors.Is(err, books.ErrExists) {
 			return books.TreeBook{}, err
 		}
+	}
+	// An entry with no id gets a fresh one (books.md, "A book's settings").
+	if tree.NavMissingIDs(out.Nav) {
+		ids := newTreeIDs(ctx, s.Trees, id)
+		nav, ok := tree.WithNavIDs(out.Nav, ids)
+		if !ok {
+			return books.TreeBook{}, ids.Err()
+		}
+		out.Nav = nav
 	}
 	if err := s.Trees.PutBook(ctx, id, out); err != nil {
 		return books.TreeBook{}, err

@@ -1168,9 +1168,11 @@ export interface TreeBook {
 }
 /**
  * TreeNavEntry is an entry of a book's nav: a page by id, or a link outside
- * the books (URL), with its own title and children.
+ * the books (URL), with its own title and children. ID ("n…") is the
+ * entry's id, which Jam gives it.
  */
 export interface TreeNavEntry {
+  id?: string;
   page?: string;
   url?: string;
   title?: string;

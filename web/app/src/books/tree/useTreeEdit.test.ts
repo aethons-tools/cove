@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { TreeNode, TreePage } from "../../api/tree";
-import { moveEdit, newPath, newTreeSession, saveBody, treeImagePath, type TreeDraft, type TreeSession } from "./useTreeEdit";
+import { moveEdit, navEdit, newPath, newTreeSession, saveBody, treeImagePath, type TreeDraft, type TreeSession } from "./useTreeEdit";
 
 const para = (id: string, t: string): TreeNode => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text: t }] });
 const doc = (...content: TreeNode[]): TreeNode => ({ type: "doc", content });
@@ -76,6 +76,16 @@ describe("moveEdit", () => {
     expect(moveEdit("help", { nav, live }, { at: [0] }, { parent: [2] })).toEqual({ op: "nav", book: "help", nav: [{ title: "Usage", children: [{ page: "p2" }, { page: "p1" }] }] });
     expect(moveEdit("help", { nav, live, base: "abc" }, { entry: { page: "p9" } }, { parent: [], index: 0 })).toEqual({
       op: "nav", book: "help", nav: [{ page: "p9" }, { page: "p1" }, { title: "Usage", children: [{ page: "p2" }] }], base: "abc",
+    });
+  });
+
+  it("keeps every entry's id", () => {
+    const withIDs = [{ id: "n1", page: "p1" }, { id: "n2", page: "gone" }, { id: "n3", title: "Usage", children: [{ id: "n4", page: "p2" }] }];
+    expect(moveEdit("help", { nav: withIDs, live }, { at: [2, 0] }, { parent: [], index: 0 })).toEqual({
+      op: "nav", book: "help", nav: [{ id: "n4", page: "p2" }, { id: "n1", page: "p1" }, { id: "n3", title: "Usage", children: [] }],
+    });
+    expect(navEdit("help", { nav: withIDs, at: [2], live }, { title: "Deep" })).toEqual({
+      op: "nav", book: "help", nav: [{ id: "n1", page: "p1" }, { id: "n3", title: "Usage", children: [{ id: "n4", page: "p2" }, { title: "Deep" }] }],
     });
   });
 

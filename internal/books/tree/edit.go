@@ -19,8 +19,10 @@ const (
 const MaxFileSize = 10 << 20
 
 // NavEntry is one entry of a book's nav: a page, or a link outside the
-// books, with its children (books-tree.md, "Books").
+// books, with its children (books-tree.md, "Books"). Its ID ("n…") comes
+// from the project's id counter, as node ids do (books.md, "The records").
 type NavEntry struct {
+	ID       string     `json:"id,omitempty"`
 	Page     string     `json:"page,omitempty"`
 	URL      string     `json:"url,omitempty"` // an entry linking outside the books
 	Title    string     `json:"title,omitempty"`

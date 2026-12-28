@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -147,4 +150,94 @@ func TestBooksBookPublicAndAreasAreOperators(t *testing.T) {
 	if help, _ := f.book(t, "help"); !help.Public || len(help.InternalAreas) != 1 {
 		t.Errorf("help = %+v, want public with its internal areas", help)
 	}
+}
+
+func TestBooksBookNavIDs(t *testing.T) {
+	f := newBookFixture(t, bookTree)
+	help, _ := f.book(t, "help")
+	start := help.Nav[0].Page
+	idRE := regexp.MustCompile(`^` + tree.IDPattern + `$`)
+	if code, out := f.post(`{"folder":"help","nav":[{"page":"` + start + `"},{"title":"Usage","children":[{"url":"https://x.test","title":"X"}]}]}`); code != 200 {
+		t.Fatalf("put = %d %s", code, out)
+	}
+	got, _ := f.book(t, "help")
+	if len(got.Nav) != 2 || len(got.Nav[1].Children) != 1 {
+		t.Fatalf("nav = %+v", got.Nav)
+	}
+	ids := []string{got.Nav[0].ID, got.Nav[1].ID, got.Nav[1].Children[0].ID}
+	if !idRE.MatchString(ids[0]) || !idRE.MatchString(ids[1]) || !idRE.MatchString(ids[2]) || ids[0] == ids[1] || ids[1] == ids[2] || ids[0] == ids[2] {
+		t.Fatalf("nav = %+v; want fresh, distinct ids", got.Nav)
+	}
+	// A fresh id comes from the project's counter: no node or page uses it.
+	pg, err := f.store.TreePage(context.Background(), string(f.project.ID), start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range ids {
+		if pg.ID == "p"+id[1:] || slices.Contains(nodeIDs(pg.Doc), id) {
+			t.Errorf("nav id %s is already the page's or a node's", id)
+		}
+	}
+	same := func(what string) {
+		t.Helper()
+		b, _ := f.book(t, "help")
+		if len(b.Nav) != 2 || len(b.Nav[1].Children) != 1 || b.Nav[0].ID != ids[0] || b.Nav[1].ID != ids[1] || b.Nav[1].Children[0].ID != ids[2] {
+			t.Errorf("%s: nav = %+v; want the ids %v kept", what, b.Nav, ids)
+		}
+	}
+
+	// A put that keeps the ids keeps them, and so does one that leaves them
+	// out: each entry takes its page's (or its URL and title's) id.
+	kept := `{"folder":"help","nav":[{"id":"` + ids[0] + `","page":"` + start + `"},{"id":"` + ids[1] + `","title":"Usage","children":[{"id":"` + ids[2] + `","url":"https://x.test","title":"X"}]}]}`
+	if code, out := f.post(kept); code != 200 {
+		t.Fatalf("put keeping the ids = %d %s", code, out)
+	}
+	same("a put keeping the ids")
+	if code, out := f.post(`{"folder":"help","nav":[{"page":"` + start + `"},{"title":"Usage","children":[{"url":"https://x.test","title":"X"}]}]}`); code != 200 {
+		t.Fatalf("put without ids = %d %s", code, out)
+	}
+	same("a put leaving the ids out")
+	if code, out := f.post(`{"folder":"help","title":"Help!"}`); code != 200 {
+		t.Fatalf("put = %d %s", code, out)
+	}
+	same("a title put")
+
+	// Only an id Jam gave this book's nav may be sent: not one twice, not one
+	// ahead of the counter, not a node's, not another book's.
+	if code, out := f.post(`{"folder":"guide","name":"guide","title":"Guide","nav":[{"url":"https://y.test","title":"Y"}]}`); code != 200 {
+		t.Fatalf("guide put = %d %s", code, out)
+	}
+	guide, _ := f.book(t, "guide")
+	next, _ := strconv.ParseInt(guide.Nav[0].ID[1:], 36, 64)
+	for name, id := range map[string]string{
+		"twice":     ids[1],
+		"ahead":     "n" + strconv.FormatInt(next+5, 36),
+		"a node's":  nodeIDs(pg.Doc)[0],
+		"guide's":   guide.Nav[0].ID,
+		"not an id": "x1",
+	} {
+		body := `{"folder":"help","nav":[{"id":"` + ids[0] + `","page":"` + start + `"},{"id":"` + id + `","title":"Usage"}]}`
+		if name == "twice" {
+			body = `{"folder":"help","nav":[{"id":"` + ids[1] + `","page":"` + start + `"},{"id":"` + id + `","title":"Usage"}]}`
+		}
+		if code, out := f.post(body); code != 422 || !strings.Contains(out, id) {
+			t.Errorf("%s (%s) = %d %s, want 422 naming it", name, id, code, out)
+		}
+	}
+	same("after the refused puts")
+}
+
+// nodeIDs is the ids of n and every node under it.
+func nodeIDs(n *tree.Node) []string {
+	if n == nil {
+		return nil
+	}
+	var out []string
+	if id := n.ID(); id != "" {
+		out = append(out, id)
+	}
+	for _, c := range n.Content {
+		out = append(out, nodeIDs(c)...)
+	}
+	return out
 }

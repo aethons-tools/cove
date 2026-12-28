@@ -220,3 +220,21 @@ func adminPutText(t *testing.T, url, body string) textResponse {
 	data, _ := io.ReadAll(resp.Body)
 	return textResponse{resp.StatusCode, string(data)}
 }
+
+func TestSwitchRemainingGivesNavIDs(t *testing.T) {
+	f := newTreeFixture(t) // on trees, its nav's entry with no id
+	sw := &BooksSwitch{Store: f.store, Books: f.books, Trees: f.books, Locks: &BooksLocks{}}
+	if err := sw.SwitchRemaining(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	nav := f.treeBook().Nav
+	if len(nav) != 1 || nav[0].ID == "" {
+		t.Fatalf("nav = %+v; want its entry given an id", nav)
+	}
+	if err := sw.SwitchRemaining(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if again := f.treeBook().Nav; again[0].ID != nav[0].ID {
+		t.Errorf("a second start changed the id: %+v, was %+v", again, nav)
+	}
+}

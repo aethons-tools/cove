@@ -504,3 +504,60 @@ func TestTreeLandRebasesNavEdit(t *testing.T) {
 		t.Errorf("Q's Check = %+v; want ready", q.Check)
 	}
 }
+
+func TestTreeLandKeepsNavIDs(t *testing.T) {
+	f := newTreeFixture(t)
+	ctx, project := context.Background(), string(f.project.ID)
+	// The fixture's nav predates entry ids: the start pass gives them.
+	if n, err := giveNavIDs(ctx, f.books, project); err != nil || n != 1 {
+		t.Fatalf("giveNavIDs = %d, %v; want 1 book", n, err)
+	}
+	if n, err := giveNavIDs(ctx, f.books, project); err != nil || n != 0 {
+		t.Fatalf("giveNavIDs again = %d, %v; want nothing to do", n, err)
+	}
+	startID := f.treeBook().Nav[0].ID
+	if startID == "" {
+		t.Fatalf("nav = %+v; want an id", f.treeBook().Nav)
+	}
+	start := f.treePage("start.md")
+	nw, other := newPage(t, "new.md", "# New\n\nFresh.\n", 100), newPage(t, "other.md", "# Other\n\nMore.\n", 200)
+
+	// A nav edit keeps the ids it's given and gives the rest fresh ones.
+	f.sevenReq(nil, addPageEdit(nw))
+	nav := []books.NavEntry{{ID: startID, Page: start.ID, Title: "Start"}, {Title: "Guides", Children: []books.NavEntry{{Page: nw.ID}}}}
+	if _, err := f.rq.TreeEdit(ctx, f.project, f.alicePerson(), "ACME-7", f.treeRequest("ACME-7").Version,
+		TreeEditBody{Edits: []tree.Edit{{Op: tree.OpNav, Book: "help", Nav: nav}}}); err != nil {
+		t.Fatal(err)
+	}
+	_, navEdits := splitNav(f.treeRequest("ACME-7").Edits)
+	if len(navEdits) != 1 {
+		t.Fatalf("edits = %+v; want one nav edit", f.treeRequest("ACME-7").Edits)
+	}
+	edited := navEdits[0].Nav
+	guides, newID := edited[1].ID, edited[1].Children[0].ID
+	if edited[0].ID != startID || guides == "" || newID == "" || guides == newID || guides == startID {
+		t.Fatalf("the nav edit's ids = %+v; want %s kept and fresh ids for the rest", edited, startID)
+	}
+
+	// Landing it keeps them.
+	f.landTree("ACME-7")
+	got := f.treeBook().Nav
+	if !sameNav(got, edited) {
+		t.Fatalf("nav after landing = %+v; want the nav edit's %+v, ids and all", got, edited)
+	}
+
+	// A nav edit written with no ids (as converted ones are) takes the
+	// book's ids at landing, and a page the landing appends gets a fresh one.
+	f.treeReq("C", nil, []tree.Edit{addPageEdit(other), {Op: tree.OpNav, Book: "help", Base: books.NavHash(got),
+		Nav: []books.NavEntry{{Title: "Guides", Children: []books.NavEntry{{Page: nw.ID}, {Page: start.ID, Title: "Start"}}}}}})
+	if say := f.landTree("C"); !strings.Contains(say, "Jam applied request C") {
+		t.Fatalf("landing C said %q", say)
+	}
+	got = f.treeBook().Nav
+	if len(got) != 2 || got[0].ID != guides || got[0].Children[0].ID != newID || got[0].Children[1].ID != startID || got[1].Page != other.ID {
+		t.Fatalf("nav after C = %+v; want Guides %s holding New %s and Start %s, then Other", got, guides, newID, startID)
+	}
+	if id := got[1].ID; id == "" || id == guides || id == newID || id == startID {
+		t.Errorf("Other's entry id = %q; want a fresh one", id)
+	}
+}

@@ -98,7 +98,7 @@ func (h *handler) apiTreeBooks(w http.ResponseWriter, r *http.Request, proj jam.
 func treeNav(nav []books.NavEntry) []TreeNavEntry {
 	out := make([]TreeNavEntry, 0, len(nav))
 	for _, n := range nav {
-		e := TreeNavEntry{Page: n.Page, URL: n.URL, Title: n.Title}
+		e := TreeNavEntry{ID: n.ID, Page: n.Page, URL: n.URL, Title: n.Title}
 		if len(n.Children) > 0 {
 			e.Children = treeNav(n.Children)
 		}

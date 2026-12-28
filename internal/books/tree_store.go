@@ -264,6 +264,9 @@ func ValidateTree(books []TreeBook, pages []tree.Page, files []File, requests []
 		if err := check(b.Nav); err != nil {
 			return err
 		}
+		if err := tree.CheckNavIDs(b.Nav); err != nil {
+			return bad("book %s: %v", b.Folder, err)
+		}
 	}
 	seenFile := map[string]bool{}
 	for _, f := range files {
@@ -363,15 +366,27 @@ func orEmpty(l []string) []string {
 }
 
 // NavHash is a nav edit's Base: the first 16 hex digits of the SHA-256 of
-// the nav's JSON, a nil nav as [] (books-edits.md, "The edit ops").
+// the nav's JSON, a nil nav as [] (books-edits.md, "The edit ops"). Entry
+// ids are left out: Jam gives them, so giving one changes no nav, and a
+// nav edit written before its book's entries had ids stays good.
 func NavHash(nav []NavEntry) string {
-	if nav == nil {
-		nav = []NavEntry{}
-	}
-	b, _ := json.Marshal(nav) // plain strings and slices: can't fail
+	b, _ := json.Marshal(navWithoutIDs(nav)) // plain strings and slices: can't fail
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:8])
 }
 
 // MaxNextIDs is the most ids one NextIDs call gives.
 const MaxNextIDs = 10000
+
+// navWithoutIDs is a copy of nav with no entry ids, a nil nav as [].
+func navWithoutIDs(nav []NavEntry) []NavEntry {
+	out := make([]NavEntry, len(nav))
+	for i, e := range nav {
+		e.ID = ""
+		if e.Children != nil {
+			e.Children = navWithoutIDs(e.Children)
+		}
+		out[i] = e
+	}
+	return out
+}
