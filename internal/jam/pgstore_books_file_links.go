@@ -104,7 +104,7 @@ func moveFileLinksTx(ctx context.Context, tx pgx.Tx, project string) (books.File
 		}
 	}
 	for _, r := range got.Requests {
-		edits, err := json.Marshal(r.Edits)
+		edits, err := jsonList(r.Edits)
 		if err != nil {
 			return got, err
 		}
