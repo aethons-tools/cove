@@ -191,7 +191,7 @@ function Page({ project, view, book, entry, version, shown, request, edit, pages
   if (!q.data) return q.error?.status === 404 ? <NotFound /> : <Problem error={q.error!} here={here} />;
   const { page, overlay } = q.data;
   const panel = shown && (
-    <SpecPanel project={project} entry={shown} request={request} edit={edit} pages={pages} pageTo={pageTo} onMoved={(r) => {
+    <SpecPanel project={project} entry={shown} request={request} books={view.books} edit={edit} pages={pages} pageTo={pageTo} onMoved={(r) => {
       qc.setQueryData(["books", project, "request", r.id], r);
       void qc.invalidateQueries({ queryKey: ["books", project] });
       edit.rebase(r);
@@ -218,13 +218,13 @@ function Page({ project, view, book, entry, version, shown, request, edit, pages
 // SpecPanel is the panel of the request shown: its title at once, then the
 // request in full. Its links go to a page in pages by its route, and to
 // another by its id alone.
-function SpecPanel({ project, entry, request, edit, pages, pageTo, onMoved }: {
-  project: string; entry: TreeRequestEntry; request?: TreeBookRequest; edit: TreeEditing;
+function SpecPanel({ project, entry, request, books, edit, pages, pageTo, onMoved }: {
+  project: string; entry: TreeRequestEntry; request?: TreeBookRequest; books: TreeBook[]; edit: TreeEditing;
   pages: TreePageEntry[]; pageTo: (p: TreePageEntry, v?: string, hash?: string) => string; onMoved: (r: TreeBookRequest) => void;
 }) {
   if (!request) return <aside className="book-panel" aria-label="Spec">{entry.id}: {entry.title}<Loader size="xs" ml="xs" /></aside>;
   return (
-    <TreeRequestPanel project={project} request={request} edit={edit} onMoved={onMoved}
+    <TreeRequestPanel project={project} request={request} books={books} edit={edit} onMoved={onMoved}
       pageHref={(id, node) => {
         const p = pages.find((e) => e.id === id);
         return p ? pageTo(p, request.id, node ? `#${encodeURIComponent(node)}` : "") : booksPagePath(project, id, request.id, node);

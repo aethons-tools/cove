@@ -497,6 +497,18 @@ describe("editing a spec on a tree project", () => {
     expect(await panel().findByRole("alert")).toBeInTheDocument();
   });
 
+  it("drops a stale nav edit, which names no node, by its book", async () => {
+    const staleNav = { level: "decision", code: "stale", file: "", line: 0, message: "the nav of Jam manual has changed" };
+    const { posted } = serveTree({ request: request({ findings: [staleNav], edits: [{ op: "nav", book: "help", nav: [{ page: "p2" }], base: "h" }] }) });
+    const user = userEvent.setup();
+    open(url);
+    await screen.findByLabelText("Spec state");
+    await user.click(await panel().findByRole("button", { name: "Drop this change" }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]!.body).toEqual({ version: 3, ops: [{ op: "drop", book: "help" }] });
+    expect(panel().queryByRole("button", { name: "Keep the page as shown" })).toBeNull();
+  });
+
   it("keeping a page resends it whole", async () => {
     const { posted } = serveTree({ request: request({ findings: [stale] }) });
     const user = userEvent.setup();
