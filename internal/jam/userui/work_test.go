@@ -85,7 +85,7 @@ func TestWorkUnitAPIFromUnits(t *testing.T) {
 				CI: &UnitCI{Result: "failing", SHA: "abc", Failed: []string{"gate"}, Link: "https://github.com/acme/app/pull/10/checks", ChangedAt: at.Add(3 * time.Hour)}},
 		},
 	}
-	want.Seq = cov1.Seq
+	want.Seq, want.Pages = cov1.Seq, []WorkPage{}
 	for _, key := range []string{"COV-1", string(cov1.ID)} {
 		if got := decodeAs[WorkUnit](t, workAs(c, c.p, false, key)); !reflect.DeepEqual(got, want) {
 			t.Errorf("work unit %s = %+v\nwant %+v", key, got, want)
@@ -105,7 +105,7 @@ func TestWorkUnitAPIFromUnits(t *testing.T) {
 func TestWorkUnitAPINoLog(t *testing.T) {
 	c, _, cov2 := unitsEnv(t)
 	got := decodeAs[WorkUnit](t, workAs(c, c.p, false, "COV-2"))
-	want := WorkUnit{ID: string(cov2.ID), Key: "COV-2", Status: "backlog", Workers: []UnitWorker{}, PullRequests: []UnitPR{}, Seq: cov2.Seq}
+	want := WorkUnit{ID: string(cov2.ID), Key: "COV-2", Status: "backlog", Workers: []UnitWorker{}, PullRequests: []UnitPR{}, Pages: []WorkPage{}, Seq: cov2.Seq}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("unit with no log = %+v\nwant %+v", got, want)
 	}
@@ -269,7 +269,7 @@ func TestWorkUnitAPINative(t *testing.T) {
 	if st, _ := units.Unit(native.ID); st.URL != url {
 		t.Fatalf("native unit's URL in the store = %q, want %q", st.URL, url)
 	}
-	want := WorkUnit{ID: string(native.ID), Key: string(native.ID), Title: title, Status: "backlog", Workers: []UnitWorker{}, PullRequests: []UnitPR{}, Seq: 2}
+	want := WorkUnit{ID: string(native.ID), Key: string(native.ID), Title: title, Status: "backlog", Workers: []UnitWorker{}, PullRequests: []UnitPR{}, Pages: []WorkPage{}, Seq: 2}
 	if got := decodeAs[WorkUnit](t, workAs(c, c.p, false, string(native.ID))); !reflect.DeepEqual(got, want) {
 		t.Errorf("native unit = %+v\nwant %+v", got, want)
 	}
@@ -344,7 +344,7 @@ func TestWorkUnitAPIByProjectTracker(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.Deps.Units = noListUnits{c.Deps.Units, t}
-	want := WorkUnit{ID: string(cov9.ID), Key: "COV-9", Status: "backlog", Workers: []UnitWorker{}, PullRequests: []UnitPR{}, Seq: cov9.Seq}
+	want := WorkUnit{ID: string(cov9.ID), Key: "COV-9", Status: "backlog", Workers: []UnitWorker{}, PullRequests: []UnitPR{}, Pages: []WorkPage{}, Seq: cov9.Seq}
 	if got := decodeAs[WorkUnit](t, workAs(c, c.p, false, "COV-9")); !reflect.DeepEqual(got, want) {
 		t.Errorf("COV-9 = %+v\nwant %+v", got, want)
 	}

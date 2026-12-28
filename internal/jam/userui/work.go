@@ -189,8 +189,32 @@ func (h *handler) unitAnswer(r *http.Request, p jam.Participant, st jam.UnitStat
 		}
 	}
 	u.Workers, u.PullRequests = h.unitRows(r, p, st.Workers, st.PRs)
+	u.Pages = h.unitPages(r.Context(), st)
 	u.Spec = h.unitSpec(r.Context(), st)
 	return u
+}
+
+// unitPages are the pages st names, each with its title and route when a
+// page has its id; each only by its id when the books store can't be read
+// (logged), so the page still shows.
+func (h *handler) unitPages(ctx context.Context, st jam.UnitState) []WorkPage {
+	out := []WorkPage{}
+	if len(st.Pages) == 0 {
+		return out
+	}
+	pages, err := jam.UnitPages(ctx, h.d.Trees, string(st.Project), st.Pages)
+	if err != nil {
+		h.lg.Warn("work API: books store failed", "unit", st.ID, "err", err)
+	}
+	proj, projOK := h.d.Store.GetProject(string(st.Project))
+	for _, p := range pages {
+		wp := WorkPage{ID: p.ID, Title: p.Title}
+		if p.Named() && projOK {
+			wp.URL = jam.BookPageRoute(proj.Name, p.Folder, p.ID, p.Title)
+		}
+		out = append(out, wp)
+	}
+	return out
 }
 
 // unitSpec is st's spec as its page shows it: nil when it has none, or

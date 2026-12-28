@@ -72,6 +72,9 @@ type requisitionerSet struct {
 	// logs reads a unit's work log for a native project's brief (nil:
 	// none).
 	logs dispatcher.WorkLogs
+	// pages reads the book pages a unit names for a native project's brief
+	// (nil: each by its id).
+	pages dispatcher.Pages
 	// signals carries the unit signals a Requisitioner makes a pass on (nil:
 	// its poll alone).
 	signals signal.Bus
@@ -369,6 +372,9 @@ func (s *requisitionerSet) start(ctx context.Context, pt projectTracker, ucfg di
 	}
 	if s.logs != nil {
 		d.SetLogs(s.logs)
+	}
+	if s.pages != nil {
+		d.SetPages(s.pages)
 	}
 	s.lookup.setRequisitioner(pt.project, d)
 	s.run(runCtx, d)

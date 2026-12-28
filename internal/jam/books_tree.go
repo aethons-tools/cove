@@ -6,6 +6,7 @@ package jam
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"slices"
@@ -301,4 +302,54 @@ func PageSlug(title string) string {
 		dash = true
 	}
 	return b.String()
+}
+
+// UnitPage is a book page a unit names (work-unit-stream.md#the-state):
+// its id, and its book's folder and its title when a page has the id.
+type UnitPage struct {
+	ID     string
+	Folder string // "" when no page has the id
+	Title  string // "" when no page has the id, or it has no title
+}
+
+// Named reports whether a page has p's id.
+func (p UnitPage) Named() bool { return p.Folder != "" }
+
+// UnitPages reads the pages ids name in project's books (by its id), in
+// ids' order, on one snapshot. An id that names no page stays, unnamed, as
+// does every id of a project with no books on the block model.
+func UnitPages(ctx context.Context, trees books.TreeStore, project string, ids []string) ([]UnitPage, error) {
+	out := make([]UnitPage, len(ids))
+	for i, id := range ids {
+		out[i].ID = id
+	}
+	if trees == nil || len(ids) == 0 {
+		return out, nil
+	}
+	err := trees.ViewTree(ctx, project, func(r books.TreeReader) error {
+		for i, id := range ids {
+			pg, err := r.TreePage(ctx, project, id)
+			switch {
+			case errors.Is(err, books.ErrNotFound):
+				continue
+			case err != nil:
+				return err
+			}
+			out[i].Folder, out[i].Title = pg.Book, pg.Title
+		}
+		return nil
+	})
+	if errors.Is(err, books.ErrNotFound) || errors.Is(err, books.ErrModel) {
+		err = nil
+	}
+	return out, err
+}
+
+// BookPages reads the pages units name from a block-model books store
+// (UnitPages).
+type BookPages struct{ Trees books.TreeStore }
+
+// UnitPages is UnitPages over b's store.
+func (b BookPages) UnitPages(ctx context.Context, project string, ids []string) ([]UnitPage, error) {
+	return UnitPages(ctx, b.Trees, project, ids)
 }

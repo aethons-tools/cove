@@ -251,7 +251,7 @@ func (h *handler) createItem(w http.ResponseWriter, r *http.Request, c workCalle
 			fmt.Sprintf("project %s has no key-prefix in its work block, so Jam can't key a new unit: an operator sets work.key-prefix first", proj.Name))
 		return
 	}
-	f := jam.UnitFields{Title: req.Title, Body: req.Body, Priority: req.Priority, Labels: req.Labels, Owner: req.Owner,
+	f := jam.UnitFields{Title: req.Title, Body: req.Body, Priority: req.Priority, Labels: req.Labels, Pages: pageIDs(req.Pages), Owner: req.Owner,
 		Lane: jam.UnitLane(req.Lane), Status: jam.UnitStatus(req.Status)}
 	var err error
 	if f.Parent, err = h.unitID(c, "parent", req.Parent); err != nil {
@@ -368,6 +368,16 @@ func (h *handler) editOf(c workCaller, u jam.UnitState, f WorkEditFields) (jam.U
 			d.Labels = &l
 		}
 	}
+	if f.Pages != nil || len(f.AddPages) > 0 || len(f.RemovePages) > 0 {
+		var whole *[]string
+		if f.Pages != nil {
+			ids := pageIDs(*f.Pages)
+			whole = &ids
+		}
+		if p := editedList(u.Pages, whole, pageIDs(f.AddPages), pageIDs(f.RemovePages)); !slices.Equal(p, u.Pages) {
+			d.Pages = &p
+		}
+	}
 	if f.Priority != nil && *f.Priority != u.Priority {
 		d.Priority = f.Priority
 	}
@@ -379,6 +389,18 @@ func (h *handler) editOf(c workCaller, u jam.UnitState, f WorkEditFields) (jam.U
 		d.Lane = &lane
 	}
 	return d, nil
+}
+
+// pageIDs are ids, each trimmed, without the empty ones and repeats; nil
+// for none.
+func pageIDs(ids []string) []string {
+	var out []string
+	for _, id := range ids {
+		if id = strings.TrimSpace(id); id != "" && !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 // editedList is cur, or whole when given, with add appended (each not in it
@@ -455,11 +477,11 @@ func (h *handler) postNote(u jam.UnitState, c workCaller, id, body string) jam.U
 // listItems is item_list: proj's units that match the query's status (one,
 // or several comma-separated), lane (none for none), parent (a key in a
 // project c sees), owner,
-// label (each one given), and text (in the key or the title), newest first,
+// label (each one given), page (a page id its pages name), and text (in the key or the title), newest first,
 // at most workListMax.
 func (h *handler) listItems(w http.ResponseWriter, r *http.Request, c workCaller, proj jam.Project) {
 	q := r.URL.Query()
-	f := jam.UnitFilter{Project: proj.ID, Owner: q.Get("owner"), Labels: q["label"]}
+	f := jam.UnitFilter{Project: proj.ID, Owner: q.Get("owner"), Labels: q["label"], Page: strings.TrimSpace(q.Get("page"))}
 	for s := range strings.SplitSeq(q.Get("status"), ",") {
 		if s = strings.TrimSpace(s); s != "" {
 			f.Statuses = append(f.Statuses, jam.UnitStatus(s))
@@ -494,7 +516,7 @@ func (h *handler) listItems(w http.ResponseWriter, r *http.Request, c workCaller
 			continue
 		}
 		it := WorkItem{Key: u.Key(), Title: u.Title, Status: string(u.Status), Priority: u.Priority, Lane: string(u.Lane), Owner: u.Owner,
-			Labels: append([]string{}, u.Labels...)}
+			Labels: append([]string{}, u.Labels...), Pages: append([]string{}, u.Pages...)}
 		if u.Parent != "" {
 			if _, ok := keys[u.Parent]; !ok {
 				keys[u.Parent] = string(u.Parent)

@@ -799,6 +799,9 @@ func (s *PgUnitStore) List(f UnitFilter) []UnitState {
 		}
 		arg("s.state->'labels' @> $%d::jsonb", string(labels))
 	}
+	if f.Page != "" {
+		arg("s.state->'pages' ? $%d", f.Page)
+	}
 	if f.Busy {
 		where = append(where, `(s.state ? 'claim' OR EXISTS (SELECT 1 FROM jsonb_array_elements(s.state->'workers') w WHERE NOT coalesce((w->>'stopped')::boolean, false)))`)
 	}

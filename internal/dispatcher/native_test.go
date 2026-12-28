@@ -2,6 +2,7 @@ package dispatcher
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -145,19 +146,44 @@ func (f *fakeLogs) Recent(u jam.UnitState, n int) []LogEntry {
 	return f.entries[u.ID]
 }
 
-// A native unit's brief holds its key, title, body, and labels, its
+// fakePages titles the pages in titles; an id not in it names no page.
+type fakePages struct {
+	titles map[string]string
+	err    error
+	asked  []string
+}
+
+func (f *fakePages) UnitPages(_ context.Context, project string, ids []string) ([]jam.UnitPage, error) {
+	f.asked = append(f.asked, project)
+	if f.err != nil {
+		return nil, f.err
+	}
+	out := make([]jam.UnitPage, len(ids))
+	for i, id := range ids {
+		out[i].ID = id
+		if t, ok := f.titles[id]; ok {
+			out[i].Folder, out[i].Title = "help", t
+		}
+	}
+	return out, nil
+}
+
+// A native unit's brief holds its key, title, body, labels, and pages (each
+// by its title and id), its
 // parent's key, title, and spec state, and its work log's last 50 entries
 // with authors and times, before the spec section and the protocol.
 func TestNativeBrief(t *testing.T) {
 	rig := newNativeRig(t)
 	p := rig.own(projAcme, jam.UnitFields{Title: "the epic", Status: jam.UnitBacklog})
-	u := rig.own(projAcme, jam.UnitFields{Title: "do the thing", Body: "the body", Parent: p.ID, Labels: []string{"page:help/x", "area:ui"}})
+	u := rig.own(projAcme, jam.UnitFields{Title: "do the thing", Body: "the body", Parent: p.ID, Labels: []string{"idea", "area:ui"}, Pages: []string{"p7", "pgone"}})
 	rig.u.requests = unitSpecs{p.ID: books.Building}
 	logs := &fakeLogs{entries: map[ident.ID][]LogEntry{u.ID: {
 		{Author: "alice", At: time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC), Body: "first, please\nsee the page"},
 		{Author: "j.pm", At: time.Date(2026, 12, 3, 11, 30, 0, 0, time.UTC), Body: "second"},
 	}}}
 	rig.u.SetLogs(logs)
+	pages := &fakePages{titles: map[string]string{"p7": "Signing in"}}
+	rig.u.SetPages(pages)
 	rig.u.SetBriefs(fakeBriefer{text: "## The spec: X"})
 	rig.u.Pass(context.Background())
 
@@ -170,7 +196,8 @@ func TestNativeBrief(t *testing.T) {
 	}
 	want := []string{
 		"# COV-2 — do the thing",
-		"`page:help/x`, `area:ui`",
+		"`idea`, `area:ui`",
+		"**Pages:** Signing in (`p7`), `pgone`",
 		"**Parent:** COV-1 — the epic (its spec is building)",
 		"the body",
 		"- **alice** (2026-12-02T10:00:00Z): first, please\n  see the page",
@@ -190,6 +217,23 @@ func TestNativeBrief(t *testing.T) {
 	if !slices.Equal(logs.n, []int{50}) {
 		t.Fatalf("log entries asked for %v, want 50", logs.n)
 	}
+	if !slices.Equal(pages.asked, []string{string(projAcme)}) {
+		t.Fatalf("pages asked of %v, want the unit's project", pages.asked)
+	}
+}
+
+// A brief whose pages can't be read names each by its id.
+func TestNativeBriefPagesUnread(t *testing.T) {
+	rig := newNativeRig(t)
+	rig.own(projAcme, jam.UnitFields{Title: "docs", Pages: []string{"p7", "p8"}})
+	rig.u.SetPages(&fakePages{err: errors.New("books down")})
+	rig.u.Pass(context.Background())
+	if len(rig.r.specs) != 1 {
+		t.Fatalf("raises = %d, want 1", len(rig.r.specs))
+	}
+	if p := rig.r.specs[0].Prompt; !strings.Contains(p, "**Pages:** `p7`, `p8`") {
+		t.Fatalf("prompt:\n%s", p)
+	}
 }
 
 // Without a log or a parent, the brief is the unit alone.
@@ -201,7 +245,7 @@ func TestNativeBriefBare(t *testing.T) {
 		t.Fatalf("raises = %d, want 1", len(rig.r.specs))
 	}
 	p := rig.r.specs[0].Prompt
-	for _, no := range []string{"**Parent:**", "**Labels:**", "## Work log"} {
+	for _, no := range []string{"**Parent:**", "**Labels:**", "**Pages:**", "## Work log"} {
 		if strings.Contains(p, no) {
 			t.Fatalf("prompt has %q:\n%s", no, p)
 		}
