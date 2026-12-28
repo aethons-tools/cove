@@ -133,6 +133,32 @@ func (k *prKit) addUnit(project ident.ID, key string, log ident.ID, pr string) i
 	return u.ID
 }
 
+// addOwnUnit creates a unit of Jam's own in project with its work log,
+// reports pr for it, then blocks it, as a ticket session that ends while
+// its PR waits for the merge queue leaves it.
+func (k *prKit) addOwnUnit(project ident.ID, log ident.ID, pr string) ident.ID {
+	k.t.Helper()
+	ctx := context.Background()
+	k.units.KeyPrefixes(func(ident.ID) (string, bool) { return "COV", true })
+	u, err := k.units.Create(ctx, project, jam.UnitFields{Title: "Fix the thing", Status: jam.UnitTodo}, "user:ann")
+	if err != nil {
+		k.t.Fatal(err)
+	}
+	k.units.logs[u.ID] = log
+	if _, err := k.units.Append(ctx, u.ID,
+		jam.NewUnitEvent(jam.UnitSourceJam, time.Now(), jam.UnitReportedData{State: jam.ReportInReview, PR: pr}),
+		jam.NewUnitEvent(jam.UnitSourceJam, time.Now(), jam.UnitBlockedData{Session: "ses_1", Reason: "ended"})); err != nil {
+		k.t.Fatal(err)
+	}
+	return u.ID
+}
+
+// status is unit's status.
+func (k *prKit) status(unit ident.ID) jam.UnitStatus {
+	u, _ := k.units.Unit(unit)
+	return u.Status
+}
+
 // watcher is a new PR watcher over the kit's stores, reading acme's units:
 // a fresh one is a restart.
 func (k *prKit) watcher() *prWatcher {
@@ -578,5 +604,64 @@ func TestPRWatcherForgetsAPROutOfScope(t *testing.T) {
 	k.tick()
 	if len(k.w.posted) != 0 {
 		t.Fatalf("posted = %v after #5 left the scope, want none", k.w.posted)
+	}
+}
+
+// A unit of Jam's own moves to done when its PR merges, once, by who merged
+// it, across a re-poll and a restart; a tracker-backed unit is left to its
+// tracker.
+func TestPRWatcherMergeMovesAnOwnUnitToDone(t *testing.T) {
+	k := newPRKit(t)
+	own := k.addOwnUnit(k.acme, k.log.ID, prURL)
+	if got := k.status(own); got != jam.UnitBlocked {
+		t.Fatalf("status = %s, want blocked before the merge", got)
+	}
+	k.tick()
+	if got := k.status(own); got != jam.UnitBlocked {
+		t.Fatalf("status = %s, want blocked while the PR is open", got)
+	}
+	k.gh.AddPull(codehosttest.GHPull{Number: 5, Title: "Fix the thing", Merged: true, MergedBy: codehosttest.GHUser{Login: "ann", ID: 7}})
+	k.tick()
+	k.w = k.watcher()
+	k.tick()
+	if got := k.status(own); got != jam.UnitDone {
+		t.Fatalf("status = %s, want done after the merge", got)
+	}
+	var moves []jam.UnitEvent
+	for _, ev := range k.units.Events(own, 0, 100) {
+		if ev.Kind == jam.KindStatusMoved {
+			moves = append(moves, ev)
+		}
+	}
+	if len(moves) != 1 || moves[0].ID != "pr:acme/app#5:done" || k.ic.PartyOf(ident.ID(moves[0].Actor)).Label != "ann" {
+		t.Fatalf("moves = %+v, want one to done, by ann", moves)
+	}
+	if d := moves[0].Data.(jam.StatusMovedData); d.Status != jam.UnitDone || d.From != jam.UnitBlocked {
+		t.Fatalf("move = %+v, want blocked to done", d)
+	}
+	if got := k.status(k.unit); got != jam.UnitInReview {
+		t.Fatalf("tracker-backed unit's status = %s, want in-review, left to its tracker", got)
+	}
+}
+
+// A crash between moving a unit of Jam's own to done and recording the
+// merge: the next read records the merge and doesn't move the unit again,
+// even when a person moved it on since.
+func TestPRWatcherMergeMovesAnOwnUnitOnce(t *testing.T) {
+	k := newPRKit(t)
+	own := k.addOwnUnit(k.acme, k.log.ID, prURL)
+	k.tick()
+	ctx := context.Background()
+	moved := jam.NewUnitEvent(jam.UnitSourceJam, time.Now(), jam.StatusMovedData{Status: jam.UnitDone, From: jam.UnitBlocked})
+	moved.ID = "pr:acme/app#5:done" // the move the crashed read appended
+	again := jam.NewUnitEvent(jam.UnitSourceJam, time.Now(), jam.StatusMovedData{Status: jam.UnitInProgress, From: jam.UnitDone})
+	if _, err := k.units.Append(ctx, own, moved, again); err != nil {
+		t.Fatal(err)
+	}
+	k.gh.AddPull(codehosttest.GHPull{Number: 5, Title: "Fix the thing", Merged: true, MergedBy: codehosttest.GHUser{Login: "ann", ID: 7}})
+	k.tick()
+	u, _ := k.units.Unit(own)
+	if u.Status != jam.UnitInProgress || u.PRs[0].State != jam.PRMerged {
+		t.Fatalf("status %s, PR %s: want in-progress, as the person moved it, and merged", u.Status, u.PRs[0].State)
 	}
 }

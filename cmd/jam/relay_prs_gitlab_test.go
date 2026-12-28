@@ -530,3 +530,22 @@ func (r *countingMRReader) total() int {
 	}
 	return n
 }
+
+// A merge moves a unit of Jam's own to done on GitLab too, by who merged it.
+func TestPRWatcherGitLabMergeMovesAnOwnUnitToDone(t *testing.T) {
+	k := newGLKit(t)
+	own := k.addOwnUnit(k.acme, k.log.ID, k.url)
+	k.gl.AddMergeRequest(codehosttest.GLMergeRequest{IID: 7, Title: "Fix the thing", State: "merged", By: glBob})
+	k.tick()
+	k.tick()
+	if got := k.status(own); got != jam.UnitDone {
+		t.Fatalf("status = %s, want done after the merge", got)
+	}
+	evs := k.units.Events(own, 0, 100)
+	if i := slices.IndexFunc(evs, func(ev jam.UnitEvent) bool { return ev.ID == "mr:acme/ops/app!7:done" }); i < 0 || k.ic.PartyOf(ident.ID(evs[i].Actor)).Label != "bob" {
+		t.Fatalf("events = %+v, want the move to done, by bob", evs)
+	}
+	if got := k.status(k.unit); got != jam.UnitInReview {
+		t.Fatalf("tracker-backed unit's status = %s, want in-review", got)
+	}
+}
