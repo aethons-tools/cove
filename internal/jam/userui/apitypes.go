@@ -124,6 +124,8 @@ type WorkUnit struct {
 	// Spec is the unit's spec, its change to the project's books
 	// (the architecture book's specs.md); absent = none.
 	Spec *WorkSpec `json:"spec,omitempty"`
+	// Seq is the unit's last event's seq: an edit's seq (WorkEdit.Seq).
+	Seq int64 `json:"seq"`
 }
 
 // WorkSpec is a unit's spec, as its page shows it.
@@ -173,6 +175,76 @@ type UnitCI struct {
 	Failed    []string  `json:"failed"` // the checks, statuses or jobs that failed
 	Link      string    `json:"link"`   // the checks page, or the pipeline; "" = none
 	ChangedAt time.Time `json:"changedAt"`
+}
+
+// WorkCreate is POST /app/user/api/projects/{project}/work (item_create):
+// a new unit in the project (the architecture book's work-units.md#writes).
+// A unit is named by its key or its wrk_ id.
+type WorkCreate struct {
+	Title    string   `json:"title"`
+	Body     string   `json:"body,omitempty"`
+	Parent   string   `json:"parent,omitempty"`
+	Blockers []string `json:"blockers,omitempty"`
+	Priority int      `json:"priority,omitempty"` // 1 (urgent) to 4 (low); 0 = none
+	Labels   []string `json:"labels,omitempty"`
+	Owner    string   `json:"owner,omitempty"`  // user:<name> or session:<name>
+	Lane     string   `json:"lane,omitempty"`   // autonomous | attended; "" = none
+	Status   string   `json:"status,omitempty"` // "" = backlog
+}
+
+// WorkEdit is PATCH /app/user/api/work/{key} (item_edit): one unit.edited
+// with the fields given that differ from the unit's.
+type WorkEdit struct {
+	Fields WorkEditFields `json:"fields"`
+	// ID is the edit's own id: a retry with it appends nothing more; "" =
+	// a fresh one.
+	ID string `json:"id,omitempty"`
+	// Seq is the unit's seq the caller read: the edit appends only while the
+	// unit is still at it, else answers 409; absent = any.
+	Seq *int64 `json:"seq,omitempty"`
+}
+
+// WorkEditFields are the fields an edit sets; an absent one stays as it is.
+// Blockers and labels are whole lists; the add_ and remove_ lists change
+// them in place. An empty parent, owner or lane is none.
+type WorkEditFields struct {
+	Title          *string   `json:"title,omitempty"`
+	Body           *string   `json:"body,omitempty"`
+	Parent         *string   `json:"parent,omitempty"`
+	Blockers       *[]string `json:"blockers,omitempty"`
+	AddBlockers    []string  `json:"add_blockers,omitempty"`
+	RemoveBlockers []string  `json:"remove_blockers,omitempty"`
+	Priority       *int      `json:"priority,omitempty"`
+	Labels         *[]string `json:"labels,omitempty"`
+	AddLabels      []string  `json:"add_labels,omitempty"`
+	RemoveLabels   []string  `json:"remove_labels,omitempty"`
+	Owner          *string   `json:"owner,omitempty"`
+	Lane           *string   `json:"lane,omitempty"`
+}
+
+// WorkMove is POST /app/user/api/work/{key}/status (item_move): a move to
+// status, its note posted to the unit's work log with it.
+type WorkMove struct {
+	Status string `json:"status"`
+	Note   string `json:"note,omitempty"`
+}
+
+// WorkList is GET /app/user/api/projects/{project}/work?status=&lane=&parent=&owner=&label=&text=
+// (item_list): the project's units that match, newest first, at most 200.
+type WorkList struct {
+	Items []WorkItem `json:"items"`
+}
+
+// WorkItem is one unit in a WorkList.
+type WorkItem struct {
+	Key      string   `json:"key"`
+	Title    string   `json:"title"`
+	Status   string   `json:"status"`
+	Priority int      `json:"priority"`
+	Lane     string   `json:"lane"`   // "" = none
+	Owner    string   `json:"owner"`  // "" = none
+	Parent   string   `json:"parent"` // its parent's key; "" = none
+	Labels   []string `json:"labels"`
 }
 
 // WorkEvents is GET /app/user/api/work/{key}/events?after=&limit=: the

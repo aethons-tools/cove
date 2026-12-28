@@ -150,7 +150,7 @@ func (ic *Intercom) lastStatusEvent(u UnitState) (UnitEvent, bool) {
 // and its status isn't one of Jam's own moves coming back.
 func setsStatus(s UnitState, ev UnitEvent) bool {
 	switch d := ev.Data.(type) {
-	case UnitCreatedData, UnitClaimedData, RaiseFailedData, UnitReportedData, UnitBlockedData:
+	case UnitCreatedData, UnitCutoverData, StatusMovedData, UnitClaimedData, RaiseFailedData, UnitReportedData, UnitBlockedData:
 		return true
 	case IssueObservedData:
 		if d.Status == nil || d.Updated.Before(s.Updated) {

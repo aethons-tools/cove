@@ -1039,12 +1039,12 @@ func CheckUnitEvent(s UnitState, ev UnitEvent, c UnitChecks) error {
 			return fmt.Errorf("unit %s: no title: %w", d.Key, ErrUnitRefused)
 		}
 		f := d.UnitFields
-		return checkUnitFields(s.ID, d.Project, c, &d.Parent, &f.Blockers, &f.Priority, &f.Labels, &f.Owner, &f.Lane, &f.Status)
+		return checkUnitFields(s.ID, d.Key, d.Project, c, &d.Parent, &f.Blockers, &f.Priority, &f.Labels, &f.Owner, &f.Lane, &f.Status)
 	case UnitEditedData:
 		if !s.Own() {
 			return refuse("only a unit of Jam's own is edited in Jam; its tracker backs this one")
 		}
-		return checkUnitFields(s.ID, s.Project, c, d.Parent, d.Blockers, d.Priority, d.Labels, d.Owner, d.Lane, nil)
+		return checkUnitFields(s.ID, s.Key(), s.Project, c, d.Parent, d.Blockers, d.Priority, d.Labels, d.Owner, d.Lane, nil)
 	case StatusMovedData:
 		if !s.Own() {
 			return refuse("only a unit of Jam's own is moved in Jam; its tracker backs this one")
@@ -1063,7 +1063,7 @@ func CheckUnitEvent(s UnitState, ev UnitEvent, c UnitChecks) error {
 		}
 		project := cmp.Or(s.Project, d.Project)
 		// Its labels are its issue's, as they were: a limit doesn't refuse them.
-		return checkUnitFields(s.ID, project, c, nil, nil, nil, nil, &d.Owner, &d.Lane, &d.Status)
+		return checkUnitFields(s.ID, s.Key(), project, c, nil, nil, nil, nil, &d.Owner, &d.Lane, &d.Status)
 	case IssueObservedData, IssueGoneData, IssueBackData, UnitMovedData, PushStartedData, PushFailedData:
 		if s.Own() {
 			return refuse("it is Jam's own: no tracker event applies to it (%s)", ev.Kind)
@@ -1073,10 +1073,10 @@ func CheckUnitEvent(s UnitState, ev UnitEvent, c UnitChecks) error {
 }
 
 // checkUnitFields checks the fields a creation or an edit gives (nil: not
-// given) of unit id in project.
-func checkUnitFields(id, project ident.ID, c UnitChecks, parent *ident.ID, blockers *[]ident.ID, priority *int, labels *[]string, owner *string, lane *UnitLane, status *UnitStatus) error {
+// given) of unit id, keyed key, in project.
+func checkUnitFields(id ident.ID, key string, project ident.ID, c UnitChecks, parent *ident.ID, blockers *[]ident.ID, priority *int, labels *[]string, owner *string, lane *UnitLane, status *UnitStatus) error {
 	refuse := func(format string, args ...any) error {
-		return fmt.Errorf("unit %s: %s: %w", id, fmt.Sprintf(format, args...), ErrUnitRefused)
+		return fmt.Errorf("unit %s: %s: %w", cmp.Or(key, string(id)), fmt.Sprintf(format, args...), ErrUnitRefused)
 	}
 	live := func(u ident.ID) (UnitState, bool) {
 		if c.Unit == nil {

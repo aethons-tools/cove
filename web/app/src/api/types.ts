@@ -149,6 +149,10 @@ export interface WorkUnit {
    * (the architecture book's specs.md); absent = none.
    */
   spec?: WorkSpec;
+  /**
+   * Seq is the unit's last event's seq: an edit's seq (WorkEdit.Seq).
+   */
+  seq: number /* int64 */;
 }
 /**
  * WorkSpec is a unit's spec, as its page shows it.
@@ -210,6 +214,86 @@ export interface UnitCI {
   failed: string[]; // the checks, statuses or jobs that failed
   link: string; // the checks page, or the pipeline; "" = none
   changedAt: string;
+}
+/**
+ * WorkCreate is POST /app/user/api/projects/{project}/work (item_create):
+ * a new unit in the project (the architecture book's work-units.md#writes).
+ * A unit is named by its key or its wrk_ id.
+ */
+export interface WorkCreate {
+  title: string;
+  body?: string;
+  parent?: string;
+  blockers?: string[];
+  priority?: number /* int */; // 1 (urgent) to 4 (low); 0 = none
+  labels?: string[];
+  owner?: string; // user:<name> or session:<name>
+  lane?: string; // autonomous | attended; "" = none
+  status?: string; // "" = backlog
+}
+/**
+ * WorkEdit is PATCH /app/user/api/work/{key} (item_edit): one unit.edited
+ * with the fields given that differ from the unit's.
+ */
+export interface WorkEdit {
+  fields: WorkEditFields;
+  /**
+   * ID is the edit's own id: a retry with it appends nothing more; "" =
+   * a fresh one.
+   */
+  id?: string;
+  /**
+   * Seq is the unit's seq the caller read: the edit appends only while the
+   * unit is still at it, else answers 409; absent = any.
+   */
+  seq?: number /* int64 */;
+}
+/**
+ * WorkEditFields are the fields an edit sets; an absent one stays as it is.
+ * Blockers and labels are whole lists; the add_ and remove_ lists change
+ * them in place. An empty parent, owner or lane is none.
+ */
+export interface WorkEditFields {
+  title?: string;
+  body?: string;
+  parent?: string;
+  blockers?: string[];
+  add_blockers?: string[];
+  remove_blockers?: string[];
+  priority?: number /* int */;
+  labels?: string[];
+  add_labels?: string[];
+  remove_labels?: string[];
+  owner?: string;
+  lane?: string;
+}
+/**
+ * WorkMove is POST /app/user/api/work/{key}/status (item_move): a move to
+ * status, its note posted to the unit's work log with it.
+ */
+export interface WorkMove {
+  status: string;
+  note?: string;
+}
+/**
+ * WorkList is GET /app/user/api/projects/{project}/work?status=&lane=&parent=&owner=&label=&text=
+ * (item_list): the project's units that match, newest first, at most 200.
+ */
+export interface WorkList {
+  items: WorkItem[];
+}
+/**
+ * WorkItem is one unit in a WorkList.
+ */
+export interface WorkItem {
+  key: string;
+  title: string;
+  status: string;
+  priority: number /* int */;
+  lane: string; // "" = none
+  owner: string; // "" = none
+  parent: string; // its parent's key; "" = none
+  labels: string[];
 }
 /**
  * WorkEvents is GET /app/user/api/work/{key}/events?after=&limit=: the

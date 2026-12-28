@@ -27,6 +27,7 @@ func (h *handler) workRoutes(mux *http.ServeMux) {
 	// {key...}: a github key, owner/repo#<n>, has a slash; one never ends in
 	// /events, as it ends in #<n>.
 	mux.HandleFunc("GET /app/user/api/work/{key...}", h.apiWork)
+	h.workWriteRoutes(mux)
 }
 
 // apiWork is GET api/work/{key}: the unit of work key in the viewer's
@@ -110,6 +111,9 @@ func (h *handler) heldUnit(p jam.Participant, key string) (jam.UnitState, bool) 
 	if id, err := ident.Parse(key); err == nil && id.Kind() == ident.WorkUnit {
 		return h.d.Units.Unit(id)
 	}
+	if u, ok := h.unitByKey(key); ok && u.Own() && h.inProjects(p, u.Project) {
+		return u, true
+	}
 	var projs []jam.Project
 	for _, name := range p.Projects {
 		if proj, ok := h.d.Store.GetProject(name); ok {
@@ -167,14 +171,13 @@ func (h *handler) inProjects(p jam.Participant, id ident.ID) bool {
 	return false
 }
 
-// unitAnswer is unit st as viewer p sees it. A native unit's key is its id.
+// unitAnswer is unit st as viewer p sees it (a session's: the zero
+// Participant, who may open no session view). Its key is jam.UnitState.Key's.
 // The title falls back to the current worker's issue title.
 func (h *handler) unitAnswer(r *http.Request, p jam.Participant, st jam.UnitState) WorkUnit {
-	u := WorkUnit{ID: string(st.ID), Key: string(st.ID), Title: st.Title, URL: st.URL, Log: string(st.Log),
-		Status: string(st.Status), Gone: string(st.Gone)}
-	if st.Ref != nil {
-		u.Key = st.Ref.Key
-	} else {
+	u := WorkUnit{ID: string(st.ID), Key: st.Key(), Title: st.Title, URL: st.URL, Log: string(st.Log),
+		Status: string(st.Status), Gone: string(st.Gone), Seq: st.Seq}
+	if st.Ref == nil {
 		u.URL = ""
 	}
 	if st.Reported != nil {
