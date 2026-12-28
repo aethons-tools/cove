@@ -1,7 +1,9 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended"],
-  "dependencyDashboard": true,
+  "dependencyDashboard": {
+    "enabled": true
+  },
   "labels": ["dependencies"],
   "description": "Batched to keep CI load down: Renovate runs weekly (any time on Monday, Pacific), rebases a PR only on a conflict, and folds every minor/patch/pin/digest update into one PR (majors and the named groups below stay separate). The ubuntu noble base group runs at any time, outside the weekly schedule: the Ubuntu archive drops a superseded version as soon as its replacement lands, so a pin that waits for a schedule window breaks every base-image build until it moves (COV-991). Security fixes ignore the schedule (Renovate's default).",
   "timezone": "America/Los_Angeles",
