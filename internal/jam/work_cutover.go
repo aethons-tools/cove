@@ -89,21 +89,74 @@ func (r ProjectRequisitioner) TrackerScope() string {
 // ownsUnits reports whether p's units are Jam's own: it has a
 // work.key-prefix and no block that names a tracker.
 func ownsUnits(p Project) bool {
-	return p.Work.KeyPrefix != "" && (p.Requisitioner == nil || !p.Requisitioner.NamesTracker())
+	return p.Work.KeyPrefix != "" && !namesTracker(p)
 }
 
-// cutsOver reports whether the change from was to now cuts the project
-// over: was has a block that names a tracker, and now has a key prefix and
-// no such block.
-func cutsOver(was, now Project) bool {
-	return now.Status != StatusRemoved && was.Requisitioner != nil && was.Requisitioner.NamesTracker() && ownsUnits(now)
+// namesTracker reports whether p has a requisitioner block that names a
+// tracker.
+func namesTracker(p Project) bool {
+	return p.Requisitioner != nil && p.Requisitioner.NamesTracker()
 }
 
-// planCutovers turns each project update that cuts the project over into
-// a cutover, with its units counted, and refuses a cutover whose last
-// resync would fail (its connection's rate limit, or its last read) and a
-// tracker on a project whose units are Jam's own already: a cutover is
-// final.
+// ProjectUnitCounts are a project's units as its cutover is decided on
+// them.
+type ProjectUnitCounts struct {
+	Tracked int // units an issue backs
+	Open    int // of those, the ones neither done nor canceled
+	Own     int // units of Jam's own (cut over, or made in Jam)
+}
+
+// CountProjectUnits counts project's units in units (nil: none).
+func CountProjectUnits(units UnitStore, project ident.ID) ProjectUnitCounts {
+	var c ProjectUnitCounts
+	if units == nil {
+		return c
+	}
+	for _, u := range units.List(UnitFilter{Project: project}) {
+		switch {
+		case u.Own():
+			c.Own++
+		case u.Ref != nil:
+			c.Tracked++
+			if u.Status != UnitDone && u.Status != UnitCanceled {
+				c.Open++
+			}
+		}
+	}
+	return c
+}
+
+// checkWorkChange decides a change of a project from was to now against
+// its units, c (work-cutover.md): it is a cutover when was names a tracker
+// and now has a key prefix and none (only a config apply runs one: byPlan;
+// elsewhere it is refused). It refuses a change that would leave the
+// project's units stranded: a tracker, or no key prefix, for a project
+// whose units are Jam's own (a cutover is final), and a change to a key
+// prefix with no tracker, from a was that names no tracker, while units a
+// tracker backs remain: it would skip the cutover's steps.
+func checkWorkChange(was, now Project, c ProjectUnitCounts, byPlan bool) (cutover bool, err error) {
+	switch {
+	case namesTracker(now) && !namesTracker(was) && (ownsUnits(was) || c.Own > 0):
+		return false, errCutoverFinal(now.Name)
+	case now.Work.KeyPrefix == "" && was.Work.KeyPrefix != "" && c.Own > 0:
+		return false, fmt.Errorf("work.key-prefix: project %s's units are Jam's own (%s-<n>); it keeps its key prefix (work-cutover.md)", now.Name, was.Work.KeyPrefix)
+	case !ownsUnits(now) || ownsUnits(was):
+		return false, nil // the change doesn't make its units Jam's own
+	case namesTracker(was) && byPlan:
+		return true, nil
+	case namesTracker(was):
+		return false, errCutoverByPlan(now.Name)
+	case c.Tracked > 0:
+		return false, fmt.Errorf("project %s still has %d units its tracker backs: put its tracker's requisitioner block back, then set work.key-prefix and drop the tracker in one change, which cuts it over (work-cutover.md)", now.Name, c.Tracked)
+	}
+	return false, nil
+}
+
+// planCutovers decides each project update against its units
+// (checkWorkChange): a cutover becomes the cutover action, with its units
+// counted, refused when its last resync would fail (its connection's rate
+// limit, or its last read; not checked when ready is false, the re-plan
+// after the steps, which read the tracker themselves).
 func (p *planner) planCutovers() {
 	for i := range p.plan.Ops {
 		op := &p.plan.Ops[i]
@@ -112,20 +165,23 @@ func (p *planner) planCutovers() {
 		}
 		was, ok := p.before[op.Name]
 		now := p.m.projects[op.Name]
-		if !ok || was.Status == StatusRemoved {
+		if !ok || was.Status == StatusRemoved || now.Status == StatusRemoved {
 			continue
 		}
-		if ownsUnits(was) && now.Requisitioner != nil && now.Requisitioner.NamesTracker() {
-			p.refuse("%s: %s", op.Path, errCutoverFinal(op.Name))
+		var counts ProjectUnitCounts
+		if f := p.in.Env.ProjectUnits; f != nil {
+			counts = f(was.ID)
+		}
+		cutover, err := checkWorkChange(was, now, counts, true)
+		if err != nil {
+			p.refuse("%s: %s", op.Path, err)
 			continue
 		}
-		if !cutsOver(was, now) {
+		if !cutover {
 			continue
 		}
-		c := CutoverPlan{Project: was.ID, Name: was.Name, Block: *copyRequisitioner(was.Requisitioner), KeyPrefix: now.Work.KeyPrefix}
-		if f := p.in.Env.CutoverUnits; f != nil {
-			c.Units, c.Open = f(was.ID)
-		}
+		c := CutoverPlan{Project: was.ID, Name: was.Name, Block: *copyRequisitioner(was.Requisitioner), KeyPrefix: now.Work.KeyPrefix,
+			Units: counts.Tracked, Open: counts.Open}
 		if f := p.in.Env.CutoverReady; f != nil {
 			if err := f(c.Block.Connection); err != nil {
 				p.refuse("%s: cutover: the last resync of %s would fail: %s", op.Path, c.Tracker(), err)
@@ -134,6 +190,15 @@ func (p *planner) planCutovers() {
 		op.Action, op.Summary = ConfigCutover, c.Summary()
 		p.plan.Cutovers = append(p.plan.Cutovers, c)
 	}
+}
+
+// CheckWorkWrite refuses a console write that changes project p to now
+// (its block, or its work block) when the config plan would refuse it, or
+// would make it a cutover, which only a config apply runs
+// (checkWorkChange). units are the project's units (nil: none).
+func CheckWorkWrite(p, now Project, units UnitStore) error {
+	_, err := checkWorkChange(p, now, CountProjectUnits(units, p.ID), false)
+	return err
 }
 
 // runCutovers runs plan's cutovers through r, in order, each under

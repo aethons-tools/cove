@@ -2992,7 +2992,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			Followed: cfg.followedSource(), UnitKeyProjects: jam.UnitKeyProjects(st, units),
 			// A project's cutover (work-cutover.md): its plan line's counts,
 			// its refusal while the last resync would fail, and its steps.
-			CutoverUnits: cutoverUnits(units), CutoverReady: adapters.cutoverReady,
+			ProjectUnits: func(p ident.ID) jam.ProjectUnitCounts { return jam.CountProjectUnits(units, p) }, CutoverReady: adapters.cutoverReady,
 			Cutover: &cutoverRunner{reqs: reqs, adapters: adapters, units: units, outbox: units, dir: dir,
 				workLog: func(u jam.UnitState) error { _, err := ic.UnitWorkLog(u); return err },
 				owners:  jam.ProjectUnitOwners(st), log: log}}

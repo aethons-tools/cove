@@ -136,9 +136,10 @@ type ConfigEnv struct {
 	// block (work-cutover.md); nil = none run, and the apply only writes
 	// (a scratch store's).
 	Cutover CutoverRunner
-	// CutoverUnits counts a project's units of its tracker, and those
-	// neither done nor canceled, for its cutover's plan line; nil = none.
-	CutoverUnits func(project ident.ID) (units, open int)
+	// ProjectUnits counts a project's units (CountProjectUnits): a change
+	// is a cutover, or refused, by them, and a cutover's plan line counts
+	// them. nil = none.
+	ProjectUnits func(project ident.ID) ProjectUnitCounts
 	// CutoverReady says why the last resync on a tracker connection would
 	// fail now: a rate limit in force, or its last read failed (nil = it
 	// wouldn't). nil = it never would.

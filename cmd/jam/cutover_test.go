@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"slices"
@@ -251,5 +252,55 @@ func TestRequisitionersRunABlockWithNoTracker(t *testing.T) {
 	}
 	if pol, ok := f.set.Policy(p, "impl"); !ok || pol.MaxEphemeral != 1 {
 		t.Fatalf("fallback = %+v, %v", pol, ok)
+	}
+}
+
+// beforeWrite is a units store that runs hook once, just before its first
+// AppendAt: the adapter's import landing between step 5's read and its
+// write.
+type beforeWrite struct {
+	jam.UnitStore
+	hook func()
+}
+
+func (b *beforeWrite) AppendAt(ctx context.Context, unit ident.ID, seq int64, evs ...jam.UnitEvent) (jam.UnitState, error) {
+	b.run()
+	return b.UnitStore.AppendAt(ctx, unit, seq, evs...)
+}
+
+func (b *beforeWrite) Append(ctx context.Context, unit ident.ID, evs ...jam.UnitEvent) (jam.UnitState, error) {
+	b.run()
+	return b.UnitStore.Append(ctx, unit, evs...)
+}
+
+func (b *beforeWrite) run() {
+	if h := b.hook; h != nil {
+		b.hook = nil
+		h()
+	}
+}
+
+// A tracker change the adapter imports while step 5 runs isn't overwritten:
+// the unit's cutover is worked out again from it.
+func TestCutoverKeepsAnImportDuringItsWrites(t *testing.T) {
+	k := newCutoverKit(t)
+	ctx := t.Context()
+	k.trk.put(tracker.Issue{Key: "ACME-1", Title: "one", Status: status.RoleReady, State: "Todo", Labels: []string{"dispatch:go"}})
+	k.reconcile(t)
+	a := k.adapter(t, k.acme)
+	if err := a.engine.Import(ctx); err != nil {
+		t.Fatal(err)
+	}
+	k.runner.units = &beforeWrite{UnitStore: k.units, hook: func() {
+		k.trk.move("ACME-1", status.RoleDone)
+		if err := a.engine.Import(ctx); err != nil {
+			t.Error(err)
+		}
+	}}
+	if _, err := k.runner.Cutover(ctx, k.plan()); err != nil {
+		t.Fatal(err)
+	}
+	if u := k.unit(t, "ACME-1"); !u.Own() || u.Status != jam.UnitDone {
+		t.Fatalf("ACME-1 = own %v, status %q; want Jam's own and done, as the tracker last said", u.Own(), u.Status)
 	}
 }

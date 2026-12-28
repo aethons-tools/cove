@@ -148,12 +148,12 @@ func TestRequisitionerGitLabSharedConnection(t *testing.T) {
 	}
 	f := &RequisitionerFile{Role: "ic", MaxConcurrent: 1, Connection: "gl-acme", GitLab: &kit.GitLabTracker{URL: "https://gl.example.com", Project: "acme/elm",
 		States: kit.StateMap{Ready: "r", InProgress: "p", InReview: "v", NeedsInput: "n", Blocked: "b"}}}
-	err := SetRequisitioner(st, "elm", f, func(string) bool { return true })
+	err := SetRequisitioner(st, "elm", f, func(string) bool { return true }, nil)
 	if err == nil || !strings.Contains(err.Error(), "requisitioner.gitlab.url https://gl.example.com: project acme's GitLab tracker uses connection gl-acme on https://gitlab.com") {
 		t.Fatalf("SetRequisitioner = %v", err)
 	}
 	f.GitLab.URL = "https://gitlab.com"
-	if err := SetRequisitioner(st, "elm", f, func(string) bool { return true }); err != nil {
+	if err := SetRequisitioner(st, "elm", f, func(string) bool { return true }, nil); err != nil {
 		t.Fatalf("SetRequisitioner agreeing = %v", err)
 	}
 }

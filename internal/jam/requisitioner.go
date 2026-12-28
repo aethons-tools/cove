@@ -315,16 +315,18 @@ func gitlabURLConflict(r, o ProjectRequisitioner, other, connName string) error 
 // config plan checks a project.yml block (its own rules, its role,
 // connections and credentials, one tracker per project), and a refusal
 // names the field. credExists says whether a secret store has a
-// credential.
-func SetRequisitioner(store Store, project string, f *RequisitionerFile, credExists func(string) bool) error {
+// credential; units are the project's units, which decide whether the
+// change would cut it over or strand them (CheckWorkWrite; nil: none).
+func SetRequisitioner(store Store, project string, f *RequisitionerFile, credExists func(string) bool, units UnitStore) error {
 	p, ok := store.GetProject(project)
 	if !ok {
 		return fmt.Errorf("%w: %q", ErrProjectNotFound, project)
 	}
-	cutover := p.Work.KeyPrefix != "" && p.Requisitioner != nil && p.Requisitioner.NamesTracker()
 	if f == nil {
-		if cutover {
-			return errCutoverByPlan(p.Name)
+		now := copyProject(p)
+		now.Requisitioner = nil
+		if err := CheckWorkWrite(p, now, units); err != nil {
+			return err
 		}
 		return store.SetProjectRequisitioner(project, nil)
 	}
@@ -345,17 +347,8 @@ func SetRequisitioner(store Store, project string, f *RequisitionerFile, credExi
 	if err := f.normalize(); err != nil {
 		return err
 	}
-	switch {
-	case f.NamesTracker():
-		if p.Requisitioner == nil || !p.Requisitioner.NamesTracker() {
-			if p.Work.KeyPrefix != "" {
-				return errCutoverFinal(p.Name)
-			}
-		}
-	case p.Work.KeyPrefix == "":
+	if !f.NamesTracker() && p.Work.KeyPrefix == "" {
 		return errors.New("requisitioner: set one of linear, github or gitlab; a block that names no tracker needs the project's work.key-prefix (work-cutover.md)")
-	case cutover:
-		return errCutoverByPlan(p.Name)
 	}
 	refs := requisitionerRefs{
 		hasRole: func(proj Project, role string) bool {
@@ -378,6 +371,11 @@ func SetRequisitioner(store Store, project string, f *RequisitionerFile, credExi
 		return err
 	}
 	if err := refs.check(p, *r); err != nil {
+		return err
+	}
+	now := copyProject(p)
+	now.Requisitioner = r
+	if err := CheckWorkWrite(p, now, units); err != nil {
 		return err
 	}
 	for _, n := range store.ListProjects() {

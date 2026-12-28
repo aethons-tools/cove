@@ -228,21 +228,48 @@ func (c *cutoverRunner) convert(ctx context.Context, p jam.CutoverPlan) (int, er
 		project ident.ID // the project a unit with none takes
 	}{{own, ""}, {blockers, p.Project}} {
 		for _, u := range set.units {
-			if u.Own() {
+			own, err := c.convertOne(ctx, u, prefixes, owner, set.project)
+			if err != nil {
+				return n, err
+			}
+			if own {
 				n++
-				continue
 			}
-			if u.Ref == nil {
-				continue // no issue backs it: nothing to convert
-			}
-			ev := jam.NewUnitEvent(jam.UnitSourceJam, c.clock(), jam.CutoverOf(u, prefixes, owner, set.project))
-			if _, err := c.units.Append(ctx, u.ID, ev); err != nil {
-				return n, fmt.Errorf("unit %s: %w", u.Key(), err)
-			}
-			n++
 		}
 	}
 	return n, nil
+}
+
+// cutoverTries bounds how often a unit's unit.cutover is written again
+// because its unit moved since it was read.
+const cutoverTries = 10
+
+// convertOne appends u's unit.cutover, from its state as read: written at
+// that state's seq, so an import that lands meanwhile (the adapter still
+// reads the tracker) is never overwritten. The unit is read again and its
+// cutover worked out anew when it moved. It reports whether u is Jam's own
+// after it (false: no issue backs it).
+func (c *cutoverRunner) convertOne(ctx context.Context, u jam.UnitState, prefixes jam.LabelPrefixes, owner func(string) string, project ident.ID) (bool, error) {
+	for try := 1; ; try++ {
+		switch {
+		case u.Own():
+			return true, nil
+		case u.Ref == nil:
+			return false, nil // no issue backs it: nothing to convert
+		}
+		ev := jam.NewUnitEvent(jam.UnitSourceJam, c.clock(), jam.CutoverOf(u, prefixes, owner, project))
+		_, err := c.units.AppendAt(ctx, u.ID, u.Seq, ev)
+		if err == nil {
+			return true, nil
+		}
+		if !errors.Is(err, jam.ErrUnitMoved) || try == cutoverTries {
+			return false, fmt.Errorf("unit %s: %w", u.Key(), err)
+		}
+		var ok bool
+		if u, ok = c.units.Unit(u.ID); !ok {
+			return false, fmt.Errorf("unit %s: gone from the store", u.Key())
+		}
+	}
 }
 
 // labelPrefixes is a tracker block's label prefixes.
@@ -256,21 +283,4 @@ func labelPrefixes(r jam.ProjectRequisitioner) jam.LabelPrefixes {
 		return jam.LabelPrefixes{Dispatch: r.GitLab.DispatchLabelPrefix, Class: r.GitLab.ClassLabelPrefix}
 	}
 	return jam.LabelPrefixes{}
-}
-
-// cutoverUnits counts project's units an issue backs, and those neither
-// done nor canceled (ConfigEnv.CutoverUnits).
-func cutoverUnits(units jam.UnitStore) func(project ident.ID) (int, int) {
-	return func(project ident.ID) (n, open int) {
-		for _, u := range units.List(jam.UnitFilter{Project: project}) {
-			if u.Ref == nil {
-				continue
-			}
-			n++
-			if u.Status != jam.UnitDone && u.Status != jam.UnitCanceled {
-				open++
-			}
-		}
-		return n, open
-	}
 }

@@ -203,6 +203,7 @@ func (b *ConfigBranches) Unchanged(ws *ConfigWorkspace) bool {
 func (b *ConfigBranches) planEnv() ConfigEnv {
 	env := b.Env
 	env.Follower, env.Conditions = nil, nil
+	env.Cutover, env.CutoverReady, env.ProjectUnits = nil, nil, nil // a scratch store has no units, and runs no cutover
 	return env
 }
 
