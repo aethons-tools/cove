@@ -1,6 +1,7 @@
 package adminui_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"reflect"
@@ -408,4 +409,63 @@ func TestProjectBooksAPI(t *testing.T) {
 		t.Errorf("cleared = %+v", cleared)
 	}
 	wantErr(t, apiDo(t, h, "PUT", "/app/admin/api/projects/gone/books", adminui.ProjectBooksSave{}, nil), 404, "not_found")
+}
+
+func TestProjectWorkAPI(t *testing.T) {
+	seed := newStore(t)
+	mustCreateProject(t, seed, "acme")
+	mustCreateProject(t, seed, "web")
+	units := jam.NewMemUnitStore(nil, nil)
+	if _, err := units.CreateRef(context.Background(), "prj_acme", &jam.UnitRef{Connection: "linear", Key: "COV-41", Issue: "uuid-41"}, false); err != nil {
+		t.Fatal(err)
+	}
+	unitKeys := func(prefix string) []string { // web's units have keys WEB-<n>
+		if prefix == "WEB" {
+			return []string{"web"}
+		}
+		return nil
+	}
+	e := editOn(t, editSetup{seed: seed, unitKeys: unitKeys, opts: []adminui.Option{adminui.WithUnits(units)}})
+	h := e.H
+	const path = "/app/admin/api/projects/acme/work"
+	var d adminui.ProjectDetail
+	apiDo(t, h, "GET", "/app/admin/api/projects/acme", nil, &d)
+	if d.KeyPrefix != "" || d.NextKey != "" {
+		t.Fatalf("before = %q, %q", d.KeyPrefix, d.NextKey)
+	}
+	if rec := apiDo(t, h, "PUT", path, adminui.ProjectWorkSave{KeyPrefix: "COV"}, &d); rec.Code != 200 {
+		t.Fatalf("put = %d %s", rec.Code, rec.Body)
+	}
+	if d.KeyPrefix != "COV" || d.NextKey != "COV-42" {
+		t.Errorf("after = %q, %q; want COV, COV-42 (after the unit COV-41)", d.KeyPrefix, d.NextKey)
+	}
+	if p, _ := e.Store().GetProject("acme"); p.Work.KeyPrefix != "COV" {
+		t.Errorf("stored = %+v", p.Work)
+	}
+	// Each refusal is at keyPrefix, and changes nothing.
+	for _, bad := range []string{"cov", "1COV", "ABCDEFGHIJK", "WEB"} {
+		rec := apiDo(t, h, "PUT", path, adminui.ProjectWorkSave{KeyPrefix: bad}, nil)
+		var ae adminui.APIError
+		if rec.Code != 400 || json.Unmarshal(rec.Body.Bytes(), &ae) != nil || len(ae.Errors) != 1 || ae.Errors[0].Field != "keyPrefix" {
+			t.Errorf("%s: got %d %s", bad, rec.Code, rec.Body)
+		}
+	}
+	rec := apiDo(t, h, "PUT", "/app/admin/api/projects/web/work", adminui.ProjectWorkSave{KeyPrefix: "COV"}, nil)
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "project acme has key prefix COV") {
+		t.Errorf("another project's prefix: got %d %s", rec.Code, rec.Body)
+	}
+	if p, _ := e.Store().GetProject("acme"); p.Work.KeyPrefix != "COV" {
+		t.Errorf("after refusals = %+v", p.Work)
+	}
+	var cleared adminui.ProjectDetail
+	apiDo(t, h, "PUT", path, adminui.ProjectWorkSave{}, &cleared)
+	if cleared.KeyPrefix != "" || cleared.NextKey != "" {
+		t.Errorf("cleared = %+v", cleared)
+	}
+	wantErr(t, apiDo(t, h, "PUT", "/app/admin/api/projects/gone/work", adminui.ProjectWorkSave{}, nil), 404, "not_found")
+	// Off a branch the config is read-only.
+	live, store := adminHandler(t)
+	mustCreateProject(t, store, "acme")
+	rec = apiDo(t, live, "PUT", path, adminui.ProjectWorkSave{KeyPrefix: "COV"}, nil)
+	wantNoRepo(t, rec.Code, rec.Body.Bytes())
 }

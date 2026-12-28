@@ -395,16 +395,7 @@ func (m *MemUnitStore) Create(_ context.Context, project ident.ID, f UnitFields,
 		m.mu.Unlock()
 		return UnitState{}, err
 	}
-	var n int64
-	for _, u := range m.units {
-		n = max(n, unitKeyNumber(u.state.Key(), prefix))
-		if r := u.state.issueRef(); r != nil {
-			n = max(n, unitKeyNumber(r.Key, prefix))
-		}
-	}
-	for k := range m.aliases {
-		n = max(n, unitKeyNumber(k.key, prefix))
-	}
+	n := m.keyPrefixUseLocked(prefix).Last
 	now := m.now()
 	id := ident.New(ident.WorkUnit)
 	d := UnitCreatedData{Project: project, Key: fmt.Sprintf("%s-%d", prefix, n+1), UnitFields: f}
@@ -424,6 +415,39 @@ func (m *MemUnitStore) Create(_ context.Context, project ident.ID, f UnitFields,
 	m.mu.Unlock()
 	m.publish(sig)
 	return st.Clone(), nil
+}
+
+// KeyPrefixUse implements UnitStore.
+func (m *MemUnitStore) KeyPrefixUse(prefix string) KeyPrefixUse {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.keyPrefixUseLocked(prefix)
+}
+
+// keyPrefixUseLocked is KeyPrefixUse for a caller holding m.mu.
+func (m *MemUnitStore) keyPrefixUseLocked(prefix string) KeyPrefixUse {
+	var use KeyPrefixUse
+	add := func(u *memUnit, key string) {
+		if n := unitKeyNumber(key, prefix); n > 0 {
+			use.Last = max(use.Last, n)
+			if !slices.Contains(use.Projects, u.state.Project) {
+				use.Projects = append(use.Projects, u.state.Project)
+			}
+		}
+	}
+	for _, u := range m.units {
+		add(u, u.state.Key())
+		if r := u.state.issueRef(); r != nil {
+			add(u, r.Key)
+		}
+	}
+	for k, id := range m.aliases {
+		if u, ok := m.units[id]; ok {
+			add(u, k.key)
+		}
+	}
+	slices.Sort(use.Projects)
+	return use
 }
 
 // projectKeyPrefix is project's key-prefix by prefixes.

@@ -659,6 +659,7 @@ type ProjectFile struct {
 	// warns about it.
 	TeamSite ignoredKey `yaml:"team-site,omitempty"`
 	Books    *BooksFile `yaml:"books,omitempty"`
+	Work     *WorkFile  `yaml:"work,omitempty"`
 	// BooksImporters and BooksCopies say the file has the retired
 	// books.importers and books.copies, kept apart from Books so a block
 	// holding only them is no block.
@@ -747,6 +748,12 @@ func normalizeRepos(repos []RepoFile) error {
 		seen[k] = true
 	}
 	return nil
+}
+
+// WorkFile is project.yml's work (ProjectWork). That no other project's
+// units have keys with its prefix is the plan's check (checkWork).
+type WorkFile struct {
+	KeyPrefix string `yaml:"key-prefix,omitempty"`
 }
 
 // BooksFile is project.yml's books (ProjectBooks): roles and users by
@@ -969,6 +976,16 @@ func (f *ProjectFile) normalize() error {
 			return err
 		}
 		f.Books = b
+	}
+	if f.Work != nil {
+		prefix, err := normalizeKeyPrefix(f.Work.KeyPrefix)
+		if err != nil {
+			return err
+		}
+		f.Work = nil // a block with no prefix is no block
+		if prefix != "" {
+			f.Work = &WorkFile{KeyPrefix: prefix}
+		}
 	}
 	if f.Requisitioner != nil {
 		return f.Requisitioner.normalize()

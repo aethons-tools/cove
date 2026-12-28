@@ -399,6 +399,27 @@ func testUnitStoreNative(t *testing.T, newStore func(pub UnitPublisher) unitStor
 		return st, prj, aet
 	}
 
+	t.Run("KeyPrefixUse names the projects whose units' keys have the prefix", func(t *testing.T) {
+		m, prj, aet := fixture(t, nil)
+		if use := m.KeyPrefixUse("COV"); use.Projects != nil || use.Last != 0 {
+			t.Fatalf("empty store: %+v", use)
+		}
+		if _, err := m.CreateRef(ctx, aet, &UnitRef{Connection: "linear", Key: "COV-41", Issue: "uuid-41"}, false); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.Create(ctx, prj, UnitFields{Title: "First"}, "user:ann"); err != nil {
+			t.Fatal(err)
+		}
+		want := []ident.ID{prj, aet}
+		slices.Sort(want)
+		if use := m.KeyPrefixUse("COV"); !slices.Equal(use.Projects, want) || use.Last != 42 {
+			t.Fatalf("KeyPrefixUse(COV) = %+v; want %v, 42", use, want)
+		}
+		if use := m.KeyPrefixUse("CO"); use.Projects != nil || use.Last != 0 {
+			t.Fatalf("KeyPrefixUse(CO) = %+v; want none", use)
+		}
+	})
+
 	t.Run("Create mints the project's next key and checks the unit", func(t *testing.T) {
 		sigs := &unitSignals{}
 		m, prj, aet := fixture(t, sigs)

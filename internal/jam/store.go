@@ -160,6 +160,10 @@ type Store interface {
 	// CheckProjectBooks is the error SetProjectBooks would refuse b with,
 	// without writing it.
 	CheckProjectBooks(project string, b ProjectBooks) error
+	// SetProjectWork replaces project's work block: its key prefix ("" =
+	// none), which no other project has. Whether another project's units
+	// have keys with it is CheckKeyPrefix's.
+	SetProjectWork(project string, w ProjectWork) error
 	// SetProjectRequisitioner replaces project's requisitioner block (nil
 	// removes it), unchecked: SetRequisitioner checks it first.
 	SetProjectRequisitioner(project string, r *ProjectRequisitioner) error

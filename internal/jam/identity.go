@@ -483,9 +483,9 @@ type Project struct {
 	Books ProjectBooks `json:"books,omitzero"`
 }
 
-// ProjectWork is a project's work block: KeyPrefix is the prefix of the keys
-// it mints for new units ("" = it can't create units). Only the status view
-// reads it so far; COV-1054 owns its shape and wires it into config.
+// ProjectWork is a project's work block (projects.md, "The work block"):
+// KeyPrefix is the prefix of the keys UnitStore.Create mints for its units;
+// "" = none, and it can't create units.
 type ProjectWork struct {
 	KeyPrefix string `json:"key_prefix,omitempty"`
 }

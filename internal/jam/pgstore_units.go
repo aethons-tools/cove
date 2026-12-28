@@ -701,6 +701,33 @@ func (s *PgUnitStore) UnitByRef(connection, key string) (UnitState, bool) {
 	return s.unitWhere("UnitByRef", `u.id = (SELECT unit_id FROM unit_aliases WHERE connection = $1 AND key = $2)`, connection, key)
 }
 
+// KeyPrefixUse implements UnitStore: by the units' keys (their key_number)
+// and their aliases.
+func (s *PgUnitStore) KeyPrefixUse(prefix string) KeyPrefixUse {
+	var use KeyPrefixUse
+	rows, err := s.pool.Query(context.Background(), `SELECT p, max(n) FROM (
+			SELECT project_id AS p, key_number AS n FROM units WHERE key LIKE $1 || '-%' AND key_number IS NOT NULL
+			UNION ALL
+			SELECT u.project_id, substring(a.key from '^' || $1 || '-([1-9][0-9]{0,17})$')::bigint
+			FROM unit_aliases a JOIN units u ON u.id = a.unit_id WHERE a.key ~ ('^' || $1 || '-[1-9][0-9]{0,17}$')
+		) k GROUP BY p ORDER BY p`, prefix)
+	if err == nil {
+		var p *string
+		var n int64
+		_, err = pgx.ForEachRow(rows, []any{&p, &n}, func() error {
+			if p != nil {
+				use.Projects = append(use.Projects, ident.ID(*p))
+			}
+			use.Last = max(use.Last, n)
+			return nil
+		})
+	}
+	if err != nil {
+		s.log.Error("pgstore: units: read failed", "op", "KeyPrefixUse", "err", err)
+	}
+	return use
+}
+
 // UnitByKey implements UnitStore: by a unit's key, then by a key a unit's
 // ref held before (the newest unit's, should two connections hold it).
 func (s *PgUnitStore) UnitByKey(key string) (UnitState, bool) {

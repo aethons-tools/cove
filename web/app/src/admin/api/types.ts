@@ -452,6 +452,20 @@ export interface ProjectDetail {
   reviewer: string;
   approvers: string[];
   roleNames: string[];
+  /**
+   * KeyPrefix is project.yml's work.key-prefix ("" = none); NextKey the
+   * key the project's next unit takes ("" without a prefix, or with no
+   * units store to count from).
+   */
+  keyPrefix: string;
+  nextKey: string;
+}
+/**
+ * ProjectWorkSave is PUT .../work's body: the key prefix ("" clears it). A
+ * refusal names the problem at keyPrefix.
+ */
+export interface ProjectWorkSave {
+  keyPrefix: string;
 }
 /**
  * ProjectBooksSave is PUT .../books's body: every books setting, each

@@ -406,6 +406,17 @@ type ProjectDetail struct {
 	Reviewer  string   `json:"reviewer"`
 	Approvers []string `json:"approvers"`
 	RoleNames []string `json:"roleNames"`
+	// KeyPrefix is project.yml's work.key-prefix ("" = none); NextKey the
+	// key the project's next unit takes ("" without a prefix, or with no
+	// units store to count from).
+	KeyPrefix string `json:"keyPrefix"`
+	NextKey   string `json:"nextKey"`
+}
+
+// ProjectWorkSave is PUT .../work's body: the key prefix ("" clears it). A
+// refusal names the problem at keyPrefix.
+type ProjectWorkSave struct {
+	KeyPrefix string `json:"keyPrefix"`
 }
 
 // ProjectBooksSave is PUT .../books's body: every books setting, each
