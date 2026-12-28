@@ -41,7 +41,7 @@ type BookConfig struct {
 }
 
 // label is a book.yml's label: empty, or a prefix ending in / with nothing a
-// district's glob reads as a pattern (the book catalog's rule).
+// glob reads as a pattern (the book catalog's rule).
 var label = regexp.MustCompile(`^(?:[^\s*?[\\]+/)?$`)
 
 // ParseBookConfig reads a book.yml, as the book catalog reads it: it

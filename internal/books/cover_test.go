@@ -76,12 +76,15 @@ func TestCoverFollowsTheNav(t *testing.T) {
 
 // The glob migration: each district's globs become the ids of the pages they
 // match, in the pages' (nav) order, each with its title as a comment, after
-// the ids it named already; a map with no glob is left alone.
+// the ids it named already; a bare label shaped like an id (notes) is a glob,
+// an unknown id that matches no label stays, globs that match nothing stay
+// as a comment, and a map with no glob is left alone.
 func TestMapGlobsToIDs(t *testing.T) {
-	pages := []books.GlobPage{{ID: "p3", Label: "arch/b", Title: "B"}, {ID: "p1", Label: "arch/a", Title: "A"}, {ID: "p2", Label: "help/x", Title: "X"}}
+	pages := []books.GlobPage{{ID: "p3", Label: "arch/b", Title: "B"}, {ID: "p1", Label: "arch/a", Title: "A"}, {ID: "p2", Label: "help/x", Title: "X"}, {ID: "p4", Label: "notes", Title: "Notes"}}
+	known := map[string]bool{"p1": true, "p2": true, "p3": true, "p4": true, "n9": true}
 	yml := "# The map.\ntitle: T\ndistricts:\n  - id: a # first\n    name: A\n    at: [0, 0]\n    size: [1, 1]\n    pages:\n      - n9 # kept\n      - arch/*\n      - arch/a\n" +
-		"  - {id: b, name: B, at: [0, 0], size: [1, 1], pages: ['help/*', 'none/*']}\n  - {id: c, name: C, at: [0, 0], size: [1, 1], pages: ['none/*']}\n  - {id: d, name: D, at: [0, 0], size: [1, 1]}\nlinks: [[a, b]]\n"
-	out, changed, err := books.MapGlobsToIDs([]byte(yml), pages)
+		"  - {id: b, name: B, at: [0, 0], size: [1, 1], pages: ['help/*', 'none/*', notes, n77]}\n  - {id: c, name: C, at: [0, 0], size: [1, 1], pages: ['none/*']}\n  - {id: d, name: D, at: [0, 0], size: [1, 1]}\nlinks: [[a, b]]\n"
+	out, changed, err := books.MapGlobsToIDs([]byte(yml), pages, known)
 	if err != nil || !changed {
 		t.Fatalf("MapGlobsToIDs = %v, %v", changed, err)
 	}
@@ -100,9 +103,17 @@ districts:
     name: B
     at: [0, 0]
     size: [1, 1]
+    # no page matched the old globs none/*
     pages:
+      - n77
       - p2 # X
-  - {id: c, name: C, at: [0, 0], size: [1, 1], pages: []}
+      - p4 # Notes
+  - id: c
+    name: C
+    at: [0, 0]
+    size: [1, 1]
+    # no page matched the old globs none/*
+    pages: []
   - {id: d, name: D, at: [0, 0], size: [1, 1]}
 links: [[a, b]]
 `
@@ -113,7 +124,7 @@ links: [[a, b]]
 	if len(fs) > 0 || !reflect.DeepEqual(m.Districts[0].Pages, []string{"n9", "p3", "p1"}) {
 		t.Errorf("parsed = %+v, %+v", m, fs)
 	}
-	if out, changed, err := books.MapGlobsToIDs(out, pages); changed || out != nil || err != nil {
+	if out, changed, err := books.MapGlobsToIDs(out, pages, known); changed || out != nil || err != nil {
 		t.Errorf("second run = %q, %v, %v; want no change", out, changed, err)
 	}
 }

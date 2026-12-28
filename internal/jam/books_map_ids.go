@@ -7,6 +7,7 @@ import (
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/books/tree"
+	"github.com/aethons-tools/cove/internal/metafore/status"
 )
 
 // mapGlobsToIDs turns the page-label globs of project's map into the ids of
@@ -24,6 +25,9 @@ func mapGlobsToIDs(ctx context.Context, trees books.TreeStore, marks books.Store
 	if err != nil {
 		return false, err
 	}
+	if !slices.ContainsFunc(m.Map.Districts, func(d status.District) bool { return len(d.Pages) > 0 }) {
+		return false, nil // nothing to turn into ids: skip reading the trees
+	}
 	var snap TreeSnap
 	err = trees.ViewTree(ctx, project, func(r books.TreeReader) error {
 		var err error
@@ -33,7 +37,16 @@ func mapGlobsToIDs(ctx context.Context, trees books.TreeStore, marks books.Store
 	if err != nil {
 		return false, err
 	}
-	yml, changed, err := books.MapGlobsToIDs(m.YAML, snap.navOrder())
+	known := map[string]bool{}
+	for id, pg := range snap.AsIs {
+		if pg != nil {
+			known[id] = true
+		}
+	}
+	for _, nav := range snap.Navs() {
+		tree.AddNavIDs(known, nav)
+	}
+	yml, changed, err := books.MapGlobsToIDs(m.YAML, snap.navOrder(), known)
 	if err != nil || !changed {
 		return false, err
 	}

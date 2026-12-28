@@ -60,6 +60,30 @@ func TestSwitchRemainingTurnsMapGlobsIntoIDs(t *testing.T) {
 	}
 }
 
+// A switch to the block model turns the globs of a map the project already
+// had into ids at once.
+func TestSwitchTurnsMapGlobsIntoIDs(t *testing.T) {
+	f := newSwitchFixture(t, switchReq)
+	ctx := context.Background()
+	id := string(f.project.ID)
+	yml := "title: T\ndistricts:\n  - {id: a, name: A, at: [0, 0], size: [1, 1], pages: ['*', '*/*']}\n"
+	if _, err := f.books.SetMap(ctx, id, []byte(yml), 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.sw.Switch(ctx, "acme", true); err != nil {
+		t.Fatal(err)
+	}
+	rev, _ := f.books.AsIsRevision(ctx, id)
+	pages, _ := f.books.TreePagesAt(ctx, id, rev)
+	m, err := f.books.Map(ctx, id)
+	if err != nil || len(pages) != 1 {
+		t.Fatalf("map = %+v, %v; pages = %+v", m, err, pages)
+	}
+	if got := m.Map.Districts[0].Pages; !reflect.DeepEqual(got, []string{pages[0].ID}) {
+		t.Errorf("district a's pages = %v; want [%s]\n%s", got, pages[0].ID, m.YAML)
+	}
+}
+
 // navOrder lists the pages in each book's nav, then those no nav lists.
 func TestNavOrder(t *testing.T) {
 	s := TreeSnap{
