@@ -56,6 +56,8 @@ func TestMarksToTreeBooks(t *testing.T) {
 		"start.md":        "# Start\n",
 		"usage/run.md":    "# Run\n",
 		"change.md":       "# Change\n",
+		"ops/secret.md":   "# Secret\n",
+		"opsy.md":         "# Opsy\n",
 	})
 	set.Books = append(set.Books, books.BookFiles{
 		Book:  books.Book{Name: "architecture", Folder: "architecture", Label: "arch/", Config: []byte("name: architecture\ntitle: Architecture\nlabel: arch/\n")},
@@ -74,6 +76,13 @@ func TestMarksToTreeBooks(t *testing.T) {
 	}}
 	if len(ts.Books) != 2 || !reflect.DeepEqual(ts.Books[1], want) {
 		t.Errorf("books = %+v\nwant %+v", ts.Books, want)
+	}
+	// internal_areas: [ops] marks the pages under ops/ internal: true.
+	if p := pageAt(t, ts, "help", "ops/secret.md"); !p.Internal() {
+		t.Errorf("ops/secret.md front = %+v, want internal: true", p.Front)
+	}
+	if p := pageAt(t, ts, "help", "opsy.md"); p.Internal() || len(p.Front) != 0 {
+		t.Errorf("opsy.md front = %+v, want none", p.Front)
 	}
 	if ts.Books[0].Folder != "architecture" || ts.Books[0].Label != "arch/" {
 		t.Errorf("books not sorted by folder or lost the label: %+v", ts.Books[0])

@@ -5,6 +5,7 @@ package jam
 import (
 	"context"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/aethons-tools/cove/internal/books"
@@ -129,12 +130,25 @@ func TestPgBooksInternalPagesMigration(t *testing.T) {
 		page("p3", "opsy.md"),
 		page("p4", "start.md"),
 		page("p5", "hr/a.md"),
+		page("p6", "b.md", tree.Field{Key: "internal", Value: "no"}),
 	}
+	yes := "true"
+	req := books.TreeRequest{ID: "COV-1", Title: "One", Base: 1, State: books.Approved, Version: 1, Edits: []tree.Edit{
+		{Op: tree.OpAddPage, Page: "p9", Book: "help", Path: "ops/new.md", Content: page("p9", "ops/new.md").Doc},
+		{Op: tree.OpMovePage, Page: "p6", Path: "hr/b.md"},
+		{Op: tree.OpMovePage, Page: "p4", Path: "ops/start.md"},
+		{Op: tree.OpMovePage, Page: "p1", Path: "ops/run2.md"},
+		{Op: tree.OpMovePage, Page: "p3", Path: "opsy2.md"},
+		{Op: tree.OpAddPage, Page: "p9", Book: "help", Path: "ops/new2.md", Content: page("p9", "ops/new.md").Doc},
+	}}
+	closed := books.TreeRequest{ID: "COV-2", Title: "Two", Base: 1, State: books.Applied, Version: 1, Edits: []tree.Edit{
+		{Op: tree.OpAddPage, Page: "p8", Book: "help", Path: "ops/old.md", Content: page("p8", "ops/old.md").Doc},
+	}}
 	bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help", Public: true}}
 	if _, err := bs.Replace(ctx, prj, books.Set{Commit: "c1"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := bs.SwitchToTree(ctx, prj, bk, pages, nil, nil); err != nil {
+	if err := bs.SwitchToTree(ctx, prj, bk, pages, nil, []books.TreeRequest{req, closed}); err != nil {
 		t.Fatal(err)
 	}
 	// Run the migration as an upgrade does, on a book with areas.
@@ -157,6 +171,7 @@ func TestPgBooksInternalPagesMigration(t *testing.T) {
 		"p3": nil,
 		"p4": nil,
 		"p5": {{Key: "internal", Value: "true"}},
+		"p6": {{Key: "internal", Value: "no"}},
 	}
 	check := func(what string, got []tree.Page) {
 		t.Helper()
@@ -185,6 +200,29 @@ func TestPgBooksInternalPagesMigration(t *testing.T) {
 		check("at its revision", got)
 		if b, err := r.TreeBooks(ctx, prj); err != nil || len(b) != 1 || !b[0].Public {
 			t.Errorf("books = %+v, %v", b, err)
+		}
+		// COV-1 adds p9 under ops and moves p6 and p4 into areas: each gets
+		// one front edit, p6's with the base Apply expects; p1 is internal
+		// already, and p3 moves to no area. COV-2 is closed.
+		front := func(id string) tree.Edit {
+			return tree.Edit{Op: tree.OpFront, Page: id, Field: "internal", Value: &yes}
+		}
+		p6 := tree.FillBase(tree.Pages{"p6": &pages[5]}, front("p6"))
+		if p6.Base == "" {
+			t.Fatal("p6's front edit has no base")
+		}
+		for _, c := range []struct {
+			id   string
+			want []tree.Edit
+		}{{"COV-1", append(slices.Clone(req.Edits), front("p9"), p6, front("p4"))}, {"COV-2", closed.Edits}} {
+			got, err := r.TreeRequest(ctx, prj, c.id)
+			if err != nil {
+				return err
+			}
+			// As JSON: a reloaded attr number is a float64.
+			if gj, wj := mustJSON(t, got.Edits), mustJSON(t, c.want); string(gj) != string(wj) {
+				t.Errorf("%s edits = %s\nwant %s", c.id, gj, wj)
+			}
 		}
 		return nil
 	})

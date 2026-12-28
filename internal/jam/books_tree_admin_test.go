@@ -126,6 +126,11 @@ func TestAdminPutBook(t *testing.T) {
 	if !got.Public || got.Name != "help" || got.Title != "Help" || got.Label != "help/" || len(got.Nav) != 1 || got.Nav[0].ID != navID {
 		t.Fatalf("a public-only put changed other settings: %+v", got)
 	}
+	for _, body := range []map[string]any{{"internalAreas": []string{"ops"}}, {"INTERNALAREAS": []string{}}} {
+		if code := adminCall(t, "PUT", url, body, nil); code != 400 {
+			t.Errorf("%v = %d, want 400: internalAreas is gone", body, code)
+		}
+	}
 	if code := adminCall(t, "PUT", ts.URL+"/admin/books/acme/books/new", BookPut{Name: s("new")}, nil); code != 422 {
 		t.Fatalf("new book with no title: %d, want 422", code)
 	}

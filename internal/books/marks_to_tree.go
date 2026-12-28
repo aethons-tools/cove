@@ -8,6 +8,7 @@ import (
 
 	"github.com/aethons-tools/cove/internal/books/anchors"
 	"github.com/aethons-tools/cove/internal/books/tree"
+	"gopkg.in/yaml.v3"
 )
 
 // TreeSet is a project's books as MarksToTree gives them, what SwitchToTree stores.
@@ -113,7 +114,91 @@ func MarksToTree(set Set, ids tree.IDs) (TreeSet, []tree.Problem) {
 	reqs, found2 := requestsToTree(set, out, ids)
 	out.Requests = reqs
 	problems = append(problems, found2...)
+
+	// 8. Team-only areas: book.yml's internal_areas become internal: true on
+	// the pages (books.md, "Pages without paths"). Last, so the round trip
+	// and the requests' edits see the pages as written.
+	areas := map[string][]string{}
+	for _, b := range bookFiles {
+		areas[b.Folder] = internalAreas(b.Book)
+	}
+	markInternal(&out, areas)
 	return out, problems
+}
+
+// internalAreas is book.yml's internal_areas: the folders of the book's
+// team-only pages, which the block model marks on each page instead.
+func internalAreas(b Book) []string {
+	var y struct {
+		Areas []string `yaml:"internal_areas"`
+	}
+	_ = yaml.Unmarshal(b.Config, &y)
+	return y.Areas
+}
+
+// inArea reports whether page path p is under one of areas.
+func inArea(p string, areas []string) bool {
+	for _, a := range areas {
+		a = strings.Trim(a, "/")
+		if a != "" && strings.HasPrefix(p, a+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// markInternal sets internal: true in the front matter of each page of ts
+// under one of its book's areas (by folder), and gives each open request
+// that adds a page under one, or moves a page there, a front edit setting
+// internal: true on it after its edits.
+func markInternal(ts *TreeSet, areas map[string][]string) {
+	byID := tree.Pages{}
+	for i := range ts.Pages {
+		p := &ts.Pages[i]
+		if inArea(p.Path, areas[p.Book]) {
+			p.Front = setInternal(p.Front)
+		}
+		byID[p.ID] = p
+	}
+	for i := range ts.Requests {
+		r := &ts.Requests[i]
+		if !r.State.Open() {
+			continue
+		}
+		done := map[string]bool{}
+		var extra []tree.Edit
+		for _, e := range r.Edits {
+			if e.Op != tree.OpAddPage && e.Op != tree.OpMovePage || done[e.Page] {
+				continue
+			}
+			book := e.Book
+			if book == "" && byID[e.Page] != nil {
+				book = byID[e.Page].Book
+			}
+			if !inArea(e.Path, areas[book]) || e.Op == tree.OpMovePage && (byID[e.Page] == nil || byID[e.Page].Internal()) {
+				continue
+			}
+			done[e.Page] = true
+			v := "true"
+			f := tree.Edit{Op: tree.OpFront, Page: e.Page, Field: "internal", Value: &v}
+			if e.Op == tree.OpMovePage {
+				f = tree.FillBase(byID, f)
+			}
+			extra = append(extra, f)
+		}
+		r.Edits = append(r.Edits, extra...)
+	}
+}
+
+// setInternal is front with internal: true: an internal field is set where
+// it is, else the field is added last.
+func setInternal(front []tree.Field) []tree.Field {
+	out := slices.Clone(front)
+	if i := slices.IndexFunc(out, func(f tree.Field) bool { return f.Key == "internal" }); i >= 0 {
+		out[i].Value = "true"
+		return out
+	}
+	return append(out, tree.Field{Key: "internal", Value: "true"})
 }
 
 // pageText is one as-is page's text: the source of a tree page.
