@@ -1718,41 +1718,23 @@ export interface ProjectDispatch {
   tickets: DispatchTicket[]; // its ticket agents now running
   jamWide?: DispatchJamWide; // null: no runtime.dispatch.max-concurrent
   /**
-   * Connections and Roles are the form's options: the live tracker
-   * connections (linear, github) and the project's roles.
+   * Connections and Roles are the form's options: the live github and
+   * gitlab connections, for pull-requests, and the project's roles.
    */
   connections: DispatchConnection[];
   roles: string[];
 }
 /**
  * DispatchConfig is project.yml's requisitioner block, flattened for the
- * page: Team for a Linear tracker, Repo for a GitHub one.
+ * page.
  */
 export interface DispatchConfig {
-  connection: string;
-  connectionKind: string; // linear, github or gitlab
-  team: string;
-  repo: string;
   role: string;
   maxConcurrent: number /* int */;
   pollInterval: string; // "" = the default, DefaultPoll
   defaultPoll: string;
-  pullRequests: string; // "" = none set
-  dispatchLabel: string;
-  classLabel: string;
-  states: DispatchStates;
-}
-/**
- * DispatchStates maps a ticket's lifecycle to the tracker's state names
- * (Linear) or status labels (GitHub; done closes the issue).
- */
-export interface DispatchStates {
-  ready: string;
-  inProgress: string;
-  inReview: string;
-  needsInput: string;
-  blocked: string;
-  done: string;
+  pullRequests: string; // "" = none set: no PR watcher
+  gitlabUrl: string; // a gitlab pull-requests connection's instance; "" = gitlab.com
 }
 /**
  * DispatchStatus is how serve runs a project's Requisitioner. A field
@@ -1794,33 +1776,14 @@ export interface DispatchConnection {
 }
 /**
  * DispatchSave is a Dispatch write (PUT …/requisitioner). A field left out
- * keeps its saved value — or, setting dispatch up, its default; one sent
- * empty clears it. Team is read for a Linear connection, Repo for a GitHub
- * one.
+ * keeps its saved value; one sent empty clears it.
  */
 export interface DispatchSave {
-  connection?: string;
-  team?: string;
-  repo?: string;
   role?: string;
   maxConcurrent?: number /* int */;
   pollInterval?: string;
   pullRequests?: string;
-  dispatchLabel?: string;
-  classLabel?: string;
-  states?: DispatchStatesSave;
-}
-/**
- * DispatchStatesSave is DispatchSave's states: a state left out keeps its
- * saved value.
- */
-export interface DispatchStatesSave {
-  ready?: string;
-  inProgress?: string;
-  inReview?: string;
-  needsInput?: string;
-  blocked?: string;
-  done?: string;
+  gitlabUrl?: string;
 }
 /**
  * CredentialsResponse is GET /app/admin/api/credentials

@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
-	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/logging"
 	"github.com/aethons-tools/cove/internal/tracker"
 )
@@ -31,16 +30,16 @@ type Client struct {
 	http           *http.Client
 	token          string
 	team           string
-	prefix         string       // class label prefix
-	dispatchPrefix string       // dispatch label prefix (gates which issues are raised)
-	states         kit.StateMap // role → configured state name
+	prefix         string           // class label prefix
+	dispatchPrefix string           // dispatch label prefix (gates which issues are raised)
+	states         tracker.StateMap // role → configured state name
 	stateID        map[scheduler.Role]string
 	gate           *tracker.Gate // the connection's rate-limit gate; nil: none (SetGate)
 }
 
 // New constructs a Client for the team lt names and resolves its state names
 // to ids up front. A tracker with no team is an error, not a query for "".
-func New(lt kit.LinearTracker, token string, httpc *http.Client) (*Client, error) {
+func New(lt tracker.Linear, token string, httpc *http.Client) (*Client, error) {
 	if lt.Team == "" {
 		return nil, fmt.Errorf("linear: no linear tracker configured (empty team)")
 	}

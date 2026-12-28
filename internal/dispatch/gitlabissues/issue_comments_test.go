@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/aethons-tools/cove/internal/dispatch/gitlabissues"
-	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/tracker"
 	"github.com/aethons-tools/cove/internal/tracker/trackertest"
 )
@@ -28,7 +27,7 @@ func TestAdapterIssueComments(t *testing.T) {
 	mux.HandleFunc("GET /api/v4/users/8", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, `{"bot":true}`) })
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	c, err := gitlabissues.NewJam(kit.GitLabTracker{URL: srv.URL, Project: "grp/proj", States: trackertest.GitHubStates()}, trackertest.Token, srv.Client())
+	c, err := gitlabissues.NewJam(tracker.GitLab{URL: srv.URL, Project: "grp/proj", States: trackertest.GitHubStates()}, trackertest.Token, srv.Client())
 	if err != nil {
 		t.Fatal(err)
 	}

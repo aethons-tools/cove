@@ -959,16 +959,12 @@ func (p *planner) resolveRequisitioner(f *RequisitionerFile) (*ProjectRequisitio
 // checkRequisitioners checks every live project's requisitioner block
 // against the planned state — changed or not, so a role, connection or
 // credential the block needs can't go from under it: its role is a role of
-// the project; its connections are live, of the right kind, with
-// credentials a secret store has; no two projects name the same tracker;
-// blocks whose GitLab trackers share a connection agree on its gitlab.url;
-// and the serve config's deprecated runtime.requisitioner doesn't set the
-// same project's.
+// the project; its pull-requests connection is live, of the right kind,
+// with credentials a secret store has; and blocks that share a gitlab
+// pull-requests connection agree on its gitlab-url.
 func (p *planner) checkRequisitioners() {
 	refs := p.reqRefs()
-	claimed := map[string]string{}   // TrackerRef → project
-	gitlabs := map[ident.ID]string{} // a GitLab tracker's connection → the first project using it
-	prURLs := map[ident.ID]prURL{}   // a gitlab pull-requests connection of a block with no tracker → its first gitlab-url
+	prURLs := map[ident.ID]prURL{} // a gitlab pull-requests connection → its first gitlab-url
 	for _, n := range slices.Sorted(maps.Keys(p.m.projects)) {
 		proj := p.m.projects[n]
 		r := proj.Requisitioner
@@ -979,28 +975,9 @@ func (p *planner) checkRequisitioners() {
 		if err := refs.check(proj, *r); err != nil {
 			p.refuse("%s: %s", path, err)
 		}
-		if !r.NamesTracker() {
-			if err := prGitLabURLConflict(*r, n, prURLs); err != nil {
-				p.refuse("%s: %s", path, err)
-			}
-			continue
+		if err := prGitLabURLConflict(*r, n, prURLs); err != nil {
+			p.refuse("%s: %s", path, err)
 		}
-		ref := r.TrackerRef()
-		if other, ok := claimed[ref]; ok {
-			p.refuse("%s: %s", path, trackerClaimed(*r, other))
-			continue
-		}
-		claimed[ref] = n
-		if r.GitLab == nil {
-			continue
-		}
-		if other, ok := gitlabs[r.Connection]; ok {
-			if err := gitlabURLConflict(*r, *p.m.projects[other].Requisitioner, other, p.m.connections[r.Connection].Name); err != nil {
-				p.refuse("%s: %s", path, err)
-			}
-			continue
-		}
-		gitlabs[r.Connection] = n
 	}
 }
 

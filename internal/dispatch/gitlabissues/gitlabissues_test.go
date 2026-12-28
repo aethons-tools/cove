@@ -11,7 +11,6 @@ import (
 
 	"github.com/aethons-tools/cove/internal/dispatch/gitlabissues"
 	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
-	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/logging"
 	"github.com/aethons-tools/cove/internal/ticketkey"
 	"github.com/aethons-tools/cove/internal/tracker"
@@ -39,17 +38,17 @@ func listReady(t *testing.T, gl *trackertest.GitLab) []scheduler.Issue {
 
 func TestNewJamRefuses(t *testing.T) {
 	for name, tc := range map[string]struct {
-		gt    kit.GitLabTracker
+		gt    tracker.GitLab
 		token string
 	}{
-		"empty token":       {kit.GitLabTracker{Project: "acme/board"}, ""},
-		"no project":        {kit.GitLabTracker{}, "tok"},
-		"one segment":       {kit.GitLabTracker{Project: "board"}, "tok"},
-		"dot segment":       {kit.GitLabTracker{Project: "acme/../board"}, "tok"},
-		"not http(s)":       {kit.GitLabTracker{URL: "ftp://gl.example.com", Project: "acme/board"}, "tok"},
-		"no host in url":    {kit.GitLabTracker{URL: "https://", Project: "acme/board"}, "tok"},
-		"url with password": {kit.GitLabTracker{URL: "ftp://u:hunter2@gl.example.com", Project: "acme/board"}, "tok"},
-		"https userinfo":    {kit.GitLabTracker{URL: "https://u:hunter2@gl.example.com", Project: "acme/board"}, "tok"},
+		"empty token":       {tracker.GitLab{Project: "acme/board"}, ""},
+		"no project":        {tracker.GitLab{}, "tok"},
+		"one segment":       {tracker.GitLab{Project: "board"}, "tok"},
+		"dot segment":       {tracker.GitLab{Project: "acme/../board"}, "tok"},
+		"not http(s)":       {tracker.GitLab{URL: "ftp://gl.example.com", Project: "acme/board"}, "tok"},
+		"no host in url":    {tracker.GitLab{URL: "https://", Project: "acme/board"}, "tok"},
+		"url with password": {tracker.GitLab{URL: "ftp://u:hunter2@gl.example.com", Project: "acme/board"}, "tok"},
+		"https userinfo":    {tracker.GitLab{URL: "https://u:hunter2@gl.example.com", Project: "acme/board"}, "tok"},
 	} {
 		_, err := gitlabissues.NewJam(tc.gt, tc.token, nil)
 		if err == nil {

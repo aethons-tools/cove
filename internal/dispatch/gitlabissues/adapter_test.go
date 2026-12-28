@@ -17,7 +17,6 @@ import (
 	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
-	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/ticketkey"
 	"github.com/aethons-tools/cove/internal/tracker"
@@ -53,7 +52,7 @@ func (r *recorder) take() []string {
 func adapter(t *testing.T, gl *trackertest.GitLab, gate *tracker.Gate) (*gitlabissues.Adapter, *recorder) {
 	t.Helper()
 	rec := &recorder{rt: http.DefaultTransport}
-	c, err := gitlabissues.NewJam(kit.GitLabTracker{URL: gl.URL(), Project: gl.Project, States: trackertest.GitHubStates()},
+	c, err := gitlabissues.NewJam(tracker.GitLab{URL: gl.URL(), Project: gl.Project, States: trackertest.GitHubStates()},
 		trackertest.Token, &http.Client{Transport: rec})
 	if err != nil {
 		t.Fatalf("NewJam: %v", err)
@@ -614,7 +613,7 @@ func issue3s(t *testing.T) *gitlabissues.Adapter {
 	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	c, err := gitlabissues.NewJam(kit.GitLabTracker{URL: srv.URL, Project: "grp/proj", States: trackertest.GitHubStates()}, trackertest.Token, srv.Client())
+	c, err := gitlabissues.NewJam(tracker.GitLab{URL: srv.URL, Project: "grp/proj", States: trackertest.GitHubStates()}, trackertest.Token, srv.Client())
 	if err != nil {
 		t.Fatalf("NewJam: %v", err)
 	}

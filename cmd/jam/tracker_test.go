@@ -17,7 +17,6 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam"
-	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/relay"
 	"github.com/aethons-tools/cove/internal/runner"
@@ -28,16 +27,16 @@ import (
 
 func TestOpenTrackerPicksTheBlock(t *testing.T) {
 	gh := trackertest.NewGitHub(t, "acme/board", "jam-bot")
-	trk, err := openTracker(&requisitionerConfig{GitHub: &kit.GitHubTracker{Repo: "acme/board", States: trackertest.GitHubStates()}}, trackertest.Token, gh.HTTPClient())
+	trk, err := openTracker(jam.ProjectRequisitioner{GitHub: &tracker.GitHub{Repo: "acme/board", States: trackertest.GitHubStates()}}, trackertest.Token, gh.HTTPClient())
 	if _, ok := trk.(*githubissues.Client); err != nil || !ok {
 		t.Fatalf("github block → %T, %v", trk, err)
 	}
 	lin := trackertest.NewLinear(t, "ACME", "Jam")
-	trk, err = openTracker(&requisitionerConfig{Linear: &kit.LinearTracker{Team: "ACME", States: trackertest.LinearStates()}}, trackertest.Token, lin.HTTPClient())
+	trk, err = openTracker(jam.ProjectRequisitioner{Linear: &tracker.Linear{Team: "ACME", States: trackertest.LinearStates()}}, trackertest.Token, lin.HTTPClient())
 	if _, ok := trk.(*linear.Client); err != nil || !ok {
 		t.Fatalf("linear block → %T, %v", trk, err)
 	}
-	if trk, err := openTracker(&requisitionerConfig{GitHub: &kit.GitHubTracker{Repo: "bad"}}, "tok", nil); err == nil || trk != nil {
+	if trk, err := openTracker(jam.ProjectRequisitioner{GitHub: &tracker.GitHub{Repo: "bad"}}, "tok", nil); err == nil || trk != nil {
 		t.Fatalf("a failed open = %v (%T); want a nil interface and an error", err, trk)
 	}
 }
@@ -47,14 +46,14 @@ func TestOpenTrackerOpensGitLab(t *testing.T) {
 	gl := trackertest.NewGitLab(t, "acme/sub/board", "jam-bot")
 	b := glBlock()
 	b.URL, b.Project = gl.URL(), "acme/sub/board"
-	trk, err := openTracker(&requisitionerConfig{GitLab: b}, trackertest.Token, nil)
+	trk, err := openTracker(jam.ProjectRequisitioner{GitLab: b}, trackertest.Token, nil)
 	if _, ok := trk.(*gitlabissues.Client); err != nil || !ok {
 		t.Fatalf("gitlab block → %T, %v", trk, err)
 	}
 	if self, err := trk.Viewer(context.Background()); err != nil || self != "jam-bot" {
 		t.Fatalf("Viewer = %q, %v; want jam-bot from the fake", self, err)
 	}
-	if trk, err := openTracker(&requisitionerConfig{GitLab: glBlock()}, "", nil); err == nil || trk != nil {
+	if trk, err := openTracker(jam.ProjectRequisitioner{GitLab: glBlock()}, "", nil); err == nil || trk != nil {
 		t.Fatalf("a failed open = %v (%T); want a nil interface and an error", err, trk)
 	}
 }
@@ -62,7 +61,7 @@ func TestOpenTrackerOpensGitLab(t *testing.T) {
 // F6: a requisitioner with neither block is a soft error, never a nil
 // dereference.
 func TestOpenTrackerNoBlockIsAnError(t *testing.T) {
-	trk, err := openTracker(&requisitionerConfig{}, "tok", nil)
+	trk, err := openTracker(jam.ProjectRequisitioner{}, "tok", nil)
 	if err == nil || trk != nil || !strings.Contains(err.Error(), "no linear tracker configured") {
 		t.Fatalf("openTracker(no block) = %v (%T); want a nil interface and the no-tracker error", err, trk)
 	}
@@ -558,4 +557,9 @@ func TestTrackerSelfGitLabRetriesAndRouteDropsSelfAndBots(t *testing.T) {
 			t.Errorf("%s note routed", name)
 		}
 	}
+}
+
+func glBlock() *tracker.GitLab {
+	return &tracker.GitLab{Project: "acme/board", States: tracker.StateMap{Ready: "status::ready", InProgress: "status::in-progress",
+		InReview: "status::in-review", NeedsInput: "status::needs-input", Blocked: "status::blocked"}}
 }

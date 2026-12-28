@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
-	"github.com/aethons-tools/cove/internal/kit"
+	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 // rtFunc is a fake http.RoundTripper returning canned responses per request.
@@ -23,11 +23,11 @@ func jsonResp(body string) *http.Response {
 	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}
 }
 
-func testCfg() kit.LinearTracker {
-	return kit.LinearTracker{
+func testCfg() tracker.Linear {
+	return tracker.Linear{
 		Team:             "AET",
 		ClassLabelPrefix: "class:",
-		States: kit.StateMap{
+		States: tracker.StateMap{
 			Ready: "Todo", InProgress: "In Progress", InReview: "In Review",
 			Done: "Done", NeedsInput: "Needs Input", Blocked: "Backlog",
 		},
@@ -56,7 +56,7 @@ func newTestClient(t *testing.T, rt rtFunc) *Client {
 // never a panic or a query for team "".
 func TestNewRejectsZeroTracker(t *testing.T) {
 	called := false
-	_, err := New(kit.LinearTracker{}, "tok", &http.Client{Transport: rtFunc(func(r *http.Request) (*http.Response, error) {
+	_, err := New(tracker.Linear{}, "tok", &http.Client{Transport: rtFunc(func(r *http.Request) (*http.Response, error) {
 		called = true
 		return jsonResp(statesResponse), nil
 	})})

@@ -18,7 +18,6 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam"
-	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/signal"
 	"github.com/aethons-tools/cove/internal/tracker"
 )
@@ -42,8 +41,7 @@ type requisitionerStore interface {
 type trackerOpener func(project string, r jam.ProjectRequisitioner) (jam.Connection, tracker.Tracker, error)
 
 // requisitionerSet runs one Requisitioner per project with a requisitioner
-// block (requisitioner.md), the deprecated runtime.requisitioner block
-// counting as its project's. reconcile keeps it in step with the store: it
+// block (requisitioner.md). reconcile keeps it in step with the store: it
 // starts a project's Requisitioner when its block appears, has it use a
 // changed block from its next pass, and stops it when the block, its project
 // or the role it raises goes. A stopped one's tracker stays in the lookup,
@@ -96,10 +94,6 @@ type requisitionerSet struct {
 	// no-op, passing by hand).
 	run func(ctx context.Context, d *dispatcher.Units)
 	log *slog.Logger
-	// legacy is the runtime.requisitioner block's project tracker, opened by
-	// serve at start (nil: none): a block reconcile neither reads from the
-	// store nor reopens.
-	legacy *projectTracker
 
 	mu      sync.Mutex
 	running map[string]*projectRequisitioner // by project id
@@ -176,7 +170,7 @@ func (s *requisitionerSet) Kick() {
 }
 
 // blocks is every requisitioner block to run, by project id: each live
-// project's, and the legacy one while its project is live. A block whose
+// project's. A block whose
 // role isn't in its project is left out: its Requisitioner claims nothing
 // it couldn't raise.
 func (s *requisitionerSet) blocks() map[string]jam.ProjectRequisitioner {
@@ -191,11 +185,6 @@ func (s *requisitionerSet) blocks() map[string]jam.ProjectRequisitioner {
 			key = p.Name
 		}
 		out[key] = *p.Requisitioner
-	}
-	if s.legacy != nil {
-		if p, ok := s.store.GetProject(s.legacy.project); ok && p.Status != jam.StatusRemoved {
-			out[s.legacy.project] = s.legacy.config
-		}
 	}
 	noRole := map[string]string{}
 	for project, cfg := range out {
@@ -299,8 +288,6 @@ func (s *requisitionerSet) apply(ctx context.Context, project string, cfg jam.Pr
 	}
 	opened := false // pt's tracker is new: its relays start on it
 	switch {
-	case s.legacy != nil && project == s.legacy.project:
-		pt, opened = *s.legacy, r == nil
 	case r != nil && sameTracker(r.pt.config, cfg):
 		pt.conn, pt.tracker = r.pt.conn, r.pt.tracker
 	default:
@@ -541,8 +528,8 @@ func sameTracker(a, b jam.ProjectRequisitioner) bool {
 }
 
 // serveTrackerOpener is serve's trackerOpener: it resolves the block's
-// connection and credential (and its webhook-cred into the lookup), as
-// serve does for runtime.requisitioner, and opens the tracker.
+// connection and credential (and its webhook-cred into the lookup), and
+// opens the tracker.
 func serveTrackerOpener(st jam.Store, lookup *trackerLookup, demanded func(string) bool, creds jam.CredResolver, gates *tracker.Gates) trackerOpener {
 	return func(project string, r jam.ProjectRequisitioner) (jam.Connection, tracker.Tracker, error) {
 		kind := r.TrackerKind()
@@ -569,7 +556,7 @@ func serveTrackerOpener(st jam.Store, lookup *trackerLookup, demanded func(strin
 			}
 		}
 		setTrackerRepo(conn.ID, r.GitHub, r.GitLab)
-		trk, err := openTracker(&requisitionerConfig{Linear: r.Linear, GitHub: r.GitHub, GitLab: r.GitLab}, tok, nil)
+		trk, err := openTracker(r, tok, nil)
 		if err != nil {
 			return jam.Connection{}, nil, err
 		}
@@ -581,7 +568,7 @@ func serveTrackerOpener(st jam.Store, lookup *trackerLookup, demanded func(strin
 // setTrackerRepo records the repo (github) or project (gitlab) tracker
 // connection conn is on: only its issues are deliverable, so other repos'
 // and projects' keys are refused. A linear tracker records nothing.
-func setTrackerRepo(conn ident.ID, gh *kit.GitHubTracker, gl *kit.GitLabTracker) {
+func setTrackerRepo(conn ident.ID, gh *tracker.GitHub, gl *tracker.GitLab) {
 	switch {
 	case gh != nil:
 		jam.SetTrackerRepo(conn, strings.TrimSpace(gh.Repo))

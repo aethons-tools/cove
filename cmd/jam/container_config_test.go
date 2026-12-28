@@ -35,7 +35,7 @@ func loadContainerExample(t *testing.T, mutate func(string) string) (serveConfig
 		return cfg, fmt.Errorf("unknown serve config keys: %v", unknown)
 	}
 	for _, v := range []func() error{
-		cfg.validateAdminExposure, cfg.validateRequisitioner,
+		cfg.validateAdminExposure, cfg.validateDispatch,
 		cfg.validateStorage, cfg.validateStorePostgres, cfg.validateDiscord,
 		cfg.validatePush, cfg.validateSignalHub, cfg.validateDisplayName, cfg.validateWake, cfg.validateMetrics,
 		cfg.validateSSH, cfg.validateKits, cfg.validateBlobs, cfg.validatePreviews,

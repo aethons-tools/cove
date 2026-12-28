@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/dispatch/githubissues"
-	"github.com/aethons-tools/cove/internal/kit"
+	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 // GHIssue is one issue (or pull request) in the fake repo.
@@ -114,8 +114,8 @@ type GitHub struct {
 }
 
 // GitHubStates is the status-label map the fake's client is built with.
-func GitHubStates() kit.StateMap {
-	return kit.StateMap{Ready: "status:ready", InProgress: "status:in-progress", InReview: "status:in-review",
+func GitHubStates() tracker.StateMap {
+	return tracker.StateMap{Ready: "status:ready", InProgress: "status:in-progress", InReview: "status:in-review",
 		NeedsInput: "status:needs-input", Blocked: "status:blocked"}
 }
 
@@ -132,7 +132,7 @@ func (g *GitHub) HTTPClient() *http.Client { return Rewrite(g.srv) }
 // Client is Jam's GitHub client against the fake.
 func (g *GitHub) Client(t testing.TB) *githubissues.Client {
 	t.Helper()
-	c, err := githubissues.NewJam(kit.GitHubTracker{Repo: g.Repo, ClassLabelPrefix: "class:", DispatchLabelPrefix: "dispatch:", States: GitHubStates()}, Token, g.HTTPClient())
+	c, err := githubissues.NewJam(tracker.GitHub{Repo: g.Repo, ClassLabelPrefix: "class:", DispatchLabelPrefix: "dispatch:", States: GitHubStates()}, Token, g.HTTPClient())
 	if err != nil {
 		t.Fatalf("githubissues.NewJam: %v", err)
 	}

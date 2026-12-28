@@ -18,10 +18,10 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam/modelspec"
 	"github.com/aethons-tools/cove/internal/jam/sessionctx"
-	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/kittree"
 	"github.com/aethons-tools/cove/internal/kittree/kittreetest"
 	"github.com/aethons-tools/cove/internal/studio"
+	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 // fakeLauncher is a scripted Launcher for hermetic supervisor tests.
@@ -2343,7 +2343,7 @@ func TestSetAlarmOn(t *testing.T) {
 	*now = time.Date(2026, 10, 5, 12, 0, 0, 0, time.UTC)
 	p, _ := store.GetProject("default")
 	if err := store.SetProjectRequisitioner("default", &ProjectRequisitioner{Role: "te", Connection: "conn-linear", PullRequests: "conn-gh",
-		Linear: &kit.LinearTracker{Team: "COV"}}); err != nil {
+		Linear: &tracker.Linear{Team: "COV"}}); err != nil {
 		t.Fatal(err)
 	}
 	mine, err := store.CreateChannel(Channel{ID: ident.New(ident.Channel), ProjectID: p.ID, Kind: SourceRoom, Key: "ops", Label: "ops", Status: StatusLive})
@@ -2475,7 +2475,7 @@ func TestSetAlarmOnGitHubScope(t *testing.T) {
 		t.Fatalf("no Requisitioner: err = %v", err)
 	}
 	if err := store.SetProjectRequisitioner("default", &ProjectRequisitioner{Role: "te", Connection: "conn-gh",
-		GitHub: &kit.GitHubTracker{Repo: "Aethons-Tools/Cove"}}); err != nil {
+		GitHub: &tracker.GitHub{Repo: "Aethons-Tools/Cove"}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := sup.SetAlarm("w1", "pr", "@hourly", "", "", []string{"github:aethons-tools/cove#1"}); err != nil {

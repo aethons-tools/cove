@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/ticketkey"
+	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 // serverTransport sends every request to srv whatever its URL's host, so the
@@ -26,8 +26,8 @@ func (s serverTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return http.DefaultTransport.RoundTrip(r)
 }
 
-func jamTracker() kit.GitHubTracker {
-	return kit.GitHubTracker{Repo: "acme/board", ClassLabelPrefix: "class:", States: testStates()}
+func jamTracker() tracker.GitHub {
+	return tracker.GitHub{Repo: "acme/board", ClassLabelPrefix: "class:", States: testStates()}
 }
 
 func newJamClientToken(t *testing.T, h http.Handler, token string) *Client {

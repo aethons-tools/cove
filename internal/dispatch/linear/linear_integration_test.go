@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aethons-tools/cove/internal/kit"
+	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 //	TestLive hits real Linear. Run with: LINEAR_TOKEN=… LINEAR_TEAM=AET \
@@ -19,9 +19,9 @@ func TestLive(t *testing.T) {
 	if token == "" || team == "" {
 		t.Skip("set LINEAR_TOKEN and LINEAR_TEAM to run the live smoke test")
 	}
-	cfg := kit.LinearTracker{
+	cfg := tracker.Linear{
 		Team: team, ClassLabelPrefix: "class:",
-		States: kit.StateMap{Ready: "Todo", InProgress: "In Progress", InReview: "In Review", Done: "Done", NeedsInput: "Needs Input", Blocked: "Backlog"},
+		States: tracker.StateMap{Ready: "Todo", InProgress: "In Progress", InReview: "In Review", Done: "Done", NeedsInput: "Needs Input", Blocked: "Backlog"},
 	}
 	c, err := New(cfg, token, http.DefaultClient)
 	if err != nil {

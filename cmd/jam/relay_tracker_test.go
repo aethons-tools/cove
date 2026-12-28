@@ -21,9 +21,9 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam"
-	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/relay"
 	"github.com/aethons-tools/cove/internal/ticketkey"
+	"github.com/aethons-tools/cove/internal/tracker"
 	"github.com/aethons-tools/cove/internal/tracker/trackertest"
 )
 
@@ -581,7 +581,7 @@ func TestDeliverMissingTicketIsPermanentAndEgressAdvances(t *testing.T) {
 				})
 				srv := httptest.NewServer(mux)
 				t.Cleanup(srv.Close)
-				gh, err := githubissues.NewJam(kit.GitHubTracker{Repo: "acme/board", States: trackertest.GitHubStates()}, trackertest.Token, trackertest.Rewrite(srv))
+				gh, err := githubissues.NewJam(tracker.GitHub{Repo: "acme/board", States: trackertest.GitHubStates()}, trackertest.Token, trackertest.Rewrite(srv))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -639,7 +639,7 @@ func TestDeliverMissingTicketIsPermanentAndEgressAdvances(t *testing.T) {
 	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	gh, err := githubissues.NewJam(kit.GitHubTracker{Repo: "acme/board", States: trackertest.GitHubStates()}, trackertest.Token, trackertest.Rewrite(srv))
+	gh, err := githubissues.NewJam(tracker.GitHub{Repo: "acme/board", States: trackertest.GitHubStates()}, trackertest.Token, trackertest.Rewrite(srv))
 	if err != nil {
 		t.Fatal(err)
 	}

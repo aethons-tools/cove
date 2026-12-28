@@ -14,7 +14,6 @@ import (
 
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
-	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/tracker"
 	"github.com/aethons-tools/cove/internal/unitsync"
@@ -302,12 +301,12 @@ func TestAdapterSetWarnsOnDifferentStates(t *testing.T) {
 	k.s.runLoop = func(context.Context, loopRunner) {}
 	a, b := k.linear("pid_a", "ACME"), k.linear("pid_b", "ACME")
 	b.config.PollInterval = time.Minute
-	b.config.Linear = &kit.LinearTracker{Team: "ACME", DispatchLabelPrefix: "go:"}
+	b.config.Linear = &tracker.Linear{Team: "ACME", DispatchLabelPrefix: "go:"}
 	k.s.wants([]projectTracker{a, b})
 	if slices.ContainsFunc(logs, func(l string) bool { return strings.Contains(l, "states") }) {
 		t.Fatalf("warned on settings each block keeps: %q", logs)
 	}
-	b.config.Linear = &kit.LinearTracker{Team: "ACME", States: kit.StateMap{Ready: "Todo"}}
+	b.config.Linear = &tracker.Linear{Team: "ACME", States: tracker.StateMap{Ready: "Todo"}}
 	k.s.wants([]projectTracker{a, b})
 	k.s.wants([]projectTracker{a, b})
 	n := 0

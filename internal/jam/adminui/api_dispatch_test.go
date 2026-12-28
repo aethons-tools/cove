@@ -14,7 +14,7 @@ const dispatchPath = "/app/admin/api/projects/donuts/requisitioner"
 
 // dispatchSeed is a config with project donuts (roles jam-go and worker),
 // project other (role worker), and connections linear-don (linear),
-// gh-donuts (github) and disc (discord).
+// gh-donuts (github), gl-donuts (gitlab) and disc (discord).
 func dispatchSeed(t *testing.T) jam.Store {
 	t.Helper()
 	seed := newStore(t)
@@ -28,11 +28,23 @@ func dispatchSeed(t *testing.T) jam.Store {
 	for _, c := range []jam.Connection{
 		{Kind: "linear", Name: "linear-don", CredName: "linear-tok"},
 		{Kind: "github", Name: "gh-donuts", CredName: "gh-tok"},
+		{Kind: "gitlab", Name: "gl-donuts", CredName: "gl-tok"},
 		{Kind: "discord", Name: "disc", CredName: "disc-tok"},
 	} {
 		if _, err := seed.CreateConnection(c); err != nil {
 			t.Fatal(err)
 		}
+	}
+	return seed
+}
+
+// dispatchSeedKeyed is dispatchSeed with donuts keying its units DON-<n>,
+// as a project with a requisitioner block must.
+func dispatchSeedKeyed(t *testing.T) jam.Store {
+	t.Helper()
+	seed := dispatchSeed(t)
+	if err := seed.SetProjectWork("donuts", jam.ProjectWork{KeyPrefix: "DON"}); err != nil {
+		t.Fatal(err)
 	}
 	return seed
 }
@@ -57,8 +69,8 @@ func TestDispatchAPIWithoutBlock(t *testing.T) {
 	if d.Project != "donuts" || d.Config != nil || d.Status != nil || d.JamWide != nil || d.Tickets == nil || len(d.Tickets) != 0 {
 		t.Errorf("no block = %+v", d)
 	}
-	if got := connNames(d.Connections); got != "gh-donuts:github,linear-don:linear" {
-		t.Errorf("connections = %s, want the tracker connections", got)
+	if got := connNames(d.Connections); got != "gh-donuts:github,gl-donuts:gitlab" {
+		t.Errorf("connections = %s, want the pull-requests connections", got)
 	}
 	if strings.Join(d.Roles, ",") != "jam-go,worker" {
 		t.Errorf("roles = %v", d.Roles)
@@ -75,47 +87,36 @@ func connNames(cs []adminui.DispatchConnection) string {
 }
 
 func TestDispatchAPISetEditTurnOff(t *testing.T) {
-	e := editOn(t, editSetup{seed: dispatchSeed(t)})
+	e := editOn(t, editSetup{seed: dispatchSeedKeyed(t)})
 	h := e.H
 	var d adminui.ProjectDispatch
-	// Set up: the four fields; the rest default.
-	rec := apiDo(t, h, "PUT", dispatchPath, adminui.DispatchSave{Connection: ptr("linear-don"), Team: ptr("DON"), Role: ptr("jam-go"), MaxConcurrent: ptr(3)}, &d)
+	// Set up: the two required fields.
+	rec := apiDo(t, h, "PUT", dispatchPath, adminui.DispatchSave{Role: ptr("jam-go"), MaxConcurrent: ptr(3)}, &d)
 	if rec.Code != 200 || d.Config == nil {
 		t.Fatalf("set up = %d %s", rec.Code, rec.Body)
 	}
-	want := adminui.DispatchConfig{Connection: "linear-don", ConnectionKind: "linear", Team: "DON", Role: "jam-go", MaxConcurrent: 3,
-		DefaultPoll: "30s", DispatchLabel: "dispatch:", ClassLabel: "class:",
-		States: adminui.DispatchStates{Ready: "Todo", InProgress: "In Progress", InReview: "In Review", NeedsInput: "Needs Input", Blocked: "Blocked", Done: "Done"}}
+	want := adminui.DispatchConfig{Role: "jam-go", MaxConcurrent: 3, DefaultPoll: "30s"}
 	if *d.Config != want {
 		t.Errorf("set up config = %+v\nwant %+v", *d.Config, want)
 	}
-	if p, _ := e.Store().GetProject("donuts"); p.Requisitioner == nil || p.Requisitioner.Linear.Team != "DON" {
-		t.Fatalf("branch block = %+v, want it committed", p.Requisitioner)
+	if p, _ := e.Store().GetProject("donuts"); p.Requisitioner == nil || p.Requisitioner.Role != "jam-go" || p.Requisitioner.NamesTracker() {
+		t.Fatalf("branch block = %+v, want it committed, with no tracker", p.Requisitioner)
 	}
 
 	// Every optional field set, then a PUT of one field keeps the rest.
-	apiDo(t, h, "PUT", dispatchPath, adminui.DispatchSave{PollInterval: ptr("1m"), PullRequests: ptr("gh-donuts"), DispatchLabel: ptr("go:"),
-		ClassLabel: ptr("kind:"), States: &adminui.DispatchStatesSave{Ready: ptr("Ready"), Done: ptr("Shipped")}}, &d)
+	apiDo(t, h, "PUT", dispatchPath, adminui.DispatchSave{PollInterval: ptr("1m"), PullRequests: ptr("gl-donuts"), GitLabURL: ptr("https://gl.example.com")}, &d)
 	rec = apiDo(t, h, "PUT", dispatchPath, adminui.DispatchSave{MaxConcurrent: ptr(5)}, &d)
 	if rec.Code != 200 {
 		t.Fatalf("partial = %d %s", rec.Code, rec.Body)
 	}
-	want.MaxConcurrent, want.PollInterval, want.PullRequests, want.DispatchLabel, want.ClassLabel = 5, "1m", "gh-donuts", "go:", "kind:"
-	want.States.Ready, want.States.Done = "Ready", "Shipped"
+	want.MaxConcurrent, want.PollInterval, want.PullRequests, want.GitLabURL = 5, "1m", "gl-donuts", "https://gl.example.com"
 	if *d.Config != want {
 		t.Errorf("after a partial PUT = %+v\nwant %+v", *d.Config, want)
 	}
 	// Sent empty, an optional field clears.
-	apiDo(t, h, "PUT", dispatchPath, adminui.DispatchSave{PollInterval: ptr(""), PullRequests: ptr("")}, &d)
-	if d.Config.PollInterval != "" || d.Config.PullRequests != "" || d.Config.Team != "DON" {
-		t.Errorf("cleared = %+v", *d.Config)
-	}
-
-	// A GitHub connection: the repo, the labels kept, GitHub's states.
-	apiDo(t, h, "PUT", dispatchPath, adminui.DispatchSave{Connection: ptr("gh-donuts"), Repo: ptr("acme/donuts")}, &d)
-	if c := d.Config; c.ConnectionKind != "github" || c.Repo != "acme/donuts" || c.Team != "" || c.DispatchLabel != "go:" ||
-		c.States.Ready != "status:ready" || c.States.Done != "" {
-		t.Errorf("github = %+v", *c)
+	apiDo(t, h, "PUT", dispatchPath, adminui.DispatchSave{PollInterval: ptr(""), PullRequests: ptr("gh-donuts"), GitLabURL: ptr("")}, &d)
+	if c := d.Config; c.PollInterval != "" || c.PullRequests != "gh-donuts" || c.GitLabURL != "" || c.Role != "jam-go" {
+		t.Errorf("cleared = %+v", *c)
 	}
 
 	// Turn off.
@@ -128,14 +129,10 @@ func TestDispatchAPISetEditTurnOff(t *testing.T) {
 }
 
 func TestDispatchAPIRefusals(t *testing.T) {
-	seed := dispatchSeed(t)
+	seed := dispatchSeedKeyed(t)
 	e := editOn(t, editSetup{seed: seed})
 	h := e.H
-	other := "/app/admin/api/projects/other/requisitioner"
-	if rec := apiDo(t, h, "PUT", other, adminui.DispatchSave{Connection: ptr("linear-don"), Team: ptr("DON"), Role: ptr("worker"), MaxConcurrent: ptr(1)}, nil); rec.Code != 200 {
-		t.Fatalf("other's set up = %d %s", rec.Code, rec.Body)
-	}
-	ok := adminui.DispatchSave{Connection: ptr("linear-don"), Team: ptr("DOUGH"), Role: ptr("jam-go"), MaxConcurrent: ptr(2)}
+	ok := adminui.DispatchSave{Role: ptr("jam-go"), MaxConcurrent: ptr(2), PullRequests: ptr("gh-donuts")}
 	for _, tc := range []struct {
 		name  string
 		edit  func(s *adminui.DispatchSave)
@@ -145,16 +142,11 @@ func TestDispatchAPIRefusals(t *testing.T) {
 		{"another project's role", func(s *adminui.DispatchSave) { s.Role = ptr("ghost") }, "requisitioner.role"},
 		{"max 0", func(s *adminui.DispatchSave) { s.MaxConcurrent = ptr(0) }, "requisitioner.max-concurrent"},
 		{"bad poll", func(s *adminui.DispatchSave) { s.PollInterval = ptr("soon") }, "requisitioner.poll-interval"},
-		{"no connection", func(s *adminui.DispatchSave) { s.Connection = nil }, "requisitioner.connection"},
-		{"unknown connection", func(s *adminui.DispatchSave) { s.Connection = ptr("ghost") }, "requisitioner.connection"},
-		{"a chat connection", func(s *adminui.DispatchSave) { s.Connection = ptr("disc") }, "requisitioner.connection"},
-		{"no team", func(s *adminui.DispatchSave) { s.Team = ptr(" ") }, "requisitioner.linear.team"},
+		{"unknown pull requests", func(s *adminui.DispatchSave) { s.PullRequests = ptr("ghost") }, "requisitioner.pull-requests"},
 		{"linear pull requests", func(s *adminui.DispatchSave) { s.PullRequests = ptr("linear-don") }, "requisitioner.pull-requests"},
-		{"bad repo", func(s *adminui.DispatchSave) { s.Connection, s.Repo = ptr("gh-donuts"), ptr("nope") }, "requisitioner.github.repo"},
-		{"no ready label", func(s *adminui.DispatchSave) {
-			s.Connection, s.Repo, s.States = ptr("gh-donuts"), ptr("acme/donuts"), &adminui.DispatchStatesSave{Ready: ptr("")}
-		}, "requisitioner.github.states.ready"},
-		{"another project's team", func(s *adminui.DispatchSave) { s.Team = ptr("don") }, "one tracker, one project"},
+		{"chat pull requests", func(s *adminui.DispatchSave) { s.PullRequests = ptr("disc") }, "requisitioner.pull-requests"},
+		{"gitlab-url on github", func(s *adminui.DispatchSave) { s.GitLabURL = ptr("https://gl.example.com") }, "requisitioner.gitlab-url"},
+		{"bad gitlab-url", func(s *adminui.DispatchSave) { s.PullRequests, s.GitLabURL = ptr("gl-donuts"), ptr("gl.example.com") }, "requisitioner.gitlab-url"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := ok
@@ -171,19 +163,19 @@ func TestDispatchAPIRefusals(t *testing.T) {
 	}
 	// A connection whose credential no secret store has doesn't plan, so
 	// the branch is refused.
-	h = editOn(t, editSetup{seed: seed, cred: func(n string) bool { return n != "linear-tok" }}).H
+	h = editOn(t, editSetup{seed: seed, cred: func(n string) bool { return n != "gh-tok" }}).H
 	rec := apiDo(t, h, "PUT", dispatchPath, ok, nil)
 	wantErr(t, rec, 409, "conflict")
-	if !strings.Contains(rec.Body.String(), "credential linear-tok: no secret store has it") {
+	if !strings.Contains(rec.Body.String(), "credential gh-tok: no secret store has it") {
 		t.Errorf("cred in no store = %s", rec.Body)
 	}
 }
 
 func TestDispatchAPIOffBranch(t *testing.T) {
 	// Following a repo, the live console refuses: open a branch.
-	e := editOn(t, editSetup{seed: dispatchSeed(t)})
+	e := editOn(t, editSetup{seed: dispatchSeedKeyed(t)})
 	live := e.H.(modHandler).h
-	save := adminui.DispatchSave{Connection: ptr("linear-don"), Team: ptr("DON"), Role: ptr("jam-go"), MaxConcurrent: ptr(3)}
+	save := adminui.DispatchSave{Role: ptr("jam-go"), MaxConcurrent: ptr(3)}
 	wantErr(t, apiDo(t, live, "PUT", dispatchPath, save, nil), 409, "conflict")
 	wantErr(t, apiDo(t, live, "DELETE", dispatchPath, nil, nil), 409, "conflict")
 	// With no config repo the config is read-only.

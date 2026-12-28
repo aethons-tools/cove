@@ -12,7 +12,7 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam/links"
-	"github.com/aethons-tools/cove/internal/kit"
+	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 // cutOverFixture is an sqFixture whose project acme is cut over: it has no
@@ -314,7 +314,7 @@ func TestLinkMapCutOver(t *testing.T) {
 	}
 	// A tracker project whose connection isn't live has no tracker, and
 	// still no units: it isn't cut over.
-	must(t, g.store.SetProjectRequisitioner("acme", &ProjectRequisitioner{Role: "impl", MaxConcurrent: 1, Connection: "con_gone", Linear: &kit.LinearTracker{Team: "ACME"}}))
+	must(t, g.store.SetProjectRequisitioner("acme", &ProjectRequisitioner{Role: "impl", MaxConcurrent: 1, Connection: "con_gone", Linear: &tracker.Linear{Team: "ACME"}}))
 	if m := g.ic.LinkMap(g.ticket); m.Unit != nil || m.Tracker != nil {
 		t.Fatalf("a tracker project's map with no live connection %+v", m)
 	}

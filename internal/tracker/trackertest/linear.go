@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/dispatch/linear"
-	"github.com/aethons-tools/cove/internal/kit"
+	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 // LinIssue is one issue on the fake team.
@@ -52,8 +52,8 @@ var linearStateType = map[string]string{"Ready": "unstarted", "In Progress": "st
 	"Done": "completed", "Needs Input": "unstarted", "Blocked": "backlog"}
 
 // LinearStates is the state map the fake's client is built with.
-func LinearStates() kit.StateMap {
-	return kit.StateMap{Ready: "Ready", InProgress: "In Progress", InReview: "In Review", Done: "Done", NeedsInput: "Needs Input", Blocked: "Blocked"}
+func LinearStates() tracker.StateMap {
+	return tracker.StateMap{Ready: "Ready", InProgress: "In Progress", InReview: "In Review", Done: "Done", NeedsInput: "Needs Input", Blocked: "Blocked"}
 }
 
 func NewLinear(t testing.TB, team, viewer string) *Linear {
@@ -69,7 +69,7 @@ func (l *Linear) HTTPClient() *http.Client { return Rewrite(l.srv) }
 // Client is Jam's Linear client against the fake.
 func (l *Linear) Client(t testing.TB) *linear.Client {
 	t.Helper()
-	c, err := linear.New(kit.LinearTracker{
+	c, err := linear.New(tracker.Linear{
 		Team: l.Team, ClassLabelPrefix: "class:", DispatchLabelPrefix: "dispatch:", States: LinearStates()}, Token, l.HTTPClient())
 	if err != nil {
 		t.Fatalf("linear.New: %v", err)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -10,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/aethons-tools/cove/internal/jam"
 )
@@ -69,50 +69,36 @@ func TestAdminTokenOldEnvIgnored(t *testing.T) {
 // serve logs one deprecation warning per aliased key, before anything else.
 func TestServeWarnsOnDeprecatedKeys(t *testing.T) {
 	cfg := filepath.Join(t.TempDir(), "jam.yml")
-	// The requisitioner block is incomplete, so serve fails fast right after
+	// The config sets no store-postgres, so serve fails fast right after
 	// the warnings — no listeners are started.
-	if err := os.WriteFile(cfg, []byte("runtime:\n  dispatcher:\n    role: r\n"), 0o644); err != nil {
+	if err := os.WriteFile(cfg, []byte("runtime:\n  wake:\n    session-wake-limit: 3\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	var out, errb bytes.Buffer
 	if code := run([]string{"serve", "--config", cfg}, os.Getenv, &out, &errb); code == 0 {
-		t.Fatal("an incomplete requisitioner block must fail")
+		t.Fatal("a config with no store-postgres must fail")
 	}
-	if !strings.Contains(errb.String(), "runtime.dispatcher") || !strings.Contains(errb.String(), "runtime.requisitioner") {
-		t.Fatalf("want a deprecation warning for dispatcher; stderr=%q", errb.String())
+	if !strings.Contains(errb.String(), "runtime.wake.session-wake-limit") || !strings.Contains(errb.String(), "runtime.agent-wakes.count") {
+		t.Fatalf("want a deprecation warning for session-wake-limit; stderr=%q", errb.String())
 	}
 }
 
-// runtime.dispatcher is the deprecated name for runtime.requisitioner.
-func TestServeConfigDispatcherAlias(t *testing.T) {
+// Serve refuses runtime.requisitioner, and runtime.dispatcher, its
+// pre-rename name: the block named a tracker (work-cutover.md).
+func TestServeConfigRequisitionerRefused(t *testing.T) {
 	const block = "    role: implementer\n    max-concurrent: 2\n    wait-max: 24h\n"
-	c, err := parseServeConfig([]byte("runtime:\n  requisitioner:\n" + block))
-	if err != nil || c.Runtime.Requisitioner == nil || c.Runtime.Requisitioner.Role != "implementer" || len(c.deprecated) != 0 {
-		t.Fatalf("requisitioner: cfg=%+v deprecated=%v err=%v", c.Runtime.Requisitioner, c.deprecated, err)
+	for _, key := range []string{"requisitioner", "dispatcher"} {
+		_, err := parseServeConfig([]byte("runtime:\n  " + key + ":\n" + block))
+		if !errors.Is(err, errRuntimeRequisitionerRemoved) {
+			t.Errorf("runtime.%s: err = %v; want it refused", key, err)
+		}
 	}
-
-	c, err = parseServeConfig([]byte("runtime:\n  dispatcher:\n" + block))
-	if err != nil {
-		t.Fatalf("dispatcher must still parse: %v", err)
-	}
-	if c.Runtime.Requisitioner == nil || c.Runtime.Requisitioner.MaxConcurrent != 2 || c.Runtime.DeprecatedDispatcher != nil {
-		t.Fatalf("dispatcher must fold into Requisitioner: %+v", c.Runtime)
-	}
-	if len(c.deprecated) != 1 || c.deprecated[0] != [2]string{"runtime.dispatcher", "runtime.requisitioner"} {
-		t.Fatalf("deprecated = %v", c.deprecated)
-	}
-	// The runtime.wake fallback reads the aliased block too.
-	if got := c.wakeSettings(); got.MaxWait != 24*time.Hour {
-		t.Fatalf("wake fallback through the dispatcher alias = %+v", got)
+	if err := errRuntimeRequisitionerRemoved.Error(); !strings.HasPrefix(err, "runtime.requisitioner was removed: it named a tracker, which Jam no longer reads.") {
+		t.Errorf("refusal = %q", err)
 	}
 	// Both keys are recognized (no unknown-key warning).
 	if got := unknownServeKeys([]byte("runtime:\n  dispatcher:\n    role: r\n  requisitioner:\n    role: r\n")); len(got) != 0 {
 		t.Fatalf("unknown keys = %v", got)
-	}
-
-	if _, err := parseServeConfig([]byte("runtime:\n  requisitioner:\n" + block + "  dispatcher:\n" + block)); err == nil ||
-		!strings.Contains(err.Error(), "requisitioner") || !strings.Contains(err.Error(), "dispatcher") {
-		t.Fatalf("both present must be an error naming both; got %v", err)
 	}
 }
 

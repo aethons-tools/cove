@@ -25,7 +25,6 @@ import (
 
 	"github.com/aethons-tools/cove/internal/codehost"
 	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
-	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/logging"
 	"github.com/aethons-tools/cove/internal/ticketkey"
 	"github.com/aethons-tools/cove/internal/tracker"
@@ -48,7 +47,7 @@ type Client struct {
 // dispatch-label gate defaults to "dispatch:" and the class prefix to
 // "class:". The project is required and validated, the URL defaults to
 // gitlab.com; an empty token is an error. No network call is made.
-func NewJam(gt kit.GitLabTracker, token string, httpc *http.Client) (*Client, error) {
+func NewJam(gt tracker.GitLab, token string, httpc *http.Client) (*Client, error) {
 	project := strings.Trim(strings.TrimSpace(gt.Project), "/")
 	if err := ticketkey.ValidProject(project); err != nil {
 		return nil, fmt.Errorf("gitlabissues: %w", err)

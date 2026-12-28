@@ -23,11 +23,7 @@ import (
 	"github.com/aethons-tools/cove/internal/jam/gitsource"
 	"github.com/aethons-tools/cove/internal/jam/preview"
 	"github.com/aethons-tools/cove/internal/jam/sessionevents"
-	"github.com/aethons-tools/cove/internal/kit"
-	"github.com/aethons-tools/cove/internal/logging"
 	"github.com/aethons-tools/cove/internal/secretstore"
-	"github.com/aethons-tools/cove/internal/ticketkey"
-	"github.com/aethons-tools/cove/internal/tracker"
 	"github.com/aethons-tools/cove/internal/wakeon"
 	"gopkg.in/yaml.v3"
 )
@@ -165,20 +161,18 @@ type serveConfig struct {
 		Launcher       yaml.Node       `yaml:"launcher"`
 		StudioManagers bool            `yaml:"studio-managers"` // accept remote Studio Manager connections
 		Dispatch       *dispatchConfig `yaml:"dispatch"`
-		// Requisitioner is the deprecated runtime.requisitioner block: read
-		// as the requisitioner block of its project (legacyRequisitioner).
-		Requisitioner *requisitionerConfig `yaml:"requisitioner"`
-		// DeprecatedDispatcher is runtime.requisitioner's pre-rename name,
-		// accepted for one release with a warning (both set is an error);
-		// parseServeConfig folds it into Requisitioner and clears it.
-		DeprecatedDispatcher *requisitionerConfig `yaml:"dispatcher"`
-		Discord              *discordConfig       `yaml:"discord"`
-		Push                 *pushConfig          `yaml:"push"`
-		SignalHub            *signalHubConfig     `yaml:"signal-hub"`
-		Wake                 *wakeConfig          `yaml:"wake"`
-		AgentWakes           *agentWakesConfig    `yaml:"agent-wakes"`
+		// Requisitioner and Dispatcher (its pre-rename name) only detect
+		// the removed runtime.requisitioner block, which parseServeConfig
+		// refuses (errRuntimeRequisitionerRemoved).
+		Requisitioner yaml.Node         `yaml:"requisitioner"`
+		Dispatcher    yaml.Node         `yaml:"dispatcher"`
+		Discord       *discordConfig    `yaml:"discord"`
+		Push          *pushConfig       `yaml:"push"`
+		SignalHub     *signalHubConfig  `yaml:"signal-hub"`
+		Wake          *wakeConfig       `yaml:"wake"`
+		AgentWakes    *agentWakesConfig `yaml:"agent-wakes"`
 		// EscalationPollInterval is how often the escalation engine checks
-		// waiting sessions; it wins over runtime.requisitioner's key.
+		// waiting sessions.
 		EscalationPollInterval string `yaml:"escalation-poll-interval"`
 	} `yaml:"runtime"`
 
@@ -193,8 +187,7 @@ type serveConfig struct {
 
 // wakeConfig configures the resident wake-on engine (internal/wakeon), which
 // always runs (the Postgres message log is always present).
-// Each field is optional and resolves runtime.wake > the matching runtime.requisitioner field
-// (wake-poll-interval / wait-max / warm-timeout) > the engine default.
+// Each field is optional; unset, the engine's default applies.
 type wakeConfig struct {
 	PollInterval string `yaml:"poll-interval"`
 	WaitMax      string `yaml:"wait-max"`
@@ -237,27 +230,21 @@ func (c serveConfig) agentWakes() wakeon.AgentWakes {
 }
 
 // wakeSettings resolves the wake-on engine's settings, per field:
-// runtime.wake if set, else the runtime.requisitioner field, else zero (the
-// engine's default). An invalid Requisitioner value also falls back to the
-// default (its long-standing lenient behavior); runtime.wake values are
-// checked by validateWake.
+// runtime.wake if set, else zero (the engine's default); runtime.wake values
+// are checked by validateWake.
 func (c serveConfig) wakeSettings() wakeon.Config {
 	var w wakeConfig
 	if c.Runtime.Wake != nil {
 		w = *c.Runtime.Wake
-	}
-	var d requisitionerConfig
-	if c.Runtime.Requisitioner != nil {
-		d = *c.Runtime.Requisitioner
 	}
 	dur := func(s string) time.Duration {
 		v, _ := time.ParseDuration(s) // "" or invalid → 0 → engine default
 		return v
 	}
 	return wakeon.Config{
-		PollInterval: dur(firstNonEmpty(w.PollInterval, d.WakePollInterval)),
-		MaxWait:      dur(firstNonEmpty(w.WaitMax, d.WaitMax)),
-		WarmTimeout:  dur(firstNonEmpty(w.WarmTimeout, d.WarmTimeout)),
+		PollInterval: dur(w.PollInterval),
+		MaxWait:      dur(w.WaitMax),
+		WarmTimeout:  dur(w.WarmTimeout),
 	}
 }
 
@@ -828,58 +815,16 @@ func (c serveConfig) poolDurations() (interval, margin time.Duration, err error)
 	return interval, margin, nil
 }
 
-// requisitionerConfig enables the Requisitioner: Jam polls the tracker and
-// raises a managed cove per ready ticket, bounded by max-concurrent.
-type requisitionerConfig struct {
-	Role          string `yaml:"role"`
-	Project       string `yaml:"project"`
-	MaxConcurrent int    `yaml:"max-concurrent"`
-	PollInterval  string `yaml:"poll-interval"` // optional; empty/invalid ⇒ the Requisitioner's 30s default
-	// Connection names the tracker connection the Requisitioner, escalation
-	// and the tracker relay use: kind linear, github or gitlab, matching the block
-	// set below. Exclusive with the deprecated TrackerTokenCred (Linear only),
-	// which binds the implicit connection named "linear".
-	Connection       string `yaml:"connection"`
-	TrackerTokenCred string `yaml:"tracker-token-cred"`
-	// PullRequests names the connection the PR watcher reads units' pull
-	// requests with (relay_prs.go): github, or gitlab, which is accepted but
-	// not watched yet (no GitLab PR watcher). Unset: a github tracker's own
-	// connection; with a Linear or GitLab tracker, no PR watcher.
-	PullRequests string `yaml:"pull-requests"`
-	// DeprecatedTrackerToken detects the removed inline form (see discordConfig).
-	DeprecatedTrackerToken *credSpec          `yaml:"tracker-token"`
-	Linear                 *kit.LinearTracker `yaml:"linear"`
-	// GitHub dispatches from one repo's Issues instead (exactly one of
-	// linear or github): status labels for states, done = closed.
-	GitHub *kit.GitHubTracker `yaml:"github"`
-	// GitLab dispatches from one GitLab project's Issues: status labels for
-	// states, done = closed.
-	GitLab *kit.GitLabTracker `yaml:"gitlab"`
-
-	// WakePollInterval, WaitMax, and WarmTimeout configure the resident wake-on
-	// engine (internal/wakeon), which watches Waiting instances' tickets and
-	// wakes, idles (pauses), or tears them down. All optional, and now a
-	// fallback: the matching runtime.wake field wins when set (see
-	// wakeSettings); both empty ⇒ the engine's own defaults. EscalationPollInterval configures the resident
-	// escalation engine (internal/escalate), which pings ordered human tiers of
-	// a Waiting instance's Project escalation policy on per-tier timers. Also
-	// optional; empty ⇒ the engine's own default.
-	WakePollInterval       string `yaml:"wake-poll-interval"`
-	WaitMax                string `yaml:"wait-max"`
-	WarmTimeout            string `yaml:"warm-timeout"`
-	EscalationPollInterval string `yaml:"escalation-poll-interval"`
-}
-
 // dispatchConfig is runtime.dispatch: what is Jam-wide about the
 // per-project Requisitioners (requisitioner-config.md#config-runtimedispatch).
 type dispatchConfig struct {
 	// MaxConcurrent caps ticket sessions across every project; nil = no cap.
 	MaxConcurrent *int `yaml:"max-concurrent"`
-	// BackstopInterval is the poll interval while a tracker's webhooks are
-	// healthy; "" = defaultBackstopInterval.
+	// BackstopInterval is the PR watcher's poll interval while its webhooks
+	// are healthy; "" = defaultBackstopInterval.
 	BackstopInterval string `yaml:"backstop-interval"`
-	// ResyncInterval is how often each tracker adapter resyncs
-	// (tracker-adapters.md#the-resync); "" = unitsync.DefaultResyncInterval.
+	// ResyncInterval was the tracker adapters' resync interval: serve
+	// ignores it, with a warning (ignoredResyncInterval).
 	ResyncInterval string `yaml:"resync-interval"`
 }
 
@@ -903,14 +848,11 @@ func (c serveConfig) dispatch() (maxConcurrent int, backstop time.Duration) {
 	return maxConcurrent, backstop
 }
 
-// resyncInterval is runtime.dispatch.resync-interval: 0 for the default.
-// validateDispatch has checked it.
-func (c serveConfig) resyncInterval() time.Duration {
-	if c.Runtime.Dispatch == nil {
-		return 0
-	}
-	v, _ := time.ParseDuration(c.Runtime.Dispatch.ResyncInterval)
-	return max(v, 0)
+// ignoredResyncInterval reports whether the config sets
+// runtime.dispatch.resync-interval, which serve ignores: no tracker adapter
+// resyncs any longer (work-cutover.md).
+func (c serveConfig) ignoredResyncInterval() bool {
+	return c.Runtime.Dispatch != nil && c.Runtime.Dispatch.ResyncInterval != ""
 }
 
 // validateDispatch checks runtime.dispatch when present: a set
@@ -928,34 +870,7 @@ func (c serveConfig) validateDispatch() error {
 			return fmt.Errorf("runtime.dispatch.backstop-interval %q is not a positive duration (e.g. 10m)", d.BackstopInterval)
 		}
 	}
-	if d.ResyncInterval != "" {
-		if v, err := time.ParseDuration(d.ResyncInterval); err != nil || v <= 0 {
-			return fmt.Errorf("runtime.dispatch.resync-interval %q is not a positive duration (e.g. 6h)", d.ResyncInterval)
-		}
-	}
 	return nil
-}
-
-// trackerKind is the kind of the Requisitioner's tracker (and of its
-// connection and relay service).
-func (d *requisitionerConfig) trackerKind() string {
-	if d.GitHub != nil {
-		return tracker.KindGitHub
-	}
-	if d.GitLab != nil {
-		return tracker.KindGitLab
-	}
-	return tracker.KindLinear
-}
-
-// pollInterval is the Requisitioner's own poll-interval, else (GitHub only)
-// its tracker block's; "" ⇒ the Requisitioner's 30s default. A Linear
-// block's poll-interval stays unread, as before GitHub.
-func (d *requisitionerConfig) pollInterval() string {
-	if d.PollInterval == "" && d.GitHub != nil {
-		return d.GitHub.PollInterval
-	}
-	return d.PollInterval
 }
 
 const removedStorageHint = "Jam is Postgres-only: set store-postgres instead. To keep an existing file Jam's config, run `jam export` against it (on the old version) and `jam import` into the Postgres Jam (the architecture book's backup.md); squawk history and session events in the old files are not migrated"
@@ -1042,60 +957,6 @@ func (c serveConfig) validateStorePostgres() error {
 		return fmt.Errorf("store-postgres.password-cred %q is not a configured credential", p.PasswordCred)
 	}
 	return nil
-}
-
-// validateRequisitioner checks runtime.requisitioner when present (required fields:
-// role, max-concurrent > 0, exactly one of linear, github or gitlab). A no-op when runtime.requisitioner is unset —
-// the Requisitioner stays disabled, unchanged from before this block existed.
-func (c serveConfig) validateRequisitioner() error {
-	d := c.Runtime.Requisitioner
-	if d == nil {
-		return nil
-	}
-	if d.Role == "" {
-		return requiredKeyError{key: "runtime.requisitioner.role"}
-	}
-	if d.MaxConcurrent <= 0 {
-		return fmt.Errorf("runtime.requisitioner.max-concurrent must be > 0")
-	}
-	if n := btoi(d.Linear != nil) + btoi(d.GitHub != nil) + btoi(d.GitLab != nil); n != 1 {
-		return errors.New("runtime.requisitioner: set exactly one of linear, github or gitlab")
-	}
-	if d.DeprecatedTrackerToken != nil {
-		return fmt.Errorf("runtime.requisitioner.tracker-token is no longer inline — set runtime.requisitioner.tracker-token-cred: <name> and %s", credentialsFileHint)
-	}
-	if g := d.GitHub; g != nil {
-		if err := ticketkey.ValidRepo(strings.TrimSpace(g.Repo)); err != nil { // as NewJam uses it
-			return fmt.Errorf("runtime.requisitioner.github.repo: %w", err)
-		}
-		for _, s := range []struct{ name, label string }{
-			{"ready", g.States.Ready}, {"in-progress", g.States.InProgress}, {"in-review", g.States.InReview},
-			{"needs-input", g.States.NeedsInput}, {"blocked", g.States.Blocked},
-		} { // done = the issue is closed: no label
-			if strings.TrimSpace(s.label) == "" {
-				return requiredKeyError{key: "runtime.requisitioner.github.states." + s.name}
-			}
-		}
-		if d.TrackerTokenCred != "" {
-			return fmt.Errorf("runtime.requisitioner.tracker-token-cred is Linear-only; set runtime.requisitioner.connection to a github connection")
-		}
-	}
-	if g := d.GitLab; g != nil {
-		if err := g.Check("runtime.requisitioner.gitlab"); err != nil {
-			return err
-		}
-		if d.TrackerTokenCred != "" {
-			return fmt.Errorf("runtime.requisitioner.tracker-token-cred is Linear-only; set runtime.requisitioner.connection to a gitlab connection")
-		}
-	}
-	return checkConnectionOrCred(c, "runtime.requisitioner", d.Connection, "tracker-token-cred", d.TrackerTokenCred)
-}
-
-func btoi(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
 }
 
 // checkConnectionOrCred checks a block's exactly-one-of `connection` / its
@@ -1339,6 +1200,11 @@ func (c serveConfig) pluginCheckInterval() (time.Duration, error) {
 	return d, nil
 }
 
+// errRuntimeRequisitionerRemoved refuses a config that still has
+// runtime.requisitioner (or runtime.dispatcher): its tracker is gone
+// (work-cutover.md).
+var errRuntimeRequisitionerRemoved = errors.New("runtime.requisitioner was removed: it named a tracker, which Jam no longer reads. Move its role, max-concurrent and poll-interval into its project's requisitioner block, after the project's cutover, and its wake-poll-interval, warm-timeout and escalation-poll-interval into runtime.wake and runtime.escalation-poll-interval (the architecture book's requisitioner-config.md#the-old-runtimerequisitioner-block)")
+
 // errRuntimeLauncherRemoved refuses a config that still has runtime.launcher:
 // Studio Managers run studios now, so the block has no meaning left.
 var errRuntimeLauncherRemoved = errors.New("runtime.launcher was removed: Jam no longer runs studios itself. Run jam-colima next to Colima (the architecture book's jam-colima/host.md) and set runtime.studio-managers: true. Studios the old launcher raised are dropped on startup and their standing sessions start fresh (the architecture book's studio-managers.md#retiring-the-in-process-launcher)")
@@ -1357,12 +1223,8 @@ func parseServeConfig(data []byte) (serveConfig, error) {
 	if c.Destinations != nil && c.Destinations.list {
 		c.Destinations, c.staleDestinations = nil, true
 	}
-	if c.Runtime.DeprecatedDispatcher != nil {
-		if c.Runtime.Requisitioner != nil {
-			return serveConfig{}, fmt.Errorf("runtime: both requisitioner and dispatcher are set; dispatcher is the deprecated name for requisitioner — keep only requisitioner (see %s)", logging.RenameDoc)
-		}
-		c.Runtime.Requisitioner, c.Runtime.DeprecatedDispatcher = c.Runtime.DeprecatedDispatcher, nil
-		c.deprecated = append(c.deprecated, [2]string{"runtime.dispatcher", "runtime.requisitioner"})
+	if !c.Runtime.Requisitioner.IsZero() || !c.Runtime.Dispatcher.IsZero() {
+		return serveConfig{}, errRuntimeRequisitionerRemoved
 	}
 	if w := c.Runtime.Wake; w != nil && w.DeprecatedSessionWakeLimit != nil {
 		if c.Runtime.AgentWakes != nil && c.Runtime.AgentWakes.Count != nil {
@@ -1373,9 +1235,6 @@ func parseServeConfig(data []byte) (serveConfig, error) {
 		}
 		c.Runtime.AgentWakes.Count, w.DeprecatedSessionWakeLimit = w.DeprecatedSessionWakeLimit, nil
 		c.deprecated = append(c.deprecated, [2]string{"runtime.wake.session-wake-limit", "runtime.agent-wakes.count"})
-	}
-	if d := c.Runtime.Requisitioner; d != nil && d.TrackerTokenCred != "" && d.Connection == "" {
-		c.deprecated = append(c.deprecated, [2]string{"runtime.requisitioner.tracker-token-cred", "runtime.requisitioner.connection"})
 	}
 	if d := c.Runtime.Discord; d != nil && d.BotTokenCred != "" && d.Connection == "" {
 		c.deprecated = append(c.deprecated, [2]string{"runtime.discord.bot-token-cred", "runtime.discord.connection"})
@@ -1565,13 +1424,9 @@ func (c serveConfig) credentialsFilePath() string {
 }
 
 // escalationPollInterval resolves the escalation engine's poll interval:
-// runtime.escalation-poll-interval > runtime.requisitioner's key > 0 (the
-// engine default). An unparsable value is the default.
+// runtime.escalation-poll-interval, else 0 (the engine default). An
+// unparsable value is the default.
 func (c serveConfig) escalationPollInterval() time.Duration {
-	v := c.Runtime.EscalationPollInterval
-	if v == "" && c.Runtime.Requisitioner != nil {
-		v = c.Runtime.Requisitioner.EscalationPollInterval
-	}
-	d, _ := time.ParseDuration(v)
+	d, _ := time.ParseDuration(c.Runtime.EscalationPollInterval)
 	return d
 }
