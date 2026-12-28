@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/ident"
+	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/signal"
 	"github.com/aethons-tools/cove/internal/signal/webhook"
 )
@@ -100,7 +101,11 @@ type connHook struct {
 // once a signal on it arrived within the last backstop, and its PR watcher
 // then polls every backstop instead of its poll-interval.
 type connSignals struct {
-	health *signal.Health // by connection name
+	health   *signal.Health // by connection name
+	backstop time.Duration  // runtime.dispatch.backstop-interval
+	// hub: a Google Cloud signal hub is set (runtime.signal-hub), so
+	// webhooks can reach a connection without its webhook-cred.
+	hub bool
 
 	mu    sync.RWMutex
 	hooks map[ident.ID]connHook // by connection: the ones with a webhook-cred
@@ -134,6 +139,20 @@ func (l *connSignals) webhook(conn ident.ID) (connHook, bool) {
 	defer l.mu.RUnlock()
 	h, ok := l.hooks[conn]
 	return h, ok
+}
+
+// webhooks is conn's webhook state: WebhooksHealthy with a signal on it
+// within the last backstop; else WebhooksOff when nothing can deliver one
+// (no webhook-cred and no Google Cloud hub), and WebhooksNotHeardFrom when
+// something can.
+func (l *connSignals) webhooks(conn jam.Connection) string {
+	switch {
+	case l.health.Healthy(conn.Name, l.backstop):
+		return jam.WebhooksHealthy
+	case conn.WebhookCred == "" && !l.hub:
+		return jam.WebhooksOff
+	}
+	return jam.WebhooksNotHeardFrom
 }
 
 // codeHostSignals are the signals connSignals follows.

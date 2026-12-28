@@ -76,6 +76,9 @@ type requisitionerSet struct {
 	// watchers are the pull-requests connections' PR watchers (nil: none
 	// run).
 	watchers *prWatcherSet
+	// webhooks is the webhook state of a block's pull-requests connection
+	// (jam.WebhooksOff, …), for a status; nil: off.
+	webhooks func(pullRequests ident.ID) string
 	// jamWide is the Jam-wide cap and its count (the Allocator's JamWide),
 	// for a status; nil = none.
 	jamWide func(context.Context) (running, limit int, ok bool, err error)
@@ -291,12 +294,15 @@ func (s *requisitionerSet) status(ctx context.Context, project string) (jam.Requ
 		Config: pb.config,
 		Status: jam.RequisitionerRun{
 			PollInterval: pb.config.Poll(),
-			Webhooks:     jam.WebhooksOff, // unit signals make a pass at once: no webhook reaches it
+			Webhooks:     jam.WebhooksOff,
 			Cap:          pb.config.MaxConcurrent,
 		},
 		Tickets: []jam.RequisitionerTicket{},
 	}
 	st.Status.LastPoll, st.Status.LastResult = d.LastPoll()
+	if s.webhooks != nil {
+		st.Status.Webhooks = s.webhooks(pb.config.PullRequests)
+	}
 	for _, inst := range s.store.ListInstances() {
 		if inst.Phase == jam.PhaseGone || !onProject(s.store, inst, project) {
 			continue

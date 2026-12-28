@@ -183,6 +183,11 @@ func TestRequisitionersRaiseEachProjectsTickets(t *testing.T) {
 	if st.Status.Webhooks != jam.WebhooksOff || st.Status.PollInterval != st.Config.Poll() {
 		t.Errorf("bravo status run = %+v", st.Status)
 	}
+	// Its webhooks are its pull-requests connection's.
+	f.set.webhooks = func(pr ident.ID) string { return "for " + string(pr) }
+	if st, _ := f.set.status(t.Context(), bravo); st.Status.Webhooks != "for "+string(st.Config.PullRequests) {
+		t.Errorf("bravo webhooks = %q", st.Status.Webhooks)
+	}
 	if st.Tickets[0].Ticket != b[0] || st.Tickets[0].Title != "do seven" || !strings.HasPrefix(st.Tickets[0].Agent, "ses_") {
 		t.Errorf("bravo tickets = %+v", st.Tickets)
 	}

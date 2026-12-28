@@ -2456,6 +2456,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// Code host webhooks reach the connections' signal health on the signal
 	// hub's bus, from Jam's own route or the hub's receiver.
 	hooks := newConnSignals()
+	hooks.backstop, hooks.hub = backstop, cfg.Runtime.SignalHub != nil
 	hooks.follow(context.Background(), signalBus)
 	go bookRequests.WatchUnits(context.Background(), signalBus)
 	// One Requisitioner per project with a requisitioner block (started
@@ -2478,6 +2479,13 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	alloc.SetLogger(log)
 	alloc.SetMaxConcurrent(maxConcurrent) // runtime.dispatch.max-concurrent: the Jam-wide cap on ticket sessions
 	reqs.jamWide = alloc.JamWide
+	// A block's status shows its pull-requests connection's webhooks.
+	reqs.webhooks = func(id ident.ID) string {
+		if c, ok := st.GetConnection(id); ok && id != "" && c.Status == jam.StatusLive {
+			return hooks.webhooks(c)
+		}
+		return jam.WebhooksOff
+	}
 	sup.SetReleaser(alloc) // actual-state-out: teardown records ReservationReleased (frees the slot)
 	// Reconcile sweep (slice 5): with the authoritative ledger, a crash between a
 	// Grant and its raise leaves a dangling ReservationGranted (a leaked slot). The
@@ -2850,7 +2858,11 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		// One planner view of the serve for the config admin API and the UI's
 		// Config page.
 		cfgEnv := jam.ConfigEnv{CredExists: credExists, CredLookup: cfg.credLookup(storeLookup(stores)), PoolConfigured: cfg.Pool != nil, PoolCredName: cfg.poolCredName(), SubdomainsConfigured: destDomain != "", Serve: portable, ServeHostKeys: hostKeys, Conditions: conds,
-			Followed: cfg.followedSource(), UnitKeyProjects: jam.UnitKeyProjects(st, units)}
+			Followed: cfg.followedSource(), UnitKeyProjects: jam.UnitKeyProjects(st, units),
+			// A project's units, which a change to its work block is
+			// checked against (work-cutover.md): one whose units are Jam's
+			// own keeps its key prefix.
+			ProjectUnits: func(p ident.ID) jam.ProjectUnitCounts { return jam.CountProjectUnits(units, p) }}
 		if src := cfgEnv.Followed; src.Repo != "" {
 			// Named as configured: a config.git url (a local path or ssh)
 			// does not re-parse as a kit source, and carries no password.

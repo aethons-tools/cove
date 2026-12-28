@@ -297,3 +297,26 @@ func TestSetWebhookRefusesAnEmptySecret(t *testing.T) {
 		t.Errorf("con_2's webhook = %+v, %v", h, ok)
 	}
 }
+
+// A connection's webhooks are healthy with a signal on it within the
+// backstop; else off when nothing can deliver one, and not heard from when
+// its webhook-cred or a hub can.
+func TestConnSignalsWebhooks(t *testing.T) {
+	l := newConnSignals()
+	l.backstop = 10 * time.Minute
+	plain, withCred := jam.Connection{Name: "plain"}, jam.Connection{Name: "gh", WebhookCred: "gh-hook"}
+	if got := l.webhooks(plain); got != jam.WebhooksOff {
+		t.Errorf("no cred, no hub = %q", got)
+	}
+	if got := l.webhooks(withCred); got != jam.WebhooksNotHeardFrom {
+		t.Errorf("a cred = %q", got)
+	}
+	l.hub = true
+	if got := l.webhooks(plain); got != jam.WebhooksNotHeardFrom {
+		t.Errorf("a hub = %q", got)
+	}
+	l.health.Observe(signal.Signal{V: signal.Version, ID: "github:x", At: time.Now(), Source: signal.SourceGitHub, Connection: "plain", GitHub: &signal.GitHub{Repo: "acme/x", Event: "push"}})
+	if got := l.webhooks(plain); got != jam.WebhooksHealthy {
+		t.Errorf("after a signal = %q", got)
+	}
+}

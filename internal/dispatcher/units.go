@@ -99,9 +99,6 @@ type UnitsConfig struct {
 	Project      string        // the project, as a raise and the Allocator name it
 	ProjectID    ident.ID      // the project, as its units name it
 	PollInterval time.Duration // default 30s if <= 0
-	// Interval, when set, is read before each wait instead of PollInterval;
-	// a result <= 0 falls back to PollInterval.
-	Interval func() time.Duration
 }
 
 // claimLostAfter is how old a claim with no live or recovering session
@@ -201,11 +198,6 @@ func (u *Units) interval() time.Duration {
 	u.mu.Lock()
 	cfg := u.cfg
 	u.mu.Unlock()
-	if cfg.Interval != nil {
-		if v := cfg.Interval(); v > 0 {
-			return v
-		}
-	}
 	return cfg.PollInterval
 }
 
