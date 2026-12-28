@@ -2312,16 +2312,17 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	publisher := &jam.ManualPublisher{Store: st, Trees: bookStore, Branch: ghBranch, Log: log}
 	bookRequests := &jam.BookRequests{Store: st, Books: bookStore, Trees: bookStore, Units: units, Talk: ic, Bus: signalBus, Locks: booksLocks, Log: log}
 	bookRequests.Publish = publisher
-	// The trees stored before COV-1080 read their file links from the
-	// page's folder: move them to the book's root, once per project, with
-	// each request's base hashes worked out again (books.md, "File links from
-	// the book's root"). A project that fails keeps its links and is tried
-	// again at the next start. SIGINT/SIGTERM stops the move.
+	// The open requests stored before COV-1074 hold remove-page bases that
+	// hashed the page's path: move them to the hash without it, once per
+	// project, from the paths 0053_books_pages_without_paths.sql kept
+	// (books.md, "Pages without paths"). A project that fails keeps its
+	// paths and is tried again at the next start. SIGINT/SIGTERM stops the
+	// move.
 	moveCtx, stopMove := shutdownContext()
-	if moved, err := bookStore.MoveFileLinksToRoot(moveCtx); err != nil {
-		log.Error("books: moving file links to the book's root", "error", err.Error())
+	if moved, err := bookStore.MoveRemovePageBases(moveCtx); err != nil {
+		log.Error("books: moving remove-page bases off page paths", "error", err.Error())
 	} else if len(moved) > 0 {
-		log.Info("books: moved file links to the book's root", "projects", moved)
+		log.Info("books: moved remove-page bases off page paths", "projects", moved)
 	}
 	stopMove()
 	booksSwitch := &jam.BooksSwitch{Store: st, Books: bookStore, Trees: bookStore, Locks: booksLocks, Bus: signalBus, Log: log}

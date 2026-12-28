@@ -8,9 +8,9 @@ import (
 func dlBase(linker ...*Node) Pages {
 	blocks := append([]*Node{heading("n30", 1, "Linker")}, linker...)
 	return pagesOf(
-		pg("p1", "a.md", doc(heading("n1", 1, "One"), ps("n2", "text"), heading("n9", 2, "Target"))),
-		pg("p2", "b.md", doc(heading("n20", 1, "Two"), ps("n21", "more"))),
-		pg("p3", "c.md", doc(blocks...)),
+		pg("p1", doc(heading("n1", 1, "One"), ps("n2", "text"), heading("n9", 2, "Target"))),
+		pg("p2", doc(heading("n20", 1, "Two"), ps("n21", "more"))),
+		pg("p3", doc(blocks...)),
 	)
 }
 
@@ -30,7 +30,7 @@ func TestCheckDeadLinks(t *testing.T) {
 		return Edit{Op: OpDelete, Page: "p1", Node: "n9", Base: Hash(n)}
 	}
 	addPg := func(content *Node) Edit {
-		return Edit{Op: OpAddPage, Page: "p8", Book: "arch", Path: "new.md", Content: content}
+		return Edit{Op: OpAddPage, Page: "p8", Book: "arch", Content: content}
 	}
 	tests := []struct {
 		name  string
@@ -79,7 +79,7 @@ func TestCheckDeadLinks(t *testing.T) {
 		{"new page links to page the request adds", dlBase(), func(Pages) []Edit {
 			return []Edit{
 				addPg(doc(heading("n50", 1, "New"), linkPara("n51", "page:p9#n61"))),
-				{Op: OpAddPage, Page: "p9", Book: "arch", Path: "other.md", Content: doc(heading("n60", 1, "Other"), ps("n61", "x"))},
+				{Op: OpAddPage, Page: "p9", Book: "arch", Content: doc(heading("n60", 1, "Other"), ps("n61", "x"))},
 			}
 		}, "", ""},
 	}
@@ -128,7 +128,7 @@ func TestCheckDeadLinks(t *testing.T) {
 }
 
 func TestCheckNoAlt(t *testing.T) {
-	base := pagesOf(pg("p1", "a.md", doc(heading("n1", 1, "One"), image("n5", "a.png", "ok"), diagram("n6", "ok", "graph TD"),
+	base := pagesOf(pg("p1", doc(heading("n1", 1, "One"), image("n5", "a.png", "ok"), diagram("n6", "ok", "graph TD"),
 		image("n7", "b.png", ""), diagram("n8", "", "graph TD"))))
 	ins := func(n *Node) []Edit { return []Edit{{Op: OpInsert, Page: "p1", After: "n1", Content: n}} }
 	tests := []struct {
@@ -141,7 +141,7 @@ func TestCheckNoAlt(t *testing.T) {
 		{"diagram blank", ins(diagram("n9", "", "graph TD")), "n9"},
 		{"image with alt", ins(image("n9", "x.png", "A picture")), ""},
 		{"diagram with alt", ins(diagram("n9", "Flow", "graph TD")), ""},
-		{"add-page image", []Edit{{Op: OpAddPage, Page: "p8", Book: "arch", Path: "n.md", Content: doc(heading("n50", 1, "N"), image("n51", "x.png", ""))}}, "n51"},
+		{"add-page image", []Edit{{Op: OpAddPage, Page: "p8", Book: "arch", Content: doc(heading("n50", 1, "N"), image("n51", "x.png", ""))}}, "n51"},
 		{"inside a list", ins(bullets("n9", item("n10", image("n11", "x.png", "")))), "n11"},
 		{"attrs blank alt on image", []Edit{attrsEdit(base, "p1", "n5", map[string]any{"alt": ""})}, "n5"},
 		{"attrs blank alt on diagram", []Edit{attrsEdit(base, "p1", "n6", map[string]any{"alt": " "})}, "n6"},

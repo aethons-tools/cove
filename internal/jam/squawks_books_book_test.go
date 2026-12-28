@@ -44,13 +44,13 @@ func newBookFixture(t *testing.T, kind int) *bookFixture {
 	}
 	switch kind {
 	case bookTree:
-		pg, probs := tree.FromMarkdown("help", "start.md", "# Start\n\nHi.\n", &tree.Counter{}, nil)
+		pg, probs := tree.FromMarkdown("help", "# Start\n\nHi.\n", &tree.Counter{}, nil)
 		if pg == nil || len(probs) > 0 {
 			t.Fatalf("FromMarkdown: %v", probs)
 		}
-		bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help", Label: "help/", Nav: []books.NavEntry{{Page: pg.ID, Title: "Start"}},
+		bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help", Nav: []books.NavEntry{{Page: pg.ID, Title: "Start"}},
 			Public: true}}
-		if err := f.store.SwitchToTree(ctx, id, bk, []tree.Page{*pg}, nil, nil); err != nil {
+		if err := f.store.SwitchToTree(ctx, id, bk, []tree.Page{*pg}, nil, nil, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -88,9 +88,6 @@ func TestBooksBookPut(t *testing.T) {
 	if code != 200 || json.Unmarshal([]byte(body), &got) != nil || got.Title != "Guide" {
 		t.Fatalf("a writer's put = %d %s", code, body)
 	}
-	if code, body := f.post(`{"folder":"guide","label":"x"}`); code != 422 {
-		t.Errorf("label x = %d %s, want 422", code, body)
-	}
 	if code, body := f.post(`{"folder":"other","name":"other"}`); code != 422 {
 		t.Errorf("a new book with no title = %d %s, want 422", code, body)
 	}
@@ -124,7 +121,7 @@ func TestBooksBookKeepsWhatItLeavesOut(t *testing.T) {
 		t.Fatalf("put = %d %s", code, body)
 	}
 	after, _ := f.book(t, "help")
-	if after.Title != "Help!" || after.Label != before.Label || len(after.Nav) != len(before.Nav) || !after.Public || after.Name != before.Name {
+	if after.Title != "Help!" || len(after.Nav) != len(before.Nav) || !after.Public || after.Name != before.Name {
 		t.Fatalf("book after = %+v, before %+v: only the title should change", after, before)
 	}
 }

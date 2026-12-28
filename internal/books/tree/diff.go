@@ -163,8 +163,7 @@ func AssignIDs(goal, base Pages, ids IDs) {
 // AssignIDs first. Diff applies each edit to a working copy of base as it
 // goes and emits it only when Apply's rules accept it, so Base hashes are
 // taken from the tree the edit meets and Apply(base, Diff(base, goal)) is
-// goal. An edit that no tree can accept is left out, and a page added onto
-// the stored path of a page that is removed waits for the removal. Pages go
+// goal. An edit that no tree can accept is left out. Pages go
 // by id: a page's place is its book's nav, which Diff leaves alone. Diff
 // changes neither argument.
 func Diff(base, goal Pages) []Edit {
@@ -191,12 +190,6 @@ func Diff(base, goal Pages) []Edit {
 			d.emit(Edit{Op: OpRemovePage, Page: id, Base: PageHash(d.w[id])})
 		}
 	}
-	// What waited for a removed page's path can go now.
-	pending := d.pending
-	d.pending, d.retried = nil, true
-	for _, g := range pending {
-		d.page(g)
-	}
 	d.deletes()
 	return d.edits
 }
@@ -217,8 +210,6 @@ type differ struct {
 	fresh    map[string]bool // ids inserted by this diff
 	freshDoc map[string]bool // pages added by this diff
 	inGoal   map[string]bool
-	retried  bool
-	pending  []*Page // goal pages whose add-page waits for a removed page's path
 }
 
 // index builds at from the working copy.
@@ -316,12 +307,7 @@ func (d *differ) page(g *Page) {
 	p := d.w[g.ID]
 	if p == nil {
 		content := d.without(g.Doc)
-		if !d.emit(Edit{Op: OpAddPage, Page: g.ID, Book: g.Book, Path: g.Path, Label: g.Label, Content: content}) {
-			// The path may be held by a page this diff removes: try again
-			// after the removals.
-			if !d.retried {
-				d.pending = append(d.pending, g)
-			}
+		if !d.emit(Edit{Op: OpAddPage, Page: g.ID, Book: g.Book, Content: content}) {
 			return
 		}
 		d.freshDoc[g.ID] = true

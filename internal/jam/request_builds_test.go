@@ -36,16 +36,15 @@ func newBareBuildsRig(t *testing.T, pub UnitPublisher) *buildsRig {
 // switchTo puts the project on the block model, holding reqs.
 func (rig *buildsRig) switchTo(reqs ...books.TreeRequest) {
 	rig.t.Helper()
-	pg, probs := tree.FromMarkdown("help", "start.md", "# Start\n\nHello.\n", &tree.Counter{}, nil)
+	pg, probs := tree.FromMarkdown("help", "# Start\n\nHello.\n", &tree.Counter{}, nil)
 	if pg == nil || len(probs) > 0 {
 		rig.t.Fatalf("FromMarkdown: %v", probs)
 	}
-	pg.Label = "help/start"
-	bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help", Label: "help/", Nav: []books.NavEntry{{Page: pg.ID, Title: "Start"}}}}
+	bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help", Nav: []books.NavEntry{{Page: pg.ID, Title: "Start"}}}}
 	if _, err := rig.books.Replace(context.Background(), string(buildsProject), books.Set{Commit: "c1"}); err != nil {
 		rig.t.Fatal(err)
 	}
-	if err := rig.books.SwitchToTree(context.Background(), string(buildsProject), bk, []tree.Page{*pg}, nil, reqs); err != nil {
+	if err := rig.books.SwitchToTree(context.Background(), string(buildsProject), bk, []tree.Page{*pg}, nil, reqs, nil); err != nil {
 		rig.t.Fatal(err)
 	}
 }

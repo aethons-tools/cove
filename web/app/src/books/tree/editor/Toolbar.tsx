@@ -51,7 +51,7 @@ function Link({ view, pages }: { view: EditorView; pages: TreePageEntry[] }): Re
       </Popover.Target>
       <Popover.Dropdown>
         <Select label="Page" size="xs" searchable clearable value={page} onChange={setPage}
-          data={pages.map((p) => ({ value: p.id, label: p.title || p.path }))} />
+          data={pages.map((p) => ({ value: p.id, label: p.title || p.id }))} />
         <TextInput label="Or a URL" size="xs" value={url} onChange={(e) => setUrl(e.currentTarget.value)} disabled={page !== null} />
         <Button size="compact-xs" mt="xs" onClick={apply} disabled={href === ""}>Apply link</Button>
       </Popover.Dropdown>

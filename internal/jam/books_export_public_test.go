@@ -57,7 +57,7 @@ func stripFixture(t *testing.T) (books.TreeBook, []tree.Page, []books.File) {
 	t.Helper()
 	ids := &tree.Counter{}
 	mk := func(path, src string) tree.Page {
-		pg, probs := tree.FromMarkdown("help", path, src, ids, nil)
+		pg, probs := tree.FromMarkdown("help", src, ids, nil)
 		if pg == nil {
 			t.Fatalf("%s: %v", path, probs)
 		}
@@ -66,8 +66,9 @@ func stripFixture(t *testing.T) (books.TreeBook, []tree.Page, []books.File) {
 	a, b, c := mk("a.md", stripA), mk("b.md", stripB), mk("team/c.md", stripC)
 	pages := []tree.Page{a, b, c}
 	set := tree.Pages{a.ID: &pages[0], b.ID: &pages[1], c.ID: &pages[2]}
+	paths := tree.PagePaths{a.ID: "a.md", b.ID: "b.md", c.ID: "team/c.md"}
 	for i := range pages {
-		tree.ResolveLinks(&pages[i], tree.PagesResolver(set))
+		tree.ResolveFileLinks(&pages[i], paths[pages[i].ID], tree.PagesResolver(set, paths))
 	}
 	bk := books.TreeBook{Folder: "help", Name: "help", Title: "Help", Public: true,
 		Nav: []books.NavEntry{{Page: a.ID}, {Page: b.ID, Title: "Secret plans"}, {Title: "Team", Children: []books.NavEntry{{Page: c.ID}}}}}
@@ -136,7 +137,7 @@ func TestStripTeamOnly(t *testing.T) {
 // stored.
 func TestStripTeamOnlyFilesFromBookRoot(t *testing.T) {
 	src := "# Books\n\n![Up](img/a.png)\n\n![Here](concepts/pics/y.png)\n\nGet [the guide](files/guide.pdf).\n"
-	pg, probs := tree.FromMarkdown("help", "concepts/books.md", src, &tree.Counter{}, nil)
+	pg, probs := tree.FromMarkdown("help", src, &tree.Counter{}, nil)
 	if pg == nil {
 		t.Fatal(probs)
 	}
@@ -165,7 +166,7 @@ func TestStripTeamOnlyEmptiedContainers(t *testing.T) {
 	src := "# T\n\nKept.\n\n> :internal[gone]\n\n:::note\n:internal[gone]\n:::\n\n" +
 		"| A |\n| --- |\n| :internal[x] |\n\n| H |\n| --- |\n| kept |\n| :internal[y] |\n\n" +
 		"Term\n: :internal[desc]\n\nTerm2\n: desc2\n\n1. one\n2. :internal[two]\n"
-	pg, probs := tree.FromMarkdown("help", "t.md", src, ids, nil)
+	pg, probs := tree.FromMarkdown("help", src, ids, nil)
 	if pg == nil {
 		t.Fatal(probs)
 	}

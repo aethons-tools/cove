@@ -381,9 +381,8 @@ func applyPagesBody(w *treeWork, pages []tree.Page, ids tree.IDs) error {
 		if pg.Doc == nil {
 			return unprocessable("page %s has no doc", pg.ID)
 		}
-		// A page keeps its book (its place is its book's nav), and its
-		// stored path and label, which no caller sets.
-		pg.Book, pg.Path, pg.Label = old.Book, old.Path, old.Label
+		// A page keeps its book: its place is its book's nav.
+		pg.Book = old.Book
 		if pg.Title == "" {
 			pg.Title = old.Title
 		}

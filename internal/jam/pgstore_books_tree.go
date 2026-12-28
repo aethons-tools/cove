@@ -84,7 +84,7 @@ func (r pgBookReader) Model(ctx context.Context, project string) (string, error)
 
 // treeBooksQ is the project's books in folder order.
 func treeBooksQ(ctx context.Context, q pgQuerier, project string) ([]books.TreeBook, error) {
-	rows, err := q.Query(ctx, `SELECT folder, name, title, label, nav, public FROM book_tree_books
+	rows, err := q.Query(ctx, `SELECT folder, name, title, nav, public FROM book_tree_books
 		WHERE project_id = $1 ORDER BY folder COLLATE "C"`, project)
 	if err != nil {
 		return nil, err
@@ -92,7 +92,7 @@ func treeBooksQ(ctx context.Context, q pgQuerier, project string) ([]books.TreeB
 	return orNil(pgx.CollectRows(rows, func(r pgx.CollectableRow) (books.TreeBook, error) {
 		var b books.TreeBook
 		var nav []byte
-		if err := r.Scan(&b.Folder, &b.Name, &b.Title, &b.Label, &nav, &b.Public); err != nil {
+		if err := r.Scan(&b.Folder, &b.Name, &b.Title, &nav, &b.Public); err != nil {
 			return b, err
 		}
 		if err := readJSONList(nav, &b.Nav); err != nil {
@@ -122,17 +122,17 @@ func (r pgBookReader) TreeBooks(ctx context.Context, project string) ([]books.Tr
 }
 
 // treePagesQ is the project's pages that match where (a condition on
-// book_tree_pages, using $2 and up for args), by folder then path.
+// book_tree_pages, using $2 and up for args), by folder then id.
 func treePagesQ(ctx context.Context, q pgQuerier, project, where string, args ...any) ([]tree.Page, error) {
-	rows, err := q.Query(ctx, `SELECT page_id, folder, path, label, title, front, doc FROM book_tree_pages
-		WHERE project_id = $1 AND `+where+` ORDER BY folder COLLATE "C", path COLLATE "C"`, append([]any{project}, args...)...)
+	rows, err := q.Query(ctx, `SELECT page_id, folder, title, front, doc FROM book_tree_pages
+		WHERE project_id = $1 AND `+where+` ORDER BY folder COLLATE "C", page_id COLLATE "C"`, append([]any{project}, args...)...)
 	if err != nil {
 		return nil, err
 	}
 	return orNil(pgx.CollectRows(rows, func(r pgx.CollectableRow) (tree.Page, error) {
 		var p tree.Page
 		var front, doc []byte
-		if err := r.Scan(&p.ID, &p.Book, &p.Path, &p.Label, &p.Title, &front, &doc); err != nil {
+		if err := r.Scan(&p.ID, &p.Book, &p.Title, &front, &doc); err != nil {
 			return p, err
 		}
 		return unmarshalPage(p, front, doc)
@@ -435,11 +435,11 @@ func putBookTx(ctx context.Context, tx pgx.Tx, project string, b books.TreeBook)
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO book_tree_books (project_id, folder, name, title, label, nav, public)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
-		ON CONFLICT (project_id, folder) DO UPDATE SET name = EXCLUDED.name, title = EXCLUDED.title, label = EXCLUDED.label,
+	_, err = tx.Exec(ctx, `INSERT INTO book_tree_books (project_id, folder, name, title, nav, public)
+		VALUES ($1, $2, $3, $4, $5, $6)
+		ON CONFLICT (project_id, folder) DO UPDATE SET name = EXCLUDED.name, title = EXCLUDED.title,
 			nav = EXCLUDED.nav, public = EXCLUDED.public`,
-		project, b.Folder, b.Name, b.Title, b.Label, nav, b.Public)
+		project, b.Folder, b.Name, b.Title, nav, b.Public)
 	return err
 }
 
@@ -586,7 +586,7 @@ func (s *PgBookStore) SetTreeRequestState(ctx context.Context, project, id strin
 	return out, err
 }
 
-// insertTreePageTx writes p's row at revision.
+// insertTreePageTx writes p's row at revision, replacing any it had.
 func insertTreePageTx(ctx context.Context, tx pgx.Tx, project string, p tree.Page, revision int) error {
 	front, err := json.Marshal(p.Front)
 	if err != nil {
@@ -596,8 +596,11 @@ func insertTreePageTx(ctx context.Context, tx pgx.Tx, project string, p tree.Pag
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO book_tree_pages (project_id, page_id, folder, path, label, title, front, doc, revision)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, project, p.ID, p.Book, p.Path, p.Label, p.Title, front, doc, revision)
+	_, err = tx.Exec(ctx, `INSERT INTO book_tree_pages (project_id, page_id, folder, title, front, doc, revision)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		ON CONFLICT (project_id, page_id) DO UPDATE SET folder = EXCLUDED.folder, title = EXCLUDED.title,
+			front = EXCLUDED.front, doc = EXCLUDED.doc, revision = EXCLUDED.revision`,
+		project, p.ID, p.Book, p.Title, front, doc, revision)
 	return err
 }
 
@@ -643,40 +646,34 @@ func (s *PgBookStore) ApplyTree(ctx context.Context, project, id string, pages [
 		if err != nil {
 			return err
 		}
-		existing, err := treePagesQ(ctx, tx, project, "true")
-		if err != nil {
-			return err
-		}
-		if err := books.CheckLanding(held, existing, pages, removed, files); err != nil {
+		if err := books.CheckLanding(held, pages, files); err != nil {
 			return err
 		}
 		var revision int
 		if err := tx.QueryRow(ctx, `UPDATE book_sets SET tree_revision = tree_revision + 1 WHERE project_id = $1 RETURNING tree_revision`, project).Scan(&revision); err != nil {
 			return err
 		}
-		// Delete every written and removed page's row first, then insert the written
-		// ones, so pages swapping paths in one landing can't trip the path's UNIQUE.
 		written := map[string]bool{}
 		for _, p := range pages {
 			written[p.ID] = true
 		}
-		gone := slices.Clone(removed)
-		for _, p := range pages {
-			gone = append(gone, p.ID)
+		var gone []string
+		for _, pid := range removed {
+			if !written[pid] {
+				gone = append(gone, pid)
+			}
 		}
-		var had []string
 		rows, err := tx.Query(ctx, `DELETE FROM book_tree_pages WHERE project_id = $1 AND page_id = ANY($2) RETURNING page_id`, project, gone)
 		if err != nil {
 			return err
 		}
-		if had, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
+		had, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
 			return err
 		}
 		for _, pid := range had {
-			if !written[pid] {
-				if err := insertTreeRevisionTx(ctx, tx, project, pid, revision, nil); err != nil {
-					return err
-				}
+			if err := insertTreeRevisionTx(ctx, tx, project, pid, revision, nil); err != nil {
+				return err
 			}
 		}
 		for _, p := range pages {
@@ -728,7 +725,7 @@ func (s *PgBookStore) SetTreeCheck(ctx context.Context, project string, findings
 }
 
 // SwitchToTree implements books.TreeStore.
-func (s *PgBookStore) SwitchToTree(ctx context.Context, project string, bs []books.TreeBook, pages []tree.Page, files []books.File, requests []books.TreeRequest) error {
+func (s *PgBookStore) SwitchToTree(ctx context.Context, project string, bs []books.TreeBook, pages []tree.Page, files []books.File, requests []books.TreeRequest, aliases []books.PageAlias) error {
 	if err := books.ValidateTree(bs, pages, files, requests); err != nil {
 		return err
 	}
@@ -749,6 +746,12 @@ func (s *PgBookStore) SwitchToTree(ctx context.Context, project string, bs []boo
 		if err := putTreeFilesTx(ctx, tx, project, files); err != nil {
 			return err
 		}
+		for _, a := range aliases {
+			if _, err := tx.Exec(ctx, `INSERT INTO book_page_aliases (project_id, folder, path, label, page_id) VALUES ($1, $2, $3, $4, $5)
+				ON CONFLICT DO NOTHING`, project, a.Folder, a.Path, a.Label, a.Page); err != nil {
+				return err
+			}
+		}
 		var findings []books.Finding
 		for _, r := range requests {
 			findings = append(findings, r.Findings...)
@@ -767,7 +770,7 @@ func (s *PgBookStore) SwitchToTree(ctx context.Context, project string, bs []boo
 }
 
 // PageAlias implements books.TreeStore: book_page_aliases, which only its
-// migration fills.
+// migration and SwitchToTree fill.
 func (s *PgBookStore) PageAlias(ctx context.Context, project, folder, path string) (string, error) {
 	return s.pageAlias(ctx, `folder = $2 AND path = $3`, project, folder, path)
 }
@@ -775,6 +778,24 @@ func (s *PgBookStore) PageAlias(ctx context.Context, project, folder, path strin
 // PageAliasByLabel implements books.TreeStore.
 func (s *PgBookStore) PageAliasByLabel(ctx context.Context, project, label string) (string, error) {
 	return s.pageAlias(ctx, `label = $2`, project, label)
+}
+
+// PageAliases implements books.TreeStore.
+func (s *PgBookStore) PageAliases(ctx context.Context, project string) ([]books.PageAlias, error) {
+	rows, err := s.pool.Query(ctx, `SELECT folder, path, label, page_id FROM book_page_aliases WHERE project_id = $1
+		ORDER BY page_id COLLATE "C", folder COLLATE "C", path COLLATE "C"`, project)
+	if err != nil {
+		return nil, fmt.Errorf("pgstore: books: page aliases: %w", err)
+	}
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (books.PageAlias, error) {
+		var a books.PageAlias
+		err := r.Scan(&a.Folder, &a.Path, &a.Label, &a.Page)
+		return a, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("pgstore: books: page aliases: %w", err)
+	}
+	return out, nil
 }
 
 // pageAlias is the first page id, by byte, of the project's aliases that

@@ -54,12 +54,13 @@ func codes(probs []Problem) []string {
 
 func roundTripOf(t *testing.T, src string, mutate func(p *Page)) []Problem {
 	t.Helper()
-	p, _ := FromMarkdown("help", "a.md", src, &Counter{}, nil)
+	p, _ := FromMarkdown("help", src, &Counter{}, nil)
 	if mutate != nil {
 		mutate(p)
 	}
 	pages := Pages{p.ID: p}
-	return RoundTrip(src, p, PagesResolver(pages), MarkdownOptions{Links: RelativeLinks(p, pages)})
+	paths := PagePaths{p.ID: "p.md"}
+	return RoundTrip(src, p, PagesResolver(pages, paths), MarkdownOptions{Links: RelativeLinks(p, pages, paths)})
 }
 
 func has(probs []Problem, code string) bool {
@@ -93,7 +94,7 @@ func TestRoundTripReportsEachKind(t *testing.T) {
 		if c := codes(got); len(c) != 1 || c[0] != "round-trip-text" || got[0].Level != "decision" {
 			t.Fatalf("problems = %+v, want one round-trip-text decision", got)
 		}
-		p, _ := FromMarkdown("help", "a.md", src, &Counter{}, nil)
+		p, _ := FromMarkdown("help", src, &Counter{}, nil)
 		if p.Title != "Hi there" || p.Doc.Content[0].Content[0].Text != "Hi there" {
 			t.Errorf("title %q, heading text %q, want Hi there", p.Title, p.Doc.Content[0].Content[0].Text)
 		}
@@ -104,7 +105,7 @@ func TestRoundTripReportsEachKind(t *testing.T) {
 			if c := codes(got); len(c) != 1 || c[0] != "round-trip-text" || got[0].Level != "decision" {
 				t.Fatalf("%q: problems = %+v, want one round-trip-text decision", src, got)
 			}
-			p, _ := FromMarkdown("help", "a.md", src, &Counter{}, nil)
+			p, _ := FromMarkdown("help", src, &Counter{}, nil)
 			if h := p.Doc.Content[0]; len(h.Content) != 1 || h.Content[0].Text != "Hi there" {
 				t.Errorf("%q: heading reads as %s, want the text Hi there", src, mustJSON(t, h))
 			}

@@ -37,10 +37,7 @@ type memProject struct {
 	nextID   int64
 	revision int
 	tree     *memTree
-	aliases  []PageAlias // FillPageAliases's; never changed in place
-	// pageRelative: the tree's file links are still read from their page's
-	// folder, as Jam stored them before COV-1080 (MarkFileLinksPageRelative).
-	pageRelative bool
+	aliases  []PageAlias // SwitchToTree's; never changed in place
 }
 
 type memBook struct {

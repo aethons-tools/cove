@@ -38,14 +38,28 @@ func codes(ps []tree.Problem, code string) []tree.Problem {
 	return out
 }
 
+// aliasAt is the alias of the file at path in book.
+func aliasAt(t *testing.T, ts books.TreeSet, book, path string) books.PageAlias {
+	t.Helper()
+	for _, a := range ts.Aliases {
+		if a.Folder == book && a.Path == strings.TrimSuffix(path, ".md") {
+			return a
+		}
+	}
+	t.Fatalf("no alias %s/%s in %+v", book, path, ts.Aliases)
+	return books.PageAlias{}
+}
+
+// pageAt is the page converted from the file at path in book, by its alias.
 func pageAt(t *testing.T, ts books.TreeSet, book, path string) tree.Page {
 	t.Helper()
+	id := aliasAt(t, ts, book, path).Page
 	for _, p := range ts.Pages {
-		if p.Book == book && p.Path == path {
+		if p.ID == id {
 			return p
 		}
 	}
-	t.Fatalf("no page %s/%s in %d pages", book, path, len(ts.Pages))
+	t.Fatalf("no page %s for %s/%s in %d pages", id, book, path, len(ts.Pages))
 	return tree.Page{}
 }
 
@@ -84,8 +98,11 @@ func TestMarksToTreeBooks(t *testing.T) {
 	if p := pageAt(t, ts, "help", "opsy.md"); p.Internal() || len(p.Front) != 0 {
 		t.Errorf("opsy.md front = %+v, want none", p.Front)
 	}
-	if ts.Books[0].Folder != "architecture" || ts.Books[0].Label != "arch/" {
-		t.Errorf("books not sorted by folder or lost the label: %+v", ts.Books[0])
+	if ts.Books[0].Folder != "architecture" {
+		t.Errorf("books not sorted by folder: %+v", ts.Books[0])
+	}
+	if a := aliasAt(t, ts, "architecture", "a.md"); a.Label != "arch/a" {
+		t.Errorf("architecture/a.md's alias = %+v, want the label arch/a", a)
 	}
 	if gone := codes(problems, "nav-entry"); len(gone) != 1 || !strings.Contains(gone[0].Message, "Gone") {
 		t.Errorf("nav-entry problems = %+v, want one naming Gone", gone)
@@ -93,9 +110,12 @@ func TestMarksToTreeBooks(t *testing.T) {
 	for _, f := range ts.Files {
 		t.Errorf("file %s: the navs and book.yml are neither pages nor files", f.Path)
 	}
-	for _, p := range ts.Pages {
-		if strings.HasSuffix(p.Path, "nav.md") {
-			t.Errorf("page %s: a nav file isn't a page", p.Path)
+	if len(ts.Pages) != 6 || len(ts.Aliases) != 6 {
+		t.Errorf("%d pages, %d aliases; want 6 of each: a nav file isn't a page", len(ts.Pages), len(ts.Aliases))
+	}
+	for _, a := range ts.Aliases {
+		if strings.HasSuffix(a.Path, "nav") {
+			t.Errorf("alias %+v: a nav file isn't a page", a)
 		}
 	}
 }
@@ -109,8 +129,8 @@ func TestMarksToTreePages(t *testing.T) {
 		t.Fatalf("errors: %+v", errs)
 	}
 	p := pageAt(t, ts, "help", "usage/run.md")
-	if p.Label != "arch/run-it" || p.Title != "Run" || !strings.HasPrefix(p.ID, "p") {
-		t.Errorf("page = %q %q %q", p.Label, p.Title, p.ID)
+	if a := aliasAt(t, ts, "help", "usage/run.md"); a.Label != "arch/run-it" || p.Title != "Run" || !strings.HasPrefix(p.ID, "p") {
+		t.Errorf("page = %q %q %q", a.Label, p.Title, p.ID)
 	}
 	if len(p.Front) != 3 || p.Front[0].Key != "id" || p.Front[1].Value != `"x"` || p.Front[2].Value != "[a, b]" {
 		t.Errorf("front = %+v", p.Front)
@@ -216,7 +236,7 @@ func TestMarksToTreeFiles(t *testing.T) {
 	if got := codes(problems, "excluded-page"); len(got) != 1 || !strings.Contains(got[0].Message, "help/drafts/x.md") {
 		t.Errorf("excluded-page = %+v", got)
 	}
-	if len(ts.Pages) != 1 || ts.Pages[0].Path != "start.md" {
+	if len(ts.Pages) != 1 || ts.Pages[0].ID != aliasAt(t, ts, "help", "start.md").Page {
 		t.Errorf("pages = %+v, want only start.md", ts.Pages)
 	}
 }

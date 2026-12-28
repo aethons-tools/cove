@@ -17,7 +17,6 @@ type BookPut struct {
 	Folder string            `json:"folder"`
 	Name   *string           `json:"name,omitempty"`
 	Title  *string           `json:"title,omitempty"`
-	Label  *string           `json:"label,omitempty"`
 	Nav    *[]books.NavEntry `json:"nav,omitempty"`
 	Public *bool             `json:"public,omitempty"`
 }
@@ -67,9 +66,6 @@ func (s *BookSettings) Put(ctx context.Context, p Project, b BookPut) (books.Tre
 	}
 	if b.Title != nil {
 		out.Title = *b.Title
-	}
-	if b.Label != nil {
-		out.Label = *b.Label
 	}
 	if b.Nav != nil {
 		// An entry keeps an id the book's nav has, or takes the one its page

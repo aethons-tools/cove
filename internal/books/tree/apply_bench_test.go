@@ -21,7 +21,7 @@ func bigPages(n int, reverse bool) (base, goal Pages) {
 	if reverse {
 		slices.Reverse(want)
 	}
-	return pagesOf(pg("p1", "a.md", doc(blocks...))), pagesOf(pg("p1", "a.md", doc(want...)))
+	return pagesOf(pg("p1", doc(blocks...))), pagesOf(pg("p1", doc(want...)))
 }
 
 func benchmarkApply(b *testing.B, reverse bool) {

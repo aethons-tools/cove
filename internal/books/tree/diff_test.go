@@ -9,7 +9,7 @@ import (
 )
 
 func TestAssignIDsFillsMissing(t *testing.T) {
-	goal := pagesOf(pg("p1", "a.md", doc(ps("n1", "a"), para("", txt("b")), bullets("", item("", para("", txt("c")))))))
+	goal := pagesOf(pg("p1", doc(ps("n1", "a"), para("", txt("b")), bullets("", item("", para("", txt("c")))))))
 	AssignIDs(goal, Pages{}, &seqIDs{})
 	d := goal["p1"].Doc
 	if d.Content[0].ID() != "n1" {
@@ -23,7 +23,7 @@ func TestAssignIDsFillsMissing(t *testing.T) {
 }
 
 func TestAssignIDsDuplicateKeepsTheOneInPlace(t *testing.T) {
-	base := pagesOf(pg("p1", "a.md", doc(ps("n1", "a"), ps("n2", "b"))))
+	base := pagesOf(pg("p1", doc(ps("n1", "a"), ps("n2", "b"))))
 	idsOf := func(g Pages, p string) []string {
 		var out []string
 		for _, c := range g[p].Doc.Content {
@@ -33,7 +33,7 @@ func TestAssignIDsDuplicateKeepsTheOneInPlace(t *testing.T) {
 	}
 
 	// A paste after the original: the second keeps nothing, Diff gives one insert.
-	goal := pagesOf(pg("p1", "a.md", doc(ps("n1", "a"), ps("n2", "b"), ps("n2", "b"))))
+	goal := pagesOf(pg("p1", doc(ps("n1", "a"), ps("n2", "b"), ps("n2", "b"))))
 	AssignIDs(goal, base, &seqIDs{})
 	if got := idsOf(goal, "p1"); got[0] != "n1" || got[1] != "n2" || got[2] == "n2" || got[2] == "" {
 		t.Errorf("paste after: ids = %v", got)
@@ -44,7 +44,7 @@ func TestAssignIDsDuplicateKeepsTheOneInPlace(t *testing.T) {
 	}
 
 	// The copy first: the last one is in place and keeps n2.
-	goal = pagesOf(pg("p1", "a.md", doc(ps("n2", "b"), ps("n1", "a"), ps("n2", "b"))))
+	goal = pagesOf(pg("p1", doc(ps("n2", "b"), ps("n1", "a"), ps("n2", "b"))))
 	AssignIDs(goal, base, &seqIDs{})
 	if got := idsOf(goal, "p1"); got[0] == "n2" || got[0] == "" || got[1] != "n1" || got[2] != "n2" {
 		t.Errorf("copy first: ids = %v", got)
@@ -55,16 +55,16 @@ func TestAssignIDsDuplicateKeepsTheOneInPlace(t *testing.T) {
 	}
 
 	// Across two pages: the one on base's page keeps it.
-	base2 := pagesOf(pg("p1", "a.md", doc(ps("n1", "a"))), pg("p2", "b.md", doc(ps("n2", "b"))))
-	goal = pagesOf(pg("p1", "a.md", doc(ps("n1", "a"), ps("n2", "b"))), pg("p2", "b.md", doc(ps("n2", "b"))))
+	base2 := pagesOf(pg("p1", doc(ps("n1", "a"))), pg("p2", doc(ps("n2", "b"))))
+	goal = pagesOf(pg("p1", doc(ps("n1", "a"), ps("n2", "b"))), pg("p2", doc(ps("n2", "b"))))
 	AssignIDs(goal, base2, &seqIDs{})
 	if goal["p1"].Doc.Content[1].ID() == "n2" || goal["p2"].Doc.Content[0].ID() != "n2" {
 		t.Errorf("two pages: p1 has %s, p2 has %s", goal["p1"].Doc.Content[1].ID(), goal["p2"].Doc.Content[0].ID())
 	}
 
 	// A pasted subtree is wholly new: its children don't keep their ids.
-	base3 := pagesOf(pg("p1", "a.md", doc(table("n3", row("n4", cell("n5", "x"))))))
-	goal = pagesOf(pg("p1", "a.md", doc(table("n3", row("n4", cell("n5", "x"))), table("n3", row("n4", cell("n5", "x"))))))
+	base3 := pagesOf(pg("p1", doc(table("n3", row("n4", cell("n5", "x"))))))
+	goal = pagesOf(pg("p1", doc(table("n3", row("n4", cell("n5", "x"))), table("n3", row("n4", cell("n5", "x"))))))
 	AssignIDs(goal, base3, &seqIDs{})
 	edits = Diff(base3, goal)
 	if len(edits) != 1 || edits[0].Op != OpInsert || len(blockIDs(edits[0].Content)) != 3 {
@@ -89,13 +89,13 @@ type diffCase struct {
 }
 
 func diffCases() []diffCase {
-	one := func(n *Node) Pages { return pagesOf(pg("p1", "a.md", doc(n))) }
+	one := func(n *Node) Pages { return pagesOf(pg("p1", doc(n))) }
 	tbl := func() Pages {
-		return pagesOf(pg("p1", "a.md", doc(heading("n1", 1, "T"), table("n3", row("n4", cell("n5", "x")), row("n6", cell("n7", "y"))))))
+		return pagesOf(pg("p1", doc(heading("n1", 1, "T"), table("n3", row("n4", cell("n5", "x")), row("n6", cell("n7", "y"))))))
 	}
 	two := func() Pages {
-		return pagesOf(pg("p1", "a.md", doc(heading("n1", 1, "T"), ps("n2", "one"))), pg("p2", "two.md", doc(heading("n20", 1, "Two"))),
-			pg("p3", "z.md", doc(ps("n30", "z")), Field{Key: "summary", Value: "old"}, Field{Key: "read_when", Value: "r"}))
+		return pagesOf(pg("p1", doc(heading("n1", 1, "T"), ps("n2", "one"))), pg("p2", doc(heading("n20", 1, "Two"))),
+			pg("p3", doc(ps("n30", "z")), Field{Key: "summary", Value: "old"}, Field{Key: "read_when", Value: "r"}))
 	}
 	runs := func(s string) []*Node { return []*Node{txt(s)} }
 	bl := bullets("n1", item("n2", ps("n3", "a")), item("n4", ps("n5", "b")), item("n6", ps("n7", "c")))
@@ -111,26 +111,26 @@ func diffCases() []diffCase {
 		{"directive with attrs", one(para("n1", kbdRuns(" now")...)), one(para("n1", kbdRuns(" here")...)),
 			[]Edit{{Op: OpText, Page: "p1", Node: "n1", Was: kbdRuns(" now"), Now: kbdRuns(" here"), Base: hashRuns(kbdRuns(" now"))}}},
 		{"page with a directive", two(), mutated(two(), func(g Pages) {
-			g["p9"] = pg("p9", "b.md", doc(heading("n9", 1, "B"), para("n10", kbdRuns(" now")...)))
-		}), []Edit{{Op: OpAddPage, Page: "p9", Book: "arch", Path: "b.md", Label: "arch/b", Content: doc(heading("n9", 1, "B"), para("n10", kbdRuns(" now")...))}}},
+			g["p9"] = pg("p9", doc(heading("n9", 1, "B"), para("n10", kbdRuns(" now")...)))
+		}), []Edit{{Op: OpAddPage, Page: "p9", Book: "arch", Content: doc(heading("n9", 1, "B"), para("n10", kbdRuns(" now")...))}}},
 		{"one word", one(ps("n1", "one two three")), one(ps("n1", "one TWO three")),
 			[]Edit{{Op: OpText, Page: "p1", Node: "n1", Was: runs("one two three"), Now: runs("one TWO three"), Base: hashRuns(runs("one two three"))}}},
 		{"delete subtree", tbl(), mutated(tbl(), func(g Pages) { g["p1"].Doc.Content = g["p1"].Doc.Content[:1] }),
 			[]Edit{{Op: OpDelete, Page: "p1", Node: "n3", Base: Hash(tableBase["p1"].Doc.Content[1])}}},
 		{"move item", one(bl), one(bullets("n1", bl.Content[2], bl.Content[0], bl.Content[1])),
 			[]Edit{{Op: OpMove, Page: "p1", Node: "n6", Parent: "n1"}}},
-		{"move out of delete", pagesOf(pg("p1", "a.md", doc(heading("n1", 1, "T"), bullets("n2", item("n3", ps("n4", "a")))))),
-			pagesOf(pg("p1", "a.md", doc(heading("n1", 1, "T"), ps("n4", "a")))),
+		{"move out of delete", pagesOf(pg("p1", doc(heading("n1", 1, "T"), bullets("n2", item("n3", ps("n4", "a")))))),
+			pagesOf(pg("p1", doc(heading("n1", 1, "T"), ps("n4", "a")))),
 			[]Edit{{Op: OpMove, Page: "p1", Node: "n4", After: "n1"},
 				{Op: OpDelete, Page: "p1", Node: "n2", Base: Hash(bullets("n2", item("n3")))}}},
-		{"wrap", pagesOf(pg("p1", "a.md", doc(heading("n1", 1, "T"), ps("n2", "x")))),
-			pagesOf(pg("p1", "a.md", doc(heading("n1", 1, "T"), blockOf("n3", TypeBlockquote, nil, ps("n2", "x"))))),
+		{"wrap", pagesOf(pg("p1", doc(heading("n1", 1, "T"), ps("n2", "x")))),
+			pagesOf(pg("p1", doc(heading("n1", 1, "T"), blockOf("n3", TypeBlockquote, nil, ps("n2", "x"))))),
 			[]Edit{{Op: OpInsert, Page: "p1", After: "n1", Content: blockOf("n3", TypeBlockquote, nil)},
 				{Op: OpMove, Page: "p1", Node: "n2", Parent: "n3"}}},
 		{"new with new child", one(heading("n1", 1, "T")),
-			pagesOf(pg("p1", "a.md", doc(heading("n1", 1, "T"), bullets("n2", item("n3", ps("n4", "a")))))),
+			pagesOf(pg("p1", doc(heading("n1", 1, "T"), bullets("n2", item("n3", ps("n4", "a")))))),
 			[]Edit{{Op: OpInsert, Page: "p1", After: "n1", Content: bullets("n2", item("n3", ps("n4", "a")))}}},
-		{"attrs", one(heading("n1", 1, "A")), pagesOf(pg("p1", "a.md", doc(heading("n1", 2, "A")))),
+		{"attrs", one(heading("n1", 1, "A")), pagesOf(pg("p1", doc(heading("n1", 2, "A")))),
 			[]Edit{{Op: OpAttrs, Page: "p1", Node: "n1", Attrs: map[string]any{"level": 2}, Base: hashAttrs(map[string]any{"level": 1}, []string{"level"})}}},
 		{"removed attr", one(bullets("n1", blockOf("n2", TypeListItem, map[string]any{"checked": true}, ps("n3", "a")))),
 			one(bullets("n1", blockOf("n2", TypeListItem, nil, ps("n3", "a")))),
@@ -145,8 +145,8 @@ func diffCases() []diffCase {
 			g["p2"].Doc.Content = append(g["p2"].Doc.Content, ps("n2", "one"))
 		}), []Edit{{Op: OpMove, Page: "p2", Node: "n2", After: "n20"}}},
 		{"add page", two(), mutated(two(), func(g Pages) {
-			g["p9"] = pg("p9", "b.md", doc(heading("n9", 1, "B")), Field{Key: "summary", Value: "S"}, Field{Key: "read_when", Value: "w"})
-		}), []Edit{{Op: OpAddPage, Page: "p9", Book: "arch", Path: "b.md", Label: "arch/b", Content: doc(heading("n9", 1, "B"))},
+			g["p9"] = pg("p9", doc(heading("n9", 1, "B")), Field{Key: "summary", Value: "S"}, Field{Key: "read_when", Value: "w"})
+		}), []Edit{{Op: OpAddPage, Page: "p9", Book: "arch", Content: doc(heading("n9", 1, "B"))},
 			{Op: OpFront, Page: "p9", Field: "summary", Value: strp("S")}, {Op: OpFront, Page: "p9", Field: "read_when", Value: strp("w")}}},
 		{"remove page", two(), mutated(two(), func(g Pages) { delete(g, "p2") }),
 			[]Edit{{Op: OpRemovePage, Page: "p2", Base: PageHash(two()["p2"])}}},
@@ -182,7 +182,7 @@ func TestDiffApplyRoundTrip(t *testing.T) {
 }
 
 func TestDiffFrontOrderOnlyIsNothing(t *testing.T) {
-	base := pagesOf(pg("p1", "a.md", doc(ps("n1", "a")), Field{Key: "a", Value: "1"}, Field{Key: "b", Value: "2"}))
+	base := pagesOf(pg("p1", doc(ps("n1", "a")), Field{Key: "a", Value: "1"}, Field{Key: "b", Value: "2"}))
 	goal := mutated(base, func(g Pages) { g["p1"].Front[0], g["p1"].Front[1] = g["p1"].Front[1], g["p1"].Front[0] })
 	if edits := Diff(base, goal); edits != nil {
 		t.Errorf("edits = %s", mustJSON(t, edits))
@@ -196,8 +196,8 @@ func TestDiffOneWordIsOneTextEdit(t *testing.T) {
 	}
 	was := strings.Join(words, " ")
 	words[100] = "CHANGED"
-	base := pagesOf(pg("p1", "a.md", doc(ps("n1", was))))
-	goal := pagesOf(pg("p1", "a.md", doc(ps("n1", strings.Join(words, " ")))))
+	base := pagesOf(pg("p1", doc(ps("n1", was))))
+	goal := pagesOf(pg("p1", doc(ps("n1", strings.Join(words, " ")))))
 	edits := Diff(base, goal)
 	if len(edits) != 1 || edits[0].Op != OpText {
 		t.Fatalf("edits = %s", mustJSON(t, edits))
@@ -232,8 +232,8 @@ func TestDiffOnCovesBooks(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		book, rest, _ := strings.Cut(rel, "/")
-		p, _ := FromMarkdown(book, rest, string(b), counter, nil)
+		book, _, _ := strings.Cut(rel, "/")
+		p, _ := FromMarkdown(book, string(b), counter, nil)
 		base := Pages{p.ID: p}
 		if edits := Diff(base, clonePages(base)); edits != nil {
 			t.Errorf("%s: Diff(p, p) = %s", rel, mustJSON(t, edits))
@@ -346,13 +346,13 @@ func TestDiffOnCovesBooks(t *testing.T) {
 
 func TestDiffRoundTripOntoRemovedPagePath(t *testing.T) {
 	base := func() Pages {
-		return pagesOf(pg("p1", "a.md", doc(ps("n1", "one"))), pg("p2", "b.md", doc(ps("n2", "two"))))
+		return pagesOf(pg("p1", doc(ps("n1", "one"))), pg("p2", doc(ps("n2", "two"))))
 	}
 	for _, c := range []struct {
 		name string
 		goal Pages
 	}{
-		{"delete and re-add at the same path", pagesOf(pg("p9", "a.md", doc(ps("n9", "new"), ps("n2", "two")), Field{Key: "summary", Value: "s"}), pg("p2", "b.md", doc(ps("n2", "two"))))},
+		{"delete and re-add at the same path", pagesOf(pg("p9", doc(ps("n9", "new"), ps("n2", "two")), Field{Key: "summary", Value: "s"}), pg("p2", doc(ps("n2", "two"))))},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			b := base()
@@ -376,8 +376,8 @@ func TestAssignIDsTypeChangeIsANewBlock(t *testing.T) {
 			blockOf("n1", TypeOrderedList, map[string]any{"start": 1}, item("n2", ps("n3", "a")))},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			base := pagesOf(pg("p1", "a.md", doc(c.base)))
-			goal := pagesOf(pg("p1", "a.md", doc(c.goal)))
+			base := pagesOf(pg("p1", doc(c.base)))
+			goal := pagesOf(pg("p1", doc(c.goal)))
 			AssignIDs(goal, base, &seqIDs{})
 			top := goal["p1"].Doc.Content[0]
 			if top.ID() == c.base.ID() {
@@ -393,8 +393,8 @@ func TestAssignIDsTypeChangeIsANewBlock(t *testing.T) {
 }
 
 func TestAssignIDsReplacesMalformedIDs(t *testing.T) {
-	base := pagesOf(pg("p1", "a.md", doc(ps("n1", "a"))))
-	goal := pagesOf(pg("p1", "a.md", doc(ps("n1", "a"), ps("has space", "b"))))
+	base := pagesOf(pg("p1", doc(ps("n1", "a"))))
+	goal := pagesOf(pg("p1", doc(ps("n1", "a"), ps("has space", "b"))))
 	AssignIDs(goal, base, &seqIDs{})
 	if id := goal["p1"].Doc.Content[1].ID(); !idRE.MatchString(id) {
 		t.Fatalf("id = %q", id)
@@ -406,25 +406,15 @@ func TestAssignIDsReplacesMalformedIDs(t *testing.T) {
 	samePages(t, got, goal)
 }
 
-// A page goes by id, and its place is its book's nav: Diff makes no edit
-// for a stored path that differs.
-func TestDiffLeavesPagePathsAlone(t *testing.T) {
-	base := pagesOf(pg("p1", "a.md", doc(ps("n1", "one"))), pg("p2", "b.md", doc(ps("n2", "two"))))
-	goal := mutated(base, func(g Pages) { g["p1"].Path, g["p2"].Path = "b.md", "a.md" })
-	if edits := Diff(base, goal); len(edits) > 0 {
-		t.Errorf("edits = %s, want none", mustJSON(t, edits))
-	}
-}
-
 func TestDiffReversesManyBlocks(t *testing.T) {
 	var blocks []*Node
 	for i := range 600 {
 		blocks = append(blocks, ps(fmt.Sprintf("n%d", i+1), fmt.Sprintf("b%d", i)))
 	}
-	base := pagesOf(pg("p1", "a.md", doc(blocks...)))
+	base := pagesOf(pg("p1", doc(blocks...)))
 	rev := slices.Clone(blocks)
 	slices.Reverse(rev)
-	goal := pagesOf(pg("p1", "a.md", doc(rev...)), pg("p2", "b.md", doc(ps("n9999", "new"))))
+	goal := pagesOf(pg("p1", doc(rev...)), pg("p2", doc(ps("n9999", "new"))))
 	got, probs := Apply(base, Diff(base, goal))
 	if len(probs) > 0 {
 		t.Errorf("problems: %v", probs)

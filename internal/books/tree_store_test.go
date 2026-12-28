@@ -57,12 +57,12 @@ func TestMaxTreeID(t *testing.T) {
 
 func treeFixture() ([]books.TreeBook, []tree.Page, []books.File, []books.TreeRequest) {
 	bs := []books.TreeBook{
-		{Folder: "help", Name: "help", Title: "Help", Label: "help/", Nav: []books.NavEntry{{Page: "p1", Title: "Start", Children: []books.NavEntry{{URL: "https://x"}}}}},
+		{Folder: "help", Name: "help", Title: "Help", Nav: []books.NavEntry{{Page: "p1", Title: "Start", Children: []books.NavEntry{{URL: "https://x"}}}}},
 		{Folder: "arch", Name: "arch", Title: "Arch"},
 	}
 	ps := []tree.Page{
-		{ID: "p1", Book: "help", Path: "start.md", Doc: &tree.Node{Type: "doc", Content: []*tree.Node{para("n2", "a")}}},
-		{ID: "p3", Book: "arch", Path: "start.md", Doc: &tree.Node{Type: "doc", Content: []*tree.Node{para("n4", "b")}}},
+		{ID: "p1", Book: "help", Doc: &tree.Node{Type: "doc", Content: []*tree.Node{para("n2", "a")}}},
+		{ID: "p3", Book: "arch", Doc: &tree.Node{Type: "doc", Content: []*tree.Node{para("n4", "b")}}},
 	}
 	fs := []books.File{{Path: "help/img/a.png", Data: []byte("x")}}
 	rs := []books.TreeRequest{{ID: "COV-1", Unit: "COV-1"}, {ID: "COV-2", Unit: "COV-2"}}
@@ -80,9 +80,6 @@ func TestValidateTree(t *testing.T) {
 		"book with no name": func(bs *[]books.TreeBook, _ *[]tree.Page, _ *[]books.File, _ *[]books.TreeRequest) {
 			(*bs)[0].Name = ""
 		},
-		"label not a prefix": func(bs *[]books.TreeBook, _ *[]tree.Page, _ *[]books.File, _ *[]books.TreeRequest) {
-			(*bs)[0].Label = "x"
-		},
 		"folder twice": func(bs *[]books.TreeBook, _ *[]tree.Page, _ *[]books.File, _ *[]books.TreeRequest) {
 			(*bs)[1].Folder = "help"
 		},
@@ -91,9 +88,6 @@ func TestValidateTree(t *testing.T) {
 		},
 		"page in no book": func(_ *[]books.TreeBook, ps *[]tree.Page, _ *[]books.File, _ *[]books.TreeRequest) {
 			(*ps)[1].Book = "nope"
-		},
-		"two pages at one path": func(_ *[]books.TreeBook, ps *[]tree.Page, _ *[]books.File, _ *[]books.TreeRequest) {
-			(*ps)[1].Book, (*ps)[1].Path = "help", "start.md"
 		},
 		"node id twice across pages": func(_ *[]books.TreeBook, ps *[]tree.Page, _ *[]books.File, _ *[]books.TreeRequest) {
 			(*ps)[1].Doc.Content[0] = para("n2", "b")

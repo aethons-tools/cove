@@ -75,15 +75,13 @@ func cmdBooksSwitch(args []string, stdout, stderr io.Writer) int {
 }
 
 // cmdBooksPutBook is `jam books put-book`: it stores one book's settings. It
-// sends only the flags given, so a flag left out keeps the stored value;
-// --label "" clears its label.
+// sends only the flags given, so a flag left out keeps the stored value.
 func cmdBooksPutBook(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("books put-book", flag.ContinueOnError)
 	af := addBooksAdminFlags(fs, stderr)
 	folder := fs.String("folder", "", "the book's folder")
 	name := fs.String("name", "", "the book's name")
 	title := fs.String("title", "", "the book's title")
-	label := fs.String("label", "", "the page-label prefix, ending in / (\"\" clears it)")
 	public := fs.Bool("public", false, "publish the book (--public=false withdraws it)")
 	pos, code, ok := cli.ParseFlags(fs, args, stdout, stderr)
 	if !ok {
@@ -108,8 +106,6 @@ func cmdBooksPutBook(args []string, stdout, stderr io.Writer) int {
 			b.Name = name
 		case "title":
 			b.Title = title
-		case "label":
-			b.Label = label
 		case "public":
 			b.Public = public
 		}

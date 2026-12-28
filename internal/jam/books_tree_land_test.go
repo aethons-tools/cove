@@ -81,24 +81,23 @@ func (f *reqFixture) snap() TreeSnap {
 	return s
 }
 
-// newPage is a help page at path made from src, labelled "help/<path>", with ids from n.
-func newPage(t *testing.T, path, src string, n int64) tree.Page {
+// newPage is a help page made from src, with ids from n.
+func newPage(t *testing.T, src string, n int64) tree.Page {
 	t.Helper()
-	pg, probs := tree.FromMarkdown("help", path, src, &tree.Counter{N: n}, nil)
+	pg, probs := tree.FromMarkdown("help", src, &tree.Counter{N: n}, nil)
 	if pg == nil || len(probs) > 0 {
 		t.Fatalf("FromMarkdown: %v", probs)
 	}
-	pg.Label = "help/" + strings.TrimSuffix(path, ".md")
 	return *pg
 }
 
 func addPageEdit(pg tree.Page) tree.Edit {
-	return tree.Edit{Op: tree.OpAddPage, Page: pg.ID, Book: pg.Book, Path: pg.Path, Label: pg.Label, Content: pg.Doc}
+	return tree.Edit{Op: tree.OpAddPage, Page: pg.ID, Book: pg.Book, Content: pg.Doc}
 }
 
 // reword is the diff of start.md with the paragraph at index i (0 is the heading) holding text.
 func (f *reqFixture) reword(i int, text string) []tree.Edit {
-	return f.treeEdits("start.md", func(d *tree.Node) { d.Content[i].Content = []*tree.Node{tree.Text(text)} })
+	return f.treeEdits(treeStartID, func(d *tree.Node) { d.Content[i].Content = []*tree.Node{tree.Text(text)} })
 }
 
 func (f *reqFixture) treeBook() books.TreeBook {
@@ -110,9 +109,9 @@ func (f *reqFixture) treeBook() books.TreeBook {
 	return bs[0]
 }
 
-func (f *reqFixture) treeText(path string) string {
+func (f *reqFixture) treeText(id string) string {
 	f.t.Helper()
-	return tree.PlainText(f.treePage(path).Doc)
+	return tree.PlainText(f.treePage(id).Doc)
 }
 
 func (f *reqFixture) revision() int {
@@ -126,18 +125,18 @@ func (f *reqFixture) revision() int {
 
 func TestTreeLandOnUnitDone(t *testing.T) {
 	f := newTreeFixture(t)
-	nw := newPage(t, "new.md", "# New\n\nFresh.\n", 100)
+	nw := newPage(t, "# New\n\nFresh.\n", 100)
 	data := base64.StdEncoding.EncodeToString([]byte("png"))
 	f.sevenReq(nil, append(f.reword(2, "Log in first."), addPageEdit(nw), tree.Edit{Op: tree.OpAddFile, Path: "help/images/x.png", Data: data})...)
 	f.landTree("ACME-7")
 
-	if got := f.treeText("start.md"); !strings.Contains(got, "Log in first.") || strings.Contains(got, "Sign in first.") {
+	if got := f.treeText(treeStartID); !strings.Contains(got, "Log in first.") || strings.Contains(got, "Sign in first.") {
 		t.Errorf("start.md = %q", got)
 	}
-	if got := f.treePage("new.md"); got.ID != nw.ID || got.Label != "help/new" {
+	if got := f.treePage(nw.ID); got.ID != nw.ID || got.Title != "New" {
 		t.Errorf("new.md = %+v", got)
 	}
-	start := f.treePage("start.md")
+	start := f.treePage(treeStartID)
 	if nav := f.treeBook().Nav; len(nav) != 2 || nav[0].Page != start.ID || nav[1].Page != nw.ID {
 		t.Errorf("nav = %+v; want start then the new page", nav)
 	}
@@ -163,7 +162,7 @@ func TestTreeLandNotReady(t *testing.T) {
 	if got := f.treeRequest("ACME-7").State; got != books.Approved {
 		t.Errorf("state = %s; want approved still", got)
 	}
-	if f.revision() != 1 || strings.Contains(f.treeText("start.md"), "Log in") {
+	if f.revision() != 1 || strings.Contains(f.treeText(treeStartID), "Log in") {
 		t.Errorf("something was stored: revision %d", f.revision())
 	}
 	if !f.posted("Jam didn't apply request ACME-7 when ACME-7 was done: it's blocked by B") {
@@ -173,13 +172,13 @@ func TestTreeLandNotReady(t *testing.T) {
 
 func TestTreeLandStaleBlocks(t *testing.T) {
 	f := newTreeFixture(t)
-	sign := f.nodeOf("start.md", "Sign in first.")
+	sign := f.nodeOf(treeStartID, "Sign in first.")
 	f.sevenReq(nil, f.reword(2, "Log in first.")...)
 	f.treeReq("B", nil, f.reword(2, "Sign in second."))
 	f.landDirect("B")
 	f.landTree("ACME-7")
-	if got := f.treeRequest("ACME-7").State; got != books.Approved || !strings.Contains(f.treeText("start.md"), "Sign in second.") {
-		t.Fatalf("state = %s, text %q; want A not applied", got, f.treeText("start.md"))
+	if got := f.treeRequest("ACME-7").State; got != books.Approved || !strings.Contains(f.treeText(treeStartID), "Sign in second.") {
+		t.Fatalf("state = %s, text %q; want A not applied", got, f.treeText(treeStartID))
 	}
 	if !f.posted("Jam didn't apply request ACME-7 when ACME-7 was done: its edits are stale: p1 \"Start\" node " + sign) {
 		t.Fatalf("work log = %+v", f.log())
@@ -205,10 +204,10 @@ func TestTreeLandStaleBlocks(t *testing.T) {
 // refused, naming it, and loses nothing (decision 3).
 func TestTreeBuildingDropKeepsOtherStale(t *testing.T) {
 	f := newTreeFixture(t)
-	hello := f.nodeOf("start.md", "Hello.")
-	sign := f.nodeOf("start.md", "Sign in first.")
+	hello := f.nodeOf(treeStartID, "Hello.")
+	sign := f.nodeOf(treeStartID, "Sign in first.")
 	both := func(a, b string) []tree.Edit {
-		return f.treeEdits("start.md", func(d *tree.Node) {
+		return f.treeEdits(treeStartID, func(d *tree.Node) {
 			d.Content[1].Content = []*tree.Node{tree.Text(a)}
 			d.Content[2].Content = []*tree.Node{tree.Text(b)}
 		})
@@ -253,8 +252,8 @@ func TestTreeLandRebasesOthers(t *testing.T) {
 		t.Errorf("B version %d -> %d, base %d; want it moved on to revision 2", before.Version, b.Version, b.Base)
 	}
 	_, goal, probs := f.snap().Goal("B")
-	if len(probs) > 0 || !strings.Contains(tree.PlainText(goal[f.treePage("start.md").ID].Doc), "Hi there.") || !strings.Contains(tree.PlainText(goal[f.treePage("start.md").ID].Doc), "Log in first.") {
-		t.Errorf("B's goal = %q, problems %+v", tree.PlainText(goal[f.treePage("start.md").ID].Doc), probs)
+	if len(probs) > 0 || !strings.Contains(tree.PlainText(goal[f.treePage(treeStartID).ID].Doc), "Hi there.") || !strings.Contains(tree.PlainText(goal[f.treePage(treeStartID).ID].Doc), "Log in first.") {
+		t.Errorf("B's goal = %q, problems %+v", tree.PlainText(goal[f.treePage(treeStartID).ID].Doc), probs)
 	}
 	if b.Check == nil || len(b.Check.Stale) > 0 {
 		t.Errorf("B's Check = %+v", b.Check)
@@ -263,8 +262,8 @@ func TestTreeLandRebasesOthers(t *testing.T) {
 
 func TestTreeLandRebasesAfterChain(t *testing.T) {
 	f := newTreeFixture(t)
-	start := f.treePage("start.md")
-	hello := f.nodeOf("start.md", "Hello.")
+	start := f.treePage(treeStartID)
+	hello := f.nodeOf(treeStartID, "Hello.")
 	pages := tree.Pages{start.ID: &start}
 	aEdits := []tree.Edit{{Op: tree.OpInsert, Page: start.ID, After: hello, Content: idPara("n50", "Extra.")}}
 	f.treeReq("A", nil, aEdits)
@@ -310,20 +309,20 @@ func TestTreeLandRebasesAfterChain(t *testing.T) {
 
 func TestTreeLandRemovedPageDropsNav(t *testing.T) {
 	f := newTreeFixture(t)
-	nw := newPage(t, "new.md", "# New\n\nFresh.\n", 100)
+	nw := newPage(t, "# New\n\nFresh.\n", 100)
 	f.sevenReq(nil, addPageEdit(nw))
 	f.landTree("ACME-7")
 	if nav := f.treeBook().Nav; len(nav) != 2 {
 		t.Fatalf("nav = %+v", nav)
 	}
-	stored := f.treePage("new.md")
+	stored := f.treePage(nw.ID)
 	f.treeReq("R", nil, []tree.Edit{{Op: tree.OpRemovePage, Page: stored.ID, Base: tree.PageHash(&stored)}})
 	f.landTree("R")
 	pgs, _ := f.books.TreePages(context.Background(), string(f.project.ID), "help")
-	if len(pgs) != 1 || pgs[0].Path != "start.md" {
+	if len(pgs) != 1 || pgs[0].ID != treeStartID {
 		t.Errorf("pages = %+v; want only start.md", pgs)
 	}
-	if nav := f.treeBook().Nav; len(nav) != 1 || nav[0].Page != f.treePage("start.md").ID {
+	if nav := f.treeBook().Nav; len(nav) != 1 || nav[0].Page != f.treePage(treeStartID).ID {
 		t.Errorf("nav = %+v; want the removed page's entry gone", nav)
 	}
 }
@@ -331,8 +330,8 @@ func TestTreeLandRemovedPageDropsNav(t *testing.T) {
 func TestTreeLandConvertedNavEdit(t *testing.T) {
 	f := newTreeFixture(t)
 	ctx, project := context.Background(), string(f.project.ID)
-	start := f.treePage("start.md")
-	nw, other := newPage(t, "new.md", "# New\n\nFresh.\n", 100), newPage(t, "other.md", "# Other\n\nMore.\n", 200)
+	start := f.treePage(treeStartID)
+	nw, other := newPage(t, "# New\n\nFresh.\n", 100), newPage(t, "# Other\n\nMore.\n", 200)
 	old := f.treeBook().Nav
 	navEdit := tree.Edit{Op: tree.OpNav, Book: "help", Base: books.NavHash(old), Nav: []books.NavEntry{
 		{Page: start.ID, Title: "Start"}, {Title: "Guides", Children: []books.NavEntry{{Page: nw.ID}}},
@@ -402,25 +401,9 @@ func TestTreeLandKeepsStandingOpen(t *testing.T) {
 			t.Fatalf("round %d: said %q", i, say)
 		}
 		got := f.treeRequest("ACME-7")
-		if !strings.Contains(f.treeText("start.md"), words) || got.State != books.Approved || len(got.Edits) != 0 || got.Base != f.revision() || got.Version <= before {
-			t.Errorf("round %d: text %q, request %+v", i, f.treeText("start.md"), got)
+		if !strings.Contains(f.treeText(treeStartID), words) || got.State != books.Approved || len(got.Edits) != 0 || got.Base != f.revision() || got.Version <= before {
+			t.Errorf("round %d: text %q, request %+v", i, f.treeText(treeStartID), got)
 		}
-	}
-}
-
-// A request stored with a move-page beside a reword of the same page lands:
-// the move-page is skipped, as a page's place is its nav, and the reword
-// stands.
-func TestTreeLandStoredMovePage(t *testing.T) {
-	f := newTreeFixture(t)
-	edits := append(f.reword(2, "Log in first."), tree.Edit{Op: tree.OpMovePage, Page: treeStartID, Book: "help", Path: "guides/start.md"})
-	f.sevenReq(nil, edits...)
-	f.landTree("ACME-7")
-	if got := f.treeRequest("ACME-7"); got.State != books.Applied {
-		t.Fatalf("request = %s, findings %+v; want applied", got.State, got.Findings)
-	}
-	if !strings.Contains(f.treeText("start.md"), "Log in first.") {
-		t.Errorf("start.md = %q; want the reword, at its path", f.treeText("start.md"))
 	}
 }
 
@@ -438,7 +421,7 @@ func TestTreeApplyApproverOnly(t *testing.T) {
 	f.setTreeState("ACME-7", books.Approved)
 	f.rq.recheck(ctx, f.project)
 	got, err := f.rq.TreeApply(ctx, f.project, f.alicePerson(), "ACME-7")
-	if err != nil || got.State != books.Applied || !strings.Contains(f.treeText("start.md"), "Log in first.") {
+	if err != nil || got.State != books.Applied || !strings.Contains(f.treeText(treeStartID), "Log in first.") {
 		t.Fatalf("apply = %+v, %v", got, err)
 	}
 	if !f.posted("applied request ACME-7") {
@@ -456,15 +439,15 @@ func TestTreeApproveLandsDoneUnit(t *testing.T) {
 	if err != nil || got.State != books.Applied {
 		t.Fatalf("approve = %+v, %v; want applied at once", got, err)
 	}
-	if !strings.Contains(f.treeText("start.md"), "Log in first.") || !f.posted("Jam applied request ACME-7") {
-		t.Errorf("text %q, work log %+v", f.treeText("start.md"), f.log())
+	if !strings.Contains(f.treeText(treeStartID), "Log in first.") || !f.posted("Jam applied request ACME-7") {
+		t.Errorf("text %q, work log %+v", f.treeText(treeStartID), f.log())
 	}
 }
 
 func TestTreeLandRebasesNavEdit(t *testing.T) {
 	f := newTreeFixture(t)
-	start := f.treePage("start.md")
-	nw := newPage(t, "new.md", "# New\n\nFresh.\n", 100)
+	start := f.treePage(treeStartID)
+	nw := newPage(t, "# New\n\nFresh.\n", 100)
 	old := f.treeBook().Nav
 	f.sevenReq(nil, addPageEdit(nw))
 	f.treeReq("Q", nil, []tree.Edit{{Op: tree.OpNav, Book: "help", Base: books.NavHash(old), Nav: []books.NavEntry{{Page: start.ID, Title: "Begin"}}}})
@@ -494,8 +477,8 @@ func TestTreeLandKeepsNavIDs(t *testing.T) {
 	if startID == "" {
 		t.Fatalf("nav = %+v; want an id", f.treeBook().Nav)
 	}
-	start := f.treePage("start.md")
-	nw, other := newPage(t, "new.md", "# New\n\nFresh.\n", 100), newPage(t, "other.md", "# Other\n\nMore.\n", 200)
+	start := f.treePage(treeStartID)
+	nw, other := newPage(t, "# New\n\nFresh.\n", 100), newPage(t, "# Other\n\nMore.\n", 200)
 
 	// A nav edit keeps the ids it's given and gives the rest fresh ones.
 	f.sevenReq(nil, addPageEdit(nw))

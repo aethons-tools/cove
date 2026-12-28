@@ -70,14 +70,13 @@ func editJam(t *testing.T) (func(string) string, treeFacts) {
 		t.Fatal(err)
 	}
 	{
-		pg, probs := tree.FromMarkdown("help", "start.md", "# Start\n\nHello.\n\nSign in first.\n", &tree.Counter{}, nil)
+		pg, probs := tree.FromMarkdown("help", "# Start\n\nHello.\n\nSign in first.\n", &tree.Counter{}, nil)
 		if pg == nil || len(probs) > 0 {
 			t.Fatalf("FromMarkdown: %v", probs)
 		}
 		start := *pg
-		start.Label = "help/start"
-		bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help", Label: "help/", Nav: []books.NavEntry{{Page: start.ID, Title: "Start"}}}}
-		if err := bs.SwitchToTree(ctx, string(p.ID), bk, []tree.Page{start}, nil, nil); err != nil {
+		bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help", Nav: []books.NavEntry{{Page: start.ID, Title: "Start"}}}}
+		if err := bs.SwitchToTree(ctx, string(p.ID), bk, []tree.Page{start}, nil, nil, nil); err != nil {
 			t.Fatal(err)
 		}
 		facts.Page = start.ID

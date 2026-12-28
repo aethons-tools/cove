@@ -17,10 +17,20 @@ const (
 func linkPages(t *testing.T, aBody string) (a, b, c *Page, pages Pages) {
 	t.Helper()
 	ids := &Counter{}
-	a, _ = FromMarkdown("architecture", pathA, "# A\n\n## Zoom\n\n## Zoom\n\n"+aBody, ids, nil)
-	b, _ = FromMarkdown("architecture", pathB, "# B\n\ntext\n", ids, nil)
-	c, _ = FromMarkdown("help", "c.md", "# C\n", ids, nil)
+	a, _ = FromMarkdown("architecture", "# A\n\n## Zoom\n\n## Zoom\n\n"+aBody, ids, nil)
+	b, _ = FromMarkdown("architecture", "# B\n\ntext\n", ids, nil)
+	c, _ = FromMarkdown("help", "# C\n", ids, nil)
 	return a, b, c, Pages{a.ID: a, b.ID: b, c.ID: c}
+}
+
+// linkPaths is the files' paths of linkPages' pages: a at pathA, b at pathB,
+// and c at c.md.
+func linkPaths(pages Pages) PagePaths {
+	out := PagePaths{}
+	for id, p := range pages {
+		out[id] = map[string]string{"A": pathA, "B": pathB, "C": "c.md"}[p.Title]
+	}
+	return out
 }
 
 // firstLinkHref returns the href and attrs of the first link in a's last paragraph.
@@ -60,7 +70,7 @@ func TestResolveLinks(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			a, _, _, pages := linkPages(t, tt.md+"\n")
-			ResolveLinks(a, PagesResolver(pages))
+			ResolveFileLinks(a, pathA, PagesResolver(pages, linkPaths(pages)))
 			if got, want := lastLink(t, a)["href"], tt.want(a); got != want {
 				t.Errorf("href = %v, want %v", got, want)
 			}
@@ -68,7 +78,7 @@ func TestResolveLinks(t *testing.T) {
 	}
 	t.Run("title survives", func(t *testing.T) {
 		a, _, _, pages := linkPages(t, "[t](../b.md \"The B\")\n")
-		ResolveLinks(a, PagesResolver(pages))
+		ResolveFileLinks(a, pathA, PagesResolver(pages, linkPaths(pages)))
 		if got := lastLink(t, a); got["title"] != "The B" || !strings.HasPrefix(got["href"].(string), "page:") {
 			t.Errorf("attrs = %v", got)
 		}
@@ -78,7 +88,7 @@ func TestResolveLinks(t *testing.T) {
 func TestResolveLinksKeepsWhatItCannotResolve(t *testing.T) {
 	t.Run("dead", func(t *testing.T) {
 		a, _, _, pages := linkPages(t, "[t](nope.md)\n")
-		ps := ResolveLinks(a, PagesResolver(pages))
+		ps := ResolveFileLinks(a, pathA, PagesResolver(pages, linkPaths(pages)))
 		if got := lastLink(t, a)["href"]; got != "nope.md" {
 			t.Errorf("href = %v", got)
 		}
@@ -88,7 +98,7 @@ func TestResolveLinksKeepsWhatItCannotResolve(t *testing.T) {
 	})
 	t.Run("fragment", func(t *testing.T) {
 		a, b, _, pages := linkPages(t, "[t](../b.md#gone)\n")
-		ps := ResolveLinks(a, PagesResolver(pages))
+		ps := ResolveFileLinks(a, pathA, PagesResolver(pages, linkPaths(pages)))
 		l := lastLink(t, a)
 		if l["href"] != "page:"+b.ID || l["fragment"] != "gone" {
 			t.Errorf("attrs = %v", l)
@@ -100,7 +110,7 @@ func TestResolveLinksKeepsWhatItCannotResolve(t *testing.T) {
 	t.Run("node id fragment", func(t *testing.T) {
 		_, b, _, _ := linkPages(t, "x\n")
 		a, _, _, pages := linkPages(t, "[t](../b.md#"+b.Doc.Content[1].ID()+")\n")
-		ResolveLinks(a, PagesResolver(pages))
+		ResolveFileLinks(a, pathA, PagesResolver(pages, linkPaths(pages)))
 		l := lastLink(t, a)
 		if l["fragment"] != nil || !strings.HasSuffix(l["href"].(string), "#"+pages[pageIDOf(pages, "b")].Doc.Content[1].ID()) {
 			t.Errorf("attrs = %v", l)
@@ -108,14 +118,14 @@ func TestResolveLinksKeepsWhatItCannotResolve(t *testing.T) {
 	})
 	t.Run("html", func(t *testing.T) {
 		a, _, _, pages := linkPages(t, "[t](x.html)\n")
-		ps := ResolveLinks(a, PagesResolver(pages))
+		ps := ResolveFileLinks(a, pathA, PagesResolver(pages, linkPaths(pages)))
 		if got := lastLink(t, a)["href"]; got != "x.html" || len(ps) != 0 {
 			t.Errorf("href = %v, problems = %+v", got, ps)
 		}
 	})
 	t.Run("leaves the books", func(t *testing.T) {
 		a, _, _, pages := linkPages(t, "[t](../../../../x.md)\n")
-		ps := ResolveLinks(a, PagesResolver(pages))
+		ps := ResolveFileLinks(a, pathA, PagesResolver(pages, linkPaths(pages)))
 		if got := lastLink(t, a)["href"]; got != "../../../../x.md" || len(ps) != 1 || ps[0].Code != "dead-link" {
 			t.Errorf("href = %v, problems = %+v", got, ps)
 		}
@@ -124,10 +134,10 @@ func TestResolveLinksKeepsWhatItCannotResolve(t *testing.T) {
 
 func TestResolveLinksIsIdempotent(t *testing.T) {
 	a, _, _, pages := linkPages(t, "[t](../b.md) [u](#zoom-1) [v](../b.md#gone) [](../b.md)\n")
-	res := PagesResolver(pages)
-	ResolveLinks(a, res)
+	res := PagesResolver(pages, linkPaths(pages))
+	ResolveFileLinks(a, pathA, res)
 	first, _ := json.Marshal(a)
-	if ps := ResolveLinks(a, res); len(ps) != 0 {
+	if ps := ResolveFileLinks(a, pathA, res); len(ps) != 0 {
 		t.Errorf("second call: %+v", ps)
 	}
 	if second, _ := json.Marshal(a); string(first) != string(second) {
@@ -136,8 +146,8 @@ func TestResolveLinksIsIdempotent(t *testing.T) {
 
 	// A dead link is still dead: it is reported again, the same one.
 	d, _, _, pages := linkPages(t, "[t](nope.md)\n")
-	one := ResolveLinks(d, PagesResolver(pages))
-	two := ResolveLinks(d, PagesResolver(pages))
+	one := ResolveFileLinks(d, pathA, PagesResolver(pages, linkPaths(pages)))
+	two := ResolveFileLinks(d, pathA, PagesResolver(pages, linkPaths(pages)))
 	if len(one) != 1 || !reflect.DeepEqual(one, two) {
 		t.Errorf("dead link: %+v then %+v", one, two)
 	}
@@ -145,7 +155,7 @@ func TestResolveLinksIsIdempotent(t *testing.T) {
 
 func TestRelativeLinks(t *testing.T) {
 	a, b, c, pages := linkPages(t, "x\n")
-	links := RelativeLinks(a, pages)
+	links := RelativeLinks(a, pages, linkPaths(pages))
 	b.Doc.Content = append(b.Doc.Content, &Node{Type: TypeParagraph, Attrs: map[string]any{"id": "n99"}})
 	tests := []struct {
 		page, node, want string
@@ -170,10 +180,10 @@ func TestRelativeLinks(t *testing.T) {
 func TestFromMarkdownWithResolver(t *testing.T) {
 	const body = "[t](../b.md) [u](#zoom-1) [v](../b.md#gone) [w](nope.md) [](../b.md)\n"
 	_, _, _, pages := linkPages(t, "x\n")
-	res := PagesResolver(pages)
+	res := PagesResolver(pages, linkPaths(pages))
 	src := "# A\n\n## Zoom\n\n## Zoom\n\n" + body
-	with, wp := FromMarkdown("architecture", pathA, src, &Counter{N: 100}, res)
-	without, np := FromMarkdown("architecture", pathA, src, &Counter{N: 100}, nil)
+	with, wp := FromMarkdown("architecture", src, &Counter{N: 100}, res)
+	without, np := FromMarkdown("architecture", src, &Counter{N: 100}, nil)
 	np = append(np, ResolveLinks(without, res)...)
 	if !reflect.DeepEqual(with.Doc, without.Doc) {
 		t.Errorf("docs differ:\n%s\n%s", indent(t, with.Doc), indent(t, without.Doc))
@@ -194,11 +204,12 @@ func pageIDOf(pages Pages, title string) string {
 
 func TestPagesResolverPage(t *testing.T) {
 	r := PagesResolver(Pages{
-		"p2": {ID: "p2", Book: "help", Path: "a.md"},
-		"p1": {ID: "p1", Book: "help", Path: "a.md"},
-		"p3": {ID: "p3", Book: "help", Path: "b.md"},
+		"p2": {ID: "p2", Book: "help"},
+		"p1": {ID: "p1", Book: "help"},
+		"p3": {ID: "p3", Book: "help"},
 		"p4": nil,
-	})
+		"p5": {ID: "p5", Book: "help"}, // no path: no file names it
+	}, PagePaths{"p1": "a.md", "p2": "a.md", "p3": "b.md", "p4": "c.md"})
 	for _, tt := range []struct {
 		book, path, want string
 		ok               bool
@@ -219,7 +230,7 @@ func TestPagesResolverPage(t *testing.T) {
 // image paths and page: links, and a relative .md link is dead.
 func TestBookPageLinksRoundTrip(t *testing.T) {
 	ids := &Counter{}
-	other, _ := FromMarkdown("help", "other.md", "# Other\n\n## Part\n", ids, nil)
+	other, _ := FromMarkdown("help", "# Other\n\n## Part\n", ids, nil)
 	part := other.Doc.Content[1].ID()
 	tests := []struct {
 		name, md, href, src string
@@ -235,7 +246,7 @@ func TestBookPageLinksRoundTrip(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			p, probs := FromMarkdown("help", "concepts/deep/page.md", tt.md, ids, nil)
+			p, probs := FromMarkdown("help", tt.md, ids, nil)
 			for _, pr := range probs {
 				t.Errorf("FromMarkdown: %+v", pr)
 			}
@@ -260,7 +271,7 @@ func TestBookPageLinksRoundTrip(t *testing.T) {
 // A same-page #slug resolves to the page's node, and is written back as #slug.
 func TestBookPageSlugLinkRoundTrip(t *testing.T) {
 	md := "# T\n\n## Part two\n\nSee [it](#part-two).\n"
-	p, _ := FromMarkdown("help", "a/b.md", md, &Counter{}, nil)
+	p, _ := FromMarkdown("help", md, &Counter{}, nil)
 	if probs := ResolveLinks(p, IDLinks(Pages{p.ID: p})); len(probs) > 0 {
 		t.Errorf("ResolveLinks: %+v", probs)
 	}
@@ -273,7 +284,7 @@ func TestBookPageSlugLinkRoundTrip(t *testing.T) {
 }
 
 // A file of a project's old Markdown books reads its images from its own
-// directory, and RelativeToFile writes them back there.
+// directory, and FilePath writes them back there.
 func TestMarkdownFileImageRoundTrip(t *testing.T) {
 	md := "![A](../images/x.png)\n"
 	p, probs := FromMarkdownFile("help", "concepts/page.md", md, &Counter{})
@@ -283,22 +294,22 @@ func TestMarkdownFileImageRoundTrip(t *testing.T) {
 	if got := p.Doc.Content[0].AttrString("src"); got != "images/x.png" {
 		t.Errorf("src = %q; want images/x.png", got)
 	}
-	if got := ToMarkdown(p, MarkdownOptions{RelativeToFile: true}); got != md {
+	if got := ToMarkdown(p, MarkdownOptions{FilePath: "concepts/page.md"}); got != md {
 		t.Errorf("ToMarkdown = %q; want %q", got, md)
 	}
 	if got := ToMarkdown(p, MarkdownOptions{}); got != "![A](images/x.png)\n" {
 		t.Errorf("ToMarkdown from the book's root = %q", got)
 	}
-	if probs := RoundTrip(md, p, nil, MarkdownOptions{RelativeToFile: true}); len(probs) > 0 {
+	if probs := RoundTrip(md, p, nil, MarkdownOptions{FilePath: "concepts/page.md"}); len(probs) > 0 {
 		t.Errorf("RoundTrip: %+v", probs)
 	}
-	if _, probs := FromMarkdown("help", "concepts/page.md", md, &Counter{}, nil); len(probs) != 1 || probs[0].Code != "unsupported-markdown" {
+	if _, probs := FromMarkdown("help", md, &Counter{}, nil); len(probs) != 1 || probs[0].Code != "unsupported-markdown" {
 		t.Errorf("a book page's ../ image: %+v; want it to leave its book", probs)
 	}
 }
 
 // A file of the old books reads its file links from its own folder and
-// stores them from the book's root; RelativeToFile writes them back.
+// stores them from the book's root; FilePath writes them back.
 func TestMarkdownFileLinksRoundTrip(t *testing.T) {
 	md := "Get [g](guide.pdf), [x](../files/x.pdf?v=1#p), [o](../../out.pdf), [p](b.md) and [](https://x/y.pdf).\n"
 	p, probs := FromMarkdownFile("help", "concepts/page.md", md, &Counter{})
@@ -320,10 +331,10 @@ func TestMarkdownFileLinksRoundTrip(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("hrefs = %q; want %q", got, want)
 	}
-	if got := ToMarkdown(p, MarkdownOptions{RelativeToFile: true}); got != md {
+	if got := ToMarkdown(p, MarkdownOptions{FilePath: "concepts/page.md"}); got != md {
 		t.Errorf("ToMarkdown = %q; want %q", got, md)
 	}
-	if probs := RoundTrip(md, p, nil, MarkdownOptions{RelativeToFile: true}); len(probs) > 0 {
+	if probs := RoundTrip(md, p, nil, MarkdownOptions{FilePath: "concepts/page.md"}); len(probs) > 0 {
 		t.Errorf("RoundTrip: %+v", probs)
 	}
 }
@@ -331,11 +342,11 @@ func TestMarkdownFileLinksRoundTrip(t *testing.T) {
 // On a book page, a relative path is read from the book's root, so a leading
 // .. leaves the book even when it climbs back in.
 func TestBookPagePathsLeavingTheBook(t *testing.T) {
-	p, probs := FromMarkdown("help", "a.md", "![A](../help/img/a.png)\n", &Counter{}, nil)
+	p, probs := FromMarkdown("help", "![A](../help/img/a.png)\n", &Counter{}, nil)
 	if len(probs) != 1 || probs[0].Code != "unsupported-markdown" || p.Doc.Content[0].Type != TypeHTMLBlock {
 		t.Errorf("image: %+v; want unsupported-markdown", probs)
 	}
-	p, probs = FromMarkdown("help", "a.md", "See [f](../other/f.pdf).\n", &Counter{}, nil)
+	p, probs = FromMarkdown("help", "See [f](../other/f.pdf).\n", &Counter{}, nil)
 	if len(probs) != 1 || probs[0].Code != "dead-link" || probs[0].Level != "info" || probs[0].Node != p.Doc.Content[0].ID() {
 		t.Errorf("file link: %+v; want a dead-link info on its paragraph", probs)
 	}

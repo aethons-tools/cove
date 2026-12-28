@@ -1,8 +1,6 @@
 {
   "id": "p1",
   "book": "help",
-  "path": "every-node.md",
-  "label": "help/every-node",
   "title": "Every node",
   "doc": {
     "type": "doc",

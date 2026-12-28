@@ -269,8 +269,8 @@ func treePageOp(s TreeSnap, w *treeWork, op TreeOp, ids tree.IDs) error {
 		return unprocessable("it needs text, the whole page")
 	}
 	rec := newRecordedIDs(ids)
-	pg, _ := tree.FromMarkdown(p.Book, p.Path, *op.Text, rec, nil)
-	pg.ID, pg.Label = p.ID, p.Label
+	pg, _ := tree.FromMarkdown(p.Book, *op.Text, rec, nil)
+	pg.ID = p.ID
 	if err := putPage(w, pg, rec); err != nil {
 		return err
 	}
@@ -291,15 +291,13 @@ func treeAddPageOp(s TreeSnap, w *treeWork, op TreeOp, ids tree.IDs) error {
 		text = *op.Text
 	}
 	rec := newRecordedIDs(ids)
-	pg, _ := tree.FromMarkdown(b.Folder, "", text, rec, nil)
+	pg, _ := tree.FromMarkdown(b.Folder, text, rec, nil)
 	if pg.ID == "" { // the id counter failed: newPageID says why
 		if _, err := newPageID(ids); err != nil {
 			return err
 		}
 		return errors.New("no page id could be allocated")
 	}
-	pg.Path = storedPath(pg.ID)
-	pg.Label = books.PageLabel(b.Label, pg.Path, text)
 	return putPage(w, pg, rec)
 }
 
@@ -318,10 +316,6 @@ func addPageBook(s TreeSnap, folder, path string) (books.TreeBook, error) {
 	}
 	return s.Books[i], nil
 }
-
-// storedPath is the path Jam stores for a page it adds: its id. Nothing reads
-// a page by it; it goes when the pages' paths do.
-func storedPath(id string) string { return id + ".md" }
 
 // treeFrontOp is front: set the field to text (raw YAML), or delete it when text is null.
 func treeFrontOp(s TreeSnap, w *treeWork, op TreeOp) error {
@@ -528,8 +522,8 @@ func treeFindOp(s TreeSnap, w *treeWork, op TreeOp, ids tree.IDs) error {
 		next = dropEmptied(md[:lo]+tagsInside(md, lo, hi)+md[hi:], lo, front)
 	}
 	rec := newRecordedIDs(ids)
-	pg, probs := tree.FromMarkdown(p.Book, p.Path, next, rec, nil)
-	pg.ID, pg.Label = p.ID, p.Label
+	pg, probs := tree.FromMarkdown(p.Book, next, rec, nil)
+	pg.ID = p.ID
 	for _, pr := range probs {
 		if pr.Code == "duplicate-id" {
 			return unprocessable("%s: %s", where, pr.Message)
@@ -767,7 +761,7 @@ func applyDirectEdit(s TreeSnap, w *treeWork, e tree.Edit, ids tree.IDs) error {
 		w.Files = putFile(w.Files, tree.Edit{Op: tree.OpAddFile, Path: e.Path, Data: e.Data})
 		return nil
 	case tree.OpAddPage:
-		b, err := addPageBook(s, e.Book, e.Path)
+		_, err := addPageBook(s, e.Book, e.Path)
 		if err != nil {
 			return err
 		}
@@ -776,8 +770,6 @@ func applyDirectEdit(s TreeSnap, w *treeWork, e tree.Edit, ids tree.IDs) error {
 				return err
 			}
 		}
-		e.Path = storedPath(e.Page)
-		e.Label = books.PageLabel(b.Label, e.Path, "")
 		fillContentIDs(e.Content, ids)
 	case "move-page":
 		return errMovePage

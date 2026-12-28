@@ -6,7 +6,7 @@ import { addedPages, moveEdit, navEdit, newTreeSession, saveBody, treeImagePath,
 
 const para = (id: string, t: string): TreeNode => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text: t }] });
 const doc = (...content: TreeNode[]): TreeNode => ({ type: "doc", content });
-const page = (id: string, d: TreeNode): TreePage => ({ id, book: "help", path: `${id}.md`, label: id, title: id, doc: d });
+const page = (id: string, d: TreeNode): TreePage => ({ id, book: "help", title: id, doc: d });
 const draft = (id: string, loaded: TreeNode, now = loaded): TreeDraft => ({ page: page(id, loaded), loaded, doc: now });
 const session = (...drafts: [string, TreeDraft][]): TreeSession => ({
   ...newTreeSession({ id: "COV-1", version: 3, after: [] } as never), drafts: new Map(drafts),

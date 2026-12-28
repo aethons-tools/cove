@@ -34,8 +34,8 @@ func TestTextblockCoversFromMarkdown(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		book, rest, _ := strings.Cut(rel, "/")
-		p, _ := FromMarkdown(book, rest, string(b), counter, nil)
+		book, _, _ := strings.Cut(rel, "/")
+		p, _ := FromMarkdown(book, string(b), counter, nil)
 		var walk func(n *Node)
 		walk = func(n *Node) {
 			switch n.Type {
@@ -77,7 +77,7 @@ func TestTextblockCoversFromMarkdown(t *testing.T) {
 }
 
 func TestLocate(t *testing.T) {
-	p := pg("p1", "a.md", doc(heading("n1", 1, "A"), table("n2", row("n3", header("n4", "H")), row("n5", cell("n6", "c"), cell("n7", "d")))))
+	p := pg("p1", doc(heading("n1", 1, "A"), table("n2", row("n3", header("n4", "H")), row("n5", cell("n6", "c"), cell("n7", "d")))))
 	n, par, i, ok := locate(p, "n2")
 	if !ok || n.ID() != "n2" || par != p.Doc || i != 1 {
 		t.Errorf("doc child: %v %v %d %v", n, par == p.Doc, i, ok)
@@ -98,7 +98,7 @@ func TestLocate(t *testing.T) {
 }
 
 func TestClonePagesIsDeep(t *testing.T) {
-	orig := pagesOf(pg("p1", "a.md", doc(heading("n1", 1, "A"),
+	orig := pagesOf(pg("p1", doc(heading("n1", 1, "A"),
 		para("n2", txt("x", link("page:p2"))), image("n3", "x.png", "a")), Field{"k", "v"}))
 	before := pageJSON(t, orig["p1"])
 	c := clonePages(orig)["p1"]

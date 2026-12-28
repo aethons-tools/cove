@@ -23,22 +23,22 @@ func (selfLinks) Page(book, path string) (string, bool) { return "p1", path == "
 func (selfLinks) Heading(string, string) (string, bool) { return "", false }
 
 // TestWebFixture keeps web/app/src/books/tree/testdata/every-node.json the
-// JSON FromMarkdown makes of testdata/every-node.md, ids from a fresh counter.
+// JSON FromMarkdownFile makes of testdata/every-node.md, ids from a fresh counter.
 func TestWebFixture(t *testing.T) {
 	src, err := os.ReadFile("testdata/every-node.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	pg, probs := FromMarkdown("help", "every-node.md", string(src), &Counter{}, selfLinks{})
+	pg, probs := FromMarkdownFile("help", "every-node.md", string(src), &Counter{})
 	if pg == nil {
-		t.Fatalf("FromMarkdown: %v", probs)
+		t.Fatalf("FromMarkdownFile: %v", probs)
 	}
+	probs = append(probs, ResolveFileLinks(pg, "every-node.md", selfLinks{})...)
 	for _, p := range probs {
 		if p.Level == "error" {
 			t.Errorf("problem: %+v", p)
 		}
 	}
-	pg.Label = "help/every-node"
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)

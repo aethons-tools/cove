@@ -34,12 +34,11 @@ func booksJam(t *testing.T) (env func(string) string, uri *string) {
 	if _, err := store.Replace(ctx, "prj_a", set); err != nil {
 		t.Fatal(err)
 	}
-	pg, probs := tree.FromMarkdown("help", "start.md", "# Start\n\nSign in first.\n", &tree.Counter{}, nil)
+	pg, probs := tree.FromMarkdown("help", "# Start\n\nSign in first.\n", &tree.Counter{}, nil)
 	if pg == nil || len(probs) > 0 {
 		t.Fatalf("FromMarkdown: %v", probs)
 	}
 	start := *pg
-	start.Label = "help/start"
 	var goal tree.Page
 	raw, _ := json.Marshal(start)
 	if err := json.Unmarshal(raw, &goal); err != nil {
@@ -47,13 +46,13 @@ func booksJam(t *testing.T) (env func(string) string, uri *string) {
 	}
 	goal.Doc.Content[len(goal.Doc.Content)-1].Content[0].Text = "Sign in with your key first."
 	edits := tree.Diff(tree.Pages{start.ID: &start}, tree.Pages{goal.ID: &goal})
-	bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help", Label: "help/", Nav: []books.NavEntry{{Page: start.ID, Title: "Start"}}}}
+	bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help", Nav: []books.NavEntry{{Page: start.ID, Title: "Start"}}}}
 	reqs := []books.TreeRequest{
 		{ID: "COV-1", Title: "One", Changelog: "x", Edits: edits, State: books.Approved, Version: 1, Base: 1},
 		{ID: "COV-2", Title: "Two", Changelog: "x", After: []string{"COV-1"}, State: books.Approved, Version: 1, Base: 1,
 			Check: &status.Request{BlockedBy: []string{"COV-1"}}},
 	}
-	if err := store.SwitchToTree(ctx, "prj_a", bk, []tree.Page{start}, nil, reqs); err != nil {
+	if err := store.SwitchToTree(ctx, "prj_a", bk, []tree.Page{start}, nil, reqs, nil); err != nil {
 		t.Fatal(err)
 	}
 	reader := &jam.BookReader{Store: store, Trees: store, Log: slog.New(slog.DiscardHandler)}

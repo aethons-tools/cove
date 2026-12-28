@@ -89,7 +89,7 @@ func roundTripCorpus(t *testing.T, fsys fs.FS, root string) corpusResult {
 	}
 	var res corpusResult
 	counter := &Counter{}
-	pages := Pages{}
+	pages, paths := Pages{}, PagePaths{}
 	var all []page
 	for _, rel := range bookPages(t, fsys, root) {
 		b, err := fs.ReadFile(fsys, root+"/"+rel)
@@ -104,17 +104,17 @@ func roundTripCorpus(t *testing.T, fsys fs.FS, root string) corpusResult {
 				t.Errorf("%s: %s: %s", rel, pr.Code, pr.Message)
 			}
 		}
-		pages[p.ID] = p
+		pages[p.ID], paths[p.ID] = p, rest
 		all = append(all, page{src, p})
 		res.pages++
 		if len(p.Front) > 0 {
 			res.withFront++
 		}
 	}
-	resolver := PagesResolver(pages)
+	resolver := PagesResolver(pages, paths)
 	for _, pg := range all {
-		rel := pg.p.Book + "/" + pg.p.Path
-		for _, pr := range ResolveLinks(pg.p, resolver) {
+		rel := pg.p.Book + "/" + paths[pg.p.ID]
+		for _, pr := range ResolveFileLinks(pg.p, paths[pg.p.ID], resolver) {
 			switch pr.Code {
 			case "link-fragment":
 				t.Errorf("%s: %s", rel, pr.Message)
@@ -125,7 +125,7 @@ func roundTripCorpus(t *testing.T, fsys fs.FS, root string) corpusResult {
 		for _, pr := range Validate(pg.p.Doc) {
 			t.Errorf("%s: %s", rel, pr.Message)
 		}
-		o := MarkdownOptions{Links: RelativeLinks(pg.p, pages), RelativeToFile: true}
+		o := MarkdownOptions{Links: RelativeLinks(pg.p, pages, paths), FilePath: paths[pg.p.ID]}
 		for _, pr := range RoundTrip(pg.src, pg.p, resolver, o) {
 			t.Errorf("%s: %s: %s", rel, pr.Code, pr.Message)
 		}

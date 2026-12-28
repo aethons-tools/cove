@@ -1090,7 +1090,6 @@ type TreeBook struct {
 	Folder string         `json:"folder"`
 	Name   string         `json:"name"`
 	Title  string         `json:"title"`
-	Label  string         `json:"label"`
 	Nav    []TreeNavEntry `json:"nav"`
 	Public bool           `json:"public"`
 }
@@ -1109,9 +1108,7 @@ type TreeNavEntry struct {
 // TreePageEntry is a page as TreeBooksView lists it.
 type TreePageEntry struct {
 	ID    string `json:"id"`
-	Book  string `json:"book"`  // its book's folder
-	Path  string `json:"path"`  // in the book, with .md
-	Label string `json:"label"` // its book's label and its catalog id
+	Book  string `json:"book"` // its book's folder
 	Title string `json:"title"`
 }
 

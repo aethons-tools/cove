@@ -7,7 +7,7 @@ import (
 
 func cfBase() Pages {
 	return pagesOf(
-		pg("p1", "a.md", doc(
+		pg("p1", doc(
 			heading("n1", 1, "Title"),
 			ps("n2", "the red fox jumps"),
 			table("n3", row("n4", cell("n5", "x"))),
@@ -15,7 +15,7 @@ func cfBase() Pages {
 			codeBlock("n7", "go", "x"),
 			ps("n9", "target"),
 		), Field{Key: "summary", Value: "old"}),
-		pg("p2", "b.md", doc(heading("n20", 1, "Two"))),
+		pg("p2", doc(heading("n20", 1, "Two"))),
 	)
 }
 
@@ -63,10 +63,8 @@ func TestCheckConflicts(t *testing.T) {
 		{"front, same field, same value", []Edit{{Op: OpFront, Page: "p1", Field: "summary", Value: cfStr("a")}}, []Edit{{Op: OpFront, Page: "p1", Field: "summary", Value: cfStr("a")}}, false},
 		{"remove page vs any edit on it", []Edit{{Op: OpRemovePage, Page: "p2", Base: PageHash(cfBase()["p2"])}}, []Edit{{Op: OpFront, Page: "p2", Field: "x", Value: cfStr("1")}}, true},
 		{"remove page vs a move off it", []Edit{{Op: OpRemovePage, Page: "p1", Base: PageHash(cfBase()["p1"])}}, []Edit{{Op: OpMove, Page: "p2", Node: "n6", After: "n20"}}, true},
-		{"remove page vs a stored move-page, which changes nothing", []Edit{{Op: OpRemovePage, Page: "p2", Base: PageHash(cfBase()["p2"])}}, []Edit{{Op: OpMovePage, Page: "p2", Book: "b", Path: "n.md"}}, false},
 		{"remove page vs remove page", []Edit{{Op: OpRemovePage, Page: "p2"}}, []Edit{{Op: OpRemovePage, Page: "p2"}}, false},
-		{"two add-pages stored at one path", []Edit{{Op: OpAddPage, Page: "p8", Book: "b", Path: "n.md", Content: doc()}}, []Edit{{Op: OpAddPage, Page: "p9", Book: "b", Path: "n.md", Content: doc()}}, true},
-		{"add-pages, other paths", []Edit{{Op: OpAddPage, Page: "p8", Book: "b", Path: "n.md", Content: doc()}}, []Edit{{Op: OpAddPage, Page: "p9", Book: "b", Path: "m.md", Content: doc()}}, false},
+		{"add-pages, other paths", []Edit{{Op: OpAddPage, Page: "p8", Book: "b", Content: doc()}}, []Edit{{Op: OpAddPage, Page: "p9", Book: "b", Content: doc()}}, false},
 		{"add-file, other data", []Edit{{Op: OpAddFile, Path: "f.png", Data: "AA=="}}, []Edit{{Op: OpAddFile, Path: "f.png", Data: "AQ=="}}, true},
 		{"add-file, same data", []Edit{{Op: OpAddFile, Path: "f.png", Data: "AA=="}}, []Edit{{Op: OpAddFile, Path: "f.png", Data: "AA=="}}, false},
 		{"removes a page a link targets", []Edit{{Op: OpRemovePage, Page: "p2", Base: PageHash(cfBase()["p2"])}}, []Edit{{Op: OpInsert, Page: "p1", After: "n9", Content: cfLinkPara("n60", "page:p2")}}, true},

@@ -23,8 +23,8 @@ const items: WorkList = { items: [{ key: "ACME-40", title: "Login epic", status:
 
 const books: TreeBooksView = {
   model: "tree", project: "acme", requests: [],
-  books: [{ folder: "help", name: "help", title: "The manual", label: "", nav: [], public: true }],
-  pages: [{ id: "p1", book: "help", path: "", label: "", title: "Signing in" }],
+  books: [{ folder: "help", name: "help", title: "The manual", nav: [], public: true }],
+  pages: [{ id: "p1", book: "help", title: "Signing in" }],
 };
 
 // serve answers the rail, the projects' units and books, and item_create (refuse: a

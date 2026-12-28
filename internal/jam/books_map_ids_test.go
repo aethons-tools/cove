@@ -25,7 +25,11 @@ func TestSwitchRemainingTurnsMapGlobsIntoIDs(t *testing.T) {
 		t.Fatalf("pages = %+v; want one", pages)
 	}
 	page := pages[0]
-	yml := "title: T\ndistricts:\n  - id: a # first\n    name: A\n    at: [0, 0]\n    size: [1, 1]\n    pages: ['" + page.Label[:2] + "*', nowhere/*]\n" +
+	aliases, err := f.books.PageAliases(ctx, id)
+	if err != nil || len(aliases) != 1 || aliases[0].Page != page.ID {
+		t.Fatalf("aliases = %+v, %v; want one for %s", aliases, err, page.ID)
+	}
+	yml := "title: T\ndistricts:\n  - id: a # first\n    name: A\n    at: [0, 0]\n    size: [1, 1]\n    pages: ['" + aliases[0].Label[:2] + "*', nowhere/*]\n" +
 		"  - {id: b, name: B, at: [0, 0], size: [1, 1], pages: [n99]}\n"
 	if _, err := f.books.SetMap(ctx, id, []byte(yml), 0); err != nil {
 		t.Fatal(err)
@@ -94,10 +98,10 @@ func TestNavOrder(t *testing.T) {
 		AsIs: tree.Pages{"p1": {ID: "p1"}, "p2": {ID: "p2"}, "p3": {ID: "p3"}, "p4": {ID: "p4"}, "p0": {ID: "p0"}},
 	}
 	var got []string
-	for _, p := range s.navOrder() {
-		got = append(got, p.ID)
+	for _, p := range s.navOrder(map[string]string{"p1": "a/one"}) {
+		got = append(got, p.ID+":"+p.Label)
 	}
-	if want := []string{"p3", "p1", "p4", "p0", "p2"}; !reflect.DeepEqual(got, want) {
+	if want := []string{"p3:", "p1:a/one", "p4:", "p0:", "p2:"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("navOrder = %v; want %v", got, want)
 	}
 }
