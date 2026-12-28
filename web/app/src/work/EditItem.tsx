@@ -68,7 +68,7 @@ function EditForm({ unit, project, onClose, onSaved }: {
   return (
     <form onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <Stack>
-        <ItemFields project={project} self={read.key} value={v} onChange={setV} />
+        <ItemFields project={project} self={read.key} pages={read.pages} value={v} onChange={setV} />
         {problem && (problem.conflict
           ? (
             <Alert color="orange" title="Changed meanwhile">

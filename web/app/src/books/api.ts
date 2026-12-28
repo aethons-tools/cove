@@ -6,11 +6,12 @@ import type { BookFinding, BookRequestRefusal, TreeBookRequest, TreeBooksView } 
 // Each key starts with "books": a `books` live event refetches them all.
 const project = (p: string) => `projects/${encodeURIComponent(p)}/books`;
 
-// useBooks is a project's books and its open requests.
+// useBooks is a project's books and its open requests; none read for p "".
 export const useBooks = (p: string) => useQuery<TreeBooksView, ApiError>({
   queryKey: ["books", p],
   queryFn: () => apiGet<TreeBooksView>(project(p)),
   refetchInterval: POLL_MS,
+  enabled: p !== "",
 });
 
 // fileUrl is a file of a book in the books API: an image, or an attachment.

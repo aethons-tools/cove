@@ -3,7 +3,7 @@ import { Fragment, type ReactNode } from "react";
 import { Link } from "react-router";
 import { MarkdownView } from "../admin/ui/MarkdownView";
 import { ChangeList, changeHref } from "../books/ChangeList";
-import type { CardState, UnitCI, UnitWorker, WorkRef, WorkUnit, WorkWorker } from "../api/types";
+import type { CardState, UnitCI, UnitWorker, WorkPage, WorkRef, WorkUnit, WorkWorker } from "../api/types";
 import { workPath } from "../paths";
 import { PRIORITIES } from "./ItemFields";
 
@@ -30,8 +30,9 @@ const CI_CHIP: Record<string, { label: string; color: string }> = {
 };
 
 // ItemPanel is a unit of work's Item (work-units.md#the-page): its body,
-// priority, labels, owner, lane, parent, blockers with their statuses, and
-// children, each unit linked to its page; then its spec, linked to it in the
+// priority, labels, owner, lane, parent, the pages it names, each linked to
+// it in the Books view, blockers with their statuses, and children, each
+// unit linked to its page; then its spec, linked to it in the
 // Books view, with the spec's state (specs.md).
 export function ItemPanel({ unit: u }: { unit: WorkUnit }) {
   const fields: [string, ReactNode][] = [];
@@ -54,6 +55,7 @@ export function ItemPanel({ unit: u }: { unit: WorkUnit }) {
           ))}
         </dl>
       )}
+      {u.pages.length > 0 && <Pages pages={u.pages} />}
       {u.blockers.length > 0 && <Units label="Blockers" units={u.blockers} />}
       {u.children.length > 0 && <Units label="Children" units={u.children} />}
       <Heading>Spec</Heading>
@@ -89,6 +91,25 @@ function Units({ label, units }: { label: string; units: WorkRef[] }) {
         {units.map((r) => (
           <Item key={r.key} side={r.status && <Badge size="xs" variant="light" tt="none" color={UNIT_STATUS_COLOR[r.status] ?? "gray"}>{r.status.replace("-", " ")}</Badge>}>
             <UnitLink r={r} />
+          </Item>
+        ))}
+      </List>
+    </>
+  );
+}
+
+// Pages is the book pages a unit names, each by its title linked to it in
+// the Books view; one no page has the id of is its id, not linked.
+function Pages({ pages }: { pages: WorkPage[] }) {
+  return (
+    <>
+      <Text size="xs" c="dimmed" mt="xs">Pages</Text>
+      <List label="Pages">
+        {pages.map((p) => (
+          <Item key={p.id}>
+            {p.url
+              ? <Anchor component={Link} to={p.url} size="sm" title="Open the page in the Books view">{p.title || p.id}</Anchor>
+              : <Text span size="sm" c="dimmed" title="No page has this id">{p.title || p.id}</Text>}
           </Item>
         ))}
       </List>
