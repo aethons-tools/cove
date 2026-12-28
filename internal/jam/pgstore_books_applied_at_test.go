@@ -10,6 +10,7 @@ import (
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/books/bookstest"
 	"github.com/aethons-tools/cove/internal/books/tree"
+	"github.com/aethons-tools/cove/internal/ident"
 )
 
 // 0054_books_applied_at.sql, run as an upgrade does: an applied request
@@ -26,6 +27,7 @@ func TestPgBooksAppliedAtMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	units.KeyPrefixes(func(ident.ID) (string, bool) { return "ACME", true })
 	at := func(h int) time.Time { return time.Date(2026, 12, 1, h, 0, 0, 0, time.UTC) }
 	unit := func(moves ...UnitStatus) UnitState {
 		t.Helper()
