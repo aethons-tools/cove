@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/aethons-tools/cove/internal/books/tree"
 	"github.com/aethons-tools/cove/internal/metafore/status"
@@ -48,7 +49,8 @@ type TreeRequest struct {
 	State                      State
 	Version                    int
 	Author                     string
-	Standing                   bool // the standing Fixes request: stays open when it lands
+	Standing                   bool      // the standing Fixes request: stays open when it lands
+	Applied                    time.Time // when it landed and became Applied (UTC, to the microsecond); zero before, and for one applied before Jam kept the time
 	Check                      *status.Request
 	Findings                   []Finding
 }
@@ -93,14 +95,14 @@ type TreeStore interface {
 	PutBook(ctx context.Context, project string, b TreeBook) error
 	// NextIDs answers n new node ids, never used before.
 	NextIDs(ctx context.Context, project string, n int) ([]string, error)
-	// CreateTreeRequest stores a draft (Version 1, not Standing, no Check or Findings).
+	// CreateTreeRequest stores a draft (Version 1, not Standing, not Applied, no Check or Findings).
 	CreateTreeRequest(ctx context.Context, project string, r TreeRequest) (TreeRequest, error)
-	// UpdateTreeRequest edits an open request written against version; changes to ID, Unit, Version, Author, Standing, Check and Findings are dropped.
+	// UpdateTreeRequest edits an open request written against version; changes to ID, Unit, Version, Author, Standing, Applied, Check and Findings are dropped.
 	UpdateTreeRequest(ctx context.Context, project, id string, version int, edit func(*TreeRequest) error) (TreeRequest, error)
 	// SetTreeRequestState moves a request to a state CanSet allows, or to Removed (a request that may be removed; ErrState otherwise): the tree form of Remove.
 	SetTreeRequestState(ctx context.Context, project, id string, s State) (TreeRequest, error)
 	// ApplyTree writes pages and files (files' paths are <folder>/<path>) and removes pages
-	// by id, bumps the as-is revision, and sets the request Applied unless it is Standing.
+	// by id, bumps the as-is revision, and sets the request Applied, with the time, unless it is Standing.
 	// The request must be approved or building (ErrState); pages and files are validated
 	// (ErrInvalid) and nothing changes on an error.
 	ApplyTree(ctx context.Context, project, id string, pages []tree.Page, removed []string, files []File) (TreeRequest, error)

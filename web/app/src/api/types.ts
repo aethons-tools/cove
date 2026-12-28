@@ -1359,6 +1359,24 @@ export interface TreeRequestEntry {
   added: TreePageEntry[];
 }
 /**
+ * BookPageHistory is GET …/books/pages/{page}/history: the applied specs
+ * whose changes touched the page, newest Applied first (never null).
+ */
+export interface BookPageHistory {
+  specs: BookPageHistorySpec[];
+}
+/**
+ * BookPageHistorySpec is one applied spec in a page's history.
+ */
+export interface BookPageHistorySpec {
+  id: string;
+  title: string;
+  /**
+   * Applied is when it landed; null for one applied before Jam kept the time.
+   */
+  applied: string | null;
+}
+/**
  * TreeBookAlias is GET …/books/{book}/aliases/{path}: the page that had
  * that path in the book, by book_page_aliases (books.md, "Pages without paths").
  */
