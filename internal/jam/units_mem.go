@@ -90,6 +90,8 @@ func (m *MemUnitStore) KeepLogs(store *MemStore, log *slog.Logger) {
 // isOwner says it is a member or a standing session of the project. Call
 // before using the store; without it, no owner is allowed.
 func (m *MemUnitStore) CheckOwners(isOwner func(project ident.ID, owner string) bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.owners = isOwner
 }
 
@@ -288,6 +290,11 @@ func (m *MemUnitStore) checkKey(unit ident.ID, key string) error {
 			return fmt.Errorf("key %s: %w", key, ErrUnitRefTaken)
 		}
 	}
+	for k, holder := range m.aliases {
+		if k.key == key && holder != unit {
+			return fmt.Errorf("key %s, an alias: %w", key, ErrUnitRefTaken)
+		}
+	}
 	return nil
 }
 
@@ -327,14 +334,17 @@ func (m *MemUnitStore) Create(_ context.Context, project ident.ID, ref *UnitRef,
 	}
 	m.mu.Lock()
 	if ref != nil {
-		if id, ok := m.byRef[unitKey{ref.Connection, ref.Key}]; ok {
-			st := m.units[id].state.Clone()
-			m.mu.Unlock()
-			return st, nil
+		id, ok := m.byRef[unitKey{ref.Connection, ref.Key}]
+		if !ok && ref.Issue != "" {
+			id, ok = m.byIssue[unitKey{ref.Connection, ref.Issue}]
 		}
-		if id, ok := m.byIssue[unitKey{ref.Connection, ref.Issue}]; ok && ref.Issue != "" {
+		if ok {
 			st := m.units[id].state.Clone()
 			m.mu.Unlock()
+			if st.Own() {
+				// Cut over: its tracker no longer backs it, and no other unit takes its issue.
+				return UnitState{}, fmt.Errorf("%s %s, of unit %s: %w", ref.Connection, ref.Key, st.Key(), ErrUnitRefTaken)
+			}
 			return st, nil
 		}
 	}
@@ -373,11 +383,18 @@ func (m *MemUnitStore) CreateUnit(_ context.Context, project ident.ID, prefix st
 		}
 		n = max(n, unitKeyNumber(k, prefix))
 	}
+	for k := range m.aliases {
+		n = max(n, unitKeyNumber(k.key, prefix))
+	}
 	now := m.now()
 	id := ident.New(ident.WorkUnit)
 	d := UnitCreatedData{Project: project, Key: fmt.Sprintf("%s-%d", prefix, n+1), UnitFields: f}
 	ev := UnitEvent{Unit: id, Seq: 1, ID: ident.New(ident.WorkUnit).Body(), Kind: KindUnitCreated, Source: UnitSourceJam, Actor: actor, At: now, Recorded: now, Data: cloneUnitData(d)}
 	if err := CheckUnitEvent(UnitState{ID: id, Project: project}, ev, m.checksLocked(id, UnitState{ID: id, Project: project})); err != nil {
+		m.mu.Unlock()
+		return UnitState{}, err
+	}
+	if err := m.checkKey(id, d.Key); err != nil {
 		m.mu.Unlock()
 		return UnitState{}, err
 	}
@@ -430,7 +447,8 @@ func (m *MemUnitStore) Unit(id ident.ID) (UnitState, bool) {
 }
 
 // UnitByRef implements UnitStore: by a unit's current key first, then by a
-// key a unit's ref held before.
+// key a unit's ref held before. A unit of Jam's own has no ref: it isn't
+// found by its imported issue (UnitByKey finds it).
 func (m *MemUnitStore) UnitByRef(connection, key string) (UnitState, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -439,18 +457,19 @@ func (m *MemUnitStore) UnitByRef(connection, key string) (UnitState, bool) {
 	if !ok {
 		id, ok = m.aliases[k]
 	}
-	if !ok {
+	if !ok || m.units[id].state.Own() {
 		return UnitState{}, false
 	}
 	return m.units[id].state.Clone(), true
 }
 
-// UnitByIssue implements UnitStore.
+// UnitByIssue implements UnitStore; as UnitByRef, it doesn't find a unit of
+// Jam's own.
 func (m *MemUnitStore) UnitByIssue(connection, issueID string) (UnitState, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	id, ok := m.byIssue[unitKey{connection, issueID}]
-	if !ok {
+	if !ok || m.units[id].state.Own() {
 		return UnitState{}, false
 	}
 	return m.units[id].state.Clone(), true

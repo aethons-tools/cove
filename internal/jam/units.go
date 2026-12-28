@@ -1020,8 +1020,15 @@ type UnitChecks struct {
 // names a parent or a blocker that isn't a live unit, makes the unit its own
 // ancestor or its own blocker, or gives a priority, a lane, a status, an
 // owner or labels the state doesn't allow (work-unit-stream.md#events and
-// #the-state). A store calls it before appending ev.
+// #the-state). It refuses an edit or a move of a tracker-backed unit, whose
+// tracker would never hear of it; a tracker's event, or a second cutover, on
+// a unit of Jam's own (#storage: none is appended after its unit.cutover);
+// and a cutover of a unit with no issue, or to a key, status, lane or owner
+// the state doesn't allow. A store calls it before appending ev.
 func CheckUnitEvent(s UnitState, ev UnitEvent, c UnitChecks) error {
+	refuse := func(format string, args ...any) error {
+		return fmt.Errorf("unit %s: %s: %w", s.Key(), fmt.Sprintf(format, args...), ErrUnitRefused)
+	}
 	switch d := ev.Data.(type) {
 	case UnitCreatedData:
 		if d.Key == "" {
@@ -1033,10 +1040,32 @@ func CheckUnitEvent(s UnitState, ev UnitEvent, c UnitChecks) error {
 		f := d.UnitFields
 		return checkUnitFields(s.ID, d.Project, c, &d.Parent, &f.Blockers, &f.Priority, &f.Labels, &f.Owner, &f.Lane, &f.Status)
 	case UnitEditedData:
+		if !s.Own() {
+			return refuse("only a unit of Jam's own is edited in Jam; its tracker backs this one")
+		}
 		return checkUnitFields(s.ID, s.Project, c, d.Parent, d.Blockers, d.Priority, d.Labels, d.Owner, d.Lane, nil)
 	case StatusMovedData:
+		if !s.Own() {
+			return refuse("only a unit of Jam's own is moved in Jam; its tracker backs this one")
+		}
 		if !slices.Contains(UnitStatuses, d.Status) {
-			return fmt.Errorf("unit %s: status %q isn't one of %v: %w", s.Key(), d.Status, UnitStatuses, ErrUnitRefused)
+			return refuse("status %q isn't one of %v", d.Status, UnitStatuses)
+		}
+	case UnitCutoverData:
+		switch {
+		case s.Own():
+			return refuse("it is Jam's own already")
+		case s.Ref == nil:
+			return refuse("no tracker issue backs it")
+		case d.Key == "" || d.Status == "":
+			return refuse("a cutover needs a key and a status")
+		}
+		project := cmp.Or(s.Project, d.Project)
+		// Its labels are its issue's, as they were: a limit doesn't refuse them.
+		return checkUnitFields(s.ID, project, c, nil, nil, nil, nil, &d.Owner, &d.Lane, &d.Status)
+	case IssueObservedData, IssueGoneData, IssueBackData, UnitMovedData, PushStartedData, PushFailedData:
+		if s.Own() {
+			return refuse("it is Jam's own: no tracker event applies to it (%s)", ev.Kind)
 		}
 	}
 	return nil

@@ -325,12 +325,47 @@ func TestCheckUnitEvent(t *testing.T) {
 		{"move to todo", jamEv(StatusMovedData{Status: UnitTodo})},
 		{"create", create(UnitFields{Parent: "wrk_p", Blockers: []ident.ID{"wrk_gp"}, Priority: 1, Labels: []string{"a"}, Owner: "user:ann", Lane: LaneAutonomous, Status: UnitTodo})},
 		{"tracker unit's create", created()},
-		{"tracker events", observed(1, UnitReady)},
 	}
 	for _, o := range ok {
 		if err := CheckUnitEvent(self, o.ev, c); err != nil {
 			t.Errorf("%s: err = %v, want none", o.name, err)
 		}
+	}
+
+	// A tracker-backed unit takes its tracker's events and a cutover, but
+	// no edit or move in Jam; a unit of Jam's own the reverse.
+	r := aet42
+	tracked := UnitState{ID: testUnit, Project: "prj_a", Ref: &r, Status: UnitReady}
+	cut := UnitCutoverData{Key: "AET-42", Status: UnitTodo, Lane: LaneAttended, Owner: "user:ann"}
+	trackerEvs := []UnitEvent{observed(1, UnitReady), jamEv(IssueGoneData{Reason: GoneDeleted}), jamEv(IssueBackData{}),
+		jamEv(UnitMovedData{Project: "prj_b"}), jamEv(PushStartedData{Push: 1}), jamEv(PushFailedData{Push: 1})}
+	for _, ev := range append(trackerEvs, jamEv(cut)) {
+		if err := CheckUnitEvent(tracked, ev, c); err != nil {
+			t.Errorf("tracked, %s: err = %v, want none", ev.Kind, err)
+		}
+		if err := CheckUnitEvent(self, ev, c); !errors.Is(err, ErrUnitRefused) {
+			t.Errorf("own, %s: err = %v, want refused", ev.Kind, err)
+		}
+	}
+	for _, ev := range []UnitEvent{jamEv(UnitEditedData{Title: ptrTo("t")}), jamEv(StatusMovedData{Status: UnitTodo})} {
+		if err := CheckUnitEvent(tracked, ev, c); !errors.Is(err, ErrUnitRefused) {
+			t.Errorf("tracked, %s: err = %v, want refused", ev.Kind, err)
+		}
+	}
+	// A cutover's fields are checked, and it needs an issue to cut over.
+	for name, d := range map[string]UnitCutoverData{
+		"no key":       {Status: UnitTodo},
+		"no status":    {Key: "AET-42"},
+		"status ready": {Key: "AET-42", Status: UnitReady},
+		"lane":         {Key: "AET-42", Status: UnitTodo, Lane: "x"},
+		"owner":        {Key: "AET-42", Status: UnitTodo, Owner: "user:zed"},
+	} {
+		if err := CheckUnitEvent(tracked, jamEv(d), c); !errors.Is(err, ErrUnitRefused) {
+			t.Errorf("cutover, %s: err = %v, want refused", name, err)
+		}
+	}
+	if err := CheckUnitEvent(UnitState{ID: testUnit}, jamEv(cut), c); !errors.Is(err, ErrUnitRefused) {
+		t.Errorf("cutover of a unit with no issue: err = %v, want refused", err)
 	}
 	// With no Owner check, no owner is allowed.
 	if err := CheckUnitEvent(self, edit(UnitEditedData{Owner: ptrTo("user:ann")}), UnitChecks{Unit: c.Unit}); !errors.Is(err, ErrUnitRefused) {
@@ -403,6 +438,10 @@ func TestMemUnitStoreNative(t *testing.T) {
 	if err != nil || st.Status != UnitTodo || st.Lane != LaneAutonomous || st.Seq != 3 {
 		t.Errorf("move and edit: %+v, %v", st, err)
 	}
+	// A cutover with no key is refused, and leaves the key minted.
+	if _, err := m.Append(ctx, a.ID, jamEv(UnitCutoverData{Status: UnitTodo})); !errors.Is(err, ErrUnitRefused) {
+		t.Errorf("cutover of a unit of Jam's own: err = %v, want refused", err)
+	}
 	// A new key after a gap in the numbers goes on from the highest.
 	if c, _ := m.CreateUnit(ctx, "prj_a", "AET", UnitFields{Title: "x"}, ""); c.UnitKey != "AET-100" {
 		t.Errorf("AET key = %q, want AET-100", c.UnitKey)
@@ -438,11 +477,22 @@ func TestMemUnitStoreCutover(t *testing.T) {
 	if got, ok := m.UnitByKey("COV-5"); !ok || got.ID != u.ID {
 		t.Errorf("UnitByKey: %v", ok)
 	}
-	if got, ok := m.UnitByRef("linear", "COV-5"); !ok || got.ID != u.ID {
-		t.Errorf("UnitByRef after cutover: %v", ok)
+	// Its tracker no longer backs it: the adapter's lookups don't find it,
+	// so none reads the ref it no longer has, and no tracker event applies.
+	if _, ok := m.UnitByRef("linear", "COV-5"); ok {
+		t.Errorf("UnitByRef found a cut-over unit")
 	}
-	if got, ok := m.UnitByIssue("linear", "uuid-5"); !ok || got.ID != u.ID {
-		t.Errorf("UnitByIssue after cutover: %v", ok)
+	if _, ok := m.UnitByIssue("linear", "uuid-5"); ok {
+		t.Errorf("UnitByIssue found a cut-over unit")
+	}
+	if len(m.List(UnitFilter{Connection: "linear"})) != 0 {
+		t.Errorf("List by connection found a cut-over unit")
+	}
+	if _, err := m.Append(ctx, u.ID, NewUnitEvent("linear", minute(2), IssueObservedData{Updated: minute(2), Status: &ready})); !errors.Is(err, ErrUnitRefused) {
+		t.Errorf("issue.observed after the cutover: err = %v, want refused", err)
+	}
+	if got, _ := m.Unit(u.ID); got.Status != UnitTodo || got.Dispatch {
+		t.Errorf("after a refused observation: status %s, dispatch %v", got.Status, got.Dispatch)
 	}
 	rows := len(m.OutboxRows(u.ID))
 	if _, err := m.Append(ctx, u.ID, jamEv(UnitClaimedData{Session: "ses_a", Role: "coder"})); err != nil {
@@ -451,14 +501,41 @@ func TestMemUnitStoreCutover(t *testing.T) {
 	if got := len(m.OutboxRows(u.ID)); got != rows {
 		t.Errorf("a claim after the cutover added %d outbox rows", got-rows)
 	}
-	// Its imported issue's key is its own: a tracker unit can't take it.
-	if _, err := m.Create(ctx, "prj_a", &UnitRef{Connection: "linear", Key: "COV-5"}, false); err != nil {
-		t.Fatal(err)
+	// Its imported issue is its own: a tracker unit can't take it.
+	if _, err := m.Create(ctx, "prj_a", &UnitRef{Connection: "linear", Key: "COV-5"}, false); !errors.Is(err, ErrUnitRefTaken) {
+		t.Errorf("Create with the cut-over key: err = %v, want taken", err)
+	}
+	if _, err := m.Create(ctx, "prj_a", &UnitRef{Connection: "linear", Key: "COV-500", Issue: "uuid-5"}, false); !errors.Is(err, ErrUnitRefTaken) {
+		t.Errorf("Create with the cut-over issue: err = %v, want taken", err)
 	}
 	if n := len(m.List(UnitFilter{})); n != 1 {
 		t.Errorf("Create made a second unit with the cut-over key: %d units", n)
 	}
 	if next, err := m.CreateUnit(ctx, "prj_a", "COV", UnitFields{Title: "x"}, ""); err != nil || next.UnitKey != "COV-6" {
 		t.Errorf("next key: %q, %v", next.UnitKey, err)
+	}
+}
+
+// A key an issue held before it was re-keyed (an alias) is never minted
+// again: the numbers go on from it, and no unit takes it.
+func TestMemUnitStoreKeysAfterAliases(t *testing.T) {
+	ctx := context.Background()
+	m := NewMemUnitStore(nil, nil)
+	u, err := m.Create(ctx, "prj_a", &UnitRef{Connection: "linear", Key: "COV-9", Issue: "uuid-9"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Append(ctx, u.ID, NewUnitEvent("linear", minute(1), IssueObservedData{Updated: minute(1), Key: ptrTo("AET-3")})); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := m.UnitByRef("linear", "COV-9"); !ok || got.ID != u.ID {
+		t.Fatalf("COV-9 isn't an alias of the unit")
+	}
+	next, err := m.CreateUnit(ctx, "prj_a", "COV", UnitFields{Title: "x"}, "")
+	if err != nil || next.UnitKey != "COV-10" {
+		t.Errorf("minted %q, %v; want COV-10, after the alias COV-9", next.UnitKey, err)
+	}
+	if err := m.checkKey(next.ID, "COV-9"); !errors.Is(err, ErrUnitRefTaken) {
+		t.Errorf("checkKey(alias) = %v, want taken", err)
 	}
 }
