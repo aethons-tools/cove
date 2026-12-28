@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/ident"
+	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/signal"
 	"github.com/aethons-tools/cove/internal/tracker"
 )
@@ -297,15 +298,15 @@ func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnder
 			got = append(got, row{r.Seq, r.Op})
 		}
 		op := tracker.Op{Key: "AET-42", Issue: "uuid-42"}
-		move := func(st tracker.BoardRole) tracker.Op { o := op; o.Status = st; return o }
+		move := func(st status.BoardRole) tracker.Op { o := op; o.Status = st; return o }
 		comment := func(s string) tracker.Op { o := op; o.Comment = s; return o }
 		want := []row{
-			{2, move(tracker.RoleInProgress)},
+			{2, move(status.RoleInProgress)},
 			{3, comment("Jam couldn't raise a session for this issue (project `prj_a`, role `coder`):\n\n```\nno capacity\n```\n\nFix the cause, then move the ticket back to ready.")},
-			{3, move(tracker.RoleNeedsInput)},
-			{4, move(tracker.RoleInReview)},
+			{3, move(status.RoleNeedsInput)},
+			{4, move(status.RoleInReview)},
 			{5, comment("Jam marked this issue blocked: its session ended unfinished")},
-			{5, move(tracker.RoleBlocked)},
+			{5, move(status.RoleBlocked)},
 		}
 		if !slices.Equal(got, want) {
 			t.Fatalf("rows =\n%+v\nwant\n%+v", got, want)
@@ -316,7 +317,7 @@ func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnder
 		st, _, u := fixture(t)
 		appendOK(t, st, u.ID, claimed("ses_a"), raiseFailed())
 		open := st.OutboxOpen("linear")
-		if len(open) != 3 || open[0].Op.Status != tracker.RoleInProgress || open[2].Op.Status != tracker.RoleNeedsInput {
+		if len(open) != 3 || open[0].Op.Status != status.RoleInProgress || open[2].Op.Status != status.RoleNeedsInput {
 			t.Fatalf("open = %+v", open)
 		}
 		if other := st.OutboxOpen("github"); len(other) != 0 {

@@ -13,19 +13,19 @@ import (
 	"github.com/aethons-tools/cove/internal/dispatch/gitlabissues"
 	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/logging"
-	"github.com/aethons-tools/cove/internal/tracker"
+	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/tracker/trackertest"
 )
 
 var boardSince = time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
 
-func listBoard(t *testing.T, gl *trackertest.GitLab) map[string]tracker.BoardIssue {
+func listBoard(t *testing.T, gl *trackertest.GitLab) map[string]status.BoardIssue {
 	t.Helper()
 	got, err := gl.Client(t).ListBoard(context.Background(), boardSince)
 	if err != nil {
 		t.Fatalf("ListBoard: %v", err)
 	}
-	byKey := map[string]tracker.BoardIssue{}
+	byKey := map[string]status.BoardIssue{}
 	for _, i := range got {
 		byKey[i.Identifier] = i
 	}
@@ -47,12 +47,12 @@ func TestListBoardRoles(t *testing.T) {
 	got := listBoard(t, gl)
 
 	want := map[string]struct {
-		role  tracker.BoardRole
+		role  status.BoardRole
 		state string
 	}{
-		"acme/board#1": {tracker.RoleReady, "status:ready"}, // updated before doneSince, still listed
-		"acme/board#2": {tracker.RoleUnmapped, "opened"},
-		"acme/board#4": {tracker.RoleDone, "closed"},
+		"acme/board#1": {status.RoleReady, "status:ready"}, // updated before doneSince, still listed
+		"acme/board#2": {status.RoleUnmapped, "opened"},
+		"acme/board#4": {status.RoleDone, "closed"},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("ListBoard = %v; want only %v", slices.Sorted(maps.Keys(got)), want)
@@ -80,7 +80,7 @@ func TestListBoardBlockers(t *testing.T) {
 	gl.AddIssue(trackertest.GLIssue{IID: 10, Title: "Base", Closed: true})
 	gl.AddIssue(trackertest.GLIssue{IID: 11, Title: "Other", Labels: []string{"status:in-review"}})
 	bs := listBoard(t, gl)["acme/board#1"].Blockers
-	want := []tracker.BoardBlocker{
+	want := []status.BoardBlocker{
 		{Identifier: "acme/board#10", Title: "Base", URL: gl.URL() + "/acme/board/-/issues/10", State: "closed", Team: "acme/board", Satisfied: true},
 		{Identifier: "acme/board#11", Title: "Other", URL: gl.URL() + "/acme/board/-/issues/11", State: "status:in-review", Team: "acme/board"},
 		{Identifier: "acme/board#404", State: "unknown"},
@@ -132,13 +132,13 @@ func TestListBoardBlockersFromListing(t *testing.T) {
 	if len(ct.gets) != 0 {
 		t.Errorf("read %q; want every blocker taken from the listing", ct.gets)
 	}
-	var bs []tracker.BoardBlocker
+	var bs []status.BoardBlocker
 	for _, i := range got {
 		if i.Identifier == "acme/board#1" {
 			bs = i.Blockers
 		}
 	}
-	want := []tracker.BoardBlocker{
+	want := []status.BoardBlocker{
 		{Identifier: "acme/board#2", Title: "Open one", URL: gl.URL() + "/acme/board/-/issues/2", State: "status:in-progress", Team: "acme/board"},
 		{Identifier: "acme/board#3", Title: "Closed one", URL: gl.URL() + "/acme/board/-/issues/3", State: "closed", Team: "acme/board", Satisfied: true},
 	}

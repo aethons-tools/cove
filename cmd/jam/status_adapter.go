@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/aethons-tools/cove/internal/jam"
-	"github.com/aethons-tools/cove/internal/tracker"
+	"github.com/aethons-tools/cove/internal/metafore/status"
 )
 
 // statusBoards is the app's userui.StatusSource: a project's board listed
@@ -16,7 +16,7 @@ type statusBoards struct {
 	units jam.UnitStore
 }
 
-func (b statusBoards) Board(_ context.Context, project string) (tracker.BoardLister, string, error) {
+func (b statusBoards) Board(_ context.Context, project string) (status.BoardLister, string, error) {
 	board, own, err := newUnitBoard(b.st, b.units, project)
 	if err != nil {
 		return nil, "", err

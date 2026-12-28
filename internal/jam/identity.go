@@ -471,6 +471,9 @@ type Project struct {
 	// Requisitioner is the project's Requisitioner (project.yml's
 	// requisitioner block); nil = no intake for the project.
 	Requisitioner *ProjectRequisitioner `json:"requisitioner,omitempty"`
+	// Work is how the project keys its units of work (project.yml's work
+	// block, projects.md#the-work-block).
+	Work ProjectWork `json:"work,omitzero"`
 	// Repos are the project's GitHub repositories, the default first
 	// (project.yml's repos:); nil = none.
 	Repos []ProjectRepo `json:"repos,omitempty"`
@@ -478,6 +481,13 @@ type Project struct {
 	DocsSite string `json:"docs_site,omitempty"`
 	// Books is the project's books settings (project.yml's books:).
 	Books ProjectBooks `json:"books,omitzero"`
+}
+
+// ProjectWork is a project's work block: KeyPrefix is the prefix of the keys
+// it mints for new units ("" = it can't create units). Only the status view
+// reads it so far; COV-1054 owns its shape and wires it into config.
+type ProjectWork struct {
+	KeyPrefix string `json:"key_prefix,omitempty"`
 }
 
 // ProjectBooks is a project's books settings (books-lifecycle.md, "Who may

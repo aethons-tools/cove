@@ -1,13 +1,11 @@
-// Package status is the status view's pure logic: which of seven statuses a
-// ticket is in, what it waits on, and which district of the project's map it
+// Package status is the status view's pure logic: the board it reads, which
+// of seven statuses a ticket is in, what it waits on, and which district of the project's map it
 // stands on (the architecture book's status-view.md).
 package status
 
 import (
 	"slices"
 	"strings"
-
-	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 // Status is where a ticket shows in the view.
@@ -75,27 +73,31 @@ type District struct {
 	Size    []float64 `json:"size"` // width and depth, in grid units
 	Height  float64   `json:"height"`
 	Outside bool      `json:"outside"` // a system the project talks to
-	Teams   []string  `json:"teams"`   // tracker teams or repos whose tickets land here
+	Teams   []string  `json:"teams"`   // key prefixes, tracker teams or repos whose tickets land here
 	Pages   []string  `json:"pages"`   // the page (p…) and nav entry (n…) ids it covers
 }
 
 // Classify gives a ticket's status. req is the ticket's request: its own,
 // when the ticket is a request's parent unit, else its parent unit's; nil
-// when it has none.
-func Classify(i tracker.BoardIssue, req *Request) Status {
-	started := i.Role == tracker.RoleInProgress || i.Role == tracker.RoleInReview
+// when it has none. A todo ticket is ready or waiting only with a lane:
+// with none, nobody picks it up, and it needs planning, whatever it waits
+// on. A tracker-backed ticket in its tracker's ready state is ready, as
+// before its project's cutover.
+func Classify(i BoardIssue, req *Request) Status {
+	started := i.Role == RoleInProgress || i.Role == RoleInReview
+	queued := i.Role == RoleReady || i.Role == RoleTodo && (i.Lane == LaneAutonomous || i.Lane == LaneAttended)
 	switch {
-	case i.Role == tracker.RoleDone:
+	case i.Role == RoleDone:
 		return Done
-	case i.Role == tracker.RoleNeedsInput || i.Role == tracker.RoleBlocked, started && waiting(i, req):
+	case i.Role == RoleNeedsInput || i.Role == RoleBlocked, started && waiting(i, req):
 		return Blocked
-	case i.Role == tracker.RoleInReview:
+	case i.Role == RoleInReview:
 		return Review
-	case i.Role == tracker.RoleInProgress:
+	case i.Role == RoleInProgress:
 		return Progress
-	case i.Role == tracker.RoleReady && waiting(i, req):
+	case queued && waiting(i, req):
 		return Waiting
-	case i.Role == tracker.RoleReady:
+	case queued:
 		return Ready
 	}
 	return Plan
@@ -103,18 +105,18 @@ func Classify(i tracker.BoardIssue, req *Request) Status {
 
 // waiting reports whether a ticket waits on another ticket or on its request:
 // it has an unsatisfied blocker, or a request that isn't ready or approved.
-func waiting(i tracker.BoardIssue, req *Request) bool {
+func waiting(i BoardIssue, req *Request) bool {
 	if req != nil && (!req.Ready || req.Unapproved) {
 		return true
 	}
-	return slices.ContainsFunc(i.Blockers, func(b tracker.BoardBlocker) bool { return !b.Satisfied })
+	return slices.ContainsFunc(i.Blockers, func(b BoardBlocker) bool { return !b.Satisfied })
 }
 
 // WaitsOn lists, for people, what a blocked or waiting ticket waits on: each
 // unsatisfied blocker with its state, its owner's answer, its request's
 // spec's approval, and its request's findings. It is nil for a ticket of any other
 // status.
-func WaitsOn(i tracker.BoardIssue, req *Request) []string {
+func WaitsOn(i BoardIssue, req *Request) []string {
 	if st := Classify(i, req); st != Blocked && st != Waiting {
 		return nil
 	}
@@ -124,7 +126,7 @@ func WaitsOn(i tracker.BoardIssue, req *Request) []string {
 			out = append(out, b.Identifier+" ("+b.State+")")
 		}
 	}
-	if i.Role == tracker.RoleNeedsInput || i.Role == tracker.RoleBlocked {
+	if i.Role == RoleNeedsInput || i.Role == RoleBlocked {
 		out = append(out, "an answer from its owner")
 	}
 	if req != nil && req.Unapproved {
@@ -162,7 +164,7 @@ func WaitsOn(i tracker.BoardIssue, req *Request) []string {
 // books.Cover); else Unplaced. A ticket is never placed by its title. Teams
 // compare without regard to case: an issue key names a GitHub or GitLab
 // repository in lowercase.
-func Place(m Map, ownTeam string, i tracker.BoardIssue, byLabel map[string]string) string {
+func Place(m Map, ownTeam string, i BoardIssue, byLabel map[string]string) string {
 	if !strings.EqualFold(i.Team, ownTeam) {
 		if d := byTeam(m, i.Team); d != "" {
 			return d
@@ -182,9 +184,10 @@ func Place(m Map, ownTeam string, i tracker.BoardIssue, byLabel map[string]strin
 
 // PlaceBlocker gives the district an outside blocker is drawn on: the one
 // whose teams name the blocker's team. It is "" when the blocker is the
-// project's own (ownTeam: the requisitioner config's Team, Repo or Project),
-// unreadable, or named by no district; such a blocker isn't drawn on its own.
-func PlaceBlocker(m Map, ownTeam string, b tracker.BoardBlocker) string {
+// project's own (ownTeam: the project's tracker team key or repository
+// while it has a requisitioner block, else its key-prefix), unreadable, or named by no
+// district; such a blocker isn't drawn on its own.
+func PlaceBlocker(m Map, ownTeam string, b BoardBlocker) string {
 	if strings.EqualFold(b.Team, ownTeam) {
 		return ""
 	}

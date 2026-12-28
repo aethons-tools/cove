@@ -26,10 +26,10 @@ func statusAdapterFixture(t *testing.T) (statusBoards, ident.ID) {
 	return statusBoards{st: st, units: jam.NewMemUnitStore(nil, nil)}, pid
 }
 
-func TestStatusAdapterNoRequisitioner(t *testing.T) {
+func TestStatusAdapterUnknownProject(t *testing.T) {
 	b, _ := statusAdapterFixture(t)
 	if _, _, err := b.Board(context.Background(), string(ident.New(ident.Project))); !errors.Is(err, userui.ErrNoBoard) {
-		t.Fatalf("Board(no requisitioner) err = %v; want ErrNoBoard", err)
+		t.Fatalf("Board(unknown project) err = %v; want ErrNoBoard", err)
 	}
 }
 
@@ -44,7 +44,8 @@ func TestStatusAdapterBoard(t *testing.T) {
 	}
 }
 
-// A project whose requisitioner block was removed has no board.
+// A project whose requisitioner block was removed, with no units and no work
+// block, has no board.
 func TestStatusAdapterNoBoard(t *testing.T) {
 	b, pid := statusAdapterFixture(t)
 	p, _ := b.st.GetProject(string(pid))

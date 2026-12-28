@@ -10,7 +10,7 @@ import (
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/userui"
 	"github.com/aethons-tools/cove/internal/kit"
-	"github.com/aethons-tools/cove/internal/tracker"
+	"github.com/aethons-tools/cove/internal/metafore/status"
 )
 
 // unitBoardFixture is a store with project acme, whose Requisitioner reads
@@ -61,7 +61,7 @@ func (f *unitBoardFixture) unit(t *testing.T, project ident.ID, key string, obs 
 	return u.ID
 }
 
-func (f *unitBoardFixture) list(t *testing.T, project string) (map[string]tracker.BoardIssue, string) {
+func (f *unitBoardFixture) list(t *testing.T, project string) (map[string]status.BoardIssue, string) {
 	t.Helper()
 	b, own, err := newUnitBoard(f.st, f.units, project)
 	if err != nil {
@@ -71,7 +71,7 @@ func (f *unitBoardFixture) list(t *testing.T, project string) (map[string]tracke
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := map[string]tracker.BoardIssue{}
+	got := map[string]status.BoardIssue{}
 	for _, i := range issues {
 		got[i.Identifier] = i
 	}
@@ -130,16 +130,16 @@ func TestUnitBoardLists(t *testing.T) {
 	}
 
 	one := got["COV-1"]
-	if one.Title != "Ready one" || one.State != "Todo" || one.Role != tracker.RoleReady || one.Team != "COV" ||
+	if one.Title != "Ready one" || one.State != "Todo" || one.Role != status.RoleReady || one.Team != "COV" ||
 		one.URL != "https://linear.app/x/issue/COV-1" || len(one.Labels) != 1 || !one.DoneAt.IsZero() || !one.Updated.Equal(f.now.Add(-2*time.Hour)) {
 		t.Errorf("COV-1 = %+v; want the ready unit on team COV", one)
 	}
-	want := []tracker.BoardBlocker{
-		{Identifier: "COV-2", Title: "Done blocker", URL: "https://linear.app/x/issue/COV-2", State: "Done", Team: "COV", Satisfied: true},
+	want := []status.BoardBlocker{
+		{Identifier: "COV-2", Title: "Done blocker", URL: "https://linear.app/x/issue/COV-2", State: "Done", Team: "COV", Satisfied: true, Project: string(f.acme)},
 		{Identifier: "OTH-9", Title: "Other team's", URL: "https://linear.app/x/issue/OTH-9", State: "In Progress", Team: "OTH"},
 		{Identifier: "OTH-10", Title: "Deleted", URL: "https://linear.app/x/issue/OTH-10", State: "unknown"},
 		{Identifier: "4b1e-id", Title: "4b1e-id", URL: "https://linear.app/x/issue/4b1e-id", State: "unknown"},
-		{Identifier: "COV-11", Title: "Canceled blocker", URL: "https://linear.app/x/issue/COV-11", State: "Canceled", Team: "COV"},
+		{Identifier: "COV-11", Title: "Canceled blocker", URL: "https://linear.app/x/issue/COV-11", State: "Canceled", Team: "COV", Project: string(f.acme)},
 	}
 	if len(one.Blockers) != len(want) {
 		t.Fatalf("COV-1 blockers = %+v; want %+v", one.Blockers, want)
@@ -150,13 +150,13 @@ func TestUnitBoardLists(t *testing.T) {
 		}
 	}
 
-	if h := got["COV-3"]; h.Role != tracker.RoleUnmapped || len(h.Blockers) != 1 || h.Blockers[0] != moreRelationsBlocker {
-		t.Errorf("held COV-3 = %+v; want unmapped with the more-relations blocker", h)
+	if h := got["COV-3"]; h.Role != status.RoleBacklog || len(h.Blockers) != 1 || h.Blockers[0] != moreRelationsBlocker {
+		t.Errorf("held COV-3 = %+v; want backlog with the more-relations blocker", h)
 	}
-	if d := got["COV-4"]; d.Role != tracker.RoleDone || !d.DoneAt.Equal(f.now.Add(-time.Hour)) {
+	if d := got["COV-4"]; d.Role != status.RoleDone || !d.DoneAt.Equal(f.now.Add(-time.Hour)) {
 		t.Errorf("COV-4 = %+v; want done an hour ago", d)
 	}
-	if m := got["COV-8"]; m.Role != tracker.RoleInReview {
+	if m := got["COV-8"]; m.Role != status.RoleInReview {
 		t.Errorf("moved COV-8 = %+v; want it in review on acme's board", m)
 	}
 }
@@ -203,20 +203,82 @@ func TestUnitBoardNotCached(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := b.ListBoard(context.Background(), f.now.Add(-48*time.Hour)); len(got) != 1 || got[0].Role != tracker.RoleReady {
+	if got, _ := b.ListBoard(context.Background(), f.now.Add(-48*time.Hour)); len(got) != 1 || got[0].Role != status.RoleReady {
 		t.Fatalf("board = %+v; want COV-1 ready", got)
 	}
 	if _, err := f.units.Append(context.Background(), id, jam.NewUnitEvent(jam.UnitSourceJam, f.now, jam.UnitClaimedData{Session: ident.New(ident.Session), Role: "coder"})); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := b.ListBoard(context.Background(), f.now.Add(-48*time.Hour)); len(got) != 1 || got[0].Role != tracker.RoleInProgress {
+	if got, _ := b.ListBoard(context.Background(), f.now.Add(-48*time.Hour)); len(got) != 1 || got[0].Role != status.RoleInProgress {
 		t.Fatalf("board after the claim = %+v; want COV-1 in progress", got)
+	}
+}
+
+// workStore is a store whose projects have the work block work gives them,
+// by name.
+type workStore struct {
+	*jam.MemStore
+	work map[string]jam.ProjectWork
+}
+
+func (s workStore) GetProject(ref string) (jam.Project, bool) {
+	p, ok := s.MemStore.GetProject(ref)
+	if ok {
+		p.Work = s.work[p.Name]
+	}
+	return p, ok
+}
+
+// A project with Jam's own units has a board without a requisitioner
+// block: each unit's key, its page in the Jam app, its status as its state
+// and role, its owner and lane; and a blocker in another project, with that
+// project.
+func TestUnitBoardNative(t *testing.T) {
+	f := newUnitBoardFixture(t)
+	mustCreateProject(t, f.st, "gamma")
+	gamma, _ := jam.ProjectIDOf(f.st, "gamma")
+	f.units.CheckOwners(func(ident.ID, string) bool { return true })
+	f.units.KeyPrefixes(func(project ident.ID) (string, bool) {
+		prefix, ok := map[ident.ID]string{gamma: "GAM", f.beta: "BET"}[project]
+		return prefix, ok
+	})
+	ctx := context.Background()
+	blocker, err := f.units.Create(ctx, gamma, jam.UnitFields{Title: "Gamma's", Status: jam.UnitInProgress}, "user:ann")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.units.Create(ctx, f.beta, jam.UnitFields{
+		Title: "Native", Status: jam.UnitTodo, Lane: jam.LaneAttended, Owner: "user:ann", Blockers: []ident.ID{blocker.ID},
+	}, "user:ann"); err != nil {
+		t.Fatal(err)
+	}
+
+	got, own := f.list(t, string(f.beta))
+	if own != "" {
+		t.Errorf("own team = %q; want none, with no work block", own)
+	}
+	i, ok := got["BET-1"]
+	if !ok || len(got) != 1 {
+		t.Fatalf("board = %+v; want BET-1 alone", got)
+	}
+	if i.Title != "Native" || i.URL != "/app/user/w/BET-1" || i.State != "todo" || i.Role != status.RoleTodo || i.Team != "BET" ||
+		i.Owner != "user:ann" || i.Lane != status.LaneAttended {
+		t.Errorf("BET-1 = %+v; want the todo unit on lane attended, owned by user:ann", i)
+	}
+	want := status.BoardBlocker{Identifier: "GAM-1", Title: "Gamma's", URL: "/app/user/w/GAM-1", State: "in-progress", Team: "GAM", Project: string(gamma)}
+	if len(i.Blockers) != 1 || i.Blockers[0] != want {
+		t.Errorf("BET-1 blockers = %+v; want [%+v]", i.Blockers, want)
+	}
+
+	ws := workStore{f.st, map[string]jam.ProjectWork{"beta": {KeyPrefix: "BET"}}}
+	if _, own, err := newUnitBoard(ws, f.units, string(f.beta)); err != nil || own != "BET" {
+		t.Errorf("with a work block: own team = %q, err = %v; want BET", own, err)
 	}
 }
 
 func TestUnitBoardNoBoard(t *testing.T) {
 	f := newUnitBoardFixture(t)
-	for name, project := range map[string]string{"no requisitioner": string(f.beta), "unknown project": string(ident.New(ident.Project))} {
+	for name, project := range map[string]string{"no requisitioner, units or work block": string(f.beta), "unknown project": string(ident.New(ident.Project))} {
 		if _, _, err := newUnitBoard(f.st, f.units, project); !errors.Is(err, userui.ErrNoBoard) {
 			t.Errorf("%s: err = %v; want ErrNoBoard", name, err)
 		}
@@ -224,6 +286,20 @@ func TestUnitBoardNoBoard(t *testing.T) {
 	f.block(t, "acme", nil)
 	if _, _, err := newUnitBoard(f.st, f.units, string(f.acme)); !errors.Is(err, userui.ErrNoBoard) {
 		t.Errorf("block removed: err = %v; want ErrNoBoard", err)
+	}
+	// Once it has units, a project keeps its board without the block.
+	f.unit(t, f.acme, "COV-1", observed("Kept", "Todo", jam.UnitReady))
+	if _, own, err := newUnitBoard(f.st, f.units, string(f.acme)); err != nil || own != "" {
+		t.Errorf("block removed, with units: own team = %q, err = %v; want a board, no own team", own, err)
+	}
+	// A work block alone, with no units yet, has a board.
+	ws := workStore{f.st, map[string]jam.ProjectWork{"beta": {KeyPrefix: "BET"}}}
+	b, own, err := newUnitBoard(ws, f.units, string(f.beta))
+	if err != nil || own != "BET" {
+		t.Fatalf("work block only: own team = %q, err = %v; want a board, own team BET", own, err)
+	}
+	if got, err := b.ListBoard(context.Background(), f.now.Add(-48*time.Hour)); err != nil || len(got) != 0 {
+		t.Errorf("work block only: board = %+v, %v; want it empty", got, err)
 	}
 }
 
@@ -274,7 +350,7 @@ func TestUnitBoardUnreadableBlocker(t *testing.T) {
 	f.unit(t, f.acme, "COV-1", open)
 
 	got, _ := f.list(t, string(f.acme))
-	want := tracker.BoardBlocker{Identifier: "OTH-20", Title: "Now unreadable", URL: "https://linear.app/x/issue/OTH-20", State: "unknown"}
+	want := status.BoardBlocker{Identifier: "OTH-20", Title: "Now unreadable", URL: "https://linear.app/x/issue/OTH-20", State: "unknown"}
 	if b := got["COV-1"].Blockers; len(b) != 1 || b[0] != want {
 		t.Errorf("COV-1 blockers = %+v; want [%+v]", b, want)
 	}

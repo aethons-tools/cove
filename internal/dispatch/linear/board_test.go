@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/logging"
-	"github.com/aethons-tools/cove/internal/tracker"
+	"github.com/aethons-tools/cove/internal/metafore/status"
 )
 
 // gqlReq is one decoded GraphQL request the fake transport saw.
@@ -113,10 +113,10 @@ func TestListBoardRoles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListBoard: %v", err)
 	}
-	want := map[string]tracker.BoardRole{
-		"AET-1": tracker.RoleReady, "AET-2": tracker.RoleInProgress, "AET-3": tracker.RoleInReview,
-		"AET-4": tracker.RoleNeedsInput, "AET-5": tracker.RoleBlocked, "AET-6": tracker.RoleDone,
-		"AET-8": tracker.RoleUnmapped,
+	want := map[string]status.BoardRole{
+		"AET-1": status.RoleReady, "AET-2": status.RoleInProgress, "AET-3": status.RoleInReview,
+		"AET-4": status.RoleNeedsInput, "AET-5": status.RoleBlocked, "AET-6": status.RoleDone,
+		"AET-8": status.RoleUnmapped,
 	}
 	if len(got) != len(want) {
 		t.Fatalf("got %d issues; want %d (the canceled one dropped): %+v", len(got), len(want), got)
@@ -169,7 +169,7 @@ func TestListBoardBlockers(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("got %d issues; want 1", len(got))
 	}
-	want := []tracker.BoardBlocker{
+	want := []status.BoardBlocker{
 		{Identifier: "AET-10", Title: "b AET-10", URL: "https://linear.app/x/AET-10", State: "Done", Team: "AET", Satisfied: true},
 		{Identifier: "AET-11", Title: "b AET-11", URL: "https://linear.app/x/AET-11", State: "Canceled", Team: "AET", Satisfied: false},
 		{Identifier: "OPS-3", Title: "b OPS-3", URL: "https://linear.app/x/OPS-3", State: "In Review", Team: "OPS", Satisfied: false},
@@ -317,7 +317,7 @@ func TestListBoardMoreRelations(t *testing.T) {
 		t.Fatalf("ListBoard: %v", err)
 	}
 	bs := got[0].Blockers
-	if len(bs) != 2 || !bs[0].Satisfied || bs[1] != (tracker.BoardBlocker{Identifier: moreRelations, State: "unknown"}) {
+	if len(bs) != 2 || !bs[0].Satisfied || bs[1] != (status.BoardBlocker{Identifier: moreRelations, State: "unknown"}) {
 		t.Errorf("blockers = %+v; want AET-10 and an unsatisfied stand-in for the unread relations", bs)
 	}
 }

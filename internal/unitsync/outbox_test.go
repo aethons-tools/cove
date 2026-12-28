@@ -13,6 +13,7 @@ import (
 	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
+	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/tracker"
 )
 
@@ -149,8 +150,8 @@ func (r *outboxRig) count(unit ident.ID, kind jam.UnitEventKind) int {
 	return n
 }
 
-func move(key string, status jam.UnitStatus) tracker.Op {
-	return tracker.Op{Key: key, Issue: "id-" + key, Status: tracker.BoardRole(status)}
+func move(key string, to jam.UnitStatus) tracker.Op {
+	return tracker.Op{Key: key, Issue: "id-" + key, Status: status.BoardRole(to)}
 }
 
 func statuses(echoes []jam.UnitEcho) []jam.UnitStatus {
@@ -317,7 +318,7 @@ func TestOutboxTimedOutPushThatLanded(t *testing.T) {
 	r := newOutboxRig(t)
 	u := r.unit("AET-5")
 	r.adapter.fail = func(op tracker.Op) error {
-		if op.Status == tracker.BoardRole(jam.UnitInReview) {
+		if op.Status == status.BoardRole(jam.UnitInReview) {
 			return context.DeadlineExceeded // it landed; the answer didn't
 		}
 		return nil

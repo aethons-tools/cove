@@ -14,21 +14,21 @@ import (
 
 	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
 	"github.com/aethons-tools/cove/internal/logging"
+	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/ticketkey"
-	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 // boardRoles is the order an open issue's status labels are matched in, and
 // each role's board role.
 var boardRoles = []struct {
 	role  scheduler.Role
-	board tracker.BoardRole
+	board status.BoardRole
 }{
-	{scheduler.RoleReady, tracker.RoleReady},
-	{scheduler.RoleInProgress, tracker.RoleInProgress},
-	{scheduler.RoleInReview, tracker.RoleInReview},
-	{scheduler.RoleNeedsInput, tracker.RoleNeedsInput},
-	{scheduler.RoleBlocked, tracker.RoleBlocked},
+	{scheduler.RoleReady, status.RoleReady},
+	{scheduler.RoleInProgress, status.RoleInProgress},
+	{scheduler.RoleInReview, status.RoleInReview},
+	{scheduler.RoleNeedsInput, status.RoleNeedsInput},
+	{scheduler.RoleBlocked, status.RoleBlocked},
 }
 
 // boardIssue is the projection of a listed issue the board reads.
@@ -51,9 +51,9 @@ func labelNames(n ghIssue) []string {
 // boardState is an issue's role and state name: a closed issue is done
 // ("closed"); an open one takes its first configured status label, or is
 // unmapped ("open").
-func (c *Client) boardState(n ghIssue) (tracker.BoardRole, string) {
+func (c *Client) boardState(n ghIssue) (status.BoardRole, string) {
 	if n.State == "closed" {
-		return tracker.RoleDone, "closed"
+		return status.RoleDone, "closed"
 	}
 	names := labelNames(n)
 	for _, r := range boardRoles {
@@ -61,7 +61,7 @@ func (c *Client) boardState(n ghIssue) (tracker.BoardRole, string) {
 			return r.board, label
 		}
 	}
-	return tracker.RoleUnmapped, n.State
+	return status.RoleUnmapped, n.State
 }
 
 // ListBoard returns the repo's open issues, every one however old, plus the
@@ -71,7 +71,7 @@ func (c *Client) boardState(n ghIssue) (tracker.BoardRole, string) {
 // (parseBlockers), each taken from the listings when listed there, else read
 // from the issue itself: a closed one is satisfied, and one the token can't
 // read (404) or that was deleted (410) has the state "unknown".
-func (c *Client) ListBoard(ctx context.Context, doneSince time.Time) ([]tracker.BoardIssue, error) {
+func (c *Client) ListBoard(ctx context.Context, doneSince time.Time) ([]status.BoardIssue, error) {
 	open, err := c.listIssues(ctx, url.Values{"state": {"open"}})
 	if err != nil {
 		return nil, err
@@ -104,14 +104,14 @@ func (c *Client) ListBoard(ctx context.Context, doneSince time.Time) ([]tracker.
 	if err != nil {
 		return nil, err
 	}
-	out := make([]tracker.BoardIssue, 0, len(items))
+	out := make([]status.BoardIssue, 0, len(items))
 	for _, n := range items {
 		role, state := c.boardState(n.ghIssue)
-		bi := tracker.BoardIssue{
+		bi := status.BoardIssue{
 			Identifier: c.key(n.Number), Title: n.Title, URL: n.HTMLURL, State: state, Role: role,
 			Team: c.repo, Labels: labelNames(n.ghIssue), Updated: n.UpdatedAt,
 		}
-		if role == tracker.RoleDone {
+		if role == status.RoleDone {
 			bi.DoneAt = n.ClosedAt
 		}
 		for _, b := range blockersOf[n.Number] {
@@ -156,10 +156,10 @@ func (c *Client) listIssues(ctx context.Context, q url.Values) ([]boardIssue, er
 // the state "unknown", not satisfied. One transferred to another repo is
 // read through GitHub's redirect, and its team and identifier name the repo
 // it is in now.
-func (c *Client) boardBlockers(ctx context.Context, nums map[int]struct{}, listed map[int]ghIssue) (map[int]tracker.BoardBlocker, error) {
-	out := make(map[int]tracker.BoardBlocker, len(nums))
+func (c *Client) boardBlockers(ctx context.Context, nums map[int]struct{}, listed map[int]ghIssue) (map[int]status.BoardBlocker, error) {
+	out := make(map[int]status.BoardBlocker, len(nums))
 	for n := range nums {
-		b := tracker.BoardBlocker{Identifier: c.key(n), State: "unknown"}
+		b := status.BoardBlocker{Identifier: c.key(n), State: "unknown"}
 		is, ok := listed[n]
 		repo := c.repo
 		if !ok {
@@ -195,4 +195,4 @@ func (c *Client) boardBlockers(ctx context.Context, nums map[int]struct{}, liste
 }
 
 // The status view reads the board.
-var _ tracker.BoardLister = (*Client)(nil)
+var _ status.BoardLister = (*Client)(nil)

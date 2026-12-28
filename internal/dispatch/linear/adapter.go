@@ -11,6 +11,7 @@ import (
 
 	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
 	"github.com/aethons-tools/cove/internal/logging"
+	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/tracker"
 )
 
@@ -319,13 +320,13 @@ func (c *Client) Push(ctx context.Context, op tracker.Op) error {
 
 // pushRoles maps the statuses Push moves an issue to onto the block's state
 // roles. Canceled and unmapped have no configured state, so no move.
-var pushRoles = map[tracker.BoardRole]scheduler.Role{
-	tracker.RoleReady:      scheduler.RoleReady,
-	tracker.RoleInProgress: scheduler.RoleInProgress,
-	tracker.RoleInReview:   scheduler.RoleInReview,
-	tracker.RoleNeedsInput: scheduler.RoleNeedsInput,
-	tracker.RoleBlocked:    scheduler.RoleBlocked,
-	tracker.RoleDone:       scheduler.RoleDone,
+var pushRoles = map[status.BoardRole]scheduler.Role{
+	status.RoleReady:      scheduler.RoleReady,
+	status.RoleInProgress: scheduler.RoleInProgress,
+	status.RoleInReview:   scheduler.RoleInReview,
+	status.RoleNeedsInput: scheduler.RoleNeedsInput,
+	status.RoleBlocked:    scheduler.RoleBlocked,
+	status.RoleDone:       scheduler.RoleDone,
 }
 
 // adapterIssue normalizes n for issue.observed: its status mapped through
@@ -333,7 +334,7 @@ var pushRoles = map[tracker.BoardRole]scheduler.Role{
 // RoleCanceled), its "blocks" blockers and its parent as keys, and Held when
 // it has more relations than nestedFirst or Linear answered an error on them.
 func (c *Client) adapterIssue(n adapterNode) tracker.Issue {
-	status, _ := c.boardRole(n.State.Name, n.State.Type)
+	role, _ := c.boardRole(n.State.Name, n.State.Type)
 	labels := make([]string, len(n.Labels.Nodes))
 	for i, l := range n.Labels.Nodes {
 		labels[i] = l.Name
@@ -341,12 +342,12 @@ func (c *Client) adapterIssue(n adapterNode) tracker.Issue {
 	is := tracker.Issue{
 		Key: n.Identifier, ID: n.ID, PreviousKeys: n.PreviousIdentifiers,
 		Team: n.Team.Key, Title: n.Title, Body: n.Description, URL: n.URL,
-		State: n.State.Name, Status: status, Priority: int(n.Priority), Labels: labels,
+		State: n.State.Name, Status: role, Priority: int(n.Priority), Labels: labels,
 		Held:    n.InverseRelations.PageInfo.HasNextPage || n.relationsUnread,
 		Trashed: n.Trashed != nil && *n.Trashed,
 		Created: n.CreatedAt, Updated: n.UpdatedAt,
 	}
-	if status == tracker.RoleDone && n.CompletedAt != nil {
+	if role == status.RoleDone && n.CompletedAt != nil {
 		is.DoneAt = *n.CompletedAt
 	}
 	if n.Parent != nil && n.Parent.ID != n.ID {

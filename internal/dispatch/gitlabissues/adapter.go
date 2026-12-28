@@ -15,6 +15,7 @@ import (
 
 	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
 	"github.com/aethons-tools/cove/internal/logging"
+	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/ticketkey"
 	"github.com/aethons-tools/cove/internal/tracker"
 )
@@ -55,17 +56,17 @@ type adapterIssue struct {
 // issue is n, in project, as a tracker.Issue: its id the global id, its
 // status mapped as the board maps it, its blockers its description's markers.
 func (c *Client) issue(project string, n adapterIssue) tracker.Issue {
-	status, state := c.boardState(n.glIssue)
+	role, state := c.boardState(n.glIssue)
 	is := tracker.Issue{
 		Key: ticketkey.GitLab(project, n.IID), Team: project,
-		Title: n.Title, Body: n.Description, URL: n.WebURL, State: state, Status: status,
+		Title: n.Title, Body: n.Description, URL: n.WebURL, State: state, Status: role,
 		Labels: slices.Clone(n.Labels), Blockers: blockerKeys(project, n.Description, n.IID),
 		Created: n.CreatedAt, Updated: n.UpdatedAt,
 	}
 	if n.ID != 0 {
 		is.ID = strconv.FormatInt(n.ID, 10)
 	}
-	if status == tracker.RoleDone {
+	if role == status.RoleDone {
 		is.DoneAt = n.ClosedAt
 	}
 	return is
@@ -245,7 +246,7 @@ func (a *Adapter) Snapshot(ctx context.Context, doneSince time.Time) ([]tracker.
 					slog.String("project", a.c.project), slog.String("state", q.Get("state")), slog.Int("pages", maxPages))
 			}
 			for _, is := range issues {
-				if is.Status != tracker.RoleDone || !is.DoneAt.Before(doneSince) {
+				if is.Status != status.RoleDone || !is.DoneAt.Before(doneSince) {
 					out = append(out, is)
 				}
 			}
@@ -339,13 +340,13 @@ func (a *Adapter) Comments(ctx context.Context, key string) ([]scheduler.Comment
 }
 
 // pushRoles maps each status a push moves an issue to onto its role.
-var pushRoles = map[tracker.BoardRole]scheduler.Role{
-	tracker.RoleReady:      scheduler.RoleReady,
-	tracker.RoleInProgress: scheduler.RoleInProgress,
-	tracker.RoleInReview:   scheduler.RoleInReview,
-	tracker.RoleNeedsInput: scheduler.RoleNeedsInput,
-	tracker.RoleBlocked:    scheduler.RoleBlocked,
-	tracker.RoleDone:       scheduler.RoleDone,
+var pushRoles = map[status.BoardRole]scheduler.Role{
+	status.RoleReady:      scheduler.RoleReady,
+	status.RoleInProgress: scheduler.RoleInProgress,
+	status.RoleInReview:   scheduler.RoleInReview,
+	status.RoleNeedsInput: scheduler.RoleNeedsInput,
+	status.RoleBlocked:    scheduler.RoleBlocked,
+	status.RoleDone:       scheduler.RoleDone,
 }
 
 // Push makes op's one change to the issue its key names, which must be this

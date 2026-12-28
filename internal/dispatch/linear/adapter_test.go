@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/logging"
+	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/tracker"
 )
 
@@ -244,17 +245,17 @@ func TestChangesError(t *testing.T) {
 func TestAdapterStatusMapping(t *testing.T) {
 	for _, tc := range []struct {
 		name, typ, extra string
-		want             tracker.BoardRole
+		want             status.BoardRole
 		done             bool
 	}{
-		{"Todo", "unstarted", "", tracker.RoleReady, false},
-		{"In Progress", "started", "", tracker.RoleInProgress, false},
-		{"In Review", "started", "", tracker.RoleInReview, false},
-		{"Needs Input", "unstarted", "", tracker.RoleNeedsInput, false},
-		{"Backlog", "backlog", "", tracker.RoleBlocked, false},
-		{"Triage", "triage", "", tracker.RoleUnmapped, false},
-		{"Shipped", "completed", `"completedAt":"2026-12-12T08:00:00.000Z"`, tracker.RoleDone, true},
-		{"Won't do", "canceled", "", tracker.RoleCanceled, false},
+		{"Todo", "unstarted", "", status.RoleReady, false},
+		{"In Progress", "started", "", status.RoleInProgress, false},
+		{"In Review", "started", "", status.RoleInReview, false},
+		{"Needs Input", "unstarted", "", status.RoleNeedsInput, false},
+		{"Backlog", "backlog", "", status.RoleBlocked, false},
+		{"Triage", "triage", "", status.RoleUnmapped, false},
+		{"Shipped", "completed", `"completedAt":"2026-12-12T08:00:00.000Z"`, status.RoleDone, true},
+		{"Won't do", "canceled", "", status.RoleCanceled, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			node := adapterNodeJSON("i1", "AET-1", tc.name, tc.typ, "2026-12-12T09:00:00.000Z", "", "", false)
@@ -454,7 +455,7 @@ func TestIssues(t *testing.T) {
 	if err != nil || !slices.Equal(keys(got), []string{"AET-2", "AET-3"}) {
 		t.Fatalf("Issues(archived true) = %v, %v; want both", keys(got), err)
 	}
-	if got[0].Status != tracker.RoleDone {
+	if got[0].Status != status.RoleDone {
 		t.Errorf("archived done issue status = %q", got[0].Status)
 	}
 }
@@ -468,11 +469,11 @@ func TestIssuesError(t *testing.T) {
 
 func TestPushMoves(t *testing.T) {
 	for _, tc := range []struct {
-		status tracker.BoardRole
+		status status.BoardRole
 		state  string
 	}{
-		{tracker.RoleReady, "s-todo"}, {tracker.RoleInProgress, "s-prog"}, {tracker.RoleInReview, "s-rev"},
-		{tracker.RoleNeedsInput, "s-ni"}, {tracker.RoleBlocked, "s-block"}, {tracker.RoleDone, "s-done"},
+		{status.RoleReady, "s-todo"}, {status.RoleInProgress, "s-prog"}, {status.RoleInReview, "s-rev"},
+		{status.RoleNeedsInput, "s-ni"}, {status.RoleBlocked, "s-block"}, {status.RoleDone, "s-done"},
 	} {
 		t.Run(string(tc.status), func(t *testing.T) {
 			c, seen := boardClient(t, func(gqlReq) string { return `{"data":{"issueUpdate":{"success":true}}}` })
@@ -492,7 +493,7 @@ func TestPushMoves(t *testing.T) {
 
 func TestPushByKey(t *testing.T) {
 	c, seen := boardClient(t, func(gqlReq) string { return `{"data":{"issueUpdate":{"success":true}}}` })
-	if err := c.Push(context.Background(), tracker.Op{Key: "AET-1", Status: tracker.RoleDone}); err != nil {
+	if err := c.Push(context.Background(), tracker.Op{Key: "AET-1", Status: status.RoleDone}); err != nil {
 		t.Fatalf("Push: %v", err)
 	}
 	if (*seen)[0].Variables["id"] != "AET-1" {
@@ -517,12 +518,12 @@ func TestPushFailures(t *testing.T) {
 		reply string
 		calls int
 	}{
-		"both":           {tracker.Op{Key: "AET-1", Status: tracker.RoleDone, Comment: "x"}, "", 0},
+		"both":           {tracker.Op{Key: "AET-1", Status: status.RoleDone, Comment: "x"}, "", 0},
 		"neither":        {tracker.Op{Key: "AET-1"}, "", 0},
-		"no issue":       {tracker.Op{Status: tracker.RoleDone}, "", 0},
-		"canceled":       {tracker.Op{Key: "AET-1", Status: tracker.RoleCanceled}, "", 0},
-		"unmapped":       {tracker.Op{Key: "AET-1", Status: tracker.RoleUnmapped}, "", 0},
-		"move refused":   {tracker.Op{Key: "AET-1", Status: tracker.RoleDone}, `{"data":{"issueUpdate":{"success":false}}}`, 1},
+		"no issue":       {tracker.Op{Status: status.RoleDone}, "", 0},
+		"canceled":       {tracker.Op{Key: "AET-1", Status: status.RoleCanceled}, "", 0},
+		"unmapped":       {tracker.Op{Key: "AET-1", Status: status.RoleUnmapped}, "", 0},
+		"move refused":   {tracker.Op{Key: "AET-1", Status: status.RoleDone}, `{"data":{"issueUpdate":{"success":false}}}`, 1},
 		"comment failed": {tracker.Op{Key: "AET-1", Comment: "x"}, `{"data":{"commentCreate":{"success":false}}}`, 1},
 		"api error":      {tracker.Op{Key: "AET-1", Comment: "x"}, `{"errors":[{"message":"boom"}]}`, 1},
 	} {
@@ -614,7 +615,7 @@ func TestAdapterCallsGoThroughTheGate(t *testing.T) {
 		},
 		func(ctx context.Context, c *Client) error { _, err := c.Comments(ctx, "AET-1"); return err },
 		func(ctx context.Context, c *Client) error {
-			return c.Push(ctx, tracker.Op{Key: "AET-1", Status: tracker.RoleDone})
+			return c.Push(ctx, tracker.Op{Key: "AET-1", Status: status.RoleDone})
 		},
 		func(ctx context.Context, c *Client) error { return c.Push(ctx, tracker.Op{Key: "AET-1", Comment: "x"}) },
 	}

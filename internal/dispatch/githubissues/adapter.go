@@ -15,6 +15,7 @@ import (
 
 	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
 	"github.com/aethons-tools/cove/internal/logging"
+	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/ticketkey"
 	"github.com/aethons-tools/cove/internal/tracker"
 )
@@ -71,9 +72,9 @@ func apiBase(n adapterIssue) string {
 
 // adapterStatus is n's status and state name: as boardState maps them,
 // except that an issue closed as not planned is canceled.
-func (c *Client) adapterStatus(n adapterIssue) (tracker.BoardRole, string) {
+func (c *Client) adapterStatus(n adapterIssue) (status.BoardRole, string) {
 	if n.State == "closed" && n.StateReason == "not_planned" {
-		return tracker.RoleCanceled, "closed"
+		return status.RoleCanceled, "closed"
 	}
 	return c.boardState(n.ghIssue)
 }
@@ -84,16 +85,16 @@ func (c *Client) adapterStatus(n adapterIssue) (tracker.BoardRole, string) {
 // sub-issue parent's key, in whichever repo holds that.
 func (c *Client) trackerIssue(ctx context.Context, n adapterIssue) tracker.Issue {
 	repo := c.repoOf(n)
-	status, state := c.adapterStatus(n)
+	role, state := c.adapterStatus(n)
 	is := tracker.Issue{
 		Key: ticketkey.GitHub(repo, n.Number), ID: n.NodeID, Team: repo,
-		Title: n.Title, Body: n.Body, URL: n.HTMLURL, State: state, Status: status,
+		Title: n.Title, Body: n.Body, URL: n.HTMLURL, State: state, Status: role,
 		Labels: labelNames(n.ghIssue), Created: n.CreatedAt, Updated: n.UpdatedAt,
 	}
 	for _, b := range parseBlockersIn(ctx, repo, n.Body, n.Number) {
 		is.Blockers = append(is.Blockers, ticketkey.GitHub(repo, b))
 	}
-	if status == tracker.RoleDone {
+	if role == status.RoleDone {
 		is.DoneAt = n.ClosedAt
 	}
 	is.Parent = parentKey(apiBase(n), n.ParentIssueURL)
@@ -355,11 +356,11 @@ func (c *Client) writer() *Client {
 }
 
 // pushRoles maps the statuses Push can move an issue to.
-var pushRoles = map[tracker.BoardRole]scheduler.Role{
-	tracker.RoleReady:      scheduler.RoleReady,
-	tracker.RoleInProgress: scheduler.RoleInProgress,
-	tracker.RoleInReview:   scheduler.RoleInReview,
-	tracker.RoleNeedsInput: scheduler.RoleNeedsInput,
-	tracker.RoleBlocked:    scheduler.RoleBlocked,
-	tracker.RoleDone:       scheduler.RoleDone,
+var pushRoles = map[status.BoardRole]scheduler.Role{
+	status.RoleReady:      scheduler.RoleReady,
+	status.RoleInProgress: scheduler.RoleInProgress,
+	status.RoleInReview:   scheduler.RoleInReview,
+	status.RoleNeedsInput: scheduler.RoleNeedsInput,
+	status.RoleBlocked:    scheduler.RoleBlocked,
+	status.RoleDone:       scheduler.RoleDone,
 }
