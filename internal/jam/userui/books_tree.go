@@ -386,3 +386,36 @@ func fileType(p string) string {
 	}
 	return "application/octet-stream"
 }
+
+// apiBookAlias is GET …/books/{book}/aliases/{path}: TreeBookAlias, the page
+// that had path (with or without ".md") in the book, which the Books view
+// replaces an old path route with; 404 when no page had it, or the page is
+// gone.
+func (h *handler) apiBookAlias(w http.ResponseWriter, r *http.Request) {
+	proj, ok := h.booksProject(w, r)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	model, ok := h.booksModel(w, ctx, proj)
+	if !ok {
+		return
+	}
+	if model != books.ModelTree {
+		notTreeRead(w, model, "page")
+		return
+	}
+	folder := r.PathValue("book")
+	path := strings.TrimSuffix(strings.Trim(r.PathValue("path"), "/"), ".md")
+	id, err := h.d.Trees.PageAlias(ctx, string(proj.ID), folder, path)
+	if err != nil {
+		h.booksFailed(w, proj.Name, "page", err)
+		return
+	}
+	pg, err := h.d.Trees.TreePage(ctx, string(proj.ID), id)
+	if err != nil {
+		h.booksFailed(w, proj.Name, "page", err)
+		return
+	}
+	h.writeJSON(w, r, http.StatusOK, TreeBookAlias{Page: pg.ID, Route: jam.BookPageRoute(proj.Name, pg.Book, pg.ID, pg.Title)})
+}

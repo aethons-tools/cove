@@ -1000,6 +1000,13 @@ type TreeRequestEntry struct {
 	Added []TreePageEntry `json:"added"`
 }
 
+// TreeBookAlias is GET …/books/{book}/aliases/{path}: the page that had
+// that path in the book, by book_page_aliases (books.md, "Pages without paths").
+type TreeBookAlias struct {
+	Page  string `json:"page"`  // its id
+	Route string `json:"route"` // its route in the Books view (jam.BookPageRoute)
+}
+
 // TreeBookPage is GET …/books/pages/{pageID}?v=next|goal|<request id>: a page on the block model.
 type TreeBookPage struct {
 	Page     tree.Page          `json:"page"`              // the as-is page; for a page only the version has, the version's

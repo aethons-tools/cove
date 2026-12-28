@@ -598,3 +598,46 @@ func pagesAt(t *testing.T, s books.TreeReader, revision int, want []tree.Page) {
 	slices.SortFunc(want, byID)
 	same(t, "TreePagesAt", got, want)
 }
+
+// RunPageAliases checks a store's page aliases (books.md, "Pages without
+// paths") on TreeFixture: fill fills the project's aliases from its pages as
+// they are, as the migration that makes book_page_aliases does, and the
+// lookups find each page by its old path, without ".md", and its old label.
+func RunPageAliases(t *testing.T, newStore func(t *testing.T) Stores, fill func(t *testing.T, s Stores, project string)) {
+	ctx := context.Background()
+	const prj = "prj_a"
+	s := newStore(t)
+	replace(t, s, prj, fixture("c1"), true)
+	bs, ps, fs, rs := TreeFixture()
+	if err := s.SwitchToTree(ctx, prj, bs, ps, fs, rs); err != nil {
+		t.Fatalf("SwitchToTree: %v", err)
+	}
+	if _, err := s.PageAlias(ctx, prj, "help", "start"); !errors.Is(err, books.ErrNotFound) {
+		t.Errorf("PageAlias before the fill: %v; want ErrNotFound", err)
+	}
+	fill(t, s, prj)
+	for _, c := range []struct{ folder, path, want string }{
+		{"help", "start", "p1"}, {"help", "usage/run", "p2"}, {"architecture", "index", "p3"},
+	} {
+		id, err := s.PageAlias(ctx, prj, c.folder, c.path)
+		if err != nil || id != c.want {
+			t.Errorf("PageAlias(%s, %s) = %q, %v; want %s", c.folder, c.path, id, err, c.want)
+		}
+	}
+	for _, c := range []struct{ folder, path string }{
+		{"help", "start.md"}, {"help", "nope"}, {"architecture", "start"}, {"nope", "start"},
+	} {
+		if id, err := s.PageAlias(ctx, prj, c.folder, c.path); !errors.Is(err, books.ErrNotFound) {
+			t.Errorf("PageAlias(%s, %s) = %q, %v; want ErrNotFound", c.folder, c.path, id, err)
+		}
+	}
+	if id, err := s.PageAliasByLabel(ctx, prj, "arch/index.md"); err != nil || id != "p3" {
+		t.Errorf("PageAliasByLabel(arch/index.md) = %q, %v; want p3", id, err)
+	}
+	if id, err := s.PageAliasByLabel(ctx, prj, "arch/nope.md"); !errors.Is(err, books.ErrNotFound) {
+		t.Errorf("PageAliasByLabel(arch/nope.md) = %q, %v; want ErrNotFound", id, err)
+	}
+	if id, err := s.PageAlias(ctx, "prj_b", "help", "start"); !errors.Is(err, books.ErrNotFound) {
+		t.Errorf("PageAlias in another project = %q, %v; want ErrNotFound", id, err)
+	}
+}

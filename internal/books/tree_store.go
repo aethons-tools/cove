@@ -111,6 +111,20 @@ type TreeStore interface {
 	// SwitchToTree turns a marks project into a tree project in one write
 	// (files' paths are <folder>/<path>); ErrModel when it is already one.
 	SwitchToTree(ctx context.Context, project string, books []TreeBook, pages []tree.Page, files []File, requests []TreeRequest) error
+	// PageAlias answers the id of the page that had path (without ".md") in
+	// the book folder, by the aliases (books.md, "Pages without paths");
+	// ErrNotFound when none had it.
+	PageAlias(ctx context.Context, project, folder, path string) (string, error)
+	// PageAliasByLabel answers the id of the page that had label, the
+	// first id by byte when several had it; ErrNotFound when none had it.
+	PageAliasByLabel(ctx context.Context, project, label string) (string, error)
+}
+
+// PageAlias is a page's old path in its book, without ".md", and its old
+// label (book_page_aliases). Only the migration that fills the table makes
+// them, from the pages as they were then; nothing adds to them.
+type PageAlias struct {
+	Folder, Path, Label, Page string
 }
 
 // ParseTreeID reads a node or page id: "n" or "p" and a base 36 number in lowercase digits.

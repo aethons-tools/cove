@@ -14,7 +14,7 @@ import { PagePanel } from "../PagePanel";
 import { PageTree, type NavItem, type TreeFrom, type TreeMoves } from "../PageTree";
 import { VersionSwitch } from "../VersionSwitch";
 import { GOAL, NEXT, useEmbed, useGo, useWhere } from "../where";
-import { useTreePage, useTreeRequest } from "./api";
+import { useTreeAlias, useTreePage, useTreeRequest } from "./api";
 import { TreeEditPage } from "./TreeEditPage";
 import { newPath, useTreeEdit, type NavPlace, type TreeEditing } from "./useTreeEdit";
 import { canMove, firstPath, liveNav, navFolders, requestNav, treeNav, type NavSource, type NavTarget } from "./nav";
@@ -26,9 +26,9 @@ import { Revert } from "./Revert";
 // the page tree on the left, the version switch and the page drawn from its
 // tree in the middle, and the page's panel on the right. The route names the
 // book and the page by its id, then its title as a slug, which is only for
-// people to read (p/<project>/books/<book>/<id>/<slug>); a route by the page's
-// path (books/<book>/<path>) or by its id alone (books/-/<id>) is rewritten to
-// it. ?v= names the version: Next (none), goal, or a request's id.
+// people to read (p/<project>/books/<book>/<id>/<slug>); a route by the path
+// the page had (books/<book>/<path>), which the server finds by
+// book_page_aliases, or by its id alone (books/-/<id>) is rewritten to it. ?v= names the version: Next (none), goal, or a request's id.
 export function TreeView({ project, view }: { project: string; view: TreeBooksView }): ReactNode {
   const { book: bookParam, path: splat, version, hash } = useWhere();
   const navigate = useGo();
@@ -57,21 +57,24 @@ export function TreeView({ project, view }: { project: string; view: TreeBooksVi
   }, [applied]);
 
   // The page a URL names: by id, the route's first segment, the slug after it
-  // ignored; else by its path in the book. Then a page the version shows
-  // goes before one only another version has.
+  // ignored; else by the path it had in the book, which the server finds by
+  // book_page_aliases. Then a page the version shows goes before one only
+  // another version has.
   const byPath = (b: string, path: string) => {
     const md = `${path.replace(/\.md$/, "")}.md`;
     return inVersion.find((p) => p.book === b && p.path === md) ?? known.find((p) => p.book === b && p.path === md);
   };
   const byID = (id: string) => inVersion.find((p) => p.id === id) ?? known.find((p) => p.id === id);
   const segs = splat.split("/");
-  const routed = bookParam === "-" ? byID(splat)
-    : bookParam && splat ? (segs.length <= 2 ? byID(segs[0]!) : undefined) ?? byPath(bookParam, splat) : undefined;
+  const byRoute = bookParam === "-" ? byID(splat) : bookParam && splat && segs.length <= 2 ? byID(segs[0]!) : undefined;
+  const oldPath = bookParam && bookParam !== "-" && splat && !byRoute ? splat : "";
+  const alias = useTreeAlias(project, bookParam ?? "", oldPath);
+  const routed = byRoute ?? (oldPath && alias.data ? byID(alias.data.page) : undefined);
   const query = (v: string, h: string) => (v !== NEXT ? `?v=${encodeURIComponent(v)}` : "") + h;
   // pageTo is a page's route: by its id and title.
   const pageTo = (p: TreePageEntry, v = version, h = "") => booksPath(project, p.book, p.id, p.title) + query(v, h);
-  // to is the route of the page at path in the book b; by its path while the
-  // view doesn't know it, as for a page just added.
+  // to is the route of the page at path in the book b; by its path, which
+  // opens by the aliases, while the view doesn't know it.
   const to = (b: string, path: string, v = version, h = "") => {
     const p = path ? byPath(b, path) : undefined;
     if (p) return pageTo(p, v, h);
@@ -87,6 +90,8 @@ export function TreeView({ project, view }: { project: string; view: TreeBooksVi
     if (canonical) canonize(canonical);
   }, [canonical]);
   if (bookParam === "-" && !routed) return <NotFound />;
+  if (oldPath && alias.isPending) return <Loader m="md" size="sm" />;
+  if (oldPath && !routed) return <NotFound />;
   if (canonical) return <Loader m="md" size="sm" />;
 
   const book = bookParam ? view.books.find((b) => b.folder === bookParam) : view.books[0];
@@ -110,7 +115,11 @@ export function TreeView({ project, view }: { project: string; view: TreeBooksVi
     newPath(folder, title, "", (f) => folders.has(f) || paths.some((np) => np.startsWith(`${f}/`)));
   const addPage = async (folder: string, t: string, into?: NavPlace) => {
     const np = pagePath(folder, t);
-    if (await edit.addPage(book.folder, np, t, into)) navigate(to(book.folder, np));
+    // The new page opens by its id: an old path route goes by the aliases,
+    // which have none of a page added since.
+    const r = await edit.addPage(book.folder, np, t, into);
+    const id = r?.edits.find((e) => e.op === "add-page" && e.book === book.folder && e.path === np)?.page;
+    if (id) navigate(booksPath(project, book.folder, id, t) + query(version, ""));
   };
   // A move changes only the nav: an entry of it moves, or a page from Other
   // pages is listed in it. The empty folders' names go by place, which a

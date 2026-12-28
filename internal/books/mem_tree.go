@@ -487,3 +487,49 @@ func copyTree[T any](v T) T {
 	copyJSON(v, &out)
 	return out
 }
+
+// FillPageAliases fills the project's aliases from its pages as they are,
+// as the migration that makes book_page_aliases fills it on Postgres, for
+// tests of what reads them. It replaces any the project had.
+func (m *Mem) FillPageAliases(project string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p, err := m.treeProject(project)
+	if err != nil {
+		return err
+	}
+	var out []PageAlias
+	for _, pg := range p.tree.pages {
+		out = append(out, PageAlias{Folder: pg.Book, Path: strings.TrimSuffix(pg.Path, ".md"), Label: pg.Label, Page: pg.ID})
+	}
+	p.aliases = out
+	return nil
+}
+
+// PageAlias implements TreeStore.
+func (m *Mem) PageAlias(_ context.Context, project, folder, path string) (string, error) {
+	return m.pageAlias(project, func(a PageAlias) bool { return a.Folder == folder && a.Path == path })
+}
+
+// PageAliasByLabel implements TreeStore.
+func (m *Mem) PageAliasByLabel(_ context.Context, project, label string) (string, error) {
+	return m.pageAlias(project, func(a PageAlias) bool { return a.Label == label })
+}
+
+// pageAlias is the first page id, by byte, of the project's aliases that match.
+func (m *Mem) pageAlias(project string, match func(PageAlias) bool) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var ids []string
+	if p := m.projects[project]; p != nil {
+		for _, a := range p.aliases {
+			if match(a) {
+				ids = append(ids, a.Page)
+			}
+		}
+	}
+	if len(ids) == 0 {
+		return "", ErrNotFound
+	}
+	return slices.Min(ids), nil
+}
