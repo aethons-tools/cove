@@ -62,6 +62,38 @@ func CheckNavIDs(nav []NavEntry) error {
 	return walk(nav)
 }
 
+// AddNavIDs adds nav's entry ids to ids.
+func AddNavIDs(ids map[string]bool, nav []NavEntry) {
+	for _, e := range nav {
+		if e.ID != "" {
+			ids[e.ID] = true
+		}
+		AddNavIDs(ids, e.Children)
+	}
+}
+
+// CheckNavIDsKnown is CheckNavIDs, and refuses an id that isn't in known:
+// an entry keeps an id Jam gave, and a new one has none (WithNavIDs gives it
+// one), so an id stays unique in the project.
+func CheckNavIDsKnown(nav []NavEntry, known map[string]bool) error {
+	if err := CheckNavIDs(nav); err != nil {
+		return err
+	}
+	var walk func(es []NavEntry) error
+	walk = func(es []NavEntry) error {
+		for _, e := range es {
+			if e.ID != "" && !known[e.ID] {
+				return fmt.Errorf("the nav entry id %s isn't one Jam gave this nav: leave a new entry's id out", e.ID)
+			}
+			if err := walk(e.Children); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return walk(nav)
+}
+
 // CarryNavIDs is a copy of nav in which each entry with no id takes the id
 // of an entry of from for the same page (or, with no page, the same URL and
 // title) that nav doesn't use yet; the rest stay without one. Landing uses

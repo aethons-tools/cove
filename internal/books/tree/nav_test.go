@@ -60,3 +60,20 @@ func TestCarryNavIDs(t *testing.T) {
 		t.Errorf("carried a used id: %+v", got)
 	}
 }
+
+func TestCheckNavIDsKnown(t *testing.T) {
+	known := map[string]bool{}
+	AddNavIDs(known, []NavEntry{{ID: "n1"}, {ID: "n2", Children: []NavEntry{{ID: "n3"}}}})
+	if len(known) != 3 {
+		t.Fatalf("AddNavIDs = %v", known)
+	}
+	if err := CheckNavIDsKnown([]NavEntry{{ID: "n3"}, {Children: []NavEntry{{ID: "n1"}, {}}}}, known); err != nil {
+		t.Errorf("known ids: %v", err)
+	}
+	if err := CheckNavIDsKnown([]NavEntry{{ID: "n1"}, {Children: []NavEntry{{ID: "n9"}}}}, known); err == nil || !strings.Contains(err.Error(), "n9") {
+		t.Errorf("an unknown id: %v; want it named", err)
+	}
+	if err := CheckNavIDsKnown([]NavEntry{{ID: "n1"}, {ID: "n1"}}, known); err == nil || !strings.Contains(err.Error(), "two entries") {
+		t.Errorf("a known id twice: %v", err)
+	}
+}

@@ -860,7 +860,7 @@ func directNav(s TreeSnap, w *treeWork, e tree.Edit, ids tree.IDs) error {
 	if !slices.ContainsFunc(s.Books, func(b books.TreeBook) bool { return b.Folder == e.Book }) {
 		return unprocessable("no book %q", e.Book)
 	}
-	if err := tree.CheckNavIDs(e.Nav); err != nil {
+	if err := tree.CheckNavIDsKnown(e.Nav, s.navIDsKnown(w, e.Book)); err != nil {
 		return unprocessable("%v", err)
 	}
 	for _, id := range navPages(e.Nav) {
@@ -891,6 +891,32 @@ func directNav(s TreeSnap, w *treeWork, e tree.Edit, ids tree.IDs) error {
 	}
 	w.Nav = append(w.Nav, e)
 	return nil
+}
+
+// navIDsKnown is the entry ids Jam gave book's nav that a nav edit of w may
+// keep: the stored nav's, those of the nav edits on it in w's after-chain,
+// and those of w's own nav edit on it.
+func (s TreeSnap) navIDsKnown(w *treeWork, book string) map[string]bool {
+	known := map[string]bool{}
+	for _, b := range s.Books {
+		if b.Folder == book {
+			tree.AddNavIDs(known, b.Nav)
+		}
+	}
+	for _, rid := range s.Order(w.After) {
+		_, navEdits := splitNav(s.Requests[rid].Edits)
+		for _, e := range navEdits {
+			if e.Book == book {
+				tree.AddNavIDs(known, e.Nav)
+			}
+		}
+	}
+	for _, e := range w.Nav {
+		if e.Book == book {
+			tree.AddNavIDs(known, e.Nav)
+		}
+	}
+	return known
 }
 
 // newPageID is a fresh page id, "p" + Next()[1:], or the allocation's error

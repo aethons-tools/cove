@@ -113,9 +113,12 @@ func TestAdminPutBook(t *testing.T) {
 		t.Fatalf("a new book's nav = %+v; want its entry given an id", got.Nav)
 	}
 	navID := got.Nav[0].ID
-	dup := BookPut{Nav: &[]books.NavEntry{{ID: "n50", Title: "A"}, {ID: "n50", Title: "B"}}}
+	dup := BookPut{Nav: &[]books.NavEntry{{ID: navID, Title: "A"}, {ID: navID, Title: "B"}}}
 	if code := adminCall(t, "PUT", url, dup, nil); code != 422 {
 		t.Fatalf("two nav entries with one id: %d, want 422", code)
+	}
+	if code := adminCall(t, "PUT", url, BookPut{Nav: &[]books.NavEntry{{ID: "n500", Title: "A"}}}, nil); code != 422 {
+		t.Fatalf("an id Jam didn't give: %d, want 422", code)
 	}
 	if code := adminCall(t, "PUT", url, BookPut{Public: &yes}, &got); code != 200 {
 		t.Fatalf("public: %d", code)

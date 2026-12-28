@@ -73,7 +73,14 @@ func (s *BookSettings) Put(ctx context.Context, p Project, b BookPut) (books.Tre
 		out.Label = *b.Label
 	}
 	if b.Nav != nil {
-		out.Nav = *b.Nav
+		// An entry keeps an id the book's nav has, or takes the one its page
+		// (or URL and title) had; any other id is refused.
+		known := map[string]bool{}
+		tree.AddNavIDs(known, out.Nav)
+		if err := tree.CheckNavIDsKnown(*b.Nav, known); err != nil {
+			return books.TreeBook{}, fmt.Errorf("%w: book %s: %v", books.ErrInvalid, b.Folder, err)
+		}
+		out.Nav = tree.CarryNavIDs(out.Nav, *b.Nav)
 	}
 	if b.InternalAreas != nil {
 		out.InternalAreas = *b.InternalAreas
@@ -83,9 +90,6 @@ func (s *BookSettings) Put(ctx context.Context, p Project, b BookPut) (books.Tre
 	}
 	if !found && (out.Name == "" || out.Title == "") {
 		return books.TreeBook{}, fmt.Errorf("%w: a new book %q needs a name and a title", books.ErrInvalid, b.Folder)
-	}
-	if err := tree.CheckNavIDs(out.Nav); err != nil {
-		return books.TreeBook{}, fmt.Errorf("%w: book %s: %v", books.ErrInvalid, b.Folder, err)
 	}
 	if fresh {
 		if err := books.ValidateTree([]books.TreeBook{out}, nil, nil, nil); err != nil {
