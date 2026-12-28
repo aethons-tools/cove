@@ -54,16 +54,21 @@ export function TreeView({ project, view }: { project: string; view: TreeBooksVi
     return m;
   }, [applied]);
 
-  // The page a URL names: by id, the route's first segment, the slug after it
-  // ignored; else by the path it had in the book, which the server finds by
-  // book_page_aliases. Then a page the version shows goes before one only
-  // another version has.
-  const byID = (id: string) => inVersion.find((p) => p.id === id) ?? known.find((p) => p.id === id);
+  // The page a URL names: by id in the route's book, the route's first
+  // segment, the slug after it ignored; else by the path it had in the book,
+  // which the server finds by book_page_aliases; else by id in another book.
+  // Then a page the version shows goes before one only another version has.
+  const byID = (id: string, book?: string) => {
+    const is = (p: TreePageEntry) => p.id === id && (!book || p.book === book);
+    return inVersion.find(is) ?? known.find(is);
+  };
   const segs = splat.split("/");
-  const byRoute = bookParam === "-" ? byID(splat) : bookParam && splat && segs.length <= 2 ? byID(segs[0]!) : undefined;
+  const idSeg = bookParam && bookParam !== "-" && splat && segs.length <= 2 ? segs[0]! : "";
+  const byRoute = bookParam === "-" ? byID(splat) : idSeg ? byID(idSeg, bookParam) : undefined;
   const oldPath = bookParam && bookParam !== "-" && splat && !byRoute ? splat : "";
   const alias = useTreeAlias(project, bookParam ?? "", oldPath);
-  const routed = byRoute ?? (oldPath && alias.data ? byID(alias.data.page) : undefined);
+  const routed = byRoute ?? (oldPath && alias.data ? byID(alias.data.page) : undefined)
+    ?? (idSeg && alias.error?.status === 404 ? byID(idSeg) : undefined);
   const query = (v: string, h: string) => (v !== NEXT ? `?v=${encodeURIComponent(v)}` : "") + h;
   // pageTo is a page's route: by its id and title.
   const pageTo = (p: TreePageEntry, v = version, h = "") => booksPath(project, p.book, p.id, p.title) + query(v, h);
@@ -82,7 +87,7 @@ export function TreeView({ project, view }: { project: string; view: TreeBooksVi
   }, [canonical]);
   if (bookParam === "-" && !routed) return <NotFound />;
   if (oldPath && alias.isPending) return <Loader m="md" size="sm" />;
-  if (oldPath && !routed) return <NotFound />;
+  if (oldPath && !routed) return alias.error && alias.error.status !== 404 ? <Problem error={alias.error} here={here.pathname + here.search} /> : <NotFound />;
   if (canonical) return <Loader m="md" size="sm" />;
 
   const book = bookParam ? view.books.find((b) => b.folder === bookParam) : view.books[0];

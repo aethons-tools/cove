@@ -18,12 +18,12 @@ export const useTreePage = (p: string, pageID: string, v: string) => useQuery<Tr
 });
 
 // useTreeAlias is the page that had path in the book, by its old path
-// (book_page_aliases); none for an empty path.
+// (book_page_aliases); none for an empty path. A 404 is final; an outage is
+// retried, as every query is.
 export const useTreeAlias = (p: string, book: string, path: string) => useQuery<TreeBookAlias, ApiError>({
   queryKey: ["books", p, "alias", book, path],
   queryFn: () => apiGet<TreeBookAlias>(`${project(p)}/${encodeURIComponent(book)}/aliases/${path.split("/").map(encodeURIComponent).join("/")}`),
   enabled: path !== "",
-  retry: false,
 });
 
 // useTreeRequest is a request in full, by id.
