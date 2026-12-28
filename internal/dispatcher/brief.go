@@ -17,7 +17,7 @@ const briefLogEntries = 50
 // and id; its parent's key and title,
 // and its parent's spec's state when it has one; and its work log's last
 // entries, oldest first, with their authors and times. A parent spec that
-// can't be read is left out.
+// can't be read is left out, and so is a work log (logged).
 func (p unitsPass) nativeBrief(ctx context.Context, unit jam.UnitState, logs WorkLogs) string {
 	var b strings.Builder
 	b.WriteString("# " + unit.Key() + " — " + unit.Title + "\n\n")
@@ -38,7 +38,10 @@ func (p unitsPass) nativeBrief(ctx context.Context, unit jam.UnitState, logs Wor
 	b.WriteString(strings.TrimSpace(unit.Body) + "\n")
 	var entries []LogEntry
 	if logs != nil {
-		entries = logs.Recent(unit, briefLogEntries)
+		var err error
+		if entries, err = logs.Recent(unit, briefLogEntries); err != nil {
+			p.log.Warn("requisitioner: reading the unit's work log failed; the brief leaves it out", "unit", unit.Key(), "err", err.Error())
+		}
 	}
 	if len(entries) > 0 {
 		b.WriteString("\n## Work log\n\nIts last entries, oldest first:\n\n")

@@ -86,9 +86,13 @@ func TestWorkTools(t *testing.T) {
 	if edited.Title != "Second!" || edited.Seq != 2 || len(edited.Pages) != 1 || edited.Pages[0].ID != "p2" {
 		t.Errorf("item_edit = %+v, want Second! at seq 2", edited)
 	}
-	moved := unitOf(t, call("item_move", map[string]any{"key": "ACME-2", "status": "todo", "note": "ready"}))
+	moved := unitOf(t, call("item_move", map[string]any{"key": "ACME-2", "status": "todo", "note": "ready", "id": "m1"}))
 	if moved.Status != "todo" || moved.Log == "" {
 		t.Errorf("item_move = %+v, want todo, with the note's log", moved)
+	}
+	// A retry with its id appends nothing more.
+	if again := unitOf(t, call("item_move", map[string]any{"key": "ACME-2", "status": "todo", "note": "ready", "id": "m1"})); again.Seq != 3 {
+		t.Errorf("item_move retried = %+v, want seq 3", again)
 	}
 	if read := unitOf(t, call("item_read", map[string]any{"key": "ACME-2"})); read.Status != "todo" || read.Seq != 3 {
 		t.Errorf("item_read = %+v", read)

@@ -489,7 +489,7 @@ func TestStatusAPICrossProjectBlocker(t *testing.T) {
 	other, _ := e.st.GetProject("other")
 	mine, _ := e.st.GetProject("mine")
 	board.issues = []status.BoardIssue{{
-		Identifier: "COV-1", Role: status.RoleTodo, Lane: status.LaneAutonomous, Owner: "user:alice", Team: "COV",
+		Identifier: "COV-1", Role: status.RoleTodo, Lane: status.LaneAutonomous, Owner: "user:alice", Team: "COV", Own: true,
 		Blockers: []status.BoardBlocker{
 			{Identifier: "OTH-1", Title: "Secret", URL: "/app/user/w/OTH-1", State: "in-progress", Team: "OTH", Project: string(other.ID)},
 			{Identifier: "MIN-1", Title: "Mine", URL: "/app/user/w/MIN-1", State: "todo", Team: "MIN", Project: string(mine.ID)},
@@ -503,8 +503,8 @@ func TestStatusAPICrossProjectBlocker(t *testing.T) {
 	}
 	v := decodeAs[StatusView](t, rec)
 	tk := ticketOf(t, v, "COV-1")
-	if tk.Owner != "user:alice" || tk.Lane != "autonomous" || tk.Status != "waiting" {
-		t.Errorf("COV-1 = %+v; want waiting, owned by user:alice on lane autonomous", tk)
+	if tk.Owner != "user:alice" || tk.Lane != "autonomous" || tk.Status != "waiting" || !tk.Own {
+		t.Errorf("COV-1 = %+v; want waiting, Jam's own, owned by user:alice on lane autonomous", tk)
 	}
 	// OTH-1 is drawn on others, blanked there too.
 	if want := []StatusBlocker{{Identifier: "OTH-1", State: "in-progress", Team: "OTH", District: "others"}}; !reflect.DeepEqual(v.Outside, want) {

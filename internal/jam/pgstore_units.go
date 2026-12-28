@@ -517,30 +517,57 @@ func unitSignalTx(ctx context.Context, tx pgx.Tx, st UnitState, ev UnitEvent, no
 }
 
 // Create implements UnitStore (work-unit-stream.md#identity): it mints the
-// key <prefix>-<n>, n one more than the highest number of any unit's key or
-// alias with the project's prefix, and appends its unit.created, by actor,
-// after CheckUnitEvent. It locks the project's row while it reads the
-// numbers, so two creations never mint one key.
+// key <prefix>-<n>, n one more than the highest number of any unit's key,
+// issue key or alias with the project's prefix, and appends its
+// unit.created, by actor, after CheckUnitEvent. It holds the prefix's
+// advisory lock while it reads the numbers, so two creations in projects
+// sharing a prefix never mint one key; should an import take the key
+// meanwhile, it mints again, once.
 func (s *PgUnitStore) Create(ctx context.Context, project ident.ID, f UnitFields, actor string) (UnitState, error) {
 	prefix, err := projectKeyPrefix(s.prefixes, project)
 	if err != nil {
 		return UnitState{}, err
 	}
+	st, sig, err := s.create(ctx, project, prefix, f, actor)
+	if isRefViolation(err) || errors.Is(err, ErrUnitRefTaken) {
+		st, sig, err = s.create(ctx, project, prefix, f, actor)
+	}
+	if err != nil {
+		if isRefViolation(err) {
+			err = fmt.Errorf("unit %s: %w", st.Key(), ErrUnitRefTaken)
+		}
+		return UnitState{}, unitTxErr("create", err)
+	}
+	s.publish(sig)
+	return st, nil
+}
+
+// unitKeyLock is the first key of the advisory lock Create holds per key
+// prefix, the prefix's hashtext the second.
+const unitKeyLock int32 = 0x756b6579 // "ukey"
+
+func (s *PgUnitStore) create(ctx context.Context, project ident.ID, prefix string, f UnitFields, actor string) (UnitState, *signal.Signal, error) {
 	var st UnitState
 	var sig *signal.Signal
-	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		sig = nil
 		var locked int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM (SELECT 1 FROM projects WHERE doc->>'id' = $1 FOR UPDATE) p`, string(project)).Scan(&locked); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM (SELECT 1 FROM projects WHERE id = $1 FOR NO KEY UPDATE) p`, string(project)).Scan(&locked); err != nil {
 			return err
 		}
 		if locked == 0 {
 			return fmt.Errorf("project %s: %w", project, ErrNotFound)
 		}
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1, hashtext($2))`, unitKeyLock, prefix); err != nil {
+			return err
+		}
 		var n int64
 		if err := tx.QueryRow(ctx, `SELECT greatest(
-			(SELECT coalesce(max(key_number), 0) FROM units WHERE key LIKE $1 || '-%'),
-			(SELECT coalesce(max(substring(key from '^' || $1 || '-([1-9][0-9]{0,17})$')::bigint), 0) FROM unit_aliases))`, prefix).Scan(&n); err != nil {
+			(SELECT coalesce(max(key_number), 0) FROM units WHERE key ~>=~ ($1 || '-') AND key ~<~ ($1 || '.')),
+			(SELECT coalesce(max(substring(ref_key from '^' || $1 || '-([1-9][0-9]{0,17})$')::bigint), 0) FROM units
+				WHERE ref_key ~>=~ ($1 || '-') AND ref_key ~<~ ($1 || '.')),
+			(SELECT coalesce(max(substring(key from '^' || $1 || '-([1-9][0-9]{0,17})$')::bigint), 0) FROM unit_aliases
+				WHERE key ~>=~ ($1 || '-') AND key ~<~ ($1 || '.')))`, prefix).Scan(&n); err != nil {
 			return err
 		}
 		now := s.now().UTC().Truncate(time.Microsecond)
@@ -571,14 +598,7 @@ func (s *PgUnitStore) Create(ctx context.Context, project ident.ID, f UnitFields
 		sig = &g
 		return err
 	})
-	if err != nil {
-		if isRefViolation(err) {
-			err = fmt.Errorf("unit %s: %w", st.Key(), ErrUnitRefTaken)
-		}
-		return UnitState{}, unitTxErr("create", err)
-	}
-	s.publish(sig)
-	return st, nil
+	return st, sig, err
 }
 
 // CreateRef implements UnitStore.
@@ -701,15 +721,21 @@ func (s *PgUnitStore) UnitByRef(connection, key string) (UnitState, bool) {
 	return s.unitWhere("UnitByRef", `u.id = (SELECT unit_id FROM unit_aliases WHERE connection = $1 AND key = $2)`, connection, key)
 }
 
-// KeyPrefixUse implements UnitStore: by the units' keys (their key_number)
-// and their aliases.
+// KeyPrefixUse implements UnitStore: by the units' keys (their key_number),
+// their issue keys (ref_key, which a second unit of one issue key holds
+// without its key) and their aliases.
 func (s *PgUnitStore) KeyPrefixUse(prefix string) KeyPrefixUse {
 	var use KeyPrefixUse
 	rows, err := s.pool.Query(context.Background(), `SELECT p, max(n) FROM (
-			SELECT project_id AS p, key_number AS n FROM units WHERE key LIKE $1 || '-%' AND key_number IS NOT NULL
+			SELECT project_id AS p, key_number AS n FROM units
+			WHERE key ~>=~ ($1 || '-') AND key ~<~ ($1 || '.') AND key_number IS NOT NULL
+			UNION ALL
+			SELECT project_id, substring(ref_key from '^' || $1 || '-([1-9][0-9]{0,17})$')::bigint FROM units
+			WHERE ref_key ~>=~ ($1 || '-') AND ref_key ~<~ ($1 || '.') AND ref_key ~ ('^' || $1 || '-[1-9][0-9]{0,17}$')
 			UNION ALL
 			SELECT u.project_id, substring(a.key from '^' || $1 || '-([1-9][0-9]{0,17})$')::bigint
-			FROM unit_aliases a JOIN units u ON u.id = a.unit_id WHERE a.key ~ ('^' || $1 || '-[1-9][0-9]{0,17}$')
+			FROM unit_aliases a JOIN units u ON u.id = a.unit_id
+			WHERE a.key ~>=~ ($1 || '-') AND a.key ~<~ ($1 || '.') AND a.key ~ ('^' || $1 || '-[1-9][0-9]{0,17}$')
 		) k GROUP BY p ORDER BY p`, prefix)
 	if err == nil {
 		var p *string
@@ -810,6 +836,9 @@ func (s *PgUnitStore) List(f UnitFilter) []UnitState {
 		sql += ` WHERE ` + strings.Join(where, ` AND `)
 	}
 	sql += ` ORDER BY u.n`
+	if f.Limit > 0 {
+		sql += fmt.Sprintf(` LIMIT %d`, f.Limit)
+	}
 	out, err := s.list(sql, args)
 	if err != nil {
 		s.log.Error("pgstore: units: list failed", "err", err)

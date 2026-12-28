@@ -508,16 +508,17 @@ type unitLogs struct {
 	}
 }
 
-// Recent implements dispatcher.WorkLogs.
-func (l unitLogs) Recent(u jam.UnitState, n int) []dispatcher.LogEntry {
+// Recent implements dispatcher.WorkLogs. The log reports no error: a read
+// that fails is logged by the intercom store, and reads as no entries.
+func (l unitLogs) Recent(u jam.UnitState, n int) ([]dispatcher.LogEntry, error) {
 	if u.Log == "" {
-		return nil
+		return nil, nil
 	}
 	var out []dispatcher.LogEntry
 	for _, m := range l.log.ChannelBefore(u.Log, 0, n) {
 		out = append(out, dispatcher.LogEntry{Author: l.author(m.From), At: m.At, Body: m.Body})
 	}
-	return out
+	return out, nil
 }
 
 // author is id as people name it: a user's or a session's name, else id.

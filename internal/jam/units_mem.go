@@ -430,7 +430,8 @@ func (m *MemUnitStore) keyPrefixUseLocked(prefix string) KeyPrefixUse {
 	add := func(u *memUnit, key string) {
 		if n := unitKeyNumber(key, prefix); n > 0 {
 			use.Last = max(use.Last, n)
-			if !slices.Contains(use.Projects, u.state.Project) {
+			// A reference unit is in no project, as a NULL project_id is in PG.
+			if u.state.Project != "" && !slices.Contains(use.Projects, u.state.Project) {
 				use.Projects = append(use.Projects, u.state.Project)
 			}
 		}
@@ -561,6 +562,9 @@ func (m *MemUnitStore) List(f UnitFilter) []UnitState {
 		}
 	}
 	slices.SortFunc(units, func(a, b *memUnit) int { return cmp.Compare(a.n, b.n) })
+	if f.Limit > 0 && len(units) > f.Limit {
+		units = units[:f.Limit]
+	}
 	out := make([]UnitState, len(units))
 	for i, u := range units {
 		out[i] = u.state.Clone()

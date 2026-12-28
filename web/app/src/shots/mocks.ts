@@ -663,7 +663,7 @@ const channelLog: ChannelLog = { configured: true, legacy: false, filtered: fals
 // The status view on Jam's own map, a ticket or more of every status
 // (architecture/usage/jam/status-page.md's screenshot).
 const statusTicket = (identifier: string, status: string, district: string, title: string, state: string, waitsOn: string[] = []): StatusTicket =>
-  ({ identifier, title, url: "", state, status, district, pages: [], specUrl: "", changes: [], labels: [], owner: "", lane: "", waitsOn, blockers: [] });
+  ({ identifier, title, url: "", state, status, district, pages: [], specUrl: "", changes: [], labels: [], owner: "", lane: "", own: false, waitsOn, blockers: [] });
 const acmeStatus: StatusView = {
   project: "acme", map: jamMap, mapMissing: false, agents: [], fetched: "2026-12-23T21:00:00Z",
   tickets: [
