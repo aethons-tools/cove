@@ -204,9 +204,9 @@ func putFile(files []tree.Edit, e tree.Edit) []tree.Edit {
 	return append(files, e)
 }
 
-// markdownOf is p as an agent reads it: with id tags, and links as relative paths.
-func markdownOf(p *tree.Page, pages tree.Pages) string {
-	return tree.ToMarkdown(p, tree.MarkdownOptions{IDs: true, Links: tree.RelativeLinks(p, pages)})
+// markdownOf is p as an agent reads it: with id tags, and links by page id.
+func markdownOf(p *tree.Page) string {
+	return tree.ToMarkdown(p, tree.MarkdownOptions{IDs: true})
 }
 
 // recordedIDs is tree.IDs that remembers what it gave out, so a fresh id and
@@ -234,7 +234,7 @@ func (r *recordedIDs) Issued(id string) bool { return r.issued[id] }
 func putPage(w *treeWork, pg *tree.Page, rec *recordedIDs) error {
 	goal := maps.Clone(w.Goal)
 	goal[pg.ID] = pg
-	tree.ResolveLinks(pg, tree.PagesResolver(goal))
+	tree.ResolveLinks(pg, tree.IDLinks(goal))
 	known := idSet(w.Base)
 	maps.Copy(known, idSet(w.Goal))
 	if err := settleIDsKnown(w.Goal, known, goal, map[string]bool{pg.ID: true}, true, rec); err != nil {
@@ -502,7 +502,7 @@ func treeFindOp(s TreeSnap, w *treeWork, op TreeOp, ids tree.IDs) error {
 	if op.Find == "" {
 		return unprocessable("it needs find")
 	}
-	md := markdownOf(p, w.Goal)
+	md := markdownOf(p)
 	plain, at := withoutTags(md)
 	if k := countOverlapping(plain, op.Find); k != 1 {
 		return unprocessable("find occurs %d times in %s", k, where)

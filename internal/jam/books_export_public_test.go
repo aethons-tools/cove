@@ -131,11 +131,11 @@ func TestStripTeamOnly(t *testing.T) {
 	}
 }
 
-// A page in a folder: its image's stored src is relative to the book, its
+// A page in a folder: its image's src names a file from the book's root, its
 // link's href relative to the page; the export keeps the files both name, and
 // rewrites the link relative to the book's root, as its pages have no path.
 func TestStripTeamOnlyFilesFromSubfolder(t *testing.T) {
-	src := "# Books\n\n![Up](../img/a.png)\n\n![Here](pics/y.png)\n\nGet [the guide](../files/guide.pdf).\n"
+	src := "# Books\n\n![Up](img/a.png)\n\n![Here](concepts/pics/y.png)\n\nGet [the guide](../files/guide.pdf).\n"
 	pg, probs := tree.FromMarkdown("help", "concepts/books.md", src, &tree.Counter{}, nil)
 	if pg == nil {
 		t.Fatal(probs)

@@ -18,15 +18,27 @@ import (
 // Markdown form"). The page takes its id first, then its blocks take theirs in
 // document pre-order. Label is left empty. A construct the schema can't hold
 // becomes an html_block holding its source, with an unsupported-markdown
-// error. With links non-nil, relative links are resolved as ResolveLinks does;
-// with nil, they stay as written. Self links resolve against the id the page
-// takes here, so a caller that then sets p.ID must pass nil links and call
-// ResolveLinks afterwards.
+// error. An image's relative src is a file's path from the book's root. With
+// links non-nil, links are resolved as ResolveLinks does; with nil, they stay
+// as written. Self links resolve against the id the page takes here, so a
+// caller that then sets p.ID must pass nil links and call ResolveLinks
+// afterwards.
 func FromMarkdown(book, path, src string, ids IDs, links LinkResolver) (*Page, []Problem) {
+	return fromMarkdown(book, path, src, ids, links, false)
+}
+
+// FromMarkdownFile is FromMarkdown for a file of a project's old Markdown
+// books, at path in book: an image's relative src is read from the file's
+// directory (books-tree.md, "Links"). Its links stay as written.
+func FromMarkdownFile(book, path, src string, ids IDs) (*Page, []Problem) {
+	return fromMarkdown(book, path, src, ids, nil, true)
+}
+
+func fromMarkdown(book, path, src string, ids IDs, links LinkResolver, fileRelative bool) (*Page, []Problem) {
 	src = strings.TrimPrefix(src, "\uFEFF")
 	src = strings.ReplaceAll(src, "\r\n", "\n")
 	syn := anchors.ParseSyntax(src)
-	c := &converter{book: book, path: path, src: src, ids: ids, used: map[string]bool{}}
+	c := &converter{book: book, path: path, src: src, ids: ids, fileRelative: fileRelative, used: map[string]bool{}}
 	pid := ids.Next() // "" when ids failed: the caller checks its error
 	if pid != "" {
 		pid = "p" + pid[1:]
@@ -98,6 +110,7 @@ type pendingProblem struct {
 type converter struct {
 	book, path, src string
 	ids             IDs
+	fileRelative    bool // an image's src is relative to path's directory, not the book's root
 	page            *Page
 	used            map[string]bool
 	pending         []pendingProblem
@@ -497,12 +510,11 @@ func (c *converter) imageOf(b *anchors.Block, inls []*anchors.InlineNode) (*Node
 	im := inls[0]
 	src := im.URL
 	if !scheme.MatchString(src) && !strings.HasPrefix(src, "/") && !strings.HasPrefix(src, "#") && src != "" {
-		target, ok := anchors.ResolveLink(c.book+"/"+c.path, src)
-		rest, in := strings.CutPrefix(target, c.book+"/")
-		if !ok || !in {
+		target, ok := anchors.ResolveLink(c.from(), src)
+		if !ok {
 			return c.unsupported(b, fmt.Sprintf("the image %q leaves its book", src)), true
 		}
-		src = rest
+		src = target
 	}
 	var alt, title any
 	if im.Value != "" {
@@ -795,6 +807,15 @@ func (ib *inlineBuilder) walk(in []*anchors.InlineNode, marks []Mark) {
 			ib.failed = true
 		}
 	}
+}
+
+// from is the path a relative image is read from: the file's for
+// FromMarkdownFile, the book's root otherwise.
+func (c *converter) from() string {
+	if c.fileRelative {
+		return c.path
+	}
+	return ""
 }
 
 // pageHref splits a page: href whose fragment isn't a node id into the page

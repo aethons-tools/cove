@@ -83,11 +83,6 @@ func TreeRequestReadOf(s TreeSnap, rq books.TreeRequest) TreeRequestRead {
 	return out
 }
 
-// treeLinks is the standard links of a page from, over the as-is pages.
-func treeLinks(s TreeSnap, from *tree.Page) func(pageID, nodeID string) (string, bool) {
-	return tree.RelativeLinks(from, s.AsIs)
-}
-
 // readTreeRequest reads request id and the snapshot it is read against.
 func readTreeRequest(ctx context.Context, trees books.TreeStore, project, id string) (TreeRequestRead, error) {
 	var out TreeRequestRead
@@ -232,11 +227,7 @@ func (b *BookReader) treePage(ctx context.Context, w http.ResponseWriter, projec
 		http.Error(w, "unknown page "+ref+": give its path, folder first, such as help/start.md, or its page id", http.StatusNotFound)
 		return nil
 	}
-	links := treeLinks(s, p)
-	if ov != nil {
-		links = tree.RelativeLinks(p, ov.Pages)
-	}
-	text := tree.ToMarkdown(p, tree.MarkdownOptions{IDs: ids, Links: links, Marks: ov})
+	text := tree.ToMarkdown(p, tree.MarkdownOptions{IDs: ids, Marks: ov})
 	writeJSON(w, http.StatusOK, TreePageText{Page: s.PagePath(p), ID: p.ID, Label: p.Label, Title: p.Title, Text: text, Applied: applied})
 	return nil
 }

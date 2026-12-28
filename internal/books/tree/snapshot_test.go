@@ -98,7 +98,7 @@ func roundTripCorpus(t *testing.T, fsys fs.FS, root string) corpusResult {
 		}
 		src := string(b)
 		book, rest, _ := strings.Cut(rel, "/")
-		p, probs := FromMarkdown(book, rest, src, counter, nil)
+		p, probs := FromMarkdownFile(book, rest, src, counter)
 		for _, pr := range probs {
 			if pr.Level == "error" {
 				t.Errorf("%s: %s: %s", rel, pr.Code, pr.Message)
@@ -125,7 +125,7 @@ func roundTripCorpus(t *testing.T, fsys fs.FS, root string) corpusResult {
 		for _, pr := range Validate(pg.p.Doc) {
 			t.Errorf("%s: %s", rel, pr.Message)
 		}
-		o := MarkdownOptions{Links: RelativeLinks(pg.p, pages)}
+		o := MarkdownOptions{Links: RelativeLinks(pg.p, pages), RelativeToFile: true}
 		for _, pr := range RoundTrip(pg.src, pg.p, resolver, o) {
 			t.Errorf("%s: %s: %s", rel, pr.Code, pr.Message)
 		}

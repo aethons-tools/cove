@@ -431,8 +431,8 @@ func TestTreeLandMovePageKeepsLinksLabelDistrict(t *testing.T) {
 	f.landTree("ACME-7")
 
 	got := decodeOK[TreePageText](t, treeGet(t, treeReader(f), project, "/pages/help/other.md"))
-	if !strings.Contains(got.Text, "(guides/start.md)") {
-		t.Errorf("other.md = %q; want a link to guides/start.md", got.Text)
+	if !strings.Contains(got.Text, "(page:"+start.ID+")") {
+		t.Errorf("other.md = %q; want its link to start by id", got.Text)
 	}
 	moved := f.treePage("guides/start.md")
 	if moved.ID != start.ID || moved.Label != "help/start" {

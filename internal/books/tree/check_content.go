@@ -105,7 +105,7 @@ func noAlt(r RequestEdits, goal Pages) []Problem {
 // pageLink is a link to a page, or to a block on it, in block.
 type pageLink struct{ href, block string }
 
-// pageLinks lists the page: links in n's subtree, link marks and title_link
+// pageLinks lists the page: links in n's subtree, and its relative .md links, link marks and title_link
 // nodes, each with the nearest block holding it; block is the id of the block
 // n sits in. A link repeated in one block is listed once.
 func pageLinks(n *Node, block string) []pageLink {
@@ -117,7 +117,7 @@ func pageLinks(n *Node, block string) []pageLink {
 			block = id
 		}
 		add := func(attrs map[string]any) {
-			if href, _ := attrs["href"].(string); strings.HasPrefix(href, "page:") {
+			if href, _ := attrs["href"].(string); strings.HasPrefix(href, "page:") || mdLink(href) {
 				if l := (pageLink{href, block}); !seen[l] {
 					seen[l] = true
 					out = append(out, l)
@@ -147,11 +147,14 @@ func linkTarget(href string) (page, node string) {
 }
 
 // deadLinks reports the page: links that point at nothing in goal (r applied)
-// and are r's doing: links r adds, and links that r left dangling by removing
+// and are r's doing: links r adds, relative .md links among them, and links that r left dangling by removing
 // their target (a page, or a node or an ancestor) or moving it to another
 // page. base is the tree before r.
 func deadLinks(r RequestEdits, base, goal Pages) []Problem {
 	dead := func(href string) bool {
+		if mdLink(href) {
+			return true
+		}
 		pid, nid := linkTarget(href)
 		p := goal[pid]
 		if p == nil {
@@ -185,10 +188,17 @@ func deadLinks(r RequestEdits, base, goal Pages) []Problem {
 		}
 		return page
 	}
+	addedDead := func(page string, l pageLink) {
+		why := fmt.Sprintf("%s links to %s, which doesn't exist", title(page), l.href)
+		if mdLink(l.href) {
+			why = fmt.Sprintf("%s links to %s, a path, which names no page: a page links to another as page:<id>", title(page), l.href)
+		}
+		report(page, l.block, l.href, why)
+	}
 	added := func(page string, n *Node, block string) {
 		for _, l := range pageLinks(n, block) {
 			if dead(l.href) {
-				report(page, l.block, l.href, fmt.Sprintf("%s links to %s, which doesn't exist", title(page), l.href))
+				addedDead(page, l)
 			}
 		}
 	}
@@ -214,7 +224,7 @@ func deadLinks(r RequestEdits, base, goal Pages) []Problem {
 			for _, n := range e.Now {
 				for _, l := range pageLinks(n, e.Node) {
 					if !was[l.href] && dead(l.href) {
-						report(e.Page, e.Node, l.href, fmt.Sprintf("%s links to %s, which doesn't exist", title(e.Page), l.href))
+						addedDead(e.Page, l)
 					}
 				}
 			}
