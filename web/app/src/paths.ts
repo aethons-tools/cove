@@ -20,9 +20,11 @@ export const booksPath = (project: string, book?: string, id?: string, title = "
   (book ? `/${encodeURIComponent(book)}` + (id ? `/${encodeURIComponent(id)}` + (pageSlug(title) && `/${pageSlug(title)}`) : "") : "");
 
 // pageSlug is a page's title as its route's slug, as the server's
-// jam.PageSlug makes it: lowercase, each run of other than a-z and 0-9 one
-// "-", none at the ends.
-export const pageSlug = (title: string) => title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+// jam.PageSlug makes it: A-Z lowercased, each run of other than a-z and 0-9
+// one "-", none at the ends. Only ASCII is lowercased, so the two agree on
+// every title.
+export const pageSlug = (title: string) =>
+  title.replace(/[A-Z]/g, (c) => c.toLowerCase()).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
 // booksPagePath is a page of the project's Books view by its id alone, for a
 // link that doesn't know the page's book and title: books/-/<id>, which the

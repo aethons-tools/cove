@@ -146,7 +146,8 @@ function Items({ items, open, href, menu, folderMenu, drag }: {
                 <div className="book-tree-row" draggable
                   onDragStart={(e) => {
                     e.dataTransfer.effectAllowed = "move";
-                    e.dataTransfer.setData("text/plain", item.title);
+                    // A type of its own, so a row dropped on the editor types nothing there.
+                    e.dataTransfer.setData("application/x-cove-tree", item.title);
                     drag.start(from);
                   }}
                   onDragOver={(e) => {

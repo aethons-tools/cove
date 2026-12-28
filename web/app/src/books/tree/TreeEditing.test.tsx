@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { act, createEvent, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { HttpResponse } from "msw";
+import { http, HttpResponse } from "msw";
 import type { TreeNode } from "../../api/tree";
 import type { BookRequestEdit } from "../../api/types";
 import { boot, renderApp } from "../../test/render";
 import { treeGoal, treePages, treeRequest, treeView } from "./fixtures";
 import { serveTree } from "./serve";
+import { server } from "../../test/server";
 
 // The tree view's editor: edit a request, save whole goal pages with ids kept,
 // the 409 and the refusals, pages added and removed, and Keep the page as shown.
@@ -322,6 +323,19 @@ describe("editing a spec on a tree project", () => {
     });
   });
 
+  it("removing a page the request's nav edit doesn't list sends no nav edit", async () => {
+    const nav = [{ page: "p2" }, { title: "Usage", children: [{ page: "p3" }] }];
+    const { posted } = serveTree({ request: request({ edits: [{ op: "nav", book: "help", nav, base: "abc123" }] }) });
+    const user = userEvent.setup();
+    open(url);
+    await startEditing(user);
+    await user.click(screen.getByRole("button", { name: "Page menu: New page" }));
+    await user.click(await screen.findByText("Remove page"));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove page" }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]!.body).toEqual({ version: 3, ops: [{ op: "remove-page", page: "p9" }] });
+  });
+
   it("shows a refused nav edit after Add page in a folder", async () => {
     const message = "the nav names p1, which isn't a page of help";
     let added = false;
@@ -497,6 +511,18 @@ describe("editing a spec on a tree project", () => {
     expect(await panel().findByRole("alert")).toBeInTheDocument();
   });
 
+  it("drops a stale nav edit, which names no node, by its book", async () => {
+    const staleNav = { level: "decision", code: "stale", file: "", line: 0, message: "the nav of Jam manual has changed" };
+    const { posted } = serveTree({ request: request({ findings: [staleNav], edits: [{ op: "nav", book: "help", nav: [{ page: "p2" }], base: "h" }] }) });
+    const user = userEvent.setup();
+    open(url);
+    await screen.findByLabelText("Spec state");
+    await user.click(await panel().findByRole("button", { name: "Drop this change" }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]!.body).toEqual({ version: 3, ops: [{ op: "drop", book: "help" }] });
+    expect(panel().queryByRole("button", { name: "Keep the page as shown" })).toBeNull();
+  });
+
   it("keeping a page resends it whole", async () => {
     const { posted } = serveTree({ request: request({ findings: [stale] }) });
     const user = userEvent.setup();
@@ -617,6 +643,43 @@ describe("editing a spec on a tree project", () => {
     drag(heading("Usage"), link("Start"), "before");
     await waitFor(() => expect(posted).toHaveLength(1));
     expect((posted[0]!.body as BookRequestEdit).edits).toEqual([{ op: "nav", book: "help", nav: [nav[1], nav[0]] }]);
+  });
+
+  it("drags a row as a type of its own, not as text the editor would take", async () => {
+    serveTree({ request: request() });
+    const user = userEvent.setup();
+    open(url);
+    await startEditing(user);
+    const types: string[] = [];
+    fireEvent.dragStart(link("Start").closest(".book-tree-row")!, { dataTransfer: { setData: (t: string) => types.push(t), effectAllowed: "" } });
+    expect(types).toEqual(["application/x-cove-tree"]);
+  });
+
+  it("ignores a move while one saves, and its menus offer none", async () => {
+    serveTree({ request: request() });
+    const posted: unknown[] = [];
+    let answer!: () => void;
+    server.use(http.post("/app/user/api/projects/jam/books/requests/:id/:move", async ({ request: r }) => {
+      posted.push(await r.json());
+      await new Promise<void>((done) => { answer = done; });
+      return HttpResponse.json(request({ version: 4 }));
+    }));
+    const user = userEvent.setup();
+    open(url);
+    await startEditing(user);
+    drag(link("Start"), heading("Usage"), "into");
+    await waitFor(() => expect(posted).toHaveLength(1));
+    drag(link("Books"), link("Start"), "before");
+    await user.click(screen.getByRole("button", { name: "Page menu: Books" }));
+    expect(await screen.findByRole("menuitem", { name: "Remove page" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Move down" })).toBeNull();
+    await user.keyboard("{Escape}");
+    act(() => answer());
+    // Once it has saved, the menus offer moves again.
+    await waitFor(() => expect(panel().getByRole("button", { name: "Save" })).not.toHaveAttribute("data-loading"));
+    await user.click(screen.getByRole("button", { name: "Page menu: Books" }));
+    expect(await screen.findByRole("menuitem", { name: "Move down" })).toBeInTheDocument();
+    expect(posted).toHaveLength(1);
   });
 
   it("drags nothing while not editing", async () => {

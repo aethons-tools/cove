@@ -169,9 +169,9 @@ export default function TreeEditor(props: Props): ReactNode {
   const page = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const [shown, setShown] = useState<{ view: EditorView; state: EditorState } | null>(null);
-  // A window on a new block names it by its position, so it holds only while
-  // the doc it opened on does (doc); any edit closes it.
-  const [wins, setWins] = useState<(GutterMark & { at: { x: number; y: number }; doc?: PMNode })[]>([]);
+  // A window on a new block names it by its position (byPos), so it holds
+  // only while the doc it opened on does: any edit closes it.
+  const [wins, setWins] = useState<(GutterMark & { at: { x: number; y: number }; byPos: boolean })[]>([]);
 
   // The latest props, for the plugins and node views made once.
   const latest = useRef({ base, context, refusedNode, onChange });
@@ -228,6 +228,7 @@ export default function TreeEditor(props: Props): ReactNode {
         view.updateState(next);
         setShown({ view, state: next });
         if (tr.docChanged) {
+          setWins((w) => (w.some((x) => x.byPos) ? w.filter((x) => !x.byPos) : w));
           clearTimeout(timer.current);
           timer.current = setTimeout(flush, 250);
         }
@@ -260,14 +261,14 @@ export default function TreeEditor(props: Props): ReactNode {
   return (
     <div ref={editor} className="book-editor">
       {shown && <Toolbar view={shown.view} state={shown.state} pages={pages} addImage={addImage} />}
-      <div className="book-editor-scroll">
+      {/* A window stays where it opened, so scrolling the document under it closes it. */}
+      <div className="book-editor-scroll" onScroll={() => setWins((w) => (w.length ? [] : w))}>
         <div ref={page} className="book-editor-page">
           <div ref={host} className="book-editor-doc book-doc" />
-          {base && <ChangeGutter root={host} watch={shown?.state.doc} onOpen={(m, at) => setWins((w) => [...w.filter((x) => x.key !== m.key), { ...m, at: inEditor(at), doc: m.node.startsWith("@") ? shown?.state.doc : undefined }])} />}
+          {base && <ChangeGutter root={host} watch={shown?.state.doc} onOpen={(m, at) => setWins((w) => [...w.filter((x) => x.key !== m.key), { ...m, at: inEditor(at), byPos: m.node.startsWith("@") }])} />}
         </div>
       </div>
       {shown && wins.map((w) => {
-        if (w.doc && w.doc !== shown.state.doc) return null;
         const diff = changeDiff(base, shown.state.doc, w.node);
         if (!diff) return null;
         // The window's Revert puts the block back as the base has it: an edit
