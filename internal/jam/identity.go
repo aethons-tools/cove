@@ -484,7 +484,8 @@ type Project struct {
 }
 
 // ProjectWork is a project's work block: KeyPrefix is the prefix of the keys
-// it mints for new units ("" = it can't create units).
+// it mints for new units ("" = it can't create units). Only the status view
+// reads it so far; COV-1054 owns its shape and wires it into config.
 type ProjectWork struct {
 	KeyPrefix string `json:"key_prefix,omitempty"`
 }

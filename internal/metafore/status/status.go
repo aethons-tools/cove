@@ -73,17 +73,19 @@ type District struct {
 	Size    []float64 `json:"size"` // width and depth, in grid units
 	Height  float64   `json:"height"`
 	Outside bool      `json:"outside"` // a system the project talks to
-	Teams   []string  `json:"teams"`   // key prefixes (or tracker teams or repos) whose tickets land here
+	Teams   []string  `json:"teams"`   // key prefixes, tracker teams or repos whose tickets land here
 	Pages   []string  `json:"pages"`   // the page (p…) and nav entry (n…) ids it covers
 }
 
 // Classify gives a ticket's status. req is the ticket's request: its own,
 // when the ticket is a request's parent unit, else its parent unit's; nil
-// when it has none. A todo ticket is ready only with a lane: with none,
-// nobody picks it up, and it needs planning. A tracker-backed ticket in its
-// tracker's ready state is ready, as before its project's cutover.
+// when it has none. A todo ticket is ready or waiting only with a lane:
+// with none, nobody picks it up, and it needs planning, whatever it waits
+// on. A tracker-backed ticket in its tracker's ready state is ready, as
+// before its project's cutover.
 func Classify(i BoardIssue, req *Request) Status {
 	started := i.Role == RoleInProgress || i.Role == RoleInReview
+	queued := i.Role == RoleReady || i.Role == RoleTodo && (i.Lane == LaneAutonomous || i.Lane == LaneAttended)
 	switch {
 	case i.Role == RoleDone:
 		return Done
@@ -93,9 +95,9 @@ func Classify(i BoardIssue, req *Request) Status {
 		return Review
 	case i.Role == RoleInProgress:
 		return Progress
-	case (i.Role == RoleTodo || i.Role == RoleReady) && waiting(i, req):
+	case queued && waiting(i, req):
 		return Waiting
-	case i.Role == RoleReady, i.Role == RoleTodo && (i.Lane == LaneAutonomous || i.Lane == LaneAttended):
+	case queued:
 		return Ready
 	}
 	return Plan
@@ -182,8 +184,8 @@ func Place(m Map, ownTeam string, i BoardIssue, byLabel map[string]string) strin
 
 // PlaceBlocker gives the district an outside blocker is drawn on: the one
 // whose teams name the blocker's team. It is "" when the blocker is the
-// project's own (ownTeam: the project's key-prefix, or before its cutover
-// its tracker team key or repository), unreadable, or named by no
+// project's own (ownTeam: the project's tracker team key or repository
+// while it has a requisitioner block, else its key-prefix), unreadable, or named by no
 // district; such a blocker isn't drawn on its own.
 func PlaceBlocker(m Map, ownTeam string, b BoardBlocker) string {
 	if strings.EqualFold(b.Team, ownTeam) {

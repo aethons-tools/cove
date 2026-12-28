@@ -28,8 +28,13 @@ export function TicketCard({ t, district, onAsk, onClose }: { t: StatusTicket; d
       <span className="chip">{t.state}</span> <span className="chip">{district}</span>
       <div className="kv">Owner</div>
       <div>{t.owner || "—"}</div>
-      <div className="kv">Lane</div>
-      <div>{t.lane || <i className="dim">none: nobody picks it up</i>}</div>
+      {/* A tracker-backed ticket has no lane until its project's cutover: its tracker queues it. */}
+      {(t.lane || ownUnit(t.url)) && (
+        <>
+          <div className="kv">Lane</div>
+          <div>{t.lane || <i className="dim">none: nobody picks it up</i>}</div>
+        </>
+      )}
       {(open.length > 0 || t.waitsOn.length > 0) && (
         <>
           <div className="kv">Waits on</div>
@@ -91,7 +96,12 @@ export function BlockerCard({ b, district, blocks, onTicket, onClose }: {
 // OpenLink links to a unit: its page in the Jam app (a path), or a
 // tracker-backed unit's issue in its tracker, in a new tab. Without
 // children it reads Open, or Open in <tracker>.
+// ownUnit reports whether url is a unit of Jam's own: its page in the Jam app.
+function ownUnit(url: string) {
+  return url.startsWith("/");
+}
+
 function OpenLink({ url, className, children }: { url: string; className?: string; children?: ReactNode }) {
-  if (url.startsWith("/")) return <Link className={className} to={url}>{children ?? "Open"}</Link>;
+  if (ownUnit(url)) return <Link className={className} to={url}>{children ?? "Open"}</Link>;
   return <a className={className} href={url} target="_blank" rel="noreferrer">{children ?? `Open in ${trackerName(url)}`}</a>;
 }

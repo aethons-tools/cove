@@ -26,6 +26,7 @@ const (
 )
 
 // The lanes a todo ticket is picked up by: anything else (none) is nobody.
+// They are jam.UnitLane's values, which this package doesn't import.
 const (
 	LaneAutonomous = "autonomous"
 	LaneAttended   = "attended"

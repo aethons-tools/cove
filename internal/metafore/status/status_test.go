@@ -40,6 +40,8 @@ func TestClassify(t *testing.T) {
 		{"todo, attended", BoardIssue{Role: RoleTodo, Lane: LaneAttended, Blockers: done}, &Request{Ready: true}, Ready},
 		{"todo, no lane", BoardIssue{Role: RoleTodo}, nil, Plan},
 		{"todo, unknown lane", BoardIssue{Role: RoleTodo, Lane: "someday"}, nil, Plan},
+		{"todo, no lane, open blocker", BoardIssue{Role: RoleTodo, Blockers: open}, nil, Plan},
+		{"todo, no lane, spec not approved", BoardIssue{Role: RoleTodo}, &Request{Ready: true, Unapproved: true}, Plan},
 		{"todo, open blocker", BoardIssue{Role: RoleTodo, Lane: LaneAutonomous, Blockers: open}, nil, Waiting},
 		{"todo, request not ready", BoardIssue{Role: RoleTodo, Lane: LaneAttended}, notReady, Waiting},
 		{"todo, spec not approved", BoardIssue{Role: RoleTodo, Lane: LaneAutonomous}, &Request{Ready: true, Unapproved: true}, Waiting},
@@ -135,6 +137,7 @@ func TestWaitsOn(t *testing.T) {
 		{"in review", BoardIssue{Role: RoleInReview}, nil, nil},
 		{"in progress", BoardIssue{Role: RoleInProgress}, nil, nil},
 		{"backlog, open blocker", BoardIssue{Role: RoleUnmapped, Blockers: blockers}, nil, nil},
+		{"todo, no lane, open blocker", BoardIssue{Role: RoleTodo, Blockers: blockers}, nil, nil},
 	} {
 		if got := WaitsOn(tc.i, tc.req); !slices.Equal(got, tc.want) || (tc.want == nil) != (got == nil) {
 			t.Errorf("%s: WaitsOn = %q, want %q", tc.name, got, tc.want)

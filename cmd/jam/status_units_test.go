@@ -278,7 +278,7 @@ func TestUnitBoardNative(t *testing.T) {
 
 func TestUnitBoardNoBoard(t *testing.T) {
 	f := newUnitBoardFixture(t)
-	for name, project := range map[string]string{"no requisitioner": string(f.beta), "unknown project": string(ident.New(ident.Project))} {
+	for name, project := range map[string]string{"no requisitioner, units or work block": string(f.beta), "unknown project": string(ident.New(ident.Project))} {
 		if _, _, err := newUnitBoard(f.st, f.units, project); !errors.Is(err, userui.ErrNoBoard) {
 			t.Errorf("%s: err = %v; want ErrNoBoard", name, err)
 		}
@@ -286,6 +286,11 @@ func TestUnitBoardNoBoard(t *testing.T) {
 	f.block(t, "acme", nil)
 	if _, _, err := newUnitBoard(f.st, f.units, string(f.acme)); !errors.Is(err, userui.ErrNoBoard) {
 		t.Errorf("block removed: err = %v; want ErrNoBoard", err)
+	}
+	// Once it has units, a project keeps its board without the block.
+	f.unit(t, f.acme, "COV-1", observed("Kept", "Todo", jam.UnitReady))
+	if _, own, err := newUnitBoard(f.st, f.units, string(f.acme)); err != nil || own != "" {
+		t.Errorf("block removed, with units: own team = %q, err = %v; want a board, no own team", own, err)
 	}
 	// A work block alone, with no units yet, has a board.
 	ws := workStore{f.st, map[string]jam.ProjectWork{"beta": {KeyPrefix: "BET"}}}

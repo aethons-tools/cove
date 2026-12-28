@@ -178,8 +178,8 @@ func TestStatusAPI(t *testing.T) {
 	}
 }
 
-// A non-member, an unknown project and a project with no requisitioner are
-// all not found.
+// A non-member, an unknown project and a project with no board are all not
+// found.
 func TestStatusAPINotFound(t *testing.T) {
 	src := &fakeStatus{board: &fakeBoard{}}
 	e, p, _, h := statusEnv(t, src, nil)
@@ -474,7 +474,12 @@ func TestStatusAPIParentInAnotherProject(t *testing.T) {
 // owner and lane.
 func TestStatusAPICrossProjectBlocker(t *testing.T) {
 	board := &fakeBoard{}
-	e, p, _, h := statusEnv(t, &fakeStatus{board: board, ownTeam: "COV"}, nil)
+	var m status.Map
+	if err := json.Unmarshal([]byte(`{"title":"Jam","districts":[
+ {"id":"others","name":"Others","at":[0,0],"size":[2,2],"height":1,"outside":true,"teams":["OTH"],"pages":[]}]}`), &m); err != nil {
+		t.Fatal(err)
+	}
+	e, p, _, h := statusEnv(t, &fakeStatus{board: board, ownTeam: "COV"}, &books.Set{Commit: "c1", Map: &m})
 	for _, name := range []string{"other", "mine"} {
 		if err := e.st.CreateProject(name); err != nil {
 			t.Fatal(err)
@@ -497,12 +502,17 @@ func TestStatusAPICrossProjectBlocker(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
 	}
-	tk := ticketOf(t, decodeAs[StatusView](t, rec), "COV-1")
+	v := decodeAs[StatusView](t, rec)
+	tk := ticketOf(t, v, "COV-1")
 	if tk.Owner != "user:alice" || tk.Lane != "autonomous" || tk.Status != "waiting" {
 		t.Errorf("COV-1 = %+v; want waiting, owned by user:alice on lane autonomous", tk)
 	}
+	// OTH-1 is drawn on others, blanked there too.
+	if want := []StatusBlocker{{Identifier: "OTH-1", State: "in-progress", Team: "OTH", District: "others"}}; !reflect.DeepEqual(v.Outside, want) {
+		t.Errorf("outside = %+v\nwant %+v", v.Outside, want)
+	}
 	want := []StatusBlocker{
-		{Identifier: "OTH-1", State: "in-progress", Team: "OTH"},
+		{Identifier: "OTH-1", State: "in-progress", Team: "OTH", District: "others"},
 		{Identifier: "MIN-1", Title: "Mine", URL: "/app/user/w/MIN-1", State: "todo", Team: "MIN"},
 		{Identifier: "COV-2", Title: "Own", URL: "/app/user/w/COV-2", State: "done", Team: "COV", Satisfied: true},
 		{Identifier: "AET-7", Title: "Tracker's", URL: "https://linear.app/x/issue/AET-7", State: "In Review", Team: "AET"},

@@ -210,13 +210,17 @@ describe("the status view", () => {
     expect(within(c).getByRole("link", { name: /MIN-1/ })).toHaveAttribute("href", "/app/user/w/MIN-1");
   });
 
-  it("says a ticket with no lane is picked up by nobody", async () => {
-    serve(view({ tickets: [ticket("COV-1", "plan", { state: "todo" })] }));
+  it("says a unit with no lane is picked up by nobody, and shows no lane for a tracker-backed ticket", async () => {
+    serve(view({ tickets: [ticket("COV-1", "plan", { state: "todo", url: "/app/user/w/COV-1" }), ticket("COV-2", "ready")] }));
     const user = userEvent.setup();
     renderStatus();
     await screen.findByRole("group", { name: "Jam map" });
     await user.click(marker("COV-1")!);
     expect(within(screen.getByRole("dialog", { name: "COV-1" })).getByText("none: nobody picks it up")).toBeInTheDocument();
+    await user.click(marker("COV-2")!);
+    const c = screen.getByRole("dialog", { name: "COV-2" });
+    expect(within(c).queryByText("Lane")).toBeNull();
+    expect(within(c).queryByText("none: nobody picks it up")).toBeNull();
   });
 
   it("lists a ticket's spec changes on its card, each opening the Books view at its node", async () => {
