@@ -1,5 +1,5 @@
 // Package links is the session assistant's links duty without the model:
-// the link map a session's project gives (its tracker, its repos, its book
+// the link map a session's project gives (its tracker or its units, its repos, its book
 // site, its sessions), the instruction and input the model gets, the
 // reading of its answer (references, each a byte range, a kind and a key),
 // and Jam's part: checking each reference against the text, building its
@@ -65,6 +65,10 @@ type Map struct {
 	Session func(label string) (path string, ok bool)
 	// OwnPR is the URL of the session's own open pull request ("": none).
 	OwnPR string
+	// Unit is the Jam app page of the project's unit with key (ok=false:
+	// none), checked against Jam's own records: a cut-over project's
+	// tickets. nil: the project's tickets are its tracker's.
+	Unit func(key string) (path string, ok bool)
 }
 
 // Kinds are the kinds m can link, each with how it is written, for the
@@ -81,6 +85,9 @@ func (m Map) Kinds() map[string]string {
 		case "github":
 			tickets = append(tickets, "a bare #12 or "+t.Repo+"#12")
 		}
+	}
+	if m.Unit != nil {
+		tickets = append(tickets, "a work item's key, ABC-123, or an issue key from before the project's cutover, owner/repo#12 or group/project#12")
 	}
 	if len(tickets) > 0 {
 		k[KindTicket] = strings.Join(tickets, "; ")

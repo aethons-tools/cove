@@ -319,6 +319,7 @@ func parseCron(s string) (cron.Schedule, error) {
 // lookups.
 type alarmUnits interface {
 	Unit(id ident.ID) (UnitState, bool)
+	UnitByKey(key string) (UnitState, bool)
 	UnitByRef(connection, key string) (UnitState, bool)
 }
 
@@ -427,11 +428,19 @@ func alarmOnScope(store Store, units alarmUnits, inst Instance, req *ProjectRequ
 	return nil
 }
 
-// ownProjectUnit reports whether key, a unit's wrk_ id or its issue's key
-// on the project's tracker, names a live unit of inst's project.
+// ownProjectUnit reports whether key, a unit's wrk_ id, the key of a unit
+// of Jam's own (a cut-over project's: ownUnitByKey), or its issue's key on
+// the project's tracker, names a live unit of inst's project.
 func ownProjectUnit(store Store, units alarmUnits, inst Instance, req *ProjectRequisitioner, key string) bool {
 	if units == nil {
 		return false
+	}
+	p, live := store.GetProject(orDefaultProject(inst.Project))
+	if !live {
+		return false
+	}
+	if _, ok := ownUnitByKey(units, p.ID, key); ok {
+		return true
 	}
 	var u UnitState
 	var ok bool
@@ -440,8 +449,7 @@ func ownProjectUnit(store Store, units alarmUnits, inst Instance, req *ProjectRe
 	} else if req != nil && req.Connection != "" {
 		u, ok = units.UnitByRef(string(req.Connection), key)
 	}
-	p, live := store.GetProject(orDefaultProject(inst.Project))
-	return ok && live && u.Project == p.ID
+	return ok && u.Project == p.ID
 }
 
 // alarmSignalMatch reports whether signal s matches one of a's on entries
