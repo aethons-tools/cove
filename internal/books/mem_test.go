@@ -23,3 +23,12 @@ func TestMemPageAliases(t *testing.T) {
 			}
 		})
 }
+
+func TestMemFileLinks(t *testing.T) {
+	bookstest.RunFileLinks(t, func(*testing.T) bookstest.FileLinkStores { return books.NewMem(bookstest.AsIs) },
+		func(t *testing.T, s bookstest.FileLinkStores, project string) {
+			if err := s.(*books.Mem).MarkFileLinksPageRelative(project); err != nil {
+				t.Fatal(err)
+			}
+		})
+}

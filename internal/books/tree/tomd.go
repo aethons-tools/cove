@@ -29,9 +29,10 @@ type MarkdownOptions struct {
 	// same id (books-edits.md, "Marking a goal tree"). Nil renders the plain
 	// goal: old blocks and del runs left out, ins runs as plain text.
 	Marks *Overlay
-	// RelativeToFile writes an image's src relative to the page's path, as a
-	// file of a project's old Markdown books reads it (FromMarkdownFile);
-	// otherwise it is written from the book's root, as stored.
+	// RelativeToFile writes an image's src and a link's file path relative to
+	// the page's path, as a file of a project's old Markdown books reads them
+	// (FromMarkdownFile); otherwise they are written from the book's root, as
+	// stored.
 	RelativeToFile bool
 }
 
@@ -1002,6 +1003,9 @@ func (w *writer) href(attrs map[string]any) string {
 	frag, _ := attrs["fragment"].(string)
 	rest, ok := strings.CutPrefix(h, "page:")
 	if !ok {
+		if p, q, file := fileHref(h); file && w.o.RelativeToFile && !leavesRoot(p) {
+			return relPath(path.Dir(w.p.Path), path.Clean(p)) + q
+		}
 		return h
 	}
 	id, node, _ := strings.Cut(rest, "#")
@@ -1486,4 +1490,11 @@ func rawSide(n *Node, old bool) *Node {
 		c.Content = append(c.Content, &Node{Type: t.Type, Text: t.Text})
 	}
 	return c
+}
+
+// leavesRoot reports whether relative path p climbs out of the directory it
+// is read from: a stored file path with a leading .. was kept as written.
+func leavesRoot(p string) bool {
+	p = path.Clean(p)
+	return p == ".." || strings.HasPrefix(p, "../")
 }

@@ -18,8 +18,6 @@ export type TreeContext = {
   pageTitle: (page: string) => string | undefined;
   fileUrl: (src: string) => string;
   titles: Map<string, string>;
-  /** the page's path in the book: TreeDoc sets it, for relative links to files */
-  path?: string;
 };
 
 // Ctx is the context a block is drawn in: diff draws a request's changes as a
@@ -73,7 +71,7 @@ export function TreeDoc({ page, context, pointAt, actions }: {
   const marked = useMemo(() => hasChanges(page.doc), [page.doc]);
   const { change, req } = changeOf(page.doc);
   // A page a request removes has no text after: it shows whole, struck through.
-  const ctx: Ctx = { ...context, path: page.path, diff: change === "old" };
+  const ctx: Ctx = { ...context, diff: change === "old" };
   const up = (e: MouseEvent<HTMLElement>) => {
     const at = pointAt && pointed(e.currentTarget, e.target);
     if (at) pointAt!(at);
@@ -354,12 +352,11 @@ function mark(m: TreeMark, inner: ReactNode, ctx: TreeContext): ReactNode {
 const relativePath = (href: string) => (external(href) ? "" : href.split(/[?#]/)[0]!);
 
 // fileLink is a relative link to a file of the book (not a page): its URL, from
-// the page's folder, and its name; undefined for any other link.
+// the book's root, and its name; undefined for any other link.
 function fileLink(href: string, ctx: TreeContext): { url: string; name: string } | undefined {
-  if (ctx.path === undefined) return;
   const p = relativePath(href);
   if (p === "" || p.endsWith(".md")) return;
-  const target = resolve(ctx.path, p);
+  const target = resolve("", p);
   if (target === undefined) return;
   return { url: ctx.fileUrl(target), name: target.split("/").pop()! };
 }

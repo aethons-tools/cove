@@ -51,10 +51,9 @@ type PublicPage struct {
 // nodes and internal_phrase text runs of the rest; the links to dropped pages
 // (a link keeps its text, a title link goes);
 // the containers that stripping left empty, up the tree; the nav entries of
-// dropped pages; and every file that no kept image or link names. A kept
-// relative link to a file is rewritten to be relative to the book's root, as
-// an image's src is, since the export's pages have no path. Its input isn't
-// changed.
+// dropped pages; and every file that no kept image or link names. A relative
+// image src or link href names a file from the book's root (books-tree.md,
+// "Links"). Its input isn't changed.
 func stripTeamOnly(b books.TreeBook, pages []tree.Page, files []books.File) PublicBookExport {
 	dropped := map[string]bool{}
 	for i := range pages {
@@ -73,11 +72,11 @@ func stripTeamOnly(b books.TreeBook, pages []tree.Page, files []books.File) Publ
 		if dropped[p.ID] {
 			continue
 		}
-		s := &stripper{dropped: dropped, from: p.Path}
+		s := &stripper{dropped: dropped}
 		kept := PublicPage{ID: p.ID, Title: p.Title, Front: append([]tree.Field(nil), p.Front...), Doc: s.doc(p.Doc)}
 		out.Pages = append(out.Pages, kept)
 		for _, href := range fileRefs(kept.Doc, nil) {
-			if name, ok := fileRef("", href); ok {
+			if name, ok := fileRef(href); ok {
 				named[name] = true
 			}
 		}
@@ -109,10 +108,10 @@ func stripNav(nav []books.NavEntry, dropped map[string]bool) []books.NavEntry {
 	return out
 }
 
-// fileRef is the book path that href, as a page at pagePath links or embeds,
-// names: ok is false for an external, page: or fragment-only reference. An
-// empty pagePath reads href from the book's root.
-func fileRef(pagePath, href string) (string, bool) {
+// fileRef is the book path that href, as a page links or embeds it, names: a
+// relative href is read from the book's root (books-tree.md, "Links"). ok is
+// false for an external, page: or fragment-only reference.
+func fileRef(href string) (string, bool) {
 	if href == "" || strings.HasPrefix(href, "#") || strings.HasPrefix(href, "/") || strings.HasPrefix(href, "page:") {
 		return "", false
 	}
@@ -128,33 +127,14 @@ func fileRef(pagePath, href string) (string, bool) {
 	if d, err := url.PathUnescape(href); err == nil {
 		href = d
 	}
-	p := path.Join(path.Dir(pagePath), href)
+	p := path.Clean(href)
 	if p == "." || p == ".." || strings.HasPrefix(p, "../") {
 		return "", false
 	}
 	return p, true
 }
 
-// rootHref is href, a link on the page at pagePath, relative to the book's
-// root instead, with its query and fragment; ok is false when href names no
-// file of the book, or already names it from the root.
-func rootHref(pagePath, href string) (string, bool) {
-	name, ok := fileRef(pagePath, href)
-	if !ok {
-		return "", false
-	}
-	p, rest := href, ""
-	if i := strings.IndexAny(href, "#?"); i >= 0 {
-		p, rest = href[:i], href[i:]
-	}
-	if d, err := url.PathUnescape(p); err == nil && d == name {
-		return "", false
-	}
-	return (&url.URL{Path: name}).EscapedPath() + rest, true
-}
-
-// fileRefs appends to refs the src of each image and the href of each link
-// under n: in a stripped doc, each is relative to the book's root.
+// fileRefs appends to refs the src of each image and the href of each link under n.
 func fileRefs(n *tree.Node, refs []string) []string {
 	if n == nil {
 		return refs
@@ -176,11 +156,9 @@ func fileRefs(n *tree.Node, refs []string) []string {
 	return refs
 }
 
-// stripper strips one page's doc; from is the page's path in its book, which
-// its relative links to files are rewritten from.
+// stripper strips one page's doc.
 type stripper struct {
 	dropped map[string]bool
-	from    string
 }
 
 func (s *stripper) doc(d *tree.Node) *tree.Node {
@@ -213,9 +191,6 @@ func (s *stripper) node(n *tree.Node) (out *tree.Node, changed bool) {
 	case tree.TypeTitleLink:
 		if s.droppedHref(n.AttrString("href")) {
 			return nil, true
-		}
-		if h, ok := rootHref(s.from, n.AttrString("href")); ok {
-			return &tree.Node{Type: n.Type, Attrs: withAttr(n.Attrs, "href", h)}, true
 		}
 		return n, false
 	case tree.TypeImage:
@@ -298,8 +273,7 @@ func definitions(n *tree.Node, res []*tree.Node) *tree.Node {
 }
 
 // text answers a text run: gone with an internal_phrase mark, else without
-// its links to dropped pages (it keeps its own text), and its links to files
-// relative to the book's root.
+// its links to dropped pages (it keeps its own text).
 func (s *stripper) text(n *tree.Node) (*tree.Node, bool) {
 	var marks []tree.Mark
 	changed := false
@@ -309,12 +283,6 @@ func (s *stripper) text(n *tree.Node) (*tree.Node, bool) {
 			return nil, true
 		case m.Type == tree.MarkLink && s.droppedHref(attrString(m.Attrs, "href")):
 			changed = true
-		case m.Type == tree.MarkLink:
-			if h, ok := rootHref(s.from, attrString(m.Attrs, "href")); ok {
-				m = tree.Mark{Type: m.Type, Attrs: withAttr(m.Attrs, "href", h)}
-				changed = true
-			}
-			marks = append(marks, m)
 		default:
 			marks = append(marks, m)
 		}
@@ -323,16 +291,6 @@ func (s *stripper) text(n *tree.Node) (*tree.Node, bool) {
 		return n, false
 	}
 	return &tree.Node{Type: n.Type, Text: n.Text, Marks: marks}, true
-}
-
-// withAttr is a copy of attrs with key set to v.
-func withAttr(attrs map[string]any, key string, v any) map[string]any {
-	out := make(map[string]any, len(attrs)+1)
-	for k, x := range attrs {
-		out[k] = x
-	}
-	out[key] = v
-	return out
 }
 
 func attrString(attrs map[string]any, key string) string {

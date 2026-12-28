@@ -32,6 +32,7 @@ type pageRev struct {
 }
 
 var _ TreeStore = (*Mem)(nil)
+var _ FileLinksMigrator = (*Mem)(nil)
 
 func newMemTree() *memTree {
 	return &memTree{books: map[string]TreeBook{}, pages: map[string]tree.Page{}, history: map[string][]pageRev{},
@@ -532,4 +533,64 @@ func (m *Mem) pageAlias(project string, match func(PageAlias) bool) (string, err
 		return "", ErrNotFound
 	}
 	return slices.Min(ids), nil
+}
+
+// MarkFileLinksPageRelative marks the project's tree as stored before
+// COV-1080, its file links read from their page's folder, as the migration
+// that adds book_sets.page_relative_file_links marks every tree project on
+// Postgres, for tests of MoveFileLinksToRoot.
+func (m *Mem) MarkFileLinksPageRelative(project string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p, err := m.treeProject(project)
+	if err != nil {
+		return err
+	}
+	p.pageRelative = true
+	return nil
+}
+
+// MoveFileLinksToRoot implements FileLinksMigrator.
+func (m *Mem) MoveFileLinksToRoot(context.Context) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var moved []string
+	for _, id := range slices.Sorted(maps.Keys(m.projects)) {
+		p := m.projects[id]
+		if p.model != ModelTree || !p.pageRelative {
+			continue
+		}
+		t := p.tree.clone()
+		pages := copyTree(slices.SortedFunc(maps.Values(t.pages), func(a, b tree.Page) int { return cmp.Compare(a.ID, b.ID) }))
+		var revs []PageRevision
+		for _, pid := range slices.Sorted(maps.Keys(t.history)) {
+			for _, h := range t.history[pid] {
+				revs = append(revs, PageRevision{PageID: pid, Revision: h.revision, Page: copyTree(h.page)})
+			}
+		}
+		slices.SortStableFunc(revs, func(a, b PageRevision) int { return cmp.Compare(a.Revision, b.Revision) })
+		reqs := copyTree(slices.SortedFunc(maps.Values(t.requests), func(a, b TreeRequest) int { return cmp.Compare(a.ID, b.ID) }))
+		got := FileLinksFromRoot(pages, revs, reqs)
+		for _, pg := range got.Pages {
+			t.pages[pg.ID] = copyTree(pg)
+		}
+		for _, rv := range got.Revisions {
+			h := slices.Clone(t.history[rv.PageID])
+			for i := range h {
+				if h[i].revision == rv.Revision {
+					pg := copyTree(*rv.Page)
+					h[i].page = &pg
+				}
+			}
+			t.history[rv.PageID] = h
+		}
+		for _, r := range got.Requests {
+			t.requests[r.ID] = copyTree(r)
+		}
+		p.tree, p.pageRelative = t, false
+		if !got.Empty() {
+			moved = append(moved, id)
+		}
+	}
+	return moved, nil
 }

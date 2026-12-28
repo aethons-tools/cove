@@ -132,6 +132,24 @@ func ResolveLinks(p *Page, links LinkResolver) []Problem {
 	return out
 }
 
+// fileHref splits a relative href that names a file, not a page, into its
+// path and the rest, a query or fragment: ok is false for an empty, external,
+// absolute, fragment-only, page: or .md href (books-tree.md, "Links").
+func fileHref(href string) (p, rest string, ok bool) {
+	if href == "" || external.MatchString(href) || strings.HasPrefix(href, "#") {
+		return "", "", false
+	}
+	i := strings.IndexAny(href, "?#")
+	if i < 0 {
+		i = len(href)
+	}
+	p, rest = href[:i], href[i:]
+	if p == "" || strings.HasSuffix(p, ".md") {
+		return "", "", false
+	}
+	return p, rest, true
+}
+
 type pagesResolver struct {
 	pages  Pages
 	byPath map[[2]string]string // book and path to page id
