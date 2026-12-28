@@ -39,21 +39,19 @@ export const filledContext: ContextPanel = {
 // page with and without a requisitioner block (the manual's Dispatch
 // screenshots show dispatchOn).
 export const dispatchConfig: DispatchConfig = {
-  connection: "linear-don", connectionKind: "linear", team: "DON", repo: "", role: "jam-go", maxConcurrent: 3,
-  pollInterval: "10m", defaultPoll: "30s", pullRequests: "gh-donuts", dispatchLabel: "dispatch:", classLabel: "class:",
-  states: { ready: "Todo", inProgress: "In Progress", inReview: "In Review", needsInput: "Needs Input", blocked: "Blocked", done: "Done" },
+  role: "jam-go", maxConcurrent: 3, pollInterval: "10m", defaultPoll: "30s", pullRequests: "gh-donuts", gitlabUrl: "",
 };
 const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
 export const dispatchOff: ProjectDispatch = {
   project: "donuts", tickets: [], roles: ["jam-go", "worker"],
-  connections: [{ name: "gh-donuts", kind: "github" }, { name: "linear-don", kind: "linear" }, { name: "linear-main", kind: "linear" }],
+  connections: [{ name: "gh-donuts", kind: "github" }, { name: "gl-donuts", kind: "gitlab" }],
 };
 export const dispatchOn: ProjectDispatch = {
   ...dispatchOff, config: dispatchConfig,
   status: { pollInterval: "10m", lastPoll: minutesAgo(1), lastResult: "ok", webhooks: "healthy", running: 2, cap: 3 },
   jamWide: { maxConcurrent: 8, running: 5 },
   tickets: [
-    { ticket: "DON-14", title: "Glaze picker keeps the last choice", url: "https://linear.app/donuts/issue/DON-14", agent: "ses_01m8n52j6m6egqbr6b2ffbwxqv", role: "jam-go", since: minutesAgo(40) },
-    { ticket: "DON-17", title: "Box sizes on the order page", url: "https://linear.app/donuts/issue/DON-17", agent: "ses_01m8p4q7r2s9t3v5w8x1y6z0ab", role: "jam-go", since: minutesAgo(6) },
+    { ticket: "DON-14", title: "Glaze picker keeps the last choice", url: "https://jam.example.com/app/work/DON-14", agent: "ses_01m8n52j6m6egqbr6b2ffbwxqv", role: "jam-go", since: minutesAgo(40) },
+    { ticket: "DON-17", title: "Box sizes on the order page", url: "https://jam.example.com/app/work/DON-17", agent: "ses_01m8p4q7r2s9t3v5w8x1y6z0ab", role: "jam-go", since: minutesAgo(6) },
   ],
 };

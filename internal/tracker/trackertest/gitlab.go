@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/dispatch/gitlabissues"
-	"github.com/aethons-tools/cove/internal/kit"
+	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 // GLIssue is one issue in the fake project.
@@ -87,7 +87,7 @@ func (g *GitLab) URL() string { return g.srv.URL }
 // Client is Jam's GitLab client against the fake.
 func (g *GitLab) Client(t testing.TB) *gitlabissues.Client {
 	t.Helper()
-	c, err := gitlabissues.NewJam(kit.GitLabTracker{URL: g.srv.URL, Project: g.Project, ClassLabelPrefix: "class:", DispatchLabelPrefix: "dispatch:", States: GitHubStates()}, Token, g.srv.Client())
+	c, err := gitlabissues.NewJam(tracker.GitLab{URL: g.srv.URL, Project: g.Project, ClassLabelPrefix: "class:", DispatchLabelPrefix: "dispatch:", States: GitHubStates()}, Token, g.srv.Client())
 	if err != nil {
 		t.Fatalf("gitlabissues.NewJam: %v", err)
 	}

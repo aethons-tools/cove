@@ -21,7 +21,6 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
-	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/logging"
 	"github.com/aethons-tools/cove/internal/ticketkey"
 	"github.com/aethons-tools/cove/internal/tracker"
@@ -45,7 +44,7 @@ type Client struct {
 // and pull requests and already-closed issues are dropped from search hits.
 // The repo is required and validated; an empty token is an error. No network
 // call is made at construction — the lifecycle states are labels, not ids.
-func NewJam(gt kit.GitHubTracker, token string, httpc *http.Client) (*Client, error) {
+func NewJam(gt tracker.GitHub, token string, httpc *http.Client) (*Client, error) {
 	repo := strings.TrimSpace(gt.Repo)
 	if err := ticketkey.ValidRepo(repo); err != nil {
 		return nil, fmt.Errorf("githubissues: %w", err)

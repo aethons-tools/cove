@@ -16,7 +16,6 @@ import (
 	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
-	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/signal"
 	"github.com/aethons-tools/cove/internal/tracker"
 	"github.com/aethons-tools/cove/internal/unitsync"
@@ -510,7 +509,7 @@ func boolRank(b bool) int {
 
 // trackerStates is a block's state map: what its scope's client maps a
 // tracker state to a status with.
-func trackerStates(r jam.ProjectRequisitioner) kit.StateMap {
+func trackerStates(r jam.ProjectRequisitioner) tracker.StateMap {
 	switch {
 	case r.Linear != nil:
 		return r.Linear.States
@@ -519,7 +518,7 @@ func trackerStates(r jam.ProjectRequisitioner) kit.StateMap {
 	case r.GitLab != nil:
 		return r.GitLab.States
 	}
-	return kit.StateMap{}
+	return tracker.StateMap{}
 }
 
 // adapterOf is a project's tracker client as its connection's adapter for

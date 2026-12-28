@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/ident"
-	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/signal"
+	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 var t0 = time.Date(2026, 10, 5, 12, 0, 0, 0, time.UTC) // a Monday
@@ -112,7 +112,7 @@ func unitAlarmKit(t *testing.T, prKind string) (sup *Supervisor, store Store, no
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := &ProjectRequisitioner{Role: "te", Connection: lin.ID, Linear: &kit.LinearTracker{Team: "COV"}}
+	req := &ProjectRequisitioner{Role: "te", Connection: lin.ID, Linear: &tracker.Linear{Team: "COV"}}
 	if prKind != "" {
 		pr, err := store.CreateConnection(Connection{Kind: prKind, Name: "pr-acme"})
 		if err != nil {

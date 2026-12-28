@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/dispatch/gitlabissues"
-	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/logging"
 	"github.com/aethons-tools/cove/internal/metafore/status"
+	"github.com/aethons-tools/cove/internal/tracker"
 	"github.com/aethons-tools/cove/internal/tracker/trackertest"
 )
 
@@ -120,7 +120,7 @@ func TestListBoardBlockersFromListing(t *testing.T) {
 	gl.AddIssue(trackertest.GLIssue{IID: 2, Title: "Open one", Labels: []string{"status:in-progress"}})
 	gl.AddIssue(trackertest.GLIssue{IID: 3, Title: "Closed one", Closed: true, ClosedAt: boardSince.Add(time.Hour), UpdatedAt: boardSince.Add(time.Hour)})
 	ct := &countingTransport{rt: http.DefaultTransport}
-	c, err := gitlabissues.NewJam(kit.GitLabTracker{URL: gl.URL(), Project: gl.Project, States: trackertest.GitHubStates()},
+	c, err := gitlabissues.NewJam(tracker.GitLab{URL: gl.URL(), Project: gl.Project, States: trackertest.GitHubStates()},
 		trackertest.Token, &http.Client{Transport: ct})
 	if err != nil {
 		t.Fatalf("NewJam: %v", err)

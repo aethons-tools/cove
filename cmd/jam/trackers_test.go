@@ -1,16 +1,18 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
-	"reflect"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
-	"github.com/aethons-tools/cove/internal/kit"
+	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 // fakeProjects is a roleReader over fixed projects and roles.
@@ -37,8 +39,8 @@ func TestRuntimeDispatchParsed(t *testing.T) {
 	if err := cfg.validateDispatch(); err != nil {
 		t.Fatal(err)
 	}
-	if n, b := cfg.dispatch(); n != 8 || b != 15*time.Minute || cfg.resyncInterval() != 2*time.Hour {
-		t.Errorf("dispatch = %d, %s, resync %s", n, b, cfg.resyncInterval())
+	if n, b := cfg.dispatch(); n != 8 || b != 15*time.Minute || !cfg.ignoredResyncInterval() {
+		t.Errorf("dispatch = %d, %s, resync ignored %v", n, b, cfg.ignoredResyncInterval())
 	}
 	if u := unknownServeKeys([]byte("runtime:\n  dispatch: {}\n")); len(u) != 0 {
 		t.Errorf("unknown keys: %v", u)
@@ -53,8 +55,8 @@ func TestRuntimeDispatchParsed(t *testing.T) {
 		if err := cfg.validateDispatch(); err != nil {
 			t.Fatal(err)
 		}
-		if n, b := cfg.dispatch(); n != 0 || b != 10*time.Minute || cfg.resyncInterval() != 0 {
-			t.Errorf("%q: dispatch = %d, %s, resync %s", y, n, b, cfg.resyncInterval())
+		if n, b := cfg.dispatch(); n != 0 || b != 10*time.Minute || cfg.ignoredResyncInterval() {
+			t.Errorf("%q: dispatch = %d, %s, resync ignored %v", y, n, b, cfg.ignoredResyncInterval())
 		}
 	}
 }
@@ -65,8 +67,6 @@ func TestRuntimeDispatchRefused(t *testing.T) {
 		"runtime:\n  dispatch: {max-concurrent: -1}\n":         "runtime.dispatch.max-concurrent must be > 0",
 		"runtime:\n  dispatch: {backstop-interval: soon}\n":    "runtime.dispatch.backstop-interval",
 		"runtime:\n  dispatch: {backstop-interval: \"-1m\"}\n": "runtime.dispatch.backstop-interval",
-		"runtime:\n  dispatch: {resync-interval: never}\n":     "runtime.dispatch.resync-interval",
-		"runtime:\n  dispatch: {resync-interval: 0s}\n":        "runtime.dispatch.resync-interval",
 	} {
 		cfg, err := parseServeConfig([]byte(y))
 		if err != nil {
@@ -78,82 +78,48 @@ func TestRuntimeDispatchRefused(t *testing.T) {
 	}
 }
 
-// The deprecated block is read as its project's requisitioner block: the
-// same fields, less the project and the wake and escalation fallbacks.
-func TestLegacyRequisitionerMapsToItsProjectsBlock(t *testing.T) {
-	cfg, err := parseServeConfig([]byte(`
-runtime:
-  requisitioner:
-    role: jam-go
-    project: donuts
-    max-concurrent: 3
-    poll-interval: 45s
-    connection: gh-don
-    pull-requests: gh-prs
-    wake-poll-interval: 1m
-    escalation-poll-interval: 2m
-    github:
-      repo: " acme/board "
-      states: {ready: r, in-progress: p, in-review: v, needs-input: n, blocked: b}
-`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := legacyRequisitioner(cfg.Runtime.Requisitioner, "con_tracker", "con_prs")
-	want := jam.ProjectRequisitioner{
-		Role: "jam-go", MaxConcurrent: 3, PollInterval: 45 * time.Second,
-		Connection: "con_tracker", PullRequests: "con_prs",
-		GitHub: &kit.GitHubTracker{Repo: "acme/board", States: kit.StateMap{Ready: "r", InProgress: "p", InReview: "v", NeedsInput: "n", Blocked: "b"}},
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("got %+v\nwant %+v", got, want)
-	}
-	if got.GitHub == cfg.Runtime.Requisitioner.GitHub {
-		t.Error("the tracker block is shared, not copied")
-	}
-
-	// A GitHub block's own poll-interval is the fallback, as before; a
-	// Linear block's stays unread.
-	dc := &requisitionerConfig{Role: "r", MaxConcurrent: 1, GitHub: &kit.GitHubTracker{Repo: "a/b", PollInterval: "1m"}}
-	if r := legacyRequisitioner(dc, "c", ""); r.PollInterval != time.Minute {
-		t.Errorf("github poll = %s", r.PollInterval)
-	}
-	dc = &requisitionerConfig{Role: "r", MaxConcurrent: 1, Linear: &kit.LinearTracker{Team: "T", PollInterval: "1m"}}
-	if r := legacyRequisitioner(dc, "c", ""); r.PollInterval != 0 || r.Poll() != jam.DefaultRequisitionerPoll || r.Linear.Team != "T" {
-		t.Errorf("linear = %+v", r)
+// Serve ignores runtime.dispatch.resync-interval, whatever it holds: no
+// tracker adapter resyncs any longer.
+func TestRuntimeDispatchResyncIntervalIgnored(t *testing.T) {
+	for _, v := range []string{"6h", "never", "0s"} {
+		cfg, err := parseServeConfig([]byte("runtime:\n  dispatch: {resync-interval: " + v + "}\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cfg.validateDispatch(); err != nil || !cfg.ignoredResyncInterval() {
+			t.Errorf("%q: validateDispatch = %v, ignored %v; want it ignored", v, err, cfg.ignoredResyncInterval())
+		}
 	}
 }
 
-// Serve refuses the deprecated block when its project's project.yml sets a
-// requisitioner block too (the project defaults to default).
-func TestLegacyRequisitionerRefusedBesideAProjectBlock(t *testing.T) {
-	block := &jam.ProjectRequisitioner{Role: "jam-go", MaxConcurrent: 1}
-	st := fakeProjects{projects: map[string]jam.Project{
-		"donuts":           {Name: "donuts", Requisitioner: block},
-		"plain":            {Name: "plain"},
-		jam.DefaultProject: {Name: jam.DefaultProject, Requisitioner: block},
-	}}
-	if err := checkLegacyRequisitioner(st, nil); err != nil {
-		t.Errorf("no legacy block: %v", err)
+// Serve warns that it ignores runtime.dispatch.resync-interval.
+func TestServeWarnsOnResyncInterval(t *testing.T) {
+	cfg := filepath.Join(t.TempDir(), "jam.yml")
+	// No store-postgres: serve fails right after the warning.
+	if err := os.WriteFile(cfg, []byte("runtime:\n  dispatch: {resync-interval: 6h}\n"), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	for project, want := range map[string]string{
-		"donuts": `runtime.requisitioner: project "donuts" sets its own requisitioner; remove one`,
-		"":       `runtime.requisitioner: project "default" sets its own requisitioner; remove one`,
-		"plain":  "",
-		"absent": "",
-	} {
-		err := checkLegacyRequisitioner(st, &requisitionerConfig{Project: project})
-		if got := ""; err != nil {
-			got = err.Error()
-			if got != want {
-				t.Errorf("project %q: %q, want %q", project, got, want)
-			}
-		} else if want != "" {
-			t.Errorf("project %q: no error, want %q", project, want)
-		}
+	var out, errb bytes.Buffer
+	if code := run([]string{"serve", "--config", cfg}, os.Getenv, &out, &errb); code == 0 {
+		t.Fatal("a config with no store-postgres must fail")
 	}
-	if w := legacyRequisitionerWarning(&requisitionerConfig{}); !strings.Contains(w, `project "default"'s requisitioner block`) || !strings.Contains(w, "projects/default/project.yml") {
-		t.Errorf("warning = %q", w)
+	if !strings.Contains(errb.String(), "jam: warning: ignoring runtime.dispatch.resync-interval") {
+		t.Errorf("stderr = %q; want the resync-interval warning", errb.String())
+	}
+}
+
+// Serve refuses to start with runtime.requisitioner.
+func TestServeRefusesRuntimeRequisitioner(t *testing.T) {
+	cfg := filepath.Join(t.TempDir(), "jam.yml")
+	if err := os.WriteFile(cfg, []byte("runtime:\n  requisitioner:\n    role: r\n    max-concurrent: 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out, errb bytes.Buffer
+	if code := run([]string{"serve", "--config", cfg}, os.Getenv, &out, &errb); code == 0 {
+		t.Fatal("serve started with runtime.requisitioner")
+	}
+	if !strings.Contains(errb.String(), "runtime.requisitioner was removed") {
+		t.Errorf("stderr = %q; want the refusal", errb.String())
 	}
 }
 
@@ -166,8 +132,8 @@ func TestTrackerLookup(t *testing.T) {
 	conn := jam.Connection{ID: ident.ID("con_1"), Kind: "linear", Name: "lin"}
 	hooked := conn
 	hooked.WebhookCred = "hook"
-	a := projectTracker{project: "pid_a", conn: conn, config: jam.ProjectRequisitioner{Role: "ic", MaxConcurrent: 3, Connection: conn.ID, Linear: &kit.LinearTracker{Team: "A"}}}
-	b := projectTracker{project: "pid_b", conn: hooked, config: jam.ProjectRequisitioner{Role: "worker", MaxConcurrent: 2, PollInterval: time.Minute, Connection: conn.ID, Linear: &kit.LinearTracker{Team: "B"}}}
+	a := projectTracker{project: "pid_a", conn: conn, config: jam.ProjectRequisitioner{Role: "ic", MaxConcurrent: 3, Connection: conn.ID, Linear: &tracker.Linear{Team: "A"}}}
+	b := projectTracker{project: "pid_b", conn: hooked, config: jam.ProjectRequisitioner{Role: "worker", MaxConcurrent: 2, PollInterval: time.Minute, Connection: conn.ID, Linear: &tracker.Linear{Team: "B"}}}
 	other := projectTracker{project: "pid_c", conn: jam.Connection{ID: "con_2"}}
 	l.set(b)
 	l.set(a)

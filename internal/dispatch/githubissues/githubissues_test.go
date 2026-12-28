@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
-	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/logging"
+	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 // rtFunc is a fake http.RoundTripper returning canned responses per request.
@@ -36,8 +36,8 @@ func (rt router) RoundTrip(r *http.Request) (*http.Response, error) {
 	return jsonResp(404, `{"message":"not found"}`), nil
 }
 
-func testStates() kit.StateMap {
-	return kit.StateMap{
+func testStates() tracker.StateMap {
+	return tracker.StateMap{
 		Ready: "status:ready", InProgress: "status:in-progress",
 		InReview: "status:in-review", NeedsInput: "status:needs-input",
 		Blocked: "status:blocked",

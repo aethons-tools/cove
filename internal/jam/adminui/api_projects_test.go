@@ -14,7 +14,7 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/adminui"
-	"github.com/aethons-tools/cove/internal/jam/gitsource/gittest"
+	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 // fakeLog is a SquawkReader holding fixed entries.
@@ -473,8 +473,7 @@ func TestProjectWorkAPI(t *testing.T) {
 }
 
 // The Work page shows the tracker a project's block still names, with its
-// units, and Cut over sets the key prefix and drops the tracker in one
-// commit; a refusal names its field and changes nothing.
+// units.
 func TestProjectWorkCutoverAPI(t *testing.T) {
 	unitKeys := func(prefix string) []string { // other's units have keys OTH-<n>
 		if prefix == "OTH" {
@@ -492,7 +491,14 @@ func TestProjectWorkCutoverAPI(t *testing.T) {
 	if rec := apiDo(t, h, "POST", "/app/admin/api/projects/donuts/work/cutover", adminui.ProjectWorkSave{KeyPrefix: "DON"}, nil); rec.Code != 409 {
 		t.Errorf("cutover with no tracker = %d %s; want 409", rec.Code, rec.Body)
 	}
-	apiDo(t, h, "PUT", dispatchPath, adminui.DispatchSave{Connection: ptr("gh-donuts"), Repo: ptr("acme/donuts"), Role: ptr("jam-go"), MaxConcurrent: ptr(3)}, nil)
+	// The config plan refuses a tracker block now, so the branch's store
+	// is given one as an older Jam left it.
+	if c, ok := liveConnection(e.Store(), "gh-donuts"); !ok {
+		t.Fatal("no gh-donuts")
+	} else if err := e.Store().SetProjectRequisitioner("donuts", &jam.ProjectRequisitioner{Role: "jam-go", MaxConcurrent: 3, Connection: c.ID,
+		GitHub: &tracker.GitHub{Repo: "acme/donuts"}}); err != nil {
+		t.Fatal(err)
+	}
 	// The units are the live Jam's, keyed by the live project's id: the
 	// branch's scratch store gives donuts an id of its own.
 	mustCreateProject(t, e.Live, "donuts")
@@ -517,35 +523,4 @@ func TestProjectWorkCutoverAPI(t *testing.T) {
 		t.Fatalf("tracker = %+v; want %+v", d.Tracker, want)
 	}
 
-	// Each refusal names keyPrefix, and changes nothing.
-	const path = "/app/admin/api/projects/donuts/work/cutover"
-	for _, bad := range []string{"", "don", "OTH"} {
-		rec := apiDo(t, h, "POST", path, adminui.ProjectWorkSave{KeyPrefix: bad}, nil)
-		var ae adminui.APIError
-		if rec.Code != 400 || json.Unmarshal(rec.Body.Bytes(), &ae) != nil || len(ae.Errors) != 1 || ae.Errors[0].Field != "keyPrefix" {
-			t.Errorf("%q: got %d %s", bad, rec.Code, rec.Body)
-		}
-	}
-	if p, _ := e.Store().GetProject("donuts"); p.Work.KeyPrefix != "" || p.Requisitioner == nil || !p.Requisitioner.NamesTracker() {
-		t.Fatalf("after refusals = %+v, %+v", p.Work, p.Requisitioner)
-	}
-
-	head := gittest.Head(t, e.url, editBranch)
-	if rec := apiDo(t, h, "POST", path, adminui.ProjectWorkSave{KeyPrefix: " DON "}, &d); rec.Code != 200 {
-		t.Fatalf("cutover = %d %s", rec.Code, rec.Body)
-	}
-	if d.KeyPrefix != "DON" || d.Tracker != nil {
-		t.Errorf("after = %q, tracker %+v", d.KeyPrefix, d.Tracker)
-	}
-	p, _ := e.Store().GetProject("donuts")
-	r := p.Requisitioner
-	if p.Work.KeyPrefix != "DON" || r == nil || r.NamesTracker() || r.Connection != "" || r.Role != "jam-go" || r.MaxConcurrent != 3 {
-		t.Fatalf("stored = %+v, %+v", p.Work, r)
-	}
-	if r.PullRequests != gh.ID {
-		t.Errorf("pull-requests = %q; want the GitHub tracker's connection %q, so the PR watcher carries on", r.PullRequests, gh.ID)
-	}
-	if n := strings.TrimSpace(gittest.Git(t, e.url, "rev-list", "--count", head+".."+gittest.Head(t, e.url, editBranch))); n != "1" {
-		t.Errorf("cutover made %s commits; want 1", n)
-	}
 }

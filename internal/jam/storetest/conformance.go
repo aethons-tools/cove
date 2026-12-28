@@ -16,7 +16,7 @@ import (
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/assistantspec"
 	"github.com/aethons-tools/cove/internal/jam/sessionctx"
-	"github.com/aethons-tools/cove/internal/kit"
+	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 // RunConformance exercises the full jam.Store contract. newStore must return
@@ -830,7 +830,7 @@ func RunConformance(t *testing.T, newStore func(t *testing.T) jam.Store) {
 		}
 		// a requisitioner block set + removed round-trips through GetProject
 		req := &jam.ProjectRequisitioner{Role: "coder", MaxConcurrent: 2, PollInterval: time.Minute, Connection: "con_x",
-			Linear: &kit.LinearTracker{Team: "ACME", States: kit.StateMap{Ready: "Todo"}}}
+			Linear: &tracker.Linear{Team: "ACME", States: tracker.StateMap{Ready: "Todo"}}}
 		if err := s.SetProjectRequisitioner("acme", req); err != nil {
 			t.Fatalf("SetProjectRequisitioner: %v", err)
 		}

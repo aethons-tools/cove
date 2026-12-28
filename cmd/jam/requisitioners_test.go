@@ -17,7 +17,6 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam"
-	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/tracker"
 	"github.com/aethons-tools/cove/internal/unitsync"
@@ -401,7 +400,7 @@ func (f *reqFixture) poll(t *testing.T, project string) {
 }
 
 func linearBlock(role, team string, max int) *jam.ProjectRequisitioner {
-	return &jam.ProjectRequisitioner{Role: role, MaxConcurrent: max, Connection: ident.ID("con_lin"), Linear: &kit.LinearTracker{Team: team}}
+	return &jam.ProjectRequisitioner{Role: role, MaxConcurrent: max, Connection: ident.ID("con_lin"), Linear: &tracker.Linear{Team: team}}
 }
 
 // Two projects with blocks on different Linear teams each raise their own
@@ -695,32 +694,6 @@ func TestRequisitionersTrackerThatDoesNotOpen(t *testing.T) {
 	}
 }
 
-// The deprecated runtime.requisitioner block runs through the same path, on
-// the tracker serve opened for it, beside the project.yml blocks.
-func TestRequisitionersRunTheLegacyBlock(t *testing.T) {
-	f := newReqFixture(t)
-	legacy := f.project(t, "legacy", "worker")
-	bravo := f.project(t, "bravo", "b-worker")
-	f.block(t, "bravo", linearBlock("b-worker", "BRV", 2))
-	trk := &fakeTracker{scopes: []string{"LEG"}}
-	trk.ready("LEG-1")
-	f.set.legacy = &projectTracker{project: legacy, config: *linearBlock("worker", "LEG", 3), conn: jam.Connection{ID: "con_lin", Name: "con_lin", Kind: "linear"}, tracker: trk}
-	f.reconcile(t)
-	if !slices.Equal(f.opens, []string{"BRV"}) {
-		t.Errorf("opens = %v: the legacy tracker is serve's", f.opens)
-	}
-	f.poll(t, legacy)
-	if r := f.raiser.raised(); len(r) != 1 || r[0].Project != legacy || r[0].Role != "worker" || r[0].Unit != "LEG-1" {
-		t.Errorf("raised %+v", r)
-	}
-	if pol, ok := f.set.Policy(legacy, "worker"); !ok || pol.MaxEphemeral != 3 {
-		t.Errorf("legacy fallback = %+v, %v", pol, ok)
-	}
-	if _, ok := f.set.running[bravo]; !ok {
-		t.Error("the project.yml block doesn't run beside it")
-	}
-}
-
 // A changed poll-interval restarts the project's tracker relay on the same
 // tracker, the old one first; a role or pull-requests change doesn't (the
 // PR watcher is the connection's adapter's).
@@ -845,7 +818,7 @@ func (s byNameStore) ListInstances() []jam.Instance {
 // reqConfig is a config tree: project donuts with role jam-go, the
 // requisitioner block block (none when ""), and a Linear connection.
 func reqConfig(block string) map[string]string {
-	project := "kind: project\nversion: 1\n"
+	project := "kind: project\nversion: 1\nwork: {key-prefix: DON}\n"
 	if block != "" {
 		project += "requisitioner:\n" + block
 	}
@@ -858,10 +831,6 @@ func reqConfig(block string) map[string]string {
 
 const donBlock = `  role: jam-go
   max-concurrent: 3
-  connection: linear-don
-  linear:
-    team: DON
-    states: {ready: Todo, in-progress: In Progress, in-review: In Review, done: Done, needs-input: Needs Input, blocked: Blocked}
 `
 
 // applyFiles applies the config tree files to f's store, as config-follow
@@ -878,8 +847,8 @@ func (f *reqFixture) applyFiles(t *testing.T, files map[string]string) {
 
 // stoppedClaimingNothing checks project's Requisitioner was stopped: its
 // run ended, and a pass on what was its run context claims none of its
-// ready units, key among them.
-func (f *reqFixture) stoppedClaimingNothing(t *testing.T, project string, d *dispatcher.Units, key string) {
+// ready units, a new one among them.
+func (f *reqFixture) stoppedClaimingNothing(t *testing.T, project string, d *dispatcher.Units) {
 	t.Helper()
 	if r := f.set.running[project]; r != nil && r.disp != nil {
 		t.Fatal("its Requisitioner still runs")
@@ -888,7 +857,7 @@ func (f *reqFixture) stoppedClaimingNothing(t *testing.T, project string, d *dis
 	if ctx.Err() == nil {
 		t.Fatal("its Requisitioner's run didn't end")
 	}
-	f.readyUnit(t, project, key)
+	f.readyUnit(t, project)
 	before := len(f.raiser.raised())
 	d.Pass(ctx)
 	if r := f.raiser.raised(); len(r) != before {
@@ -896,22 +865,16 @@ func (f *reqFixture) stoppedClaimingNothing(t *testing.T, project string, d *dis
 	}
 	for _, u := range f.units.List(jam.UnitFilter{Project: ident.ID(project)}) {
 		if u.Claim != nil {
-			t.Errorf("a stopped Requisitioner claimed %s", u.Ref.Key)
+			t.Errorf("a stopped Requisitioner claimed %s", u.Key())
 		}
 	}
 }
 
-// readyUnit puts a dispatch-labeled ready unit for key on con_lin in
-// project, as its adapter would.
-func (f *reqFixture) readyUnit(t *testing.T, project, key string) {
+// readyUnit makes an autonomous todo unit in project, DON-<n>.
+func (f *reqFixture) readyUnit(t *testing.T, project string) {
 	t.Helper()
-	u, err := f.units.CreateRef(t.Context(), ident.ID(project), &jam.UnitRef{Connection: "con_lin", Key: key}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ready, labels := jam.UnitReady, []string{"dispatch:go"}
-	obs := jam.IssueObservedData{Updated: time.Now(), Status: &ready, Labels: &labels}
-	if _, err := f.units.Append(t.Context(), u.ID, jam.NewUnitEvent("con_lin", time.Now(), obs)); err != nil {
+	f.units.KeyPrefixes(func(ident.ID) (string, bool) { return "DON", true })
+	if _, err := f.units.Create(t.Context(), ident.ID(project), jam.UnitFields{Title: "ready", Lane: jam.LaneAutonomous, Status: jam.UnitTodo}, "user:ann"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -935,7 +898,7 @@ func TestRequisitionersStopWhenConfigRemovesTheProject(t *testing.T) {
 	if p, ok := f.st.GetProject(project); ok && p.Status != jam.StatusRemoved {
 		t.Fatalf("donuts wasn't removed: %+v", p)
 	}
-	f.stoppedClaimingNothing(t, project, d, "DON-1")
+	f.stoppedClaimingNothing(t, project, d)
 }
 
 // A config that removes only the project's requisitioner block stops its
@@ -951,57 +914,7 @@ func TestRequisitionersStopWhenConfigRemovesTheBlock(t *testing.T) {
 	}
 	d := r.disp
 	f.applyFiles(t, reqConfig(""))
-	f.stoppedClaimingNothing(t, project, d, "DON-1")
-}
-
-// The deprecated runtime.requisitioner block (whose project's config holds
-// none) stops when a config removes its project, or the role it raises;
-// it runs again when the role is back.
-func TestRequisitionersStopTheLegacyBlockWithItsProjectOrRole(t *testing.T) {
-	for _, c := range []struct {
-		name   string
-		remove []string
-	}{
-		{"project", []string{"projects/donuts/project.yml", "projects/donuts/roles/jam-go.yml"}},
-		{"role", []string{"projects/donuts/roles/jam-go.yml"}},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			f := newReqFixture(t)
-			f.applyFiles(t, reqConfig(""))
-			id, _ := jam.ProjectIDOf(f.st, "donuts")
-			project := string(id)
-			trk := &fakeTracker{scopes: []string{"LEG"}}
-			f.set.legacy = &projectTracker{project: project, config: *linearBlock("jam-go", "LEG", 3), conn: jam.Connection{ID: "con_lin", Name: "con_lin", Kind: "linear"}, tracker: trk}
-			f.reconcile(t)
-			r := f.set.running[project]
-			if r == nil || r.disp == nil {
-				t.Fatal("the legacy block's Requisitioner doesn't run")
-			}
-			d := r.disp
-			trk.ready("LEG-1")
-
-			files := reqConfig("")
-			for _, p := range c.remove {
-				delete(files, p)
-			}
-			f.applyFiles(t, files)
-			f.stoppedClaimingNothing(t, project, d, "LEG-1")
-			if _, ok := f.set.Policy(project, "jam-go"); ok {
-				t.Error("a stopped block keeps its fallback")
-			}
-			if c.name != "role" {
-				return
-			}
-			f.applyFiles(t, reqConfig(""))
-			if r := f.set.running[project]; r == nil || r.disp == nil {
-				t.Fatal("the legacy block doesn't run again with its role back")
-			}
-			f.poll(t, project)
-			if m := trk.moves(); !slices.Equal(m, []string{"LEG-1 in-progress"}) {
-				t.Errorf("moves = %q", m)
-			}
-		})
-	}
+	f.stoppedClaimingNothing(t, project, d)
 }
 
 type fakeChannelLog map[ident.ID][]intercom.Squawk

@@ -73,43 +73,6 @@ func newRosterPolicy(store roleReader, fallback allocator.PolicySource) rosterPo
 	return rosterPolicy{store: store, fallback: fallback}
 }
 
-// projectCreator is the slice of jam.Store resolveRequisitionerProject uses.
-type projectCreator interface {
-	GetProject(ref string) (jam.Project, bool)
-	CreateProject(name string) error
-}
-
-// resolveRequisitionerProject is the Requisitioner's project as its id —
-// stable across a rename while serve runs — creating the default project if
-// the config names it (or none) and it doesn't exist yet. A named project
-// that doesn't exist stays as named (its raises fail until it is created).
-func resolveRequisitionerProject(st projectCreator, dc *requisitionerConfig, log *slog.Logger) string {
-	name := requisitionerProject(dc)
-	if _, ok := st.GetProject(name); !ok && name == jam.DefaultProject {
-		if err := st.CreateProject(name); err != nil && log != nil {
-			log.Warn("requisitioner: creating the default project failed", "err", err.Error())
-		}
-	}
-	if id, ok := jam.ProjectIDOf(st, name); ok {
-		return string(id)
-	}
-	if log != nil {
-		log.Warn("requisitioner: its project doesn't exist; raises fail until it is created", "project", name)
-	}
-	return name
-}
-
-// requisitionerProject is the Requisitioner's project by name, normalized
-// ("" is jam.DefaultProject): it keys the fallback policy. Ledger streams are
-// keyed by the project's id either way (the Allocator's project key), so a
-// grant by name and a release by the instance's id meet on one stream.
-func requisitionerProject(dc *requisitionerConfig) string {
-	if dc.Project == "" {
-		return jam.DefaultProject
-	}
-	return dc.Project
-}
-
 // personalAllocator adapts *allocator.Allocator to jam.SessionAllocator (Jam
 // does not import allocator): a personal grant is a SessionPersonal request owned
 // by the requester, and the allocator's no-ledger error becomes

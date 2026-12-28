@@ -15,7 +15,7 @@ import (
 	"github.com/aethons-tools/cove/internal/codehost"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
-	"github.com/aethons-tools/cove/internal/kit"
+	"github.com/aethons-tools/cove/internal/tracker"
 	"github.com/aethons-tools/cove/internal/tracker/trackertest"
 )
 
@@ -112,7 +112,7 @@ func (k *watcherKit) started() int {
 // repo, which reads its pull requests too while it names no pull-requests.
 func githubBlock(project string) projectTracker {
 	return projectTracker{project: project, conn: jam.Connection{ID: "con_repo", Name: "repo", Kind: "github"},
-		config: jam.ProjectRequisitioner{Role: "impl", Connection: "con_repo", GitHub: &kit.GitHubTracker{Repo: "acme/app"}}, tracker: &fakeTracker{}}
+		config: jam.ProjectRequisitioner{Role: "impl", Connection: "con_repo", GitHub: &tracker.GitHub{Repo: "acme/app"}}, tracker: &fakeTracker{}}
 }
 
 // prsBlock is project's block that reads pull requests with connection
@@ -131,7 +131,7 @@ func TestPRWatcherSetFollowsBlocks(t *testing.T) {
 		k.stopOnCleanup(t)
 		repo := githubBlock("pid_r")
 		lin := prsBlock("pid_a", "con_gh")
-		lin.conn, lin.config.Connection, lin.config.Linear = jam.Connection{ID: "con_lin", Name: "lin", Kind: "linear"}, "con_lin", &kit.LinearTracker{Team: "ACME"}
+		lin.conn, lin.config.Connection, lin.config.Linear = jam.Connection{ID: "con_lin", Name: "lin", Kind: "linear"}, "con_lin", &tracker.Linear{Team: "ACME"}
 		k.reconcile(t, repo, lin)
 		by := k.byConn()
 		if k.started() != 2 || !slices.Equal(k.opened, []string{"gh", "repo"}) {
@@ -236,7 +236,7 @@ func TestPRWatcherSetGitLab(t *testing.T) {
 		k := newWatcherKit(jam.Connection{ID: "con_gl", Name: "gl", Kind: "gitlab"}, jam.Connection{ID: "con_gl2", Name: "gl2", Kind: "gitlab"})
 		k.stopOnCleanup(t)
 		board := projectTracker{project: "pid_b", conn: jam.Connection{ID: "con_gl", Name: "gl", Kind: "gitlab"},
-			config: jam.ProjectRequisitioner{Role: "impl", Connection: "con_gl", GitLab: &kit.GitLabTracker{URL: "https://gitlab.example.com", Project: "acme/board"}}, tracker: &fakeTracker{}}
+			config: jam.ProjectRequisitioner{Role: "impl", Connection: "con_gl", GitLab: &tracker.GitLab{URL: "https://gitlab.example.com", Project: "acme/board"}}, tracker: &fakeTracker{}}
 		k.reconcile(t, board, prsBlock("pid_a", "con_gl2"))
 		by := k.byConn()
 		if r, ok := by["gl"].prs.(mrReader); !ok || r.WebURL() != "https://gitlab.example.com" || !slices.Equal(by["gl"].projects(), []ident.ID{"pid_b"}) {
