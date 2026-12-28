@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, createEvent, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
 import type { TreeNode } from "../../api/tree";
@@ -32,6 +32,28 @@ function cursorInCell(text: string) {
   (document.querySelector(".book-editor-doc .ProseMirror") as HTMLElement).focus();
   window.getSelection()!.setBaseAndExtent(node, 0, node, 0);
   act(() => { document.dispatchEvent(new Event("selectionchange")); });
+}
+
+// The tree's rows: a page's link and a heading.
+const link = (name: string) => within(screen.getByRole("navigation", { name: "Pages" })).getByRole("link", { name });
+const heading = (name: string) => within(screen.getByRole("navigation", { name: "Pages" })).getByText(name);
+
+// drag drags the row of from onto the row of to, landing before it, after it
+// or into it by the pointer's height on a row 20px high; it says whether the
+// row took the drop.
+function drag(from: HTMLElement, to: HTMLElement, where: "before" | "after" | "into"): boolean {
+  const src = from.closest(".book-tree-row")!;
+  const dst = to.closest(".book-tree-row") as HTMLElement;
+  dst.getBoundingClientRect = () => ({ top: 0, height: 20, bottom: 20, left: 0, right: 200, width: 200, x: 0, y: 0, toJSON: () => ({}) });
+  const clientY = { before: 2, into: 10, after: 18 }[where];
+  const dataTransfer = { setData: () => {}, effectAllowed: "", dropEffect: "" };
+  fireEvent.dragStart(src, { dataTransfer });
+  // jsdom's drag events carry no pointer: the height is set on each.
+  const at = (e: Event) => Object.defineProperty(e, "clientY", { value: clientY });
+  const took = !fireEvent(dst, at(createEvent.dragOver(dst, { dataTransfer })));
+  fireEvent(dst, at(createEvent.drop(dst, { dataTransfer })));
+  fireEvent.dragEnd(src, { dataTransfer });
+  return took;
 }
 
 const ids = (n: TreeNode, out: string[] = []): string[] => {
@@ -485,5 +507,107 @@ describe("editing a spec on a tree project", () => {
     await user.click(await panel().findByRole("button", { name: "Keep the page as shown" }));
     expect(await panel().findByRole("alert")).toHaveTextContent(/no such page/);
     expect(posted).toHaveLength(0);
+  });
+  it("moves pages and folders from their menus, with the nav edit", async () => {
+    let nav: unknown;
+    const { posted } = serveTree({
+      request: () => request(nav ? { version: 4, edits: [{ op: "nav", book: "help", nav }] } : {}),
+      answer: (_, body) => {
+        nav = body.edits?.[0]?.nav ?? nav;
+        return undefined;
+      },
+    });
+    const user = userEvent.setup();
+    open(url);
+    await startEditing(user);
+    const moves = async (menu: string, item: string) => {
+      await user.click(screen.getByRole("button", { name: menu }));
+      await user.click(await screen.findByRole("menuitem", { name: item }));
+    };
+    // Start is first: it moves only down.
+    await user.click(screen.getByRole("button", { name: "Page menu: Start" }));
+    expect(await screen.findByRole("menuitem", { name: "Move up" })).toBeDisabled();
+    await user.click(screen.getByRole("menuitem", { name: "Move down" }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]!.body).toEqual({ version: 3, ops: [], edits: [{ op: "nav", book: "help", nav: [{ title: "Usage", children: [{ page: "p3" }] }, { page: "p2" }] }] });
+    await moves("Folder menu: Usage", "Move down");
+    await waitFor(() => expect(posted).toHaveLength(2));
+    expect(posted[1]!.body).toEqual({ version: 4, ops: [], edits: [{ op: "nav", book: "help", nav: [{ page: "p2" }, { title: "Usage", children: [{ page: "p3" }] }] }] });
+    // Move to… puts Books at the top level, last.
+    await moves("Page menu: Books", "Move to…");
+    const dialog = within(await screen.findByRole("dialog", { name: "Move to" }));
+    expect(dialog.getByRole("button", { name: "Usage" })).toBeInTheDocument();
+    await user.click(dialog.getByRole("button", { name: "Top level" }));
+    await waitFor(() => expect(posted).toHaveLength(3));
+    expect((posted[2]!.body as BookRequestEdit).edits).toEqual([{ op: "nav", book: "help", nav: [{ page: "p2" }, { title: "Usage", children: [] }, { page: "p3" }] }]);
+  });
+
+  it("lists a page from Other pages in a folder by Move to…", async () => {
+    const { posted } = serveTree({ request: request() });
+    const user = userEvent.setup();
+    open(url);
+    await startEditing(user);
+    await user.click(screen.getByRole("button", { name: "Page menu: New page" }));
+    expect(await screen.findByRole("menuitem", { name: "Move down" })).toBeDisabled();
+    await user.click(screen.getByRole("menuitem", { name: "Move to…" }));
+    await user.click(within(await screen.findByRole("dialog", { name: "Move to" })).getByRole("button", { name: "Usage" }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect((posted[0]!.body as BookRequestEdit).edits).toEqual([{ op: "nav", book: "help", nav: [{ page: "p2" }, { title: "Usage", children: [{ page: "p3" }, { page: "p9" }] }] }]);
+  });
+
+  it("moves by dragging, and the tree shows the request's nav after", async () => {
+    let nav: unknown;
+    const { posted } = serveTree({
+      request: () => request(nav ? { version: 4, edits: [{ op: "nav", book: "help", nav }] } : {}),
+      answer: (_, body) => {
+        nav = body.edits?.[0]?.nav ?? nav;
+        return undefined;
+      },
+    });
+    const user = userEvent.setup();
+    open(url);
+    await startEditing(user);
+    // Start into Usage, after Books.
+    drag(link("Start"), heading("Usage"), "into");
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]!.body).toEqual({ version: 3, ops: [], edits: [{ op: "nav", book: "help", nav: [{ title: "Usage", children: [{ page: "p3" }, { page: "p2" }] }] }] });
+    await waitFor(() => expect(link("Start").closest("li")!.parentElement!.closest("li")).toHaveTextContent("Usage"));
+    // Start out to the top level, before Usage; New page from Other pages after Books.
+    drag(link("Start"), heading("Usage"), "before");
+    await waitFor(() => expect(posted).toHaveLength(2));
+    expect((posted[1]!.body as BookRequestEdit).edits).toEqual([{ op: "nav", book: "help", nav: [{ page: "p2" }, { title: "Usage", children: [{ page: "p3" }] }] }]);
+    await waitFor(() => expect(link("Start").closest("li")!.parentElement!.closest("li")).toBeNull());
+    drag(link("New page"), link("Books"), "after");
+    await waitFor(() => expect(posted).toHaveLength(3));
+    expect((posted[2]!.body as BookRequestEdit).edits).toEqual([{ op: "nav", book: "help", nav: [{ page: "p2" }, { title: "Usage", children: [{ page: "p3" }, { page: "p9" }] }] }]);
+  });
+
+  it("moves a folder with its pages, and refuses a folder into itself or a folder under it", async () => {
+    const nav = [{ page: "p2" }, { title: "Usage", children: [{ page: "p3" }, { title: "Deep" }] }];
+    const { posted } = serveTree({ request: request({ edits: [{ op: "nav", book: "help", nav }] }) });
+    const user = userEvent.setup();
+    open(url);
+    await startEditing(user);
+    expect(drag(heading("Usage"), heading("Deep"), "into")).toBe(false);
+    expect(drag(heading("Usage"), heading("Usage"), "into")).toBe(false);
+    expect(heading("Usage").closest("li")!.className).not.toMatch(/drop-/);
+    expect(posted).toHaveLength(0);
+    // Move to… offers neither.
+    await user.click(screen.getByRole("button", { name: "Folder menu: Usage" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Move to…" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Move to" }));
+    expect(dialog.queryByRole("button", { name: "Usage" })).toBeNull();
+    expect(dialog.queryByRole("button", { name: "Deep" })).toBeNull();
+    await user.click(dialog.getByRole("button", { name: "Cancel" }));
+    drag(heading("Usage"), link("Start"), "before");
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect((posted[0]!.body as BookRequestEdit).edits).toEqual([{ op: "nav", book: "help", nav: [nav[1], nav[0]] }]);
+  });
+
+  it("drags nothing while not editing", async () => {
+    serveTree({ request: request() });
+    open(url);
+    await screen.findByLabelText("Spec state");
+    expect(within(screen.getByRole("navigation", { name: "Pages" })).getByRole("link", { name: "Start" }).closest("[draggable=true]")).toBeNull();
   });
 });

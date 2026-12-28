@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { TreeNode, TreePage } from "../../api/tree";
-import { newPath, newTreeSession, saveBody, treeImagePath, type TreeDraft, type TreeSession } from "./useTreeEdit";
+import { moveEdit, newPath, newTreeSession, saveBody, treeImagePath, type TreeDraft, type TreeSession } from "./useTreeEdit";
 
 const para = (id: string, t: string): TreeNode => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text: t }] });
 const doc = (...content: TreeNode[]): TreeNode => ({ type: "doc", content });
@@ -65,5 +65,22 @@ describe("newPath", () => {
   it("falls back for a title with no slug", () => {
     expect(newPath("", "!!", ".md", () => false)).toBe("page.md");
     expect(newPath("a", "…", "", () => false)).toBe("a/folder");
+  });
+});
+
+describe("moveEdit", () => {
+  const nav = [{ page: "p1" }, { page: "gone" }, { title: "Usage", children: [{ page: "p2" }] }];
+  const live = new Set(["p1", "p2", "p9"]);
+
+  it("is the book's whole nav with the move, without the pages not in the version", () => {
+    expect(moveEdit("help", { nav, live }, { at: [0] }, { parent: [2] })).toEqual({ op: "nav", book: "help", nav: [{ title: "Usage", children: [{ page: "p2" }, { page: "p1" }] }] });
+    expect(moveEdit("help", { nav, live, base: "abc" }, { entry: { page: "p9" } }, { parent: [], index: 0 })).toEqual({
+      op: "nav", book: "help", nav: [{ page: "p9" }, { page: "p1" }, { title: "Usage", children: [{ page: "p2" }] }], base: "abc",
+    });
+  });
+
+  it("is undefined for a folder into itself, or a move that changes nothing", () => {
+    expect(moveEdit("help", { nav, live }, { at: [2] }, { parent: [2] })).toBeUndefined();
+    expect(moveEdit("help", { nav, live }, { at: [0] }, { parent: [], index: 0 })).toBeUndefined();
   });
 });
