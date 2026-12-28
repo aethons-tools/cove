@@ -29,7 +29,7 @@ func TestHash(t *testing.T) {
 }
 
 func TestPageHash(t *testing.T) {
-	p := pg("p1", "a.md", doc(heading("n1", 1, "A")), Field{"k", "v"})
+	p := pg("p1", doc(heading("n1", 1, "A")), Field{"k", "v"})
 	h := PageHash(p)
 	if PageHash(clonePages(pagesOf(p))["p1"]) != h {
 		t.Error("a clone's hash differs")
@@ -37,7 +37,7 @@ func TestPageHash(t *testing.T) {
 	change := map[string]func(*Page){
 		"doc":   func(p *Page) { p.Doc.Content[0].Content[0].Text = "B" },
 		"front": func(p *Page) { p.Front[0].Value = "w" },
-		"path":  func(p *Page) { p.Path = "b.md" },
+		"book":  func(p *Page) { p.Book = "help" },
 	}
 	for name, f := range change {
 		c := clonePages(pagesOf(p))["p1"]
@@ -49,10 +49,23 @@ func TestPageHash(t *testing.T) {
 }
 
 func TestPageHashEmptyFrontIsNil(t *testing.T) {
-	a := pg("p1", "a.md", doc(heading("n1", 1, "A")))
+	a := pg("p1", doc(heading("n1", 1, "A")))
 	b := clonePages(pagesOf(a))["p1"]
 	a.Front, b.Front = []Field{}, nil
 	if PageHash(a) != PageHash(b) {
 		t.Error("an empty front hashes unlike a nil one")
+	}
+}
+
+// PathPageHash is the PageHash Jam gave a page while pages had paths: this
+// value is what that code answered for the page.
+func TestPathPageHash(t *testing.T) {
+	p := &Page{ID: "p1", Book: "help", Front: []Field{{"summary", "s"}},
+		Doc: NewNode(TypeDoc, nil, NewNode(TypeHeading, map[string]any{"id": "n1", "level": 1}, Text("Start")))}
+	if got := PathPageHash(p, "guides/start.md"); got != "503c70401d9a2169" {
+		t.Errorf("PathPageHash = %s; want 503c70401d9a2169", got)
+	}
+	if PathPageHash(p, "") == PageHash(p) {
+		t.Error("PathPageHash with no path is PageHash")
 	}
 }

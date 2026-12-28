@@ -35,7 +35,7 @@ func TestSpecBrief(t *testing.T) {
 
 func TestSpecBriefCaps(t *testing.T) {
 	f := newTreeFixture(t)
-	page := f.treePage("start.md")
+	page := f.treePage(treeStartID)
 	var edits []tree.Edit
 	for i := range 60 {
 		edits = append(edits, tree.Edit{Op: tree.OpInsert, Page: page.ID, After: "", Content: idPara(fmt.Sprintf("n%03d", i), fmt.Sprintf("Added %d.", i))})

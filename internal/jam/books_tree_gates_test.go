@@ -56,8 +56,8 @@ func refusal409(t *testing.T, err error) *BookRequestError {
 
 func TestTreeApproveRefusedOnCheckErrors(t *testing.T) {
 	f := newTreeFixture(t)
-	start := f.treePage("start.md")
-	hello := f.nodeOf("start.md", "Hello.")
+	start := f.treePage(treeStartID)
+	hello := f.nodeOf(treeStartID, "Hello.")
 	img := &tree.Node{Type: tree.TypeImage, Attrs: map[string]any{"id": "n900", "src": "x.png", "alt": ""}}
 	f.proposeSeven(tree.Edit{Op: tree.OpInsert, Page: start.ID, After: hello, Content: img})
 	_, err := f.approveSeven()
@@ -104,8 +104,8 @@ func TestTreeApproveRefusedUnchecked(t *testing.T) {
 
 func TestTreeApproveRefusedOnDeadLinks(t *testing.T) {
 	f := newTreeFixture(t)
-	start := f.treePage("start.md")
-	hello := f.nodeOf("start.md", "Hello.")
+	start := f.treePage(treeStartID)
+	hello := f.nodeOf(treeStartID, "Hello.")
 	link := &tree.Node{Type: tree.TypeParagraph, Attrs: map[string]any{"id": "n901"}, Content: []*tree.Node{
 		tree.Text("see "), {Type: tree.TypeText, Text: "it", Marks: []tree.Mark{{Type: tree.MarkLink, Attrs: map[string]any{"href": "page:p999"}}}},
 	}}

@@ -32,7 +32,6 @@ type pageRev struct {
 }
 
 var _ TreeStore = (*Mem)(nil)
-var _ FileLinksMigrator = (*Mem)(nil)
 
 func newMemTree() *memTree {
 	return &memTree{books: map[string]TreeBook{}, pages: map[string]tree.Page{}, history: map[string][]pageRev{},
@@ -130,7 +129,7 @@ func (m *Mem) TreePages(_ context.Context, project, folder string) ([]tree.Page,
 				out = append(out, copyTree(pg))
 			}
 		}
-		slices.SortFunc(out, func(a, b tree.Page) int { return cmp.Compare(a.Path, b.Path) })
+		slices.SortFunc(out, func(a, b tree.Page) int { return cmp.Compare(a.ID, b.ID) })
 		return out, nil
 	})
 }
@@ -267,7 +266,7 @@ func (m *Mem) PutBook(_ context.Context, project string, b TreeBook) error {
 	var pages []tree.Page
 	for _, pg := range p.tree.pages {
 		if pg.Book == b.Folder {
-			pages = append(pages, tree.Page{ID: pg.ID, Book: pg.Book, Path: pg.Path})
+			pages = append(pages, tree.Page{ID: pg.ID, Book: pg.Book})
 		}
 	}
 	if err := ValidateTree([]TreeBook{b}, pages, nil, nil); err != nil {
@@ -393,7 +392,7 @@ func (m *Mem) ApplyTree(_ context.Context, project, id string, pages []tree.Page
 	case !CanMove(r.State, Applied):
 		return TreeRequest{}, ErrState
 	}
-	if err := CheckLanding(p.tree.bookList(), p.tree.pageList(), pages, removed, files); err != nil {
+	if err := CheckLanding(p.tree.bookList(), pages, files); err != nil {
 		return TreeRequest{}, err
 	}
 	p.revision++
@@ -430,9 +429,8 @@ func (m *Mem) SetTreeCheck(_ context.Context, project string, findings []Finding
 	return nil
 }
 
-// bookList and pageList are the books and pages, unordered, for CheckLanding.
-func (t *memTree) bookList() []TreeBook  { return slices.Collect(maps.Values(t.books)) }
-func (t *memTree) pageList() []tree.Page { return slices.Collect(maps.Values(t.pages)) }
+// bookList is the books, unordered, for CheckLanding.
+func (t *memTree) bookList() []TreeBook { return slices.Collect(maps.Values(t.books)) }
 
 // setCheck stores the findings and each request's Check state.
 func (t *memTree) setCheck(findings []Finding, states map[string]status.Request) {
@@ -447,7 +445,7 @@ func (t *memTree) setCheck(findings []Finding, states map[string]status.Request)
 }
 
 // SwitchToTree implements TreeStore.
-func (m *Mem) SwitchToTree(_ context.Context, project string, books []TreeBook, pages []tree.Page, files []File, requests []TreeRequest) error {
+func (m *Mem) SwitchToTree(_ context.Context, project string, books []TreeBook, pages []tree.Page, files []File, requests []TreeRequest, aliases []PageAlias) error {
 	if err := ValidateTree(books, pages, files, requests); err != nil {
 		return err
 	}
@@ -478,6 +476,7 @@ func (m *Mem) SwitchToTree(_ context.Context, project string, books []TreeBook, 
 		t.requests[r.ID] = copyTree(r)
 	}
 	p.model, p.tree, p.revision = ModelTree, t, 1
+	p.aliases = slices.Clone(aliases)
 	p.nextID = max(p.nextID, MaxTreeID(pages, requests)+1, 1)
 	return nil
 }
@@ -489,24 +488,6 @@ func copyTree[T any](v T) T {
 	return out
 }
 
-// FillPageAliases fills the project's aliases from its pages as they are,
-// as the migration that makes book_page_aliases fills it on Postgres, for
-// tests of what reads them. It replaces any the project had.
-func (m *Mem) FillPageAliases(project string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	p, err := m.treeProject(project)
-	if err != nil {
-		return err
-	}
-	var out []PageAlias
-	for _, pg := range p.tree.pages {
-		out = append(out, PageAlias{Folder: pg.Book, Path: strings.TrimSuffix(pg.Path, ".md"), Label: pg.Label, Page: pg.ID})
-	}
-	p.aliases = out
-	return nil
-}
-
 // PageAlias implements TreeStore.
 func (m *Mem) PageAlias(_ context.Context, project, folder, path string) (string, error) {
 	return m.pageAlias(project, func(a PageAlias) bool { return a.Folder == folder && a.Path == path })
@@ -515,6 +496,20 @@ func (m *Mem) PageAlias(_ context.Context, project, folder, path string) (string
 // PageAliasByLabel implements TreeStore.
 func (m *Mem) PageAliasByLabel(_ context.Context, project, label string) (string, error) {
 	return m.pageAlias(project, func(a PageAlias) bool { return a.Label == label })
+}
+
+// PageAliases implements TreeStore.
+func (m *Mem) PageAliases(_ context.Context, project string) ([]PageAlias, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []PageAlias
+	if p := m.projects[project]; p != nil {
+		out = slices.Clone(p.aliases)
+	}
+	slices.SortFunc(out, func(a, b PageAlias) int {
+		return cmp.Or(strings.Compare(a.Page, b.Page), strings.Compare(a.Folder, b.Folder), strings.Compare(a.Path, b.Path))
+	})
+	return out, nil
 }
 
 // pageAlias is the first page id, by byte, of the project's aliases that match.
@@ -533,64 +528,4 @@ func (m *Mem) pageAlias(project string, match func(PageAlias) bool) (string, err
 		return "", ErrNotFound
 	}
 	return slices.Min(ids), nil
-}
-
-// MarkFileLinksPageRelative marks the project's tree as stored before
-// COV-1080, its file links read from their page's folder, as the migration
-// that adds book_sets.page_relative_file_links marks every tree project on
-// Postgres, for tests of MoveFileLinksToRoot.
-func (m *Mem) MarkFileLinksPageRelative(project string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	p, err := m.treeProject(project)
-	if err != nil {
-		return err
-	}
-	p.pageRelative = true
-	return nil
-}
-
-// MoveFileLinksToRoot implements FileLinksMigrator.
-func (m *Mem) MoveFileLinksToRoot(context.Context) ([]string, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	var moved []string
-	for _, id := range slices.Sorted(maps.Keys(m.projects)) {
-		p := m.projects[id]
-		if p.model != ModelTree || !p.pageRelative {
-			continue
-		}
-		t := p.tree.clone()
-		pages := copyTree(slices.SortedFunc(maps.Values(t.pages), func(a, b tree.Page) int { return cmp.Compare(a.ID, b.ID) }))
-		var revs []PageRevision
-		for _, pid := range slices.Sorted(maps.Keys(t.history)) {
-			for _, h := range t.history[pid] {
-				revs = append(revs, PageRevision{PageID: pid, Revision: h.revision, Page: copyTree(h.page)})
-			}
-		}
-		slices.SortStableFunc(revs, func(a, b PageRevision) int { return cmp.Compare(a.Revision, b.Revision) })
-		reqs := copyTree(slices.SortedFunc(maps.Values(t.requests), func(a, b TreeRequest) int { return cmp.Compare(a.ID, b.ID) }))
-		got := FileLinksFromRoot(pages, revs, reqs)
-		for _, pg := range got.Pages {
-			t.pages[pg.ID] = copyTree(pg)
-		}
-		for _, rv := range got.Revisions {
-			h := slices.Clone(t.history[rv.PageID])
-			for i := range h {
-				if h[i].revision == rv.Revision {
-					pg := copyTree(*rv.Page)
-					h[i].page = &pg
-				}
-			}
-			t.history[rv.PageID] = h
-		}
-		for _, r := range got.Requests {
-			t.requests[r.ID] = copyTree(r)
-		}
-		p.tree, p.pageRelative = t, false
-		if !got.Empty() {
-			moved = append(moved, id)
-		}
-	}
-	return moved, nil
 }

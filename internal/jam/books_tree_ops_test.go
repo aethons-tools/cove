@@ -11,19 +11,18 @@ import (
 	"github.com/aethons-tools/cove/internal/books/tree"
 )
 
-// opsPage is a "help" page at path made from src, with a "p…" id.
-func opsPage(t *testing.T, ctr *tree.Counter, path, src string) *tree.Page {
+// opsPage is a "help" page named name (for messages) made from src, with a "p…" id.
+func opsPage(t *testing.T, ctr *tree.Counter, name, src string) *tree.Page {
 	t.Helper()
-	pg, probs := tree.FromMarkdown("help", path, src, ctr, nil)
+	pg, probs := tree.FromMarkdown("help", src, ctr, nil)
 	if pg == nil || len(probs) > 0 {
-		t.Fatalf("FromMarkdown %s: %v", path, probs)
+		t.Fatalf("FromMarkdown %s: %v", name, probs)
 	}
 	pg.ID = "p" + ctr.Next()[1:]
-	pg.Label = "help/" + strings.TrimSuffix(path, ".md")
 	return pg
 }
 
-// opsFixture is a snapshot of one book "help" (label "help/") holding the pages, and a work on it.
+// opsFixture is a snapshot of one book "help" holding the pages, and a work on it.
 func opsFixture(t *testing.T, srcs ...string) (TreeSnap, *treeWork, []*tree.Page, *tree.Counter) {
 	t.Helper()
 	ctr := &tree.Counter{}
@@ -36,7 +35,6 @@ func opsFixture(t *testing.T, srcs ...string) (TreeSnap, *treeWork, []*tree.Page
 		pages = append(pages, opsPage(t, ctr, path, src))
 	}
 	s := snapOf(nil, pages)
-	s.Books[0].Label = "help/"
 	return s, &treeWork{Base: s.AsIs}, pages, ctr
 }
 
@@ -73,7 +71,7 @@ func blockWith(t *testing.T, p *tree.Page, text string) string {
 	}
 	walk(p.Doc)
 	if found == "" {
-		t.Fatalf("no block %q on %s", text, p.Path)
+		t.Fatalf("no block %q on %s", text, p.ID)
 	}
 	return found
 }
@@ -245,7 +243,7 @@ func TestTreeOpsPage(t *testing.T) {
 	if !w.Settled[start.ID] {
 		t.Error("the resent page isn't Settled")
 	}
-	if got := w.Goal[start.ID]; got.ID != start.ID || got.Label != start.Label || got.Path != start.Path {
+	if got := w.Goal[start.ID]; got.ID != start.ID || got.Book != start.Book {
 		t.Errorf("page = %+v", got)
 	}
 
@@ -306,8 +304,8 @@ func block(id, text string) *tree.Node {
 	return tree.NewNode(tree.TypeParagraph, map[string]any{"id": id}, tree.Text(text))
 }
 
-func pageOf(id, path string, blocks ...*tree.Node) *tree.Page {
-	return &tree.Page{ID: id, Book: "help", Path: path, Doc: tree.NewNode(tree.TypeDoc, nil, blocks...)}
+func pageOf(id string, blocks ...*tree.Node) *tree.Page {
+	return &tree.Page{ID: id, Book: "help", Doc: tree.NewNode(tree.TypeDoc, nil, blocks...)}
 }
 
 func TestSettleIDsDuplicates(t *testing.T) {
@@ -323,8 +321,8 @@ func TestSettleIDsDuplicates(t *testing.T) {
 		}
 	}
 	// A paragraph split in two, both carrying n5.
-	before := tree.Pages{"p1": pageOf("p1", "a.md", block("n5", "Alpha beta."))}
-	goal := tree.Pages{"p1": pageOf("p1", "a.md", block("n5", "Alpha."), block("n5", "Beta."))}
+	before := tree.Pages{"p1": pageOf("p1", block("n5", "Alpha beta."))}
+	goal := tree.Pages{"p1": pageOf("p1", block("n5", "Alpha."), block("n5", "Beta."))}
 	if err := settleIDs(before, goal, map[string]bool{"p1": true}, false, &tree.Counter{N: 100}); err != nil {
 		t.Fatal(err)
 	}
@@ -336,11 +334,11 @@ func TestSettleIDsDuplicates(t *testing.T) {
 
 	// A block of Q's pasted into P while Q isn't sent.
 	before = tree.Pages{
-		"p1": pageOf("p1", "a.md", block("n1", "One.")),
-		"p2": pageOf("p2", "b.md", block("n7", "Seven.")),
+		"p1": pageOf("p1", block("n1", "One.")),
+		"p2": pageOf("p2", block("n7", "Seven.")),
 	}
 	goal = tree.Pages{
-		"p1": pageOf("p1", "a.md", block("n1", "One."), block("n7", "Seven.")),
+		"p1": pageOf("p1", block("n1", "One."), block("n7", "Seven.")),
 		"p2": before["p2"],
 	}
 	if err := settleIDs(before, goal, map[string]bool{"p1": true}, false, &tree.Counter{N: 100}); err != nil {
@@ -353,8 +351,8 @@ func TestSettleIDsDuplicates(t *testing.T) {
 
 	// n7 moved: in P, missing from a sent Q.
 	goal = tree.Pages{
-		"p1": pageOf("p1", "a.md", block("n1", "One."), block("n7", "Seven.")),
-		"p2": pageOf("p2", "b.md"),
+		"p1": pageOf("p1", block("n1", "One."), block("n7", "Seven.")),
+		"p2": pageOf("p2"),
 	}
 	if err := settleIDs(before, goal, map[string]bool{"p1": true, "p2": true}, false, &tree.Counter{N: 100}); err != nil {
 		t.Fatal(err)
@@ -364,11 +362,11 @@ func TestSettleIDsDuplicates(t *testing.T) {
 	}
 
 	// strict: an id naming no block is refused unless ids gave it out.
-	goal = tree.Pages{"p1": pageOf("p1", "a.md", block("n1", "One."), block("nzzz", "New."))}
+	goal = tree.Pages{"p1": pageOf("p1", block("n1", "One."), block("nzzz", "New."))}
 	wantRefusal(t, settleIDs(before, goal, map[string]bool{"p1": true}, true, &tree.Counter{N: 100}), 422, "unknown block id nzzz")
 	rec := newRecordedIDs(&tree.Counter{N: 100})
 	issued := rec.Next()
-	goal = tree.Pages{"p1": pageOf("p1", "a.md", block("n1", "One."), block(issued, "New."))}
+	goal = tree.Pages{"p1": pageOf("p1", block("n1", "One."), block(issued, "New."))}
 	if err := settleIDs(before, goal, map[string]bool{"p1": true}, true, rec); err != nil {
 		t.Errorf("an id ids gave out: %v", err)
 	}
@@ -477,8 +475,8 @@ func TestTreeDirectEditsFillBase(t *testing.T) {
 	sign := blockWith(t, start, "Sign in first.")
 	heading := start.Doc.Content[0].ID()
 	other := ""
-	for id, p := range s.AsIs {
-		if p.Path != "start.md" {
+	for id := range s.AsIs {
+		if id != start.ID {
 			other = id
 		}
 	}
@@ -602,7 +600,7 @@ func TestTreeOpsPages(t *testing.T) {
 			added = p
 		}
 	}
-	if added == nil || !strings.HasPrefix(added.ID, "p") || added.Book != "help" || added.Path != added.ID+".md" || added.Title != "New" {
+	if added == nil || !strings.HasPrefix(added.ID, "p") || added.Book != "help" || added.Title != "New" {
 		t.Fatalf("added page = %+v", added)
 	}
 	if edits := diffOf(w); len(edits) != 1 || edits[0].Op != tree.OpAddPage || edits[0].Book != "help" || edits[0].Page != added.ID {
@@ -742,7 +740,7 @@ func TestTreeDirectAddPageByBook(t *testing.T) {
 			added = p
 		}
 	}
-	if added == nil || added.Book != "help" || added.Path != added.ID+".md" || added.Title != "New" || added.Doc.Content[0].ID() == "" {
+	if added == nil || added.Book != "help" || added.Title != "New" || added.Doc.Content[0].ID() == "" {
 		t.Fatalf("added page = %+v", added)
 	}
 	wantRefusal(t, applyDirectEdits(s, w, []tree.Edit{{Op: tree.OpAddPage, Book: "help", Path: "x.md", Content: doc}}, ctr), 422, "edit 1 (add-page)", "takes book, not path")

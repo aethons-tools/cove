@@ -14,9 +14,43 @@ import (
 // TreeSet is a project's books as MarksToTree gives them, what SwitchToTree stores.
 type TreeSet struct {
 	Books    []TreeBook
-	Pages    []tree.Page   // sorted by book, then path
+	Pages    []tree.Page   // sorted by book, then their files' paths
 	Files    []File        // Path is "<folder>/<path in the book>"
 	Requests []TreeRequest // sorted by id
+	// Aliases are the old files' paths and labels of the pages and of the
+	// pages the open requests add, which the pages don't keep (books.md,
+	// "Pages without paths").
+	Aliases []PageAlias
+}
+
+// oldFiles is what converting a project's old Markdown books knows of each
+// page's file: its path, which only PagesResolver and the aliases take, and
+// its alias.
+type oldFiles struct {
+	paths   tree.PagePaths
+	labels  map[string]string // book.yml's label, by folder
+	aliases []PageAlias
+	taken   map[[2]string]bool // folder and alias path
+}
+
+func newOldFiles(books []BookFiles) *oldFiles {
+	f := &oldFiles{paths: tree.PagePaths{}, labels: map[string]string{}, taken: map[[2]string]bool{}}
+	for _, b := range books {
+		f.labels[b.Folder] = b.Label
+	}
+	return f
+}
+
+// add records page id's file, at path in folder, holding text. The first
+// page to have a path keeps its alias.
+func (f *oldFiles) add(id, folder, path, text string) {
+	f.paths[id] = path
+	k := [2]string{folder, strings.TrimSuffix(path, ".md")}
+	if f.taken[k] {
+		return
+	}
+	f.taken[k] = true
+	f.aliases = append(f.aliases, PageAlias{Folder: folder, Path: k[1], Label: oldPageLabel(f.labels[folder], path, text), Page: id})
 }
 
 // MarksToTree is the one-time move of a marks set onto block trees
@@ -40,8 +74,7 @@ func MarksToTree(set Set, ids tree.IDs) (TreeSet, []tree.Problem) {
 		for _, f := range findings {
 			problems = append(problems, tree.Problem{Level: "error", Code: "bad-book", Message: file + ": " + f.Message})
 		}
-		out.Books = append(out.Books, TreeBook{
-			Folder: b.Folder, Name: cfg.Name, Title: BookTitle(b.Book), Label: b.Label})
+		out.Books = append(out.Books, TreeBook{Folder: b.Folder, Name: cfg.Name, Title: BookTitle(b.Book)})
 	}
 
 	// 2. Pages, pass 1: each as-is page, its links as written.
@@ -50,17 +83,18 @@ func MarksToTree(set Set, ids tree.IDs) (TreeSet, []tree.Problem) {
 		isPage, files := BookPages(b.Book), sortedFiles(b.Files)
 		for _, f := range files {
 			if isPage(f.Path) {
-				srcs = append(srcs, pageText{b.Folder, f.Path, b.Label, anchors.StripMarks(string(f.Data))})
+				srcs = append(srcs, pageText{b.Folder, f.Path, anchors.StripMarks(string(f.Data))})
 			}
 		}
 	}
-	list, pages, found := parseTreePages(srcs, ids)
+	files := newOldFiles(bookFiles)
+	list, pages, found := parseTreePages(srcs, ids, files)
 	problems = append(problems, found...)
 
 	// 3. Pages, pass 2: links to page ids.
-	resolver := tree.PagesResolver(pages)
+	resolver := tree.PagesResolver(pages, files.paths)
 	for _, p := range list {
-		problems = append(problems, prefixed(p, tree.ResolveLinks(p, resolver))...)
+		problems = append(problems, files.prefixed(p, tree.ResolveFileLinks(p, files.paths[p.ID], resolver))...)
 	}
 
 	for i, b := range bookFiles {
@@ -104,16 +138,17 @@ func MarksToTree(set Set, ids tree.IDs) (TreeSet, []tree.Problem) {
 
 	// 6. Round trip.
 	for i, p := range list {
-		problems = append(problems, roundTripErrors(p, srcs[i].text, resolver, pages)...)
+		problems = append(problems, files.roundTripErrors(p, srcs[i].text, resolver, pages)...)
 	}
 	for _, p := range list {
 		out.Pages = append(out.Pages, *p)
 	}
 
 	// 7. Requests.
-	reqs, found2 := requestsToTree(set, out, ids)
+	reqs, found2 := requestsToTree(set, out, files, ids)
 	out.Requests = reqs
 	problems = append(problems, found2...)
+	out.Aliases = files.aliases
 
 	// 8. Team-only areas: book.yml's internal_areas become internal: true on
 	// the pages (books.md, "Pages without paths"). Last, so the round trip
@@ -122,7 +157,7 @@ func MarksToTree(set Set, ids tree.IDs) (TreeSet, []tree.Problem) {
 	for _, b := range bookFiles {
 		areas[b.Folder] = internalAreas(b.Book)
 	}
-	markInternal(&out, areas)
+	markInternal(&out, areas, files.paths)
 	return out, problems
 }
 
@@ -148,15 +183,15 @@ func inArea(p string, areas []string) bool {
 }
 
 // markInternal sets internal: true in the front matter of each page of ts
-// under one of its book's areas (by folder), and gives each open request
-// that adds a page under one, or moves a page there (an as-is page not
-// internal already, or one it adds), a front edit setting internal: true on
-// it after its edits, unless it sets the page's internal field itself.
-func markInternal(ts *TreeSet, areas map[string][]string) {
+// whose file (by paths) is under one of its book's areas (by folder), and
+// gives each open request that adds a page under one a front edit setting
+// internal: true on it after its edits, unless it sets the page's internal
+// field itself.
+func markInternal(ts *TreeSet, areas map[string][]string, paths tree.PagePaths) {
 	byID := tree.Pages{}
 	for i := range ts.Pages {
 		p := &ts.Pages[i]
-		if inArea(p.Path, areas[p.Book]) {
+		if inArea(paths[p.ID], areas[p.Book]) {
 			p.Front = setInternal(p.Front)
 		}
 		byID[p.ID] = p
@@ -167,8 +202,8 @@ func markInternal(ts *TreeSet, areas map[string][]string) {
 			continue
 		}
 		// A page whose internal field the request sets already is left as it
-		// is; a page the request adds can be moved by it too.
-		done, added := map[string]bool{}, map[string]string{}
+		// is.
+		done := map[string]bool{}
 		for _, e := range r.Edits {
 			if e.Op == tree.OpFront && e.Field == "internal" {
 				done[e.Page] = true
@@ -176,22 +211,7 @@ func markInternal(ts *TreeSet, areas map[string][]string) {
 		}
 		var extra []tree.Edit
 		for _, e := range r.Edits {
-			if e.Op == tree.OpAddPage {
-				added[e.Page] = e.Book
-			}
-			if e.Op != tree.OpAddPage && e.Op != tree.OpMovePage || done[e.Page] {
-				continue
-			}
-			p, book := byID[e.Page], e.Book
-			if book == "" && p != nil {
-				book = p.Book
-			} else if book == "" {
-				book = added[e.Page]
-			}
-			if !inArea(e.Path, areas[book]) {
-				continue
-			}
-			if e.Op == tree.OpMovePage && (p == nil && added[e.Page] == "" || p != nil && p.Internal()) {
+			if e.Op != tree.OpAddPage || done[e.Page] || !inArea(paths[e.Page], areas[e.Book]) {
 				continue
 			}
 			done[e.Page] = true
@@ -215,24 +235,24 @@ func setInternal(front []tree.Field) []tree.Field {
 	return append(out, tree.Field{Key: "internal", Value: "true"})
 }
 
-// pageText is one as-is page's text: the source of a tree page.
+// pageText is one as-is page's file: the source of a tree page.
 type pageText struct {
-	book, path, label, text string
+	book, path, text string
 }
 
 // parseTreePages converts each page's text, in order, with its links as
-// written, and gives the pages their frozen labels. It returns them in
-// order and by id, with FromMarkdownFile's problems.
-func parseTreePages(srcs []pageText, ids tree.IDs) ([]*tree.Page, tree.Pages, []tree.Problem) {
+// written, and records its file in files. It returns them in order and by
+// id, with FromMarkdownFile's problems.
+func parseTreePages(srcs []pageText, ids tree.IDs, files *oldFiles) ([]*tree.Page, tree.Pages, []tree.Problem) {
 	var list []*tree.Page
 	pages := tree.Pages{}
 	var problems []tree.Problem
 	for _, s := range srcs {
 		p, found := tree.FromMarkdownFile(s.book, s.path, s.text, ids)
-		p.Label = PageLabel(s.label, s.path, s.text)
+		files.add(p.ID, s.book, s.path, s.text)
 		list = append(list, p)
 		pages[p.ID] = p
-		problems = append(problems, prefixed(p, found)...)
+		problems = append(problems, files.prefixed(p, found)...)
 	}
 	return list, pages, problems
 }
@@ -242,18 +262,20 @@ func parseTreePages(srcs []pageText, ids tree.IDs) ([]*tree.Page, tree.Pages, []
 // is raised to an error, and starts its message with the page's
 // <folder>/<path>: a reformat a person may accept elsewhere (round-trip-text)
 // blocks the switch here.
-func roundTripErrors(p *tree.Page, text string, resolver tree.LinkResolver, pages tree.Pages) []tree.Problem {
-	found := tree.RoundTrip(text, p, resolver, tree.MarkdownOptions{Links: tree.RelativeLinks(p, pages), RelativeToFile: true})
+func (f *oldFiles) roundTripErrors(p *tree.Page, text string, resolver tree.LinkResolver, pages tree.Pages) []tree.Problem {
+	o := tree.MarkdownOptions{Links: tree.RelativeLinks(p, pages, f.paths), FilePath: f.paths[p.ID]}
+	found := tree.RoundTrip(text, p, resolver, o)
 	for i := range found {
 		found[i].Level = "error"
 	}
-	return prefixed(p, found)
+	return f.prefixed(p, found)
 }
 
-// prefixed starts each problem's message with the page's <folder>/<path>.
-func prefixed(p *tree.Page, found []tree.Problem) []tree.Problem {
+// prefixed starts each problem's message with the page's file,
+// <folder>/<path>.
+func (f *oldFiles) prefixed(p *tree.Page, found []tree.Problem) []tree.Problem {
 	for i := range found {
-		found[i].Message = p.Book + "/" + p.Path + ": " + found[i].Message
+		found[i].Message = p.Book + "/" + f.paths[p.ID] + ": " + found[i].Message
 	}
 	return found
 }
@@ -276,7 +298,7 @@ func navEntries(folder, navPath, text string, resolver tree.LinkResolver, pages 
 	// A scratch counter: the nav page's ids are thrown away, and so are its
 	// problems and dead-link infos (a dropped entry gives nav-entry).
 	p, _ := tree.FromMarkdownFile(folder, navPath, text, &tree.Counter{})
-	tree.ResolveLinks(p, resolver)
+	tree.ResolveFileLinks(p, navPath, resolver)
 	var problems []tree.Problem
 	where := folder + "/" + navPath
 	info := func(format string, args ...any) {

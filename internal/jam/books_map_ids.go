@@ -46,7 +46,17 @@ func mapGlobsToIDs(ctx context.Context, trees books.TreeStore, marks books.Store
 	for _, nav := range snap.Navs() {
 		tree.AddNavIDs(known, nav)
 	}
-	yml, changed, err := books.MapGlobsToIDs(m.YAML, snap.navOrder(), known)
+	aliases, err := trees.PageAliases(ctx, project)
+	if err != nil {
+		return false, err
+	}
+	labels := map[string]string{}
+	for _, a := range aliases { // a page's first alias, by path, names it
+		if _, ok := labels[a.Page]; !ok {
+			labels[a.Page] = a.Label
+		}
+	}
+	yml, changed, err := books.MapGlobsToIDs(m.YAML, snap.navOrder(labels), known)
 	if err != nil || !changed {
 		return false, err
 	}
@@ -58,14 +68,15 @@ func mapGlobsToIDs(ctx context.Context, trees books.TreeStore, marks books.Store
 
 // navOrder is s's as-is pages in nav order, each book's in the books'
 // order, then the pages no nav lists, by id, as books.MapGlobsToIDs takes
-// them.
-func (s TreeSnap) navOrder() []books.GlobPage {
+// them, each with its old label from labels (by page id; a page with none
+// has no label, and no glob matches it).
+func (s TreeSnap) navOrder(labels map[string]string) []books.GlobPage {
 	var out []books.GlobPage
 	seen := map[string]bool{}
 	add := func(id string) {
 		if pg := s.AsIs[id]; pg != nil && !seen[id] {
 			seen[id] = true
-			out = append(out, books.GlobPage{ID: id, Label: pg.Label, Title: pg.Title})
+			out = append(out, books.GlobPage{ID: id, Label: labels[id], Title: pg.Title})
 		}
 	}
 	var walk func(es []tree.NavEntry)

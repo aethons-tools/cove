@@ -2,7 +2,7 @@ package books
 
 import "testing"
 
-func TestPageLabel(t *testing.T) {
+func TestOldPageLabel(t *testing.T) {
 	for _, c := range []struct {
 		name, path, text, label string
 	}{
@@ -15,7 +15,7 @@ func TestPageLabel(t *testing.T) {
 		{"front matter, unclosed", "d.md", "---\nid: x\n# D\n", "arch/d"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if got := PageLabel("arch/", c.path, c.text); got != c.label {
+			if got := oldPageLabel("arch/", c.path, c.text); got != c.label {
 				t.Errorf("PageLabel = %q; want %q", got, c.label)
 			}
 		})

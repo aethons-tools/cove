@@ -12,10 +12,10 @@ import (
 )
 
 // treeEdits is the diff from the stored pages to them with change applied
-// to a copy of the page at path.
-func (f *reqFixture) treeEdits(path string, change func(doc *tree.Node)) []tree.Edit {
+// to a copy of the page id.
+func (f *reqFixture) treeEdits(id string, change func(doc *tree.Node)) []tree.Edit {
 	f.t.Helper()
-	pg := f.treePage(path)
+	pg := f.treePage(id)
 	base := tree.Pages{pg.ID: &pg}
 	goal, _ := tree.Apply(base, nil)
 	change(goal[pg.ID].Doc)
@@ -48,8 +48,8 @@ func lastBlock(doc *tree.Node) *tree.Node { return doc.Content[len(doc.Content)-
 
 func TestTreeRecheckStoresFindings(t *testing.T) {
 	f := newTreeFixture(t)
-	f.treeReq("A", nil, f.treeEdits("start.md", func(d *tree.Node) { d.Content = d.Content[:len(d.Content)-1] }))
-	f.treeReq("B", nil, f.treeEdits("start.md", func(d *tree.Node) { lastBlock(d).Content = []*tree.Node{tree.Text("Sign in second.")} }))
+	f.treeReq("A", nil, f.treeEdits(treeStartID, func(d *tree.Node) { d.Content = d.Content[:len(d.Content)-1] }))
+	f.treeReq("B", nil, f.treeEdits(treeStartID, func(d *tree.Node) { lastBlock(d).Content = []*tree.Node{tree.Text("Sign in second.")} }))
 	f.rq.recheck(context.Background(), f.project)
 	a, b := f.treeRequest("A"), f.treeRequest("B")
 	if a.Check == nil || !slices.Equal(a.Check.Conflicts, []string{"B"}) || a.Check.Ready {
@@ -58,7 +58,7 @@ func TestTreeRecheckStoresFindings(t *testing.T) {
 	if b.Check == nil || !slices.Equal(b.Check.Conflicts, []string{"A"}) {
 		t.Errorf("B's Check = %+v, want a conflict with A", b.Check)
 	}
-	want := f.nodeOf("start.md", "Sign in first.")
+	want := f.nodeOf(treeStartID, "Sign in first.")
 	if !slices.ContainsFunc(a.Findings, func(x books.Finding) bool { return x.Code == "conflict" && x.Request == "A" && x.Node == want }) {
 		t.Errorf("A's findings = %+v, want a conflict on %s", a.Findings, want)
 	}
@@ -99,13 +99,13 @@ func TestTreeRecheckLeavesMarksAlone(t *testing.T) {
 func TestTreeMapEditRechecksTrees(t *testing.T) {
 	f := newMapFixture(t)
 	ctx := context.Background()
-	pg, probs := tree.FromMarkdown("help", "a.md", "# A\n\nOne.\n", &tree.Counter{}, nil)
+	pg, probs := tree.FromMarkdown("help", "# A\n\nOne.\n", &tree.Counter{}, nil)
 	if pg == nil || len(probs) > 0 {
 		t.Fatal(probs)
 	}
-	pg.ID, pg.Label = "p1", "help/a"
-	bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help", Label: "help/", Nav: []books.NavEntry{{Page: "p1"}}}}
-	if err := f.books.SwitchToTree(ctx, f.pid, bk, []tree.Page{*pg}, nil, nil); err != nil {
+	pg.ID = "p1"
+	bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help", Nav: []books.NavEntry{{Page: "p1"}}}}
+	if err := f.books.SwitchToTree(ctx, f.pid, bk, []tree.Page{*pg}, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	f.h.Trees = f.books
@@ -130,7 +130,7 @@ func TestTreeMapEditRechecksTrees(t *testing.T) {
 func TestTreeRecheckNavEdits(t *testing.T) {
 	f := newTreeFixture(t)
 	ctx := context.Background()
-	start := f.treePage("start.md")
+	start := f.treePage(treeStartID)
 	nav := func(base []books.NavEntry, n []books.NavEntry) []tree.Edit {
 		return []tree.Edit{{Op: tree.OpNav, Book: "help", Nav: n, Base: books.NavHash(base)}}
 	}

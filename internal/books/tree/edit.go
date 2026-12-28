@@ -9,12 +9,9 @@ const (
 	OpAttrs      = "attrs"
 	OpAddPage    = "add-page"
 	OpRemovePage = "remove-page"
-	// OpMovePage is gone: a page's place is its book's nav, so a move is a
-	// nav edit. Only a request stored before holds one; Apply skips it.
-	OpMovePage = "move-page"
-	OpFront    = "front"
-	OpAddFile  = "add-file"
-	OpNav      = "nav"
+	OpFront      = "front"
+	OpAddFile    = "add-file"
+	OpNav        = "nav"
 )
 
 // MaxFileSize is the largest add-file, as anchors.MaxFileSize.
@@ -44,8 +41,7 @@ type Edit struct {
 	Now     []*Node        `json:"now,omitempty"`     // text: the inline content after
 	Attrs   map[string]any `json:"attrs,omitempty"`   // attrs: the keys to set
 	Base    string         `json:"base,omitempty"`    // hash of what the edit was written against
-	Path    string         `json:"path,omitempty"`    // add-page: made by Jam, kept in storage; add-file
-	Label   string         `json:"label,omitempty"`   // add-page
+	Path    string         `json:"path,omitempty"`    // add-file: the file's path in its book
 	Field   string         `json:"field,omitempty"`   // front
 	Value   *string        `json:"value,omitempty"`   // front: raw YAML, nil deletes
 	Data    string         `json:"data,omitempty"`    // add-file: base64

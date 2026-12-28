@@ -131,7 +131,7 @@ func TestFromMarkdown(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			p, probs := FromMarkdown("book", "usage/p.md", tt.src, &Counter{}, nil)
+			p, probs := FromMarkdown("book", tt.src, &Counter{}, nil)
 			if p.ID != "p1" {
 				t.Errorf("page id = %q", p.ID)
 			}
@@ -195,7 +195,7 @@ func TestFromMarkdownProblems(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			p, probs := FromMarkdown("book", "usage/p.md", tt.src, &Counter{}, nil)
+			p, probs := FromMarkdown("book", tt.src, &Counter{}, nil)
 			var got []Problem
 			for _, pr := range probs {
 				if pr.Code == tt.code {
@@ -223,7 +223,7 @@ func TestFromMarkdownProblems(t *testing.T) {
 
 func TestFromMarkdownDirectiveID(t *testing.T) {
 	src := ":::note{#n9}\nx\n:::\n\n:::note{#n9}\ny\n:::\n"
-	p, probs := FromMarkdown("book", "p.md", src, &Counter{}, nil)
+	p, probs := FromMarkdown("book", src, &Counter{}, nil)
 	if p.Doc.Content[0].ID() != "n9" {
 		t.Errorf("first id = %q, want n9", p.Doc.Content[0].ID())
 	}
@@ -236,8 +236,8 @@ func TestFromMarkdownDirectiveID(t *testing.T) {
 }
 
 func TestFromMarkdownSameJSONForMarkOrder(t *testing.T) {
-	a, _ := FromMarkdown("b", "p.md", "**[x](u)**\n", &Counter{}, nil)
-	b, _ := FromMarkdown("b", "p.md", "[**x**](u)\n", &Counter{}, nil)
+	a, _ := FromMarkdown("b", "**[x](u)**\n", &Counter{}, nil)
+	b, _ := FromMarkdown("b", "[**x**](u)\n", &Counter{}, nil)
 	jsonEqual(t, a.Doc, mustJSON(t, b.Doc))
 }
 
@@ -252,8 +252,8 @@ func mustJSON(t *testing.T, v any) string {
 
 func TestFromMarkdownPageFields(t *testing.T) {
 	src := "---\ntitle: T\ninternal: true\nlist:\n  - a\n---\n\n## Not it\n\n# The *title* `x`\n\n# Another\n"
-	p, _ := FromMarkdown("arch", "usage/p.md", src, &Counter{}, nil)
-	if p.Book != "arch" || p.Path != "usage/p.md" || p.Label != "" {
+	p, _ := FromMarkdown("arch", src, &Counter{}, nil)
+	if p.Book != "arch" {
 		t.Errorf("page = %+v", p)
 	}
 	if p.Title != "The title x" {
@@ -266,11 +266,11 @@ func TestFromMarkdownPageFields(t *testing.T) {
 	if !p.Internal() {
 		t.Error("Internal() is false")
 	}
-	q, _ := FromMarkdown("arch", "p.md", "no heading\n", &Counter{}, nil)
+	q, _ := FromMarkdown("arch", "no heading\n", &Counter{}, nil)
 	if q.Title != "" {
 		t.Errorf("title = %q, want empty", q.Title)
 	}
-	r, _ := FromMarkdown("arch", "p.md", "> # quoted\n\ntext\n", &Counter{}, nil)
+	r, _ := FromMarkdown("arch", "> # quoted\n\ntext\n", &Counter{}, nil)
 	if r.Title != "" {
 		t.Errorf("a nested H1 gave title %q", r.Title)
 	}
@@ -290,7 +290,7 @@ func (r *recordingIDs) Next() string {
 func TestFromMarkdownAllocatesInPreorder(t *testing.T) {
 	src := "# T\n\n* a\n* b\n\n  | h |\n  |---|\n  | c |\n\n> q\n"
 	ids := &recordingIDs{}
-	p, _ := FromMarkdown("b", "p.md", src, ids, nil)
+	p, _ := FromMarkdown("b", src, ids, nil)
 	if ids.got[0] != "n1" || p.ID != "p1" {
 		t.Fatalf("first id %q, page %q", ids.got[0], p.ID)
 	}
@@ -316,20 +316,20 @@ func TestFromMarkdownAllocatesInPreorder(t *testing.T) {
 
 func TestFromMarkdownUntidyPages(t *testing.T) {
 	clean := "---\ntitle: T\n---\n\n# H\n\ntext\nmore\n\n```\ncode\n```\n"
-	want, _ := FromMarkdown("b", "p.md", clean, &Counter{}, nil)
+	want, _ := FromMarkdown("b", clean, &Counter{}, nil)
 	for _, src := range []string{
 		strings.ReplaceAll(clean, "\n", "\r\n"),
 		"\uFEFF" + clean,
 		"\uFEFF" + strings.ReplaceAll(clean, "\n", "\r\n"),
 	} {
-		got, probs := FromMarkdown("b", "p.md", src, &Counter{}, nil)
+		got, probs := FromMarkdown("b", src, &Counter{}, nil)
 		jsonEqual(t, got, mustJSON(t, want))
 		if len(probs) > 0 {
 			t.Errorf("problems %+v", probs)
 		}
 	}
 	for name, src := range map[string]string{"body only": "just text\n", "front only": "---\ntitle: T\n---\n", "empty": ""} {
-		p, probs := FromMarkdown("b", "p.md", src, &Counter{}, nil)
+		p, probs := FromMarkdown("b", src, &Counter{}, nil)
 		if len(probs) > 0 {
 			t.Errorf("%s: problems %+v", name, probs)
 		}
@@ -341,7 +341,7 @@ func TestFromMarkdownUntidyPages(t *testing.T) {
 
 func TestFromMarkdownValidTrees(t *testing.T) {
 	for _, src := range []string{"*a *b* c*\n", "**a **b** c**\n", "~~a ~~b~~ c~~\n", ":c[:d[x]]\n", "[x]()\n", "[x](<>)\n", "[]()\n", "[](<>)\n", "see []() here\n", "*[]()*\n", "[<img src=\"a.png\">](https://x)\n", "x :c[] y\n", "x :internal[] y\n", "x :c[]{k=v} y\n", "```mermaid alt=\"Say \\\"hi\\\"\"\ng\n```\n"} {
-		p, _ := FromMarkdown("book", "p.md", src, &Counter{}, nil)
+		p, _ := FromMarkdown("book", src, &Counter{}, nil)
 		if v := Validate(p.Doc); len(v) > 0 {
 			t.Errorf("%q: schema problems %+v", src, v)
 		}
@@ -354,7 +354,7 @@ func TestFromMarkdownInlineMarksOnlyInsideMarks(t *testing.T) {
 		"# [a\\\nb](u)\n", // a heading folds the break to a space
 		"x :c[<b>] y\n",   // unsupported: the html_block's error says it
 	} {
-		_, probs := FromMarkdown("book", "usage/p.md", src, &Counter{}, nil)
+		_, probs := FromMarkdown("book", src, &Counter{}, nil)
 		for _, pr := range probs {
 			if pr.Code == "inline-marks" {
 				t.Errorf("%q: %+v", src, pr)

@@ -11,13 +11,13 @@ func strp(s string) *string { return &s }
 
 func applyBase() Pages {
 	return pagesOf(
-		pg("p1", "a.md", doc(
+		pg("p1", doc(
 			heading("n1", 1, "A"),
 			ps("n2", "one two"),
 			table("n3", row("n4", header("n5", "x"))),
 			para("n6", txt("See "), titleLink("page:p1"), txt(" now")),
 		), Field{Key: "summary", Value: "old"}, Field{Key: "read_when", Value: "r"}),
-		pg("p2", "two.md", doc(heading("n20", 1, "Two"))),
+		pg("p2", doc(heading("n20", 1, "Two"))),
 	)
 }
 
@@ -84,8 +84,8 @@ func applyCases() []struct {
 			mod(func(p1, _ *Page) { p1.Front[0].Value = "S" })},
 		{"front delete", []Edit{{Op: OpFront, Page: "p1", Field: "summary", Base: hashText("old")}},
 			mod(func(p1, _ *Page) { p1.Front = p1.Front[1:] })},
-		{"add page", []Edit{{Op: OpAddPage, Page: "p9", Book: "arch", Path: "b.md", Label: "arch/b", Content: doc(heading("n9", 1, "B"))}},
-			func() Pages { w := applyBase(); w["p9"] = pg("p9", "b.md", doc(heading("n9", 1, "B"))); return w }},
+		{"add page", []Edit{{Op: OpAddPage, Page: "p9", Book: "arch", Content: doc(heading("n9", 1, "B"))}},
+			func() Pages { w := applyBase(); w["p9"] = pg("p9", doc(heading("n9", 1, "B"))); return w }},
 		{"remove page", []Edit{{Op: OpRemovePage, Page: "p1", Base: PageHash(b["p1"])}},
 			func() Pages { w := applyBase(); delete(w, "p1"); return w }},
 		{"title follows", []Edit{{Op: OpText, Page: "p1", Node: "n1", Was: n1.Content, Now: []*Node{txt("AA")}, Base: hashRuns(n1.Content)}},
@@ -121,7 +121,6 @@ func TestApplyStale(t *testing.T) {
 	b := applyBase()
 	n2 := b["p1"].Doc.Content[1]
 	runs := func(s string) []*Node { return []*Node{txt(s)} }
-	taken := Edit{Op: OpAddPage, Page: "p9", Book: "arch", Path: "two.md", Content: doc(heading("n9", 1, "B"))}
 	cases := []struct {
 		name string
 		e    Edit
@@ -139,7 +138,6 @@ func TestApplyStale(t *testing.T) {
 		{"remove page changed", Edit{Op: OpRemovePage, Page: "p1", Base: "zz"}, ""},
 		{"front changed", Edit{Op: OpFront, Page: "p1", Field: "summary", Value: strp("S"), Base: hashText("else")}, ""},
 		{"front appeared", Edit{Op: OpFront, Page: "p1", Field: "summary", Value: strp("S")}, ""},
-		{"add page taken", taken, ""},
 		{"page gone", Edit{Op: OpText, Page: "p99", Node: "n2", Was: runs("a"), Now: runs("b"), Base: hashRuns(runs("a"))}, "n2"},
 		{"front on gone page", Edit{Op: OpFront, Page: "p99", Field: "x", Value: strp("1")}, ""},
 	}
@@ -191,7 +189,7 @@ func TestApplyMalformedEdits(t *testing.T) {
 		{"insert bad nested attr", Edit{Op: OpInsert, Page: "p1", Content: blockOf("n7", TypeParagraph, map[string]any{"x": map[string]any{"y": make(chan int)}})}},
 		{"insert NaN attr", Edit{Op: OpInsert, Page: "p1", Content: blockOf("n7", TypeParagraph, map[string]any{"x": math.NaN()})}},
 		{"insert null child", Edit{Op: OpInsert, Page: "p1", Content: blockOf("n7", TypeBlockquote, nil, nil)}},
-		{"add-page null child", Edit{Op: OpAddPage, Page: "p9", Book: "arch", Path: "b.md", Content: doc(heading("n9", 1, "B"), nil)}},
+		{"add-page null child", Edit{Op: OpAddPage, Page: "p9", Book: "arch", Content: doc(heading("n9", 1, "B"), nil)}},
 		{"text null run", Edit{Op: OpText, Page: "p1", Node: "n2", Was: runs("one two"), Now: []*Node{nil}, Base: hashRuns(runs("one two"))}},
 		{"text paragraph in now", Edit{Op: OpText, Page: "p1", Node: "n2", Was: runs("one two"), Now: []*Node{ps("n7", "x")}, Base: hashRuns(runs("one two"))}},
 		{"text non-textblock", Edit{Op: OpText, Page: "p1", Node: "n3", Was: nil, Now: runs("x"), Base: hashRuns(nil)}},
@@ -199,9 +197,9 @@ func TestApplyMalformedEdits(t *testing.T) {
 		{"attrs non-scalar", Edit{Op: OpAttrs, Page: "p1", Node: "n1", Attrs: map[string]any{"level": make(chan int)}}},
 		{"move under descendant", Edit{Op: OpMove, Page: "p1", Node: "n3", Parent: "n5"}},
 		{"move under itself", Edit{Op: OpMove, Page: "p1", Node: "n3", Parent: "n3"}},
-		{"add-page not doc", Edit{Op: OpAddPage, Page: "p9", Book: "arch", Path: "b.md", Content: ps("n9", "x")}},
+		{"add-page not doc", Edit{Op: OpAddPage, Page: "p9", Book: "arch", Content: ps("n9", "x")}},
 		{"front no field", Edit{Op: OpFront, Page: "p1", Value: strp("x")}},
-		{"add-page only a null child", Edit{Op: OpAddPage, Page: "p9", Book: "arch", Path: "x.md", Content: doc(nil)}},
+		{"add-page only a null child", Edit{Op: OpAddPage, Page: "p9", Book: "arch", Content: doc(nil)}},
 		{"insert empty type", Edit{Op: OpInsert, Page: "p1", Content: &Node{}}},
 		{"insert empty type with id", Edit{Op: OpInsert, Page: "p1", Content: &Node{Attrs: map[string]any{"id": "n70"}}}},
 	}
@@ -265,7 +263,7 @@ func TestApplyNullChildMessage(t *testing.T) {
 }
 
 func TestApplyRemovedAttrDeletesKey(t *testing.T) {
-	base := pagesOf(pg("p1", "a.md", doc(codeBlock("n1", "go", "x"))))
+	base := pagesOf(pg("p1", doc(codeBlock("n1", "go", "x"))))
 	got, probs := Apply(base, []Edit{{Op: OpAttrs, Page: "p1", Node: "n1", Attrs: map[string]any{"language": nil},
 		Base: hashAttrs(map[string]any{"language": "go"}, []string{"language"})}})
 	if len(probs) > 0 {
@@ -290,18 +288,18 @@ func TestApplyKeepsItsIndex(t *testing.T) {
 		{Op: OpInsert, Page: "p1", After: "n30", Content: ps("n2", "again")},                                            // so it can be reused
 		{Op: OpInsert, Page: "p1", Parent: "n3", After: "n4", Content: row("n7", cell("n8", "y"))},
 		{Op: OpDelete, Page: "p1", Node: "n3", Base: Hash(table("n3", row("n4", header("n5", "x")), row("n7", cell("n8", "y"))))},
-		{Op: OpRemovePage, Page: "p2", Base: PageHash(&Page{ID: "p2", Book: "arch", Path: "two.md", Title: "Two", Doc: doc(heading("n20", 1, "Two"))})},
-		{Op: OpAddPage, Page: "p3", Book: "arch", Path: "three.md", Label: "arch/three", Content: doc(heading("n20", 1, "Three"), ps("n4", "reused"))},
+		{Op: OpRemovePage, Page: "p2", Base: PageHash(&Page{ID: "p2", Book: "arch", Title: "Two", Doc: doc(heading("n20", 1, "Two"))})},
+		{Op: OpAddPage, Page: "p3", Book: "arch", Content: doc(heading("n20", 1, "Three"), ps("n4", "reused"))},
 	}
 	got, probs := Apply(b, edits)
 	if len(probs) > 0 {
 		t.Fatal(probs)
 	}
 	want := pagesOf(
-		pg("p1", "a.md", doc(heading("n1", 1, "A"), ps("n30", "after"), ps("n2", "again"),
+		pg("p1", doc(heading("n1", 1, "A"), ps("n30", "after"), ps("n2", "again"),
 			para("n6", txt("See "), titleLink("page:p1"), txt(" now"))),
 			Field{Key: "summary", Value: "old"}, Field{Key: "read_when", Value: "r"}),
-		pg("p3", "three.md", doc(heading("n20", 1, "Three"), ps("n4", "reused"))),
+		pg("p3", doc(heading("n20", 1, "Three"), ps("n4", "reused"))),
 	)
 	for id, p := range want {
 		if pageJSON(t, got[id]) != pageJSON(t, p) {

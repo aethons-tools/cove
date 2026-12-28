@@ -17,10 +17,11 @@ const SwitchRevision = 1
 // requestsToTree turns each request of set into a TreeRequest (the design's
 // "Conversion", step 2): the open ones as edits against the as-is pages in
 // out, the closed ones as their fields alone. out holds the as-is books and
-// pages MarksToTree made. Each open request is applied by anchors.OverlayMarks
+// pages MarksToTree made, and files their files, to which it adds the files
+// of the pages the requests add. Each open request is applied by anchors.OverlayMarks
 // with the requests in its after; its goal pages are matched to the pages
 // before it (matchIDs) and diffed.
-func requestsToTree(set Set, out TreeSet, ids tree.IDs) ([]TreeRequest, []tree.Problem) {
+func requestsToTree(set Set, out TreeSet, files *oldFiles, ids tree.IDs) ([]TreeRequest, []tree.Problem) {
 	var problems []tree.Problem
 	asIs := tree.Pages{}
 	for i := range out.Pages {
@@ -32,11 +33,9 @@ func requestsToTree(set Set, out TreeSet, ids tree.IDs) ([]TreeRequest, []tree.P
 	}
 	navFiles := map[string][]string{}
 	isPage := map[string]func(string) bool{}
-	labels := map[string]string{}
 	for _, b := range set.Books {
 		navFiles[b.Folder] = NavFiles(b.Book)
 		isPage[b.Folder] = BookPages(b.Book)
-		labels[b.Folder] = b.Label
 	}
 
 	var open []Request
@@ -69,7 +68,7 @@ func requestsToTree(set Set, out TreeSet, ids tree.IDs) ([]TreeRequest, []tree.P
 	}
 	var checked []tree.RequestEdits
 	for _, id := range order {
-		edits, found, ok := requestEdits(id, marks, asIs, asIsNav, done, failed, set.Books, navFiles, isPage, labels, ids)
+		edits, found, ok := requestEdits(id, marks, asIs, asIsNav, done, failed, set.Books, navFiles, isPage, files, ids)
 		for i := range found {
 			found[i].Request = id
 		}
@@ -188,7 +187,7 @@ func openOrder(marks anchors.Books) (order, cycle []string) {
 // applied). ok is false when the request can't be converted.
 func requestEdits(id string, marks anchors.Books, asIs tree.Pages, asIsNav map[string][]NavEntry, done map[string][]tree.Edit,
 	failed map[string]bool, books []BookFiles, navFiles map[string][]string, isPage map[string]func(string) bool,
-	labels map[string]string, ids tree.IDs) (edits []tree.Edit, problems []tree.Problem, ok bool) {
+	files *oldFiles, ids tree.IDs) (edits []tree.Edit, problems []tree.Problem, ok bool) {
 	fail := func(code, format string, args ...any) ([]tree.Edit, []tree.Problem, bool) {
 		return nil, append(problems, tree.Problem{Level: "error", Code: code, Request: id, Message: fmt.Sprintf(format, args...)}), false
 	}
@@ -236,7 +235,7 @@ func requestEdits(id string, marks anchors.Books, asIs tree.Pages, asIsNav map[s
 	isNavFile := func(folder, p string) bool { return IsNav(p) || slices.Contains(navFiles[folder], p) }
 	byPath := map[[2]string]*tree.Page{}
 	for _, p := range base {
-		byPath[[2]string{p.Book, p.Path}] = p
+		byPath[[2]string{p.Book, files.paths[p.ID]}] = p
 	}
 	touched := map[string]bool{}
 	for _, a := range o.Applied {
@@ -281,18 +280,18 @@ func requestEdits(id string, marks anchors.Books, asIs tree.Pages, asIsNav map[s
 		}
 		text := anchors.StripMarks(raw)
 		g, found := tree.FromMarkdownFile(folder, rest, text, ids)
-		problems = append(problems, prefixed(g, found)...)
 		if had != nil {
-			g.ID, g.Label = had.ID, had.Label
+			g.ID = had.ID
 		} else {
-			g.Label = PageLabel(labels[folder], rest, text)
+			files.add(g.ID, folder, rest, text)
 		}
+		problems = append(problems, files.prefixed(g, found)...)
 		goal[g.ID] = g
 		goals = append(goals, goalPage{g, text, had})
 	}
-	resolver := tree.PagesResolver(goal)
+	resolver := tree.PagesResolver(goal, files.paths)
 	for _, g := range goals {
-		problems = append(problems, prefixed(g.page, tree.ResolveLinks(g.page, resolver))...)
+		problems = append(problems, files.prefixed(g.page, tree.ResolveFileLinks(g.page, files.paths[g.page.ID], resolver))...)
 	}
 	relabel := map[string]string{}
 	for _, g := range goals {
@@ -312,7 +311,7 @@ func requestEdits(id string, marks anchors.Books, asIs tree.Pages, asIsNav map[s
 		folders = append(folders, f)
 	}
 	sort.Strings(folders)
-	goalResolver := tree.PagesResolver(goal)
+	goalResolver := tree.PagesResolver(goal, files.paths)
 	for _, folder := range folders {
 		var nav []NavEntry
 		seen := false
@@ -349,10 +348,10 @@ func requestEdits(id string, marks anchors.Books, asIs tree.Pages, asIsNav map[s
 	if len(probs) > 0 {
 		return nil, append(problems, requestRoundTrip(id, probs[0])), false
 	}
-	resolved := tree.PagesResolver(applied)
+	resolved := tree.PagesResolver(applied, files.paths)
 	for _, g := range goals {
 		if a := applied[g.page.ID]; a != nil {
-			bad := roundTripErrors(a, g.text, resolved, applied)
+			bad := files.roundTripErrors(a, g.text, resolved, applied)
 			if len(bad) > 0 {
 				return nil, append(problems, requestRoundTrip(id, bad[0])), false
 			}

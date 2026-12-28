@@ -101,7 +101,7 @@ func (s *BooksSwitch) Switch(ctx context.Context, project string, apply bool) (T
 			return rep, ErrSwitchProblems
 		}
 	}
-	if err := s.Trees.SwitchToTree(ctx, id, ts.Books, ts.Pages, ts.Files, ts.Requests); err != nil {
+	if err := s.Trees.SwitchToTree(ctx, id, ts.Books, ts.Pages, ts.Files, ts.Requests, ts.Aliases); err != nil {
 		if errors.Is(err, books.ErrInvalid) || errors.Is(err, books.ErrExists) {
 			rep.Problems = append(rep.Problems, tree.Problem{Level: "error", Code: "invalid-tree", Message: err.Error()})
 			return rep, fmt.Errorf("%w: %w", ErrSwitchProblems, err)

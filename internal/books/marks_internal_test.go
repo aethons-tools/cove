@@ -7,36 +7,33 @@ import (
 	"github.com/aethons-tools/cove/internal/books/tree"
 )
 
-// markInternal marks the pages under an area and adds a front edit to each
-// open request that adds a page under one or moves a page there.
+// markInternal marks the pages whose files are under an area and adds a
+// front edit to each open request that adds a page under one.
 func TestMarkInternal(t *testing.T) {
 	str := func(s string) *string { return &s }
 	ts := TreeSet{
 		Pages: []tree.Page{
-			{ID: "p1", Book: "help", Path: "ops/a.md", Front: []tree.Field{{Key: "internal", Value: "false"}, {Key: "summary", Value: "s"}}},
-			{ID: "p2", Book: "help", Path: "start.md", Front: []tree.Field{{Key: "internal", Value: "no"}}},
-			{ID: "p3", Book: "help", Path: "b.md"},
-			{ID: "p4", Book: "guide", Path: "ops/x.md"},
+			{ID: "p1", Book: "help", Front: []tree.Field{{Key: "internal", Value: "false"}, {Key: "summary", Value: "s"}}},
+			{ID: "p2", Book: "help", Front: []tree.Field{{Key: "internal", Value: "no"}}},
+			{ID: "p3", Book: "help"},
+			{ID: "p4", Book: "guide"},
 		},
 		Requests: []TreeRequest{
 			{ID: "COV-1", State: Approved, Edits: []tree.Edit{
-				{Op: tree.OpAddPage, Page: "p9", Book: "help", Path: "ops/new.md"},
-				{Op: tree.OpAddPage, Page: "p8", Book: "help", Path: "new.md"},
-				{Op: tree.OpMovePage, Page: "p2", Path: "ops/start.md"},
-				{Op: tree.OpMovePage, Page: "p3", Path: "ops/b.md"},
-				{Op: tree.OpMovePage, Page: "p1", Path: "ops/c.md"},
+				{Op: tree.OpAddPage, Page: "p9", Book: "help"},
+				{Op: tree.OpAddPage, Page: "p8", Book: "help"},
 			}},
 			{ID: "COV-3", State: Proposed, Edits: []tree.Edit{
-				{Op: tree.OpMovePage, Page: "p3", Path: "ops/b.md"},
-				{Op: tree.OpFront, Page: "p3", Field: "internal", Value: str("true"), Base: ""},
-				{Op: tree.OpAddPage, Page: "p10", Book: "help", Path: "n.md"},
-				{Op: tree.OpMovePage, Page: "p10", Path: "ops/n.md"},
-				{Op: tree.OpMovePage, Page: "p11", Path: "ops/z.md"},
+				{Op: tree.OpAddPage, Page: "p10", Book: "help"},
+				{Op: tree.OpFront, Page: "p10", Field: "internal", Value: str("false")},
+				{Op: tree.OpAddPage, Page: "p11", Book: "help"},
 			}},
-			{ID: "COV-2", State: Applied, Edits: []tree.Edit{{Op: tree.OpAddPage, Page: "p7", Book: "help", Path: "ops/old.md"}}},
+			{ID: "COV-2", State: Applied, Edits: []tree.Edit{{Op: tree.OpAddPage, Page: "p7", Book: "help"}}},
 		},
 	}
-	markInternal(&ts, map[string][]string{"help": {"/ops/", ""}})
+	paths := tree.PagePaths{"p1": "ops/a.md", "p2": "start.md", "p3": "b.md", "p4": "ops/x.md",
+		"p9": "ops/new.md", "p8": "new.md", "p10": "ops/n.md", "p11": "ops/z.md", "p7": "ops/old.md"}
+	markInternal(&ts, map[string][]string{"help": {"/ops/", ""}}, paths)
 
 	wantFront := map[string][]tree.Field{
 		"p1": {{Key: "internal", Value: "true"}, {Key: "summary", Value: "s"}},
@@ -49,22 +46,14 @@ func TestMarkInternal(t *testing.T) {
 			t.Errorf("%s front = %+v, want %+v", p.ID, p.Front, wantFront[p.ID])
 		}
 	}
-	noBase := tree.Edit{Op: tree.OpFront, Field: "internal", Value: str("true")}
-	p9, p2, p3 := noBase, noBase, noBase
-	p9.Page, p2.Page, p3.Page = "p9", "p2", "p3"
-	p2 = tree.FillBase(tree.Pages{"p2": &ts.Pages[1]}, p2)
-	if p2.Base == "" {
-		t.Fatal("p2's front edit has no base")
+	front := func(page string) tree.Edit {
+		return tree.Edit{Op: tree.OpFront, Page: page, Field: "internal", Value: str("true")}
 	}
-	got := ts.Requests[0].Edits[5:]
-	if want := []tree.Edit{p9, p2, p3}; !reflect.DeepEqual(got, want) {
+	if got, want := ts.Requests[0].Edits[2:], []tree.Edit{front("p9")}; !reflect.DeepEqual(got, want) {
 		t.Errorf("added edits = %+v\nwant %+v", got, want)
 	}
-	// COV-3 sets p3's internal itself; p10 is a page it adds, then moves
-	// under ops; p11 is no page.
-	p10 := noBase
-	p10.Page = "p10"
-	if got, want := ts.Requests[1].Edits[5:], []tree.Edit{p10}; !reflect.DeepEqual(got, want) {
+	// COV-3 sets p10's internal itself.
+	if got, want := ts.Requests[1].Edits[3:], []tree.Edit{front("p11")}; !reflect.DeepEqual(got, want) {
 		t.Errorf("COV-3's added edits = %+v\nwant %+v", got, want)
 	}
 	if len(ts.Requests[2].Edits) != 1 {

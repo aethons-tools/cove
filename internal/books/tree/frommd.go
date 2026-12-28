@@ -16,21 +16,22 @@ import (
 
 // FromMarkdown converts a page's Markdown to a Page (books-tree.md, "The
 // Markdown form"). The page takes its id first, then its blocks take theirs in
-// document pre-order. Label is left empty. A construct the schema can't hold
+// document pre-order. A construct the schema can't hold
 // becomes an html_block holding its source, with an unsupported-markdown
 // error. An image's relative src is a file's path from the book's root. With
 // links non-nil, links are resolved as ResolveLinks does; with nil, they stay
 // as written. Self links resolve against the id the page takes here, so a
 // caller that then sets p.ID must pass nil links and call ResolveLinks
 // afterwards.
-func FromMarkdown(book, path, src string, ids IDs, links LinkResolver) (*Page, []Problem) {
-	return fromMarkdown(book, path, src, ids, links, false)
+func FromMarkdown(book, src string, ids IDs, links LinkResolver) (*Page, []Problem) {
+	return fromMarkdown(book, "", src, ids, links, false)
 }
 
 // FromMarkdownFile is FromMarkdown for a file of a project's old Markdown
 // books, at path in book: an image's relative src and a link's relative file
 // path are read from the file's directory and stored from the book's root
-// (books-tree.md, "Links"). Its .md links stay as written, for ResolveLinks.
+// (books-tree.md, "Links"). Its .md links stay as written, for
+// ResolveFileLinks. The page has no path: path goes no further.
 func FromMarkdownFile(book, path, src string, ids IDs) (*Page, []Problem) {
 	return fromMarkdown(book, path, src, ids, nil, true)
 }
@@ -44,7 +45,7 @@ func fromMarkdown(book, path, src string, ids IDs, links LinkResolver, fileRelat
 	if pid != "" {
 		pid = "p" + pid[1:]
 	}
-	p := &Page{ID: pid, Book: book, Path: path}
+	p := &Page{ID: pid, Book: book}
 	c.page = p
 	for _, f := range syn.Front {
 		p.Front = append(p.Front, Field{Key: f.Name, Value: f.Value})
@@ -78,7 +79,7 @@ func fromMarkdown(book, path, src string, ids IDs, links LinkResolver, fileRelat
 		c.problems = append(c.problems, d.p)
 	}
 	if links != nil {
-		c.problems = append(c.problems, ResolveLinks(p, links)...)
+		c.problems = append(c.problems, resolveLinks(p, c.from(), links)...)
 	}
 	return p, c.problems
 }

@@ -29,11 +29,11 @@ type MarkdownOptions struct {
 	// same id (books-edits.md, "Marking a goal tree"). Nil renders the plain
 	// goal: old blocks and del runs left out, ins runs as plain text.
 	Marks *Overlay
-	// RelativeToFile writes an image's src and a link's file path relative to
-	// the page's path, as a file of a project's old Markdown books reads them
-	// (FromMarkdownFile); otherwise they are written from the book's root, as
-	// stored.
-	RelativeToFile bool
+	// FilePath is the page's file's path in its book, for converting a
+	// project's old Markdown books: an image's src and a link's file path are
+	// written relative to it, as such a file reads them (FromMarkdownFile).
+	// When it is "", they are written from the book's root, as stored.
+	FilePath string
 }
 
 // ToMarkdown writes p as Markdown in cove's house style (books-tree.md,
@@ -569,8 +569,8 @@ func (w *writer) image(n *Node) string {
 	alt, _ := n.Attr("alt").(string)
 	title, _ := n.Attr("title").(string)
 	src := n.AttrString("src")
-	if w.o.RelativeToFile && src != "" && !scheme.MatchString(src) && !strings.HasPrefix(src, "/") && !strings.HasPrefix(src, "#") {
-		src = relPath(path.Dir(w.p.Path), src)
+	if w.o.FilePath != "" && src != "" && !scheme.MatchString(src) && !strings.HasPrefix(src, "/") && !strings.HasPrefix(src, "#") {
+		src = relPath(path.Dir(w.o.FilePath), src)
 	}
 	return "![" + escapeAlt(alt) + "](" + dest(src) + titleText(title) + ")"
 }
@@ -1003,8 +1003,8 @@ func (w *writer) href(attrs map[string]any) string {
 	frag, _ := attrs["fragment"].(string)
 	rest, ok := strings.CutPrefix(h, "page:")
 	if !ok {
-		if p, q, file := fileHref(h); file && w.o.RelativeToFile && !leavesRoot(p) {
-			return relPath(path.Dir(w.p.Path), path.Clean(p)) + q
+		if p, q, file := fileHref(h); file && w.o.FilePath != "" && !leavesRoot(p) {
+			return relPath(path.Dir(w.o.FilePath), path.Clean(p)) + q
 		}
 		return h
 	}

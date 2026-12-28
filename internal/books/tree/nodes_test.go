@@ -50,10 +50,9 @@ func diagram(id, alt, src string) *Node {
 }
 func titleLink(href string) *Node { return NewNode(TypeTitleLink, map[string]any{"href": href}) }
 
-// pg is a page of book "arch" at path, labelled "arch/" + path without ".md",
-// titled as FromMarkdown titles it.
-func pg(id, path string, d *Node, front ...Field) *Page {
-	p := &Page{ID: id, Book: "arch", Path: path, Label: "arch/" + strings.TrimSuffix(path, ".md"), Front: front, Doc: d}
+// pg is a page of book "arch", titled as FromMarkdown titles it.
+func pg(id string, d *Node, front ...Field) *Page {
+	p := &Page{ID: id, Book: "arch", Front: front, Doc: d}
 	for _, n := range d.Content {
 		if n.Type == TypeHeading && n.AttrInt("level") == 1 {
 			p.Title = strings.TrimSpace(HeadingText(n))
@@ -131,15 +130,16 @@ func stripIDs(t *testing.T, n *Node) string {
 
 func TestBuildersMatchFromMarkdown(t *testing.T) {
 	src := "# T\n\nHello *you*\n\n- a\n\n| A |\n| - |\n| b |\n\n![Alt](x.png)\n\n```go\nx\n```\n"
-	p, _ := FromMarkdown("arch", "t.md", src, &seqIDs{}, nil)
+	p, _ := FromMarkdown("arch", src, &seqIDs{}, nil)
 	want := doc(heading("", 1, "T"), para("", txt("Hello "), txt("you", em())), bullets("", item("", ps("", "a"))),
 		table("", row("", header("", "A")), row("", cell("", "b"))), image("", "x.png", "Alt"), codeBlock("", "go", "x"))
 	if got, w := stripIDs(t, p.Doc), stripIDs(t, want); got != w {
 		t.Errorf("doc:\n got  %s\n want %s", got, w)
 	}
 
-	res := PagesResolver(pagesOf(pg("p9", "x.md", doc(heading("n90", 1, "X")))))
-	p, _ = FromMarkdown("arch", "t.md", "See [](x.md) now\n", &seqIDs{}, res)
+	res := PagesResolver(pagesOf(pg("p9", doc(heading("n90", 1, "X")))), PagePaths{"p9": "x.md"})
+	p, _ = FromMarkdownFile("arch", "p.md", "See [](x.md) now\n", &seqIDs{})
+	ResolveFileLinks(p, "p.md", res)
 	want = doc(para("", txt("See "), titleLink("page:p9"), txt(" now")))
 	if got, w := stripIDs(t, p.Doc), stripIDs(t, want); got != w {
 		t.Errorf("title link doc:\n got  %s\n want %s", got, w)

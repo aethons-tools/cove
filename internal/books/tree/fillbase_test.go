@@ -20,7 +20,7 @@ func TestFillBase(t *testing.T) {
 		{"remove-page", Edit{Op: OpRemovePage, Page: "p2"}},
 		{"insert", Edit{Op: OpInsert, Page: "p1", After: "n2", Content: ps("n40", "new")}},
 		{"move", Edit{Op: OpMove, Page: "p1", Node: "n6", After: "n1"}},
-		{"add-page", Edit{Op: OpAddPage, Page: "p9", Book: "help", Path: "n.md", Content: doc(heading("n50", 1, "N"))}},
+		{"add-page", Edit{Op: OpAddPage, Page: "p9", Book: "help", Content: doc(heading("n50", 1, "N"))}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

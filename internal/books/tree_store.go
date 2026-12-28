@@ -34,7 +34,6 @@ type TreeBook struct {
 	Folder string     `json:"folder"`
 	Name   string     `json:"name"`
 	Title  string     `json:"title"`
-	Label  string     `json:"label"`
 	Nav    []NavEntry `json:"nav"` // the book's tree of nav entries, by page id
 	Public bool       `json:"public"`
 }
@@ -55,8 +54,8 @@ type TreeRequest struct {
 }
 
 // TreeReader reads a project's books on the block model (books.md, "The
-// records"). Every list comes sorted: books by folder, pages and files by
-// path, requests by id, and an empty one reads back as nil. On a project
+// records"). Every list comes sorted: books by folder, pages by id, files
+// by path, requests by id, and an empty one reads back as nil. On a project
 // with no book set every method answers ErrNotFound, and on a marks project
 // every method but Model answers ErrModel.
 type TreeReader interface {
@@ -108,8 +107,9 @@ type TreeStore interface {
 	// SetTreeCheck stores the findings and each request's Check state.
 	SetTreeCheck(ctx context.Context, project string, findings []Finding, states map[string]status.Request) error
 	// SwitchToTree turns a marks project into a tree project in one write
-	// (files' paths are <folder>/<path>); ErrModel when it is already one.
-	SwitchToTree(ctx context.Context, project string, books []TreeBook, pages []tree.Page, files []File, requests []TreeRequest) error
+	// (files' paths are <folder>/<path>), with its pages' aliases, their old
+	// files' paths and labels; ErrModel when it is already one.
+	SwitchToTree(ctx context.Context, project string, books []TreeBook, pages []tree.Page, files []File, requests []TreeRequest, aliases []PageAlias) error
 	// PageAlias answers the id of the page that had path (without ".md") in
 	// the book folder, by the aliases (books.md, "Pages without paths");
 	// ErrNotFound when none had it.
@@ -117,11 +117,15 @@ type TreeStore interface {
 	// PageAliasByLabel answers the id of the page that had label, the
 	// first id by byte when several had it; ErrNotFound when none had it.
 	PageAliasByLabel(ctx context.Context, project, label string) (string, error)
+	// PageAliases is the project's aliases, by page id, then folder and
+	// path, by byte.
+	PageAliases(ctx context.Context, project string) ([]PageAlias, error)
 }
 
 // PageAlias is a page's old path in its book, without ".md", and its old
-// label (book_page_aliases). Only the migration that fills the table makes
-// them, from the pages as they were then; nothing adds to them.
+// label (book_page_aliases). Only the migration that filled the table from
+// the pages as they were, and switching a project from its old Markdown
+// books, make them; nothing else adds to them.
 type PageAlias struct {
 	Folder, Path, Label, Page string
 }
@@ -180,8 +184,8 @@ func MaxTreeID(pages []tree.Page, requests []TreeRequest) int64 {
 	return m
 }
 
-// ValidateTree checks a set the way a store takes it: the books' folders,
-// names and labels, the pages' ids and paths and their node ids, the nav's
+// ValidateTree checks a set the way a store takes it: the books' folders
+// and names, the pages' ids and books and their node ids, the nav's
 // pages, the files' paths (<folder>/<path>) and the requests' ids. It wraps
 // ErrInvalid, or ErrExists for two requests on one unit.
 func ValidateTree(books []TreeBook, pages []tree.Page, files []File, requests []TreeRequest) error {
@@ -195,15 +199,12 @@ func ValidateTree(books []TreeBook, pages []tree.Page, files []File, requests []
 			return bad("book folder %q isn't one name", b.Folder)
 		case b.Name == "":
 			return bad("book %s has no name", b.Folder)
-		case !label.MatchString(b.Label):
-			return bad("book %s: label %q isn't a prefix ending in /", b.Folder, b.Label)
 		case folders[b.Folder]:
 			return bad("book folder %s twice", b.Folder)
 		}
 		folders[b.Folder] = true
 	}
 	pageBook := map[string]string{}
-	paths := map[[2]string]bool{}
 	nodes := map[string]bool{}
 	for _, p := range pages {
 		if n, ok := ParseTreeID(p.ID); !ok || p.ID[0] != 'p' || n < 1 {
@@ -215,14 +216,6 @@ func ValidateTree(books []TreeBook, pages []tree.Page, files []File, requests []
 		if !folders[p.Book] {
 			return bad("page %s is in no book (%q)", p.ID, p.Book)
 		}
-		if !CleanPath(p.Path) {
-			return bad("page %s has the path %q", p.ID, p.Path)
-		}
-		at := [2]string{p.Book, p.Path}
-		if paths[at] {
-			return bad("two pages at %s/%s", p.Book, p.Path)
-		}
-		paths[at] = true
 		pageBook[p.ID] = p.Book
 		var dup string
 		var walk func(n *tree.Node)
@@ -295,32 +288,14 @@ func ValidateTree(books []TreeBook, pages []tree.Page, files []File, requests []
 }
 
 // CheckLanding refuses a landing the stores' tables would refuse: pages and
-// files in no book, a bad page id, or two pages at one path afterwards. It
-// takes the project's books and pages as held (ids, folders and paths are
-// all it reads), and wraps ErrInvalid.
-func CheckLanding(held []TreeBook, existing, pages []tree.Page, removed []string, files []File) error {
+// files in no book, or a bad page id. It takes the project's books as held
+// (their folders and names are all it reads), and wraps ErrInvalid.
+func CheckLanding(held []TreeBook, pages []tree.Page, files []File) error {
 	bs := make([]TreeBook, 0, len(held))
 	for _, b := range held {
-		bs = append(bs, TreeBook{Folder: b.Folder, Name: b.Name, Label: b.Label}) // no nav: a page may leave it
+		bs = append(bs, TreeBook{Folder: b.Folder, Name: b.Name}) // no nav: a page may leave it
 	}
-	if err := ValidateTree(bs, pages, files, nil); err != nil {
-		return err
-	}
-	written := map[string]bool{}
-	for _, pg := range pages {
-		written[pg.ID] = true
-	}
-	for _, id := range removed {
-		written[id] = true
-	}
-	for _, pg := range pages {
-		for _, o := range existing {
-			if !written[o.ID] && o.Book == pg.Book && o.Path == pg.Path {
-				return fmt.Errorf("%w: two pages at %s/%s", ErrInvalid, pg.Book, pg.Path)
-			}
-		}
-	}
-	return nil
+	return ValidateTree(bs, pages, files, nil)
 }
 
 // splitFolder splits "<folder>/<path>" at the first slash.

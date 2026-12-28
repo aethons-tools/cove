@@ -7,15 +7,15 @@ import (
 
 func rbOld() Pages {
 	return pagesOf(
-		pg("p1", "a.md", doc(
+		pg("p1", doc(
 			heading("n1", 1, "A"),
 			ps("n2", "a b c d"),
 			table("n3", row("n4", header("n5", "x")), row("n6", cell("n7", "y"))),
 			codeBlock("n8", "", "x"),
 			heading("n9", 2, "Sub"),
 		), Field{Key: "summary", Value: "old"}),
-		pg("p2", "two.md", doc(heading("n20", 1, "Two"))),
-		pg("p3", "three.md", doc(heading("n30", 1, "Three"))),
+		pg("p2", doc(heading("n20", 1, "Two"))),
+		pg("p3", doc(heading("n30", 1, "Three"))),
 	)
 }
 
@@ -25,7 +25,7 @@ func rbText(id string, was, now string) Edit {
 }
 
 func rbRows() Pages {
-	return pagesOf(pg("p1", "a.md", doc(heading("n1", 1, "A"),
+	return pagesOf(pg("p1", doc(heading("n1", 1, "A"),
 		table("n3", row("n4", header("n5", "x")), row("n6", cell("n7", "r1")), row("n8", cell("n9", "r2")), row("n10", cell("n11", "r3"))))))
 }
 

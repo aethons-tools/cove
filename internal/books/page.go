@@ -22,10 +22,11 @@ func BookPages(b Book) func(p string) bool {
 	}
 }
 
-// PageLabel is a page's label: its book's label and its catalog id, the
-// front matter's id or else its path in the book without .md, as a
-// ticket's page: label names it (books.md, "The records").
-func PageLabel(bookLabel, p, text string) string {
+// oldPageLabel is the label a page of a project's old Markdown books had:
+// its book's label and its catalog id, the front matter's id or else its
+// path in the book without .md, as a ticket's page: label names it. Only
+// its alias keeps it (books.md, "Pages without paths").
+func oldPageLabel(bookLabel, p, text string) string {
 	id := frontMatterID(text)
 	if id == "" {
 		id = strings.TrimSuffix(p, ".md")

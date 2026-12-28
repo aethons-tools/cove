@@ -91,7 +91,7 @@ func TestAdminPutBook(t *testing.T) {
 	yes := true
 
 	// A refused put on a project with no books leaves it with none.
-	for _, bad := range []BookPut{{Name: s("help")}, {Name: s("help"), Title: s("Help"), Label: s("help")}} {
+	for _, bad := range []BookPut{{Name: s("help")}, {Title: s("Help")}} {
 		if code := adminCall(t, "PUT", url, bad, nil); code != 422 {
 			t.Fatalf("bad first put %+v: %d, want 422", bad, code)
 		}
@@ -101,7 +101,7 @@ func TestAdminPutBook(t *testing.T) {
 	}
 
 	var got books.TreeBook
-	full := BookPut{Name: s("help"), Title: s("Help"), Label: s("help/"),
+	full := BookPut{Name: s("help"), Title: s("Help"),
 		Nav: &[]books.NavEntry{{Title: "Start", URL: "https://example.com/"}}}
 	if code := adminCall(t, "PUT", url, full, &got); code != 200 || got.Title != "Help" {
 		t.Fatalf("create: %d %+v", code, got)
@@ -123,7 +123,7 @@ func TestAdminPutBook(t *testing.T) {
 	if code := adminCall(t, "PUT", url, BookPut{Public: &yes}, &got); code != 200 {
 		t.Fatalf("public: %d", code)
 	}
-	if !got.Public || got.Name != "help" || got.Title != "Help" || got.Label != "help/" || len(got.Nav) != 1 || got.Nav[0].ID != navID {
+	if !got.Public || got.Name != "help" || got.Title != "Help" || len(got.Nav) != 1 || got.Nav[0].ID != navID {
 		t.Fatalf("a public-only put changed other settings: %+v", got)
 	}
 	for _, body := range []map[string]any{{"internalAreas": []string{"ops"}}, {"INTERNALAREAS": []string{}}} {
@@ -133,9 +133,6 @@ func TestAdminPutBook(t *testing.T) {
 	}
 	if code := adminCall(t, "PUT", ts.URL+"/admin/books/acme/books/new", BookPut{Name: s("new")}, nil); code != 422 {
 		t.Fatalf("new book with no title: %d, want 422", code)
-	}
-	if code := adminCall(t, "PUT", url, BookPut{Label: s("x")}, nil); code != 422 {
-		t.Fatalf("label x: %d, want 422", code)
 	}
 
 	f := newSwitchFixture(t, switchReq) // a project imported on marks
@@ -182,7 +179,7 @@ func publishAdmin(t *testing.T, auth OperatorAuthenticator) (*httptest.Server, *
 	if err := f.books.PutBook(t.Context(), string(f.project.ID), bk); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.books.PutBook(t.Context(), string(f.project.ID), books.TreeBook{Folder: "architecture", Name: "architecture", Title: "Architecture", Label: "arch/"}); err != nil {
+	if err := f.books.PutBook(t.Context(), string(f.project.ID), books.TreeBook{Folder: "architecture", Name: "architecture", Title: "Architecture"}); err != nil {
 		t.Fatal(err)
 	}
 	st := reposStore{Store: f.store, repos: []ProjectRepo{{Repo: "acme/docs", Connection: "c-read", Publish: "c-pub"}}}

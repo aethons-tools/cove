@@ -16,19 +16,5 @@ func TestMemTree(t *testing.T) {
 }
 
 func TestMemPageAliases(t *testing.T) {
-	bookstest.RunPageAliases(t, func(*testing.T) bookstest.Stores { return books.NewMem(bookstest.AsIs) },
-		func(t *testing.T, s bookstest.Stores, project string) {
-			if err := s.(*books.Mem).FillPageAliases(project); err != nil {
-				t.Fatal(err)
-			}
-		})
-}
-
-func TestMemFileLinks(t *testing.T) {
-	bookstest.RunFileLinks(t, func(*testing.T) bookstest.FileLinkStores { return books.NewMem(bookstest.AsIs) },
-		func(t *testing.T, s bookstest.FileLinkStores, project string) {
-			if err := s.(*books.Mem).MarkFileLinksPageRelative(project); err != nil {
-				t.Fatal(err)
-			}
-		})
+	bookstest.RunPageAliases(t, func(*testing.T) bookstest.Stores { return books.NewMem(bookstest.AsIs) })
 }

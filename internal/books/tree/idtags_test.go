@@ -80,7 +80,7 @@ func TestFromMarkdownReadsTags(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			p, probs := FromMarkdown("b", "p.md", tt.src, &Counter{}, nil)
+			p, probs := FromMarkdown("b", tt.src, &Counter{}, nil)
 			if len(probs) > 0 {
 				t.Fatalf("problems: %+v", probs)
 			}
@@ -101,7 +101,7 @@ func TestFromMarkdownReadsTags(t *testing.T) {
 
 func TestFromMarkdownFullyTaggedNeedsNoIDs(t *testing.T) {
 	src := "# T {#n1}\n\n<!-- {#n5} -->\n* {#n2} a {#n3}\n\n<!-- {#n4} -->\n| {#n7} h {#n6} |\n|---|\n"
-	p, probs := FromMarkdown("b", "p.md", src, &failIDs{t: t}, nil)
+	p, probs := FromMarkdown("b", src, &failIDs{t: t}, nil)
 	if len(probs) > 0 {
 		t.Fatalf("problems: %+v", probs)
 	}
@@ -112,7 +112,7 @@ func TestFromMarkdownFullyTaggedNeedsNoIDs(t *testing.T) {
 
 func TestFromMarkdownTagMistakes(t *testing.T) {
 	t.Run("duplicate id", func(t *testing.T) {
-		p, probs := FromMarkdown("b", "p.md", "a {#n5}\n\nb {#n5}\n", &Counter{}, nil)
+		p, probs := FromMarkdown("b", "a {#n5}\n\nb {#n5}\n", &Counter{}, nil)
 		second := p.Doc.Content[1]
 		if p.Doc.Content[0].ID() != "n5" || second.ID() == "n5" || second.ID() == "" {
 			t.Fatalf("ids %q %q", p.Doc.Content[0].ID(), second.ID())
@@ -125,7 +125,7 @@ func TestFromMarkdownTagMistakes(t *testing.T) {
 		}
 	})
 	t.Run("outer duplicate loses", func(t *testing.T) {
-		p, probs := FromMarkdown("b", "p.md", "a {#n5}\n\n> {#n6} b {#n5}\n", &Counter{}, nil)
+		p, probs := FromMarkdown("b", "a {#n5}\n\n> {#n6} b {#n5}\n", &Counter{}, nil)
 		bq := p.Doc.Content[1]
 		if bq.ID() != "n6" || bq.Content[0].ID() == "n5" || len(probs) != 1 || probs[0].Node != bq.Content[0].ID() {
 			t.Errorf("%s %+v", dump(bq), probs)
@@ -145,7 +145,7 @@ func TestFromMarkdownTagMistakes(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			p, probs := FromMarkdown("b", "p.md", tt.src, &Counter{}, nil)
+			p, probs := FromMarkdown("b", tt.src, &Counter{}, nil)
 			if len(probs) > 0 {
 				t.Fatalf("problems: %+v", probs)
 			}
@@ -159,7 +159,7 @@ func TestFromMarkdownTagMistakes(t *testing.T) {
 		})
 	}
 	t.Run("malformed directive id", func(t *testing.T) {
-		p, probs := FromMarkdown("b", "p.md", ":::note{#x1}\nx\n:::\n", &Counter{}, nil)
+		p, probs := FromMarkdown("b", ":::note{#x1}\nx\n:::\n", &Counter{}, nil)
 		if p.Doc.Content[0].Type != TypeHTMLBlock || len(probs) != 1 || probs[0].Code != "unsupported-markdown" {
 			t.Errorf("%s %+v", dump(p.Doc.Content[0]), probs)
 		}

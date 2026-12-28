@@ -32,19 +32,19 @@ func TreeFixture() ([]books.TreeBook, []tree.Page, []books.File, []books.TreeReq
 			{ID: "n30", Title: "Usage", Children: []books.NavEntry{{ID: "n31", Page: "p2"}}},
 			{URL: "https://example.com", Title: "Elsewhere"},
 		}},
-		{Folder: "architecture", Name: "architecture", Title: "Architecture", Label: "arch/", Public: true,
+		{Folder: "architecture", Name: "architecture", Title: "Architecture", Public: true,
 			Nav: []books.NavEntry{{Page: "p3"}}},
 	}
 	ps := []tree.Page{
-		{ID: "p1", Book: "help", Path: "start.md", Label: "help/start.md", Title: "Start",
+		{ID: "p1", Book: "help", Title: "Start",
 			Doc: treeDoc(treeNode(tree.TypeHeading, "n1", map[string]any{"level": 1}, treeText("Start")),
 				treeNode(tree.TypeParagraph, "n5", nil, treeText("Hello.")))},
-		{ID: "p2", Book: "help", Path: "usage/run.md", Label: "help/usage/run.md", Title: "Run",
+		{ID: "p2", Book: "help", Title: "Run",
 			Front: []tree.Field{{Key: "summary", Value: "How to run"}},
 			Doc: treeDoc(treeNode(tree.TypeHeading, "n2", map[string]any{"level": 1}, treeText("Run")),
 				treeNode(tree.TypeHeading, "n3", map[string]any{"level": 2, "number": "1.1"}, treeText("Steps")),
 				treeNode(tree.TypeParagraph, "n6", nil, treeText("Go.")))},
-		{ID: "p3", Book: "architecture", Path: "index.md", Label: "arch/index.md", Title: "Architecture",
+		{ID: "p3", Book: "architecture", Title: "Architecture",
 			Doc: treeDoc(treeNode(tree.TypeHeading, "n4", map[string]any{"level": 1}, treeText("Architecture")))},
 	}
 	fs := []books.File{{Path: "help/images/a.png", Data: []byte{0x89, 'P', 'N', 'G'}}}
@@ -95,7 +95,7 @@ func RunTree(t *testing.T, newStore func(t *testing.T) Stores) {
 		if change != nil {
 			change(rs)
 		}
-		if err := s.SwitchToTree(ctx, prj, bs, ps, fs, rs); err != nil {
+		if err := s.SwitchToTree(ctx, prj, bs, ps, fs, rs, nil); err != nil {
 			t.Fatalf("SwitchToTree: %v", err)
 		}
 		return s
@@ -197,7 +197,6 @@ func RunTree(t *testing.T, newStore func(t *testing.T) Stores) {
 		for name, b := range map[string]books.TreeBook{
 			"a folder that isn't one name": {Folder: "a/b", Name: "x"},
 			"no name":                      {Folder: "other"},
-			"a label that isn't a prefix":  {Folder: "other", Name: "x", Label: "x"},
 			"a nav naming a missing page":  {Folder: "other", Name: "x", Nav: []books.NavEntry{{Page: "p9"}}},
 		} {
 			wantErr(t, name, s.PutBook(ctx, prj, b), books.ErrInvalid)
@@ -226,7 +225,7 @@ func RunTree(t *testing.T, newStore func(t *testing.T) Stores) {
 		s := marks(t)
 		wantCommit, wantPages := "c1", mustPages(t, s, "help")
 		bs, ps, fs, rs := TreeFixture()
-		if err := s.SwitchToTree(ctx, prj, bs, ps, fs, rs); err != nil {
+		if err := s.SwitchToTree(ctx, prj, bs, ps, fs, rs, nil); err != nil {
 			t.Fatal(err)
 		}
 		if m, err := s.Model(ctx, prj); err != nil || m != books.ModelTree {
@@ -278,7 +277,7 @@ func RunTree(t *testing.T, newStore func(t *testing.T) Stores) {
 		if _, err := s.SetMap(ctx, prj, []byte("title: Other\ndistricts: []\n"), m.Version); err != nil {
 			t.Errorf("SetMap: %v; want it to stand", err)
 		}
-		wantErr(t, "a second SwitchToTree", s.SwitchToTree(ctx, prj, bs, ps, fs, rs), books.ErrModel)
+		wantErr(t, "a second SwitchToTree", s.SwitchToTree(ctx, prj, bs, ps, fs, rs, nil), books.ErrModel)
 	})
 
 	t.Run("ids after a switch", func(t *testing.T) {
@@ -302,7 +301,6 @@ func RunTree(t *testing.T, newStore func(t *testing.T) Stores) {
 		}{
 			{"a page id twice", func(ps []tree.Page, rs []books.TreeRequest) ([]tree.Page, []books.TreeRequest) {
 				dup := ps[0]
-				dup.Path = "other.md"
 				dup.Doc = treeDoc()
 				return append(ps, dup), rs
 			}, books.ErrInvalid},
@@ -315,7 +313,7 @@ func RunTree(t *testing.T, newStore func(t *testing.T) Stores) {
 				s := marks(t)
 				bs, ps, fs, rs := TreeFixture()
 				ps, rs = c.change(ps, rs)
-				wantErr(t, "SwitchToTree", s.SwitchToTree(ctx, prj, bs, ps, fs, rs), c.want)
+				wantErr(t, "SwitchToTree", s.SwitchToTree(ctx, prj, bs, ps, fs, rs, nil), c.want)
 				if m, err := s.Model(ctx, prj); err != nil || m != books.ModelMarks {
 					t.Errorf("Model = %q, %v; want marks", m, err)
 				}
@@ -325,7 +323,7 @@ func RunTree(t *testing.T, newStore func(t *testing.T) Stores) {
 		}
 		s := newStore(t)
 		bs, ps, fs, rs := TreeFixture()
-		notFound(t, "SwitchToTree on no project", func() error { return s.SwitchToTree(ctx, prj, bs, ps, fs, rs) })
+		notFound(t, "SwitchToTree on no project", func() error { return s.SwitchToTree(ctx, prj, bs, ps, fs, rs, nil) })
 	})
 
 	t.Run("tree requests", func(t *testing.T) {
@@ -600,23 +598,28 @@ func pagesAt(t *testing.T, s books.TreeReader, revision int, want []tree.Page) {
 	same(t, "TreePagesAt", got, want)
 }
 
+// TreeFixtureAliases are TreeFixture's pages' aliases: the paths, without
+// ".md", and labels their old Markdown files had.
+func TreeFixtureAliases() []books.PageAlias {
+	return []books.PageAlias{
+		{Folder: "help", Path: "start", Label: "help/start.md", Page: "p1"},
+		{Folder: "help", Path: "usage/run", Label: "help/usage/run.md", Page: "p2"},
+		{Folder: "architecture", Path: "index", Label: "arch/index.md", Page: "p3"},
+	}
+}
+
 // RunPageAliases checks a store's page aliases (books.md, "Pages without
-// paths") on TreeFixture: fill fills the project's aliases from its pages as
-// they are, as the migration that makes book_page_aliases does, and the
-// lookups find each page by its old path, without ".md", and its old label.
-func RunPageAliases(t *testing.T, newStore func(t *testing.T) Stores, fill func(t *testing.T, s Stores, project string)) {
+// paths") on TreeFixture: SwitchToTree stores them, and the lookups find
+// each page by its old path, without ".md", and its old label.
+func RunPageAliases(t *testing.T, newStore func(t *testing.T) Stores) {
 	ctx := context.Background()
 	const prj = "prj_a"
 	s := newStore(t)
 	replace(t, s, prj, fixture("c1"), true)
 	bs, ps, fs, rs := TreeFixture()
-	if err := s.SwitchToTree(ctx, prj, bs, ps, fs, rs); err != nil {
+	if err := s.SwitchToTree(ctx, prj, bs, ps, fs, rs, TreeFixtureAliases()); err != nil {
 		t.Fatalf("SwitchToTree: %v", err)
 	}
-	if _, err := s.PageAlias(ctx, prj, "help", "start"); !errors.Is(err, books.ErrNotFound) {
-		t.Errorf("PageAlias before the fill: %v; want ErrNotFound", err)
-	}
-	fill(t, s, prj)
 	for _, c := range []struct{ folder, path, want string }{
 		{"help", "start", "p1"}, {"help", "usage/run", "p2"}, {"architecture", "index", "p3"},
 	} {

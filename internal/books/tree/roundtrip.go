@@ -327,6 +327,8 @@ func view(p *Page) string {
 // and reads back as the same tree. It reports at most one problem for each of
 // three checks: round-trip-text (a decision), round-trip-ids and
 // round-trip-tree (errors) (books-tree.md, "Converting and the round trip").
+// o.FilePath is src's file's path in its book, when src is a file of a
+// project's old Markdown books.
 func RoundTrip(src string, p *Page, links LinkResolver, o MarkdownOptions) []Problem {
 	var out []Problem
 	report := func(level, code, format string, args ...any) {
@@ -339,7 +341,7 @@ func RoundTrip(src string, p *Page, links LinkResolver, o MarkdownOptions) []Pro
 	untagged := ToMarkdown(p, plain)
 
 	// 1. Text.
-	got, orig := NormalizeMarkdown(p.Path, untagged), NormalizeMarkdown(p.Path, src)
+	got, orig := NormalizeMarkdown(o.FilePath, untagged), NormalizeMarkdown(o.FilePath, src)
 	if got != orig {
 		gl, ol := strings.Split(got, "\n"), strings.Split(orig, "\n")
 		i := 0
@@ -360,9 +362,9 @@ func RoundTrip(src string, p *Page, links LinkResolver, o MarkdownOptions) []Pro
 	tagged := o
 	tagged.IDs = true
 	rec := &recorder{}
-	q, _ := fromMarkdown(p.Book, p.Path, ToMarkdown(p, tagged), rec, nil, o.RelativeToFile)
+	q, _ := fromMarkdown(p.Book, o.FilePath, ToMarkdown(p, tagged), rec, nil, o.FilePath != "")
 	q.ID = p.ID
-	ResolveLinks(q, links)
+	resolveLinks(q, o.FilePath, links)
 	switch {
 	case rec.n > 1:
 		report("error", "round-trip-ids", "reading the tagged text allocated %d ids besides the page's", rec.n-1)
@@ -381,9 +383,9 @@ func RoundTrip(src string, p *Page, links LinkResolver, o MarkdownOptions) []Pro
 		preorderIDs(p.Doc, &rep.ids)
 	}
 	rep.fresh.N = 1 << 40
-	q, _ = fromMarkdown(p.Book, p.Path, untagged, rep, nil, o.RelativeToFile)
+	q, _ = fromMarkdown(p.Book, o.FilePath, untagged, rep, nil, o.FilePath != "")
 	q.ID = p.ID
-	ResolveLinks(q, links)
+	resolveLinks(q, o.FilePath, links)
 	if v := view(q); v != want {
 		report("error", "round-trip-tree", "the untagged text reads back as a different tree: %s", firstDiff(want, v))
 	}
