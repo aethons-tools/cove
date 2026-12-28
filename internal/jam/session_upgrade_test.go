@@ -216,7 +216,7 @@ func TestSessionUpgradeKeepsTicketWorker(t *testing.T) {
 	sup.spawn = func(fn func()) { fn() }
 	ctx := context.Background()
 	const id = "w-ticket"
-	_, tok, _, err := sup.Raise(ctx, RaiseSpec{ActorID: id, Project: "acme", Role: "impl", Unit: "ACME-7", Prompt: "do ACME-7"})
+	_, tok, _, err := sup.Raise(ctx, RaiseSpec{ActorID: id, Project: "acme", Role: "impl", Unit: "ACME-7", UnitID: u.ID, Prompt: "do ACME-7"})
 	if err != nil {
 		t.Fatal(err)
 	}

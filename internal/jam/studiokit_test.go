@@ -3,10 +3,11 @@ package jam
 import (
 	"time"
 
-	"github.com/aethons-tools/cove/internal/kittree/kittreetest"
 	"reflect"
 	"slices"
 	"testing"
+
+	"github.com/aethons-tools/cove/internal/kittree/kittreetest"
 
 	"github.com/aethons-tools/cove/internal/harnessinstall"
 	"github.com/aethons-tools/cove/internal/studio"

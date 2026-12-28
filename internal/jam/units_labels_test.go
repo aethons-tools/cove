@@ -1,4 +1,4 @@
-package scheduler
+package jam
 
 import "testing"
 
@@ -20,9 +20,9 @@ func TestClassifyLabels(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			gotClass, gotDispatch := ClassifyLabels(c.labels, c.classPrefix, c.dispatchPrefix)
+			gotClass, gotDispatch := classifyLabels(c.labels, c.classPrefix, c.dispatchPrefix)
 			if gotClass != c.wantClass || gotDispatch != c.wantDispatch {
-				t.Fatalf("ClassifyLabels(%v) = (%q,%v); want (%q,%v)",
+				t.Fatalf("classifyLabels(%v) = (%q,%v); want (%q,%v)",
 					c.labels, gotClass, gotDispatch, c.wantClass, c.wantDispatch)
 			}
 		})

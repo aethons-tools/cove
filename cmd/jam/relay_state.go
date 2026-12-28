@@ -1,187 +1,14 @@
 package main
 
 import (
-	"cmp"
-	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"os"
 	"strings"
 	"sync"
-	"time"
 
-	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/relay"
-	"github.com/aethons-tools/cove/internal/ticketkey"
-	"github.com/aethons-tools/cove/internal/tracker"
 )
-
-// commentFeeder is the narrow slice of tracker.Tracker that trackerSurface
-// polls, kept as an interface so Poll is testable without a live client. A
-// feeder that also implements tracker.CursorFeed (GitHub) places the cursor.
-type commentFeeder interface {
-	CommentFeed(ctx context.Context, since time.Time, limit int) ([]tracker.FeedComment, error)
-}
-
-// commentPoster is the narrow slice of tracker.Tracker that trackerSurface
-// delivers through: identifier→id resolution plus the comment post.
-type commentPoster interface {
-	IssueByIdentifier(ctx context.Context, identifier string) (string, error)
-	PostComment(ctx context.Context, issueID, body string) error
-}
-
-// trackerSurface is the relay.Surface over the Requisitioner's tracker's
-// comment feed (Linear's team feed, GitHub's repo feed). Egress delivery
-// goes through poster. After a rate limit (on a poll or a delivery: one
-// token, one limit) it makes no calls until the tracker's Retry-After has
-// passed. The wait is the relay's own: the Requisitioner's dispatcher and
-// the ticketer hold the same tracker but not notBefore, so they meet (and
-// report) a rate limit on their own calls.
-type trackerSurface struct {
-	service string // tracker kind; "" = linear
-	feed    commentFeeder
-	poster  commentPoster
-	started time.Time        // baseline for an empty cursor (shadow forward, not all history)
-	now     func() time.Time // nil: time.Now
-
-	mu        sync.Mutex // guards notBefore: Poll (ingress) and Deliver (egress) run on separate goroutines
-	notBefore time.Time  // a rate limit's end: no tracker calls until then
-}
-
-func (s *trackerSurface) Service() string { return cmp.Or(s.service, tracker.KindLinear) }
-
-func (s *trackerSurface) clock() time.Time {
-	if s.now != nil {
-		return s.now()
-	}
-	return time.Now()
-}
-
-// waiting reports the end of a rate limit still in force (ok=false: none).
-func (s *trackerSurface) waiting() (until time.Time, ok bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.notBefore, s.clock().Before(s.notBefore)
-}
-
-// Until is the end of the rate limit in force (relay.Backoff): the egress
-// engine delivers nothing, and warns once, until then.
-func (s *trackerSurface) Until() time.Time {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.notBefore
-}
-
-var _ relay.Backoff = (*trackerSurface)(nil)
-
-// limited records a rate limit in err, if any, and returns err.
-func (s *trackerSurface) limited(err error) error {
-	var rl *tracker.RateLimitError
-	if errors.As(err, &rl) {
-		s.mu.Lock()
-		s.notBefore = s.clock().Add(rl.RetryAfter)
-		s.mu.Unlock()
-	}
-	return err
-}
-
-// Poll fetches comments from `since` (or s.started when since is empty),
-// mapping each into a relay.Event. next is the feed's own cursor when it
-// places one (tracker.CursorFeed), else the latest CreatedAt seen; either
-// only when it is after the cursor, else the incoming since: the cursor
-// never moves back. Inside a rate limit's wait Poll is a quiet no-op.
-func (s *trackerSurface) Poll(ctx context.Context, project, since string) (events []relay.Event, next string, err error) {
-	if _, ok := s.waiting(); ok {
-		return nil, since, nil // waiting out a rate limit
-	}
-	from := s.started
-	if since != "" {
-		from, err = time.Parse(time.RFC3339Nano, since)
-		if err != nil {
-			return nil, since, fmt.Errorf("%s surface: parse cursor %q: %w", s.Service(), since, err)
-		}
-	}
-	var cs []tracker.FeedComment
-	latest := from
-	if cf, ok := s.feed.(tracker.CursorFeed); ok {
-		cs, latest, err = cf.CommentFeedCursor(ctx, from, 100)
-	} else {
-		cs, err = s.feed.CommentFeed(ctx, from, 100)
-		for _, c := range cs {
-			if c.CreatedAt.After(latest) {
-				latest = c.CreatedAt
-			}
-		}
-	}
-	if err != nil {
-		return nil, since, s.limited(err)
-	}
-	next = since
-	events = make([]relay.Event, 0, len(cs))
-	for _, c := range cs {
-		events = append(events, relay.Event{
-			ForeignID:      c.ID,
-			Surface:        c.IssueIdentifier,
-			Author:         c.Author,
-			AuthorID:       c.AuthorID,
-			AuthorBot:      c.AuthorBot,
-			Body:           c.Body,
-			ReplyToForeign: c.ParentID,
-			At:             c.CreatedAt,
-			ContentType:    intercom.ContentMarkdown, // Linear and GitHub comment bodies are markdown
-		})
-	}
-	if latest.After(from) {
-		next = latest.Format(time.RFC3339Nano)
-	}
-	return events, next, nil
-}
-
-// deliveredBody is m's body as posted to a markdown-rendering surface of
-// flavor f: markdown (the default) passes through byte-for-byte; text/plain is
-// escaped so the surface shows it literally.
-func deliveredBody(m intercom.Squawk, f intercom.Flavor) string {
-	if m.ContentType == intercom.ContentPlain {
-		return intercom.EscapeMarkdown(m.Body, f)
-	}
-	return m.Body
-}
-
-// Deliver resolves d.Address (a ticket identifier) to an internal id and posts
-// d.BodyPrefix+m.Body. The trackers return no comment id, so foreignID is "";
-// the engine's EgressMark provides exactly-once (no idempotency footer — it
-// would break byte-parity with the pre-cutover direct-post path). Inside a
-// rate limit's wait it makes no call and fails with a fixed error (the
-// engine retries next tick).
-func (s *trackerSurface) Deliver(ctx context.Context, d relay.Delivery, m intercom.Squawk) (string, error) {
-	if s.poster == nil {
-		return "", fmt.Errorf("%s deliver: no poster configured", s.Service())
-	}
-	if until, ok := s.waiting(); ok {
-		return "", fmt.Errorf("%s deliver: rate limited until %s", s.Service(), until.UTC().Format(time.RFC3339))
-	}
-	issueID, err := s.poster.IssueByIdentifier(ctx, d.Address)
-	if errors.Is(err, ticketkey.ErrOtherRepo) || errors.Is(err, ticketkey.ErrGitHub) || errors.Is(err, ticketkey.ErrGitLab) || errors.Is(err, tracker.ErrNoTicket) {
-		// Never deliverable (another repo's or project's ticket, no ticket key, or a
-		// missing or deleted ticket): the engine skips it rather than holding egress
-		// behind it forever.
-		return "", fmt.Errorf("%s deliver: resolve %q: %w: %w", s.Service(), d.Address, relay.ErrPermanent, err)
-	}
-	if err != nil {
-		return "", fmt.Errorf("%s deliver: resolve %q: %w", s.Service(), d.Address, s.limited(err))
-	}
-	if err := s.poster.PostComment(ctx, issueID, d.BodyPrefix+deliveredBody(m, intercom.FlavorCommonMark)); errors.Is(err, tracker.ErrNoTicket) {
-		// Deleted since it resolved: as permanent as a resolve that finds none.
-		return "", fmt.Errorf("%s deliver: post to %q: %w: %w", s.Service(), d.Address, relay.ErrPermanent, err)
-	} else if err != nil {
-		return "", fmt.Errorf("%s deliver: post to %q: %w", s.Service(), d.Address, s.limited(err))
-	}
-	return "", nil
-}
-
-func (s *trackerSurface) Close() error { return nil }
 
 // fileCursors is a small file-backed relay.Cursors: a JSON
 // map["service/<project id>"]→cursor, mutex-guarded, loaded at open, saved on
@@ -369,26 +196,6 @@ func (fm *fileMarkers) SetEgress(service string, mk relay.EgressMark) error {
 	return os.WriteFile(fm.path, data, 0o600)
 }
 
-// trackerMarks is one project's tracker relay's view of the markers file:
-// its egress mark is kept under key (trackerMarkKey), not under its service,
-// so two projects' relays of one kind never share a mark.
-type trackerMarks struct {
-	fm  *fileMarkers
-	key string
-}
-
-func (m trackerMarks) Egress(string) relay.EgressMark { return m.fm.Egress(m.key) }
-
-func (m trackerMarks) SetEgress(_ string, mk relay.EgressMark) error {
-	return m.fm.SetEgress(m.key, mk)
-}
-
-// trackerMarkKey is the markers file key of project's tracker relay on
-// connection conn of kind: "<kind>/<connection id>/<project id>".
-func trackerMarkKey(kind string, conn ident.ID, project string) string {
-	return kind + "/" + string(conn) + "/" + project
-}
-
 // adopt moves the mark under from (an older Jam's, kept by service) to to,
 // once: when to has none yet. It reports whether it moved one. The old key
 // is dropped, so only one relay ever adopts it.
@@ -453,4 +260,14 @@ func (fm *fileMarkers) settleCutover(service string, cutover int64, seqOf func(i
 		return 0, nil
 	}
 	return skipped, fm.SetEgress(service, mk)
+}
+
+// deliveredBody is m's body as posted to a markdown-rendering surface of
+// flavor f: markdown (the default) passes through byte-for-byte; text/plain is
+// escaped so the surface shows it literally.
+func deliveredBody(m intercom.Squawk, f intercom.Flavor) string {
+	if m.ContentType == intercom.ContentPlain {
+		return intercom.EscapeMarkdown(m.Body, f)
+	}
+	return m.Body
 }

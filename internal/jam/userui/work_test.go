@@ -332,32 +332,6 @@ func (s noListUnits) List(f jam.UnitFilter) []jam.UnitState {
 	return nil
 }
 
-// A unit on its project's tracker connection is read by key from that
-// connection, without listing the project's units.
-func TestWorkUnitAPIByProjectTracker(t *testing.T) {
-	c, _, _ := unitsEnv(t)
-	conn, err := c.st.CreateConnection(jam.Connection{Kind: "linear", Name: "linear-acme"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	proj, _ := c.st.GetProject("proj")
-	if got, ok := jam.ProjectTracker(c.st, proj.ID); !ok || got.ID != conn.ID {
-		t.Fatalf("project tracker = %+v, %v; want %s", got, ok, conn.ID)
-	}
-	cov9, err := c.Deps.Units.CreateRef(t.Context(), proj.ID, &jam.UnitRef{Connection: string(conn.ID), Key: "COV-9"}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c.Deps.Units = noListUnits{c.Deps.Units, t}
-	want := WorkUnit{ID: string(cov9.ID), Key: "COV-9", Project: "proj", Status: "backlog", Labels: []string{}, Blockers: []WorkRef{}, Children: []WorkRef{}, Workers: []UnitWorker{}, PullRequests: []UnitPR{}, Pages: []WorkPage{}, Seq: cov9.Seq}
-	if got := decodeAs[WorkUnit](t, workAs(c, c.p, false, "COV-9")); !reflect.DeepEqual(got, want) {
-		t.Errorf("COV-9 = %+v\nwant %+v", got, want)
-	}
-	if rec := workAs(c, c.p, false, "COV-9/events"); rec.Code != http.StatusOK {
-		t.Errorf("COV-9 events: status %d, want 200", rec.Code)
-	}
-}
-
 // A unit's spec on the block model is read from the tree store, its title
 // from the request's title.
 func TestWorkUnitAPITreeSpec(t *testing.T) {

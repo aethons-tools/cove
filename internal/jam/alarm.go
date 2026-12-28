@@ -320,7 +320,6 @@ func parseCron(s string) (cron.Schedule, error) {
 type alarmUnits interface {
 	Unit(id ident.ID) (UnitState, bool)
 	UnitByKey(key string) (UnitState, bool)
-	UnitByRef(connection, key string) (UnitState, bool)
 }
 
 // checkAlarmOn parses inst's alarm on list and checks it names only what the
@@ -428,9 +427,8 @@ func alarmOnScope(store Store, units alarmUnits, inst Instance, req *ProjectRequ
 	return nil
 }
 
-// ownProjectUnit reports whether key, a unit's wrk_ id, the key of a unit
-// of Jam's own (a cut-over project's: ownUnitByKey), or its issue's key on
-// the project's tracker, names a live unit of inst's project.
+// ownProjectUnit reports whether key, a unit's wrk_ id or the key of a unit
+// of Jam's own (ownUnitByKey), names a live unit of inst's project.
 func ownProjectUnit(store Store, units alarmUnits, inst Instance, req *ProjectRequisitioner, key string) bool {
 	if units == nil {
 		return false
@@ -442,14 +440,11 @@ func ownProjectUnit(store Store, units alarmUnits, inst Instance, req *ProjectRe
 	if _, ok := ownUnitByKey(units, p.ID, key); ok {
 		return true
 	}
-	var u UnitState
-	var ok bool
 	if id, err := ident.Parse(key); err == nil && id.Kind() == ident.WorkUnit {
-		u, ok = units.Unit(id)
-	} else if req != nil && req.Connection != "" {
-		u, ok = units.UnitByRef(string(req.Connection), key)
+		u, ok := units.Unit(id)
+		return ok && u.Project == p.ID
 	}
-	return ok && u.Project == p.ID
+	return false
 }
 
 // alarmSignalMatch reports whether signal s matches one of a's on entries

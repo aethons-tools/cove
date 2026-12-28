@@ -4,7 +4,6 @@ import (
 	"context"
 	"reflect"
 	"testing"
-	"time"
 
 	"github.com/aethons-tools/cove/internal/allocator"
 	"github.com/aethons-tools/cove/internal/dispatcher"
@@ -106,8 +105,7 @@ func blockFallback(t *testing.T, st *jam.MemStore, project, role string, max int
 	if err := st.SetProjectRequisitioner(project, &jam.ProjectRequisitioner{Role: role, MaxConcurrent: max}); err != nil {
 		t.Fatal(err)
 	}
-	lookup := newTrackerLookup(st, time.Minute)
-	s := newRequisitionerSet(st, lookup, nil, nil, nil, nil, nil)
+	s := newRequisitionerSet(st, nil, nil, nil, nil)
 	s.run = func(context.Context, *dispatcher.Units) {}
 	if err := s.reconcile(t.Context()); err != nil {
 		t.Fatal(err)

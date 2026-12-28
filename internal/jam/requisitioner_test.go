@@ -9,7 +9,6 @@ import (
 
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam/gitsource"
-	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 // reqTreeFiles is a project with a requisitioner block, its role and its
@@ -249,11 +248,11 @@ func TestTrackerRef(t *testing.T) {
 		kind string
 		ref  string
 	}{
-		{ProjectRequisitioner{Linear: &tracker.Linear{Team: "don"}}, "linear", "linear:DON"},
-		{ProjectRequisitioner{GitHub: &tracker.GitHub{Repo: "Acme/Board"}}, "github", "github:acme/board"},
-		{ProjectRequisitioner{GitLab: &tracker.GitLab{Project: "Acme/Sub/Board"}}, "gitlab", "gitlab:gitlab.com/acme/sub/board"},
-		{ProjectRequisitioner{GitLab: &tracker.GitLab{URL: "https://GL.example.com:8443/", Project: "acme/board"}}, "gitlab", "gitlab:gl.example.com:8443/acme/board"},
-		{ProjectRequisitioner{GitLab: &tracker.GitLab{URL: "https://gitlab.com:443", Project: "acme/board"}}, "gitlab", "gitlab:gitlab.com/acme/board"},
+		{ProjectRequisitioner{Linear: &LinearBlock{Team: "don"}}, "linear", "linear:DON"},
+		{ProjectRequisitioner{GitHub: &GitHubBlock{Repo: "Acme/Board"}}, "github", "github:acme/board"},
+		{ProjectRequisitioner{GitLab: &GitLabBlock{Project: "Acme/Sub/Board"}}, "gitlab", "gitlab:gitlab.com/acme/sub/board"},
+		{ProjectRequisitioner{GitLab: &GitLabBlock{URL: "https://GL.example.com:8443/", Project: "acme/board"}}, "gitlab", "gitlab:gl.example.com:8443/acme/board"},
+		{ProjectRequisitioner{GitLab: &GitLabBlock{URL: "https://gitlab.com:443", Project: "acme/board"}}, "gitlab", "gitlab:gitlab.com/acme/board"},
 	} {
 		if got := c.r.TrackerKind(); got != c.kind {
 			t.Errorf("TrackerKind(%+v) = %q; want %q", c.r, got, c.kind)
@@ -263,8 +262,8 @@ func TestTrackerRef(t *testing.T) {
 		}
 	}
 	// One GitLab project on two instances is two trackers.
-	a := ProjectRequisitioner{GitLab: &tracker.GitLab{Project: "acme/board"}}
-	b := ProjectRequisitioner{GitLab: &tracker.GitLab{URL: "https://gitlab.example.com", Project: "acme/board"}}
+	a := ProjectRequisitioner{GitLab: &GitLabBlock{Project: "acme/board"}}
+	b := ProjectRequisitioner{GitLab: &GitLabBlock{URL: "https://gitlab.example.com", Project: "acme/board"}}
 	if a.TrackerRef() == b.TrackerRef() {
 		t.Errorf("TrackerRef on two instances = %q for both", a.TrackerRef())
 	}
@@ -283,9 +282,9 @@ func TestCheckNoTrackers(t *testing.T) {
 		r    ProjectRequisitioner
 		want string
 	}{
-		{ProjectRequisitioner{Connection: "con_lin", Linear: &tracker.Linear{Team: "ACM"}}, "project zulu still uses linear team ACM: cut it over first (work-cutover.md)"},
-		{ProjectRequisitioner{Connection: "con_gh", GitHub: &tracker.GitHub{Repo: "acme/app"}}, "project zulu still uses github repo acme/app: cut it over first (work-cutover.md)"},
-		{ProjectRequisitioner{Connection: "con_gl", GitLab: &tracker.GitLab{URL: "https://gl.example.com", Project: "acme/app"}}, "project zulu still uses gitlab project gl.example.com/acme/app: cut it over first (work-cutover.md)"},
+		{ProjectRequisitioner{Connection: "con_lin", Linear: &LinearBlock{Team: "ACM"}}, "project zulu still uses linear team ACM: cut it over first (work-cutover.md)"},
+		{ProjectRequisitioner{Connection: "con_gh", GitHub: &GitHubBlock{Repo: "acme/app"}}, "project zulu still uses github repo acme/app: cut it over first (work-cutover.md)"},
+		{ProjectRequisitioner{Connection: "con_gl", GitLab: &GitLabBlock{URL: "https://gl.example.com", Project: "acme/app"}}, "project zulu still uses gitlab project gl.example.com/acme/app: cut it over first (work-cutover.md)"},
 	} {
 		c.r.Role, c.r.MaxConcurrent = "impl", 1
 		must(t, st.SetProjectRequisitioner("zulu", &c.r))
@@ -294,7 +293,7 @@ func TestCheckNoTrackers(t *testing.T) {
 		}
 	}
 	// The first project by name is named.
-	must(t, st.SetProjectRequisitioner("beta", &ProjectRequisitioner{Role: "impl", MaxConcurrent: 1, Connection: "con_lin", Linear: &tracker.Linear{Team: "BET"}}))
+	must(t, st.SetProjectRequisitioner("beta", &ProjectRequisitioner{Role: "impl", MaxConcurrent: 1, Connection: "con_lin", Linear: &LinearBlock{Team: "BET"}}))
 	if err := CheckNoTrackers(st); err == nil || !strings.HasPrefix(err.Error(), "project beta still uses linear team BET") {
 		t.Errorf("CheckNoTrackers = %v; want project beta named", err)
 	}

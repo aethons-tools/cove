@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/ident"
-	"github.com/aethons-tools/cove/internal/tracker"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -167,7 +166,7 @@ func TestPgUnitsBackfill(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	u, ok := units.UnitByRef("con_x", "ACME-1")
+	u, ok := units.UnitByKey("ACME-1")
 	if !ok {
 		t.Fatal("no unit for con_x ACME-1")
 	}
@@ -227,7 +226,7 @@ func TestPgUnitsBackfill(t *testing.T) {
 		t.Errorf("pr.observed id = %q", ids[6])
 	}
 
-	g, ok := units.UnitByRef("con_y", "acme/app#12")
+	g, ok := units.UnitByKey("acme/app#12")
 	if !ok {
 		t.Fatal("no unit for con_y acme/app#12")
 	}
@@ -239,7 +238,7 @@ func TestPgUnitsBackfill(t *testing.T) {
 	}
 
 	// The session's last turn has the plain ids, so its live stop ends it.
-	r, ok := units.UnitByRef("con_x", "ACME-2")
+	r, ok := units.UnitByKey("ACME-2")
 	if !ok {
 		t.Fatal("no unit for con_x ACME-2")
 	}
@@ -264,7 +263,7 @@ func TestPgUnitsBackfill(t *testing.T) {
 	}
 
 	// The archived log's unit is native, without the ref's URL.
-	k, ok := units.UnitByRef("con_z", "K-1")
+	k, ok := units.UnitByKey("K-1")
 	if !ok || k.Log != live.ID {
 		t.Fatalf("con_z K-1 = %+v, %v", k, ok)
 	}
@@ -290,7 +289,7 @@ func TestPgUnitsBackfill(t *testing.T) {
 	if _, err := units.Append(ctx, u.ID, obs); err != nil {
 		t.Fatal(err)
 	}
-	if got, ok := units.UnitByIssue("con_x", "uuid-1"); !ok || got.ID != u.ID || got.Status != UnitDone {
+	if got, ok := units.Unit(u.ID); !ok || got.Ref == nil || got.Ref.Issue != "uuid-1" || got.Status != UnitDone {
 		t.Errorf("after the first read: %+v, %v", got, ok)
 	}
 	// Reopening projects nothing again.
@@ -388,9 +387,6 @@ func TestPgUnitsKeyBackfill(t *testing.T) {
 			t.Errorf("UnitByKey(%s) = %s, %v; want %s", key, u.ID, ok, id)
 		}
 	}
-	if u, ok := units.UnitByRef("con_c", "AET-7"); !ok || u.ID != "wrk_c" {
-		t.Errorf("UnitByRef(con_c, AET-7) = %s, %v", u.ID, ok)
-	}
 	auto := LaneAttended
 	if l := units.List(UnitFilter{Lane: &auto, Owner: "user:ann"}); len(l) != 5 {
 		t.Errorf("List by lane and owner = %d units, want 5", len(l))
@@ -401,38 +397,5 @@ func TestPgUnitsKeyBackfill(t *testing.T) {
 	}
 	if _, err := units.Create(ctx, "prj_none", UnitFields{Title: "x"}, ""); !errors.Is(err, ErrNotFound) {
 		t.Errorf("Create in no project: err = %v, want not found", err)
-	}
-}
-
-// The adapters' cursors: each connection's, with each of its scopes', kept
-// across a restart; a scope the next save doesn't name keeps its own.
-func TestPgAdapterCursors(t *testing.T) {
-	s := openPgForUnits(t)
-	ctx := context.Background()
-	c := NewPgAdapterCursors(s.Pool())
-	if got, err := c.Cursor(ctx, "con_lin"); err != nil || !reflect.DeepEqual(got, tracker.Cursor{}) {
-		t.Fatalf("no cursor = %+v, %v", got, err)
-	}
-	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
-	cur := tracker.Cursor{Updated: at, Scopes: map[string]time.Time{"ACME": at.Add(time.Minute), "OPS": at}}
-	if err := c.SetCursor(ctx, "con_lin", cur); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.SetCursor(ctx, "con_gh", tracker.Cursor{Updated: at.Add(time.Hour)}); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := NewPgAdapterCursors(s.Pool()).Cursor(ctx, "con_lin"); err != nil || !reflect.DeepEqual(got, cur) {
-		t.Fatalf("read back = %+v, %v; want %+v", got, err, cur)
-	}
-	next := tracker.Cursor{Updated: at.Add(2 * time.Minute), Scopes: map[string]time.Time{"OPS": at.Add(2 * time.Minute)}}
-	if err := c.SetCursor(ctx, "con_lin", next); err != nil {
-		t.Fatal(err)
-	}
-	want := tracker.Cursor{Updated: at.Add(2 * time.Minute), Scopes: map[string]time.Time{"ACME": at.Add(time.Minute), "OPS": at.Add(2 * time.Minute)}}
-	if got, _ := c.Cursor(ctx, "con_lin"); !reflect.DeepEqual(got, want) {
-		t.Fatalf("after a save = %+v, want %+v", got, want)
-	}
-	if got, _ := c.Cursor(ctx, "con_gh"); !reflect.DeepEqual(got, tracker.Cursor{Updated: at.Add(time.Hour)}) {
-		t.Fatalf("another connection's = %+v", got)
 	}
 }

@@ -19,7 +19,6 @@ import (
 	"github.com/aethons-tools/cove/internal/jam/assistant"
 	"github.com/aethons-tools/cove/internal/jam/assistantspec"
 	"github.com/aethons-tools/cove/internal/jam/links"
-	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 // linksFixture is the /squawks fixture with the links duty on: a fake
@@ -95,7 +94,7 @@ func newLinksFixture(t *testing.T, addressing ...string) *linksFixture {
 	}))
 	t.Cleanup(linear.Close)
 	must(t, f.store.SetConnectionCred(f.tracker.ID, "lin"))
-	must(t, f.store.SetProjectRequisitioner("acme", &ProjectRequisitioner{Role: "impl", MaxConcurrent: 1, Connection: f.tracker.ID, Linear: &tracker.Linear{Team: "ACME"}}))
+	must(t, f.store.SetProjectRequisitioner("acme", &ProjectRequisitioner{Role: "impl", MaxConcurrent: 1, Connection: f.tracker.ID, Linear: &LinearBlock{Team: "ACME"}}))
 	creds := linkCreds{"anthropic": "sk-ant-api03-x", "lin": "lin-token"}
 	f.ic.SetLinks(&OutboundLinks{
 		Client: &assistant.Client{
