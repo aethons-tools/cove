@@ -126,9 +126,11 @@ export function TreeView({ project, view }: { project: string; view: TreeBooksVi
       <PageMenu page={id} title={title} moves={movesOf(m)}
         onAdd={(t) => addPage(t)}
         onRemove={async (rid) => {
-          // A nav edit of the request's would name the page: it goes too.
+          // A nav edit of the request's would name the page: it goes too,
+          // when the nav lists it.
           const unlisted = navEdit && liveNav(nav, (x) => x !== rid && live.has(x));
-          await edit.removePage(rid, unlisted ? [{ op: "nav", book: book.folder, nav: unlisted, ...(navEdit.base && { base: navEdit.base }) }] : []);
+          const changed = unlisted && JSON.stringify(unlisted) !== JSON.stringify(nav);
+          await edit.removePage(rid, changed ? [{ op: "nav", book: book.folder, nav: unlisted, ...(navEdit.base && { base: navEdit.base }) }] : []);
         }} />
     )
     : undefined;

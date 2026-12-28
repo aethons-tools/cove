@@ -322,6 +322,19 @@ describe("editing a spec on a tree project", () => {
     });
   });
 
+  it("removing a page the request's nav edit doesn't list sends no nav edit", async () => {
+    const nav = [{ page: "p2" }, { title: "Usage", children: [{ page: "p3" }] }];
+    const { posted } = serveTree({ request: request({ edits: [{ op: "nav", book: "help", nav, base: "abc123" }] }) });
+    const user = userEvent.setup();
+    open(url);
+    await startEditing(user);
+    await user.click(screen.getByRole("button", { name: "Page menu: New page" }));
+    await user.click(await screen.findByText("Remove page"));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove page" }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]!.body).toEqual({ version: 3, ops: [{ op: "remove-page", page: "p9" }] });
+  });
+
   it("shows a refused nav edit after Add page in a folder", async () => {
     const message = "the nav names p1, which isn't a page of help";
     let added = false;
