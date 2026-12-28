@@ -9,7 +9,7 @@
 # See docs/superpowers/specs/2026-07-16-shared-base-image-design.md and, for the
 # Docker engine, docs/superpowers/specs/2026-08-08-sysbox-docker-in-sandbox-design.md.
 
-FROM ubuntu:24.04@sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852
+FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
 LABEL org.opencontainers.image.source="https://github.com/aethons-tools/cove"
 LABEL org.opencontainers.image.description="jam studio base image: OS + git/gh/sshd + egress stack + Docker engine (pure tools)"
 
@@ -24,12 +24,12 @@ RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       openssh-server=1:9.6p1-3ubuntu13.20 \
       ca-certificates=20261130ubuntu0.24.04.1 \
-      curl=8.5.0-2ubuntu10.17 \
+      curl=8.5.0-2ubuntu10.18 \
       git=1:2.43.0-1ubuntu7.5 \
       gh=2.45.0-1ubuntu0.3 \
       nftables=1.0.9-1ubuntu0.2 \
       squid=6.14-0ubuntu0.24.04.5 \
-      sudo=1.9.15p5-3ubuntu5.24.04.5 \
+      sudo=1.9.15p5-3ubuntu5.24.04.6 \
       systemd=255.4-1ubuntu8.19 \
       systemd-sysv=255.4-1ubuntu8.19 \
       jq=1.7.1-3ubuntu0.24.04.4 \
