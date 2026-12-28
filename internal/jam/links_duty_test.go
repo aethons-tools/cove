@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -22,8 +21,8 @@ import (
 )
 
 // linksFixture is the /squawks fixture with the links duty on: a fake
-// provider answers the assistant with refs, and a fake Linear knows
-// ACME-7.
+// provider answers the assistant with refs, and the project has a unit
+// of Jam's own, ACME-1.
 type linksFixture struct {
 	*sqFixture
 	mu       sync.Mutex
@@ -49,11 +48,11 @@ func newLinksFixture(t *testing.T, addressing ...string) *linksFixture {
 	t.Helper()
 	f := &linksFixture{sqFixture: newSqFixture(t, addressing...)}
 	f.refs = func(text string) []links.Ref {
-		i := strings.Index(text, "ACME-7")
+		i := strings.Index(text, "ACME-1")
 		if i < 0 {
 			return nil
 		}
-		return []links.Ref{{Start: i, End: i + 6, Kind: links.KindTicket, Key: "ACME-7"}}
+		return []links.Ref{{Start: i, End: i + 6, Kind: links.KindTicket, Key: "ACME-1"}}
 	}
 	f.spec = &assistantspec.Spec{Name: "a", Model: assistantspec.Model{ID: "claude-haiku-4-5"}, Provider: "anthropic",
 		Principal: assistantspec.Principal{Credential: "anthropic"}, Duties: assistantspec.Duties{Links: true}, Timeouts: assistantspec.Timeouts{Links: "500ms"}}
@@ -84,18 +83,13 @@ func newLinksFixture(t *testing.T, addressing ...string) *linksFixture {
 		json.NewEncoder(w).Encode(map[string]any{"stop_reason": "end_turn", "content": []map[string]any{{"type": "text", "text": string(answer)}}})
 	}))
 	t.Cleanup(f.provider.Close)
-	linear := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		if strings.Contains(string(body), `"ACME-7"`) && r.Header.Get("Authorization") == "lin-token" {
-			io.WriteString(w, `{"data":{"issue":{"url":"https://linear.app/acme/issue/ACME-7"}}}`)
-			return
-		}
-		io.WriteString(w, `{"data":{"issue":null}}`)
-	}))
-	t.Cleanup(linear.Close)
-	must(t, f.store.SetConnectionCred(f.tracker.ID, "lin"))
-	must(t, f.store.SetProjectRequisitioner("acme", &ProjectRequisitioner{Role: "impl", MaxConcurrent: 1, Connection: f.tracker.ID, Linear: &LinearBlock{Team: "ACME"}}))
-	creds := linkCreds{"anthropic": "sk-ant-api03-x", "lin": "lin-token"}
+	units := NewMemUnitStore(nil, nil)
+	units.KeyPrefixes(func(p ident.ID) (string, bool) { return "ACME", p == f.project.ID })
+	if u, err := units.Create(context.Background(), f.project.ID, UnitFields{Title: "native"}, "user:alice"); err != nil || u.Key() != "ACME-1" {
+		t.Fatalf("fixture: unit %q, %v", u.Key(), err)
+	}
+	f.ic.SetUnits(units)
+	creds := linkCreds{"anthropic": "sk-ant-api03-x"}
 	f.ic.SetLinks(&OutboundLinks{
 		Client: &assistant.Client{
 			Specs: func(string) (*assistantspec.Spec, error) { return f.spec, nil },
@@ -109,7 +103,7 @@ func newLinksFixture(t *testing.T, addressing ...string) *linksFixture {
 			BaseURL: f.provider.URL,
 			Log:     testLogger(),
 		},
-		Resolver: &links.Resolver{Creds: creds, LinearAPI: linear.URL},
+		Resolver: &links.Resolver{Creds: creds},
 		Log:      testLogger(),
 	})
 	return f
@@ -126,18 +120,18 @@ func (f *linksFixture) last(ch ident.ID) intercom.Squawk {
 
 func TestLinksDutyMarksUpASend(t *testing.T) {
 	f := newLinksFixture(t)
-	code, r := f.send(f.personal, `{"body":"ACME-7 is merged."}`)
+	code, r := f.send(f.personal, `{"body":"ACME-1 is merged."}`)
 	if code != http.StatusOK {
 		t.Fatalf("send = %d", code)
 	}
 	m := f.last(r.Channel.ID)
-	if want := "[ACME-7](https://linear.app/acme/issue/ACME-7) is merged."; m.Body != want {
+	if want := "[ACME-1](/app/user/w/ACME-1) is merged."; m.Body != want {
 		t.Fatalf("body %q, want %q", m.Body, want)
 	}
-	if got := intercom.Links(m); len(got) != 1 || got[0] != (intercom.Link{Start: 0, End: 6, Kind: "ticket", Key: "ACME-7", URL: "https://linear.app/acme/issue/ACME-7"}) {
+	if got := intercom.Links(m); len(got) != 1 || got[0] != (intercom.Link{Start: 0, End: 6, Kind: "ticket", Key: "ACME-1", URL: "/app/user/w/ACME-1"}) {
 		t.Fatalf("links part %+v", got)
 	}
-	if intercom.Unlinked(m) != "ACME-7 is merged." {
+	if intercom.Unlinked(m) != "ACME-1 is merged." {
 		t.Fatalf("unlinked %q", intercom.Unlinked(m))
 	}
 	if len(f.events) != 1 || !strings.Contains(string(f.events[0]), `"duty":"links"`) {
@@ -147,18 +141,18 @@ func TestLinksDutyMarksUpASend(t *testing.T) {
 
 func TestLinksDutySkipsPlainTextAndSessionsWithoutIt(t *testing.T) {
 	f := newLinksFixture(t)
-	_, r := f.send(f.personal, `{"body":"ACME-7 is merged.","content_type":"text/plain"}`)
-	if m := f.last(r.Channel.ID); m.Body != "ACME-7 is merged." || intercom.Links(m) != nil {
+	_, r := f.send(f.personal, `{"body":"ACME-1 is merged.","content_type":"text/plain"}`)
+	if m := f.last(r.Channel.ID); m.Body != "ACME-1 is merged." || intercom.Links(m) != nil {
 		t.Fatalf("plain text: %+v", m)
 	}
 	f.spec.Duties.Links = false
-	_, r = f.send(f.personal, `{"body":"ACME-7 again."}`)
-	if m := f.last(r.Channel.ID); m.Body != "ACME-7 again." {
+	_, r = f.send(f.personal, `{"body":"ACME-1 again."}`)
+	if m := f.last(r.Channel.ID); m.Body != "ACME-1 again." {
 		t.Fatalf("duty off: %+v", m)
 	}
 	f.spec = nil
-	_, r = f.send(f.personal, `{"body":"ACME-7 once more."}`)
-	if m := f.last(r.Channel.ID); m.Body != "ACME-7 once more." {
+	_, r = f.send(f.personal, `{"body":"ACME-1 once more."}`)
+	if m := f.last(r.Channel.ID); m.Body != "ACME-1 once more." {
 		t.Fatalf("no assistant: %+v", m)
 	}
 	if f.calls != 0 {
@@ -170,14 +164,14 @@ func TestLinksDutyTimeoutSendsUnchanged(t *testing.T) {
 	f := newLinksFixture(t)
 	f.delay = 5 * time.Second
 	start := time.Now()
-	code, r := f.send(f.personal, `{"body":"ACME-7 is merged."}`)
+	code, r := f.send(f.personal, `{"body":"ACME-1 is merged."}`)
 	if code != http.StatusOK {
 		t.Fatalf("send = %d", code)
 	}
 	if took := time.Since(start); took > 3*time.Second {
 		t.Fatalf("the send waited %s, past the duty's timeout", took)
 	}
-	if m := f.last(r.Channel.ID); m.Body != "ACME-7 is merged." || intercom.Links(m) != nil {
+	if m := f.last(r.Channel.ID); m.Body != "ACME-1 is merged." || intercom.Links(m) != nil {
 		t.Fatalf("body %+v, want it unchanged", m)
 	}
 }
@@ -185,10 +179,10 @@ func TestLinksDutyTimeoutSendsUnchanged(t *testing.T) {
 func TestLinksDutyFailureSendsUnchanged(t *testing.T) {
 	f := newLinksFixture(t)
 	f.refs = func(text string) []links.Ref {
-		return []links.Ref{{Start: 1, End: 7, Kind: links.KindTicket, Key: "ACME-7"}}
+		return []links.Ref{{Start: 1, End: 7, Kind: links.KindTicket, Key: "ACME-1"}}
 	} // off by one
-	_, r := f.send(f.personal, `{"body":"ACME-7 is merged."}`)
-	if m := f.last(r.Channel.ID); m.Body != "ACME-7 is merged." || intercom.Links(m) != nil {
+	_, r := f.send(f.personal, `{"body":"ACME-1 is merged."}`)
+	if m := f.last(r.Channel.ID); m.Body != "ACME-1 is merged." || intercom.Links(m) != nil {
 		t.Fatalf("offset mismatch: %+v", m)
 	}
 	f.refs = func(text string) []links.Ref {
@@ -203,8 +197,8 @@ func TestLinksDutyFailureSendsUnchanged(t *testing.T) {
 // A turn-end post repeating a linked send is still a duplicate.
 func TestLinksDutyAutoPostDuplicate(t *testing.T) {
 	f := newLinksFixture(t)
-	f.send(f.personal, `{"body":"ACME-7 is merged."}`)
-	rec := f.do(http.MethodPost, "/squawks", f.personal, `{"body":"ACME-7 is merged.","auto":true}`)
+	f.send(f.personal, `{"body":"ACME-1 is merged."}`)
+	rec := f.do(http.MethodPost, "/squawks", f.personal, `{"body":"ACME-1 is merged.","auto":true}`)
 	if !strings.Contains(rec.Body.String(), `"skipped":true`) {
 		t.Fatalf("auto post = %d %s", rec.Code, rec.Body)
 	}
@@ -212,12 +206,12 @@ func TestLinksDutyAutoPostDuplicate(t *testing.T) {
 
 func TestLinksDutyMarksUpAnAskQuestion(t *testing.T) {
 	f := newLinksFixture(t)
-	rec := f.do(http.MethodPost, "/squawks/ask", f.personal, `{"question":"Close ACME-7?","options":[{"id":"yes","label":"Yes"},{"id":"no","label":"No"}]}`)
+	rec := f.do(http.MethodPost, "/squawks/ask", f.personal, `{"question":"Close ACME-1?","options":[{"id":"yes","label":"Yes"},{"id":"no","label":"No"}]}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("ask = %d %s", rec.Code, rec.Body)
 	}
 	asks := f.ic.AsksOf(ident.ID(f.personal.ActorID), intercom.AskOpen)
-	if len(asks) != 1 || asks[0].Question != "Close [ACME-7](https://linear.app/acme/issue/ACME-7)?" {
+	if len(asks) != 1 || asks[0].Question != "Close [ACME-1](/app/user/w/ACME-1)?" {
 		t.Fatalf("asks %+v", asks)
 	}
 }
@@ -226,7 +220,7 @@ func TestLinksDutyMarksUpAReportSummary(t *testing.T) {
 	f := newLinksFixture(t)
 	h := NewReportHandler(f.store, &fakeReporter{}, &fakeReportSetter{}, func() time.Time { return f.now }, testLogger())
 	h.SetIntercom(f.ic)
-	req := httptest.NewRequest(http.MethodPost, "/report", strings.NewReader(`{"state":"done","summary":"ACME-7 landed"}`))
+	req := httptest.NewRequest(http.MethodPost, "/report", strings.NewReader(`{"state":"done","summary":"ACME-1 landed"}`))
 	req.Header.Set("Authorization", "Bearer tok-"+f.ticket.ActorID)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -235,7 +229,7 @@ func TestLinksDutyMarksUpAReportSummary(t *testing.T) {
 	}
 	ch, _ := f.ic.TicketChannelOf(f.ticket)
 	m := f.last(ch.ID)
-	if m.Body != "**done** — [ACME-7](https://linear.app/acme/issue/ACME-7) landed" {
+	if m.Body != "**done** — [ACME-1](/app/user/w/ACME-1) landed" {
 		t.Fatalf("body %q", m.Body)
 	}
 	if got := intercom.Links(m); len(got) != 1 || got[0].Start != 0 {
@@ -243,7 +237,7 @@ func TestLinksDutyMarksUpAReportSummary(t *testing.T) {
 	}
 }
 
-// The link map comes from the session's project: its tracker, repos:,
+// The link map comes from the session's project: its repos:,
 // docs-site:, its live sessions only, and the session's own open pull
 // request.
 func TestLinkMap(t *testing.T) {
@@ -259,7 +253,7 @@ func TestLinkMap(t *testing.T) {
 	must(t, st.PutInstance(Instance{ActorID: "s3", Name: "j.other", Project: "other", Phase: PhaseLive}))
 	ic := NewIntercom(st, nil, intercom.NewMemLog(nil), func() int64 { return 0 }, nil)
 	m := ic.LinkMap(Instance{ActorID: "s1", Project: "app"})
-	if len(m.Repos) != 2 || m.Repos[0] != (links.Repo{Name: "aethons-tools/cove", Cred: "gh-pat"}) || m.DocsSite != "https://docs.example.com/" || m.Tracker != nil {
+	if len(m.Repos) != 2 || m.Repos[0] != (links.Repo{Name: "aethons-tools/cove", Cred: "gh-pat"}) || m.DocsSite != "https://docs.example.com/" {
 		t.Fatalf("map %+v", m)
 	}
 	// The app links a session by its short id: s1 is the first, ses_aa0001.
@@ -310,7 +304,7 @@ func TestLinkMapOwnPR(t *testing.T) {
 		NewUnitEvent(UnitSourceJam, f.now, PRObservedData{URL: "https://github.com/acme/app/pull/5", State: PRMerged}))
 	must(t, err)
 	m := f.ic.LinkMap(f.ticket)
-	if m.OwnPR != "https://github.com/acme/app/pull/4" || m.Tracker == nil || m.Tracker.Kind != "linear" || m.Tracker.Cred != "lin" {
+	if m.OwnPR != "https://github.com/acme/app/pull/4" {
 		t.Fatalf("map %+v", m)
 	}
 }

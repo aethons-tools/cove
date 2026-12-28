@@ -17,7 +17,7 @@ type LegacyStore interface {
 	// ListSince returns messages with Seq > afterSeq, in append (Seq) order,
 	// capped at limit (limit <= 0 = unbounded). afterSeq <= 0 starts from the
 	// beginning. Seq, not id, is the order key: message ids are opaque
-	// identifiers (including ingress ids like "in:linear:<uuid>" from other
+	// identifiers (including ingress ids like "in:discord:<id>" from other
 	// namespaces) and are not comparable across sources.
 	ListSince(afterSeq int64, limit int) []LegacySquawk
 	// ReadInboxSince returns messages addressed to t with Seq > afterSeq, in

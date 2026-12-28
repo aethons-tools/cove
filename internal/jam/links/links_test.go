@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// fake is GitHub, Linear, GitLab and a book site in one server.
+// fake is GitHub and a book site in one server.
 type fake struct {
 	mu   sync.Mutex
 	hits []string // "METHOD path"
@@ -35,7 +35,7 @@ func newFake(t *testing.T, routes map[string]any) (*fake, *httptest.Server) {
 }
 
 func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	body, _ := io.ReadAll(r.Body) // so the server sees the client go
+	io.ReadAll(r.Body) // so the server sees the client go
 	if f.delay > 0 {
 		select {
 		case <-time.After(f.delay):
@@ -46,13 +46,6 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	key := r.Method + " " + r.URL.EscapedPath()
 	if r.URL.RawQuery != "" {
 		key += "?" + r.URL.RawQuery
-	}
-	if r.URL.Path == "/graphql" {
-		var q struct {
-			Variables map[string]string `json:"variables"`
-		}
-		json.Unmarshal(body, &q)
-		key += " " + q.Variables["id"]
 	}
 	f.mu.Lock()
 	f.hits = append(f.hits, key)
@@ -96,10 +89,10 @@ func (c creds) Resolve(name string) (string, error) {
 	return "", errors.New("no such credential")
 }
 
-var testCreds = creds{"gh": "gh-token", "gh-tracker": "tracker-token", "lin": "lin-token", "gl": "gl-token"}
+var testCreds = creds{"gh": "gh-token"}
 
 func resolver(srv *httptest.Server) *Resolver {
-	return &Resolver{Creds: testCreds, GitHubAPI: srv.URL, GitHubWeb: "https://github.com", LinearAPI: srv.URL + "/graphql"}
+	return &Resolver{Creds: testCreds, GitHubAPI: srv.URL, GitHubWeb: "https://github.com"}
 }
 
 // at is a reference to the first key in text.
@@ -112,10 +105,14 @@ const sha = "0123456789abcdef0123456789abcdef01234567"
 
 var acme = []Repo{{Name: "acme/app", Cred: "gh"}, {Name: "acme/lib", Cred: "gh"}}
 
-func linearMap() Map { return Map{Tracker: &Tracker{Kind: "linear", Cred: "lin"}, Repos: acme} }
-
-func githubMap() Map {
-	return Map{Tracker: &Tracker{Kind: "github", Cred: "gh-tracker", Repo: "acme/board"}, Repos: acme}
+// unitMap is acme's map with its units, COV-1 and COV-485.
+func unitMap() Map {
+	return Map{Repos: acme, Unit: func(key string) (string, bool) {
+		if key != "COV-1" && key != "COV-485" {
+			return "", false
+		}
+		return "/app/user/w/" + key, true
+	}}
 }
 
 func link(t *testing.T, r *Resolver, m Map, text string, refs ...Ref) (string, []Link) {
@@ -128,7 +125,7 @@ func link(t *testing.T, r *Resolver, m Map, text string, refs ...Ref) (string, [
 }
 
 func TestOffsetMismatchStaysPlain(t *testing.T) {
-	_, srv := newFake(t, map[string]any{"POST /graphql COV-485": map[string]any{"data": map[string]any{"issue": map[string]string{"url": "https://linear.app/acme/issue/COV-485"}}}})
+	_, srv := newFake(t, nil)
 	text := "Fixed COV-485 today."
 	for _, ref := range []Ref{
 		{Start: 5, End: 12, Kind: KindTicket, Key: "COV-485"}, // off by one
@@ -139,22 +136,21 @@ func TestOffsetMismatchStaysPlain(t *testing.T) {
 		{Start: 6, End: 12, Kind: KindTicket, Key: "COV-48"},  // part of a word
 		{Start: 13, End: 6, Kind: KindTicket, Key: "COV-485"}, // reversed
 	} {
-		if got, links := link(t, resolver(srv), linearMap(), text, ref); got != text || links != nil {
+		if got, links := link(t, resolver(srv), unitMap(), text, ref); got != text || links != nil {
 			t.Errorf("%+v: got %q %v, want the text unchanged", ref, got, links)
 		}
 	}
-	got, links := link(t, resolver(srv), linearMap(), text, at(text, KindTicket, "COV-485"))
-	if want := "Fixed [COV-485](https://linear.app/acme/issue/COV-485) today."; got != want {
+	got, links := link(t, resolver(srv), unitMap(), text, at(text, KindTicket, "COV-485"))
+	if want := "Fixed [COV-485](/app/user/w/COV-485) today."; got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
-	if want := []Link{{Start: 6, End: 13, Kind: KindTicket, Key: "COV-485", URL: "https://linear.app/acme/issue/COV-485"}}; fmt.Sprint(links) != fmt.Sprint(want) {
+	if want := []Link{{Start: 6, End: 13, Kind: KindTicket, Key: "COV-485", URL: "/app/user/w/COV-485"}}; fmt.Sprint(links) != fmt.Sprint(want) {
 		t.Fatalf("links %+v, want %+v", links, want)
 	}
 }
 
 func TestEachKind(t *testing.T) {
 	f, srv := newFake(t, map[string]any{
-		"POST /graphql COV-485":                                           map[string]any{"data": map[string]any{"issue": map[string]string{"url": "https://linear.app/acme/issue/COV-485"}}},
 		"GET /repos/acme/lib/issues/813":                                  map[string]any{"html_url": "https://github.com/acme/lib/pull/813", "pull_request": map[string]any{}},
 		"GET /repos/acme/app/issues/12":                                   map[string]any{"html_url": "https://github.com/acme/app/pull/12", "pull_request": map[string]any{}},
 		"GET /repos/acme/app/pulls/12":                                    map[string]any{"head": map[string]string{"sha": sha}},
@@ -162,7 +158,7 @@ func TestEachKind(t *testing.T) {
 		"HEAD /repos/acme/app/contents/internal/jam/wakeon.go?ref=" + sha: nil,
 		"GET /search-index.js":                                            `antoraSearch.initSearch(lunr, {"index":{},"store":{"documents":{"1":{"url":"/architecture/next/usage/jam/wake-on.html","component":"architecture","version":"next"}}}})`,
 	})
-	m := linearMap()
+	m := unitMap()
 	m.DocsSite = srv.URL
 	m.Session = func(label string) (string, bool) {
 		if label == "j.editor" {
@@ -174,7 +170,7 @@ func TestEachKind(t *testing.T) {
 	got, links := link(t, resolver(srv), m, text,
 		at(text, KindTicket, "COV-485"), at(text, KindPR, "acme/lib#813"), at(text, KindPR, "#12"),
 		at(text, KindCode, "internal/jam/wakeon.go:88"), at(text, KindPage, "usage/jam/wake-on.adoc"), at(text, KindSession, "j.editor"))
-	want := "[COV-485](https://linear.app/acme/issue/COV-485) needs [acme/lib#813](https://github.com/acme/lib/pull/813) and [#12](https://github.com/acme/app/pull/12); " +
+	want := "[COV-485](/app/user/w/COV-485) needs [acme/lib#813](https://github.com/acme/lib/pull/813) and [#12](https://github.com/acme/app/pull/12); " +
 		"see [`internal/jam/wakeon.go:88`](https://github.com/acme/app/blob/" + sha + "/internal/jam/wakeon.go#L88), " +
 		"[usage/jam/wake-on.adoc](" + srv.URL + "/architecture/next/usage/jam/wake-on.html) and ask [j.editor](/app/user/s/ses_1)."
 	if got != want {
@@ -188,32 +184,14 @@ func TestEachKind(t *testing.T) {
 			t.Errorf("link %+v: offsets aren't into the original text", l)
 		}
 	}
-	if a := f.auth["POST /graphql COV-485"]; a != "lin-token" {
-		t.Errorf("Linear asked with %q, want the tracker's credential", a)
-	}
 	if a := f.auth["GET /repos/acme/lib/issues/813"]; a != "Bearer gh-token" {
 		t.Errorf("GitHub asked with %q, want the repo's credential", a)
 	}
 }
 
-func TestGitLabTicket(t *testing.T) {
-	f, srv := newFake(t, map[string]any{
-		"GET /api/v4/projects/grp%2Fproj/issues/12": map[string]string{"web_url": "https://gitlab.example/grp/proj/-/issues/12"},
-	})
-	m := Map{Tracker: &Tracker{Kind: "gitlab", Cred: "gl", Repo: "grp/proj", BaseURL: srv.URL}}
-	text := "See grp/proj#12 and other/proj#3."
-	got, _ := link(t, resolver(srv), m, text, at(text, KindTicket, "grp/proj#12"), at(text, KindTicket, "other/proj#3"))
-	if want := "See [grp/proj#12](https://gitlab.example/grp/proj/-/issues/12) and other/proj#3."; got != want {
-		t.Fatalf("got %q, want %q", got, want)
-	}
-	if f.hit("GET /api/v4/projects/other%2Fproj/issues/3") != 0 {
-		t.Fatal("asked GitLab about a project outside the tracker")
-	}
-}
-
-// A cut-over project's tickets are its units: checked against Jam's
-// records (the map's Unit), never a tracker's API. A bare #N is still a
-// pull request in the first repo.
+// A project's tickets are its units: checked against Jam's records (the
+// map's Unit), never a tracker's API. A bare #N is a pull request in the
+// first repo, never a ticket.
 func TestUnitTickets(t *testing.T) {
 	f, srv := newFake(t, map[string]any{
 		"GET /repos/acme/app/issues/7": map[string]any{"html_url": "https://github.com/acme/app/issues/7"},
@@ -232,19 +210,18 @@ func TestUnitTickets(t *testing.T) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 	for _, h := range f.hits {
-		if strings.HasPrefix(h, "POST /graphql") {
-			t.Fatalf("asked a tracker: %v", f.hits)
+		if !strings.HasPrefix(h, "GET /repos/acme/app/issues/") {
+			t.Fatalf("asked %v, want only GitHub about #7 and #8", f.hits)
 		}
 	}
 }
 
 func TestTargetThatDoesNotExist(t *testing.T) {
 	f, srv := newFake(t, map[string]any{
-		"POST /graphql COV-9":                map[string]any{"data": map[string]any{"issue": nil}, "errors": []any{map[string]string{"message": "Entity not found"}}},
 		"GET /repos/acme/app/commits/" + sha: map[string]string{"sha": sha},
 		"GET /search-index.js":               `antoraSearch.initSearch(lunr, {"store":{"documents":{}}})`,
 	})
-	m := linearMap()
+	m := unitMap()
 	m.DocsSite = srv.URL
 	m.Session = func(string) (string, bool) { return "", false }
 	text := "COV-9, acme/app#5, acme/other#5, gone.go@" + sha[:7] + ", usage/x.adoc and j.ghost"
@@ -260,47 +237,34 @@ func TestTargetThatDoesNotExist(t *testing.T) {
 }
 
 func TestBareNumbers(t *testing.T) {
-	routes := func() map[string]any {
-		return map[string]any{
-			"GET /repos/acme/board/issues/7": map[string]any{"html_url": "https://github.com/acme/board/issues/7"},
-			"GET /repos/acme/board/issues/8": map[string]any{"html_url": "https://github.com/acme/board/pull/8", "pull_request": map[string]any{"url": "x"}},
-			"GET /repos/acme/app/issues/7":   map[string]any{"html_url": "https://github.com/acme/app/issues/7"},
-			"GET /repos/acme/app/issues/8":   map[string]any{"html_url": "https://github.com/acme/app/pull/8", "pull_request": map[string]any{"url": "x"}},
-		}
+	routes := map[string]any{
+		"GET /repos/acme/app/issues/7": map[string]any{"html_url": "https://github.com/acme/app/issues/7"},
+		"GET /repos/acme/app/issues/8": map[string]any{"html_url": "https://github.com/acme/app/pull/8", "pull_request": map[string]any{"url": "x"}},
 	}
 	text := "Closes #7 via #8."
 	refs := []Ref{at(text, KindTicket, "#7"), at(text, KindPR, "#8")}
 
-	t.Run("github-tracked: the tracker's repo, issue or pull request", func(t *testing.T) {
-		f, srv := newFake(t, routes())
-		got, links := link(t, resolver(srv), githubMap(), text, refs...)
-		if want := "Closes [#7](https://github.com/acme/board/issues/7) via [#8](https://github.com/acme/board/pull/8)."; got != want {
-			t.Fatalf("got %q, want %q", got, want)
-		}
-		if links[0].Kind != KindTicket || links[1].Kind != KindPR {
-			t.Errorf("kinds %v", links)
-		}
-		if a := f.auth["GET /repos/acme/board/issues/7"]; a != "Bearer tracker-token" {
-			t.Errorf("asked the tracker's repo with %q, want the tracker's credential", a)
-		}
-	})
-	t.Run("linear-tracked: the first repo, pull requests only", func(t *testing.T) {
-		_, srv := newFake(t, routes())
-		got, _ := link(t, resolver(srv), linearMap(), text, refs...)
+	t.Run("the first repo, pull requests only", func(t *testing.T) {
+		f, srv := newFake(t, routes)
+		got, _ := link(t, resolver(srv), unitMap(), text, refs...)
 		if want := "Closes #7 via [#8](https://github.com/acme/app/pull/8)."; got != want {
 			t.Fatalf("got %q, want %q", got, want)
 		}
+		if a := f.auth["GET /repos/acme/app/issues/8"]; a != "Bearer gh-token" {
+			t.Errorf("asked the first repo with %q, want its credential", a)
+		}
 	})
 	t.Run("the model's kind doesn't matter", func(t *testing.T) {
-		_, srv := newFake(t, routes())
-		got, links := link(t, resolver(srv), githubMap(), "#8", Ref{0, 2, KindTicket, "#8"})
-		if got != "[#8](https://github.com/acme/board/pull/8)" || links[0].Kind != KindTicket {
+		_, srv := newFake(t, routes)
+		got, links := link(t, resolver(srv), unitMap(), "#8", Ref{0, 2, KindTicket, "#8"})
+		if got != "[#8](https://github.com/acme/app/pull/8)" || links[0].Kind != KindTicket {
 			t.Fatalf("got %q %v", got, links)
 		}
 	})
-	t.Run("no tracker repo and no repos", func(t *testing.T) {
-		f, srv := newFake(t, routes())
-		m := Map{Tracker: &Tracker{Kind: "linear", Cred: "lin"}}
+	t.Run("no repos", func(t *testing.T) {
+		f, srv := newFake(t, routes)
+		m := unitMap()
+		m.Repos = nil
 		if got, _ := link(t, resolver(srv), m, text, refs...); got != text {
 			t.Fatalf("got %q", got)
 		}
@@ -333,7 +297,7 @@ func TestCommitOrder(t *testing.T) {
 		}
 		return r
 	}
-	m := linearMap()
+	m := unitMap()
 	m.OwnPR = "https://github.com/acme/app/pull/41"
 	for _, c := range []struct {
 		name, text string
@@ -394,17 +358,15 @@ func TestCodeLines(t *testing.T) {
 }
 
 func TestCodeFencesAndSpans(t *testing.T) {
-	_, srv := newFake(t, map[string]any{
-		"POST /graphql COV-1": map[string]any{"data": map[string]any{"issue": map[string]string{"url": "https://l/COV-1"}}},
-	})
+	_, srv := newFake(t, nil)
 	r := resolver(srv)
 	for _, c := range []struct{ name, text, want string }{
 		{"a fenced block", "x\n```go\nCOV-1\n```\n", "x\n```go\nCOV-1\n```\n"},
 		{"a tilde fence", "~~~\nCOV-1\n~~~", "~~~\nCOV-1\n~~~"},
 		{"an unclosed fence", "```\nCOV-1", "```\nCOV-1"},
-		{"after a fence", "```\nx\n```\nCOV-1", "```\nx\n```\n[COV-1](https://l/COV-1)"},
-		{"a whole code span", "see `COV-1`.", "see [`COV-1`](https://l/COV-1)."},
-		{"a padded code span", "see `` COV-1 ``.", "see [`` COV-1 ``](https://l/COV-1)."},
+		{"after a fence", "```\nx\n```\nCOV-1", "```\nx\n```\n[COV-1](/app/user/w/COV-1)"},
+		{"a whole code span", "see `COV-1`.", "see [`COV-1`](/app/user/w/COV-1)."},
+		{"a padded code span", "see `` COV-1 ``.", "see [`` COV-1 ``](/app/user/w/COV-1)."},
 		{"part of a code span", "see `COV-1 x`.", "see `COV-1 x`."},
 		{"an existing link", "see [COV-1](https://x).", "see [COV-1](https://x)."},
 		{"an existing link's text in a code span", "see [`COV-1`](https://x).", "see [`COV-1`](https://x)."},
@@ -413,7 +375,7 @@ func TestCodeFencesAndSpans(t *testing.T) {
 		{"an autolink", "see <https://x/COV-1>", "see <https://x/COV-1>"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			got, _ := link(t, r, linearMap(), c.text, at(c.text, KindTicket, "COV-1"))
+			got, _ := link(t, r, unitMap(), c.text, at(c.text, KindTicket, "COV-1"))
 			if got != c.want {
 				t.Fatalf("got %q, want %q", got, c.want)
 			}
@@ -422,54 +384,51 @@ func TestCodeFencesAndSpans(t *testing.T) {
 }
 
 func TestOverlappingReferencesKeepTheFirst(t *testing.T) {
-	_, srv := newFake(t, map[string]any{
-		"POST /graphql COV-1": map[string]any{"data": map[string]any{"issue": map[string]string{"url": "https://l/COV-1"}}},
-	})
+	_, srv := newFake(t, nil)
 	text := "COV-1 and COV-1"
-	got, links := link(t, resolver(srv), linearMap(), text, Ref{0, 5, KindTicket, "COV-1"}, Ref{0, 5, KindTicket, "COV-1"}, Ref{10, 15, KindTicket, "COV-1"})
-	if got != "[COV-1](https://l/COV-1) and [COV-1](https://l/COV-1)" || len(links) != 2 {
+	got, links := link(t, resolver(srv), unitMap(), text, Ref{0, 5, KindTicket, "COV-1"}, Ref{0, 5, KindTicket, "COV-1"}, Ref{10, 15, KindTicket, "COV-1"})
+	if got != "[COV-1](/app/user/w/COV-1) and [COV-1](/app/user/w/COV-1)" || len(links) != 2 {
 		t.Fatalf("got %q %v", got, links)
 	}
 }
 
 func TestTimeoutLeavesTheTextUnchanged(t *testing.T) {
 	f, srv := newFake(t, map[string]any{
-		"POST /graphql COV-1": map[string]any{"data": map[string]any{"issue": map[string]string{"url": "https://l/COV-1"}}},
+		"GET /repos/acme/app/issues/12": map[string]any{"html_url": "https://github.com/acme/app/pull/12", "pull_request": map[string]any{}},
 	})
 	f.delay = 5 * time.Second
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	text := "COV-1"
-	got, links, err := resolver(srv).Link(ctx, linearMap(), text, []Ref{{0, 5, KindTicket, "COV-1"}})
+	text := "#12"
+	got, links, err := resolver(srv).Link(ctx, unitMap(), text, []Ref{{0, 3, KindPR, "#12"}})
 	if !errors.Is(err, context.DeadlineExceeded) || got != text || links != nil {
 		t.Fatalf("got %q %v %v, want the text unchanged and the deadline", got, links, err)
 	}
 }
 
-func TestTicketAndPageChecksAreCached(t *testing.T) {
+func TestNumberAndPageChecksAreCached(t *testing.T) {
 	f, srv := newFake(t, map[string]any{
-		"POST /graphql COV-1":  map[string]any{"data": map[string]any{"issue": map[string]string{"url": "https://l/COV-1"}}},
-		"POST /graphql COV-2":  map[string]any{"data": map[string]any{"issue": nil}},
-		"GET /search-index.js": `antoraSearch.initSearch(lunr, {"store":{"documents":{"1":{"url":"/b/v/p.html","component":"b","version":"v"}}}})`,
+		"GET /repos/acme/app/issues/1": map[string]any{"html_url": "https://github.com/acme/app/pull/1", "pull_request": map[string]any{}},
+		"GET /search-index.js":         `antoraSearch.initSearch(lunr, {"store":{"documents":{"1":{"url":"/b/v/p.html","component":"b","version":"v"}}}})`,
 	})
 	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
 	r := resolver(srv)
 	r.Now = func() time.Time { return now }
-	m := linearMap()
+	m := unitMap()
 	m.DocsSite = srv.URL
-	text := "COV-1 COV-2 p.adoc"
-	refs := []Ref{at(text, KindTicket, "COV-1"), at(text, KindTicket, "COV-2"), at(text, KindPage, "p.adoc")}
+	text := "#1 #2 p.adoc"
+	refs := []Ref{at(text, KindPR, "#1"), at(text, KindPR, "#2"), at(text, KindPage, "p.adoc")}
 	for range 3 {
 		link(t, r, m, text, refs...)
 	}
-	for _, k := range []string{"POST /graphql COV-1", "POST /graphql COV-2", "GET /search-index.js"} {
+	for _, k := range []string{"GET /repos/acme/app/issues/1", "GET /repos/acme/app/issues/2", "GET /search-index.js"} {
 		if n := f.hit(k); n != 1 {
 			t.Errorf("%s asked %d times within the TTL, want 1", k, n)
 		}
 	}
 	now = now.Add(CacheTTL)
 	link(t, r, m, text, refs...)
-	if n := f.hit("POST /graphql COV-1"); n != 2 {
+	if n := f.hit("GET /repos/acme/app/issues/1"); n != 2 {
 		t.Errorf("asked %d times after the TTL, want 2", n)
 	}
 }
@@ -596,7 +555,7 @@ func TestKindsFollowTheMap(t *testing.T) {
 	if k := (Map{}).Kinds(); len(k) != 0 {
 		t.Fatalf("an empty map: %v", k)
 	}
-	m := githubMap()
+	m := unitMap()
 	m.DocsSite = "https://books"
 	m.Session = func(string) (string, bool) { return "", false }
 	k := m.Kinds()

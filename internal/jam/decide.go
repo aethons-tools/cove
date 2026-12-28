@@ -201,8 +201,8 @@ func sameProject(a, b Project) bool { return a.ID == b.ID && a.Name == b.Name }
 // A GitHub ticket key holds a '/' (owner/repo#<n>) that path.Match's '*'
 // never crosses. So a GitHub ticket form also matches with every '/' read
 // as an ordinary character: ticket:* and * reach every ticket, and
-// ticket:acme/* reaches every ticket of acme's repos. Other forms, Linear
-// tickets included, match exactly as before.
+// ticket:acme/* reaches every ticket of acme's repos. Other forms, unit
+// keys included, match exactly as before.
 //
 // GitHub keys are case-insensitive and number-canonical, so against a
 // GitHub ticket form a glob is too: it and the form are lowercased, and a
@@ -249,7 +249,7 @@ func canonicalGlob(g string) string {
 }
 
 // isGitHubTicketForm reports a ticket form whose key is GitHub-shaped: it
-// holds a '#', which no Linear key does. That covers "ticket:owner/repo#<n>",
+// holds a '#', which no unit key does. That covers "ticket:owner/repo#<n>",
 // bare or scoped to a connection, and a malformed GitHub key too — so the
 // addressing check runs before the key's shape is refused (403 before 404).
 func isGitHubTicketForm(f string) bool {

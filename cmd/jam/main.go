@@ -145,7 +145,7 @@ func runWith(argv []string, getenv func(string) string, stdout, stderr io.Writer
 			{Name: "user", Brief: "manage users — the people agents talk to (list|show|oidc) via the admin API", Run: cmdUser},
 			{Name: "account", Brief: "manage users' accounts on connected services (list|add|link|unlink) via the admin API", Run: cmdAccount},
 			{Name: "room", Brief: "list a project's rooms — named channels on a Discord channel (list) via the admin API", Run: cmdRoom},
-			{Name: "connection", Brief: "list connections to external services — a Linear workspace, a Discord bot (list) via the admin API", Run: cmdConnection},
+			{Name: "connection", Brief: "list connections to external services — a GitHub account, a Discord bot (list) via the admin API", Run: cmdConnection},
 			{Name: "kit", Brief: "manage the kit registry (list|show|versions|diff|import|track|untrack|sync)", Run: cmdKit},
 			{Name: "config", Brief: "keep the Jam's configuration in git: write it out (write <dir> [--all]); plan a checkout or a git source, never applying it (diff [--dir <path> | --git <src>]); apply the followed repo (sync [--yes]); show the follower (status) via the admin API", Run: cmdConfig},
 			{Name: "export", Brief: "export the Jam config (actors, roles, kits, destinations, model-specs, projects) to a file (or stdout) via the admin API", Run: cmdExport},
@@ -2612,7 +2612,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		log.Warn("wait-max is deprecated and ignored: no session is torn down for waiting (use a role's idle timeout)", "wait-max", wcfg.MaxWait)
 	}
 
-	// Relay state shared by the Linear, Discord and push relay engines (one cursors
+	// Relay state shared by the Discord and push relay engines (one cursors
 	// file, one markers file, one directory). Every directory field is set
 	// before any engine starts.
 	var (
@@ -2751,11 +2751,11 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	log.Info("Jam escalation engine: resident", "poll-interval", epoll)
 
 	// relay discord engine: a resident engine over the same Log, markers file,
-	// cursors, and directory as the tracker one — delivers outbound Log messages
+	// cursors, and directory as the push one — delivers outbound Log messages
 	// to Discord (egress) AND polls every discord project's inbox channels for
 	// human replies, routing a reply back to the cove it answers via the receipt
-	// store (ingress). The engine keys EgressMark by Service(), so the tracker's
-	// ("linear" or "github") and "discord" marks live side by side in the one
+	// store (ingress). The engine keys EgressMark by Service(), so the push and
+	// "discord" marks live side by side in the one
 	// markers file. Gated on runtime.discord; no Requisitioner needed.
 	if runDiscord {
 		dsurf := &discordSurface{
