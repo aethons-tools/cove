@@ -1539,3 +1539,58 @@ export interface BookRequestRefusal {
   version?: number /* int */;
   findings?: BookFinding[];
 }
+/**
+ * WorkTree is GET /app/user/api/work: the Work tab's tree (the architecture
+ * book's member tabs page, The work tree).
+ */
+export interface WorkTree {
+  units: WorkTreeRow[];
+}
+/**
+ * WorkTreeRow is one unit of work in the tree.
+ */
+export interface WorkTreeRow {
+  key: string;
+  project: string; // its project's name
+  title: string;
+  status: string;
+  priority: number /* int */;
+  lane: string;
+  parent?: WorkRef; // as WorkUnit.Parent
+  /**
+   * Changed is the time of the unit's last event.
+   */
+  changed: string;
+  /**
+   * Spec is the unit's spec; nil when it has none.
+   */
+  spec?: WorkTreeSpec;
+  /**
+   * Worker is the unit's current worker, as WorkRow.Worker; nil with none.
+   */
+  worker?: WorkWorker;
+  /**
+   * Unread is the viewer's unread entries in the unit's work log.
+   */
+  unread: number /* int */;
+  /**
+   * NeedsYou is as a Me row's for the work log: an agent in it asked for
+   * a person or is blocked, or it has an open ask the viewer may answer.
+   */
+  needsYou: boolean;
+}
+/**
+ * WorkTreeSpec is a tree row's spec.
+ */
+export interface WorkTreeSpec {
+  state: string;
+}
+/**
+ * WorkTreePrefs is GET and PUT /app/user/api/prefs/work-tree: the viewer's
+ * saved grouping (state, project, or none) and sorting (priority, key, or
+ * changed) of the tree.
+ */
+export interface WorkTreePrefs {
+  group: string;
+  sort: string;
+}
