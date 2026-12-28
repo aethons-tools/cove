@@ -31,7 +31,14 @@ type workCaller struct {
 	p     jam.Participant // a member's; zero for a session
 	actor string          // the events' actor: user:<name> or session:<label>
 	from  ident.ID        // a move's note's author in the work log
+	// sees reports whether the caller may name a unit of project as a
+	// parent, a blocker or a filter: a member's projects, a session's own.
+	sees func(project ident.ID) bool
 }
+
+// workRetries is how many times a write without a seq reads the unit again
+// when another write lands between its read and its append.
+const workRetries = 5
 
 func (h *handler) workWriteRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /app/user/api/projects/{project}/work", h.apiWorkCreate)
@@ -50,6 +57,7 @@ func (h *handler) workMember(w http.ResponseWriter, r *http.Request) (workCaller
 		return workCaller{}, jam.Project{}, false
 	}
 	c := workCaller{p: p, actor: "user:" + p.Name, from: p.UserID}
+	c.sees = func(project ident.ID) bool { return h.inProjects(p, project) }
 	name := r.PathValue("project")
 	if name == "" {
 		return c, jam.Project{}, true
@@ -88,8 +96,8 @@ func (h *handler) apiWorkCreate(w http.ResponseWriter, r *http.Request) {
 
 // apiWorkList is GET api/projects/{project}/work: item_list.
 func (h *handler) apiWorkList(w http.ResponseWriter, r *http.Request) {
-	if _, proj, ok := h.workMember(w, r); ok {
-		h.listItems(w, r, proj)
+	if c, proj, ok := h.workMember(w, r); ok {
+		h.listItems(w, r, c, proj)
 	}
 }
 
@@ -146,11 +154,12 @@ func (s sessionWork) ServeWork(w http.ResponseWriter, r *http.Request, inst jam.
 		writeAPIError(w, http.StatusServiceUnavailable, "unavailable", "units of work aren't kept on this jam")
 		return
 	}
-	c := workCaller{actor: "session:" + cmp.Or(inst.Name, inst.ActorID), from: ident.ID(inst.ActorID)}
+	c := workCaller{actor: "session:" + cmp.Or(inst.Name, inst.ActorID), from: ident.ID(inst.ActorID),
+		sees: func(project ident.ID) bool { return project == p.ID }}
 	if rest == "" || rest == "/" {
 		switch r.Method {
 		case http.MethodGet:
-			h.listItems(w, r, p)
+			h.listItems(w, r, c, p)
 		case http.MethodPost:
 			var req WorkCreate
 			if decodeJSON(w, r, &req) {
@@ -203,12 +212,18 @@ func (h *handler) unitByKey(key string) (jam.UnitState, bool) {
 	return h.d.Units.UnitByKey(key)
 }
 
-// unitIDs are the ids of the units keys name, or a refusal naming the one
-// that names none.
-func (h *handler) unitIDs(what string, keys []string) ([]ident.ID, error) {
+// seenUnit is the unit key names in a project c sees.
+func (h *handler) seenUnit(c workCaller, key string) (jam.UnitState, bool) {
+	u, ok := h.unitByKey(strings.TrimSpace(key))
+	return u, ok && u.Project != "" && c.sees(u.Project)
+}
+
+// unitIDs are the ids of the units keys name in the projects c sees, or a
+// refusal naming the one that names none.
+func (h *handler) unitIDs(c workCaller, what string, keys []string) ([]ident.ID, error) {
 	ids := []ident.ID{}
 	for _, k := range keys {
-		u, ok := h.unitByKey(strings.TrimSpace(k))
+		u, ok := h.seenUnit(c, k)
 		if !ok {
 			return nil, fmt.Errorf("%s %q: no such unit: %w", what, k, jam.ErrUnitRefused)
 		}
@@ -218,11 +233,11 @@ func (h *handler) unitIDs(what string, keys []string) ([]ident.ID, error) {
 }
 
 // unitID is unitIDs for one key; "" is none.
-func (h *handler) unitID(what, key string) (ident.ID, error) {
+func (h *handler) unitID(c workCaller, what, key string) (ident.ID, error) {
 	if key == "" {
 		return "", nil
 	}
-	ids, err := h.unitIDs(what, []string{key})
+	ids, err := h.unitIDs(c, what, []string{key})
 	if err != nil {
 		return "", err
 	}
@@ -239,12 +254,12 @@ func (h *handler) createItem(w http.ResponseWriter, r *http.Request, c workCalle
 	f := jam.UnitFields{Title: req.Title, Body: req.Body, Priority: req.Priority, Labels: req.Labels, Owner: req.Owner,
 		Lane: jam.UnitLane(req.Lane), Status: jam.UnitStatus(req.Status)}
 	var err error
-	if f.Parent, err = h.unitID("parent", req.Parent); err != nil {
+	if f.Parent, err = h.unitID(c, "parent", req.Parent); err != nil {
 		h.workRefused(w, err)
 		return
 	}
 	if len(req.Blockers) > 0 {
-		if f.Blockers, err = h.unitIDs("blocker", req.Blockers); err != nil {
+		if f.Blockers, err = h.unitIDs(c, "blocker", req.Blockers); err != nil {
 			h.workRefused(w, err)
 			return
 		}
@@ -258,39 +273,59 @@ func (h *handler) createItem(w http.ResponseWriter, r *http.Request, c workCalle
 }
 
 // editItem is item_edit: one unit.edited with the fields req gives that
-// differ from u's, none when none does.
+// differ from the unit's, none when none does. With req's seq, it appends
+// only while the unit is still at it; without, it appends while the unit
+// is at the seq it read, and reads it again when another write landed in
+// between, so the fields it compares, and the lists add_ and remove_
+// change, are the unit's as it appends.
 func (h *handler) editItem(w http.ResponseWriter, r *http.Request, c workCaller, u jam.UnitState, req WorkEdit) {
-	d, err := h.editOf(u, req.Fields)
-	if err != nil {
-		h.workRefused(w, err)
+	for try := 1; ; try++ {
+		d, err := h.editOf(c, u, req.Fields)
+		if err != nil {
+			h.workRefused(w, err)
+			return
+		}
+		if d == (jam.UnitEditedData{}) {
+			h.writeJSON(w, r, http.StatusOK, h.unitAnswer(r, c.p, u))
+			return
+		}
+		ev := jam.NewUnitEvent(jam.UnitSourceJam, time.Now(), d)
+		ev.Actor = c.actor
+		if req.ID != "" {
+			// Its own kind's prefix: a caller's id never takes another event's,
+			// such as the cutover's.
+			ev.ID = "edit:" + req.ID
+		}
+		seq := u.Seq
+		if req.Seq != nil {
+			seq = *req.Seq
+		}
+		st, err := h.d.Units.AppendAt(r.Context(), u.ID, seq, ev)
+		if errors.Is(err, jam.ErrUnitMoved) && req.Seq == nil && try < workRetries {
+			if u, err = h.reread(u.ID); err == nil {
+				continue
+			}
+		}
+		if err != nil {
+			h.workRefused(w, err)
+			return
+		}
+		h.writeJSON(w, r, http.StatusOK, h.unitAnswer(r, c.p, st))
 		return
 	}
-	if d == (jam.UnitEditedData{}) {
-		h.writeJSON(w, r, http.StatusOK, h.unitAnswer(r, c.p, u))
-		return
+}
+
+// reread is unit id as the store holds it now.
+func (h *handler) reread(id ident.ID) (jam.UnitState, error) {
+	u, ok := h.d.Units.Unit(id)
+	if !ok {
+		return u, fmt.Errorf("unit %s: %w", id, jam.ErrNotFound)
 	}
-	ev := jam.NewUnitEvent(jam.UnitSourceJam, time.Now(), d)
-	ev.Actor = c.actor
-	if req.ID != "" {
-		// Its own kind's prefix: a caller's id never takes another event's,
-		// such as the cutover's.
-		ev.ID = "edit:" + req.ID
-	}
-	var st jam.UnitState
-	if req.Seq != nil {
-		st, err = h.d.Units.AppendAt(r.Context(), u.ID, *req.Seq, ev)
-	} else {
-		st, err = h.d.Units.Append(r.Context(), u.ID, ev)
-	}
-	if err != nil {
-		h.workRefused(w, err)
-		return
-	}
-	h.writeJSON(w, r, http.StatusOK, h.unitAnswer(r, c.p, st))
+	return u, nil
 }
 
 // editOf is the unit.edited f makes of u: the fields that differ.
-func (h *handler) editOf(u jam.UnitState, f WorkEditFields) (jam.UnitEditedData, error) {
+func (h *handler) editOf(c workCaller, u jam.UnitState, f WorkEditFields) (jam.UnitEditedData, error) {
 	var d jam.UnitEditedData
 	if f.Title != nil && *f.Title != u.Title {
 		d.Title = f.Title
@@ -299,7 +334,7 @@ func (h *handler) editOf(u jam.UnitState, f WorkEditFields) (jam.UnitEditedData,
 		d.Body = f.Body
 	}
 	if f.Parent != nil {
-		id, err := h.unitID("parent", strings.TrimSpace(*f.Parent))
+		id, err := h.unitID(c, "parent", strings.TrimSpace(*f.Parent))
 		if err != nil {
 			return d, err
 		}
@@ -310,17 +345,17 @@ func (h *handler) editOf(u jam.UnitState, f WorkEditFields) (jam.UnitEditedData,
 	if f.Blockers != nil || len(f.AddBlockers) > 0 || len(f.RemoveBlockers) > 0 {
 		var whole *[]ident.ID
 		if f.Blockers != nil {
-			ids, err := h.unitIDs("blocker", *f.Blockers)
+			ids, err := h.unitIDs(c, "blocker", *f.Blockers)
 			if err != nil {
 				return d, err
 			}
 			whole = &ids
 		}
-		add, err := h.unitIDs("blocker", f.AddBlockers)
+		add, err := h.unitIDs(c, "blocker", f.AddBlockers)
 		if err != nil {
 			return d, err
 		}
-		remove, err := h.unitIDs("blocker", f.RemoveBlockers)
+		remove, err := h.unitIDs(c, "blocker", f.RemoveBlockers)
 		if err != nil {
 			return d, err
 		}
@@ -365,39 +400,64 @@ func editedList[T comparable](cur []T, whole *[]T, add, remove []T) []T {
 	return out
 }
 
-// moveItem is item_move: status.moved, when req's status differs from u's,
-// and its note posted to u's work log with it.
+// moveItem is item_move: status.moved, when req's status differs from the
+// unit's, appended while the unit is at the seq it read (read again when
+// another write landed in between), and its note posted to the unit's work
+// log; a note with no move is posted too, saying so.
 func (h *handler) moveItem(w http.ResponseWriter, r *http.Request, c workCaller, u jam.UnitState, req WorkMove) {
 	to := jam.UnitStatus(strings.TrimSpace(req.Status))
-	if to == u.Status {
-		h.writeJSON(w, r, http.StatusOK, h.unitAnswer(r, c.p, u))
+	note := strings.TrimSpace(req.Note)
+	for try := 1; ; try++ {
+		if to == u.Status {
+			if note != "" {
+				u = h.postNote(u, c, ident.New(ident.WorkUnit).Body(), fmt.Sprintf("%s stays **%s**.\n\n%s", u.Key(), to, note))
+			}
+			h.writeJSON(w, r, http.StatusOK, h.unitAnswer(r, c.p, u))
+			return
+		}
+		ev := jam.NewUnitEvent(jam.UnitSourceJam, time.Now(), jam.StatusMovedData{Status: to, From: u.Status, Note: req.Note})
+		ev.ID, ev.Actor = ident.New(ident.WorkUnit).Body(), c.actor
+		st, err := h.d.Units.AppendAt(r.Context(), u.ID, u.Seq, ev)
+		if errors.Is(err, jam.ErrUnitMoved) && try < workRetries {
+			if u, err = h.reread(u.ID); err == nil {
+				continue
+			}
+		}
+		if err != nil {
+			h.workRefused(w, err)
+			return
+		}
+		if note != "" {
+			st = h.postNote(st, c, ev.ID, fmt.Sprintf("Moved %s from %s to **%s**.\n\n%s", st.Key(), u.Status, to, note))
+		}
+		h.writeJSON(w, r, http.StatusOK, h.unitAnswer(r, c.p, st))
 		return
 	}
-	ev := jam.NewUnitEvent(jam.UnitSourceJam, time.Now(), jam.StatusMovedData{Status: to, From: u.Status, Note: req.Note})
-	ev.ID, ev.Actor = ident.New(ident.WorkUnit).Body(), c.actor
-	st, err := h.d.Units.Append(r.Context(), u.ID, ev)
-	if err != nil {
-		h.workRefused(w, err)
-		return
+}
+
+// postNote posts body, from c, to u's work log as entry move:<unit>:<id>,
+// and is u as the store holds it then: with its log, when the post made it.
+// A failed post is logged; the move stands.
+func (h *handler) postNote(u jam.UnitState, c workCaller, id, body string) jam.UnitState {
+	if h.d.Intercom == nil {
+		return u
 	}
-	if note := strings.TrimSpace(req.Note); note != "" && h.d.Intercom != nil {
-		m := intercom.Squawk{ID: "move:" + string(u.ID) + ":" + ev.ID, From: c.from, ContentType: intercom.ContentMarkdown,
-			Body: fmt.Sprintf("Moved %s from %s to **%s**.\n\n%s", st.Key(), u.Status, to, note)}
-		if err := h.d.Intercom.PostToUnit(st, m); err != nil && !errors.Is(err, intercom.ErrDuplicateID) {
-			h.lg.Warn("work API: posting a move's note to the work log failed", "unit", u.ID, "err", err)
-		}
-		if now, ok := h.d.Units.Unit(u.ID); ok {
-			st = now // its log, when the post made it
-		}
+	m := intercom.Squawk{ID: "move:" + string(u.ID) + ":" + id, From: c.from, ContentType: intercom.ContentMarkdown, Body: body}
+	if err := h.d.Intercom.PostToUnit(u, m); err != nil && !errors.Is(err, intercom.ErrDuplicateID) {
+		h.lg.Warn("work API: posting a move's note to the work log failed", "unit", u.ID, "err", err)
 	}
-	h.writeJSON(w, r, http.StatusOK, h.unitAnswer(r, c.p, st))
+	if now, ok := h.d.Units.Unit(u.ID); ok {
+		return now
+	}
+	return u
 }
 
 // listItems is item_list: proj's units that match the query's status (one,
-// or several comma-separated), lane (none for none), parent (a key), owner,
+// or several comma-separated), lane (none for none), parent (a key in a
+// project c sees), owner,
 // label (each one given), and text (in the key or the title), newest first,
 // at most workListMax.
-func (h *handler) listItems(w http.ResponseWriter, r *http.Request, proj jam.Project) {
+func (h *handler) listItems(w http.ResponseWriter, r *http.Request, c workCaller, proj jam.Project) {
 	q := r.URL.Query()
 	f := jam.UnitFilter{Project: proj.ID, Owner: q.Get("owner"), Labels: q["label"]}
 	for s := range strings.SplitSeq(q.Get("status"), ",") {
@@ -414,7 +474,7 @@ func (h *handler) listItems(w http.ResponseWriter, r *http.Request, proj jam.Pro
 	}
 	out := WorkList{Items: []WorkItem{}}
 	if key := q.Get("parent"); key != "" {
-		parent, ok := h.unitByKey(key)
+		parent, ok := h.seenUnit(c, key)
 		if !ok {
 			h.writeJSON(w, r, http.StatusOK, out)
 			return

@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
@@ -112,8 +113,11 @@ func TestWorkCreate(t *testing.T) {
 	if first.Key != "PRJ-1" || first.Title != "First" || first.Status != "backlog" || first.Seq != 1 {
 		t.Errorf("first = %+v, want PRJ-1 First in backlog at seq 1", first)
 	}
-	second := e.create(t, `{"title":"Second","body":"more","parent":"PRJ-1","blockers":["PRJ-1","OTH-1"],"priority":2,
-		"labels":["idea"],"owner":"session:spider","lane":"autonomous","status":"todo"}`)
+	// A blocker may be a unit of another project the caller is a member of.
+	both := e.p
+	both.Projects = []string{"proj", "other"}
+	second := decodeAs[WorkUnit](t, e.do(both, "POST", "/app/user/api/projects/proj/work", `{"title":"Second","body":"more","parent":"PRJ-1","blockers":["PRJ-1","OTH-1"],"priority":2,
+		"labels":["idea"],"owner":"session:spider","lane":"autonomous","status":"todo"}`))
 	if second.Key != "PRJ-2" || second.Status != "todo" {
 		t.Errorf("second = %+v, want PRJ-2 in todo", second)
 	}
@@ -143,6 +147,9 @@ func TestWorkCreateRefused(t *testing.T) {
 		{`{"title":"x","owner":"user:carol"}`, `owner "user:carol"`},
 		{`{"title":"x","parent":"PRJ-9"}`, `parent "PRJ-9": no such unit`},
 		{`{"title":"x","blockers":["NOPE-1"]}`, `blocker "NOPE-1": no such unit`},
+		// A unit of a project alice isn't in is none she may name.
+		{`{"title":"x","blockers":["OTH-1"]}`, `blocker "OTH-1": no such unit`},
+		{`{"title":"x","parent":"OTH-1"}`, `parent "OTH-1": no such unit`},
 	} {
 		wantStatus(t, c.body, e.do(e.p, "POST", "/app/user/api/projects/proj/work", c.body), http.StatusUnprocessableEntity, c.says)
 	}
@@ -257,23 +264,23 @@ func TestWorkMove(t *testing.T) {
 	if len(msgs) != 1 || msgs[0].From != e.p.UserID || !strings.Contains(msgs[0].Body, "to **todo**") || !strings.Contains(msgs[0].Body, "Ready to go.") {
 		t.Errorf("work log = %+v, want alice's note with the move", msgs)
 	}
-	// A move to the status it has appends nothing; one the state doesn't
-	// list is refused.
+	// A move to the status it has appends nothing, but its note is posted,
+	// saying so; one the state doesn't list is refused.
 	decodeAs[WorkUnit](t, move(`{"status":"todo","note":"again"}`))
 	wantStatus(t, "unknown status", move(`{"status":"shipped"}`), http.StatusUnprocessableEntity, `status "shipped"`)
 	if evs := e.events(t, "PRJ-1"); len(evs) != 2 {
 		t.Errorf("events = %d, want 2", len(evs))
 	}
-	if msgs := e.lg.ChannelSince(u.Log, 0, 0); len(msgs) != 1 {
-		t.Errorf("work log = %d entries, want 1", len(msgs))
+	if msgs := e.lg.ChannelSince(u.Log, 0, 0); len(msgs) != 2 || !strings.Contains(msgs[1].Body, "PRJ-1 stays **todo**") || !strings.Contains(msgs[1].Body, "again") {
+		t.Errorf("work log = %+v, want the note with no move", msgs)
 	}
 	// A move with no note posts nothing.
 	decodeAs[WorkUnit](t, move(`{"status":"done"}`))
 	if u, _ := e.units.UnitByKey("PRJ-1"); u.Status != jam.UnitDone || u.DoneAt.IsZero() {
 		t.Errorf("PRJ-1 = %+v, want done", u)
 	}
-	if msgs := e.lg.ChannelSince(u.Log, 0, 0); len(msgs) != 1 {
-		t.Errorf("work log = %d entries, want 1", len(msgs))
+	if msgs := e.lg.ChannelSince(u.Log, 0, 0); len(msgs) != 2 {
+		t.Errorf("work log = %d entries, want 2", len(msgs))
 	}
 	wantStatus(t, "not /status", e.do(e.p, "POST", "/app/user/api/work/PRJ-1", `{"status":"todo"}`), http.StatusNotFound, "not_found")
 }
@@ -303,6 +310,7 @@ func TestWorkList(t *testing.T) {
 		{"?lane=none", []string{"PRJ-2"}},
 		{"?parent=PRJ-1", []string{"PRJ-2"}},
 		{"?parent=NOPE-1", nil},
+		{"?parent=OTH-1", nil}, // a project alice isn't in
 		{"?owner=user:alice", []string{"PRJ-2"}},
 		{"?label=ui", []string{"PRJ-2", "PRJ-1"}},
 		{"?label=ui&label=bug", []string{"PRJ-2"}},
@@ -393,3 +401,58 @@ func TestSessionWork(t *testing.T) {
 	}
 	wantStatus(t, "no key-prefix", e.sessionDo(inst, "POST", "", `{"title":"x"}`), http.StatusUnprocessableEntity, "no key-prefix")
 }
+
+// racingUnits is a units store where another write lands on a unit just
+// before the next AppendAt: the edit or the move racing it.
+type racingUnits struct {
+	*jam.MemUnitStore
+	race func(unit ident.ID)
+}
+
+func (r *racingUnits) AppendAt(ctx context.Context, unit ident.ID, seq int64, evs ...jam.UnitEvent) (jam.UnitState, error) {
+	if race := r.race; race != nil {
+		r.race = nil
+		race(unit)
+	}
+	return r.MemUnitStore.AppendAt(ctx, unit, seq, evs...)
+}
+
+// An edit or a move with no seq that another write lands before applies to
+// the unit as that write left it: no label is lost, a title already set is
+// no change, and a move says where the unit moved from. With a seq, the
+// same race answers 409.
+func TestWorkWritesRace(t *testing.T) {
+	e := newWritesEnv(t)
+	e.create(t, `{"title":"First","labels":["a"]}`)
+	racing := &racingUnits{MemUnitStore: e.units}
+	e.Deps.Units = racing
+	other := func(d any) func(ident.ID) {
+		return func(unit ident.ID) {
+			if _, err := e.units.Append(context.Background(), unit, jam.NewUnitEvent(jam.UnitSourceJam, time.Now(), d)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	racing.race = other(jam.UnitEditedData{Labels: &[]string{"a", "x"}})
+	got := decodeAs[WorkUnit](t, e.do(e.p, "PATCH", "/app/user/api/work/PRJ-1", `{"fields":{"add_labels":["y"]}}`))
+	if u, _ := e.units.UnitByKey("PRJ-1"); !reflect.DeepEqual(u.Labels, []string{"a", "x", "y"}) || got.Seq != u.Seq {
+		t.Errorf("labels = %v at seq %d (answered %d), want [a x y]", u.Labels, u.Seq, got.Seq)
+	}
+	racing.race = other(jam.UnitEditedData{Title: ptr("Renamed")})
+	seq := got.Seq
+	decodeAs[WorkUnit](t, e.do(e.p, "PATCH", "/app/user/api/work/PRJ-1", `{"fields":{"title":"Renamed"}}`))
+	if evs := e.events(t, "PRJ-1"); int64(len(evs)) != seq+1 {
+		t.Errorf("events = %d, want %d: the other edit only", len(evs), seq+1)
+	}
+	racing.race = other(jam.StatusMovedData{Status: jam.UnitTodo, From: jam.UnitBacklog})
+	decodeAs[WorkUnit](t, e.do(e.p, "POST", "/app/user/api/work/PRJ-1/status", `{"status":"in-progress"}`))
+	evs := e.events(t, "PRJ-1")
+	if last := evs[len(evs)-1].Data; last != (jam.StatusMovedData{Status: jam.UnitInProgress, From: jam.UnitTodo}) {
+		t.Errorf("the move = %+v, want from todo", last)
+	}
+	u, _ := e.units.UnitByKey("PRJ-1")
+	racing.race = other(jam.UnitEditedData{Title: ptr("Again")})
+	wantStatus(t, "a seq", e.do(e.p, "PATCH", "/app/user/api/work/PRJ-1", fmt.Sprintf(`{"fields":{"title":"Mine"},"seq":%d}`, u.Seq)), http.StatusConflict, "conflict")
+}
+
+func ptr[T any](v T) *T { return &v }

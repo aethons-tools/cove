@@ -23,7 +23,7 @@ type itemCreateIn struct {
 	Title    string   `json:"title" jsonschema:"the unit's title"`
 	Body     string   `json:"body,omitempty" jsonschema:"optional: its body, Markdown"`
 	Parent   string   `json:"parent,omitempty" jsonschema:"optional: its parent unit, by key (such as COV-766) or wrk_ id"`
-	Blockers []string `json:"blockers,omitempty" jsonschema:"optional: the units that block it, by key or wrk_ id; a unit of another project may block it"`
+	Blockers []string `json:"blockers,omitempty" jsonschema:"optional: the units that block it, by key or wrk_ id, in your project"`
 	Priority int      `json:"priority,omitempty" jsonschema:"optional: 1 (urgent), 2 (high), 3 (medium), 4 (low), or 0 for none"`
 	Labels   []string `json:"labels,omitempty" jsonschema:"optional: free-text labels, such as page:arch/usage/jam/books or idea"`
 	Owner    string   `json:"owner,omitempty" jsonschema:"optional: who it waits on when no session works it: user:<name> (a member) or session:<name> (a standing session) of your project"`
