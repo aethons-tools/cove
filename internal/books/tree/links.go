@@ -12,21 +12,38 @@ import (
 )
 
 // LinkResolver looks pages and headings up for FromMarkdown and ResolveLinks
-// (books-tree.md, "Links in Markdown").
+// (books-tree.md, "Links").
 type LinkResolver interface {
 	Page(book, path string) (pageID string, ok bool) // a relative .md target, resolved from the linking page
 	Heading(pageID, slug string) (nodeID string, ok bool)
 }
 
+// IDLinks is the LinkResolver for a book's pages, which link to each other by
+// id only (books-tree.md, "Links"): a relative .md link names no page, so it
+// keeps its href with a dead-link info problem, whatever the pages' paths.
+// A #slug resolves against the linking page.
+func IDLinks(pages Pages) LinkResolver { return idLinks{PagesResolver(pages)} }
+
+type idLinks struct{ LinkResolver }
+
+func (idLinks) Page(string, string) (string, bool) { return "", false }
+
 // external is a href that isn't relative to the page: a scheme, or a
 // leading slash.
 var external = regexp.MustCompile(`(?i)^([a-z][a-z0-9+.-]*:|/)`)
 
+// mdLink reports whether href is a relative .md link: a path, which names no
+// page of a book (books-tree.md, "Links").
+func mdLink(href string) bool {
+	p, _, _ := strings.Cut(href, "#")
+	return !external.MatchString(href) && strings.HasSuffix(p, ".md")
+}
+
 // ResolveLinks rewrites the relative link and title_link hrefs of p to
-// page ids, in place (books-tree.md, "Links in Markdown"). A link to p's own
-// book and path, or a bare #slug, resolves against p itself, with p.ID as it
-// is now. A dead .md link keeps its href and gives a dead-link info problem;
-// a fragment matching no heading or node keeps the page link, holds the
+// page ids, in place (books-tree.md, "Links"). A bare #slug resolves against
+// p itself, with p.ID as it is now; so does a .md link to p's own book and
+// path, unless links is IDLinks, which resolves no .md link. A dead .md link
+// keeps its href and gives a dead-link info problem; a fragment matching no heading or node keeps the page link, holds the
 // fragment in attrs.fragment and gives a link-fragment info problem. Hrefs
 // with a scheme, absolute paths, non-.md files and page: hrefs are left
 // alone, so a second call changes nothing.
@@ -60,6 +77,9 @@ func ResolveLinks(p *Page, links LinkResolver) []Problem {
 		var r LinkResolver
 		if pathPart == "" {
 			id, r = p.ID, self
+		} else if _, byID := links.(idLinks); byID {
+			problem("dead-link", "the link %q names no page: a page links to another as page:<id>", href)
+			return
 		} else {
 			target, ok := anchors.ResolveLink(p.Book+"/"+p.Path, pathPart)
 			if !ok {
@@ -120,8 +140,8 @@ type pagesResolver struct {
 
 type slugged struct{ id, slug string }
 
-// PagesResolver is the standard LinkResolver over a set of pages: a page by
-// book and path, a heading by its slug, failing that any node with that id.
+// PagesResolver is the LinkResolver for converting a project's old Markdown
+// books, over a set of pages: a page by book and path, a heading by its slug, failing that any node with that id.
 // Where two pages share a book and path, the smaller id wins. It indexes the
 // pages as they are when it is called.
 func PagesResolver(pages Pages) LinkResolver {
@@ -186,8 +206,8 @@ func (r *pagesResolver) Heading(pageID, slug string) (string, bool) {
 	return "", false
 }
 
-// RelativeLinks is the standard MarkdownOptions.Links for a page from
-// (books-tree.md, "Links in Markdown"): the relative path, and #slug or
+// RelativeLinks is MarkdownOptions.Links for converting a project's old
+// Markdown books, for a page from (books-tree.md, "Links"): the relative path, and #slug or
 // #node id, that reaches a node of a page in pages. ok is false for a page
 // not in pages.
 func RelativeLinks(from *Page, pages Pages) func(pageID, nodeID string) (string, bool) {

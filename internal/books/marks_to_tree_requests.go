@@ -280,7 +280,7 @@ func requestEdits(id string, marks anchors.Books, asIs tree.Pages, asIsNav map[s
 			continue
 		}
 		text := anchors.StripMarks(raw)
-		g, found := tree.FromMarkdown(folder, rest, text, ids, nil)
+		g, found := tree.FromMarkdownFile(folder, rest, text, ids)
 		problems = append(problems, prefixed(g, found)...)
 		if had != nil {
 			g.ID, g.Label = had.ID, had.Label

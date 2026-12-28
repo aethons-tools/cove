@@ -222,13 +222,13 @@ type pageText struct {
 
 // parseTreePages converts each page's text, in order, with its links as
 // written, and gives the pages their frozen labels. It returns them in
-// order and by id, with FromMarkdown's problems.
+// order and by id, with FromMarkdownFile's problems.
 func parseTreePages(srcs []pageText, ids tree.IDs) ([]*tree.Page, tree.Pages, []tree.Problem) {
 	var list []*tree.Page
 	pages := tree.Pages{}
 	var problems []tree.Problem
 	for _, s := range srcs {
-		p, found := tree.FromMarkdown(s.book, s.path, s.text, ids, nil)
+		p, found := tree.FromMarkdownFile(s.book, s.path, s.text, ids)
 		p.Label = PageLabel(s.label, s.path, s.text)
 		list = append(list, p)
 		pages[p.ID] = p
@@ -243,7 +243,7 @@ func parseTreePages(srcs []pageText, ids tree.IDs) ([]*tree.Page, tree.Pages, []
 // <folder>/<path>: a reformat a person may accept elsewhere (round-trip-text)
 // blocks the switch here.
 func roundTripErrors(p *tree.Page, text string, resolver tree.LinkResolver, pages tree.Pages) []tree.Problem {
-	found := tree.RoundTrip(text, p, resolver, tree.MarkdownOptions{Links: tree.RelativeLinks(p, pages)})
+	found := tree.RoundTrip(text, p, resolver, tree.MarkdownOptions{Links: tree.RelativeLinks(p, pages), RelativeToFile: true})
 	for i := range found {
 		found[i].Level = "error"
 	}
@@ -275,7 +275,7 @@ func sortedFiles(files []File) []File {
 func navEntries(folder, navPath, text string, resolver tree.LinkResolver, pages tree.Pages) ([]NavEntry, []tree.Problem) {
 	// A scratch counter: the nav page's ids are thrown away, and so are its
 	// problems and dead-link infos (a dropped entry gives nav-entry).
-	p, _ := tree.FromMarkdown(folder, navPath, text, &tree.Counter{}, nil)
+	p, _ := tree.FromMarkdownFile(folder, navPath, text, &tree.Counter{})
 	tree.ResolveLinks(p, resolver)
 	var problems []tree.Problem
 	where := folder + "/" + navPath

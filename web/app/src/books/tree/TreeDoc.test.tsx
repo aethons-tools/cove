@@ -360,4 +360,11 @@ describe("TreeDoc", () => {
     expect(a[1]!.getAttribute("href")).toBe("/files/inbox/y.pdf");
     expect(a[2]!.getAttribute("href")).toBe("#top");
   });
+
+  it("shows a relative .md link as broken: it names no page", () => {
+    const link = (href: string) => text("old", { type: "link", attrs: { href, title: null } });
+    const { container } = draw(page(para("n1", link("other.md#part"))));
+    expect(container.querySelector("a")).toBeNull();
+    expect(container.querySelector(".broken-link")!.textContent).toBe("old");
+  });
 });

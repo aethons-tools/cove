@@ -349,12 +349,16 @@ function mark(m: TreeMark, inner: ReactNode, ctx: TreeContext): ReactNode {
   }
 }
 
+// relativePath is a relative href's path, without its query or fragment; ""
+// for an external or fragment-only href.
+const relativePath = (href: string) => (external(href) ? "" : href.split(/[?#]/)[0]!);
+
 // fileLink is a relative link to a file of the book (not a page): its URL, from
 // the page's folder, and its name; undefined for any other link.
 function fileLink(href: string, ctx: TreeContext): { url: string; name: string } | undefined {
-  if (ctx.path === undefined || external(href)) return;
-  const p = href.split(/[?#]/)[0]!;
-  if (p === "") return;
+  if (ctx.path === undefined) return;
+  const p = relativePath(href);
+  if (p === "" || p.endsWith(".md")) return;
   const target = resolve(ctx.path, p);
   if (target === undefined) return;
   return { url: ctx.fileUrl(target), name: target.split("/").pop()! };
@@ -371,6 +375,8 @@ function link(a: Record<string, unknown>, inner: ReactNode, ctx: TreeContext): R
     return <Anchor component={BooksLink} to={r.to} title={title}>{inner}</Anchor>;
   }
   if (!safeUrl(href)) return <>{inner}</>;
+  // A page links to another by id: a relative .md link names no page.
+  if (relativePath(href).endsWith(".md")) return <span className="broken-link" title={title}>{inner}</span>;
   const file = fileLink(href, ctx);
   if (file) return <a className="book-download" href={file.url} download={file.name} title={title}>{inner}</a>;
   if (href.startsWith("#")) return <a href={href} title={title}>{inner}</a>;
