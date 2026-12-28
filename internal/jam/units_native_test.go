@@ -477,13 +477,13 @@ func TestMemUnitStoreCutover(t *testing.T) {
 	if got, ok := m.UnitByKey("COV-5"); !ok || got.ID != u.ID {
 		t.Errorf("UnitByKey: %v", ok)
 	}
-	// Its tracker no longer backs it: the adapter's lookups don't find it,
-	// so none reads the ref it no longer has, and no tracker event applies.
-	if _, ok := m.UnitByRef("linear", "COV-5"); ok {
-		t.Errorf("UnitByRef found a cut-over unit")
+	// Units still on the tracker find it by its imported issue, but no
+	// tracker event applies to it.
+	if got, ok := m.UnitByRef("linear", "COV-5"); !ok || got.ID != u.ID {
+		t.Errorf("UnitByRef after cutover: %v", ok)
 	}
-	if _, ok := m.UnitByIssue("linear", "uuid-5"); ok {
-		t.Errorf("UnitByIssue found a cut-over unit")
+	if got, ok := m.UnitByIssue("linear", "uuid-5"); !ok || got.ID != u.ID {
+		t.Errorf("UnitByIssue after cutover: %v", ok)
 	}
 	if len(m.List(UnitFilter{Connection: "linear"})) != 0 {
 		t.Errorf("List by connection found a cut-over unit")
@@ -501,12 +501,11 @@ func TestMemUnitStoreCutover(t *testing.T) {
 	if got := len(m.OutboxRows(u.ID)); got != rows {
 		t.Errorf("a claim after the cutover added %d outbox rows", got-rows)
 	}
-	// Its imported issue is its own: a tracker unit can't take it.
-	if _, err := m.Create(ctx, "prj_a", &UnitRef{Connection: "linear", Key: "COV-5"}, false); !errors.Is(err, ErrUnitRefTaken) {
-		t.Errorf("Create with the cut-over key: err = %v, want taken", err)
-	}
-	if _, err := m.Create(ctx, "prj_a", &UnitRef{Connection: "linear", Key: "COV-500", Issue: "uuid-5"}, false); !errors.Is(err, ErrUnitRefTaken) {
-		t.Errorf("Create with the cut-over issue: err = %v, want taken", err)
+	// Its imported issue is its own: Create with it gives the unit back.
+	for _, ref := range []UnitRef{{Connection: "linear", Key: "COV-5"}, {Connection: "linear", Key: "COV-500", Issue: "uuid-5"}} {
+		if got, err := m.Create(ctx, "prj_a", &ref, false); err != nil || got.ID != u.ID {
+			t.Errorf("Create(%v) = %s, %v; want the cut-over unit", ref, got.ID, err)
+		}
 	}
 	if n := len(m.List(UnitFilter{})); n != 1 {
 		t.Errorf("Create made a second unit with the cut-over key: %d units", n)

@@ -341,10 +341,6 @@ func (m *MemUnitStore) Create(_ context.Context, project ident.ID, ref *UnitRef,
 		if ok {
 			st := m.units[id].state.Clone()
 			m.mu.Unlock()
-			if st.Own() {
-				// Cut over: its tracker no longer backs it, and no other unit takes its issue.
-				return UnitState{}, fmt.Errorf("%s %s, of unit %s: %w", ref.Connection, ref.Key, st.Key(), ErrUnitRefTaken)
-			}
 			return st, nil
 		}
 	}
@@ -447,8 +443,9 @@ func (m *MemUnitStore) Unit(id ident.ID) (UnitState, bool) {
 }
 
 // UnitByRef implements UnitStore: by a unit's current key first, then by a
-// key a unit's ref held before. A unit of Jam's own has no ref: it isn't
-// found by its imported issue (UnitByKey finds it).
+// key a unit's ref held before. A unit cut over from its tracker is found
+// by its imported issue, as the units still on the tracker name it (its
+// Ref is nil: see UnitState.Own).
 func (m *MemUnitStore) UnitByRef(connection, key string) (UnitState, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -457,19 +454,19 @@ func (m *MemUnitStore) UnitByRef(connection, key string) (UnitState, bool) {
 	if !ok {
 		id, ok = m.aliases[k]
 	}
-	if !ok || m.units[id].state.Own() {
+	if !ok {
 		return UnitState{}, false
 	}
 	return m.units[id].state.Clone(), true
 }
 
-// UnitByIssue implements UnitStore; as UnitByRef, it doesn't find a unit of
-// Jam's own.
+// UnitByIssue implements UnitStore; as UnitByRef, it finds a cut-over unit
+// by its imported issue.
 func (m *MemUnitStore) UnitByIssue(connection, issueID string) (UnitState, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	id, ok := m.byIssue[unitKey{connection, issueID}]
-	if !ok || m.units[id].state.Own() {
+	if !ok {
 		return UnitState{}, false
 	}
 	return m.units[id].state.Clone(), true

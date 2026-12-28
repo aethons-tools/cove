@@ -69,6 +69,14 @@ const (
 // none, or another unit holds the issue's ref, which is logged).
 func (p *pass) sync(ctx context.Context, is tracker.Issue, create createPolicy) (ident.ID, error) {
 	st, ok := p.unitFor(is)
+	if ok && st.Own() {
+		// Cut over (work-cutover.md): Jam's own now, which no tracker event
+		// changes. A project still on the tracker may name it, as a blocker
+		// or a parent, and finds its unit.
+		p.read[is.Key] = true
+		p.seen[st.ID] = true
+		return st.ID, nil
+	}
 	if !ok {
 		// Not marked read: an issue this pass makes no unit for may still be
 		// a blocker, which gets one.
@@ -118,23 +126,35 @@ func (p *pass) inScope(is tracker.Issue) bool {
 // unit).
 func (p *pass) unitFor(is tracker.Issue) (jam.UnitState, bool) {
 	conn := p.e.cfg.Connection
-	if st, ok := p.e.cfg.Units.UnitByRef(conn, is.Key); ok && (st.Ref.Issue == "" || is.ID == "" || st.Ref.Issue == is.ID) {
+	if st, ok := p.e.cfg.Units.UnitByRef(conn, is.Key); ok && (issueID(st) == "" || is.ID == "" || issueID(st) == is.ID) {
 		return st, true
 	}
 	if is.ID != "" {
 		if st, ok := p.e.cfg.Units.UnitByIssue(conn, is.ID); ok {
 			return st, true
 		}
-		if st, ok := p.e.cfg.Units.UnitByRef(conn, is.ID); ok && st.Ref.Issue == "" {
+		if st, ok := p.e.cfg.Units.UnitByRef(conn, is.ID); ok && issueID(st) == "" {
 			return st, true
 		}
 	}
 	for _, k := range is.PreviousKeys {
-		if st, ok := p.e.cfg.Units.UnitByRef(conn, k); ok && st.Ref.Issue == "" {
+		if st, ok := p.e.cfg.Units.UnitByRef(conn, k); ok && issueID(st) == "" {
 			return st, true
 		}
 	}
 	return jam.UnitState{}, false
+}
+
+// issueID is the tracker's id of st's issue: its ref's, or, for a unit cut
+// over from its tracker, which has none, its imported issue's.
+func issueID(st jam.UnitState) string {
+	switch {
+	case st.Ref != nil:
+		return st.Ref.Issue
+	case st.Imported != nil:
+		return st.Imported.Issue
+	}
+	return ""
 }
 
 // create makes is's unit: in the project whose scope holds it, else a
