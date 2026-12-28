@@ -70,6 +70,52 @@ func TestWorkTreeRows(t *testing.T) {
 	}
 }
 
+// A row has its unit's parent, lane, and priority.
+func TestWorkTreeParentLanePriority(t *testing.T) {
+	c, cov1, _ := unitsEnv(t)
+	if err := c.st.SetProjectWork("proj", jam.ProjectWork{KeyPrefix: "PRJ"}); err != nil {
+		t.Fatal(err)
+	}
+	units := c.Deps.Units.(*jam.MemUnitStore)
+	units.KeyPrefixes(jam.ProjectKeyPrefixes(c.st))
+	proj, _ := c.st.GetProject("proj")
+	child, err := units.Create(t.Context(), proj.ID, jam.UnitFields{Title: "Child", Parent: cov1.ID, Priority: 2, Lane: jam.LaneAttended}, "user:alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := treeRow(t, workTreeAs(t, c, c.p, ""), child.Key())
+	if got.Parent == nil || *got.Parent != (WorkRef{Key: "COV-1", Title: "Fix the flaky login test", Status: "in-review"}) {
+		t.Errorf("%s's parent = %+v, want COV-1 with its title and status", child.Key(), got.Parent)
+	}
+	if got.Lane != "attended" || got.Priority != 2 {
+		t.Errorf("%s's lane, priority = %q, %d; want attended, 2", child.Key(), got.Lane, got.Priority)
+	}
+}
+
+// A unit with a request on it and another with its key has the spec
+// jam.UnitSpec finds: the one on it.
+func TestWorkTreeSpecOnUnit(t *testing.T) {
+	c, cov1, _ := unitsEnv(t)
+	proj, _ := c.st.GetProject("proj")
+	st := books.NewMem(anchors.StripMarks)
+	switchTree(t, st, string(proj.ID),
+		books.TreeRequest{ID: "COV-1", Title: "By key", Changelog: "Key", State: books.Draft, Version: 1},
+		books.TreeRequest{ID: "R-1", Title: "On it", Changelog: "On it", State: books.Approved, Version: 1, Unit: string(cov1.ID)})
+	c.Deps.Books, c.Deps.Trees = st, st
+	cov1, _ = c.Deps.Units.Unit(cov1.ID)
+	rq, ok, err := jam.UnitSpec(t.Context(), jam.ModelRequests{Trees: st}, cov1)
+	if err != nil || !ok {
+		t.Fatalf("UnitSpec: %v, %v", ok, err)
+	}
+	got := treeRow(t, workTreeAs(t, c, c.p, ""), "COV-1")
+	if got.Spec == nil || got.Spec.State != string(rq.State) {
+		t.Errorf("COV-1's spec = %+v, want %s's state %s", got.Spec, rq.ID, rq.State)
+	}
+	if rq.ID != "R-1" {
+		t.Errorf("UnitSpec = %s, want R-1 (the test's premise)", rq.ID)
+	}
+}
+
 // A unit the viewer may not read is left out: one whose log they may not
 // see, and every unit for one who isn't a member.
 func TestWorkTreeAccess(t *testing.T) {
@@ -186,6 +232,19 @@ func TestWorkTreeUnreadAndNeedsYou(t *testing.T) {
 	}
 	if row := treeRow(t, workTreeAs(t, c, c.p, ""), "COV-2"); row.Unread != 0 || row.NeedsYou {
 		t.Errorf("COV-2, with no log: unread %d, needsYou %v; want 0, false", row.Unread, row.NeedsYou)
+	}
+}
+
+// needsYou is set, with no ask, while an agent in the work log is blocked.
+func TestWorkTreeNeedsYouBlocked(t *testing.T) {
+	c, _, _ := unitsEnv(t)
+	spider := c.spider
+	spider.Phase, spider.Activity = jam.PhaseLive, jam.ActivityBlocked
+	if err := c.st.PutInstance(spider); err != nil {
+		t.Fatal(err)
+	}
+	if row := treeRow(t, workTreeAs(t, c, c.p, ""), "COV-1"); row.Unread != 0 || !row.NeedsYou {
+		t.Errorf("COV-1 with its worker blocked: unread %d, needsYou %v; want 0, true", row.Unread, row.NeedsYou)
 	}
 }
 

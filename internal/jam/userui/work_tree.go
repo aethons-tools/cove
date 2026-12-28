@@ -64,7 +64,7 @@ func (h *handler) apiWorkTree(w http.ResponseWriter, r *http.Request) {
 			logs = append(logs, u.Log)
 		}
 	}
-	views := jam.UserChannelsIn(h.d.Store, h.d.Intercom, h.d.Log, p.UserID, logs)
+	views := jam.AttentionIn(h.d.Store, h.d.Intercom, h.d.Log, p.UserID, logs)
 	specs := h.specStates(r.Context(), units)
 	sees := func(id ident.ID) bool { return h.inProjects(p, id) }
 	for _, u := range units {
@@ -114,7 +114,7 @@ func (h *handler) workTreeRow(sees func(project ident.ID) bool, u jam.UnitState)
 // shows no specs, so the tree still shows.
 func (h *handler) specStates(ctx context.Context, units []jam.UnitState) map[ident.ID]string {
 	out := map[ident.ID]string{}
-	if h.d.Trees == nil {
+	if h.d.Books == nil {
 		return out
 	}
 	byProject := map[ident.ID][]jam.UnitState{}
@@ -125,8 +125,12 @@ func (h *handler) specStates(ctx context.Context, units []jam.UnitState) map[ide
 	}
 	for project, us := range byProject {
 		model, err := jam.BooksModel(ctx, h.d.Trees, string(project))
-		if err != nil || model != books.ModelTree {
-			continue // no books, or not on the block model: no specs
+		if err != nil {
+			h.lg.Warn("work tree: books store failed", "project", project, "err", err)
+			continue
+		}
+		if model != books.ModelTree {
+			continue // not on the block model: no specs
 		}
 		reqs, err := h.d.Trees.TreeRequests(ctx, string(project))
 		if err != nil {
