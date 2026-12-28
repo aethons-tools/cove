@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { TreeNode, TreePage } from "../../api/tree";
-import { newTreeSession, saveBody, treeImagePath, type TreeDraft, type TreeSession } from "./useTreeEdit";
+import { newPath, newTreeSession, saveBody, treeImagePath, type TreeDraft, type TreeSession } from "./useTreeEdit";
 
 const para = (id: string, t: string): TreeNode => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text: t }] });
 const doc = (...content: TreeNode[]): TreeNode => ({ type: "doc", content });
@@ -48,5 +48,22 @@ describe("treeImagePath", () => {
     const taken = new Set(["help/images/a.png", "help/images/a-2.png"]);
     expect(treeImagePath("help", "a.png", (p) => taken.has(p)).src).toBe("images/a-3.png");
     expect(treeImagePath("help", "...", () => false).src).toBe("images/image.png");
+  });
+});
+
+describe("newPath", () => {
+  it("is the title's slug in the folder, with .md for a page", () => {
+    expect(newPath("usage", "How to: Bake", ".md", () => false)).toBe("usage/how-to-bake.md");
+    expect(newPath("", "Intro", ".md", () => false)).toBe("intro.md");
+    expect(newPath("usage", "Deep", "", () => false)).toBe("usage/deep");
+  });
+  it("adds -2, -3 and so on while the path is taken", () => {
+    const taken = new Set(["usage/books.md", "usage/books-2.md"]);
+    expect(newPath("usage", "Books", ".md", (p) => taken.has(p))).toBe("usage/books-3.md");
+    expect(newPath("", "Usage", "", (p) => p === "usage")).toBe("usage-2");
+  });
+  it("falls back for a title with no slug", () => {
+    expect(newPath("", "!!", ".md", () => false)).toBe("page.md");
+    expect(newPath("a", "…", "", () => false)).toBe("a/folder");
   });
 });

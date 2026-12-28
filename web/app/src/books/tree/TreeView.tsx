@@ -7,15 +7,16 @@ import { Problem } from "../../Problem";
 import { booksPagePath, booksPath } from "../../paths";
 import { NotFound } from "../../routes/NotFound";
 import { fileUrl } from "../api";
+import { dirname } from "../render/path";
 import { BookSwitcher } from "../BookSwitcher";
 import { FolderMenu, PageMenu } from "../edit/PageMenu";
 import { PagePanel } from "../PagePanel";
-import { PageTree } from "../PageTree";
+import { PageTree, type NavItem } from "../PageTree";
 import { VersionSwitch } from "../VersionSwitch";
 import { GOAL, NEXT, useEmbed, useGo, useWhere } from "../where";
 import { useTreePage, useTreeRequest } from "./api";
 import { TreeEditPage } from "./TreeEditPage";
-import { useTreeEdit, type TreeEditing } from "./useTreeEdit";
+import { newPath, useTreeEdit, type NavPlace, type TreeEditing } from "./useTreeEdit";
 import { firstPath, liveNav, requestNav, treeNav } from "./nav";
 import { TreeDoc, type TreeContext, type TreePointAt } from "./TreeDoc";
 import { TreeRequestPanel } from "./TreeRequestPanel";
@@ -42,7 +43,7 @@ export function TreeView({ project, view }: { project: string; view: TreeBooksVi
   const full = useTreeRequest(project, shown?.id ?? "", !!shown);
   const edit = useTreeEdit(project, full.data);
   const editing = !!shown && edit.session?.id === shown.id;
-  // The folder names chosen in New folder, by book, request and place in the
+  // The folder names New folder picks, by book, request and place in the
   // nav: a folder with no page yet goes by its name, not its title's slug.
   const [names, setNames] = useState(new Map<string, string>());
   const marks = useMemo(() => {
@@ -77,10 +78,21 @@ export function TreeView({ project, view }: { project: string; view: TreeBooksVi
   // The nav edits the tree sends list only the pages in the version: not those
   // the request removes.
   const live = new Set(inVersion.filter((p) => p.book === book.folder && marks.get(p.id) !== "old").map((p) => p.id));
+  // The paths taken in the book, in the version shown with the pages the
+  // request adds: New folder and Add page pick a path none of them has.
+  const paths = inVersion.filter((p) => p.book === book.folder).map((p) => p.path);
+  const folders = new Set(navs.flat().flatMap(foldersIn));
+  const pagePath = (folder: string, title: string) => newPath(folder, title, ".md", (np) => paths.includes(np));
+  const folderPath = (folder: string, title: string) =>
+    newPath(folder, title, "", (f) => folders.has(f) || paths.some((np) => np.startsWith(`${f}/`)));
+  const addPage = async (folder: string, t: string, into?: NavPlace) => {
+    const np = pagePath(folder, t);
+    if (await edit.addPage(book.folder, np, t, into)) navigate(to(book.folder, np));
+  };
   const menu = editing
     ? (p: string, title: string) => (
       <PageMenu path={p} title={title}
-        onAdd={async (np, t) => { if (await edit.addPage(book.folder, np, t)) navigate(to(book.folder, np)); }}
+        onAdd={(t) => addPage(dirname(p) === "." ? "" : dirname(p), t)}
         onRemove={async (rp) => {
           const e = inVersion.find((x) => x.book === book.folder && x.path === rp);
           // A nav edit of the request's would name the page: it goes too.
@@ -93,12 +105,13 @@ export function TreeView({ project, view }: { project: string; view: TreeBooksVi
   const folderMenu = (label: string, at: number[], folder: string, icon?: string) => {
     const into = { nav, at, live, ...(navEdit?.base && { base: navEdit.base }) };
     return (
-      <FolderMenu label={label} icon={icon} folder={folder}
-        onFolder={async (t, f) => {
+      <FolderMenu label={label} icon={icon}
+        onFolder={async (t) => {
+          const f = folderPath(folder, t);
           const added = await edit.addFolder(book.folder, t, into);
           if (added) setNames((m) => new Map(m).set(named(added.at.join(".")), f));
         }}
-        onAdd={async (np, t) => { if (await edit.addPage(book.folder, np, t, into)) navigate(to(book.folder, np)); }} />
+        onAdd={(t) => addPage(folder, t, into)} />
     );
   };
   return (
@@ -120,6 +133,9 @@ export function TreeView({ project, view }: { project: string; view: TreeBooksVi
     </div>
   );
 }
+
+// foldersIn is the folders of a nav item and those under it.
+const foldersIn = (item: NavItem): string[] => [...(item.folder ? [item.folder] : []), ...item.items.flatMap(foldersIn)];
 
 const dedupe = (pages: TreePageEntry[]) => [...new Map(pages.map((p) => [p.id, p])).values()];
 

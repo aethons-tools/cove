@@ -8,6 +8,7 @@ import { editTreeRequest, treePageQuery } from "./api";
 import type { TreeEditorHandle } from "./editor/TreeEditor";
 import { sameTree, walkTree } from "./model";
 import { liveNav, placeOf, withEntry } from "./nav";
+import { slug } from "../render/path";
 
 // The edit session of a request on a tree project (books-view.md, "Editing"):
 // the goal pages opened so far, each as the editor gives it back, the images
@@ -53,6 +54,17 @@ export function treeImagePath(book: string, name: string, taken: (path: string) 
   let file = safe;
   for (let n = 2; taken(`${book}/images/${file}`); n++) file = `${stem}-${n}${ext}`;
   return { path: `${book}/images/${file}`, src: `images/${file}` };
+}
+
+// newPath is where New folder (ext "") or Add page (ext ".md") puts an entry
+// titled title in folder, both paths in the book with "" for its top: the
+// title's slug (or fallback, for a title with none) in the folder, with -2,
+// -3 and so on added while taken says the path is taken.
+export function newPath(folder: string, title: string, ext: string, taken: (path: string) => boolean, fallback = ext ? "page" : "folder"): string {
+  const stem = `${folder ? `${folder}/` : ""}${slug(title) || fallback}`;
+  let path = `${stem}${ext}`;
+  for (let n = 2; taken(path); n++) path = `${stem}-${n}${ext}`;
+  return path;
 }
 
 // saveBody is what Save sends: each page changed or kept, whole, and an

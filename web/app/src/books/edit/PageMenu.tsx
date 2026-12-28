@@ -1,14 +1,14 @@
 import { ActionIcon, Button, Group, Menu, Modal, Stack, Text, TextInput } from "@mantine/core";
 import { useState } from "react";
-import { dirname, join, slug } from "../render/path";
 
 // PageMenu is a page's menu in the tree in edit mode (books-view.md,
 // "Editing"): Add page, a new page beside it, and Remove page. Each saves
-// the edit with its op, and the edit goes on.
+// the edit with its op, and the edit goes on. Add page asks only for the
+// page's title: onAdd picks its path.
 export function PageMenu({ path, title, onAdd, onRemove }: {
   path: string; // in the book, with .md
   title: string;
-  onAdd: (path: string, title: string) => Promise<unknown>;
+  onAdd: (title: string) => Promise<unknown>;
   onRemove: (path: string) => Promise<unknown>;
 }) {
   const [open, setOpen] = useState<"add" | "remove">();
@@ -23,7 +23,7 @@ export function PageMenu({ path, title, onAdd, onRemove }: {
           <Menu.Item color="red" onClick={() => setOpen("remove")}>Remove page</Menu.Item>
         </Menu.Dropdown>
       </Menu>
-      {open === "add" && <AddPage dir={dirname(path)} onClose={() => setOpen(undefined)} onAdd={onAdd} />}
+      {open === "add" && <TitleForm action="Add page" onClose={() => setOpen(undefined)} onTitle={onAdd} />}
       {open === "remove" && (
         <Modal opened onClose={() => setOpen(undefined)} title="Remove page">
           <Text size="sm">This request will remove {title || path}. Your changes so far are saved with it.</Text>
@@ -38,14 +38,14 @@ export function PageMenu({ path, title, onAdd, onRemove }: {
 }
 
 // FolderMenu is a folder's menu in the tree in edit mode, or with folder ""
-// the book's: New folder, a folder in it, and Add page, a page in it. label
-// names the menu, and icon is its button's.
-export function FolderMenu({ label, icon = "⋯", folder, onFolder, onAdd }: {
+// the book's: New folder, a folder in it, and Add page, a page in it. Each
+// asks only for a title: onFolder and onAdd pick the path. label names the
+// menu, and icon is its button's.
+export function FolderMenu({ label, icon = "⋯", onFolder, onAdd }: {
   label: string;
   icon?: string;
-  folder: string; // in the book, "" for its top
-  onFolder: (title: string, folder: string) => Promise<unknown>;
-  onAdd: (path: string, title: string) => Promise<unknown>;
+  onFolder: (title: string) => Promise<unknown>;
+  onAdd: (title: string) => Promise<unknown>;
 }) {
   const [open, setOpen] = useState<"folder" | "add">();
   return (
@@ -59,44 +59,24 @@ export function FolderMenu({ label, icon = "⋯", folder, onFolder, onAdd }: {
           <Menu.Item onClick={() => setOpen("add")}>Add page</Menu.Item>
         </Menu.Dropdown>
       </Menu>
-      {open === "folder" && <NewFolder dir={folder || "."} onClose={() => setOpen(undefined)} onFolder={onFolder} />}
-      {open === "add" && <AddPage dir={folder || "."} onClose={() => setOpen(undefined)} onAdd={onAdd} />}
+      {open === "folder" && <TitleForm action="New folder" onClose={() => setOpen(undefined)} onTitle={onFolder} />}
+      {open === "add" && <TitleForm action="Add page" onClose={() => setOpen(undefined)} onTitle={onAdd} />}
     </>
   );
 }
 
-function NewFolder({ dir, onClose, onFolder }: { dir: string; onClose: () => void; onFolder: (title: string, folder: string) => Promise<unknown> }) {
+// TitleForm asks for a title, the only field of New folder and Add page:
+// the tree picks the path from it.
+function TitleForm({ action, onClose, onTitle }: { action: string; onClose: () => void; onTitle: (title: string) => Promise<unknown> }) {
   const [title, setTitle] = useState("");
-  const [name, setName] = useState<string>();
-  const shown = name ?? slug(title);
-  const ok = title.trim() !== "" && /^[\w.-]+$/.test(shown) && shown !== "." && shown !== "..";
+  const ok = title.trim() !== "";
   return (
-    <Modal opened onClose={onClose} title="New folder">
+    <Modal opened onClose={onClose} title={action}>
       <Stack gap="sm">
         <TextInput label="Title" value={title} onChange={(e) => setTitle(e.currentTarget.value)} data-autofocus />
-        <TextInput label="Folder name" description={`Its pages go in ${join(dir, shown || "…")}/`} value={shown} onChange={(e) => setName(e.currentTarget.value)} />
         <Group justify="flex-end" gap={6}>
           <Button variant="default" onClick={onClose}>Cancel</Button>
-          <Button disabled={!ok} onClick={() => { onClose(); void onFolder(title.trim(), join(dir, shown)); }}>New folder</Button>
-        </Group>
-      </Stack>
-    </Modal>
-  );
-}
-
-function AddPage({ dir, onClose, onAdd }: { dir: string; onClose: () => void; onAdd: (path: string, title: string) => Promise<unknown> }) {
-  const [title, setTitle] = useState("");
-  const [path, setPath] = useState<string>();
-  const shown = path ?? (title ? join(dir, `${slug(title)}.md`) : "");
-  const ok = title.trim() !== "" && /^[\w.-]+(\/[\w.-]+)*\.md$/.test(shown) && !shown.split("/").some((s) => s === "." || s === "..");
-  return (
-    <Modal opened onClose={onClose} title="Add page">
-      <Stack gap="sm">
-        <TextInput label="Title" value={title} onChange={(e) => setTitle(e.currentTarget.value)} data-autofocus />
-        <TextInput label="Path" description="Where the page goes in the book" value={shown} onChange={(e) => setPath(e.currentTarget.value)} />
-        <Group justify="flex-end" gap={6}>
-          <Button variant="default" onClick={onClose}>Cancel</Button>
-          <Button disabled={!ok} onClick={() => { onClose(); void onAdd(shown, title.trim()); }}>Add page</Button>
+          <Button disabled={!ok} onClick={() => { onClose(); void onTitle(title.trim()); }}>{action}</Button>
         </Group>
       </Stack>
     </Modal>
