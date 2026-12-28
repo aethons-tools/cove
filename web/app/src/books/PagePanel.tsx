@@ -6,26 +6,21 @@ import { STATUS, statusOf } from "../status/statuses";
 import { useStatus } from "../status/StatusPage";
 import { BooksLink } from "./where";
 
-// PagePanel is the page's side panel: its label and its district on the map,
-// the tickets labeled with the page and their statuses (from the status API),
-// and the open requests that change it and their states. The district opens
-// the status page with its window open, and a ticket its card there.
-export function PagePanel({ project, page, navs, label, requests, requestHref }: {
+// PagePanel is the page's side panel: its district on the map, the units
+// whose pages name it and their statuses (from the status API), and the open
+// requests that change it and their states. The district opens the status
+// page with its window open, and a unit its card there.
+export function PagePanel({ project, page, navs, requests, requestHref }: {
   project: string;
   page: string; // its id
   navs: TreeNavEntry[][]; // the books' navs, which place it in a district
-  label: string; // "" for a page a request adds
   requests: TreeRequestEntry[];
   requestHref: (id: string) => string; // the page with the request applied
 }) {
   const status = useStatus(project);
   return (
     <Stack gap="md" className="book-panel" component="aside" aria-label="Page">
-      <section>
-        <Title order={6}>Label</Title>
-        {label ? <Text size="sm" ff="monospace">{label}</Text> : <Text size="sm" c="dimmed">None yet: a request adds this page.</Text>}
-      </section>
-      {status.data && <OnTheMap project={project} page={page} navs={navs} label={label} v={status.data} />}
+      {status.data && <OnTheMap project={project} page={page} navs={navs} v={status.data} />}
       <section>
         <Title order={6}>Requests</Title>
         {requests.length === 0
@@ -45,11 +40,11 @@ export function PagePanel({ project, page, navs, label, requests, requestHref }:
   );
 }
 
-// OnTheMap is the page's district (cover), and the tickets labeled with it.
-function OnTheMap({ project, page, navs, label, v }: { project: string; page: string; navs: TreeNavEntry[][]; label: string; v: StatusView }) {
+// OnTheMap is the page's district (cover), and the units whose pages name it.
+function OnTheMap({ project, page, navs, v }: { project: string; page: string; navs: TreeNavEntry[][]; v: StatusView }) {
   const id = v.map && cover(v.map, navs, [page]).get(page);
   const district = v.map?.districts.find((d) => d.id === id);
-  const tickets = label ? v.tickets.filter((t) => t.pages.some((p) => p.label === label) || t.labels.includes(`page:${label}`)) : [];
+  const units = v.tickets.filter((t) => t.pages.some((p) => p.id === page));
   return (
     <>
       <section>
@@ -59,12 +54,12 @@ function OnTheMap({ project, page, navs, label, v }: { project: string; page: st
           : <Text size="sm" c="dimmed">On no district of the map.</Text>}
       </section>
       <section>
-        <Title order={6}>Tickets</Title>
-        {tickets.length === 0
-          ? <Text size="sm" c="dimmed">No ticket is labeled with this page.</Text>
+        <Title order={6}>Work</Title>
+        {units.length === 0
+          ? <Text size="sm" c="dimmed">No unit of work names this page.</Text>
           : (
             <ul>
-              {tickets.map((t) => (
+              {units.map((t) => (
                 <li key={t.identifier}>
                   <Group gap={6} wrap="nowrap" align="baseline">
                     <span className="dot" style={{ background: STATUS[statusOf(t)].color }} aria-hidden />

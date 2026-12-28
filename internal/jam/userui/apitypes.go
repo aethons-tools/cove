@@ -1046,12 +1046,13 @@ type StatusTicket struct {
 	Blockers []StatusBlocker `json:"blockers"`
 }
 
-// StatusPage is a book page a ticket names with a page: label.
+// StatusPage is a book page a ticket's unit names in its pages. An id that
+// is no page in the project's books is its own title, with no URL.
 type StatusPage struct {
-	Label string `json:"label"` // arch/<path> or <module>/<path>
+	ID    string `json:"id"` // the page's id, p…
 	Title string `json:"title"`
 	// URL is the page's route in the Books view; "" when no page in the
-	// project's books has the label.
+	// project's books has the id.
 	URL string `json:"url"`
 }
 

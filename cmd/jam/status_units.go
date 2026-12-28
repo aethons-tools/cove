@@ -58,7 +58,7 @@ func (b unitBoard) ListBoard(_ context.Context, doneSince time.Time) ([]status.B
 	for _, u := range b.units.List(jam.UnitFilter{Project: b.project, Reference: &no, Gone: &no}) {
 		issue := status.BoardIssue{
 			Identifier: u.Key(), Title: u.Title, URL: unitURL(u), State: unitState(u), Role: status.BoardRole(u.Status),
-			Team: unitTeam(u), Labels: u.Labels, Owner: u.Owner, Lane: string(u.Lane), Updated: u.Updated,
+			Team: unitTeam(u), Labels: u.Labels, Pages: u.Pages, Owner: u.Owner, Lane: string(u.Lane), Updated: u.Updated,
 		}
 		switch u.Status {
 		case jam.UnitCanceled:

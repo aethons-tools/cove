@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -249,6 +250,7 @@ func TestUnitBoardNative(t *testing.T) {
 	}
 	if _, err := f.units.Create(ctx, f.beta, jam.UnitFields{
 		Title: "Native", Status: jam.UnitTodo, Lane: jam.LaneAttended, Owner: "user:ann", Blockers: []ident.ID{blocker.ID},
+		Pages: []string{"p1aa", "p2bb"},
 	}, "user:ann"); err != nil {
 		t.Fatal(err)
 	}
@@ -264,6 +266,9 @@ func TestUnitBoardNative(t *testing.T) {
 	if i.Title != "Native" || i.URL != "/app/user/w/BET-1" || i.State != "todo" || i.Role != status.RoleTodo || i.Team != "BET" ||
 		i.Owner != "user:ann" || i.Lane != status.LaneAttended {
 		t.Errorf("BET-1 = %+v; want the todo unit on lane attended, owned by user:ann", i)
+	}
+	if !slices.Equal(i.Pages, []string{"p1aa", "p2bb"}) {
+		t.Errorf("BET-1 pages = %v; want its unit's pages", i.Pages)
 	}
 	want := status.BoardBlocker{Identifier: "GAM-1", Title: "Gamma's", URL: "/app/user/w/GAM-1", State: "in-progress", Team: "GAM", Project: string(gamma)}
 	if len(i.Blockers) != 1 || i.Blockers[0] != want {

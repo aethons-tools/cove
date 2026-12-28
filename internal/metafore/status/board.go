@@ -64,6 +64,9 @@ type BoardIssue struct {
 	Role   BoardRole `json:"role"`
 	Team   string    `json:"team"` // the prefix of its key: COV for COV-766, owner/repo for owner/repo#12
 	Labels []string  `json:"labels"`
+	// Pages are the book pages the unit concerns, by page id; one may name
+	// no page.
+	Pages []string `json:"pages,omitempty"`
 	// Owner is user:<name> or session:<name>; "" for none.
 	Owner string `json:"owner,omitempty"`
 	// Lane is how its work is picked up: LaneAutonomous, LaneAttended, or ""

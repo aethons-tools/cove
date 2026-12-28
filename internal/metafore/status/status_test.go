@@ -64,24 +64,26 @@ func testMap() Map {
 
 func TestPlace(t *testing.T) {
 	m := testMap()
-	// The districts that cover the pages with these labels (books.Cover).
-	byLabel := map[string]string{"arch/book-build": "b", "arch/usage/jam/session-card": "a"}
+	// The districts that cover the pages with these ids (books.Cover).
+	byPage := map[string]string{"p1bb": "b", "p2aa": "a"}
 	for _, tc := range []struct {
 		name string
 		own  string
 		i    BoardIssue
 		want string
 	}{
-		{"first matching label", "COV", BoardIssue{Team: "COV", Labels: []string{"bug", "page:arch/book-build", "page:arch/usage/jam/session-card"}}, "b"},
-		{"later label", "COV", BoardIssue{Team: "COV", Labels: []string{"page:arch/nowhere", "page:arch/usage/jam/session-card"}}, "a"},
+		{"first covered page", "COV", BoardIssue{Team: "COV", Pages: []string{"p1bb", "p2aa"}}, "b"},
+		{"later page", "COV", BoardIssue{Team: "COV", Pages: []string{"p9zz", "p2aa"}}, "a"},
 		{"other team", "COV", BoardIssue{Team: "AET"}, "p"},
-		{"other team before labels", "COV", BoardIssue{Team: "AET", Labels: []string{"page:arch/book-build"}}, "p"},
-		{"no page label", "COV", BoardIssue{Team: "COV", Labels: []string{"bug"}}, Unplaced},
-		{"no match", "COV", BoardIssue{Team: "COV", Labels: []string{"page:arch/nowhere"}}, Unplaced},
-		{"own team named by a district", "AET", BoardIssue{Team: "AET", Labels: []string{"page:arch/book-build"}}, "b"},
-		{"own team in another case", "aet", BoardIssue{Team: "AET", Labels: []string{"page:arch/book-build"}}, "b"},
+		{"other team before pages", "COV", BoardIssue{Team: "AET", Pages: []string{"p1bb"}}, "p"},
+		{"no pages", "COV", BoardIssue{Team: "COV", Labels: []string{"bug"}}, Unplaced},
+		{"no district covers", "COV", BoardIssue{Team: "COV", Pages: []string{"p9zz"}}, Unplaced},
+		{"never by a page: label", "COV", BoardIssue{Team: "COV", Labels: []string{"page:p1bb"}}, Unplaced},
+		{"never by title", "COV", BoardIssue{Team: "COV", Title: "p1bb"}, Unplaced},
+		{"own team named by a district", "AET", BoardIssue{Team: "AET", Pages: []string{"p1bb"}}, "b"},
+		{"own team in another case", "aet", BoardIssue{Team: "AET", Pages: []string{"p1bb"}}, "b"},
 	} {
-		if got := Place(m, tc.own, tc.i, byLabel); got != tc.want {
+		if got := Place(m, tc.own, tc.i, byPage); got != tc.want {
 			t.Errorf("%s: Place = %q, want %q", tc.name, got, tc.want)
 		}
 	}

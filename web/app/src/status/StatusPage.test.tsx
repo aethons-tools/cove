@@ -42,8 +42,8 @@ const view = (over: Partial<StatusView> = {}): StatusView => ({
     }),
     ticket("COV-3", "ready", {
       pages: [
-        { label: "arch/usage/jam/session-card", title: "Session cards", url: "/app/user/p/jam/books/architecture/usage/jam/session-card" },
-        { label: "ROOT/inbox/compose", title: "", url: "" },
+        { id: "p3", title: "Session cards", url: "/app/user/p/jam/books/help/p3/session-cards" },
+        { id: "p9no", title: "p9no", url: "" },
       ],
     }),
     ticket("COV-4", "progress", { state: "In Progress" }),
@@ -277,9 +277,9 @@ describe("the status view", () => {
     const w = screen.getByRole("dialog", { name: "Intercom & sessions" });
     for (const id of ["COV-3", "COV-4", "COV-5"]) expect(within(w).getByText(id)).toBeInTheDocument();
     expect(within(w).queryByText("COV-2")).toBeNull();
-    expect(within(w).getByRole("link", { name: "Session cards" })).toHaveAttribute("href", "/app/user/p/jam/books/architecture/usage/jam/session-card");
+    expect(within(w).getByRole("link", { name: "Session cards" })).toHaveAttribute("href", "/app/user/p/jam/books/help/p3/session-cards");
     // A page in none of the project's books is plain text.
-    expect(within(w).getByText("ROOT/inbox/compose").closest("a")).toBeNull();
+    expect(within(w).getByText("p9no").closest("a")).toBeNull();
     // A ticket in the window opens its card.
     await user.click(within(w).getByText("COV-4"));
     expect(screen.getByRole("dialog", { name: "COV-4" })).toBeInTheDocument();
@@ -510,21 +510,18 @@ describe("the status view", () => {
     await screen.findByRole("group", { name: "Jam map" });
     await user.click(marker("COV-3")!);
     const c = screen.getByRole("dialog", { name: "COV-3" });
-    expect(within(c).getByText("ROOT/inbox/compose").closest("a")).toBeNull();
+    expect(within(c).getByText("p9no").closest("a")).toBeNull();
     await user.click(within(c).getByRole("link", { name: "Session cards" }));
-    expect(await screen.findByText("Books view /app/user/p/jam/books/architecture/usage/jam/session-card")).toBeInTheDocument();
+    expect(await screen.findByText("Books view /app/user/p/jam/books/help/p3/session-cards")).toBeInTheDocument();
   });
 });
 
 describe("the status view's Board", () => {
-  // The tree project's books, with the Books page labeled as COV-3's page.
-  const cardLabel = "arch/usage/jam/session-card";
+  // The tree project's books, whose Books page (p3) COV-3 names.
   const serveBooks = () => {
-    const pages = Object.fromEntries(Object.entries(treePages).map(([k, v]) =>
-      [k, k.startsWith("p3?") ? { ...v, page: { ...v.page, label: cardLabel }, ...(v.overlay && { overlay: { ...v.overlay, label: cardLabel } }) } : v]));
-    const view = { ...treeView, pages: treeView.pages.map((p) => (p.id === "p3" ? { ...p, label: cardLabel } : p)) };
+    const view = treeView;
     const asked: string[] = [];
-    serveTree({ view, pages });
+    serveTree({ view, pages: treePages });
     server.use(http.get("/app/user/api/projects/jam/books", () => {
       asked.push("books");
       return HttpResponse.json(view);
