@@ -1,0 +1,1 @@
+{"action":"create","type":"Comment","createdAt":"2026-12-03T21:11:00.000Z","webhookTimestamp":1796332260000,"data":{"id":"c1","body":"secret comment","issueId":"u1","issue":{"id":"u1","identifier":"COV-470","title":"secret title"},"user":{"id":"x","name":"secret"}}}

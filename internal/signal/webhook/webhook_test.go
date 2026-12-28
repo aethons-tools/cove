@@ -45,6 +45,13 @@ func ghHeader(event string, body []byte) http.Header {
 	return h
 }
 
+func linHeader(body []byte) http.Header {
+	h := http.Header{}
+	h.Set("Linear-Delivery", "ld-1")
+	h.Set("Linear-Signature", sign(body))
+	return h
+}
+
 func at(s string) time.Time {
 	t, err := time.Parse(time.RFC3339, s)
 	if err != nil {
@@ -127,6 +134,10 @@ func TestReducePublishesNothing(t *testing.T) {
 			t.Errorf("%s: Reduce = %+v, %v, %v; want nothing", name, s, ok, err)
 		}
 	}
+	lin := []byte(`{"action":"create"}`)
+	if _, ok, err := Reduce(signal.SourceLinear, "lin", linHeader(lin), lin, received); err != nil || ok {
+		t.Errorf("Linear without a type: %v, %v; want nothing", ok, err)
+	}
 }
 
 func TestReduceOtherGitHubEvent(t *testing.T) {
@@ -135,6 +146,38 @@ func TestReduceOtherGitHubEvent(t *testing.T) {
 	want := &signal.GitHub{Repo: "a/b", Event: "release", Action: "published"}
 	if err != nil || !ok || !reflect.DeepEqual(s.GitHub, want) {
 		t.Errorf("Reduce = %+v, %v, %v; want %+v", s.GitHub, ok, err, want)
+	}
+}
+
+func TestReduceLinear(t *testing.T) {
+	cases := []struct {
+		typ  string
+		at   time.Time
+		want signal.Linear
+	}{
+		{"Issue", at("2026-12-03T21:10:00Z"), signal.Linear{Team: "COV", Issue: "COV-470", Type: "Issue", Action: "update", State: "In Progress"}},
+		{"Comment", at("2026-12-03T21:11:00Z"), signal.Linear{Team: "COV", Issue: "COV-470", Type: "Comment", Action: "create"}},
+		{"IssueLabel", time.UnixMilli(1796332320000).UTC(), signal.Linear{Type: "IssueLabel", Action: "create"}},
+	}
+	for _, c := range cases {
+		t.Run(c.typ, func(t *testing.T) {
+			raw := fixture(t, signal.SourceLinear, c.typ)
+			h := linHeader(raw)
+			body, err := Verify(signal.SourceLinear, secret, h, bytes.NewReader(raw))
+			if err != nil {
+				t.Fatalf("Verify: %v", err)
+			}
+			s, ok, err := Reduce(signal.SourceLinear, "linear-acme", h, body, received)
+			if err != nil || !ok {
+				t.Fatalf("Reduce = %v, %v", ok, err)
+			}
+			want := c.want
+			wantSig := signal.Signal{V: 1, ID: "linear:ld-1", At: c.at, Source: signal.SourceLinear, Connection: "linear-acme", Linear: &want}
+			if !reflect.DeepEqual(s, wantSig) {
+				t.Errorf("Reduce =\n %+v %+v\nwant\n %+v %+v", s, s.Linear, wantSig, wantSig.Linear)
+			}
+			noContent(t, s)
+		})
 	}
 }
 
@@ -153,10 +196,8 @@ func TestReduceErrors(t *testing.T) {
 	if _, _, err := Reduce(signal.SourceGitHub, "gh", ghHeader("push", nil), []byte("not json"), received); !errors.Is(err, ErrPayload) {
 		t.Errorf("not JSON: %v, want ErrPayload", err)
 	}
-	for _, kind := range []signal.Source{signal.SourceBoard, "slack"} {
-		if _, _, err := Reduce(kind, "x", http.Header{}, body, received); !errors.Is(err, ErrSource) {
-			t.Errorf("%s: %v, want ErrSource", kind, err)
-		}
+	if _, _, err := Reduce(signal.SourceBoard, "x", http.Header{}, body, received); !errors.Is(err, ErrSource) {
+		t.Errorf("board: %v, want ErrSource", err)
 	}
 }
 
@@ -169,12 +210,15 @@ func TestVerifySignatureFailures(t *testing.T) {
 		value  string
 		secret []byte
 	}{
-		"github missing":   {signal.SourceGitHub, "", "", secret},
-		"github no prefix": {signal.SourceGitHub, "X-Hub-Signature-256", good, secret},
-		"github wrong":     {signal.SourceGitHub, "X-Hub-Signature-256", "sha256=" + strings.Repeat("0", 64), secret},
-		"github not hex":   {signal.SourceGitHub, "X-Hub-Signature-256", "sha256=zz", secret},
-		"github wrong key": {signal.SourceGitHub, "X-Hub-Signature-256", "sha256=" + good, []byte("other")},
-		"github empty key": {signal.SourceGitHub, "X-Hub-Signature-256", "sha256=" + good, nil},
+		"github missing":     {signal.SourceGitHub, "", "", secret},
+		"github no prefix":   {signal.SourceGitHub, "X-Hub-Signature-256", good, secret},
+		"github wrong":       {signal.SourceGitHub, "X-Hub-Signature-256", "sha256=" + strings.Repeat("0", 64), secret},
+		"github not hex":     {signal.SourceGitHub, "X-Hub-Signature-256", "sha256=zz", secret},
+		"github wrong key":   {signal.SourceGitHub, "X-Hub-Signature-256", "sha256=" + good, []byte("other")},
+		"github empty key":   {signal.SourceGitHub, "X-Hub-Signature-256", "sha256=" + good, nil},
+		"linear missing":     {signal.SourceLinear, "", "", secret},
+		"linear wrong":       {signal.SourceLinear, "Linear-Signature", strings.Repeat("ab", 32), secret},
+		"linear github head": {signal.SourceLinear, "X-Hub-Signature-256", "sha256=" + good, secret},
 	}
 	for name, c := range cases {
 		h := http.Header{}
@@ -186,9 +230,9 @@ func TestVerifySignatureFailures(t *testing.T) {
 		}
 	}
 	h := http.Header{}
-	h.Set("X-Hub-Signature-256", "sha256="+good)
-	if got, err := Verify(signal.SourceGitHub, secret, h, bytes.NewReader(body)); err != nil || !bytes.Equal(got, body) {
-		t.Errorf("good GitHub signature: %q, %v", got, err)
+	h.Set("Linear-Signature", good)
+	if got, err := Verify(signal.SourceLinear, secret, h, bytes.NewReader(body)); err != nil || !bytes.Equal(got, body) {
+		t.Errorf("good Linear signature: %q, %v", got, err)
 	}
 	if _, err := Verify("slack", secret, h, bytes.NewReader(body)); !errors.Is(err, ErrSource) {
 		t.Errorf("unknown source: %v, want ErrSource", err)

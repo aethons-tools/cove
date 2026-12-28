@@ -1,5 +1,5 @@
-// Package webhook checks a GitHub or GitLab webhook and reduces it to one
-// signal (signal-format.md#from-a-webhook-to-a-signal). Jam's own webhook
+// Package webhook checks a GitHub, Linear or GitLab webhook and reduces it
+// to one signal (signal-format.md#from-a-webhook-to-a-signal). Jam's own tracker webhook
 // route and the jam-hub receiver run the same code. Nothing here logs a
 // secret or a payload.
 package webhook
@@ -27,7 +27,7 @@ var (
 	ErrTooLarge = errors.New("webhook: body over 5 MiB")
 	// ErrSignature is a missing or bad signature, or GitLab token (401).
 	ErrSignature = errors.New("webhook: bad or missing signature")
-	// ErrSource is a source kind other than github or gitlab.
+	// ErrSource is a source kind other than github, linear or gitlab.
 	ErrSource = errors.New("webhook: unknown source")
 	// ErrPayload is a verified body that isn't the webhook it says it is
 	// (400).
@@ -35,9 +35,10 @@ var (
 )
 
 // Verify reads body, at most MaxBody, and checks its HMAC-SHA256 under
-// secret, in constant time, against X-Hub-Signature-256 (github). GitLab
-// signs nothing: for gitlab, it compares the X-Gitlab-Token header with
-// secret in constant time. It returns the body once it is verified.
+// secret, in constant time, against X-Hub-Signature-256 (github) or
+// Linear-Signature (linear). GitLab signs nothing: for gitlab, it compares
+// the X-Gitlab-Token header with secret in constant time. It returns the
+// body once it is verified.
 func Verify(kind signal.Source, secret []byte, h http.Header, body io.Reader) ([]byte, error) {
 	var valid func(body []byte) bool
 	if kind == signal.SourceGitLab {
@@ -74,10 +75,15 @@ func validToken(secret []byte, token string) bool {
 	return subtle.ConstantTimeCompare(want[:], got[:]) == 1
 }
 
-// signature is the hex HMAC-SHA256 the source of kind sent in h: GitHub's
-// X-Hub-Signature-256 less its "sha256=" prefix.
+// signature is the hex HMAC-SHA256 the source of kind sent in h: Linear's
+// Linear-Signature, or GitHub's X-Hub-Signature-256 less its "sha256="
+// prefix.
 func signature(kind signal.Source, h http.Header) (string, error) {
 	switch kind {
+	case signal.SourceLinear:
+		if s := strings.TrimSpace(h.Get("Linear-Signature")); s != "" {
+			return s, nil
+		}
 	case signal.SourceGitHub:
 		s, ok := strings.CutPrefix(strings.TrimSpace(h.Get("X-Hub-Signature-256")), "sha256=")
 		if ok && s != "" {
@@ -115,6 +121,8 @@ func Reduce(kind signal.Source, connection string, h http.Header, body []byte, r
 	switch kind {
 	case signal.SourceGitHub:
 		s, ok, err = reduceGitHub(h, body)
+	case signal.SourceLinear:
+		s, ok, err = reduceLinear(h, body)
 	case signal.SourceGitLab:
 		s, ok, err = reduceGitLab(h, body)
 	default:
