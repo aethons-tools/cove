@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aethons-tools/cove/internal/dispatch/githubissues"
+	"github.com/aethons-tools/cove/internal/codehost"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 )
@@ -28,7 +28,7 @@ const (
 )
 
 // checkRunCount is what a GitHub check run counts as.
-func checkRunCount(r githubissues.CheckRun) ciCount {
+func checkRunCount(r codehost.CheckRun) ciCount {
 	if r.Status != "completed" {
 		return ciRunning
 	}
@@ -44,7 +44,7 @@ func checkRunCount(r githubissues.CheckRun) ciCount {
 }
 
 // commitStatusCount is what a GitHub commit status counts as.
-func commitStatusCount(s githubissues.CommitStatus) ciCount {
+func commitStatusCount(s codehost.CommitStatus) ciCount {
 	switch s.State {
 	case "failure", "error":
 		return ciFailed
@@ -58,7 +58,7 @@ func commitStatusCount(s githubissues.CommitStatus) ciCount {
 
 // githubCI reduces a head commit's check runs and statuses to its result,
 // and the names of those that failed, sorted.
-func githubCI(runs []githubissues.CheckRun, statuses []githubissues.CommitStatus) (jam.CIResult, []string) {
+func githubCI(runs []codehost.CheckRun, statuses []codehost.CommitStatus) (jam.CIResult, []string) {
 	worst := ciNeither
 	var failed []string
 	count := func(c ciCount, name string) {
@@ -94,12 +94,12 @@ func ciResult(worst ciCount, failed []string) (jam.CIResult, []string) {
 }
 
 // readCI reads PR n of repo's head commit's CI, two calls through the gate.
-func (w *prWatcher) readCI(ctx context.Context, repo string, pr githubissues.PullRequest, url string) (jam.CIChangedData, error) {
-	var runs []githubissues.CheckRun
+func (w *prWatcher) readCI(ctx context.Context, repo string, pr codehost.PullRequest, url string) (jam.CIChangedData, error) {
+	var runs []codehost.CheckRun
 	if err := w.call(ctx, func(ctx context.Context) (err error) { runs, err = w.gh.CheckRuns(ctx, repo, pr.Head); return err }); err != nil {
 		return jam.CIChangedData{}, err
 	}
-	var statuses []githubissues.CommitStatus
+	var statuses []codehost.CommitStatus
 	if err := w.call(ctx, func(ctx context.Context) (err error) {
 		statuses, err = w.gh.CommitStatuses(ctx, repo, pr.Head)
 		return err

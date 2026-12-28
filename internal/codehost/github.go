@@ -1,4 +1,4 @@
-package githubissues
+package codehost
 
 import (
 	"context"
@@ -7,28 +7,30 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/aethons-tools/cove/internal/ticketkey"
-	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 // Pull requests and their head commit's CI, as the PR watcher reads them
-// (the architecture book's pr-watcher.md#what-it-reads, as
-// request COV-744 adds it): any repo the token can read, not only the
-// tracker's.
+// (the architecture book's pr-watcher.md#what-it-reads): any repo the
+// token can read.
+
+const githubAPI = "https://api.github.com"
 
 // ErrNoPullRequest is a pull request GitHub doesn't show the token: none
 // with that number, or a repo it can't read.
-var ErrNoPullRequest = errors.New("githubissues: no such pull request")
+var ErrNoPullRequest = errors.New("codehost: no such pull request")
 
 // ErrCIUnreadable is a commit's CI the token can't read in full: a 404 or
 // a 403 (a token without Checks or Commit statuses read), or more check
-// runs or statuses than maxFeedPages pages hold, where one on a later page
+// runs or statuses than maxPages pages hold, where one on a later page
 // could have failed.
-var ErrCIUnreadable = errors.New("githubissues: can't read the commit's CI")
+var ErrCIUnreadable = errors.New("codehost: can't read the commit's CI")
 
 // The states of a pull request.
 const (
@@ -37,8 +39,8 @@ const (
 	PullClosed = "closed"
 )
 
-// User is a GitHub account.
-type User struct {
+// GitHubUser is a GitHub account.
+type GitHubUser struct {
 	Login string
 	ID    int64
 	Bot   bool // user type "Bot"
@@ -51,7 +53,7 @@ type PullRequest struct {
 	Number      int
 	Title       string
 	State       string
-	By          User
+	By          GitHubUser
 	HTMLURL     string
 	Head        string
 	MergeCommit string
@@ -79,19 +81,52 @@ type CommitStatus struct {
 type Review struct {
 	ID      int64
 	State   string
-	User    User
+	User    GitHubUser
 	HTMLURL string
 }
 
-// NewReader builds a Client that reads pull requests only: no tracker repo.
-func NewReader(token string, httpc *http.Client) (*Client, error) {
+// GitHub reads pull requests, in any repo its token can read, on
+// github.com.
+type GitHub struct {
+	http  *http.Client
+	token string
+}
+
+// NewGitHub builds a GitHub client on token. No network call is made.
+func NewGitHub(token string, httpc *http.Client) (*GitHub, error) {
 	if token == "" {
-		return nil, fmt.Errorf("githubissues: empty token")
+		return nil, fmt.Errorf("codehost: empty github token")
 	}
 	if httpc == nil {
 		httpc = http.DefaultClient
 	}
-	return &Client{http: httpc, token: token}, nil
+	return &GitHub{http: httpc, token: token}, nil
+}
+
+// send issues a REST call and returns the status, headers, body and any
+// transport error: Bearer auth, GitHub media type.
+func (c *GitHub) send(ctx context.Context, method, u string, payload []byte) (int, http.Header, []byte, error) {
+	return send(ctx, c.http, method, u, payload, http.Header{
+		"Authorization": {"Bearer " + c.token},
+		"Accept":        {"application/vnd.github+json"},
+	})
+}
+
+// maxPages caps the pages one listing reads (100 a page), so a runaway
+// listing can't drain the rate budget in one poll.
+const maxPages = 10
+
+// linkNext matches a Link header's rel="next" target.
+var linkNext = regexp.MustCompile(`<([^>]+)>;\s*rel="next"`)
+
+// nextPage is the Link header's next page, if it is on the API host. A
+// next link anywhere else is not followed (the token goes with it).
+func nextPage(link string) string {
+	m := linkNext.FindStringSubmatch(link)
+	if m == nil || !strings.HasPrefix(m[1], githubAPI+"/") {
+		return ""
+	}
+	return m[1]
 }
 
 type ghUser struct {
@@ -100,49 +135,49 @@ type ghUser struct {
 	Type  string `json:"type"`
 }
 
-func (u *ghUser) user() User {
+func (u *ghUser) user() GitHubUser {
 	if u == nil {
-		return User{}
+		return GitHubUser{}
 	}
-	return User{Login: u.Login, ID: u.ID, Bot: u.Type == "Bot"}
+	return GitHubUser{Login: u.Login, ID: u.ID, Bot: u.Type == "Bot"}
 }
 
 // getPull is getJSON with a 404 as ErrNoPullRequest.
-func (c *Client) getPull(ctx context.Context, u string, out any) (string, error) {
+func (c *GitHub) getPull(ctx context.Context, u string, out any) (string, error) {
 	return c.getRead(ctx, u, out, ErrNoPullRequest, http.StatusNotFound)
 }
 
 // getCI is getJSON with a 404 or a 403 as ErrCIUnreadable.
-func (c *Client) getCI(ctx context.Context, u string, out any) (string, error) {
+func (c *GitHub) getCI(ctx context.Context, u string, out any) (string, error) {
 	return c.getRead(ctx, u, out, ErrCIUnreadable, http.StatusNotFound, http.StatusForbidden)
 }
 
-// getRead is getJSON with a rate limit as a *tracker.RateLimitError and the
+// getRead is getJSON with a rate limit as a *RateLimitError and the
 // codes as unreadable, and the response's Link header.
-func (c *Client) getRead(ctx context.Context, u string, out any, unreadable error, codes ...int) (string, error) {
+func (c *GitHub) getRead(ctx context.Context, u string, out any, unreadable error, codes ...int) (string, error) {
 	code, h, raw, err := c.send(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return "", err
 	}
-	if rl := tracker.GitHubRateLimit(code, h, raw, time.Now()); rl != nil {
+	if rl := GitHubRateLimit(code, h, raw, time.Now()); rl != nil {
 		return "", rl
 	}
 	if slices.Contains(codes, code) {
-		return "", fmt.Errorf("githubissues: GET %s: http %d: %w", u, code, unreadable)
+		return "", fmt.Errorf("codehost: GET %s: http %d: %w", u, code, unreadable)
 	}
 	if code != http.StatusOK {
-		return "", fmt.Errorf("githubissues: GET %s: http %d: %s", u, code, c.bodyText(raw))
+		return "", fmt.Errorf("codehost: GET %s: http %d: %s", u, code, bodyText(raw, c.token))
 	}
 	return h.Get("Link"), json.Unmarshal(raw, out)
 }
 
 // PullRequest reads pull request n of repo ("owner/name"). A closed one that
 // isn't merged is read again as an issue, for who closed it.
-func (c *Client) PullRequest(ctx context.Context, repo string, n int) (PullRequest, error) {
+func (c *GitHub) PullRequest(ctx context.Context, repo string, n int) (PullRequest, error) {
 	if err := ticketkey.ValidRepo(repo); err != nil {
-		return PullRequest{}, fmt.Errorf("githubissues: %w", err)
+		return PullRequest{}, fmt.Errorf("codehost: %w", err)
 	}
-	base := api + "/repos/" + repo
+	base := githubAPI + "/repos/" + repo
 	var pr struct {
 		Number   int     `json:"number"`
 		Title    string  `json:"title"`
@@ -177,14 +212,14 @@ func (c *Client) PullRequest(ctx context.Context, repo string, n int) (PullReque
 }
 
 // PullReviews lists pull request n's reviews, oldest first, following Link
-// rel="next" for at most maxFeedPages pages. A pending review is left out.
-func (c *Client) PullReviews(ctx context.Context, repo string, n int) ([]Review, error) {
+// rel="next" for at most maxPages pages. A pending review is left out.
+func (c *GitHub) PullReviews(ctx context.Context, repo string, n int) ([]Review, error) {
 	if err := ticketkey.ValidRepo(repo); err != nil {
-		return nil, fmt.Errorf("githubissues: %w", err)
+		return nil, fmt.Errorf("codehost: %w", err)
 	}
-	u := api + "/repos/" + repo + "/pulls/" + strconv.Itoa(n) + "/reviews?" + url.Values{"per_page": {"100"}}.Encode()
+	u := githubAPI + "/repos/" + repo + "/pulls/" + strconv.Itoa(n) + "/reviews?" + url.Values{"per_page": {"100"}}.Encode()
 	var out []Review
-	for pages := 0; u != "" && pages < maxFeedPages; pages++ {
+	for pages := 0; u != "" && pages < maxPages; pages++ {
 		var page []struct {
 			ID      int64   `json:"id"`
 			State   string  `json:"state"`
@@ -207,15 +242,15 @@ func (c *Client) PullReviews(ctx context.Context, repo string, n int) ([]Review,
 
 // CheckRuns lists the check runs on commit sha of repo, the latest of each
 // name (GitHub's filter=latest, so a re-run replaces the run it re-runs),
-// following Link rel="next" for at most maxFeedPages pages: ErrCIUnreadable
+// following Link rel="next" for at most maxPages pages: ErrCIUnreadable
 // past them.
-func (c *Client) CheckRuns(ctx context.Context, repo, sha string) ([]CheckRun, error) {
+func (c *GitHub) CheckRuns(ctx context.Context, repo, sha string) ([]CheckRun, error) {
 	u, err := commitURL(repo, sha, "check-runs", url.Values{"per_page": {"100"}, "filter": {"latest"}})
 	if err != nil {
 		return nil, err
 	}
 	var out []CheckRun
-	for pages := 0; u != "" && pages < maxFeedPages; pages++ {
+	for pages := 0; u != "" && pages < maxPages; pages++ {
 		var page struct {
 			CheckRuns []struct {
 				Name       string `json:"name"`
@@ -240,14 +275,14 @@ func (c *Client) CheckRuns(ctx context.Context, repo, sha string) ([]CheckRun, e
 
 // CommitStatuses lists commit sha's statuses in repo, the latest for each
 // context (GitHub's combined status), following Link rel="next" for at
-// most maxFeedPages pages: ErrCIUnreadable past them.
-func (c *Client) CommitStatuses(ctx context.Context, repo, sha string) ([]CommitStatus, error) {
+// most maxPages pages: ErrCIUnreadable past them.
+func (c *GitHub) CommitStatuses(ctx context.Context, repo, sha string) ([]CommitStatus, error) {
 	u, err := commitURL(repo, sha, "status", url.Values{"per_page": {"100"}})
 	if err != nil {
 		return nil, err
 	}
 	var out []CommitStatus
-	for pages := 0; u != "" && pages < maxFeedPages; pages++ {
+	for pages := 0; u != "" && pages < maxPages; pages++ {
 		var page struct {
 			Statuses []struct {
 				Context string `json:"context"`
@@ -270,21 +305,21 @@ func (c *Client) CommitStatuses(ctx context.Context, repo, sha string) ([]Commit
 }
 
 // ciTruncated is the error of commit sha of repo's CI, what of which run
-// past maxFeedPages pages.
+// past maxPages pages.
 func ciTruncated(repo, sha, what string) error {
-	return fmt.Errorf("githubissues: %s@%s: %s past %d pages: %w", repo, sha, what, maxFeedPages, ErrCIUnreadable)
+	return fmt.Errorf("codehost: %s@%s: %s past %d pages: %w", repo, sha, what, maxPages, ErrCIUnreadable)
 }
 
 // commitURL is the API URL of what (check-runs, status) on commit sha of
 // repo, with q.
 func commitURL(repo, sha, what string, q url.Values) (string, error) {
 	if err := ticketkey.ValidRepo(repo); err != nil {
-		return "", fmt.Errorf("githubissues: %w", err)
+		return "", fmt.Errorf("codehost: %w", err)
 	}
 	if !validSHA(sha) {
-		return "", fmt.Errorf("githubissues: invalid commit sha %q", sha)
+		return "", fmt.Errorf("codehost: invalid commit sha %q", sha)
 	}
-	return api + "/repos/" + repo + "/commits/" + sha + "/" + what + "?" + q.Encode(), nil
+	return githubAPI + "/repos/" + repo + "/commits/" + sha + "/" + what + "?" + q.Encode(), nil
 }
 
 // validSHA reports whether sha is a hex commit sha.

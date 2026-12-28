@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aethons-tools/cove/internal/dispatch/gitlabissues"
+	"github.com/aethons-tools/cove/internal/codehost"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/signal"
@@ -45,7 +45,7 @@ func newGLKit(t *testing.T) *glKit {
 // watcher is a new PR watcher on gl-acme: a fresh one is a restart.
 func (k *glKit) watcher() *prWatcher {
 	k.t.Helper()
-	gl, err := gitlabissues.NewReader(k.gl.URL(), trackertest.Token, nil)
+	gl, err := codehost.NewGitLab(k.gl.URL(), trackertest.Token, nil)
 	if err != nil {
 		k.t.Fatal(err)
 	}
@@ -234,8 +234,8 @@ func TestPRWatcherGitLabRereadsApprovalsAfterAFailedRead(t *testing.T) {
 // noPipeline is a reader that can't read any pipeline (a fork's).
 type noPipeline struct{ mrReader }
 
-func (noPipeline) Pipeline(context.Context, string, int64) (gitlabissues.Pipeline, error) {
-	return gitlabissues.Pipeline{}, fmt.Errorf("gitlabissues: GET …: %w", gitlabissues.ErrNoPipeline)
+func (noPipeline) Pipeline(context.Context, string, int64) (codehost.Pipeline, error) {
+	return codehost.Pipeline{}, fmt.Errorf("gitlabissues: GET …: %w", codehost.ErrNoPipeline)
 }
 
 // failingPipeline is a reader whose pipeline reads fail with its error.
@@ -244,8 +244,8 @@ type failingPipeline struct {
 	err error
 }
 
-func (r failingPipeline) Pipeline(context.Context, string, int64) (gitlabissues.Pipeline, error) {
-	return gitlabissues.Pipeline{}, r.err
+func (r failingPipeline) Pipeline(context.Context, string, int64) (codehost.Pipeline, error) {
+	return codehost.Pipeline{}, r.err
 }
 
 // A pipeline the token can't read is warned once, as a GitHub CI read's
@@ -470,7 +470,7 @@ func TestPRWatcherGitLabRunSubscribes(t *testing.T) {
 
 // A merge request URL is on the watcher's instance, under its path.
 func TestGitLabMRURL(t *testing.T) {
-	gl, _ := gitlabissues.NewReader("https://git.example.com/gitlab", "tok", nil)
+	gl, _ := codehost.NewGitLab("https://git.example.com/gitlab", "tok", nil)
 	w := &prWatcher{gl: gl}
 	for raw, want := range map[string]string{
 		"https://git.example.com/gitlab/acme/ops/app/-/merge_requests/7":       "acme/ops/app!7",
@@ -504,7 +504,7 @@ type countingMRReader struct {
 	jobs  int
 }
 
-func (r *countingMRReader) MergeRequest(ctx context.Context, project string, iid int) (gitlabissues.MergeRequest, error) {
+func (r *countingMRReader) MergeRequest(ctx context.Context, project string, iid int) (codehost.MergeRequest, error) {
 	r.mu.Lock()
 	if r.reads == nil {
 		r.reads = map[string]int{}
@@ -514,7 +514,7 @@ func (r *countingMRReader) MergeRequest(ctx context.Context, project string, iid
 	return r.mrReader.MergeRequest(ctx, project, iid)
 }
 
-func (r *countingMRReader) PipelineJobs(ctx context.Context, project string, id int64) ([]gitlabissues.Job, error) {
+func (r *countingMRReader) PipelineJobs(ctx context.Context, project string, id int64) ([]codehost.Job, error) {
 	r.mu.Lock()
 	r.jobs++
 	r.mu.Unlock()

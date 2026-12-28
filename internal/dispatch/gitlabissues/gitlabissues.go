@@ -23,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/aethons-tools/cove/internal/codehost"
 	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
 	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/logging"
@@ -133,28 +134,9 @@ func (c *Client) bodyText(raw []byte) string {
 	return strings.ReplaceAll(text, c.token, "[redacted]")
 }
 
-// rateLimit reads a GitLab rate-limit refusal: a 429, or any other error
-// status with RateLimit-Remaining: 0. The wait is Retry-After (at least a
-// second), else until RateLimit-Reset (a Unix time), else a minute for a
-// 429. A success is never one, nor an error without the headers.
+// rateLimit reads a GitLab rate-limit refusal (codehost.GitLabRateLimit).
 func rateLimit(code int, h http.Header, now time.Time) error {
-	if code < http.StatusBadRequest {
-		return nil
-	}
-	exhausted := h.Get("RateLimit-Remaining") == "0"
-	if code != http.StatusTooManyRequests && !exhausted {
-		return nil
-	}
-	if s, err := strconv.Atoi(h.Get("Retry-After")); err == nil && s >= 0 {
-		return &tracker.RateLimitError{Service: tracker.KindGitLab, RetryAfter: max(time.Duration(s)*time.Second, time.Second)}
-	}
-	if reset, err := strconv.ParseInt(h.Get("RateLimit-Reset"), 10, 64); err == nil {
-		return &tracker.RateLimitError{Service: tracker.KindGitLab, RetryAfter: max(time.Unix(reset, 0).Sub(now), time.Second)}
-	}
-	if code == http.StatusTooManyRequests {
-		return &tracker.RateLimitError{Service: tracker.KindGitLab, RetryAfter: time.Minute}
-	}
-	return nil
+	return codehost.GitLabRateLimit(code, h, now)
 }
 
 // maxPages caps the pages one listing reads (100 a page), so a runaway

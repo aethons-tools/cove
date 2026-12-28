@@ -421,11 +421,9 @@ func TestAdapterBackstopPoll(t *testing.T) {
 		b := linearBlock("impl", "ACME", 1)
 		b.PollInterval = time.Minute
 		pt := projectTracker{project: "pid_a", conn: jam.Connection{ID: "con_1", Name: "c1", WebhookCred: "hook"}, config: *b, tracker: trk}
-		if err := s.reconcile(t.Context(), []projectTracker{pt}); err != nil {
-			t.Fatal(err)
-		}
+		s.reconcile(t.Context(), []projectTracker{pt})
 		defer func() {
-			_ = s.reconcile(context.Background(), nil)
+			s.reconcile(context.Background(), nil)
 			s.retired.Wait()
 		}()
 		step := func(d time.Duration, want int, when string) {

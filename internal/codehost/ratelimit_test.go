@@ -1,15 +1,24 @@
-package gitlabissues
+package codehost
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"testing"
 	"time"
-
-	"github.com/aethons-tools/cove/internal/tracker"
 )
 
-func TestRateLimit(t *testing.T) {
+// Final fix 5: Retry-After: 0 is clamped to a second — never an immediate
+// (busy) retry.
+func TestRateLimitRetryAfterZeroClamped(t *testing.T) {
+	h := http.Header{"Retry-After": {"0"}}
+	var rl *RateLimitError
+	if err := GitHubRateLimit(http.StatusTooManyRequests, h, nil, time.Now()); !errors.As(err, &rl) || rl.RetryAfter != time.Second {
+		t.Fatalf("GitHubRateLimit(Retry-After: 0) = %v; want RetryAfter 1s", err)
+	}
+}
+
+func TestGitLabRateLimit(t *testing.T) {
 	now := time.Unix(1_000_000, 0)
 	reset := strconv.FormatInt(now.Add(90*time.Second).Unix(), 10)
 	for name, tc := range map[string]struct {
@@ -31,13 +40,13 @@ func TestRateLimit(t *testing.T) {
 		for k, v := range tc.h {
 			h.Set(k, v)
 		}
-		err := rateLimit(tc.code, h, now)
-		rl, _ := err.(*tracker.RateLimitError)
+		err := GitLabRateLimit(tc.code, h, now)
+		rl, _ := err.(*RateLimitError)
 		switch {
 		case tc.want == 0 && err != nil:
-			t.Errorf("%s: rateLimit = %v; want nil", name, err)
-		case tc.want != 0 && (rl == nil || rl.RetryAfter != tc.want || rl.Service != tracker.KindGitLab):
-			t.Errorf("%s: rateLimit = %v; want gitlab, retry after %v", name, err, tc.want)
+			t.Errorf("%s: GitLabRateLimit = %v; want nil", name, err)
+		case tc.want != 0 && (rl == nil || rl.RetryAfter != tc.want || rl.Service != KindGitLab):
+			t.Errorf("%s: GitLabRateLimit = %v; want gitlab, retry after %v", name, err, tc.want)
 		}
 	}
 }

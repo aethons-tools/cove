@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aethons-tools/cove/internal/dispatch/githubissues"
+	"github.com/aethons-tools/cove/internal/codehost"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/signal"
@@ -25,12 +25,12 @@ const (
 // counts as the table in pr-watcher.md "The CI result" says, and the
 // result is the first that holds.
 func TestGitHubCIReduces(t *testing.T) {
-	run := func(status, concl string) githubissues.CheckRun {
-		return githubissues.CheckRun{Name: "c", Status: status, Conclusion: concl}
+	run := func(status, concl string) codehost.CheckRun {
+		return codehost.CheckRun{Name: "c", Status: status, Conclusion: concl}
 	}
 	for _, tc := range []struct {
 		name string
-		run  githubissues.CheckRun
+		run  codehost.CheckRun
 		want jam.CIResult
 	}{
 		{"failure", run("completed", "failure"), jam.CIFailing},
@@ -46,12 +46,12 @@ func TestGitHubCIReduces(t *testing.T) {
 		{"neutral", run("completed", "neutral"), jam.CINone},
 		{"skipped", run("completed", "skipped"), jam.CINone},
 	} {
-		if got, _ := githubCI([]githubissues.CheckRun{tc.run}, nil); got != tc.want {
+		if got, _ := githubCI([]codehost.CheckRun{tc.run}, nil); got != tc.want {
 			t.Errorf("check run %s = %s, want %s", tc.name, got, tc.want)
 		}
 	}
 	for state, want := range map[string]jam.CIResult{"failure": jam.CIFailing, "error": jam.CIFailing, "pending": jam.CIPending, "success": jam.CIPassing} {
-		if got, _ := githubCI(nil, []githubissues.CommitStatus{{Context: "ci/x", State: state}}); got != want {
+		if got, _ := githubCI(nil, []codehost.CommitStatus{{Context: "ci/x", State: state}}); got != want {
 			t.Errorf("status %s = %s, want %s", state, got, want)
 		}
 	}
@@ -60,13 +60,13 @@ func TestGitHubCIReduces(t *testing.T) {
 	}
 
 	// The first that holds: failing, waiting, pending, passing.
-	all := []githubissues.CheckRun{
+	all := []codehost.CheckRun{
 		{Name: "pass", Status: "completed", Conclusion: "success"},
 		{Name: "run", Status: "in_progress"},
 		{Name: "wait", Status: "completed", Conclusion: "action_required"},
 		{Name: "lint", Status: "completed", Conclusion: "failure"},
 	}
-	sts := []githubissues.CommitStatus{{Context: "deploy", State: "error"}, {Context: "lint", State: "failure"}}
+	sts := []codehost.CommitStatus{{Context: "deploy", State: "error"}, {Context: "lint", State: "failure"}}
 	for i, want := range []jam.CIResult{jam.CIPassing, jam.CIPending, jam.CIWaiting, jam.CIFailing} {
 		got, failed := githubCI(all[:i+1], nil)
 		if got != want || (want != jam.CIFailing) != (failed == nil) {
@@ -385,7 +385,7 @@ func TestPRWatcherWarnsUnreadableCIApartFromNotWatching(t *testing.T) {
 	k.tick()
 
 	// A GitHub without the pull request: reading it is a 404.
-	gh, err := githubissues.NewReader(trackertest.Token, trackertest.NewGitHub(t, "acme/app", "jam-bot").HTTPClient())
+	gh, err := codehost.NewGitHub(trackertest.Token, trackertest.NewGitHub(t, "acme/app", "jam-bot").HTTPClient())
 	if err != nil {
 		t.Fatal(err)
 	}

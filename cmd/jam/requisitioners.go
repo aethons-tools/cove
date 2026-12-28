@@ -49,8 +49,9 @@ type trackerOpener func(project string, r jam.ProjectRequisitioner) (jam.Connect
 //
 // A Requisitioner works from the units' state (dispatcher.Units): the
 // tracker adapters, one per connection the running blocks name, read the
-// trackers into units and push its claims back (adapters), and reconcile
-// keeps them in step with the blocks too.
+// trackers into units and push its claims back (adapters), the PR
+// watchers, one per pull-requests connection, read the units' pull
+// requests (watchers), and reconcile keeps both in step with the blocks.
 //
 // It is also the Allocator's fallback policy: each block's max-concurrent
 // for its (project, role).
@@ -71,6 +72,9 @@ type requisitionerSet struct {
 	signals signal.Bus
 	// adapters are the connections' tracker adapters (nil: none run).
 	adapters *adapterSet
+	// watchers are the pull-requests connections' PR watchers (nil: none
+	// run).
+	watchers *prWatcherSet
 	// labels is the units store's copy of the blocks' label prefixes, kept
 	// in step with the blocks (nil: none kept).
 	labels *unitLabelSet
@@ -240,16 +244,20 @@ func (s *requisitionerSet) reconcile(ctx context.Context) error {
 			delete(s.failed, project)
 		}
 	}
+	// A draining block's adapter runs on for its sessions' reports and
+	// blocks, as its tracker stays open for them, and its PR watcher for
+	// their pull requests.
+	var pts []projectTracker
+	for _, r := range s.running {
+		pt := r.pt
+		pt.draining = r.disp == nil
+		pts = append(pts, pt)
+	}
 	if s.adapters != nil {
-		// A draining block's adapter runs on for its sessions' reports,
-		// blocks and pull requests, as its tracker stays open for them.
-		var pts []projectTracker
-		for _, r := range s.running {
-			pt := r.pt
-			pt.draining = r.disp == nil
-			pts = append(pts, pt)
-		}
-		if err := s.adapters.reconcile(ctx, pts); err != nil {
+		s.adapters.reconcile(ctx, pts)
+	}
+	if s.watchers != nil {
+		if err := s.watchers.reconcile(ctx, pts); err != nil {
 			errs = append(errs, err)
 		}
 	}

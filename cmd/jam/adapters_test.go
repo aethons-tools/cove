@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -13,8 +12,6 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/aethons-tools/cove/internal/dispatch/githubissues"
-	"github.com/aethons-tools/cove/internal/dispatch/gitlabissues"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/kit"
@@ -118,48 +115,14 @@ func TestScopedAdapterRoutesByKey(t *testing.T) {
 // adapterKit is an adapterSet whose loops run in the test's bubble, over
 // one fake tracker per team.
 type adapterKit struct {
-	s      *adapterSet
-	teams  map[string]*fakeTracker
-	prs    []prStart // each PR watcher started, in order
-	opened []string  // the pull-requests connections opened
-	mu     sync.Mutex
-}
-
-// prStart is a PR watcher's start: its connection, its client and its
-// projects, until ctx ends.
-type prStart struct {
-	conn     string
-	prs      prReader
-	projects func() []ident.ID
-	ctx      context.Context
-}
-
-type prRunner struct {
-	k     *adapterKit
-	start prStart
-}
-
-func (r prRunner) Run(ctx context.Context) {
-	r.k.mu.Lock()
-	r.start.ctx = ctx
-	r.k.prs = append(r.k.prs, r.start)
-	r.k.mu.Unlock()
-	<-ctx.Done()
+	s     *adapterSet
+	teams map[string]*fakeTracker
 }
 
 func newAdapterKit() *adapterKit {
 	k := &adapterKit{teams: map[string]*fakeTracker{}}
 	units := jam.NewMemUnitStore(nil, nil)
 	k.s = newAdapterSet(units, units, &unitsync.MemCursors{}, nil, nil)
-	conns := map[ident.ID]jam.Connection{"con_gh": {ID: "con_gh", Name: "gh", Kind: "github", Status: jam.StatusLive}}
-	k.s.getConn = func(id ident.ID) (jam.Connection, bool) { c, ok := conns[id]; return c, ok }
-	k.s.openPRs = func(c jam.Connection, _ string) (prReader, error) {
-		k.opened = append(k.opened, c.Name)
-		return &githubissues.Client{}, nil
-	}
-	k.s.prWatcher = func(c jam.Connection, _ *tracker.Gate, prs prReader, projects func() []ident.ID, _ func() time.Duration) loopRunner {
-		return prRunner{k: k, start: prStart{conn: c.Name, prs: prs, projects: projects}}
-	}
 	return k
 }
 
@@ -180,9 +143,7 @@ func (k *adapterKit) linear(project, team string) projectTracker {
 
 func (k *adapterKit) reconcile(t *testing.T, pts ...projectTracker) {
 	t.Helper()
-	if err := k.s.reconcile(t.Context(), pts); err != nil {
-		t.Fatal(err)
-	}
+	k.s.reconcile(t.Context(), pts)
 	synctest.Wait()
 }
 
@@ -191,17 +152,9 @@ func (k *adapterKit) reconcile(t *testing.T, pts ...projectTracker) {
 // ends its bubble with no goroutine left blocked.
 func (k *adapterKit) stopOnCleanup(t *testing.T) {
 	t.Cleanup(func() {
-		if err := k.s.reconcile(context.Background(), nil); err != nil {
-			t.Error(err)
-		}
+		k.s.reconcile(context.Background(), nil)
 		k.s.retired.Wait()
 	})
-}
-
-func (k *adapterKit) starts() []prStart {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	return slices.Clone(k.prs)
 }
 
 // The adapters follow the blocks: a connection's adapter starts with the
@@ -239,183 +192,6 @@ func TestAdapterSetFollowsBlocks(t *testing.T) {
 			t.Fatalf("stopped: running %v, %d resyncs", ok, snaps())
 		}
 		if u, ok := k.s.units.UnitByRef("con_lin", "ACME-1"); !ok || u.Gone != jam.GoneOutOfScope || u.Project != "pid_a" {
-			t.Fatalf("after the last resync: %+v, want out of scope", u)
-		}
-	})
-}
-
-// A github tracker's connection runs the PR watcher on its client; a
-// block's pull-requests connection runs one on a client of its own, for the
-// projects that read pull requests with it; a watcher stops when no block
-// reads pull requests with its connection.
-func TestAdapterSetRunsPRWatchers(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		k := newAdapterKit()
-		k.stopOnCleanup(t)
-		gh := &fakeGitHubTracker{fakeTracker: &fakeTracker{}}
-		repo := projectTracker{project: "pid_r", conn: jam.Connection{ID: "con_repo", Name: "repo", Kind: "github"},
-			config: jam.ProjectRequisitioner{Role: "impl", Connection: "con_repo", GitHub: &kit.GitHubTracker{Repo: "acme/app"}}, tracker: gh}
-		lin := k.linear("pid_a", "ACME")
-		lin.config.PullRequests = "con_gh"
-		k.reconcile(t, repo, lin)
-		s := k.starts()
-		if len(s) != 2 || !slices.Equal(k.opened, []string{"gh"}) {
-			t.Fatalf("PR watchers = %+v, opened %v", s, k.opened)
-		}
-		byConn := map[string]prStart{}
-		for _, p := range s {
-			byConn[p.conn] = p
-		}
-		if p := byConn["repo"]; p.prs != prReader(gh) || !slices.Equal(p.projects(), []ident.ID{"pid_r"}) {
-			t.Errorf("the repo's watcher = %+v", p)
-		}
-		if p := byConn["gh"]; !slices.Equal(p.projects(), []ident.ID{"pid_a"}) {
-			t.Errorf("the pull-requests connection's watcher = %+v", p)
-		}
-		if a := k.s.running["con_gh"]; a == nil || a.engine != nil {
-			t.Errorf("a pull-requests connection imports issues: %+v", a)
-		}
-		// Unchanged: nothing restarts or reopens.
-		k.reconcile(t, repo, lin)
-		if len(k.starts()) != 2 || len(k.opened) != 1 {
-			t.Errorf("an unchanged reconcile restarted: %+v, opened %v", k.starts(), k.opened)
-		}
-		// The block drops its pull-requests: that watcher stops.
-		lin.config.PullRequests = ""
-		k.reconcile(t, repo, lin)
-		if byConn["gh"].ctx.Err() == nil || byConn["repo"].ctx.Err() != nil {
-			t.Errorf("after pull-requests is dropped: gh ended %v, repo ended %v", byConn["gh"].ctx.Err() != nil, byConn["repo"].ctx.Err() != nil)
-		}
-	})
-}
-
-// A gitlab connection runs a PR watcher: a GitLab tracker's own client
-// reads its merge requests, and a block's gitlab pull-requests connection
-// is opened on its tracker blocks' gitlab.url, else on gitlab.com.
-func TestAdapterSetGitLabPullRequests(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		k := newAdapterKit()
-		k.stopOnCleanup(t)
-		conns := map[ident.ID]jam.Connection{
-			"con_gl":  {ID: "con_gl", Name: "gl", Kind: "gitlab", Status: jam.StatusLive},
-			"con_gl2": {ID: "con_gl2", Name: "gl2", Kind: "gitlab", Status: jam.StatusLive},
-		}
-		k.s.getConn = func(id ident.ID) (jam.Connection, bool) { c, ok := conns[id]; return c, ok }
-		urls := map[string]string{}
-		k.s.openPRs = func(c jam.Connection, gitlabURL string) (prReader, error) {
-			k.opened, urls[c.Name] = append(k.opened, c.Name), gitlabURL
-			return gitlabissues.NewReader(cmp.Or(gitlabURL, "https://gitlab.com"), "tok", nil)
-		}
-		gl := &fakeGitLabTracker{fakeTracker: k.team("acme/board")}
-		board := projectTracker{project: "pid_b", conn: jam.Connection{ID: "con_gl", Name: "gl", Kind: "gitlab"},
-			config: jam.ProjectRequisitioner{Role: "impl", Connection: "con_gl", GitLab: &kit.GitLabTracker{URL: "https://gitlab.example.com", Project: "acme/board"}}, tracker: gl}
-		lin := k.linear("pid_a", "ACME")
-		lin.config.PullRequests = "con_gl2"
-		k.reconcile(t, board, lin)
-		byConn := map[string]prStart{}
-		for _, p := range k.starts() {
-			byConn[p.conn] = p
-		}
-		if p := byConn["gl"]; p.prs != prReader(gl) || !slices.Equal(p.projects(), []ident.ID{"pid_b"}) {
-			t.Errorf("the GitLab tracker's watcher = %+v, want its own client", p)
-		}
-		if p := byConn["gl2"]; p.prs == nil || !slices.Equal(p.projects(), []ident.ID{"pid_a"}) || urls["gl2"] != "" {
-			t.Errorf("the pull-requests connection's watcher = %+v, opened on %q", p, urls["gl2"])
-		}
-		if r, ok := byConn["gl2"].prs.(mrReader); !ok || r.WebURL() != "https://gitlab.com" {
-			t.Errorf("gl2's client = %T, want a merge request reader on gitlab.com", byConn["gl2"].prs)
-		}
-		if !slices.Equal(k.opened, []string{"gl2"}) {
-			t.Errorf("opened %v, want gl2 only", k.opened)
-		}
-
-		// A block whose pull-requests is a gitlab connection that another
-		// block's GitLab tracker uses: opened on that block's gitlab.url.
-		k2 := newAdapterKit()
-		k2.stopOnCleanup(t)
-		k2.s.getConn = k.s.getConn
-		k2.s.openPRs = k.s.openPRs
-		other := board
-		other.config.PullRequests = "con_gl2"
-		other.conn = jam.Connection{ID: "con_gl2", Name: "gl2", Kind: "gitlab"}
-		other.config.Connection = "con_gl2"
-		lin2 := k2.linear("pid_a", "ACME")
-		lin2.config.PullRequests = "con_gl2"
-		k2.reconcile(t, lin2, other)
-		if urls["gl2"] != "https://gitlab.example.com" {
-			t.Errorf("gl2 opened on %q, want its tracker block's gitlab.url", urls["gl2"])
-		}
-	})
-}
-
-// fakeGitLabTracker is a gitlab tracker client that reads merge requests.
-type fakeGitLabTracker struct{ *fakeTracker }
-
-func (fakeGitLabTracker) WebURL() string { return "https://gitlab.example.com" }
-
-func (fakeGitLabTracker) MergeRequest(context.Context, string, int) (gitlabissues.MergeRequest, error) {
-	return gitlabissues.MergeRequest{}, nil
-}
-
-func (fakeGitLabTracker) MergeRequestApprovers(context.Context, string, int) ([]gitlabissues.User, error) {
-	return nil, nil
-}
-
-func (fakeGitLabTracker) Pipeline(context.Context, string, int64) (gitlabissues.Pipeline, error) {
-	return gitlabissues.Pipeline{}, nil
-}
-
-func (fakeGitLabTracker) PipelineJobs(context.Context, string, int64) ([]gitlabissues.Job, error) {
-	return nil, nil
-}
-
-// fakeGitHubTracker is a github tracker client that reads pull requests.
-type fakeGitHubTracker struct{ *fakeTracker }
-
-func (fakeGitHubTracker) PullRequest(context.Context, string, int) (githubissues.PullRequest, error) {
-	return githubissues.PullRequest{}, nil
-}
-
-func (fakeGitHubTracker) PullReviews(context.Context, string, int) ([]githubissues.Review, error) {
-	return nil, nil
-}
-
-func (fakeGitHubTracker) CheckRuns(context.Context, string, string) ([]githubissues.CheckRun, error) {
-	return nil, nil
-}
-
-func (fakeGitHubTracker) CommitStatuses(context.Context, string, string) ([]githubissues.CommitStatus, error) {
-	return nil, nil
-}
-
-// A connection whose last tracker block goes, while a block still reads
-// pull requests with it, stops importing after a last resync, through the
-// clients it read with, that finds its units out of scope; its PR watcher
-// runs on.
-func TestAdapterSetRetiresTheImportBesideAPRWatcher(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		k := newAdapterKit()
-		k.stopOnCleanup(t)
-		k.s.getConn = func(id ident.ID) (jam.Connection, bool) {
-			return jam.Connection{ID: id, Name: string(id), Kind: "github", Status: jam.StatusLive}, true
-		}
-		gh := &fakeGitHubTracker{fakeTracker: &fakeTracker{}}
-		gh.ready("acme/app#1")
-		repo := projectTracker{project: "pid_r", conn: jam.Connection{ID: "con_repo", Name: "con_repo", Kind: "github"},
-			config: jam.ProjectRequisitioner{Role: "impl", Connection: "con_repo", GitHub: &kit.GitHubTracker{Repo: "acme/app"}}, tracker: gh}
-		lin := k.linear("pid_a", "ACME")
-		lin.config.PullRequests = "con_repo"
-		k.reconcile(t, repo, lin)
-		if u, ok := k.s.units.UnitByRef("con_repo", "acme/app#1"); !ok || u.Project != "pid_r" {
-			t.Fatalf("imported: %+v %v", u, ok)
-		}
-		k.reconcile(t, lin)
-		k.s.retired.Wait()
-		a := k.s.running["con_repo"]
-		if a == nil || a.engine != nil || a.prCancel == nil {
-			t.Fatalf("after the tracker block went: %+v, want the PR watcher alone", a)
-		}
-		if u, _ := k.s.units.UnitByRef("con_repo", "acme/app#1"); u.Gone != jam.GoneOutOfScope {
 			t.Fatalf("after the last resync: %+v, want out of scope", u)
 		}
 	})

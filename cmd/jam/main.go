@@ -38,9 +38,8 @@ import (
 	"github.com/aethons-tools/cove/internal/blobstore"
 	"github.com/aethons-tools/cove/internal/books/anchors"
 	"github.com/aethons-tools/cove/internal/cli"
+	"github.com/aethons-tools/cove/internal/codehost"
 	"github.com/aethons-tools/cove/internal/discord"
-	"github.com/aethons-tools/cove/internal/dispatch/githubissues"
-	"github.com/aethons-tools/cove/internal/dispatch/gitlabissues"
 	"github.com/aethons-tools/cove/internal/escalate"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
@@ -2742,27 +2741,24 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		trackers.set(*reqs.legacy)
 	}
 	// The tracker adapters, one per connection the running blocks name
-	// (tracker-adapters.md): each imports its tracker into units, pushes
-	// the outbox, and, on a github or gitlab connection, runs the PR watcher.
+	// (tracker-adapters.md): each imports its tracker into units and pushes
+	// the outbox.
 	adapters := newAdapterSet(units, units, jam.NewPgAdapterCursors(pgPool), trackerGates, log)
 	adapters.health, adapters.backstop, adapters.resync = trackers.health, backstop, cfg.resyncInterval()
-	adapters.getConn = st.GetConnection
 	adapters.workLog = unitWorkLog(st, ic)
-	adapters.openPRs = func(c jam.Connection, gitlabURL string) (prReader, error) {
+	adapters.follow(context.Background(), signalBus)
+	reqs.adapters = adapters
+	// The PR watchers, one per github or gitlab connection the blocks read
+	// pull requests with (pr-watcher.md), whether or not a tracker adapter
+	// runs on it.
+	watchers := newPRWatcherSet(trackerGates, log)
+	watchers.getConn = st.GetConnection
+	watchers.hook = prWebhook(storeCreds.Resolve, trackers, log)
+	watchers.open = func(c jam.Connection, gitlabURL string) (prReader, error) {
 		field := "pull-requests connection " + c.Name
 		kind := tracker.KindGitHub
 		if c.Kind == tracker.KindGitLab {
 			kind = tracker.KindGitLab
-		}
-		if c.WebhookCred != "" { // its webhooks reach Jam's own route (requisitioner-config.md#a-connections-webhook-cred)
-			hook, err := storeCreds.Resolve(c.WebhookCred)
-			if err != nil {
-				return nil, fmt.Errorf("%s webhook-cred: %w", field, err)
-			}
-			if err := trackers.setWebhook(c.ID, kind, []byte(hook)); err != nil {
-				return nil, fmt.Errorf("%s webhook-cred: %w", field, err)
-			}
-			log.Info("Jam relay (pull requests): webhooks on", "connection", c.Name, "route", trackerHooksPrefix+c.Name)
 		}
 		_, cred, err := resolveServeConnection(st, field, kind, c.Name, "", cfg.demandSet(st))
 		if err != nil {
@@ -2774,13 +2770,12 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		}
 		if kind == tracker.KindGitLab {
 			// On its tracker blocks' gitlab.url, else gitlab.com (pr-watcher.md#what-it-reads).
-			return gitlabissues.NewReader(kit.GitLabTracker{URL: gitlabURL}.BaseURL(), tok, nil)
+			return codehost.NewGitLab(kit.GitLabTracker{URL: gitlabURL}.BaseURL(), tok, nil)
 		}
-		return githubissues.NewReader(tok, nil)
+		return codehost.NewGitHub(tok, nil)
 	}
-	adapters.prWatcher = prWatchers(units, st, dir, ic, signalBus, trackers.health, backstop, log)
-	adapters.follow(context.Background(), signalBus)
-	reqs.adapters = adapters
+	watchers.watcher = prWatchers(units, st, dir, ic, signalBus, trackers.health, backstop, log)
+	reqs.watchers = watchers
 	// Each project's tracker relay, on each tracker its Requisitioner opens
 	// (requisitioner.md#what-each-projects-requisitioner-owns).
 	reqs.relays = func(ctx context.Context, pt projectTracker) (func(), error) {
