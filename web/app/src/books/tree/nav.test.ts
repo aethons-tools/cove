@@ -8,13 +8,13 @@ const pages = [page("p1", "start.md", "Start"), page("p2", "usage/books.md", "Us
 const book = (nav: TreeBook["nav"]): TreeBook => ({ folder: "help", name: "help", title: "Help", label: "", nav, public: true });
 
 describe("treeNav", () => {
-  it("lists nav entries by page, headings without one, and the rest under other", () => {
+  it("lists nav entries by page id, headings without one, and the rest under other, by title", () => {
     const { navs, other } = treeNav(book([{ page: "p1" }, { title: "Usage", children: [{ page: "p2", title: "Books!" }] }]), pages, new Map());
     expect(navs).toEqual([[
-      { title: "Start", path: "start.md", items: [], at: [0] },
-      { title: "Usage", items: [{ title: "Books!", path: "usage/books.md", items: [], at: [1, 0] }], at: [1], folder: "usage" },
+      { title: "Start", page: "p1", items: [], at: [0] },
+      { title: "Usage", items: [{ title: "Books!", page: "p2", items: [], at: [1, 0] }], at: [1], heading: true },
     ]]);
-    expect(other).toEqual([{ title: "Aaa", path: "a.md", items: [] }, { title: "Stray", path: "stray.md", items: [] }]);
+    expect(other).toEqual([{ title: "Aaa", page: "p4", items: [] }, { title: "Stray", page: "p3", items: [] }]);
   });
 
   it("renders a url entry as an external link", () => {
@@ -29,32 +29,29 @@ describe("treeNav", () => {
 
   it("marks added and removed pages", () => {
     const { navs, other } = treeNav(book([{ page: "p1" }]), pages, new Map([["p1", "old"], ["p3", "new"]]));
-    expect(navs[0]![0]).toMatchObject({ path: "start.md", mark: "old" });
-    expect(other.find((i) => i.path === "stray.md")).toMatchObject({ mark: "new" });
-    expect(other.find((i) => i.path === "a.md")).not.toHaveProperty("mark");
+    expect(navs[0]![0]).toMatchObject({ page: "p1", mark: "old" });
+    expect(other.find((i) => i.page === "p3")).toMatchObject({ mark: "new" });
+    expect(other.find((i) => i.page === "p4")).not.toHaveProperty("mark");
   });
 
-  it("gives each entry its place, and each heading its folder, empty ones too", () => {
+  it("gives each entry its place, and marks headings, empty ones too", () => {
     const nav = book([
       { title: "Guides", children: [{ title: "Deep Dive", children: [] }, { page: "p1" }] },
       { title: "Empty Folder" },
-      { title: "Named" },
       { page: "p2", children: [{ title: "Under a page" }] },
     ]);
-    const { navs } = treeNav(nav, pages, new Map(), nav.nav, (place) => (place === "2" ? "my-name" : undefined));
-    const [guides, empty, named, books] = navs[0]!;
-    // A folder with a page is the page's folder; one without is its title's slug in its parent's.
-    expect(guides).toMatchObject({ at: [0], folder: "", items: [{ title: "Deep Dive", items: [], at: [0, 0], folder: "deep-dive" }, { path: "start.md" }] });
-    expect(empty).toEqual({ title: "Empty Folder", items: [], at: [1], folder: "empty-folder" });
-    expect(named).toMatchObject({ at: [2], folder: "my-name" });
-    expect(books).toMatchObject({ at: [3] });
-    expect(books).not.toHaveProperty("folder");
-    expect(books!.items[0]).toMatchObject({ at: [3, 0], folder: "under-a-page" });
+    const { navs } = treeNav(nav, pages, new Map());
+    const [guides, empty, books] = navs[0]!;
+    expect(guides).toMatchObject({ at: [0], heading: true, items: [{ title: "Deep Dive", items: [], at: [0, 0], heading: true }, { page: "p1" }] });
+    expect(empty).toEqual({ title: "Empty Folder", items: [], at: [1], heading: true });
+    expect(books).toMatchObject({ at: [2], page: "p2" });
+    expect(books).not.toHaveProperty("heading");
+    expect(books!.items[0]).toMatchObject({ at: [2, 0], heading: true });
   });
 
   it("draws the nav it is given", () => {
     const { navs } = treeNav(book([{ page: "p1" }]), pages, new Map(), [{ title: "New" }]);
-    expect(navs).toEqual([[{ title: "New", items: [], at: [0], folder: "new" }]]);
+    expect(navs).toEqual([[{ title: "New", items: [], at: [0], heading: true }]]);
   });
 });
 

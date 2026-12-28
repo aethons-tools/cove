@@ -13,7 +13,7 @@ import (
 type Change struct {
 	Page string `json:"page"`
 	Node string `json:"node,omitempty"`
-	Kind string `json:"kind"` // added | removed | changed | moved | new-page | removed-page | renamed-page | front | nav (phase 4; Page "")
+	Kind string `json:"kind"` // added | removed | changed | moved | new-page | removed-page | front | nav (phase 4; Page "")
 	Line string `json:"line"` // one line, e.g. `added row "Blocked" to the table under Statuses`
 }
 
@@ -25,7 +25,6 @@ const (
 	ChangeKindMoved       = "moved"
 	ChangeKindNewPage     = "new-page"
 	ChangeKindRemovedPage = "removed-page"
-	ChangeKindRenamedPage = "renamed-page"
 	ChangeKindFront       = "front"
 )
 
@@ -84,8 +83,6 @@ func Changes(base Pages, edits []Edit) []Change {
 			add("page:"+e.Page, changeGroup{page: e.Page, kind: ChangeKindNewPage}, e)
 		case removedPages[e.Page]:
 			add("rmpage:"+e.Page, changeGroup{page: e.Page, kind: ChangeKindRemovedPage}, e)
-		case e.Op == OpMovePage:
-			add("rename:"+e.Page, changeGroup{page: e.Page, kind: ChangeKindRenamedPage}, e)
 		case e.Op == OpFront:
 			add("front:"+e.Page+":"+e.Field, changeGroup{page: e.Page, kind: ChangeKindFront}, e)
 		case e.Op == OpInsert || e.Op == OpDelete || e.Op == OpMove || e.Op == OpText || e.Op == OpAttrs:
@@ -211,20 +208,9 @@ func (g *changeGroup) change(base, goal Pages) Change {
 	case ChangeKindRemovedPage:
 		title := g.page
 		if p := base[g.page]; p != nil {
-			title = pageName(p.Title, p.Book, p.Path, g.page)
+			title = pageName(p.Title, g.page)
 		}
 		return Change{Page: g.page, Kind: g.kind, Line: "removed page " + title}
-	case ChangeKindRenamedPage:
-		e := g.edits[len(g.edits)-1]
-		book := e.Book
-		if p := base[g.page]; book == "" && p != nil {
-			book = p.Book
-		}
-		path := e.Path
-		if book != "" {
-			path = book + "/" + path
-		}
-		return Change{Page: g.page, Kind: g.kind, Line: "moved page to " + path}
 	case ChangeKindFront:
 		e := g.edits[len(g.edits)-1]
 		if e.Value == nil {
@@ -244,25 +230,20 @@ func (g *changeGroup) change(base, goal Pages) Change {
 // else its id, else "".
 func (g *changeGroup) newPageTitle(goal Pages) string {
 	if p := goal[g.page]; p != nil {
-		return pageName(p.Title, p.Book, p.Path, g.page)
+		return pageName(p.Title, g.page)
 	}
 	for _, e := range g.edits {
 		if e.Op == OpAddPage {
-			return pageName(titleOf(e.Content), e.Book, e.Path, g.page)
+			return pageName(titleOf(e.Content), g.page)
 		}
 	}
 	return g.page
 }
 
-// pageName is title, else book/path (or path), else the page's id.
-func pageName(title, book, path, id string) string {
-	switch {
-	case title != "":
+// pageName is title, else the page's id.
+func pageName(title, id string) string {
+	if title != "" {
 		return title
-	case path != "" && book != "":
-		return book + "/" + path
-	case path != "":
-		return path
 	}
 	return id
 }

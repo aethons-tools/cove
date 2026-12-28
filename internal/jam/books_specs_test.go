@@ -34,7 +34,7 @@ func TestSpecTools(t *testing.T) {
 	}
 	f.refused(f.ticket, "/specs/ACME-7/edit", `{"version":1,"ops":[{"op":"fields","title":"x"}]}`, http.StatusConflict)
 	// A refused op makes no draft.
-	r := f.refused(f.ticket, "/specs/ACME-7/edit", `{"version":0,"ops":[{"op":"fields","title":"Seven"},{"op":"change","page":"help/start.md","find":"Nowhere","text":"x"}]}`, http.StatusUnprocessableEntity)
+	r := f.refused(f.ticket, "/specs/ACME-7/edit", `{"version":0,"ops":[{"op":"fields","title":"Seven"},{"op":"change","page":"p1","find":"Nowhere","text":"x"}]}`, http.StatusUnprocessableEntity)
 	if !strings.Contains(r.Error, "op 2 (change)") {
 		t.Errorf("refusal = %q; want it to name op 2", r.Error)
 	}
@@ -42,9 +42,9 @@ func TestSpecTools(t *testing.T) {
 		t.Errorf("a refused first edit made a request: %v", err)
 	}
 	// ACME-7 has no title, so the first edit needs a fields op's.
-	f.refused(f.ticket, "/specs/ACME-7/edit", `{"version":0,"ops":[{"op":"change","page":"help/start.md","find":"Hello.","text":"Hi."}]}`, http.StatusBadRequest)
+	f.refused(f.ticket, "/specs/ACME-7/edit", `{"version":0,"ops":[{"op":"change","page":"p1","find":"Hello.","text":"Hi."}]}`, http.StatusBadRequest)
 
-	got := f.ok(f.ticket, "/specs/ACME-7/edit", `{"version":0,"ops":[{"op":"fields","title":"Seven"},{"op":"change","page":"help/start.md","find":"Hello.","text":"Hi."}]}`)
+	got := f.ok(f.ticket, "/specs/ACME-7/edit", `{"version":0,"ops":[{"op":"fields","title":"Seven"},{"op":"change","page":"p1","find":"Hello.","text":"Hi."}]}`)
 	if got.ID != "ACME-7" || got.Lifecycle != books.Draft || got.Version != 2 || got.Changelog != "Seven" {
 		t.Fatalf("first spec_edit = %+v; want ACME-7, a draft at version 2, its changelog its title", got)
 	}
@@ -87,7 +87,7 @@ func TestSpecTools(t *testing.T) {
 // spec_remove removes the item's draft spec.
 func TestSpecRemove(t *testing.T) {
 	f := newTreeFixture(t)
-	f.ok(f.ticket, "/specs/ACME-7/edit", `{"version":0,"ops":[{"op":"fields","title":"Seven","changelog":"Says hi"},{"op":"change","page":"help/start.md","find":"Hello.","text":"Hi."}]}`)
+	f.ok(f.ticket, "/specs/ACME-7/edit", `{"version":0,"ops":[{"op":"fields","title":"Seven","changelog":"Says hi"},{"op":"change","page":"p1","find":"Hello.","text":"Hi."}]}`)
 	if got := f.ok(f.ticket, "/specs/ACME-7/remove", ``); got.Lifecycle != books.Removed {
 		t.Errorf("spec_remove = %+v; want removed", got)
 	}
@@ -103,7 +103,7 @@ func TestSpecEditTakesTheItemsTitle(t *testing.T) {
 	if _, err := f.units.Append(context.Background(), f.unit.ID, NewUnitEvent("linear", time.Now(), IssueObservedData{Updated: time.Now(), Title: &title})); err != nil {
 		t.Fatal(err)
 	}
-	got := f.ok(f.ticket, "/specs/ACME-7/edit", `{"version":0,"ops":[{"op":"change","page":"help/start.md","find":"Hello.","text":"Hi."}]}`)
+	got := f.ok(f.ticket, "/specs/ACME-7/edit", `{"version":0,"ops":[{"op":"change","page":"p1","find":"Hello.","text":"Hi."}]}`)
 	if got.Title != "Say hi" || got.Changelog != "Say hi" {
 		t.Errorf("spec = %+v; want the item's title as its title and changelog", got)
 	}
@@ -112,11 +112,11 @@ func TestSpecEditTakesTheItemsTitle(t *testing.T) {
 // book_read takes items: each names its spec.
 func TestBookReadTakesItems(t *testing.T) {
 	f := newTreeFixture(t)
-	f.ok(f.ticket, "/specs/ACME-7/edit", `{"version":0,"ops":[{"op":"fields","title":"Seven","changelog":"Says hi"},{"op":"change","page":"help/start.md","find":"Hello.","text":"Hi."}]}`)
+	f.ok(f.ticket, "/specs/ACME-7/edit", `{"version":0,"ops":[{"op":"fields","title":"Seven","changelog":"Says hi"},{"op":"change","page":"p1","find":"Hello.","text":"Hi."}]}`)
 	reader := &BookReader{Store: f.books, Trees: f.books, Units: f.units}
 	for _, item := range []string{"ACME-7", string(f.unit.ID)} {
 		rec := httptest.NewRecorder()
-		rest := "/pages/help/start.md"
+		rest := "/pages/" + treeStartID
 		reader.ServeRead(rec, httptest.NewRequest(http.MethodGet, "/squawks/books"+rest+"?requests="+item, nil), string(f.project.ID), rest)
 		var got TreePageText
 		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &got) != nil || !strings.Contains(got.Text, ":mf-ins[Hi]{req=ACME-7}") || len(got.Applied) != 1 || got.Applied[0] != "ACME-7" {

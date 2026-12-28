@@ -84,7 +84,7 @@ func TestTreeOpsChange(t *testing.T) {
 	s, w, pages, ctr := opsFixture(t, "# Start\n\nHello.\n\nSign in first.\n")
 	start := pages[0]
 	sign := blockWith(t, start, "Sign in first.")
-	op := TreeOp{Op: "change", Page: "help/start.md", Find: "Sign in", Text: strp("Log in")}
+	op := TreeOp{Op: "change", Page: start.ID, Find: "Sign in", Text: strp("Log in")}
 	if err := applyTreeOps(s, w, []TreeOp{op}, ctr); err != nil {
 		t.Fatal(err)
 	}
@@ -126,8 +126,9 @@ func TestTreeOpsChange(t *testing.T) {
 
 func TestTreeOpsInsertBlocks(t *testing.T) {
 	s, w, pages, ctr := opsFixture(t, "# Start\n\nHello.\n\nSign in first.\n")
-	hello := blockWith(t, pages[0], "Hello.")
-	op := TreeOp{Op: "insert", Page: "help/start.md", Find: "Hello.", Text: strp("New para.\n")}
+	start := pages[0]
+	hello := blockWith(t, start, "Hello.")
+	op := TreeOp{Op: "insert", Page: start.ID, Find: "Hello.", Text: strp("New para.\n")}
 	if err := applyTreeOps(s, w, []TreeOp{op}, ctr); err != nil {
 		t.Fatal(err)
 	}
@@ -164,8 +165,9 @@ func TestTreeOpsInsertBlocks(t *testing.T) {
 
 func TestTreeOpsDeleteBlock(t *testing.T) {
 	s, w, pages, ctr := opsFixture(t, "# Start\n\nHello.\n\nSign in first.\n")
-	sign := blockWith(t, pages[0], "Sign in first.")
-	op := TreeOp{Op: "delete", Page: "help/start.md", Find: "Sign in first."}
+	start := pages[0]
+	sign := blockWith(t, start, "Sign in first.")
+	op := TreeOp{Op: "delete", Page: start.ID, Find: "Sign in first."}
 	if err := applyTreeOps(s, w, []TreeOp{op}, ctr); err != nil {
 		t.Fatal(err)
 	}
@@ -197,15 +199,16 @@ func TestTreeOpsDeleteBlock(t *testing.T) {
 }
 
 func TestTreeOpsFindTwice(t *testing.T) {
-	s, w, _, ctr := opsFixture(t, "# Start\n\nHello.\n\nSign in first.\n\nLog in later.\n")
-	op := TreeOp{Op: "change", Page: "help/start.md", Find: "in", Text: strp("out")}
+	s, w, pages, ctr := opsFixture(t, "# Start\n\nHello.\n\nSign in first.\n\nLog in later.\n")
+	start := pages[0]
+	op := TreeOp{Op: "change", Page: start.ID, Find: "in", Text: strp("out")}
 	err := applyTreeOps(s, w, []TreeOp{op}, ctr)
-	wantRefusal(t, err, 422, "op 1 (change): find occurs 2 times in help/start.md")
+	wantRefusal(t, err, 422, "op 1 (change): find occurs 2 times in "+start.ID)
 	op.Find = "nowhere"
 	wantRefusal(t, applyTreeOps(s, w, []TreeOp{op}, ctr), 422, "find occurs 0 times")
 	// Overlapping matches count: "aa" occurs twice in "aaa".
-	s2, w2, _, ctr2 := opsFixture(t, "# Start\n\nSay aaa.\n")
-	op2 := TreeOp{Op: "change", Page: "help/start.md", Find: "aa", Text: strp("b")}
+	s2, w2, pages2, ctr2 := opsFixture(t, "# Start\n\nSay aaa.\n")
+	op2 := TreeOp{Op: "change", Page: pages2[0].ID, Find: "aa", Text: strp("b")}
 	wantRefusal(t, applyTreeOps(s2, w2, []TreeOp{op2}, ctr2), 422, "find occurs 2 times")
 	op.Find = ""
 	wantRefusal(t, applyTreeOps(s, w, []TreeOp{op}, ctr), 422, "needs find")
@@ -213,14 +216,14 @@ func TestTreeOpsFindTwice(t *testing.T) {
 
 func TestTreeOpsFindRefusals(t *testing.T) {
 	src := "---\nsummary: a thing\n---\n# Start\n\nHello.\n"
-	s, w, _, ctr := opsFixture(t, src)
-	wantRefusal(t, applyTreeOps(s, w, []TreeOp{{Op: "change", Page: "help/start.md", Find: "a thing", Text: strp("x")}}, ctr), 422, "front matter")
-	wantRefusal(t, applyTreeOps(s, w, []TreeOp{{Op: "change", Page: "help/nope.md", Find: "x", Text: strp("x")}}, ctr), 422, "no page help/nope.md")
-	wantRefusal(t, applyTreeOps(s, w, []TreeOp{{Op: "change", Page: "help/start.md", Find: "Hello"}}, ctr), 422, "needs text")
+	s, w, pages, ctr := opsFixture(t, src)
+	start := pages[0]
+	wantRefusal(t, applyTreeOps(s, w, []TreeOp{{Op: "change", Page: start.ID, Find: "a thing", Text: strp("x")}}, ctr), 422, "front matter")
+	wantRefusal(t, applyTreeOps(s, w, []TreeOp{{Op: "change", Page: "help/start.md", Find: "x", Text: strp("x")}}, ctr), 422, "no page help/start.md")
+	wantRefusal(t, applyTreeOps(s, w, []TreeOp{{Op: "change", Page: start.ID, Find: "Hello"}}, ctr), 422, "needs text")
 	// A change that leaves a tag-shaped text, or reuses an id.
-	s, w, pages, ctr := opsFixture(t, "# Start\n\nHello. {#n77}\n\nWorld.\n")
-	_ = pages
-	wantRefusal(t, applyTreeOps(s, w, []TreeOp{{Op: "change", Page: "help/start.md", Find: "World.", Text: strp("Hi. {#n77}")}}, ctr), 422)
+	s, w, pages, ctr = opsFixture(t, "# Start\n\nHello. {#n77}\n\nWorld.\n")
+	wantRefusal(t, applyTreeOps(s, w, []TreeOp{{Op: "change", Page: pages[0].ID, Find: "World.", Text: strp("Hi. {#n77}")}}, ctr), 422)
 	if w.touched || len(diffOf(w)) != 0 {
 		t.Error("a refused op changed the goal")
 	}
@@ -231,7 +234,7 @@ func TestTreeOpsPage(t *testing.T) {
 	start := pages[0]
 	md := tree.ToMarkdown(start, tree.MarkdownOptions{IDs: true})
 	hello := blockWith(t, start, "Hello.")
-	op := TreeOp{Op: "page", Page: "help/start.md", Text: strp(strings.Replace(md, "Hello.", "Howdy.", 1))}
+	op := TreeOp{Op: "page", Page: start.ID, Text: strp(strings.Replace(md, "Hello.", "Howdy.", 1))}
 	if err := applyTreeOps(s, w, []TreeOp{op}, ctr); err != nil {
 		t.Fatal(err)
 	}
@@ -534,17 +537,9 @@ func TestTreeDirectEditsFillBase(t *testing.T) {
 	wantRefusal(t, applyDirectEdits(s, w, []tree.Edit{{Op: tree.OpNav, Book: "nope"}}, ctr), 422, "no book")
 	wantRefusal(t, applyDirectEdits(s, w, []tree.Edit{{Op: tree.OpNav, Book: "help", Base: "1111111111111111"}}, ctr), 409, "nav of help")
 
-	// A direct move-page checks its path like add-page does.
+	// move-page is gone: a move is a nav edit.
 	s, w, start, ctr = setup()
-	for _, mv := range []tree.Edit{
-		{Op: tree.OpMovePage, Page: start.ID, Book: "help", Path: "../x.md"},
-		{Op: tree.OpMovePage, Page: start.ID, Book: "help", Path: "x.txt"},
-		{Op: tree.OpMovePage, Page: start.ID, Book: "nope", Path: "x.md"},
-	} {
-		if err := applyDirectEdits(s, w, []tree.Edit{mv}, ctr); err == nil {
-			t.Errorf("move-page to %s/%s was accepted", mv.Book, mv.Path)
-		}
-	}
+	wantRefusal(t, applyDirectEdits(s, w, []tree.Edit{{Op: "move-page", Page: start.ID, Book: "help", Path: "x.md"}}, ctr), 422, "a move is a nav edit")
 	if len(diffOf(w)) != 0 {
 		t.Errorf("a refused move-page changed the tree")
 	}
@@ -571,7 +566,9 @@ func TestTreeDirectEditsFillBase(t *testing.T) {
 func TestTreeOpsPages(t *testing.T) {
 	s, w, pages, ctr := opsFixture(t, "# Start\n\nHello.\n")
 	start := pages[0]
-	if err := applyTreeOps(s, w, []TreeOp{{Op: "add-page", Path: "help/new.md", Text: strp("# New\n\nBody.\n")}}, ctr); err != nil {
+	// add-page takes the book and the text; the title is the first heading,
+	// and Jam makes the stored path from the page's id.
+	if err := applyTreeOps(s, w, []TreeOp{{Op: "add-page", Book: "help", Text: strp("# New\n\nBody.\n")}}, ctr); err != nil {
 		t.Fatal(err)
 	}
 	var added *tree.Page
@@ -580,28 +577,28 @@ func TestTreeOpsPages(t *testing.T) {
 			added = p
 		}
 	}
-	if added == nil || !strings.HasPrefix(added.ID, "p") || added.Label != "help/new" || added.Book != "help" || added.Path != "new.md" || added.Title != "New" {
+	if added == nil || !strings.HasPrefix(added.ID, "p") || added.Book != "help" || added.Path != added.ID+".md" || added.Title != "New" {
 		t.Fatalf("added page = %+v", added)
 	}
-	if edits := diffOf(w); len(edits) != 1 || edits[0].Op != tree.OpAddPage {
+	if edits := diffOf(w); len(edits) != 1 || edits[0].Op != tree.OpAddPage || edits[0].Book != "help" || edits[0].Page != added.ID {
 		t.Errorf("Diff = %+v", edits)
 	}
-	wantRefusal(t, applyTreeOps(s, w, []TreeOp{{Op: "add-page", Path: "help/new.md"}}, ctr), 422, "taken")
-	wantRefusal(t, applyTreeOps(s, w, []TreeOp{{Op: "add-page", Path: "nobook/x.md"}}, ctr), 422, "isn't in a book")
-	wantRefusal(t, applyTreeOps(s, w, []TreeOp{{Op: "add-page", Path: "help/x.txt"}}, ctr), 422, ".md")
-	wantRefusal(t, applyTreeOps(s, w, []TreeOp{{Op: "add-page", Path: "help/../x.md"}}, ctr), 422)
-
-	// move-page keeps the id.
-	if err := applyTreeOps(s, w, []TreeOp{{Op: "move-page", Page: "help/start.md", Path: "help/guide/start.md"}}, ctr); err != nil {
+	// A second page with the same title is a page of its own.
+	if err := applyTreeOps(s, w, []TreeOp{{Op: "add-page", Book: "help", Text: strp("# New\n")}}, ctr); err != nil {
 		t.Fatal(err)
 	}
-	if got := w.Goal[start.ID]; got.Path != "guide/start.md" || got.Label != start.Label {
-		t.Errorf("moved page = %+v", got)
+	if len(w.Goal) != 3 {
+		t.Errorf("goal has %d pages; want 3", len(w.Goal))
 	}
-	if s.AsIs[start.ID].Path != "start.md" {
-		t.Error("move-page changed the base page")
-	}
-	wantRefusal(t, applyTreeOps(s, w, []TreeOp{{Op: "move-page", Page: added.ID, Path: "help/guide/start.md"}}, ctr), 422, "taken")
+	wantRefusal(t, applyTreeOps(s, w, []TreeOp{{Op: "add-page", Path: "help/new.md"}}, ctr), 422, "add-page takes book, not path")
+	wantRefusal(t, applyTreeOps(s, w, []TreeOp{{Op: "add-page", Text: strp("# X\n")}}, ctr), 422, "needs book")
+	wantRefusal(t, applyTreeOps(s, w, []TreeOp{{Op: "add-page", Book: "nobook"}}, ctr), 422, "no book nobook")
+
+	// move-page is gone: a page's place is its book's nav.
+	wantRefusal(t, applyTreeOps(s, w, []TreeOp{{Op: "move-page", Page: start.ID, Path: "help/guide/start.md"}}, ctr), 422, "op 1 (move-page)", "a move is a nav edit")
+
+	// The find ops and remove-page take a page id, not a path.
+	wantRefusal(t, applyTreeOps(s, w, []TreeOp{{Op: "remove-page", Page: "help/start.md"}}, ctr), 422, "no page help/start.md")
 
 	// remove-page.
 	if err := applyTreeOps(s, w, []TreeOp{{Op: "remove-page", Page: start.ID}}, ctr); err != nil {
@@ -646,8 +643,8 @@ func TestTreeOpsFrontAndFields(t *testing.T) {
 }
 
 func TestTreeOpsRefuseIn(t *testing.T) {
-	s, w, _, ctr := opsFixture(t, "# Start\n\nHello.\n")
-	op := TreeOp{Op: "change", Page: "help/start.md", Find: "Hello", Text: strp("Hi"), In: "B"}
+	s, w, pages, ctr := opsFixture(t, "# Start\n\nHello.\n")
+	op := TreeOp{Op: "change", Page: pages[0].ID, Find: "Hello", Text: strp("Hi"), In: "B"}
 	err := applyTreeOps(s, w, []TreeOp{op}, ctr)
 	wantRefusal(t, err, 422, "op 1 (change): in isn't used on the block model: edit the goal pages, which hold B's changes")
 }
@@ -706,15 +703,38 @@ type failedIDs struct{}
 func (failedIDs) Next() string { return "" }
 func (failedIDs) Err() error   { return errors.New("store down") }
 
+// A direct add-page takes the book and the doc: Jam gives the page its id
+// and its stored path, and refuses a path.
+func TestTreeDirectAddPageByBook(t *testing.T) {
+	s, w, pages, ctr := opsFixture(t, "# Start\n\nHello.\n")
+	doc := &tree.Node{Type: tree.TypeDoc, Content: []*tree.Node{{Type: tree.TypeHeading, Attrs: map[string]any{"level": float64(1)}, Content: []*tree.Node{tree.Text("New")}}}}
+	if err := applyDirectEdits(s, w, []tree.Edit{{Op: tree.OpAddPage, Book: "help", Content: doc}}, ctr); err != nil {
+		t.Fatal(err)
+	}
+	var added *tree.Page
+	for id, p := range w.Goal {
+		if id != pages[0].ID {
+			added = p
+		}
+	}
+	if added == nil || added.Book != "help" || added.Path != added.ID+".md" || added.Title != "New" || added.Doc.Content[0].ID() == "" {
+		t.Fatalf("added page = %+v", added)
+	}
+	wantRefusal(t, applyDirectEdits(s, w, []tree.Edit{{Op: tree.OpAddPage, Book: "help", Path: "x.md", Content: doc}}, ctr), 422, "edit 1 (add-page)", "takes book, not path")
+	wantRefusal(t, applyDirectEdits(s, w, []tree.Edit{{Op: tree.OpAddPage, Book: "nope", Content: doc}}, ctr), 422, "no book nope")
+}
+
 // A failed id allocation is an error, not a panic.
 func TestTreeAddPageFailedIDs(t *testing.T) {
 	s, w, _, _ := opsFixture(t, "# Start\n\nHello.\n")
-	err := applyDirectEdits(s, w, []tree.Edit{{Op: tree.OpAddPage, Book: "help", Path: "new.md"}}, failedIDs{})
+	err := applyDirectEdits(s, w, []tree.Edit{{Op: tree.OpAddPage, Book: "help"}}, failedIDs{})
 	if err == nil || !strings.Contains(err.Error(), "store down") {
 		t.Errorf("direct add-page = %v; want the store's error", err)
 	}
 	s, w, _, _ = opsFixture(t, "# Start\n\nHello.\n")
-	_ = applyTreeOps(s, w, []TreeOp{{Op: "add-page", Path: "help/new.md", Text: strp("# New\n\nBody.\n")}}, failedIDs{}) // the caller checks Err
+	if err := applyTreeOps(s, w, []TreeOp{{Op: "add-page", Book: "help", Text: strp("# New\n\nBody.\n")}}, failedIDs{}); err == nil || !strings.Contains(err.Error(), "store down") {
+		t.Errorf("add-page op = %v; want the store's error", err)
+	}
 }
 
 // A direct insert whose content reuses a block's id is refused (decision 9).

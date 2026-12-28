@@ -224,7 +224,7 @@ func (h *handler) apiBookRequestMove(w http.ResponseWriter, r *http.Request) {
 func treeOps(ops []BookEditOp) []jam.TreeOp {
 	out := make([]jam.TreeOp, len(ops))
 	for i, op := range ops {
-		out[i] = jam.TreeOp{Op: op.Op, Page: op.Page, Path: op.Path, Field: op.Field, Find: op.Find, Before: op.Before, In: op.In, Node: op.Node,
+		out[i] = jam.TreeOp{Op: op.Op, Page: op.Page, Book: op.Book, Path: op.Path, Field: op.Field, Find: op.Find, Before: op.Before, In: op.In, Node: op.Node,
 			Text: op.Text, Data: op.Data, Title: op.Title, Changelog: op.Changelog, After: op.After}
 	}
 	return out

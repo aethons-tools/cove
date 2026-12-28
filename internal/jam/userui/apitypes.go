@@ -1139,7 +1139,8 @@ type BookRequestApprove struct {
 type BookEditOp struct {
 	Op     string `json:"op"`
 	Page   string `json:"page,omitempty"`
-	Path   string `json:"path,omitempty"`  // add-page's, remove-page's, and add-file's
+	Book   string `json:"book,omitempty"`  // add-page's: the page's book folder; drop's: the book whose nav edit goes
+	Path   string `json:"path,omitempty"`  // add-file's
 	Field  string `json:"field,omitempty"` // front's
 	Node   string `json:"node,omitempty"`  // drop's: the node whose edits go; the block model only
 	Find   string `json:"find,omitempty"`

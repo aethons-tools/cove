@@ -135,17 +135,27 @@ describe("editing a spec on a tree project", () => {
     expect(document.querySelector(".book-refused")).toBeNull();
   });
 
-  it("adds a page and opens it", async () => {
-    const { posted } = serveTree({ request: request() });
+  it("adds a page to its book and opens it by its id", async () => {
+    // The request already adds p9: the new page is the add-page it didn't have.
+    const p9 = { op: "add-page", page: "p9", book: "help" };
+    let added = false;
+    const { posted } = serveTree({
+      request: () => request(added ? { version: 4, edits: [p9, { op: "add-page", page: "p10", book: "help" }] } : { edits: [p9] }),
+      answer: (_, body) => {
+        if (body.ops[0]?.op === "add-page") added = true;
+        return undefined;
+      },
+    });
     const user = userEvent.setup();
-    open(url);
+    const { router } = open(url);
     await startEditing(user);
     await user.click(screen.getByRole("button", { name: "Page menu: Start" }));
     await user.click(await screen.findByText("Add page"));
     await user.type(await screen.findByLabelText("Title"), "New thing");
     await user.click(screen.getByRole("button", { name: "Add page" }));
     await waitFor(() => expect(posted).toHaveLength(1));
-    expect(posted[0]!.body).toEqual({ version: 3, ops: [{ op: "add-page", path: "help/new-thing.md", text: "# New thing\n" }] });
+    expect(posted[0]!.body).toEqual({ version: 3, ops: [{ op: "add-page", book: "help", text: "# New thing\n" }] });
+    await waitFor(() => expect(router.state.location.pathname + router.state.location.search).toBe("/app/user/p/jam/books/help/p10/new-thing?v=COV-1"));
   });
 
   it("offers New folder and Add page at the top of the tree and on each folder only while editing", async () => {
@@ -198,7 +208,7 @@ describe("editing a spec on a tree project", () => {
   it("adds a page in a folder and lists it under the folder's heading", async () => {
     let added = false;
     const { posted } = serveTree({
-      request: () => request(added ? { version: 4, edits: [{ op: "add-page", page: "p10", book: "help", path: "usage/more.md" }] } : {}),
+      request: () => request(added ? { version: 4, edits: [{ op: "add-page", page: "p10", book: "help" }] } : {}),
       answer: (_, body) => {
         if (body.ops[0]?.op === "add-page") added = true;
         return undefined;
@@ -213,19 +223,19 @@ describe("editing a spec on a tree project", () => {
     expect(within(screen.getByRole("dialog")).getAllByRole("textbox")).toHaveLength(1);
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add page" }));
     await waitFor(() => expect(posted).toHaveLength(2));
-    expect(posted[0]!.body).toEqual({ version: 3, ops: [{ op: "add-page", path: "help/usage/more.md", text: "# More\n" }] });
+    expect(posted[0]!.body).toEqual({ version: 3, ops: [{ op: "add-page", book: "help", text: "# More\n" }] });
     expect(posted[1]!.body).toEqual({
       version: 4, ops: [],
       edits: [{ op: "nav", book: "help", nav: [{ page: "p2" }, { title: "Usage", children: [{ page: "p3" }, { page: "p10" }] }] }],
     });
-    // It opens by its id: no alias holds its path.
+    // It opens by its id.
     await waitFor(() => expect(router.state.location.pathname + router.state.location.search).toBe("/app/user/p/jam/books/help/p10/more?v=COV-1"));
   });
 
   it("adds a page at the top of the book and lists it last in the nav", async () => {
     let added = false;
     const { posted } = serveTree({
-      request: () => request(added ? { version: 4, edits: [{ op: "add-page", page: "p10", book: "help", path: "intro.md" }] } : {}),
+      request: () => request(added ? { version: 4, edits: [{ op: "add-page", page: "p10", book: "help" }] } : {}),
       answer: (_, body) => {
         if (body.ops[0]?.op === "add-page") added = true;
         return undefined;
@@ -239,7 +249,7 @@ describe("editing a spec on a tree project", () => {
     await user.type(await screen.findByLabelText("Title"), "Intro");
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add page" }));
     await waitFor(() => expect(posted).toHaveLength(2));
-    expect(posted[0]!.body).toEqual({ version: 3, ops: [{ op: "add-page", path: "help/intro.md", text: "# Intro\n" }] });
+    expect(posted[0]!.body).toEqual({ version: 3, ops: [{ op: "add-page", book: "help", text: "# Intro\n" }] });
     expect((posted[1]!.body as BookRequestEdit).edits).toEqual([
       { op: "nav", book: "help", nav: [{ page: "p2" }, { title: "Usage", children: [{ page: "p3" }] }, { page: "p10" }] },
     ]);
@@ -258,7 +268,7 @@ describe("editing a spec on a tree project", () => {
     await user.type(await screen.findByLabelText("Title"), "One");
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add page" }));
     await waitFor(() => expect(posted).toHaveLength(1));
-    expect((posted[0]!.body as BookRequestEdit).ops).toEqual([{ op: "add-page", path: "help/guides/one.md", text: "# One\n" }]);
+    expect((posted[0]!.body as BookRequestEdit).ops).toEqual([{ op: "add-page", book: "help", text: "# One\n" }]);
     await user.click(screen.getByRole("button", { name: "Folder menu: Guides" }));
     await user.click(await screen.findByRole("menuitem", { name: "New folder" }));
     await user.type(await screen.findByLabelText("Title"), "Inner");
@@ -316,7 +326,7 @@ describe("editing a spec on a tree project", () => {
     const message = "the nav names p1, which isn't a page of help";
     let added = false;
     const { posted } = serveTree({
-      request: () => request(added ? { version: 4, edits: [{ op: "add-page", page: "p10", book: "help", path: "usage/more.md" }] } : {}),
+      request: () => request(added ? { version: 4, edits: [{ op: "add-page", page: "p10", book: "help" }] } : {}),
       answer: (_, body) => {
         if (body.ops[0]?.op === "add-page") {
           added = true;
@@ -337,7 +347,7 @@ describe("editing a spec on a tree project", () => {
     expect(panel().getByText(/version 4/)).toBeInTheDocument();
   });
 
-  it("names a new folder apart from the folders taken and puts its pages in it", async () => {
+  it("adds a page to the book from a new folder's menu", async () => {
     let nav: unknown;
     const { posted } = serveTree({
       request: () => request(nav ? { version: 4, edits: [{ op: "nav", book: "help", nav }] } : {}),
@@ -351,7 +361,6 @@ describe("editing a spec on a tree project", () => {
     await startEditing(user);
     await user.click(screen.getByRole("button", { name: "Book menu: Jam manual" }));
     await user.click(await screen.findByRole("menuitem", { name: "New folder" }));
-    // usage/ is Usage's, the folder of its page usage/books.md.
     await user.type(await screen.findByLabelText("Title"), "Usage!");
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "New folder" }));
     await user.click(await screen.findByRole("button", { name: "Folder menu: Usage!" }));
@@ -359,10 +368,10 @@ describe("editing a spec on a tree project", () => {
     await user.type(await screen.findByLabelText("Title"), "Bake");
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add page" }));
     await waitFor(() => expect(posted).toHaveLength(2));
-    expect((posted[1]!.body as BookRequestEdit).ops).toEqual([{ op: "add-page", path: "help/usage-2/bake.md", text: "# Bake\n" }]);
+    expect((posted[1]!.body as BookRequestEdit).ops).toEqual([{ op: "add-page", book: "help", text: "# Bake\n" }]);
   });
 
-  it("gives two pages with the same title in one folder different paths", async () => {
+  it("adds two pages with the same title, each a page of its own", async () => {
     const view = structuredClone(treeView);
     const { posted } = serveTree({
       view,
@@ -370,7 +379,7 @@ describe("editing a spec on a tree project", () => {
       answer: (_, body) => {
         // The page added shows in the view, as the request's.
         const op = body.ops[0];
-        if (op?.op === "add-page") view.requests[0]!.added.push({ id: `p${10 + posted.length}`, book: "help", path: op.path!.replace(/^help\//, ""), label: "", title: "Books" });
+        if (op?.op === "add-page") view.requests[0]!.added.push({ id: `p${10 + posted.length}`, book: "help", path: `p${10 + posted.length}.md`, label: "", title: "Books" });
         return undefined;
       },
     });
@@ -388,15 +397,14 @@ describe("editing a spec on a tree project", () => {
       await user.type(await screen.findByLabelText("Title"), "Books");
       await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add page" }));
     };
-    // usage/books.md is the page beside it.
     await add();
     await waitFor(() => expect(posted).toHaveLength(1));
     await waitFor(() => expect(within(screen.getByRole("navigation", { name: "Pages" })).getAllByText("Books")).toHaveLength(2));
     await add();
     await waitFor(() => expect(posted).toHaveLength(2));
     expect(posted.map((p) => (p.body as BookRequestEdit).ops[0])).toEqual([
-      { op: "add-page", path: "help/usage/books-2.md", text: "# Books\n" },
-      { op: "add-page", path: "help/usage/books-3.md", text: "# Books\n" },
+      { op: "add-page", book: "help", text: "# Books\n" },
+      { op: "add-page", book: "help", text: "# Books\n" },
     ]);
   });
 
@@ -425,7 +433,7 @@ describe("editing a spec on a tree project", () => {
     await user.click(screen.getByRole("button", { name: "Add page" }));
     await waitFor(() => expect(posted).toHaveLength(1));
     const body = posted[0]!.body as BookRequestEdit;
-    expect(body.ops).toEqual([{ op: "add-page", path: "help/usage/more.md", text: "# More\n" }]);
+    expect(body.ops).toEqual([{ op: "add-page", book: "help", text: "# More\n" }]);
     expect(body.pages).toHaveLength(1);
     expect(body.edits).toBeUndefined();
   });

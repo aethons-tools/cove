@@ -6,6 +6,7 @@ package jam
 
 import (
 	"context"
+	"fmt"
 	"net/url"
 	"slices"
 	"sort"
@@ -257,21 +258,20 @@ func navKeys(nav []books.NavEntry, pages tree.Pages) []navKey {
 	return out
 }
 
-// FindPage finds a page by id ("p…") or by "<folder>/<path>.md".
-func (s TreeSnap) FindPage(pages tree.Pages, ref string) (*tree.Page, bool) {
-	if p, ok := pages[ref]; ok && p != nil {
-		return p, true
-	}
-	for _, p := range pages {
-		if p != nil && s.PagePath(p) == ref {
-			return p, true
-		}
-	}
-	return nil, false
+// FindPage finds a page by its id ("p…"), its only key.
+func (s TreeSnap) FindPage(pages tree.Pages, id string) (*tree.Page, bool) {
+	p, ok := pages[id]
+	return p, ok && p != nil
 }
 
-// PagePath is a page's "<folder>/<path>".
-func (s TreeSnap) PagePath(p *tree.Page) string { return p.Book + "/" + p.Path }
+// PageName is how a message names a page: its id, then its title in
+// quotes when it has one, such as p1w7 "Books in Jam".
+func PageName(p *tree.Page) string {
+	if p.Title == "" {
+		return p.ID
+	}
+	return fmt.Sprintf("%s %q", p.ID, p.Title)
+}
 
 // BookPageRoute is a page's route in the Jam app's Books view, as the app's
 // booksPath builds it: the page's id, which finds it, then its title as a

@@ -120,19 +120,17 @@ func TestTreeSnapFindPage(t *testing.T) {
 	ctr := &tree.Counter{}
 	start := snapPage(t, ctr, "start.md", "# Start\n\nHello.\n")
 	s := snapOf(nil, []*tree.Page{start})
-	for _, ref := range []string{start.ID, "help/start.md"} {
-		p, ok := s.FindPage(s.AsIs, ref)
-		if !ok || p.ID != start.ID {
-			t.Errorf("FindPage(%q) = %v, %v", ref, p, ok)
-		}
+	if p, ok := s.FindPage(s.AsIs, start.ID); !ok || p.ID != start.ID {
+		t.Errorf("FindPage(%q) = %v, %v", start.ID, p, ok)
 	}
-	for _, ref := range []string{"help/missing.md", "nothing"} {
+	// A page's id is its only key: its stored path finds nothing.
+	for _, ref := range []string{"help/start.md", "help/missing.md", "nothing"} {
 		if p, ok := s.FindPage(s.AsIs, ref); ok {
 			t.Errorf("FindPage(%q) found %v", ref, p)
 		}
 	}
-	if got := s.PagePath(start); got != "help/start.md" {
-		t.Errorf("PagePath = %q", got)
+	if got := PageName(start); got != start.ID+` "Start"` {
+		t.Errorf("PageName = %q", got)
 	}
 }
 
@@ -223,7 +221,7 @@ func TestReadTree(t *testing.T) {
 	if _, ok := s.Requests["COV-2"]; !ok {
 		t.Errorf("open request missing: %v", s.Requests)
 	}
-	if _, ok := s.FindPage(s.AsIs, "help/start.md"); !ok {
+	if len(s.AsIs) != 1 {
 		t.Error("start.md not found")
 	}
 }

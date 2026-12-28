@@ -139,7 +139,7 @@ func notReadyReason(snap TreeSnap, rq books.TreeRequest) string {
 		for _, st := range c.Stale {
 			w := st.Page
 			if p := snap.AsIs[st.Page]; p != nil {
-				w = snap.PagePath(p)
+				w = PageName(p)
 			}
 			if w == "" {
 				w = "its nav"
@@ -210,7 +210,7 @@ func (s *BookRequests) landTreeSay(ctx context.Context, p Project, id string) (s
 	for _, pr := range problems {
 		where := pr.Page
 		if pg := snap.AsIs[pr.Page]; pg != nil {
-			where = snap.PagePath(pg)
+			where = PageName(pg)
 		}
 		if pr.Node != "" {
 			where += " node " + pr.Node

@@ -1,8 +1,7 @@
 // Point is what a viewer points at in the Books view, for the agent chats
-// to name (status-page.md, "Board"): a page by its path under
-// metafore/books/, in a request (none on Next or Goal), and, for a change or
-// a selection, its first and last node ids in the page, and the text
-// selected.
+// to name (status-page.md, "Board"): a page by its id, what book_read takes,
+// in a request (none on Next or Goal), and, for a change or a selection, its
+// first and last node ids in the page, and the text selected.
 export type Point = { request?: string; page: string; nodes?: [string, string]; text?: string };
 
 const NODE_ID = /^n[0-9a-z]+$/;

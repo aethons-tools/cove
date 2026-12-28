@@ -9,10 +9,12 @@ const (
 	OpAttrs      = "attrs"
 	OpAddPage    = "add-page"
 	OpRemovePage = "remove-page"
-	OpMovePage   = "move-page"
-	OpFront      = "front"
-	OpAddFile    = "add-file"
-	OpNav        = "nav"
+	// OpMovePage is gone: a page's place is its book's nav, so a move is a
+	// nav edit. Only a request stored before holds one; Apply skips it.
+	OpMovePage = "move-page"
+	OpFront    = "front"
+	OpAddFile  = "add-file"
+	OpNav      = "nav"
 )
 
 // MaxFileSize is the largest add-file, as anchors.MaxFileSize.
@@ -31,9 +33,9 @@ type NavEntry struct {
 
 // Edit is one change to a page tree (books-edits.md, "The edit ops").
 type Edit struct {
-	Op      string         `json:"op"`                // insert | delete | move | text | attrs | add-page | remove-page | move-page | front | add-file
+	Op      string         `json:"op"`                // insert | delete | move | text | attrs | add-page | remove-page | front | add-file | nav
 	Page    string         `json:"page,omitempty"`    // page id
-	Book    string         `json:"book,omitempty"`    // add-page, move-page: the page's book folder; nav: the book
+	Book    string         `json:"book,omitempty"`    // add-page: the page's book folder; nav: the book
 	Node    string         `json:"node,omitempty"`    // the node the edit is about
 	Parent  string         `json:"parent,omitempty"`  // insert, move: the new parent; "" is the page's doc
 	After   string         `json:"after,omitempty"`   // sibling id; "" = first
@@ -42,7 +44,7 @@ type Edit struct {
 	Now     []*Node        `json:"now,omitempty"`     // text: the inline content after
 	Attrs   map[string]any `json:"attrs,omitempty"`   // attrs: the keys to set
 	Base    string         `json:"base,omitempty"`    // hash of what the edit was written against
-	Path    string         `json:"path,omitempty"`    // add-page, move-page, add-file
+	Path    string         `json:"path,omitempty"`    // add-page: made by Jam, kept in storage; add-file
 	Label   string         `json:"label,omitempty"`   // add-page
 	Field   string         `json:"field,omitempty"`   // front
 	Value   *string        `json:"value,omitempty"`   // front: raw YAML, nil deletes

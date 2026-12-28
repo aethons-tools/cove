@@ -1,60 +1,45 @@
 import type { TreeBook, TreeNavEntry, TreePageEntry } from "../../api/types";
 import type { TreeEdit } from "../../api/tree";
 import type { NavItem } from "../PageTree";
-import { dirname, slug } from "../render/path";
 import { safeUrl } from "./url";
 
 // treeNav is a book's nav as PageTree draws it: each entry by page id, with
-// its own title or else its page's, a heading for an entry with no page, and
-// a link outside the books for one with a safe URL. The book's pages no entry
-// lists go under other, by path. marks says which pages a request adds ("new")
-// or removes ("old"), by page id. nav is the nav shown, the book's by default.
-//
-// Each entry has its place in nav. A heading (an entry with neither page nor
-// URL) is a folder: it has the folder the pages added under it go in: its
-// first page's, or else the one named for it (named, by place joined with
-// "."), or else its title's slug in its parent's folder.
-export function treeNav(book: TreeBook, pages: TreePageEntry[], marks: Map<string, "new" | "old">, nav: TreeNavEntry[] = book.nav,
-  named: (place: string) => string | undefined = () => undefined): { navs: NavItem[][]; other: NavItem[] } {
+// its own title or else its page's, a heading for an entry with neither page
+// nor URL, and a link outside the books for one with a safe URL. Each entry
+// has its place in nav. The book's pages no entry lists go under other, by
+// title. marks says which pages a request adds ("new") or removes ("old"),
+// by page id. nav is the nav shown, the book's by default.
+export function treeNav(book: TreeBook, pages: TreePageEntry[], marks: Map<string, "new" | "old">, nav: TreeNavEntry[] = book.nav): { navs: NavItem[][]; other: NavItem[] } {
   const mine = pages.filter((p) => p.book === book.folder);
   const byID = new Map(mine.map((p) => [p.id, p]));
   const seen = new Set<string>();
-  const items = (entries: TreeNavEntry[], at: number[], parent: string): NavItem[] => entries.flatMap((e, i): NavItem[] => {
+  const items = (entries: TreeNavEntry[], at: number[]): NavItem[] => entries.flatMap((e, i): NavItem[] => {
     const page = e.page ? byID.get(e.page) : undefined;
     const title = e.title || page?.title || "";
     const here = [...at, i];
-    const heading = !e.page && !e.url;
-    const first = (e.children ?? []).map((c) => c.page && byID.get(c.page)?.path).find(Boolean);
-    const folder = !heading ? parent : first ? folderOf(first) : named(here.join(".")) ?? inFolder(parent, slug(title));
-    const sub = items(e.children ?? [], here, folder);
+    const sub = items(e.children ?? [], here);
     if (page) seen.add(page.id);
     const mark = page && marks.get(page.id);
     const item: NavItem = { title, items: sub, at: here };
-    if (page) item.path = page.path;
+    if (page) item.page = page.id;
     else if (e.url && safeUrl(e.url)) item.url = e.url;
-    if (heading) item.folder = folder;
+    if (!e.page && !e.url) item.heading = true;
     if (mark) item.mark = mark;
-    return item.path || item.url || title || sub.length ? [item] : [];
+    return item.page || item.url || title || sub.length ? [item] : [];
   });
-  const navs = [items(nav, [], "")];
-  const other = mine.filter((p) => !seen.has(p.id)).sort((a, b) => (a.path < b.path ? -1 : 1))
-    .map((p): NavItem => ({ title: p.title || p.path, path: p.path, items: [], ...(marks.has(p.id) && { mark: marks.get(p.id) }) }));
+  const navs = [items(nav, [])];
+  const other = mine.filter((p) => !seen.has(p.id)).sort((a, b) => a.title.localeCompare(b.title) || (a.id < b.id ? -1 : 1))
+    .map((p): NavItem => ({ title: p.title || p.id, page: p.id, items: [], ...(marks.has(p.id) && { mark: marks.get(p.id) }) }));
   return { navs, other };
 }
 
-// firstPath is the first page a nav lists, in order.
-export function firstPath(items: NavItem[]): string | undefined {
+// firstPage is the id of the first page a nav lists, in order.
+export function firstPage(items: NavItem[]): string | undefined {
   for (const i of items) {
-    const p = i.path ?? firstPath(i.items);
+    const p = i.page ?? firstPage(i.items);
     if (p) return p;
   }
 }
-
-// folderOf is the folder of a page's path in its book, "" for its top.
-const folderOf = (path: string) => (dirname(path) === "." ? "" : dirname(path));
-
-// inFolder is name in folder, both paths in the book with "" for its top.
-const inFolder = (folder: string, name: string) => (name ? (folder ? `${folder}/${name}` : name) : folder);
 
 // requestNav is a request's nav edit on book, if it has one.
 export const requestNav = (edits: TreeEdit[], book: string): TreeEdit | undefined =>
@@ -156,6 +141,6 @@ export type NavFolder = { title: string; at: number[]; depth: number };
 
 // navFolders is the folders of a nav as PageTree draws it, in order.
 export const navFolders = (items: NavItem[], depth = 0): NavFolder[] => items.flatMap((i) => [
-  ...(i.folder !== undefined && i.at ? [{ title: i.title, at: i.at, depth }] : []),
-  ...navFolders(i.items, i.folder !== undefined ? depth + 1 : depth),
+  ...(i.heading && i.at ? [{ title: i.title, at: i.at, depth }] : []),
+  ...navFolders(i.items, i.heading ? depth + 1 : depth),
 ]);

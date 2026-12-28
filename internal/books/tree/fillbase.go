@@ -9,7 +9,7 @@ import (
 // (books-edits.md, "Base hashes"): hashRuns(Was) for text, with Was, when
 // empty, first set to the node's current runs; hashAttrs of the keys it sets
 // for attrs; Hash(node) for delete; hashText(old value) for front; PageHash for
-// remove-page. insert, move, add-page, move-page, add-file and nav keep "". An
+// remove-page. insert, move, add-page, add-file and nav keep "". An
 // edit whose Base is already set is returned as it is, and so is one whose
 // target isn't in pages (Apply reports that). FillBase changes neither pages
 // nor e's slices.

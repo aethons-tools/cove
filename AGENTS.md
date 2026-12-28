@@ -2,18 +2,18 @@
 
 `cove` — the Jam service (`jam`) and the hardened Claude Code studios it builds and runs.
 
-**Start here:** `book_read("architecture/OVERVIEW.md")` —
+**Start here:** `book_read("p6r")` (the architecture book's overview) —
 what this repo builds, the studio image's security model, the package map, and how to build/test/run.
-For anything else, route from the docs map, `book_read("architecture/INDEX.md")`.
+For anything else, route from the docs map, `book_read("p42")`.
 The architecture and help books live in Jam:
-read them with the book tools (`book_pages`, `book_read`).
+read them with the book tools: `book_pages` lists each book's pages by id and title, and `book_read` takes a page's id.
 The repository holds no copy of the books.
 
 ## Quick orientation
 
 - **Module:** `github.com/aethons-tools/cove` · **Binaries:** `jam` (minting is `jam mint`), `jam-colima` (remote Studio Manager host process), `jam-studio-agent` (embedded in studio images), `jam-hub` (the signal hub's webhook receiver); dev tools `adopt-base`, `gen-blessed`, `gen-icons`
-- **Entry points:** `cmd/jam/main.go` (the Jam service and its CLI — start at the architecture book's `usage/jam/INDEX.md` (`book_read`)), `cmd/jam-studio-agent/main.go` (the in-studio agent supervisor), `internal/mintcmd` (`jam mint`, the token minter).
-- **Packages:** see the package map in the architecture book's `OVERVIEW.md` (`book_read`), under "Architecture".
+- **Entry points:** `cmd/jam/main.go` (the Jam service and its CLI — start at the architecture book's jam index, `book_read("p122")`), `cmd/jam-studio-agent/main.go` (the in-studio agent supervisor), `internal/mintcmd` (`jam mint`, the token minter).
+- **Packages:** see the package map in the architecture book's overview (`book_read("p6r")`), under "Architecture".
 
 ## Working in this repo
 
@@ -33,7 +33,7 @@ The repository holds no copy of the books.
   Do not consider work done, and do not open a commit or PR,
   until the documentation describing what you changed is updated with the *same* work item.
   Route the update to the page that owns the subject
-  (start from the architecture book's `OVERVIEW.md`),
+  (start from the architecture book's overview),
   and keep `docs/` in sync — never leave docs describing the old behavior.
   A docs change is a spec on the PR's work item, written in Jam:
   `spec_edit` (edits by node id, or a whole page with its `{#n…}` tags from `book_read` with `ids: true`),
@@ -49,7 +49,7 @@ The repository holds no copy of the books.
 
 - **Build/test via `just`** (run `just` to list recipes):
   `just test` (hermetic unit tests), `just build`, `just jam <args>`, `just lint`, `just integration` (real-ssh, needs ssh/sshd).
-  While iterating, run only what you changed: see "A fast local test loop" in the architecture book's `DEVELOPMENT.md` (`book_read`).
+  While iterating, run only what you changed: see "A fast local test loop" in the architecture book's development notes (`book_read("p1")`).
 - **Tests are hermetic by default** —
   they drive `internal/runner.Fake`,
   so no Docker, network, or live VM is needed.
@@ -72,7 +72,7 @@ The repository holds no copy of the books.
 
 - **Toolchain quirks** —
   this repo is developed in an egress-locked sandbox;
-  see the architecture book's `DEVELOPMENT.md` (`book_read`) for the `GOPROXY`/`GOPATH` settings that make `go` work here.
+  see the architecture book's development notes (`book_read("p1")`) for the `GOPROXY`/`GOPATH` settings that make `go` work here.
 
 ## Design history
 

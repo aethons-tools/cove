@@ -1361,7 +1361,8 @@ export interface BookRequestApprove {
 export interface BookEditOp {
   op: string;
   page?: string;
-  path?: string; // add-page's, remove-page's, and add-file's
+  book?: string; // add-page's: the page's book folder; drop's: the book whose nav edit goes
+  path?: string; // add-file's
   field?: string; // front's
   node?: string; // drop's: the node whose edits go; the block model only
   find?: string;

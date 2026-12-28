@@ -3,7 +3,6 @@ package tree
 import (
 	"slices"
 	"sort"
-	"strconv"
 )
 
 // AssignIDs gives every block in goal that lacks an id a fresh one from ids,
@@ -164,9 +163,10 @@ func AssignIDs(goal, base Pages, ids IDs) {
 // AssignIDs first. Diff applies each edit to a working copy of base as it
 // goes and emits it only when Apply's rules accept it, so Base hashes are
 // taken from the tree the edit meets and Apply(base, Diff(base, goal)) is
-// goal. An edit that no tree can accept is left out; a page added or moved onto the
-// path of a page that is removed waits for the removal; pages that swap paths
-// go by way of a free path. Diff changes neither argument.
+// goal. An edit that no tree can accept is left out, and a page added onto
+// the stored path of a page that is removed waits for the removal. Pages go
+// by id: a page's place is its book's nav, which Diff leaves alone. Diff
+// changes neither argument.
 func Diff(base, goal Pages) []Edit {
 	w := clonePages(base)
 	d := &differ{w: w, a: newApplier(w), goal: goal, fresh: map[string]bool{}, freshDoc: map[string]bool{}, inGoal: map[string]bool{}}
@@ -181,30 +181,11 @@ func Diff(base, goal Pages) []Edit {
 	ids := sortedPageIDs(goal)
 	sort.SliceStable(ids, func(i, j int) bool {
 		a, b := goal[ids[i]], goal[ids[j]]
-		if a.Book != b.Book {
-			return a.Book < b.Book
-		}
-		return a.Path < b.Path
+		return a.Book < b.Book
 	})
-	var deferred []Edit
 	for _, id := range ids {
-		d.page(goal[id], &deferred)
+		d.page(goal[id])
 	}
-	retry := func() {
-		for progress := true; progress && len(deferred) > 0; {
-			progress = false
-			var rest []Edit
-			for _, e := range deferred {
-				if d.emit(e) {
-					progress = true
-				} else {
-					rest = append(rest, e)
-				}
-			}
-			deferred = rest
-		}
-	}
-	retry()
 	for _, id := range sortedPageIDs(base) {
 		if goal[id] == nil && d.w[id] != nil {
 			d.emit(Edit{Op: OpRemovePage, Page: id, Base: PageHash(d.w[id])})
@@ -214,24 +195,7 @@ func Diff(base, goal Pages) []Edit {
 	pending := d.pending
 	d.pending, d.retried = nil, true
 	for _, g := range pending {
-		d.page(g, &deferred)
-	}
-	retry()
-	// Moves left waiting go round a cycle (two pages swap paths): move a
-	// page in the way to a free path, so the waiting move can go, then its own.
-	for len(deferred) > 0 {
-		q := d.holder(deferred[0])
-		if q == nil || goal[q.ID] == nil {
-			break
-		}
-		if !d.emit(Edit{Op: OpMovePage, Page: q.ID, Book: q.Book, Path: d.freePath(q.Book, q.Path)}) {
-			break
-		}
-		n := len(deferred)
-		retry()
-		if len(deferred) >= n {
-			break
-		}
+		d.page(g)
 	}
 	d.deletes()
 	return d.edits
@@ -283,36 +247,6 @@ func (d *differ) indexKids(pid string, n *Node, parentID string) {
 func (d *differ) unindex(n *Node) {
 	for _, id := range blockIDs(n) {
 		delete(d.at, id)
-	}
-}
-
-// holder is the page of the working copy at move-page e's book and path.
-func (d *differ) holder(e Edit) *Page {
-	for _, pid := range sortedPageIDs(d.w) {
-		if q := d.w[pid]; pid != e.Page && q.Book == e.Book && q.Path == e.Path {
-			return q
-		}
-	}
-	return nil
-}
-
-// freePath is a path in book, made from path, that no page of the working
-// copy holds.
-func (d *differ) freePath(book, path string) string {
-	taken := map[string]bool{}
-	for _, q := range d.w {
-		if q.Book == book {
-			taken[q.Path] = true
-		}
-	}
-	for i := 1; ; i++ {
-		p := path + ".swap"
-		if i > 1 {
-			p += strconv.Itoa(i)
-		}
-		if !taken[p] {
-			return p
-		}
 	}
 }
 
@@ -378,7 +312,7 @@ func (d *differ) markFresh(n *Node) {
 }
 
 // page emits the edits for one goal page.
-func (d *differ) page(g *Page, deferred *[]Edit) {
+func (d *differ) page(g *Page) {
 	p := d.w[g.ID]
 	if p == nil {
 		content := d.without(g.Doc)
@@ -397,12 +331,6 @@ func (d *differ) page(g *Page, deferred *[]Edit) {
 			d.emit(Edit{Op: OpFront, Page: g.ID, Field: f.Key, Value: &v})
 		}
 	} else {
-		if p.Book != g.Book || p.Path != g.Path {
-			e := Edit{Op: OpMovePage, Page: g.ID, Book: g.Book, Path: g.Path}
-			if !d.emit(e) {
-				*deferred = append(*deferred, e)
-			}
-		}
 		d.front(p, g)
 	}
 	if g.Doc != nil {

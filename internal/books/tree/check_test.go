@@ -45,6 +45,24 @@ func TestCheckClean(t *testing.T) {
 	}
 }
 
+// A request stored with a move-page, from before a page's place was its
+// nav, stays ready: Apply skips the move-page, the reword beside it on the
+// same page applies, and the change list has no line for it.
+func TestCheckStoredMovePage(t *testing.T) {
+	edits := []Edit{ckText("n2", "the red fox", "the blue fox"), {Op: OpMovePage, Page: "p1", Book: "arch", Path: "guides/a.md"}}
+	probs, states := Check(ckBase(), []RequestEdits{{ID: "A", Edits: edits}})
+	if len(probs) != 0 || !states["A"].Ready {
+		t.Fatalf("problems %v, state %+v; want none and ready", probs, states["A"])
+	}
+	got, aprobs := Apply(ckBase(), edits)
+	if len(aprobs) != 0 || got["p1"].Path != "a.md" || got["p1"].Doc.Content[1].Content[0].Text != "the blue fox" {
+		t.Errorf("Apply = %+v, %v; want the reword, the path kept", got["p1"], aprobs)
+	}
+	if cs := Changes(ckBase(), edits); len(cs) != 1 || cs[0].Node != "n2" {
+		t.Errorf("Changes = %+v; want the reword's line only", cs)
+	}
+}
+
 func TestCheckAfter(t *testing.T) {
 	a := RequestEdits{ID: "A", Edits: []Edit{ckText("n2", "the red fox", "A")}}
 	b := RequestEdits{ID: "B", After: []string{"A"}, Edits: []Edit{ckText("n3", "other", "B")}}
