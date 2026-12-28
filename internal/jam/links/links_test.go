@@ -211,6 +211,33 @@ func TestGitLabTicket(t *testing.T) {
 	}
 }
 
+// A cut-over project's tickets are its units: checked against Jam's
+// records (the map's Unit), never a tracker's API. A bare #N is still a
+// pull request in the first repo.
+func TestUnitTickets(t *testing.T) {
+	f, srv := newFake(t, map[string]any{
+		"GET /repos/acme/app/issues/7": map[string]any{"html_url": "https://github.com/acme/app/issues/7"},
+		"GET /repos/acme/app/issues/8": map[string]any{"html_url": "https://github.com/acme/app/pull/8", "pull_request": map[string]any{"url": "x"}},
+	})
+	units := map[string]string{"COV-12": "/app/user/w/COV-12", "acme/board#3": "/app/user/w/acme%2Fboard%233"}
+	m := Map{Repos: acme, Unit: func(key string) (string, bool) { p, ok := units[key]; return p, ok }}
+	if m.Kinds()[KindTicket] == "" {
+		t.Fatalf("kinds %v, want tickets", m.Kinds())
+	}
+	text := "COV-12, acme/board#3, COV-99, #7 and #8"
+	refs := []Ref{at(text, KindTicket, "COV-12"), at(text, KindTicket, "acme/board#3"), at(text, KindTicket, "COV-99"),
+		at(text, KindTicket, "#7"), at(text, KindPR, "#8")}
+	got, _ := link(t, resolver(srv), m, text, refs...)
+	if want := "[COV-12](/app/user/w/COV-12), [acme/board#3](/app/user/w/acme%2Fboard%233), COV-99, #7 and [#8](https://github.com/acme/app/pull/8)"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	for _, h := range f.hits {
+		if strings.HasPrefix(h, "POST /graphql") {
+			t.Fatalf("asked a tracker: %v", f.hits)
+		}
+	}
+}
+
 func TestTargetThatDoesNotExist(t *testing.T) {
 	f, srv := newFake(t, map[string]any{
 		"POST /graphql COV-9":                map[string]any{"data": map[string]any{"issue": nil}, "errors": []any{map[string]string{"message": "Entity not found"}}},

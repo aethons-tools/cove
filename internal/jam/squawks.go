@@ -452,6 +452,16 @@ func (h *SquawksHandler) sessionTracker(inst Instance) (ident.ID, bool) {
 	return c.ID, ok
 }
 
+// ownJamUnit is inst's unit when it is a unit of Jam's own (a cut-over
+// project's).
+func (h *SquawksHandler) ownJamUnit(inst Instance) (UnitState, bool) {
+	if h.ic == nil {
+		return UnitState{}, false
+	}
+	u, ok := h.ic.unitOf(inst)
+	return u, ok && u.Own()
+}
+
 func (h *SquawksHandler) handleTargets(w http.ResponseWriter, r *http.Request, actor Actor, inst Instance) {
 	targets := ListTargets(h.store, actor, h.now())
 	out := make([]targetOut, 0, len(targets)+2)
@@ -462,11 +472,14 @@ func (h *SquawksHandler) handleTargets(w http.ResponseWriter, r *http.Request, a
 			out = append(out, targetOut{Target: t, Kind: kind, Name: name})
 		}
 	}
-	// What a session may always message: its own unit's log, by its key on
-	// its project's tracker (canonical on github; a Unit that is no github
-	// key has no log there), and a personal session's starter.
+	// What a session may always message: its own unit's log, by its key (a
+	// unit of Jam's own's), else by its key on its project's tracker
+	// (canonical on github; a Unit that is no github key has no log there),
+	// and a personal session's starter.
 	unit, onTicket := inst.Unit, inst.Unit != ""
-	if id, ok := h.sessionTracker(inst); ok {
+	if u, ok := h.ownJamUnit(inst); ok {
+		unit = u.Key()
+	} else if id, ok := h.sessionTracker(inst); ok {
 		unit, onTicket = TicketUnit(h.store, id, inst.Unit)
 	}
 	if onTicket {
@@ -625,6 +638,9 @@ func (h *SquawksHandler) ownWorkLog(ctx context.Context, inst Instance, channel 
 	key, isWork := strings.CutPrefix(channel, "work:")
 	if !isWork {
 		return Channel{}, false
+	}
+	if u, ok := h.ic.jamUnit(log.ProjectID, key); ok {
+		return log, u.Log == log.ID
 	}
 	conn, ok := h.ic.tracker(log.ProjectID)
 	if !ok {

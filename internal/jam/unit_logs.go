@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/aethons-tools/cove/internal/ident"
+	"github.com/aethons-tools/cove/internal/ticketkey"
 )
 
 // A unit's work log, kept in step with its unit (work-unit-stream.md#identity):
@@ -53,10 +54,11 @@ func logWarnings(log *slog.Logger, ws []logWarning) {
 }
 
 // unitLogKey is the key of a unit's work log: <connection>/<key> by its
-// ref's key, or jam/<id> for a native unit; and its label.
+// ref's key, or jam/<id> for a unit no tracker backs; and its label, the
+// unit's key (its id while it has none), which work: targets name.
 func unitLogKey(u UnitState) (key, label string) {
 	if u.Ref == nil {
-		return "jam/" + string(u.ID), string(u.ID)
+		return "jam/" + string(u.ID), u.Key()
 	}
 	return u.Ref.Connection + "/" + u.Ref.Key, u.Ref.Key
 }
@@ -209,6 +211,42 @@ func (ic *Intercom) unitByKey(conn ident.ID, key string) (UnitState, bool) {
 		return ic.units.Unit(id)
 	}
 	return ic.units.UnitByRef(string(conn), key)
+}
+
+// unitsByKey is the part of UnitStore a unit of Jam's own is found by.
+type unitsByKey interface {
+	Unit(id ident.ID) (UnitState, bool)
+	UnitByKey(key string) (UnitState, bool)
+}
+
+// ownUnitByKey is the unit of Jam's own (UnitState.Own) in project that key
+// names: its key or an alias (UnitByKey; a GitHub or GitLab key from before
+// the cutover in its canonical spelling), or its wrk_ id. This is a cut-over
+// project's lookup (work-unit-stream.md#identity): a tracker project has no
+// unit of Jam's own, so ok=false there, and its lookups stay the tracker's.
+func ownUnitByKey(units unitsByKey, project ident.ID, key string) (UnitState, bool) {
+	if units == nil || key == "" || project == "" {
+		return UnitState{}, false
+	}
+	var u UnitState
+	var ok bool
+	if id, err := ident.Parse(key); err == nil && id.Kind() == ident.WorkUnit {
+		u, ok = units.Unit(id)
+	} else {
+		if c, err := ticketkey.Canonical(key); err == nil {
+			key = c
+		}
+		u, ok = units.UnitByKey(key)
+	}
+	return u, ok && u.Own() && u.Project == project
+}
+
+// jamUnit is ownUnitByKey on the intercom's units.
+func (ic *Intercom) jamUnit(project ident.ID, key string) (UnitState, bool) {
+	if ic.units == nil {
+		return UnitState{}, false
+	}
+	return ownUnitByKey(ic.units, project, key)
 }
 
 // unitLog is u's live work log (ok=false: it has none yet, or it ended).
