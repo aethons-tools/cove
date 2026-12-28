@@ -103,8 +103,8 @@ func TestTreeCreateEditPropose(t *testing.T) {
 func TestTreeEditDirectEdits(t *testing.T) {
 	f := newTreeFixture(t)
 	f.create()
-	start := f.treePage("start.md")
-	sign := f.nodeOf("start.md", "Sign in first.")
+	start := f.treePage(treeStartID)
+	sign := f.nodeOf(treeStartID, "Sign in first.")
 	body, _ := json.Marshal(map[string]any{"version": 1, "edits": []tree.Edit{{Op: tree.OpDelete, Page: start.ID, Node: sign}}})
 	got := f.okTree(f.ticket, "/requests/ACME-7/edit", string(body))
 	if len(got.Changes) != 1 || got.Changes[0].Kind != "removed" {
@@ -132,7 +132,7 @@ func TestTreeEditDirectEdits(t *testing.T) {
 func TestTreeEditPageDroppedTag(t *testing.T) {
 	f := newTreeFixture(t)
 	f.create()
-	h, hello := f.nodeOf("start.md", "Start"), f.nodeOf("start.md", "Hello.")
+	h, hello := f.nodeOf(treeStartID, "Start"), f.nodeOf(treeStartID, "Hello.")
 	text := "# Start {#" + h + "}\n\nHello. {#" + hello + "}\n\nSign in first.\n"
 	body, _ := json.Marshal(map[string]any{"version": 1, "ops": []map[string]any{{"op": "page", "page": treeStartID, "text": text}}})
 	got := f.okTree(f.ticket, "/requests/ACME-7/edit", string(body))
@@ -155,12 +155,12 @@ func TestTreeEditStaleVersion(t *testing.T) {
 func TestTreeEditRefusedOnStale(t *testing.T) {
 	f := newTreeFixture(t)
 	reword := func(text string) []tree.Edit {
-		return f.treeEdits("start.md", func(d *tree.Node) { d.Content[1].Content = []*tree.Node{tree.Text(text)} })
+		return f.treeEdits(treeStartID, func(d *tree.Node) { d.Content[1].Content = []*tree.Node{tree.Text(text)} })
 	}
 	f.treeReq("A", nil, reword("Hello there."))
 	f.treeReq("B", nil, reword("Hello again."))
 	f.landDirect("B")
-	hello := f.nodeOf("start.md", "Hello again.")
+	hello := f.nodeOf(treeStartID, "Hello again.")
 	version := f.treeRequest("A").Version
 	r := f.refused(f.ticket, "/requests/A/edit", `{"version":`+itoa(version)+`,"ops":[{"op":"insert","page":"p1","find":"Sign in first.","text":"Extra.\n"}]}`, http.StatusConflict)
 	if !strings.Contains(r.Error, hello) || !slices.ContainsFunc(r.Findings, func(x books.Finding) bool { return x.Code == "stale" }) {
@@ -207,7 +207,7 @@ func TestTreeBuildingTakesOnlyDrop(t *testing.T) {
 		t.Errorf("refusal = %q", r.Error)
 	}
 	f.refused(f.ticket, "/requests/ACME-7/edit", `{"version":2,"edits":[{"op":"nav","book":"help"}]}`, http.StatusConflict)
-	sign := f.nodeOf("start.md", "Sign in first.")
+	sign := f.nodeOf(treeStartID, "Sign in first.")
 	got := f.okTree(f.ticket, "/requests/ACME-7/edit", `{"version":2,"ops":[{"op":"drop","node":"`+sign+`"}]}`)
 	if got.Lifecycle != books.Building || len(got.Changes) != 0 {
 		t.Errorf("drop = %+v", got)
@@ -255,7 +255,7 @@ func TestTreeRemoveRefusedWhileAfter(t *testing.T) {
 func TestTreeEditRebasesDependents(t *testing.T) {
 	f := newTreeFixture(t)
 	ctx, project := context.Background(), string(f.project.ID)
-	f.treeReq("A", nil, f.treeEdits("start.md", func(d *tree.Node) { d.Content = append(d.Content, idPara("n90", "Inserted.")) }))
+	f.treeReq("A", nil, f.treeEdits(treeStartID, func(d *tree.Node) { d.Content = append(d.Content, idPara("n90", "Inserted.")) }))
 	var snap TreeSnap
 	if err := f.books.ViewTree(ctx, project, func(r books.TreeReader) (err error) { snap, err = ReadTree(ctx, r, project); return err }); err != nil {
 		t.Fatal(err)
@@ -264,7 +264,7 @@ func TestTreeEditRebasesDependents(t *testing.T) {
 	_ = base
 	withA, _ := tree.Apply(snap.AsIs, f.treeRequest("A").Edits)
 	goal, _ := tree.Apply(withA, nil)
-	start := f.treePage("start.md")
+	start := f.treePage(treeStartID)
 	last := goal[start.ID].Doc
 	last.Content[len(last.Content)-1].Content = []*tree.Node{tree.Text("Inserted, reworded.")}
 	f.treeReq("B", []string{"A"}, tree.Diff(withA, goal))
@@ -285,10 +285,10 @@ func TestTreeEditRebasesDependents(t *testing.T) {
 
 func TestTreeEditKeepsNavEdit(t *testing.T) {
 	f := newTreeFixture(t)
-	start := f.treePage("start.md")
+	start := f.treePage(treeStartID)
 	nav := tree.Edit{Op: tree.OpNav, Book: "help", Nav: []books.NavEntry{{Page: start.ID, Title: "Begin"}},
 		Base: books.NavHash([]books.NavEntry{{Page: start.ID, Title: "Start"}})}
-	f.treeReq("A", nil, append(f.treeEdits("start.md", func(d *tree.Node) { d.Content[1].Content = []*tree.Node{tree.Text("Hello there.")} }), nav))
+	f.treeReq("A", nil, append(f.treeEdits(treeStartID, func(d *tree.Node) { d.Content[1].Content = []*tree.Node{tree.Text("Hello there.")} }), nav))
 	hasNav := func() bool {
 		return slices.ContainsFunc(f.treeRequest("A").Edits, func(e tree.Edit) bool { return e.Op == tree.OpNav && e.Book == "help" })
 	}
@@ -296,7 +296,7 @@ func TestTreeEditKeepsNavEdit(t *testing.T) {
 	if !hasNav() || got.Changes[len(got.Changes)-1].Kind != "nav" {
 		t.Fatalf("after a change op: edits %+v, changes %+v", f.treeRequest("A").Edits, got.Changes)
 	}
-	cur := f.treePage("start.md")
+	cur := f.treePage(treeStartID)
 	body, _ := json.Marshal(map[string]any{"version": 2, "pages": []tree.Page{cur}})
 	got = f.okTree(f.ticket, "/requests/A/edit", string(body))
 	if !hasNav() || got.Changes[len(got.Changes)-1].Kind != "nav" {

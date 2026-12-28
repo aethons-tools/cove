@@ -16,20 +16,20 @@ const changes: TreeChange[] = [
 
 const request: TreeRequestEntry = {
   id: "COV-1", title: "Say more", lifecycle: "approved", state: check, changes,
-  added: [{ id: "p9", book: "help", path: "new.md", label: "new", title: "New page" }],
+  added: [{ id: "p9", book: "help", title: "New page" }],
 };
 
 export const treeView: TreeBooksView = {
   model: "tree",
   project: "jam",
   books: [
-    { folder: "help", name: "jam", title: "Jam manual", label: "", nav: [{ page: "p2" }, { title: "Usage", children: [{ page: "p3" }] }], public: true },
-    { folder: "architecture", name: "architecture", title: "Architecture", label: "arch/", nav: [{ page: "p4" }], public: false },
+    { folder: "help", name: "jam", title: "Jam manual", nav: [{ page: "p2" }, { title: "Usage", children: [{ page: "p3" }] }], public: true },
+    { folder: "architecture", name: "architecture", title: "Architecture", nav: [{ page: "p4" }], public: false },
   ],
   pages: [
-    { id: "p2", book: "help", path: "start.md", label: "start", title: "Start" },
-    { id: "p3", book: "help", path: "usage/books.md", label: "usage/books", title: "Books" },
-    { id: "p4", book: "architecture", path: "index.md", label: "arch/index", title: "Overview" },
+    { id: "p2", book: "help", title: "Start" },
+    { id: "p3", book: "help", title: "Books" },
+    { id: "p4", book: "architecture", title: "Overview" },
   ],
   requests: [request],
 };
@@ -42,7 +42,7 @@ const row = (id: string, cells: TreeNode[], more?: Record<string, unknown>): Tre
 const mark = { change: "changed", req: "COV-1" };
 const page = (p: Omit<TreePage, "doc">, ...content: TreeNode[]): TreePage => ({ ...p, doc: { type: "doc", content } });
 
-const startInfo = { id: "p2", book: "help", path: "start.md", label: "start", title: "Start" };
+const startInfo = { id: "p2", book: "help", title: "Start" };
 const heading = { type: "heading", attrs: attrs("n1", { level: 1 }), content: [text("Start")] };
 const table = (...rows: TreeNode[]): TreeNode => ({ type: "table", attrs: attrs("n4"), content: rows });
 const header = row("n5", [cell("Word", true)]);
@@ -55,13 +55,13 @@ const startOverlay = page(startInfo, heading, para("n2", [text("Hello.")]),
 const startGoal = page(startInfo, heading, para("n2", [text("Hello.")]), para("n3", [text("New words.")]),
   table(header, row("n6", [cell("one")]), row("n7", [cell("two")])));
 
-const newInfo = { id: "p9", book: "help", path: "new.md", label: "new", title: "New page" };
+const newInfo = { id: "p9", book: "help", title: "New page" };
 const newBody = [{ ...heading, attrs: attrs("n20", { level: 1 }), content: [text("New page")] }, para("n21", [text("All new.")])];
 const newPage = page(newInfo, ...newBody);
 const newOverlay: TreePage = { ...newPage, doc: { ...newPage.doc, attrs: { change: "new", req: "COV-1" } } };
 
-const books = page({ id: "p3", book: "help", path: "usage/books.md", label: "usage/books", title: "Books" }, { ...heading, attrs: attrs("n10", { level: 1 }), content: [text("Books")] }, para("n11", [text("About books.")]));
-const overview = page({ id: "p4", book: "architecture", path: "index.md", label: "arch/index", title: "Overview" }, { ...heading, attrs: attrs("n30", { level: 1 }), content: [text("Overview")] }, para("n31", [text("The start.")]));
+const books = page({ id: "p3", book: "help", title: "Books" }, { ...heading, attrs: attrs("n10", { level: 1 }), content: [text("Books")] }, para("n11", [text("About books.")]));
+const overview = page({ id: "p4", book: "architecture", title: "Overview" }, { ...heading, attrs: attrs("n30", { level: 1 }), content: [text("Overview")] }, para("n31", [text("The start.")]));
 
 const touching = (id: string) => treeView.requests.filter((r) => r.changes.some((c) => c.page === id));
 const entry = (p: TreePage, overlay?: TreePage, goal?: TreePage, base?: TreePage): TreeBookPage =>
@@ -115,7 +115,7 @@ export const editorDoc: TreeNode = {
 // (n3, changed), removes one (n12), and adds a list item (n10, new). The page
 // opens at ?v=COV-1000 as it will read: the reworded words orange, the new
 // item green, and each change marked in the gutter.
-const shotInfo = { id: "p2", book: "help", path: "concepts/books.md", label: "concepts/books", title: "Books" };
+const shotInfo = { id: "p2", book: "help", title: "Books" };
 const shotReq = "COV-1000";
 const shotMark = (change: string) => ({ change, req: shotReq });
 const insText = (t: string): TreeNode => text(t, { type: "ins", attrs: { req: shotReq } });
@@ -150,7 +150,7 @@ const shotChanges: TreeChange[] = [
 export const treeShotView: TreeBooksView = {
   model: "tree",
   project: "acme-tree",
-  books: [{ folder: "help", name: "acme", title: "Acme manual", label: "", nav: [{ page: "p2" }], public: true }],
+  books: [{ folder: "help", name: "acme", title: "Acme manual", nav: [{ page: "p2" }], public: true }],
   pages: [shotInfo],
   requests: [{ id: shotReq, title: "Show changes on the page", lifecycle: "approved", state: check, changes: shotChanges, added: [] }],
 };

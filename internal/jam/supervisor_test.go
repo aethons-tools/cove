@@ -18,7 +18,6 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam/modelspec"
 	"github.com/aethons-tools/cove/internal/jam/sessionctx"
-	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/kittree"
 	"github.com/aethons-tools/cove/internal/kittree/kittreetest"
 	"github.com/aethons-tools/cove/internal/studio"
@@ -2342,8 +2341,7 @@ func TestSetAlarmOn(t *testing.T) {
 	sup, store, now := raiseWithTurnEnd(t, TurnEndPolicy{})
 	*now = time.Date(2026, 10, 5, 12, 0, 0, 0, time.UTC)
 	p, _ := store.GetProject("default")
-	if err := store.SetProjectRequisitioner("default", &ProjectRequisitioner{Role: "te", Connection: "conn-linear", PullRequests: "conn-gh",
-		Linear: &kit.LinearTracker{Team: "COV"}}); err != nil {
+	if err := store.SetProjectRequisitioner("default", &ProjectRequisitioner{Role: "te", PullRequests: "conn-gh"}); err != nil {
 		t.Fatal(err)
 	}
 	mine, err := store.CreateChannel(Channel{ID: ident.New(ident.Channel), ProjectID: p.ID, Kind: SourceRoom, Key: "ops", Label: "ops", Status: StatusLive})
@@ -2374,7 +2372,7 @@ func TestSetAlarmOn(t *testing.T) {
 	}
 
 	on := []string{"github:aethons-tools/cove#812 pull_request_review.submitted", "github:aethons-tools/cove@main push",
-		"linear:cov", "linear:COV-470 Comment", "intercom:" + string(mine.ID), "studio:w2 waiting", "studio:w1"}
+		"intercom:" + string(mine.ID), "studio:w2 waiting", "studio:w1"}
 	a, err := sup.SetAlarm("w1", "pr", "@hourly", "", "./gate.sh", on)
 	if err != nil {
 		t.Fatal(err)
@@ -2387,8 +2385,9 @@ func TestSetAlarmOn(t *testing.T) {
 		on   []string
 		want string
 	}{
-		{[]string{"linear:AET"}, "Linear tracker"},
-		{[]string{"linear:AET-1"}, "Linear tracker"},
+		{[]string{"linear:COV"}, "Jam reads no tracker"},
+		{[]string{"linear:COV-470 Comment"}, "Jam reads no tracker"},
+		{[]string{"gitlab:acme/board#3"}, "Jam reads no tracker"},
 		{[]string{"intercom:" + string(other.ID)}, "member"},
 		{[]string{"intercom:" + string(left.ID)}, "member"},
 		{[]string{"intercom:chn_nope"}, "member"},
@@ -2396,7 +2395,7 @@ func TestSetAlarmOn(t *testing.T) {
 		{[]string{"studio:nobody"}, "project"},
 		{[]string{"github:a/*"}, "wildcard"},
 		{[]string{"board:brd_1"}, "source"},
-		{slices.Repeat([]string{"linear:COV"}, 9), "at most 8"},
+		{slices.Repeat([]string{"studio:w1"}, 9), "at most 8"},
 		{[]string{"intercom:" + strings.Repeat("x", 200)}, "200 bytes"},
 	} {
 		if _, err := sup.SetAlarm("w1", "pr", "@hourly", "", "", c.on); err == nil || !strings.Contains(err.Error(), c.want) {
@@ -2468,14 +2467,15 @@ func TestSetAlarmOnShortIDs(t *testing.T) {
 }
 
 // A github entry needs a github connection: with a GitHub tracker and no
-// pull-requests, only the tracker's repo; with no Requisitioner, none.
+// pull-requests, only the tracker's repo; with pull-requests, any repo;
+// with no Requisitioner, none.
 func TestSetAlarmOnGitHubScope(t *testing.T) {
 	sup, store, _ := raiseWithTurnEnd(t, TurnEndPolicy{})
-	if _, err := sup.SetAlarm("w1", "pr", "@hourly", "", "", []string{"github:aethons-tools/cove"}); err == nil || !strings.Contains(err.Error(), "connections") {
+	if _, err := sup.SetAlarm("w1", "pr", "@hourly", "", "", []string{"github:aethons-tools/cove"}); err == nil || !strings.Contains(err.Error(), "pull-requests") {
 		t.Fatalf("no Requisitioner: err = %v", err)
 	}
 	if err := store.SetProjectRequisitioner("default", &ProjectRequisitioner{Role: "te", Connection: "conn-gh",
-		GitHub: &kit.GitHubTracker{Repo: "Aethons-Tools/Cove"}}); err != nil {
+		GitHub: &GitHubBlock{Repo: "Aethons-Tools/Cove"}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := sup.SetAlarm("w1", "pr", "@hourly", "", "", []string{"github:aethons-tools/cove#1"}); err != nil {
@@ -2484,7 +2484,12 @@ func TestSetAlarmOnGitHubScope(t *testing.T) {
 	if _, err := sup.SetAlarm("w1", "pr", "@hourly", "", "", []string{"github:aethons-tools/other"}); err == nil {
 		t.Fatal("accepted a repo off the tracker")
 	}
-	if _, err := sup.SetAlarm("w1", "pr", "@hourly", "", "", []string{"linear:COV"}); err == nil {
-		t.Fatal("accepted a linear team with a GitHub tracker")
+	if err := store.SetProjectRequisitioner("default", &ProjectRequisitioner{Role: "te", PullRequests: "conn-gh"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, on := range []string{"github:aethons-tools/cove#1", "github:aethons-tools/other"} {
+		if _, err := sup.SetAlarm("w1", "pr", "@hourly", "", "", []string{on}); err != nil {
+			t.Fatalf("%s on the pull-requests connection: %v", on, err)
+		}
 	}
 }

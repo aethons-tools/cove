@@ -424,13 +424,38 @@ func (w *prWatcher) watch(ctx context.Context, u jam.UnitState, ch jam.Channel, 
 		obs.State, body = jam.PRClosed, "closed "+what+"("+pr.HTMLURL+") without merging"
 	}
 	if body != "" {
-		if err := w.recordGitHub(ctx, u.ID, ch, key+string(obs.State), pr.By, body, obs); err != nil {
+		from, err := w.githubAuthor(ch, pr.By)
+		if err != nil {
+			return err
+		}
+		if obs.State == jam.PRMerged {
+			if err := w.mergedDone(ctx, u.ID, key+"done", from); err != nil {
+				return err
+			}
+		}
+		if err := w.record(ctx, u.ID, ch, key+string(obs.State), from, body, obs); err != nil {
 			return err
 		}
 		w.forget(pk) // no longer read
 		return ciErr
 	}
 	return w.retitled(ctx, u.ID, p, obs, ciErr)
+}
+
+// mergedDone moves unit to done for its pull request's merge, by from, when
+// it is Jam's own and not done or canceled already; a tracker-backed unit's
+// tracker moves it. It runs before the merge is recorded, which stops the
+// PR's reads, so a crash between the two moves it on the next read; id
+// makes that read's move a no-op when this one was appended.
+func (w *prWatcher) mergedDone(ctx context.Context, unit ident.ID, id string, from ident.ID) error {
+	u, ok := w.units.Unit(unit)
+	if !ok || !u.Own() || u.Status == jam.UnitDone || u.Status == jam.UnitCanceled {
+		return nil
+	}
+	ev := jam.NewUnitEvent(jam.UnitSourceJam, time.Time{}, jam.StatusMovedData{Status: jam.UnitDone, From: u.Status})
+	ev.ID, ev.Actor = id, string(from)
+	_, err := w.units.Append(ctx, unit, ev)
+	return err
 }
 
 // ciRead records the CI d that a read of PR url's CI at head found, when
@@ -465,17 +490,26 @@ func (w *prWatcher) retitled(ctx context.Context, unit ident.ID, p jam.UnitPR, o
 	return ciErr
 }
 
-// recordGitHub records an entry by a GitHub account (record), GitHub's
-// ghost when it names none.
+// recordGitHub records an entry by a GitHub account (record).
 func (w *prWatcher) recordGitHub(ctx context.Context, unit ident.ID, ch jam.Channel, id string, by codehost.GitHubUser, body string, d any) error {
+	from, err := w.githubAuthor(ch, by)
+	if err != nil {
+		return err
+	}
+	return w.record(ctx, unit, ch, id, from, body, d)
+}
+
+// githubAuthor is who GitHub account by is in work log ch
+// (directory.author), GitHub's ghost when by names none.
+func (w *prWatcher) githubAuthor(ch jam.Channel, by codehost.GitHubUser) (ident.ID, error) {
 	if by.ID == 0 {
 		by = ghost
 	}
 	from, ok := w.dir.author(codehost.KindGitHub, ch, "", strconv.FormatInt(by.ID, 10), by.Login)
 	if !ok {
-		return fmt.Errorf("record the author %s", by.Login)
+		return "", fmt.Errorf("record the author %s", by.Login)
 	}
-	return w.record(ctx, unit, ch, id, from, body, d)
+	return from, nil
 }
 
 // record posts body to the work log from from (an account, or the person

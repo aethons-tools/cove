@@ -196,13 +196,13 @@ func TestClientRosterAndAddressing(t *testing.T) {
 	if err := store.PutMembership(jam.Membership{ProjectID: acme.ID, UserID: alice.ID}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.CreateConnection(jam.Connection{Kind: "linear", Name: "linear"}); err != nil {
+	if _, err := store.CreateConnection(jam.Connection{Kind: "discord", Name: "discord"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := jam.PutRoom(store, "acme", jam.RoomBody{Name: "eng-help", Ref: "ACME-1"}); err != nil {
 		t.Fatalf("PutRoom: %v", err)
 	}
-	if rooms, err := c.ListRooms("acme"); err != nil || len(rooms) != 1 || rooms[0].Name != "eng-help" || rooms[0].Connection != "linear" {
+	if rooms, err := c.ListRooms("acme"); err != nil || len(rooms) != 1 || rooms[0].Name != "eng-help" || rooms[0].Connection != "discord" {
 		t.Fatalf("ListRooms = %+v, %v", rooms, err)
 	}
 	if ms, err := c.ListMembers("acme"); err != nil || len(ms) != 1 || ms[0].User != "alice" {

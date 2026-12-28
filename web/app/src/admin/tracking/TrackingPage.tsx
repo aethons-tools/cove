@@ -1,11 +1,11 @@
-import { Alert, Anchor, Badge, Button, Code, Group, Loader, SimpleGrid, Stack, Text, Title } from "@mantine/core";
+import { Alert, Anchor, Badge, Button, Code, Group, List, Loader, SimpleGrid, Stack, Text, Title } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useIsMutating, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 import type { ApiError } from "../../api/client";
 import { Problem } from "../../Problem";
-import type { FollowStatus, Plan, Tracking, TrackingResult, TrackingSource } from "../api/types";
+import type { CutoverRow, FollowStatus, Plan, Tracking, TrackingResult, TrackingSource } from "../api/types";
 import { adminApi, nodeHref } from "../paths";
 import { DataTable } from "../ui/DataTable";
 import { Section } from "../ui/Section";
@@ -54,6 +54,7 @@ function TrackingBody({ t }: { t: Tracking }) {
           {t.source ? (
             <Stack gap="xs">
               <SourceFacts s={t.source} f={t.follow} />
+              <Cutovers rows={t.follow.cutovers} />
               {t.follow.state === "awaiting-confirm" && <Text size="sm">The first apply from this repo is waiting for you: Diff, review the plan, then apply it. After that the Jam applies each new commit on its own.</Text>}
               {t.follow.error && <Alert color="red" title="The last check failed; the Jam retries every minute">{t.follow.error}</Alert>}
               {t.canGit ? <Group><Button size="xs" onClick={runDiff} loading={diff.isPending} disabled={busy}>Diff</Button></Group>
@@ -92,6 +93,27 @@ function SourceFacts({ s, f }: { s: TrackingSource; f: FollowStatus }) {
       {row("Branch", <Text span ff="monospace">{s.ref}</Text>)}
       {f.head && row("Head", <Text span ff="monospace">{f.head}</Text>)}
       {row("Last applied", <>{s.commit ? (s.commitLink ? <Anchor href={s.commitLink} rel="noopener noreferrer" ff="monospace">{s.commit}</Anchor> : <Text span ff="monospace">{s.commit}</Text>) : "—"}{s.applied && <Text span c="dimmed"> at {s.applied}</Text>}</>)}
+    </Stack>
+  );
+}
+
+// Cutovers is what the follower's last cutting apply did, a line per project
+// (work-cutover.md), with the outbox rows it dropped, which the operator must
+// redo in Jam.
+function Cutovers({ rows }: { rows: CutoverRow[] | null }) {
+  if (!rows?.length) return null;
+  return (
+    <Stack gap={4}>
+      {rows.map((c) => (
+        <div key={c.project}>
+          <Text size="sm">{c.project} cut over from {c.tracker}: {c.units} units, {c.comments} comments copied, {c.dropped?.length ?? 0} outbox rows dropped</Text>
+          {!!c.dropped?.length && (
+            <List size="sm" withPadding aria-label={`Outbox rows ${c.project}'s cutover dropped`}>
+              {c.dropped.map((d) => <List.Item key={d}>{d}</List.Item>)}
+            </List>
+          )}
+        </div>
+      ))}
     </Stack>
   );
 }

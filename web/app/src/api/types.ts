@@ -1319,7 +1319,6 @@ export interface TreeBook {
   folder: string;
   name: string;
   title: string;
-  label: string;
   nav: TreeNavEntry[];
   public: boolean;
 }
@@ -1341,8 +1340,6 @@ export interface TreeNavEntry {
 export interface TreePageEntry {
   id: string;
   book: string; // its book's folder
-  path: string; // in the book, with .md
-  label: string; // its book's label and its catalog id
   title: string;
 }
 /**

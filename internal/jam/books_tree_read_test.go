@@ -34,7 +34,7 @@ func treeReader(f *reqFixture) *BookReader {
 // reword is a request A, on unit ACME-7, rewording start's last paragraph.
 func (f *reqFixture) rewordRequest(id string, extra ...tree.Edit) books.TreeRequest {
 	f.t.Helper()
-	start := f.treePage("start.md")
+	start := f.treePage(treeStartID)
 	pages := tree.Pages{start.ID: &start}
 	goal, _ := tree.Apply(pages, nil)
 	doc := goal[start.ID].Doc
@@ -51,7 +51,7 @@ func (f *reqFixture) rewordRequest(id string, extra ...tree.Edit) books.TreeRequ
 
 func TestTreeBookPages(t *testing.T) {
 	f := newTreeFixture(t)
-	start := f.treePage("start.md")
+	start := f.treePage(treeStartID)
 	got := decodeOK[BookPagesView](t, treeGet(t, treeReader(f), string(f.project.ID), "/pages"))
 	want := BookPagesView{Books: []BookPagesBook{{Name: "help", Folder: "help", Pages: []BookPageRef{
 		{ID: start.ID, Title: "Start"},
@@ -78,13 +78,13 @@ func TestTreeBookPagesNavOrder(t *testing.T) {
 	ctr := &tree.Counter{}
 	var pages []tree.Page
 	for _, title := range []string{"Zed", "Alpha", "Beta", "Aardvark"} {
-		pg, _ := tree.FromMarkdown("help", strings.ToLower(title)+".md", "# "+title+"\n", ctr, nil)
+		pg, _ := tree.FromMarkdown("help", "# "+title+"\n", ctr, nil)
 		pages = append(pages, *pg)
 	}
 	zed, alpha, beta, aardvark := pages[0], pages[1], pages[2], pages[3]
 	nav := []books.NavEntry{{Title: "Guides", Children: []books.NavEntry{{Page: alpha.ID}}}, {Page: zed.ID}, {Page: alpha.ID}}
 	bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help", Nav: nav}}
-	if err := store.SwitchToTree(context.Background(), "prj_x", bk, pages, nil, nil); err != nil {
+	if err := store.SwitchToTree(context.Background(), "prj_x", bk, pages, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	r := &BookReader{Store: store, Trees: store, Log: slog.New(slog.DiscardHandler)}
@@ -100,8 +100,8 @@ func TestTreeBookPagesNavOrder(t *testing.T) {
 func TestTreeBookRead(t *testing.T) {
 	f := newTreeFixture(t)
 	r, project := treeReader(f), string(f.project.ID)
-	start := f.treePage("start.md")
-	h, hello, sign := f.nodeOf("start.md", "Start"), f.nodeOf("start.md", "Hello."), f.nodeOf("start.md", "Sign in first.")
+	start := f.treePage(treeStartID)
+	h, hello, sign := f.nodeOf(treeStartID, "Start"), f.nodeOf(treeStartID, "Hello."), f.nodeOf(treeStartID, "Sign in first.")
 
 	got := decodeOK[TreePageText](t, treeGet(t, r, project, "/pages/"+start.ID))
 	if got.Text != "# Start\n\nHello.\n\nSign in first.\n" || got.ID != start.ID || got.Title != "Start" {
@@ -145,13 +145,12 @@ func TestTreeBookReadListAndTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctr := &tree.Counter{}
-	pg, probs := tree.FromMarkdown("help", "lists.md", "# Lists\n\n* Item.\n\n| A | B |\n| - | - |\n| one | two |\n", ctr, nil)
+	pg, probs := tree.FromMarkdown("help", "# Lists\n\n* Item.\n\n| A | B |\n| - | - |\n| one | two |\n", ctr, nil)
 	if pg == nil || len(probs) > 0 {
 		t.Fatalf("FromMarkdown: %v", probs)
 	}
-	pg.Label = "help/lists"
 	bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help"}}
-	if err := store.SwitchToTree(context.Background(), "prj_x", bk, []tree.Page{*pg}, nil, nil); err != nil {
+	if err := store.SwitchToTree(context.Background(), "prj_x", bk, []tree.Page{*pg}, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	r := &BookReader{Store: store, Trees: store, Log: slog.New(slog.DiscardHandler)}
@@ -171,7 +170,7 @@ func TestTreeBookReadListAndTable(t *testing.T) {
 
 func TestTreeRequestRead(t *testing.T) {
 	f := newTreeFixture(t)
-	start := f.treePage("start.md")
+	start := f.treePage(treeStartID)
 	f.rewordRequest("A", tree.Edit{Op: tree.OpAddFile, Book: "help", Path: "a.png", Data: "AAAA"})
 	got := decodeOK[TreeRequestRead](t, treeGet(t, treeReader(f), string(f.project.ID), "/requests/A"))
 	if got.ID != "A" || got.Title != "Reword" || got.Lifecycle != books.Draft || got.Version != 1 || got.Base != 1 {

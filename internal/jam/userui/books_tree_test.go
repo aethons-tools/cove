@@ -37,12 +37,11 @@ func treeEnvWith(t *testing.T, build func(start tree.Page) []books.TreeRequest) 
 	if _, err := st.Replace(context.Background(), id, books.Set{Commit: "c0"}); err != nil {
 		t.Fatal(err)
 	}
-	pg, probs := tree.FromMarkdown("help", "start.md", "# Start\n\nHello.\n\nSign in first.\n", &tree.Counter{}, nil)
+	pg, probs := tree.FromMarkdown("help", "# Start\n\nHello.\n\nSign in first.\n", &tree.Counter{}, nil)
 	if pg == nil || len(probs) > 0 {
 		t.Fatalf("FromMarkdown: %v", probs)
 	}
 	start := *pg
-	start.Label = "help/start"
 	// the goal: the last paragraph reworded
 	var goal tree.Page
 	raw, _ := json.Marshal(start)
@@ -56,7 +55,7 @@ func treeEnvWith(t *testing.T, build func(start tree.Page) []books.TreeRequest) 
 		t.Fatalf("diff = %+v", edits)
 	}
 	edits = append(edits, tree.Edit{Op: tree.OpAddFile, Path: "help/img/new.png", Data: base64.StdEncoding.EncodeToString([]byte("newpng"))})
-	bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help", Label: "help/",
+	bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help",
 		Nav: []books.NavEntry{{URL: "https://example.com", Title: "Site"}, {Page: start.ID, Title: "Start"}}}}
 	files := []books.File{{Path: "help/img/shot.png", Data: []byte{0x89, 'P', 'N', 'G'}},
 		{Path: "help/img/map.svg", Data: []byte(`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`)},
@@ -65,7 +64,8 @@ func treeEnvWith(t *testing.T, build func(start tree.Page) []books.TreeRequest) 
 	if build != nil {
 		reqs = build(start)
 	}
-	if err := st.SwitchToTree(context.Background(), id, bk, []tree.Page{start}, files, reqs); err != nil {
+	aliases := []books.PageAlias{{Folder: "help", Path: "start", Label: "help/start", Page: start.ID}}
+	if err := st.SwitchToTree(context.Background(), id, bk, []tree.Page{start}, files, reqs, aliases); err != nil {
 		t.Fatal(err)
 	}
 	e.Deps.Books, e.Deps.Trees = st, st
@@ -84,7 +84,7 @@ func TestTreeBooksView(t *testing.T) {
 	if n := v.Books[0].Nav[0]; n.URL != "https://example.com" || n.Title != "Site" || n.Page != "" {
 		t.Errorf("url entry = %+v", n)
 	}
-	want := TreePageEntry{ID: start.ID, Book: "help", Path: "start.md", Label: "help/start", Title: "Start"}
+	want := TreePageEntry{ID: start.ID, Book: "help", Title: "Start"}
 	if len(v.Pages) != 1 || v.Pages[0] != want {
 		t.Errorf("pages = %+v; want %+v", v.Pages, want)
 	}
@@ -364,21 +364,20 @@ func textOfPara(n *tree.Node) string {
 
 func TestTreeBooksViewListsAddedPages(t *testing.T) {
 	_, p, h, _ := treeEnvWith(t, func(start tree.Page) []books.TreeRequest {
-		np, probs := tree.FromMarkdown("help", "new.md", "# New\n", &tree.Counter{N: 100}, nil)
+		np, probs := tree.FromMarkdown("help", "# New\n", &tree.Counter{N: 100}, nil)
 		if np == nil || len(probs) > 0 {
 			t.Fatalf("FromMarkdown: %v", probs)
 		}
-		np.Label = "help/new"
 		return []books.TreeRequest{treeReq("COV-1", "Add", nil,
-			tree.Edit{Op: tree.OpAddPage, Page: np.ID, Book: "help", Path: "new.md", Label: "help/new", Content: np.Doc})}
+			tree.Edit{Op: tree.OpAddPage, Page: np.ID, Book: "help", Content: np.Doc})}
 	})
 	v := decodeAs[TreeBooksView](t, booksGet(h, p, "proj/books"))
 	if len(v.Requests) != 1 || len(v.Requests[0].Added) != 1 {
 		t.Fatalf("requests = %+v", v.Requests)
 	}
 	a := v.Requests[0].Added[0]
-	if a.ID == "" || a.Book != "help" || a.Path != "new.md" || a.Label != "help/new" || a.Title != "New" {
-		t.Errorf("added = %+v; want help/new.md, label help/new, title New", a)
+	if a.ID == "" || a.Book != "help" || a.Title != "New" {
+		t.Errorf("added = %+v; want book help, title New", a)
 	}
 }
 
@@ -421,11 +420,10 @@ func TestTreePageGoalAndBase(t *testing.T) {
 func TestTreePageTheVersionAdds(t *testing.T) {
 	var newID string
 	_, p, h, _ := treeEnvWith(t, func(start tree.Page) []books.TreeRequest {
-		np, _ := tree.FromMarkdown("help", "new.md", "# New\n", &tree.Counter{N: 100}, nil)
-		np.Label = "help/new"
+		np, _ := tree.FromMarkdown("help", "# New\n", &tree.Counter{N: 100}, nil)
 		newID = np.ID
 		return []books.TreeRequest{treeReq("COV-1", "Add", nil,
-			tree.Edit{Op: tree.OpAddPage, Page: np.ID, Book: "help", Path: "new.md", Label: "help/new", Content: np.Doc})}
+			tree.Edit{Op: tree.OpAddPage, Page: np.ID, Book: "help", Content: np.Doc})}
 	})
 	base := "proj/books/pages/" + newID
 	rec := booksGet(h, p, base+"?v=COV-1")
@@ -472,7 +470,7 @@ func TestTreeRequestEditOneBody(t *testing.T) {
 			texts++
 		case tree.OpAddPage:
 			adds++
-			if e.Page == "" || e.Book != "help" || e.Path != e.Page+".md" || e.Content == nil || len(e.Content.Content) == 0 || e.Content.Content[0].ID() == "" {
+			if e.Page == "" || e.Book != "help" || e.Path != "" || e.Content == nil || len(e.Content.Content) == 0 || e.Content.Content[0].ID() == "" {
 				t.Errorf("add-page = %+v; want a page id in help, a heading id", e)
 			}
 		case tree.OpAddFile:
@@ -487,14 +485,7 @@ func TestTreeRequestEditOneBody(t *testing.T) {
 // An old path route finds its page by book_page_aliases, with or without
 // ".md", and answers the page's route; a path no page had is a 404.
 func TestTreeBookAlias(t *testing.T) {
-	e, p, h, start := treeBooksEnv(t)
-	proj, _ := e.st.GetProject("proj")
-	if rec := booksGet(h, p, "proj/books/help/aliases/start"); rec.Code != http.StatusNotFound {
-		t.Errorf("before the aliases = %d", rec.Code)
-	}
-	if err := e.Deps.Trees.(*books.Mem).FillPageAliases(string(proj.ID)); err != nil {
-		t.Fatal(err)
-	}
+	_, p, h, start := treeBooksEnv(t)
 	want := jam.BookPageRoute("proj", "help", start.ID, "Start")
 	for _, path := range []string{"start", "start.md"} {
 		rec := booksGet(h, p, "proj/books/help/aliases/"+path)

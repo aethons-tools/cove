@@ -40,6 +40,16 @@ describe("Tracking", () => {
     expect(screen.getByText("def5678")).toBeInTheDocument();
     expect(screen.getByText(/checked 2026-10-31 10:00 UTC/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Untrack" })).toBeNull();
+    expect(screen.queryByText(/cut over from/)).toBeNull();
+  });
+
+  it("shows the last cutover with the outbox rows it dropped", async () => {
+    tree();
+    const cutovers = [{ project: "donuts", tracker: "linear DON", units: 212, comments: 9, dropped: ["DON-7: move to in-review"] }];
+    server.use(http.get("/app/admin/api/tracking", () => HttpResponse.json(page({ source, follow: follow({ cutovers }) }))));
+    renderAdmin(adminBoot, at);
+    expect(await screen.findByText("donuts cut over from linear DON: 212 units, 9 comments copied, 1 outbox rows dropped")).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Outbox rows donuts's cutover dropped" })).getByText("DON-7: move to in-review")).toBeInTheDocument();
   });
 
   it("asks to confirm the first apply", async () => {

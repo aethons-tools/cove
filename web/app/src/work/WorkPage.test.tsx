@@ -68,13 +68,13 @@ const native = (over: Partial<WorkUnit> = {}): WorkUnit => unit({
 const books: TreeBooksView = {
   model: "tree", project: "acme", requests: [],
   books: [
-    { folder: "help", name: "help", title: "The manual", label: "", nav: [], public: true },
-    { folder: "architecture", name: "architecture", title: "Architecture", label: "", nav: [], public: false },
+    { folder: "help", name: "help", title: "The manual", nav: [], public: true },
+    { folder: "architecture", name: "architecture", title: "Architecture", nav: [], public: false },
   ],
   pages: [
-    { id: "p1", book: "help", path: "", label: "", title: "Signing in" },
-    { id: "p2", book: "help", path: "", label: "", title: "Logging out" },
-    { id: "p3", book: "architecture", path: "", label: "", title: "The login route" },
+    { id: "p1", book: "help", title: "Signing in" },
+    { id: "p2", book: "help", title: "Logging out" },
+    { id: "p3", book: "architecture", title: "The login route" },
   ],
 };
 

@@ -29,14 +29,11 @@ var ErrInvalid = errors.New("invalid on entry")
 // Entry is one parsed entry of an on list.
 type Entry struct {
 	Source signal.Source
-	// Subject is the repo (github), the team or issue key (linear), the
-	// project path (gitlab), the channel (intercom), the session (studio),
+	// Subject is the repo (github), the project path (gitlab), the channel (intercom), the session (studio),
 	// as written, or the unit's issue key or wrk_ id (unit), a GitHub or
 	// GitLab key canonical.
 	Subject string
-	// Issue reports that a linear Subject is an issue key, not a team.
-	Issue bool
-	// Number is a github entry's #<n>, or a gitlab entry's #<iid>; 0 = none.
+	// Number is a github entry's #<n>; 0 = none.
 	Number int
 	// MR is a gitlab entry's !<iid>, a merge request; 0 = none.
 	MR int
@@ -47,8 +44,7 @@ type Entry struct {
 	What []What
 }
 
-// What is one <what>: a GitHub or GitLab event, a Linear type or a studio
-// activity, optionally with an action, or a unit event's whole kind
+// What is one <what>: a GitHub or GitLab event or a studio activity, optionally with an action, or a unit event's whole kind
 // (ci.changed: Name only).
 type What struct {
 	Name   string
@@ -57,7 +53,6 @@ type What struct {
 
 var (
 	repoRe     = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
-	teamRe     = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
 	issueRe    = regexp.MustCompile(`^[A-Za-z0-9_]+-[0-9]+$`)
 	nameRe     = regexp.MustCompile(`^[A-Za-z0-9_.:-]+$`) // a channel or a session
 	refRe      = regexp.MustCompile(`^[^\s,#*]+$`)        // a branch or tag, slashes and all
@@ -126,30 +121,21 @@ func Parse(s string) (Entry, error) {
 				return bad("want gitlab:<group/project>!<iid>")
 			}
 			project, e.MR = p, num
-		} else if p, n, ok := strings.Cut(subject, "#"); ok {
-			num, err := strconv.Atoi(n)
-			if err != nil || num <= 0 || n[0] == '+' {
-				return bad("want gitlab:<group/project>#<iid>")
-			}
-			project, e.Number = p, num
+		} else if strings.Contains(subject, "#") {
+			return bad("Jam reads no tracker, so a gitlab entry names no issue: name its unit (unit:<key>), or a merge request (gitlab:<group/project>!<iid>)")
 		}
 		if ticketkey.ValidProject(project) != nil {
 			return bad("want gitlab:<group/project>, its full path")
 		}
 		e.Subject = project
-	case signal.SourceLinear:
-		switch {
-		case issueRe.MatchString(subject):
-			e.Issue = true
-		case !teamRe.MatchString(subject):
-			return bad("want linear:<TEAM> or linear:<KEY-n>")
-		}
+	case "linear":
+		return bad("Jam reads no tracker, so there are no linear signals: name the unit instead (unit:<key>)")
 	case signal.SourceUnit:
 		if id, err := ident.Parse(subject); err == nil && id.Kind() == ident.WorkUnit {
 			break
 		}
 		if issueRe.MatchString(subject) {
-			e.Subject = strings.ToUpper(subject) // a Linear key
+			e.Subject = strings.ToUpper(subject) // a unit key, COV-812
 			break
 		}
 		key, err := ticketkey.Canonical(subject)
@@ -162,7 +148,7 @@ func Parse(s string) (Entry, error) {
 			return bad(fmt.Sprintf("want %s:<%s>", e.Source, map[signal.Source]string{signal.SourceIntercom: "channel", signal.SourceStudio: "session"}[e.Source]))
 		}
 	default:
-		return bad("source must be github, linear, gitlab, intercom, studio or unit")
+		return bad("source must be github, gitlab, intercom, studio or unit")
 	}
 	if whats = strings.TrimSpace(whats); whats != "" {
 		if e.Source == signal.SourceIntercom {
@@ -196,21 +182,14 @@ func Match(e Entry, s signal.Signal) bool {
 	if !eq(string(e.Source), string(s.Source)) {
 		return false
 	}
-	switch g, l, gl, c, st, u := s.GitHub, s.Linear, s.GitLab, s.Intercom, s.Studio, s.Unit; {
+	switch g, gl, c, st, u := s.GitHub, s.GitLab, s.Intercom, s.Studio, s.Unit; {
 	case g != nil:
 		return eq(e.Subject, g.Repo) &&
 			(e.Number == 0 || g.Number == e.Number || slices.Contains(g.Numbers, e.Number)) &&
 			(e.Ref == "" || eq(e.Ref, g.Ref)) &&
 			e.matchWhat(g.Event, g.Action)
-	case l != nil:
-		subject := l.Team
-		if e.Issue {
-			subject = l.Issue
-		}
-		return eq(e.Subject, subject) && e.matchWhat(l.Type, l.Action)
 	case gl != nil:
 		return eq(e.Subject, gl.Project) &&
-			(e.Number == 0 || gl.Number == e.Number) &&
 			(e.MR == 0 || e.isMR(gl.MR)) &&
 			e.matchWhat(gl.Event, gl.Action)
 	case c != nil:

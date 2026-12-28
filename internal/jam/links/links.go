@@ -1,5 +1,5 @@
 // Package links is the session assistant's links duty without the model:
-// the link map a session's project gives (its tracker or its units, its repos, its book
+// the link map a session's project gives (its units, its repos, its book
 // site, its sessions), the instruction and input the model gets, the
 // reading of its answer (references, each a byte range, a kind and a key),
 // and Jam's part: checking each reference against the text, building its
@@ -38,16 +38,6 @@ type Ref struct {
 // Link is one link Jam added (the links part's entry).
 type Link = intercom.Link
 
-// Tracker is the project's tracker in the link map: its kind (tracker.Kind*),
-// the credential its connection reads with, and, for GitHub and GitLab, the
-// repo or project it is on (and GitLab's instance URL).
-type Tracker struct {
-	Kind    string
-	Cred    string
-	Repo    string // github: owner/name; gitlab: the project's full path
-	BaseURL string // gitlab: the instance, e.g. https://gitlab.com
-}
-
 // Repo is one of the project's GitHub repositories and the credential of
 // the connection that reads it.
 type Repo struct {
@@ -57,17 +47,16 @@ type Repo struct {
 
 // Map is a session's link map: links go only to these targets.
 type Map struct {
-	Tracker  *Tracker // nil: no tracker
-	Repos    []Repo   // the first is the default
-	DocsSite string   // the book site's base URL; "": no pages
+	Repos    []Repo // the first is the default
+	DocsSite string // the book site's base URL; "": no pages
 	// Session is the session view path of the project's session labelled
 	// label (ok=false: none); nil: no sessions.
 	Session func(label string) (path string, ok bool)
 	// OwnPR is the URL of the session's own open pull request ("": none).
 	OwnPR string
 	// Unit is the Jam app page of the project's unit with key (ok=false:
-	// none), checked against Jam's own records: a cut-over project's
-	// tickets. nil: the project's tickets are its tracker's.
+	// none), checked against Jam's own records: the project's tickets.
+	// nil: no tickets.
 	Unit func(key string) (path string, ok bool)
 }
 
@@ -75,22 +64,8 @@ type Map struct {
 // model's input.
 func (m Map) Kinds() map[string]string {
 	k := map[string]string{}
-	var tickets []string
-	if t := m.Tracker; t != nil {
-		switch t.Kind {
-		case "linear":
-			tickets = append(tickets, "a Linear issue key, TEAM-123")
-		case "gitlab":
-			tickets = append(tickets, "a GitLab issue, group/project#12")
-		case "github":
-			tickets = append(tickets, "a bare #12 or "+t.Repo+"#12")
-		}
-	}
 	if m.Unit != nil {
-		tickets = append(tickets, "a work item's key, ABC-123, or an issue key from before the project's cutover, owner/repo#12 or group/project#12")
-	}
-	if len(tickets) > 0 {
-		k[KindTicket] = strings.Join(tickets, "; ")
+		k[KindTicket] = "a work item's key, ABC-123, or an issue key from before the project's cutover, owner/repo#12 or group/project#12"
 	}
 	if len(m.Repos) > 0 {
 		names := make([]string, len(m.Repos))

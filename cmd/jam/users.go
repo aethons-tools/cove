@@ -220,7 +220,7 @@ func cmdAccount(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 	client := clientFlags(fs, stderr)
 	conn := fs.String("connection", "", "connection name or id (list: filter; add: required)")
 	uid := fs.String("uid", "", "the service's user id, e.g. a Discord user id (add)")
-	handle := fs.String("handle", "", "the service's mention handle, e.g. a Linear @-handle (add)")
+	handle := fs.String("handle", "", "the service's handle, e.g. a GitHub or GitLab login (add)")
 	label := fs.String("label", "", "display label (add)")
 	user := fs.String("user", "", "link the account to this user (add)")
 	pos, code, ok := cli.ParseFlags(fs, rest, stdout, stderr)

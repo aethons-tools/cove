@@ -91,8 +91,8 @@ func TestSpecRemove(t *testing.T) {
 	if got := f.ok(f.ticket, "/specs/ACME-7/remove", ``); got.Lifecycle != books.Removed {
 		t.Errorf("spec_remove = %+v; want removed", got)
 	}
-	if strings.Contains(f.treeText("start.md"), "Hi.") {
-		t.Errorf("start.md = %q; want the books as they were", f.treeText("start.md"))
+	if strings.Contains(f.treeText(treeStartID), "Hi.") {
+		t.Errorf("start.md = %q; want the books as they were", f.treeText(treeStartID))
 	}
 }
 

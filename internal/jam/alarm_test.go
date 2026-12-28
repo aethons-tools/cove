@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/ident"
-	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/signal"
 )
 
@@ -112,7 +111,7 @@ func unitAlarmKit(t *testing.T, prKind string) (sup *Supervisor, store Store, no
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := &ProjectRequisitioner{Role: "te", Connection: lin.ID, Linear: &kit.LinearTracker{Team: "COV"}}
+	req := &ProjectRequisitioner{Role: "te", Connection: lin.ID, Linear: &LinearBlock{Team: "COV"}}
 	if prKind != "" {
 		pr, err := store.CreateConnection(Connection{Kind: prKind, Name: "pr-acme"})
 		if err != nil {
@@ -131,6 +130,10 @@ func unitAlarmKit(t *testing.T, prKind string) (sup *Supervisor, store Store, no
 		p, _ := store.GetProject(project)
 		u, err := units.CreateRef(context.Background(), p.ID, &UnitRef{Connection: string(lin.ID), Key: key}, false)
 		if err != nil {
+			t.Fatal(err)
+		}
+		// Cut over, it is Jam's own: found by its key in its project.
+		if u, err = units.Append(context.Background(), u.ID, jamEv(CutoverOf(u, LabelPrefixes{}, nil, nil, ""))); err != nil {
 			t.Fatal(err)
 		}
 		return u

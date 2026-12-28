@@ -7,7 +7,7 @@ import (
 )
 
 func mkBase() Pages {
-	return pagesOf(pg("p1", "a.md", doc(
+	return pagesOf(pg("p1", doc(
 		heading("n1", 1, "Title"),
 		ps("n2", "the red fox"),
 		table("n3", row("n4", cell("n40", "x"))),
@@ -117,7 +117,7 @@ func TestMarkPages(t *testing.T) {
 	}
 
 	t.Run("add page", func(t *testing.T) {
-		add := Edit{Op: OpAddPage, Page: "p2", Book: "arch", Path: "b.md", Content: doc(heading("n9", 1, "B"))}
+		add := Edit{Op: OpAddPage, Page: "p2", Book: "arch", Content: doc(heading("n9", 1, "B"))}
 		ov := MarkPages(mkBase(), []RequestEdits{{ID: "R1", Edits: []Edit{add}}})
 		if p := ov.Pages["p2"]; p == nil || p.Doc.Attr(AttrChange) != ChangeNew || p.Doc.Attr(AttrReq) != "R1" {
 			t.Errorf("added page: %v", p)
@@ -223,7 +223,7 @@ func TestToMarkdownMarks(t *testing.T) {
 		{"inline with ids", one(textEdit("p1", "n2", []*Node{txt("the red fox")}, []*Node{txt("the blue fox")})), true,
 			"# Title {#n1}\n\nthe :mf-del[red]{req=R1}:mf-ins[blue]{req=R1} fox {#n2}\n\n<!-- {#n3} -->\n| {#n4} x {#n40} |\n| --- |\n\ngone {#n5}\n"},
 		{"new page", MarkPages(base, []RequestEdits{{ID: "R1", Edits: []Edit{
-			{Op: OpAddPage, Page: "p2", Book: "arch", Path: "b.md", Content: doc(heading("n9", 1, "B"))}}}}), false, ""},
+			{Op: OpAddPage, Page: "p2", Book: "arch", Content: doc(heading("n9", 1, "B"))}}}}), false, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -285,7 +285,7 @@ func TestToMarkdownMarks(t *testing.T) {
 }
 
 func TestToMarkdownMarksListItem(t *testing.T) {
-	base := pagesOf(pg("p1", "a.md", doc(bullets("n2", item("n3", ps("n4", "a"))))))
+	base := pagesOf(pg("p1", doc(bullets("n2", item("n3", ps("n4", "a"))))))
 	ov := MarkPages(base, []RequestEdits{{ID: "R1", Edits: []Edit{
 		{Op: OpInsert, Page: "p1", Parent: "n2", After: "n3", Content: item("n5", ps("n6", "b"))}}}})
 	want := "* a\n* <!-- mf-ins req=R1 --> b\n"
@@ -306,7 +306,7 @@ func TestToMarkdownMarkedRowReparsesAsOneTable(t *testing.T) {
 	}}})
 	for _, ids := range []bool{false, true} {
 		md := ToMarkdown(ov.Pages["p1"], MarkdownOptions{IDs: ids, Marks: ov})
-		p, _ := FromMarkdown("arch", "a.md", md, &Counter{N: 1000}, nil)
+		p, _ := FromMarkdown("arch", md, &Counter{N: 1000}, nil)
 		var tables, rows int
 		for _, n := range p.Doc.Content {
 			if n.Type == TypeTable {
@@ -328,7 +328,7 @@ func TestToMarkdownMarksRawBlocks(t *testing.T) {
 		}
 		return ToMarkdown(ov.Pages["p1"], MarkdownOptions{Marks: ov})
 	}
-	one := func(n *Node) Pages { return pagesOf(pg("p1", "a.md", doc(n))) }
+	one := func(n *Node) Pages { return pagesOf(pg("p1", doc(n))) }
 	html := func(raw string) *Node { return blockOf("n1", TypeHTMLBlock, map[string]any{"raw": raw}) }
 	tests := []struct {
 		name string

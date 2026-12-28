@@ -22,7 +22,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"text/tabwriter"
 	"time"
@@ -81,7 +80,6 @@ import (
 	"github.com/aethons-tools/cove/internal/standing"
 	"github.com/aethons-tools/cove/internal/studio"
 	"github.com/aethons-tools/cove/internal/textesc"
-	"github.com/aethons-tools/cove/internal/tracker"
 	"github.com/aethons-tools/cove/internal/wakeon"
 	"github.com/go-git/go-git/v5/plumbing/transport"
 	"gopkg.in/yaml.v3"
@@ -146,8 +144,8 @@ func runWith(argv []string, getenv func(string) string, stdout, stderr io.Writer
 			{Name: "project", Brief: "list projects (list), or show a project's members (member list), escalation policy (escalation list), or chat service (chat-service show) via the admin API", Run: cmdProject},
 			{Name: "user", Brief: "manage users — the people agents talk to (list|show|oidc) via the admin API", Run: cmdUser},
 			{Name: "account", Brief: "manage users' accounts on connected services (list|add|link|unlink) via the admin API", Run: cmdAccount},
-			{Name: "room", Brief: "list a project's rooms — named channels on a Linear issue or a Discord channel (list) via the admin API", Run: cmdRoom},
-			{Name: "connection", Brief: "list connections to external services — a Linear workspace, a Discord bot (list) via the admin API", Run: cmdConnection},
+			{Name: "room", Brief: "list a project's rooms — named channels on a Discord channel (list) via the admin API", Run: cmdRoom},
+			{Name: "connection", Brief: "list connections to external services — a GitHub account, a Discord bot (list) via the admin API", Run: cmdConnection},
 			{Name: "kit", Brief: "manage the kit registry (list|show|versions|diff|import|track|untrack|sync)", Run: cmdKit},
 			{Name: "config", Brief: "keep the Jam's configuration in git: write it out (write <dir> [--all]); plan a checkout or a git source, never applying it (diff [--dir <path> | --git <src>]); apply the followed repo (sync [--yes]); show the follower (status) via the admin API", Run: cmdConfig},
 			{Name: "export", Brief: "export the Jam config (actors, roles, kits, destinations, model-specs, projects) to a file (or stdout) via the admin API", Run: cmdExport},
@@ -1831,16 +1829,12 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
-	if err := cfg.validateRequisitioner(); err != nil {
-		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
-		return 1
-	}
-	if dc := cfg.Runtime.Requisitioner; dc != nil {
-		fmt.Fprintln(stderr, "jam: warning:", legacyRequisitionerWarning(dc))
-	}
 	if err := cfg.validateDispatch(); err != nil {
 		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
+	}
+	if cfg.ignoredResyncInterval() {
+		fmt.Fprintln(stderr, "jam: warning: ignoring runtime.dispatch.resync-interval: no tracker adapter resyncs any longer (the architecture book's requisitioner-config.md#config-runtimedispatch)")
 	}
 	if err := cfg.validateStorage(); err != nil {
 		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
@@ -2011,6 +2005,12 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		st = jam.NewInstanceChanges(ps, signalBus)
 		pgPool, pgStore = ps.Pool(), ps
 		log.Info("Jam store: postgres", "host", pc.Host, "database", pc.Database) // never the password
+	}
+	// Jam no longer reads the trackers: it starts, changing nothing, only
+	// once every project has cut over (work-cutover.md).
+	if err := jam.CheckNoTrackers(st); err != nil {
+		fmt.Fprintln(stderr, "jam:", err)
+		return 1
 	}
 	// The one-time model-spec store migration, before seeding — each schema
 	// step at most once (jam.ModelSpecSchemaVersion). COV-242: every spec
@@ -2273,19 +2273,17 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// this one handle, so wrapping it publishes an intercom signal for each append.
 	var chlog intercom.Store = intercom.NewNotifier(pglog, signalBus, jam.ChannelSignal(st))
 	sup.SetTailReader(chlog) // seqs run on across the cutover: the tail is the channel log's, else the legacy log's
-	// Sessions follow their tickets' channels (intercom slice 2a); a ticket's
-	// channel keys on its session's project's tracker connection
-	// (jam.ProjectTracker: the tracker lookup's, set below; with no
-	// Requisitioner, jam.TrackerConnection: the linear connection, else the
-	// github one).
+	// Sessions follow their tickets' channels (intercom slice 2a).
 	ic := jam.NewIntercom(st, nil, chlog, nil, log)
 	sup.SetSessionChannels(ic)
+	for _, b := range jam.RoomBindingsIgnored(st) {
+		log.Warn("room binding ignored: a room binds only a discord channel", "binding", b)
+	}
 	// The units of work (work-unit-stream.md): each append publishes a unit
-	// signal, which the Requisitioners, the outboxes and the app's live
-	// refresh take; their work logs are kept in step with them. Jam's own
-	// operations append their events through the intercom.
-	labels := &unitLabelSet{} // the requisitioner blocks' label prefixes, as reqs keeps them
-	units, err := jam.NewPgUnitStore(context.Background(), pgPool, signalBus, labels.labels(), log)
+	// signal, which the Requisitioners and the app's live refresh take;
+	// their work logs are kept in step with them. Jam's own operations
+	// append their events through the intercom.
+	units, err := jam.NewPgUnitStore(context.Background(), pgPool, signalBus, nil, log)
 	if err != nil {
 		fmt.Fprintln(stderr, "jam: units of work:", err)
 		return 1
@@ -2300,28 +2298,29 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// (usage/jam/books-lifecycle.md) posts each move in its parent unit's work
 	// log, and applies a request when its unit is done.
 	// Each connection's rate-limit gate, which every caller on it shares
-	// (tracker-adapters.md#rate-limits).
-	trackerGates := &tracker.Gates{}
+	// (pr-watcher.md).
+	connGates := &codehost.Gates{}
 	bookStore := jam.NewPgBookStore(pgPool, anchors.StripMarks)
 	// One lock per project over its books' writes, which
 	// map_edit, the requests' moves, and the request builds share.
 	booksLocks := &jam.BooksLocks{}
 	// A public book's export goes to GitHub as a file on the books-export
 	// branch, with its repos: entry's publish connection.
-	ghBranch := &jam.GitHubBranchFiles{Store: st, Creds: creds, Gates: trackerGates}
+	ghBranch := &jam.GitHubBranchFiles{Store: st, Creds: creds, Gates: connGates}
 	publisher := &jam.ManualPublisher{Store: st, Trees: bookStore, Branch: ghBranch, Log: log}
 	bookRequests := &jam.BookRequests{Store: st, Books: bookStore, Trees: bookStore, Units: units, Talk: ic, Bus: signalBus, Locks: booksLocks, Log: log}
 	bookRequests.Publish = publisher
-	// The trees stored before COV-1080 read their file links from the
-	// page's folder: move them to the book's root, once per project, with
-	// each request's base hashes worked out again (books.md, "File links from
-	// the book's root"). A project that fails keeps its links and is tried
-	// again at the next start. SIGINT/SIGTERM stops the move.
+	// The open requests stored before COV-1074 hold remove-page bases that
+	// hashed the page's path: move them to the hash without it, once per
+	// project, from the paths 0053_books_pages_without_paths.sql kept
+	// (books.md, "Pages without paths"). A project that fails keeps its
+	// paths and is tried again at the next start. SIGINT/SIGTERM stops the
+	// move.
 	moveCtx, stopMove := shutdownContext()
-	if moved, err := bookStore.MoveFileLinksToRoot(moveCtx); err != nil {
-		log.Error("books: moving file links to the book's root", "error", err.Error())
+	if moved, err := bookStore.MoveRemovePageBases(moveCtx); err != nil {
+		log.Error("books: moving remove-page bases off page paths", "error", err.Error())
 	} else if len(moved) > 0 {
-		log.Info("books: moved file links to the book's root", "projects", moved)
+		log.Info("books: moved remove-page bases off page paths", "projects", moved)
 	}
 	stopMove()
 	booksSwitch := &jam.BooksSwitch{Store: st, Books: bookStore, Trees: bookStore, Locks: booksLocks, Bus: signalBus, Log: log}
@@ -2456,29 +2455,18 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		}
 		ledger = as
 	}
-	// The deprecated runtime.requisitioner is its project's requisitioner
-	// block, so that project's project.yml may not set one too.
-	if err := checkLegacyRequisitioner(st, cfg.Runtime.Requisitioner); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
-		return 1
-	}
 	maxConcurrent, backstop := cfg.dispatch()
-	// Tracker webhooks reach the tracker lookup on the signal hub's bus,
-	// from Jam's own route or the hub's receiver.
-	trackers := newTrackerLookup(st, backstop)
-	trackers.instances = st.ListInstances
-	trackers.hub = cfg.Runtime.SignalHub != nil
-	trackers.follow(context.Background(), signalBus)
+	// Code host webhooks reach the connections' signal health on the signal
+	// hub's bus, from Jam's own route or the hub's receiver.
+	hooks := newConnSignals()
+	hooks.backstop, hooks.hub = backstop, cfg.Runtime.SignalHub != nil
+	hooks.follow(context.Background(), signalBus)
 	go bookRequests.WatchUnits(context.Background(), signalBus)
-	var reqProject string // the legacy block's project, by id
-	if cfg.Runtime.Requisitioner != nil {
-		reqProject = resolveRequisitionerProject(st, cfg.Runtime.Requisitioner, log)
-	}
 	// One Requisitioner per project with a requisitioner block (started
-	// below, once the legacy block's tracker is open); each block's
+	// below); each block's
 	// max-concurrent is the Allocator's fallback for its (project, role).
-	reqs := newRequisitionerSet(st, trackers, units, sup, nil, serveTrackerOpener(st, trackers, cfg.demandSet(st), storeCreds, trackerGates), log)
-	reqs.signals, reqs.labels, reqs.requests = signalBus, labels, jam.ModelRequests{Trees: bookStore}
+	reqs := newRequisitionerSet(st, units, sup, nil, log)
+	reqs.signals, reqs.requests = signalBus, jam.ModelRequests{Trees: bookStore}
 	reqs.briefs, reqs.logs, reqs.pages = bookRequests, unitLogs{log: chlog, names: st}, jam.BookPages{Trees: bookStore}
 	// A request's build: its first unit to start moves it to building
 	// (usage/jam/books-lifecycle.md, "The states").
@@ -2493,7 +2481,14 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	})
 	alloc.SetLogger(log)
 	alloc.SetMaxConcurrent(maxConcurrent) // runtime.dispatch.max-concurrent: the Jam-wide cap on ticket sessions
-	trackers.jamWide = alloc.JamWide
+	reqs.jamWide = alloc.JamWide
+	// A block's status shows its pull-requests connection's webhooks.
+	reqs.webhooks = func(id ident.ID) string {
+		if c, ok := st.GetConnection(id); ok && id != "" && c.Status == jam.StatusLive {
+			return hooks.webhooks(c)
+		}
+		return jam.WebhooksOff
+	}
 	sup.SetReleaser(alloc) // actual-state-out: teardown records ReservationReleased (frees the slot)
 	// Reconcile sweep (slice 5): with the authoritative ledger, a crash between a
 	// Grant and its raise leaves a dangling ReservationGranted (a leaked slot). The
@@ -2529,18 +2524,13 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 
 	// The intercom — the /squawks + /escalate endpoints, the wake-on engine and
 	// the Discord relay — runs always (message log via Postgres is always present):
-	// a personal session converses with its owner over it. The tracker, the
-	// Requisitioner, the escalation engine and the tracker relay need the tracker, so
-	// they stay in the Requisitioner block below.
-	dc := cfg.Runtime.Requisitioner
+	// a personal session converses with its owner over it.
 
 	// httpHandler is the cove-facing HTTP handler mounted on the :443 mux below:
 	// the broker, plus /squawks and /escalate (always available).
 	// A ticket session's report (POST /report) and the block of an
-	// unfinished teardown are events on its unit, which its tracker adapter
-	// pushes to the tracker; tickets answers a report of a session whose
-	// project has no tracker.
-	tickets := &ticketHolder{lookup: trackers, store: st}
+	// unfinished teardown are events on its unit.
+	tickets := ticketReporter{}
 	unitBlocker := ic.UnitBlocker(nil)
 	sup.SetTicketBlocker(unitBlocker) // every teardown blocks an unfinished ticket
 	// Wake-on engine: watches Waiting instances and Wakes them over the live
@@ -2548,14 +2538,14 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// in the message Log addressed to them, pauses them past the warm-timeout,
 	// tears down non-personal ones past wait-max, and runs the personal-session
 	// idle ladder (nag the owner, optionally reclaim). Resident for the lifetime
-	// of the process. Settings: runtime.wake > runtime.requisitioner > defaults.
+	// of the process. Settings: runtime.wake > defaults.
 	// Built here so reads mark what its triage kept quiet; set up below.
 	wcfg := cfg.wakeSettings()
 	eng := wakeon.New(st, rsrv /*ControlSink Waker*/, sup /*Reaper*/, sup /*Idler*/, jam.SessionInbox{Log: chlog, Legacy: ml} /*Inbox*/, wcfg, log)
 	// The unit tools (work-units.md, "Writes"): a session's item_* over
 	// /squawks/work, answering a unit as the Jam app's work API does.
 	sessionWork := userui.SessionWork(userui.Deps{Store: st, Intercom: ic, Units: units, Books: bookStore, Trees: bookStore}, log)
-	httpHandler := coveHTTPHandler(broker, st, sup, &messaging{ic: ic, log: chlog, legacy: ml, att: att, boards: boards, events: sessStore, quiet: eng, books: booksRoutes, work: sessionWork}, dc != nil, tickets, previewURL, log)
+	httpHandler := coveHTTPHandler(broker, st, sup, &messaging{ic: ic, log: chlog, legacy: ml, att: att, boards: boards, events: sessStore, quiet: eng, books: booksRoutes, work: sessionWork}, false, tickets, previewURL, log)
 	if cfg.Metrics != nil {
 		tok, err := storeCreds.Resolve(cfg.Metrics.TokenCred)
 		if err != nil {
@@ -2622,7 +2612,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		log.Warn("wait-max is deprecated and ignored: no session is torn down for waiting (use a role's idle timeout)", "wait-max", wcfg.MaxWait)
 	}
 
-	// Relay state shared by the Linear, Discord and push relay engines (one cursors
+	// Relay state shared by the Discord and push relay engines (one cursors
 	// file, one markers file, one directory). Every directory field is set
 	// before any engine starts.
 	var (
@@ -2632,11 +2622,11 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	)
 	runPush := vapid != nil
 	runNotify := cfg.AdminListen != "" // the user app is served: its streams carry notify events
-	dir := &directory{store: st, ic: ic, log: log, tracker: ic.TrackerOf, trackers: trackers.projects, pushOn: runPush, pushFocus: pushFocus, units: units}
+	dir := &directory{store: st, ic: ic, log: log, pushOn: runPush, pushFocus: pushFocus}
 	dir.notifyOn = runNotify
 	runDiscord := cfg.Runtime.Discord != nil
 	var stateDir string
-	if dc != nil || runDiscord || runPush {
+	if runDiscord || runPush {
 		if stateDir, err = cfg.stateDir(); err != nil {
 			fmt.Fprintln(stderr, "jam:", err)
 			return 1
@@ -2702,79 +2692,16 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		dir.receipts = discordReceipts // wires directory.routeDiscord (COV-183): reply→cove lookup
 	}
 
-	if dc != nil {
-		kind := dc.trackerKind()
-		// Resolve Jam's own tracker token (never injected into a cove, never logged).
-		tconn, tcred, err := resolveServeConnection(st, "runtime.requisitioner", kind, dc.Connection, dc.TrackerTokenCred, cfg.demandSet(st))
-		if err != nil {
-			fmt.Fprintln(stderr, "jam:", err)
-			return 1
-		}
-		setTrackerRepo(tconn.ID, dc.GitHub, dc.GitLab)
-		jam.SetProjectTracker(ident.ID(reqProject), tconn.ID) // its sessions' tickets are on it
-		tok, err := storeCreds.Resolve(tcred)
-		if err != nil {
-			fmt.Fprintln(stderr, "jam: requisitioner connection credential:", err)
-			return 1
-		}
-		log.Info("requisitioner: connection", "kind", kind, "connection", tconn.Name, "id", tconn.ID)
-		if tconn.WebhookCred != "" { // the tracker webhooks' signing secret (requisitioner.md#webhooks-and-the-backstop-poll)
-			hook, err := storeCreds.Resolve(tconn.WebhookCred)
-			if err != nil {
-				fmt.Fprintln(stderr, "jam: requisitioner connection webhook-cred:", err)
-				return 1
-			}
-			if err := trackers.setWebhook(tconn.ID, kind, []byte(hook)); err != nil {
-				fmt.Fprintln(stderr, "jam: requisitioner connection webhook-cred:", err)
-				return 1
-			}
-			log.Info("requisitioner: webhooks on", "connection", tconn.Name, "route", trackerHooksPrefix+tconn.Name, "backstop-interval", backstop)
-		}
-		trk, err := openTracker(dc, tok, nil)
-		if err != nil {
-			fmt.Fprintln(stderr, "jam: requisitioner tracker:", err)
-			return 1
-		}
-		gateTracker(trk, trackerGates.For(string(tconn.ID)))
-		// The legacy block's (project, role), normalized the same way as the
-		// Allocator's fallback (see requisitionerProject).
-		project := reqProject
-		if r, ok := st.GetRole(project, dc.Role); ok && r.Allocation.MaxEphemeral > 0 && r.Allocation.MaxEphemeral != dc.MaxConcurrent {
-			log.Info("Jam allocator: roster max-ephemeral overrides Requisitioner max-concurrent",
-				"project", project, "role", dc.Role, "max-ephemeral", r.Allocation.MaxEphemeral, "max-concurrent", dc.MaxConcurrent)
-		}
-		var prConn ident.ID
-		if dc.PullRequests != "" {
-			// An unknown name is dropped here: prConn stays "", so a GitHub
-			// or GitLab tracker's own connection reads its pull requests. A
-			// known one neither github nor gitlab is skipped, with a warning,
-			// in prWatcherSet.wants.
-			prConn, _ = st.LookupName(ident.Connection, dc.PullRequests)
-		}
-		// The legacy block runs through the same per-project path as a
-		// project.yml block, on the tracker opened here.
-		reqs.legacy = &projectTracker{project: project, config: legacyRequisitioner(dc, tconn.ID, prConn), conn: tconn, tracker: trk}
-		trackers.set(*reqs.legacy)
-	}
-	// The tracker adapters, one per connection the running blocks name
-	// (tracker-adapters.md): each imports its tracker into units and pushes
-	// the outbox.
-	adapters := newAdapterSet(units, units, jam.NewPgAdapterCursors(pgPool), trackerGates, log)
-	adapters.health, adapters.backstop, adapters.resync = trackers.health, backstop, cfg.resyncInterval()
-	adapters.workLog = unitWorkLog(st, ic)
-	adapters.follow(context.Background(), signalBus)
-	reqs.adapters = adapters
 	// The PR watchers, one per github or gitlab connection the blocks read
-	// pull requests with (pr-watcher.md), whether or not a tracker adapter
-	// runs on it.
-	watchers := newPRWatcherSet(trackerGates, log)
+	// pull requests with (pr-watcher.md).
+	watchers := newPRWatcherSet(connGates, log)
 	watchers.getConn = st.GetConnection
-	watchers.hook = prWebhook(storeCreds.Resolve, trackers, log)
+	watchers.hook = prWebhook(storeCreds.Resolve, hooks, log)
 	watchers.open = func(c jam.Connection, gitlabURL string) (prReader, error) {
 		field := "pull-requests connection " + c.Name
-		kind := tracker.KindGitHub
-		if c.Kind == tracker.KindGitLab {
-			kind = tracker.KindGitLab
+		kind := "github"
+		if c.Kind == "gitlab" {
+			kind = "gitlab"
 		}
 		_, cred, err := resolveServeConnection(st, field, kind, c.Name, "", cfg.demandSet(st))
 		if err != nil {
@@ -2784,84 +2711,17 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		if err != nil {
 			return nil, fmt.Errorf("%s credential: %w", field, err)
 		}
-		if kind == tracker.KindGitLab {
-			// On its tracker blocks' gitlab.url, else gitlab.com (pr-watcher.md#what-it-reads).
-			return codehost.NewGitLab(kit.GitLabTracker{URL: gitlabURL}.BaseURL(), tok, nil)
+		if kind == "gitlab" {
+			// On its blocks' gitlab-url, else gitlab.com (pr-watcher.md#what-it-reads).
+			return codehost.NewGitLab(kit.GitLabBaseURL(gitlabURL), tok, nil)
 		}
 		return codehost.NewGitHub(tok, nil)
 	}
-	watchers.watcher = prWatchers(units, st, dir, ic, signalBus, trackers.health, backstop, log)
+	watchers.watcher = prWatchers(units, st, dir, ic, signalBus, hooks.health, backstop, log)
 	reqs.watchers = watchers
-	// Each project's tracker relay, on each tracker its Requisitioner opens
-	// (requisitioner.md#what-each-projects-requisitioner-owns).
-	reqs.relays = func(ctx context.Context, pt projectTracker) (func(), error) {
-		kind := pt.config.TrackerKind()
-		legacy := reqs.legacy != nil && pt.project == reqs.legacy.project
-		// The project's tracker relay engine polls its tracker's comment feed
-		// and posts inbound replies into the project's channels in the channel
-		// log opened above (ingress). It also delivers the project's outbound
-		// Log messages to its tracker (egress). The Log is the single source
-		// of truth for both directions. Its project is by id: the relay's
-		// cursor and polling outlive a rename.
-		trel := &trackerRelay{directory: dir, project: pt.project, conn: pt.conn.ID, kind: kind}
-		// Its mark is kept by connection and project; an older Jam's, kept by
-		// kind, was runtime.requisitioner's and is moved over to it once, so
-		// an upgrade neither re-posts nor drops.
-		markKey := trackerMarkKey(kind, pt.conn.ID, pt.project)
-		if legacy {
-			if moved, err := relayMarkers.adopt(kind, markKey); err != nil {
-				return nil, fmt.Errorf("relay markers: %w", err)
-			} else if moved {
-				log.Info("relay: tracker egress mark moved to its connection and project", "service", kind, "key", markKey)
-			}
-		}
-		// Seed once: skip everything the 1a dual-write already delivered live,
-		// so turning egress on never re-posts the Log's shadow history.
-		// Persisted with a nonzero LastSeq → never re-seeds (a re-seed to a
-		// newer tail would drop messages appended-but-not-yet-delivered since
-		// the first cutover). needsSeed also re-seeds a marker whose LastSeq
-		// is zero, which covers a pre-COV-184 marker file (persisted the
-		// low-water as LastMsg, a string) upgrading in place — see
-		// fileMarkers.needsSeed. A new github service seeds at the tail.
-		if relayMarkers.needsSeed(markKey) {
-			if err := relayMarkers.SetEgress(markKey, relay.EgressMark{LastSeq: logTailSeq(chlog)}); err != nil {
-				return nil, fmt.Errorf("relay egress seed: %w", err)
-			}
-		}
-		ctx, cancel := context.WithCancel(ctx)
-		var wg sync.WaitGroup
-		// runRelay runs the relay once Jam's tracker identity (the
-		// self-post filter) is known; only this engine reads selfIdentity.
-		runRelay := func(self string) {
-			trel.selfIdentity = self
-			surf := &trackerSurface{service: kind, feed: pt.tracker, poster: pt.tracker, started: time.Now()}
-			// It reads the comment feed every backstop while the connection's
-			// signals are healthy, else every 15 s.
-			rcfg := relay.Config{EgressEnabled: true, IngressInterval: func() time.Duration { return trackers.relayInterval(pt.conn.Name) }}
-			eng := relay.New(surf, chlog, trackerMarks{fm: relayMarkers, key: markKey}, relayCursors, trel, rcfg, log)
-			trackers.addPoller(pt.project, eng) // a webhook reads the comment feed at once
-			log.Info("Jam relay ("+kind+"): resident, egress ON", "project", pt.project, "self", self != "")
-			eng.Run(ctx)
-			trackers.removePoller(pt.project, eng)
-		}
-		if retriesViewer(kind) {
-			// GitHub and GitLab retry a failed Viewer (in the background:
-			// dispatch and reports run meanwhile) and start the relay once it
-			// succeeds.
-			wg.Go(func() {
-				if self, ok := trackerSelf(ctx, kind, pt.tracker.Viewer, log, sleepCtx); ok {
-					runRelay(self)
-				}
-			})
-		} else {
-			self, _ := trackerSelf(ctx, kind, pt.tracker.Viewer, log, sleepCtx)
-			wg.Go(func() { runRelay(self) })
-		}
-		return func() { cancel(); wg.Wait() }, nil
-	}
-	// Start every project's Requisitioner (a tracker that can't open refuses
-	// serve here, as runtime.requisitioner's does), then follow the blocks
-	// the config follower applies.
+	// Start every project's Requisitioner (a PR watcher that can't start
+	// refuses serve here), then follow the blocks the config follower
+	// applies.
 	if err := reqs.reconcile(context.Background()); err != nil {
 		fmt.Fprintln(stderr, "jam:", err)
 		return 1
@@ -2891,11 +2751,11 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	log.Info("Jam escalation engine: resident", "poll-interval", epoll)
 
 	// relay discord engine: a resident engine over the same Log, markers file,
-	// cursors, and directory as the tracker one — delivers outbound Log messages
+	// cursors, and directory as the push one — delivers outbound Log messages
 	// to Discord (egress) AND polls every discord project's inbox channels for
 	// human replies, routing a reply back to the cove it answers via the receipt
-	// store (ingress). The engine keys EgressMark by Service(), so the tracker's
-	// ("linear" or "github") and "discord" marks live side by side in the one
+	// store (ingress). The engine keys EgressMark by Service(), so the push and
+	// "discord" marks live side by side in the one
 	// markers file. Gated on runtime.discord; no Requisitioner needed.
 	if runDiscord {
 		dsurf := &discordSurface{
@@ -3002,12 +2862,10 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		// Config page.
 		cfgEnv := jam.ConfigEnv{CredExists: credExists, CredLookup: cfg.credLookup(storeLookup(stores)), PoolConfigured: cfg.Pool != nil, PoolCredName: cfg.poolCredName(), SubdomainsConfigured: destDomain != "", Serve: portable, ServeHostKeys: hostKeys, Conditions: conds,
 			Followed: cfg.followedSource(), UnitKeyProjects: jam.UnitKeyProjects(st, units),
-			// A project's cutover (work-cutover.md): its plan line's counts,
-			// its refusal while the last resync would fail, and its steps.
-			ProjectUnits: func(p ident.ID) jam.ProjectUnitCounts { return jam.CountProjectUnits(units, p) }, CutoverReady: adapters.cutoverReady,
-			Cutover: &cutoverRunner{reqs: reqs, adapters: adapters, units: units, outbox: units, dir: dir,
-				workLog: func(u jam.UnitState) error { _, err := ic.UnitWorkLog(u); return err },
-				owners:  jam.ProjectUnitOwners(st), pageAlias: bookStore.PageAliasByLabel, log: log}}
+			// A project's units, which a change to its work block is
+			// checked against (work-cutover.md): one whose units are Jam's
+			// own keeps its key prefix.
+			ProjectUnits: func(p ident.ID) jam.ProjectUnitCounts { return jam.CountProjectUnits(units, p) }}
 		if src := cfgEnv.Followed; src.Repo != "" {
 			// Named as configured: a config.git url (a local path or ssh)
 			// does not re-parse as a kit source, and carries no password.
@@ -3135,7 +2993,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		setupDeps := jam.SetupDeps{Store: st, Sup: sup, Images: images, SealedEgress: sealed}
 		jamWideMax, _ := cfg.dispatch()
 		uiOpts := []adminui.Option{adminui.WithTrustedOrigins(cfg.UIOrigins...), adminui.WithSessions(sessStore, sessHub), adminui.WithCredentials(newServeCredentials(cfg, st, stores)), adminui.WithPoolConfigured(cfg.Pool != nil), adminui.WithConditions(conds, alertmanagerURL(cfg)), adminui.WithKitFetcher(kitFetcher), adminui.WithConfigFetcher(configFetcher), adminui.WithConfigEnv(cfgEnv), adminui.WithSetupDeps(setupDeps),
-			adminui.WithAppTokenRevoke(appTokenLive.Revoke), adminui.WithRequisitioners(trackers.status, jamWideMax), adminui.WithUnits(units), adminui.WithLiveProjects(st)}
+			adminui.WithAppTokenRevoke(appTokenLive.Revoke), adminui.WithRequisitioners(reqs.status, jamWideMax), adminui.WithUnits(units), adminui.WithLiveProjects(st)}
 		if built.router != nil {
 			uiOpts = append(uiOpts, adminui.WithSetupManagers(built.router.AvailableNames), adminui.WithRegisteredManagers(built.router.Names))
 		}
@@ -3254,7 +3112,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		// The tracker webhooks (requisitioner.md#webhooks-and-the-backstop-poll) answer on this
 		// listener without an admin session: the signature is their check.
 		// Each verified one is published to the bus as this Jam's signal.
-		var adminServe http.Handler = withTrackerHooks(admin, trackerHooks(trackers, func(name string) (ident.ID, bool) {
+		var adminServe http.Handler = withTrackerHooks(admin, trackerHooks(hooks, func(name string) (ident.ID, bool) {
 			return st.LookupName(ident.Connection, name)
 		}, signalBus, signalBus.Origin(), log))
 		if cfg.Previews != nil {

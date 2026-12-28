@@ -78,15 +78,15 @@ func (h *handler) apiTreeBooks(w http.ResponseWriter, r *http.Request, proj jam.
 	}
 	v := TreeBooksView{Model: books.ModelTree, Project: proj.Name, Books: []TreeBook{}, Pages: []TreePageEntry{}, Requests: []TreeRequestEntry{}}
 	for _, b := range snap.Books {
-		v.Books = append(v.Books, TreeBook{Folder: b.Folder, Name: b.Name, Title: b.Title, Label: b.Label, Nav: treeNav(b.Nav),
+		v.Books = append(v.Books, TreeBook{Folder: b.Folder, Name: b.Name, Title: b.Title, Nav: treeNav(b.Nav),
 			Public: b.Public})
 	}
 	for _, p := range snap.AsIs {
-		v.Pages = append(v.Pages, TreePageEntry{ID: p.ID, Book: p.Book, Path: p.Path, Label: p.Label, Title: p.Title})
+		v.Pages = append(v.Pages, TreePageEntry{ID: p.ID, Book: p.Book, Title: p.Title})
 	}
 	sort.Slice(v.Pages, func(i, j int) bool {
 		a, b := v.Pages[i], v.Pages[j]
-		return a.Book < b.Book || a.Book == b.Book && (a.Path < b.Path || a.Path == b.Path && a.ID < b.ID)
+		return a.Book < b.Book || a.Book == b.Book && a.ID < b.ID
 	})
 	for _, id := range snap.AllOpen() {
 		v.Requests = append(v.Requests, treeRequestEntry(snap, id))
@@ -129,7 +129,7 @@ func addedPages(snap jam.TreeSnap, q books.TreeRequest) []TreePageEntry {
 		if pg := goal[e.Page]; pg != nil {
 			title = pg.Title
 		}
-		out = append(out, TreePageEntry{ID: e.Page, Book: e.Book, Path: e.Path, Label: e.Label, Title: title})
+		out = append(out, TreePageEntry{ID: e.Page, Book: e.Book, Title: title})
 	}
 	return out
 }

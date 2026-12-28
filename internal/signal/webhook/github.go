@@ -24,9 +24,8 @@ type ghPayload struct {
 	} `json:"repository"`
 	PullRequest *ghPull `json:"pull_request"`
 	Issue       *struct {
-		Number    int    `json:"number"`
-		State     string `json:"state"`
-		UpdatedAt string `json:"updated_at"`
+		Number      int       `json:"number"`
+		PullRequest *struct{} `json:"pull_request"`
 	} `json:"issue"`
 	Review *struct {
 		State       string `json:"state"`
@@ -74,8 +73,8 @@ func reduceGitHub(h http.Header, body []byte) (signal.Signal, bool, error) {
 	if event == "" {
 		return signal.Signal{}, false, fmt.Errorf("%w: no X-GitHub-Event", ErrPayload)
 	}
-	if event == "ping" {
-		return signal.Signal{}, false, nil
+	if event == "ping" || event == "issues" {
+		return signal.Signal{}, false, nil // an issue names nothing Jam reads: Jam reads no tracker
 	}
 	var p ghPayload
 	if err := json.Unmarshal(body, &p); err != nil {
@@ -130,15 +129,14 @@ func reduceGitHub(h http.Header, body []byte) (signal.Signal, bool, error) {
 		if c := p.Comment; c != nil {
 			s.At = firstTime(c.UpdatedAt)
 		}
-	case "issues":
-		if i := p.Issue; i != nil {
-			g.Number, g.State = i.Number, i.State
-			s.At = firstTime(i.UpdatedAt)
-		}
 	case "issue_comment":
-		if i := p.Issue; i != nil {
-			g.Number = i.Number
+		// A comment on a pull request's conversation; one on an issue
+		// names nothing Jam reads: Jam reads no tracker.
+		i := p.Issue
+		if i == nil || i.PullRequest == nil {
+			return signal.Signal{}, false, nil
 		}
+		g.Number = i.Number
 		if c := p.Comment; c != nil {
 			s.At = firstTime(c.UpdatedAt)
 		}

@@ -10,7 +10,6 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/userui"
-	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/metafore/status"
 )
 
@@ -31,7 +30,7 @@ func newUnitBoardFixture(t *testing.T) *unitBoardFixture {
 	}
 	f.acme, _ = jam.ProjectIDOf(f.st, "acme")
 	f.beta, _ = jam.ProjectIDOf(f.st, "beta")
-	f.block(t, "acme", &jam.ProjectRequisitioner{Linear: &kit.LinearTracker{Team: "COV"}})
+	f.block(t, "acme", &jam.ProjectRequisitioner{Linear: &jam.LinearBlock{Team: "COV"}})
 	return f
 }
 
@@ -183,7 +182,7 @@ func TestUnitBoardParent(t *testing.T) {
 // and a unit's team is its repository.
 func TestUnitBoardGitHub(t *testing.T) {
 	f := newUnitBoardFixture(t)
-	f.block(t, "beta", &jam.ProjectRequisitioner{GitHub: &kit.GitHubTracker{Repo: "acme/app"}})
+	f.block(t, "beta", &jam.ProjectRequisitioner{GitHub: &jam.GitHubBlock{Repo: "acme/app"}})
 	b := f.unit(t, f.beta, "acme/app#2", observed("Not planned", "closed", jam.UnitCanceled))
 	open := observed("Open", "open", jam.UnitReady)
 	open.Blockers = &[]ident.ID{b}

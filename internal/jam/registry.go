@@ -32,8 +32,8 @@ type User struct {
 	OperatorNotes string `json:"operator_notes,omitempty"`
 }
 
-// Connection is one configured instance of an external service (a Linear
-// workspace, a Discord bot). CredName names the credential Jam uses for it;
+// Connection is one configured instance of an external service (a Discord
+// bot, a code host). CredName names the credential Jam uses for it;
 // the value never enters the registry.
 type Connection struct {
 	ID       ident.ID `json:"id"`
@@ -51,9 +51,14 @@ type Connection struct {
 // ConnectionKinds are the services a connection may be.
 var ConnectionKinds = []string{"linear", "discord", "github", "gitlab", AccessKind}
 
-// RoomKinds are the connection kinds a room may bind: every kind but
-// cloudflare-access.
-var RoomKinds = []string{"linear", "discord", "github", "gitlab"}
+// RoomKinds are the connection kinds a room may bind: discord. A binding on
+// any other (a tracker issue's, from before a project's cutover) is refused,
+// and one already stored is ignored (RoomBindingsIgnored).
+var RoomKinds = []string{"discord"}
+
+// bindingKinds are the connection kinds a channel other than a room may
+// bind: a work log's is its ticket's.
+var bindingKinds = []string{"linear", "discord", "github", "gitlab"}
 
 // AccessKind is the connection kind whose credential holds a Cloudflare
 // Access service token, <client id>:<client secret>. Nothing in Jam reads
@@ -62,31 +67,6 @@ const AccessKind = "cloudflare-access"
 
 // TrackerKinds are the connection kinds a Requisitioner's tracker may be.
 var TrackerKinds = []string{"linear", "github", "gitlab"}
-
-// TrackerConnection is the tracker connection ticket bindings, room refs
-// and @-handles default to: the github or gitlab tracker serve resolved
-// (recorded by SetTrackerRepo) when it is a live connection of store, else
-// the linear one, else the github one, else the gitlab one.
-func TrackerConnection(store Store) (Connection, bool) {
-	var resolved Connection
-	trackerRepos.Range(func(k, _ any) bool {
-		c, ok := store.GetConnection(k.(ident.ID))
-		if ok && c.Status == StatusLive && keyedKind(c.Kind) {
-			resolved = c
-			return false
-		}
-		return true
-	})
-	if resolved.ID != "" {
-		return resolved, true
-	}
-	for _, k := range TrackerKinds {
-		if c, ok := store.ConnectionOfKind(k); ok {
-			return c, true
-		}
-	}
-	return Connection{}, false
-}
 
 // TrackerFor is the tracker connection a project's tickets are on, by
 // project id (ok=false: the project has none).
@@ -110,22 +90,16 @@ func SetProjectTracker(project, conn ident.ID) {
 // ProjectTracker is project's (by id) tracker connection: the one serve set
 // for it (SetProjectTracker, by id, or by name while the project didn't
 // exist), when it is a live connection of store. A project serve set none
-// for has none, while serve set one for any project; while it set none at all
-// (no Requisitioner), every project's is TrackerConnection.
+// for has none.
 func ProjectTracker(store Store, project ident.ID) (Connection, bool) {
-	set := false
 	var conn ident.ID
 	projectTrackers.Range(func(k, v any) bool {
-		set = true
 		if id, ok := ProjectIDOf(store, string(k.(ident.ID))); k.(ident.ID) == project || ok && id == project {
 			conn = v.(ident.ID)
 			return false
 		}
 		return true
 	})
-	if !set {
-		return TrackerConnection(store)
-	}
 	c, ok := store.GetConnection(conn)
 	if conn == "" || !ok || c.Status != StatusLive {
 		return Connection{}, false

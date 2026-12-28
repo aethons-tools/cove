@@ -15,52 +15,11 @@ import (
 	"github.com/aethons-tools/cove/internal/jam"
 )
 
-// A native project's block names no tracker: its units are Jam's own.
-func nativeUnitsConfig() UnitsConfig {
-	return UnitsConfig{Role: "worker", Project: "acme", ProjectID: projAcme}
-}
-
-func newNativeRig(t *testing.T) *unitsRig {
-	t.Helper()
-	rig := newUnitsRig(t, nativeUnitsConfig())
-	rig.store.KeyPrefixes(func(p ident.ID) (string, bool) {
-		switch p {
-		case projAcme:
-			return "COV", true
-		case projOther:
-			return "OTH", true
-		}
-		return "", false
-	})
-	return rig
-}
-
-// own creates a unit of Jam's own in project: todo in the autonomous lane
-// unless f says otherwise.
-func (rig *unitsRig) own(project ident.ID, f jam.UnitFields) jam.UnitState {
-	rig.t.Helper()
-	if f.Status == "" {
-		f.Status = jam.UnitTodo
-	}
-	if f.Lane == "" {
-		f.Lane = jam.LaneAutonomous
-	}
-	if f.Title == "" {
-		f.Title = "a unit"
-	}
-	s, err := rig.store.Create(context.Background(), project, f, "user:alice")
-	if err != nil {
-		rig.t.Fatal(err)
-	}
-	return s
-}
-
 // A native project dispatches its units in todo and the autonomous lane,
 // whose blockers are done, in priority order then age; it skips attended
-// and lane-less units, other statuses, and other projects', and needs no
-// dispatch label.
+// and lane-less units, other statuses, and other projects'.
 func TestNativeDispatchesTodoAutonomousInPriorityOrder(t *testing.T) {
-	rig := newNativeRig(t)
+	rig := newUnitsRig(t)
 	low := rig.own(projAcme, jam.UnitFields{Priority: 4})                                                                  // COV-1
 	none := rig.own(projAcme, jam.UnitFields{})                                                                            // COV-2
 	urgent := rig.own(projAcme, jam.UnitFields{Priority: 1})                                                               // COV-3
@@ -83,9 +42,6 @@ func TestNativeDispatchesTodoAutonomousInPriorityOrder(t *testing.T) {
 	if s.UnitID != urgent.ID || s.Unit != "COV-3" {
 		t.Fatalf("raise spec unit = %q, %q; want COV-3, %s", s.Unit, s.UnitID, urgent.ID)
 	}
-	if len(rig.c.keys) != 0 {
-		t.Fatalf("a native project read tracker comments for %v", rig.c.keys)
-	}
 	if st := rig.state(urgent.ID); st.Claim == nil || st.Status != jam.UnitInProgress {
 		t.Fatalf("claim = %+v, status %s; want claimed, in-progress", st.Claim, st.Status)
 	}
@@ -100,26 +56,13 @@ func TestNativeDispatchesTodoAutonomousInPriorityOrder(t *testing.T) {
 
 // A live session without a UnitID is found on its unit by the unit's key.
 func TestNativeDedupsByKey(t *testing.T) {
-	rig := newNativeRig(t)
+	rig := newUnitsRig(t)
 	rig.own(projAcme, jam.UnitFields{}) // COV-1
 	b := rig.own(projAcme, jam.UnitFields{})
 	rig.reg.insts = []jam.Instance{{ActorID: "ses_a", Unit: "COV-1", Phase: jam.PhaseLive}}
 	rig.u.Pass(context.Background())
 	if got := rig.raised(); !slices.Equal(got, []string{b.Key()}) {
 		t.Fatalf("raised %v, want %s", got, b.Key())
-	}
-}
-
-// A native unit's spec, or its parent's, that is draft or proposed holds it.
-func TestNativeHoldsForSpecs(t *testing.T) {
-	rig := newNativeRig(t)
-	p := rig.own(projAcme, jam.UnitFields{Status: jam.UnitBacklog})
-	rig.own(projAcme, jam.UnitFields{Parent: p.ID})
-	free := rig.own(projAcme, jam.UnitFields{})
-	rig.u.requests = unitSpecs{p.ID: books.Proposed}
-	rig.u.Pass(context.Background())
-	if got := rig.raised(); !slices.Equal(got, []string{free.Key()}) {
-		t.Fatalf("raised %v, want %s", got, free.Key())
 	}
 }
 
@@ -179,7 +122,7 @@ func (f *fakePages) UnitPages(_ context.Context, project string, ids []string) (
 // parent's key, title, and spec state, and its work log's last 50 entries
 // with authors and times, before the spec section and the protocol.
 func TestNativeBrief(t *testing.T) {
-	rig := newNativeRig(t)
+	rig := newUnitsRig(t)
 	p := rig.own(projAcme, jam.UnitFields{Title: "the epic", Status: jam.UnitBacklog})
 	u := rig.own(projAcme, jam.UnitFields{Title: "do the thing", Body: "the body", Parent: p.ID, Labels: []string{"idea", "area:ui"}, Pages: []string{"p7", "pgone"}})
 	rig.u.requests = unitSpecs{p.ID: books.Building}
@@ -230,7 +173,7 @@ func TestNativeBrief(t *testing.T) {
 
 // A brief whose pages can't be read names each by its id.
 func TestNativeBriefPagesUnread(t *testing.T) {
-	rig := newNativeRig(t)
+	rig := newUnitsRig(t)
 	rig.own(projAcme, jam.UnitFields{Title: "docs", Pages: []string{"p7", "p8"}})
 	rig.u.SetPages(&fakePages{err: errors.New("books down")})
 	rig.u.Pass(context.Background())
@@ -245,7 +188,7 @@ func TestNativeBriefPagesUnread(t *testing.T) {
 // A brief whose work log can't be read leaves the log out, and says so in
 // a warning.
 func TestNativeBriefLogUnread(t *testing.T) {
-	rig := newNativeRig(t)
+	rig := newUnitsRig(t)
 	var logged bytes.Buffer
 	rig.u.log = slog.New(slog.NewTextHandler(&logged, nil))
 	rig.own(projAcme, jam.UnitFields{Title: "logged"})
@@ -264,7 +207,7 @@ func TestNativeBriefLogUnread(t *testing.T) {
 
 // Without a log or a parent, the brief is the unit alone.
 func TestNativeBriefBare(t *testing.T) {
-	rig := newNativeRig(t)
+	rig := newUnitsRig(t)
 	rig.own(projAcme, jam.UnitFields{Title: "lonely", Body: "just this"})
 	rig.u.Pass(context.Background())
 	if len(rig.r.specs) != 1 {

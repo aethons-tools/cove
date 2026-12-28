@@ -22,7 +22,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aethons-tools/cove/internal/tracker"
+	"github.com/aethons-tools/cove/internal/codehost"
 )
 
 // BranchFiles puts a file on a branch of a project's repository.
@@ -53,9 +53,9 @@ func (e *GitHubError) Error() string {
 type GitHubBranchFiles struct {
 	Store Store
 	Creds CredResolver
-	Gates *tracker.Gates // each connection's rate-limit gate; nil: none
-	API   string         // "" = https://api.github.com
-	HTTP  *http.Client   // nil = a client with a 30s timeout
+	Gates *codehost.Gates // each connection's rate-limit gate; nil: none
+	API   string          // "" = https://api.github.com
+	HTTP  *http.Client    // nil = a client with a 30s timeout
 }
 
 // branchPutTries is how many times PutBranchFile builds its commit when the
@@ -87,7 +87,7 @@ func (g *GitHubBranchFiles) PutBranchFile(ctx context.Context, repo ProjectRepo,
 	if g.Gates == nil {
 		return put(ctx)
 	}
-	return g.Gates.For(string(c.ID)).TryDo(ctx, tracker.PriorityBooks, tracker.KindGitHub, put)
+	return g.Gates.For(string(c.ID)).TryDo(ctx, codehost.PriorityBooks, "github", put)
 }
 
 // errBranchMoved is a ref update GitHub refused because the branch is no
@@ -188,7 +188,7 @@ func (g *GitHubBranchFiles) api() string {
 }
 
 // call sends one request with token tok. A rate limit is a
-// *tracker.RateLimitError; another refusal is a *GitHubError.
+// *codehost.RateLimitError; another refusal is a *GitHubError.
 func (g *GitHubBranchFiles) call(ctx context.Context, tok, method, u, contentType string, body []byte, out any) error {
 	var rd io.Reader
 	if body != nil {
@@ -215,7 +215,7 @@ func (g *GitHubBranchFiles) call(ctx context.Context, tok, method, u, contentTyp
 	if resp.StatusCode/100 != 2 {
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 		if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests {
-			if rl := tracker.GitHubRateLimit(resp.StatusCode, resp.Header, raw, time.Now()); rl != nil {
+			if rl := codehost.GitHubRateLimit(resp.StatusCode, resp.Header, raw, time.Now()); rl != nil {
 				return rl
 			}
 		}

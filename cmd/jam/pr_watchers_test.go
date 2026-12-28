@@ -13,17 +13,16 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/codehost"
+	"github.com/aethons-tools/cove/internal/codehost/codehosttest"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
-	"github.com/aethons-tools/cove/internal/kit"
-	"github.com/aethons-tools/cove/internal/tracker/trackertest"
 )
 
 // watcherKit is a prWatcherSet whose watchers record their starts and run
 // until their context ends.
 type watcherKit struct {
 	s      *prWatcherSet
-	gates  *codehost.Gates // the gates the set shares with the trackers
+	gates  *codehost.Gates // the gates the set shares with the connections' other callers
 	mu     sync.Mutex
 	starts []prStart // each PR watcher started, in order
 	opened []string  // the connections opened, in order
@@ -78,7 +77,7 @@ func newWatcherKit(conns ...jam.Connection) *watcherKit {
 	return k
 }
 
-func (k *watcherKit) reconcile(t *testing.T, pts ...projectTracker) {
+func (k *watcherKit) reconcile(t *testing.T, pts ...projectBlock) {
 	t.Helper()
 	if err := k.s.reconcile(t.Context(), pts); err != nil {
 		t.Fatal(err)
@@ -108,31 +107,24 @@ func (k *watcherKit) started() int {
 	return len(k.starts)
 }
 
-// githubBlock is project's block on a GitHub Issues tracker on connection
-// repo, which reads its pull requests too while it names no pull-requests.
-func githubBlock(project string) projectTracker {
-	return projectTracker{project: project, conn: jam.Connection{ID: "con_repo", Name: "repo", Kind: "github"},
-		config: jam.ProjectRequisitioner{Role: "impl", Connection: "con_repo", GitHub: &kit.GitHubTracker{Repo: "acme/app"}}, tracker: &fakeTracker{}}
-}
-
 // prsBlock is project's block that reads pull requests with connection
-// conn, and names no tracker.
-func prsBlock(project string, conn ident.ID) projectTracker {
-	return projectTracker{project: project, config: jam.ProjectRequisitioner{Role: "impl", MaxConcurrent: 1, PullRequests: conn}}
+// conn.
+func prsBlock(project string, conn ident.ID) projectBlock {
+	return projectBlock{project: project, config: jam.ProjectRequisitioner{Role: "impl", MaxConcurrent: 1, PullRequests: conn}}
 }
 
-// A github tracker's connection runs a PR watcher on a client of its own; a
-// block's pull-requests connection runs one, for the projects that read
-// pull requests with it; a watcher stops when no block reads pull requests
+// A block's pull-requests connection runs a PR watcher on a client of its
+// own, for the projects that read pull requests with it; a block that
+// names none runs none; a watcher stops when no block reads pull requests
 // with its connection.
 func TestPRWatcherSetFollowsBlocks(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		k := newWatcherKit(jam.Connection{ID: "con_gh", Name: "gh", Kind: "github"})
+		k := newWatcherKit(jam.Connection{ID: "con_gh", Name: "gh", Kind: "github"}, jam.Connection{ID: "con_repo", Name: "repo", Kind: "github"})
 		k.stopOnCleanup(t)
-		repo := githubBlock("pid_r")
-		lin := prsBlock("pid_a", "con_gh")
-		lin.conn, lin.config.Connection, lin.config.Linear = jam.Connection{ID: "con_lin", Name: "lin", Kind: "linear"}, "con_lin", &kit.LinearTracker{Team: "ACME"}
-		k.reconcile(t, repo, lin)
+		repo := prsBlock("pid_r", "con_repo")
+		a := prsBlock("pid_a", "con_gh")
+		none := projectBlock{project: "pid_n", config: jam.ProjectRequisitioner{Role: "impl"}}
+		k.reconcile(t, repo, a, none)
 		by := k.byConn()
 		if k.started() != 2 || !slices.Equal(k.opened, []string{"gh", "repo"}) {
 			t.Fatalf("PR watchers = %+v, opened %v", by, k.opened)
@@ -144,10 +136,10 @@ func TestPRWatcherSetFollowsBlocks(t *testing.T) {
 			t.Errorf("the repo's watcher reads with %T, want a client of its own", by["repo"].prs)
 		}
 		if p := by["gh"]; !slices.Equal(p.projects(), []ident.ID{"pid_a"}) {
-			t.Errorf("the pull-requests connection's watcher = %+v", p)
+			t.Errorf("gh's watcher = %+v", p)
 		}
 		// Each watcher waits on its connection's gate, the one the
-		// connection's trackers share.
+		// connection's other callers share.
 		for name, id := range map[string]string{"repo": "con_repo", "gh": "con_gh"} {
 			if g := by[name].gate; g == nil || g != k.gates.For(id) {
 				t.Errorf("the %s watcher's gate = %p, want the shared gate %p", name, g, k.gates.For(id))
@@ -155,56 +147,28 @@ func TestPRWatcherSetFollowsBlocks(t *testing.T) {
 		}
 		// Another project on gh: the same watcher reads both.
 		other := prsBlock("pid_b", "con_gh")
-		k.reconcile(t, repo, lin, other)
+		k.reconcile(t, repo, a, other)
 		if k.started() != 2 || len(k.opened) != 2 || !slices.Equal(by["gh"].projects(), []ident.ID{"pid_a", "pid_b"}) {
 			t.Errorf("a second project restarted or reopened: %d starts, opened %v, projects %v", k.started(), k.opened, by["gh"].projects())
 		}
 		// The blocks drop gh: that watcher stops, and the repo's runs on.
-		lin.config.PullRequests = ""
-		k.reconcile(t, repo, lin)
+		a.config.PullRequests = ""
+		k.reconcile(t, repo, a)
 		if by["gh"].ctx.Err() == nil || by["repo"].ctx.Err() != nil {
 			t.Errorf("after pull-requests is dropped: gh ended %v, repo ended %v", by["gh"].ctx.Err() != nil, by["repo"].ctx.Err() != nil)
 		}
 	})
 }
 
-// A watcher runs for a pull-requests connection that no tracker adapter
-// runs on: a block that names no tracker, and a connection whose last
-// tracker block went while a block still reads pull requests with it,
-// whose watcher runs on, not restarted.
-func TestPRWatcherRunsWithoutATrackerAdapter(t *testing.T) {
+// A tracker block's connection runs no PR watcher: only a block's
+// pull-requests connection does.
+func TestPRWatcherSetIgnoresATrackerConnection(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		k := newWatcherKit(jam.Connection{ID: "con_gh", Name: "gh", Kind: "github"}, jam.Connection{ID: "con_repo", Name: "repo", Kind: "github"})
+		k := newWatcherKit(jam.Connection{ID: "con_repo", Name: "repo", Kind: "github"})
 		k.stopOnCleanup(t)
-		ak := newAdapterKit()
-		ak.stopOnCleanup(t)
-		both := func(pts ...projectTracker) {
-			t.Helper()
-			ak.reconcile(t, pts...)
-			k.reconcile(t, pts...)
-		}
-		both(prsBlock("pid_a", "con_gh"))
-		if len(ak.s.running) != 0 {
-			t.Fatalf("tracker adapters = %v, want none", ak.s.running)
-		}
-		if p, ok := k.byConn()["gh"]; !ok || !slices.Equal(p.projects(), []ident.ID{"pid_a"}) || p.ctx.Err() != nil {
-			t.Fatalf("gh's watcher = %+v, want running for pid_a", p)
-		}
-
-		repo := githubBlock("pid_r")
-		both(repo, prsBlock("pid_a", "con_repo"))
-		if ak.s.running["con_repo"] == nil {
-			t.Fatal("the repo's tracker adapter didn't start")
-		}
-		started := k.started()
-		both(prsBlock("pid_a", "con_repo"))
-		ak.s.retired.Wait()
-		if _, ok := ak.s.running["con_repo"]; ok {
-			t.Fatal("the repo's tracker adapter runs on with no tracker block")
-		}
-		p := k.byConn()["repo"]
-		if k.started() != started || p.ctx.Err() != nil || !slices.Equal(p.projects(), []ident.ID{"pid_a"}) {
-			t.Fatalf("the repo's watcher = %+v after %d starts (was %d), want running on for pid_a", p, k.started(), started)
+		k.reconcile(t, projectBlock{project: "pid_r", config: jam.ProjectRequisitioner{Role: "impl", Connection: "con_repo", GitHub: &jam.GitHubBlock{Repo: "acme/app"}}})
+		if k.started() != 0 || len(k.opened) != 0 {
+			t.Fatalf("started %d, opened %v; want none", k.started(), k.opened)
 		}
 	})
 }
@@ -229,28 +193,28 @@ func TestPRWatcherSetDrainingBlock(t *testing.T) {
 	})
 }
 
-// A gitlab connection's watcher is opened on its tracker blocks'
-// gitlab.url, else on gitlab.com; a change of that URL reopens it.
+// A gitlab connection's watcher is opened on its blocks' gitlab-url, else
+// on gitlab.com; a change of that URL reopens it.
 func TestPRWatcherSetGitLab(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		k := newWatcherKit(jam.Connection{ID: "con_gl", Name: "gl", Kind: "gitlab"}, jam.Connection{ID: "con_gl2", Name: "gl2", Kind: "gitlab"})
 		k.stopOnCleanup(t)
-		board := projectTracker{project: "pid_b", conn: jam.Connection{ID: "con_gl", Name: "gl", Kind: "gitlab"},
-			config: jam.ProjectRequisitioner{Role: "impl", Connection: "con_gl", GitLab: &kit.GitLabTracker{URL: "https://gitlab.example.com", Project: "acme/board"}}, tracker: &fakeTracker{}}
+		board := prsBlock("pid_b", "con_gl")
+		board.config.GitLabURL = "https://gitlab.example.com"
 		k.reconcile(t, board, prsBlock("pid_a", "con_gl2"))
 		by := k.byConn()
-		if r, ok := by["gl"].prs.(mrReader); !ok || r.WebURL() != "https://gitlab.example.com" || !slices.Equal(by["gl"].projects(), []ident.ID{"pid_b"}) {
-			t.Errorf("the GitLab tracker's watcher = %+v, want a client on its gitlab.url", by["gl"])
+		if r, ok := by["gl"].prs.(mrReader); !ok || r.WebURL() != "https://gitlab.example.com" || k.urls["gl"] != "https://gitlab.example.com" || !slices.Equal(by["gl"].projects(), []ident.ID{"pid_b"}) {
+			t.Errorf("gl's watcher = %+v, opened on %q; want a client on its block's gitlab-url", by["gl"], k.urls["gl"])
 		}
 		if r, ok := by["gl2"].prs.(mrReader); !ok || r.WebURL() != "https://gitlab.com" || k.urls["gl2"] != "" {
 			t.Errorf("gl2's client = %T, opened on %q; want a merge request reader on gitlab.com", by["gl2"].prs, k.urls["gl2"])
 		}
-		// A GitLab tracker block on gl2 gives it its gitlab.url: reopened.
-		other := board
-		other.project, other.conn, other.config.Connection = "pid_c", jam.Connection{ID: "con_gl2", Name: "gl2", Kind: "gitlab"}, "con_gl2"
+		// A block on gl2 that names its gitlab-url: reopened on it.
+		other := prsBlock("pid_c", "con_gl2")
+		other.config.GitLabURL = "https://gitlab.example.com"
 		k.reconcile(t, board, prsBlock("pid_a", "con_gl2"), other)
 		if k.urls["gl2"] != "https://gitlab.example.com" || by["gl2"].ctx.Err() == nil {
-			t.Errorf("gl2 opened on %q, first ended %v; want reopened on its tracker block's gitlab.url", k.urls["gl2"], by["gl2"].ctx.Err() != nil)
+			t.Errorf("gl2 opened on %q, first ended %v; want reopened on the block's gitlab-url", k.urls["gl2"], by["gl2"].ctx.Err() != nil)
 		}
 		if p := k.byConn()["gl2"]; !slices.Equal(p.projects(), []ident.ID{"pid_a", "pid_c"}) {
 			t.Errorf("gl2's projects = %v", p.projects())
@@ -276,7 +240,7 @@ func TestPRWatcherSetRefusals(t *testing.T) {
 			}
 			return nil
 		}
-		if err := k.s.reconcile(t.Context(), []projectTracker{prsBlock("pid_a", "con_gh")}); !errors.Is(err, hookErr) {
+		if err := k.s.reconcile(t.Context(), []projectBlock{prsBlock("pid_a", "con_gh")}); !errors.Is(err, hookErr) {
 			t.Fatalf("reconcile = %v, want the webhook-cred's error", err)
 		}
 		if k.started() != 0 || len(k.opened) != 0 {
@@ -290,14 +254,13 @@ func TestPRWatcherSetRefusals(t *testing.T) {
 	})
 }
 
-// A pull-requests connection with no tracker takes its webhooks on Jam's
-// own route, and its signals nudge its watcher: a review read at once, not
+// A pull-requests connection takes its webhooks on Jam's own route, and its signals nudge its watcher: a review read at once, not
 // at the next poll.
-func TestPRWatcherWebhookWithoutATracker(t *testing.T) {
+func TestPRWatcherWebhook(t *testing.T) {
 	k := newPRKit(t)
 	r := &countingReader{pullReader: k.w.gh}
 	bus := memBus(t)
-	lookup := newTrackerLookup(nil, 10*time.Minute)
+	signals := newConnSignals()
 	conn := jam.Connection{ID: "con_ghacme", Name: "gh-acme", Kind: "github", WebhookCred: "gh-acme-hook", Status: jam.StatusLive}
 	secrets := map[string]string{"gh-acme-hook": "s3cret"}
 	ws := newPRWatcherSet(nil, nil)
@@ -307,25 +270,25 @@ func TestPRWatcherWebhookWithoutATracker(t *testing.T) {
 			return s, nil
 		}
 		return "", errors.New("no such secret")
-	}, lookup, slog.New(slog.DiscardHandler))
+	}, signals, slog.New(slog.DiscardHandler))
 	ws.open = func(jam.Connection, string) (prReader, error) { return r, nil }
-	watchers := prWatchers(k.units, k.st, k.dir, k.ic, bus, lookup.health, 10*time.Minute, nil)
+	watchers := prWatchers(k.units, k.st, k.dir, k.ic, bus, signals.health, 10*time.Minute, nil)
 	ws.watcher = func(c jam.Connection, gate *codehost.Gate, prs prReader, projects func() []ident.ID, poll func() time.Duration) loopRunner {
 		w := watchers(c, gate, prs, projects, func() time.Duration { return time.Hour }).(*prWatcher)
 		w.settle = 20 * time.Millisecond
 		return w
 	}
 	acme := prsBlock(string(k.acme), conn.ID)
-	if err := ws.reconcile(t.Context(), []projectTracker{acme}); err != nil {
+	if err := ws.reconcile(t.Context(), []projectBlock{acme}); err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = ws.reconcile(context.Background(), nil) }()
 	waitFor(t, func() bool { return len(k.events()) == 1 }) // the first poll, which records the title
 
 	names := func(name string) (ident.ID, bool) { return conn.ID, name == conn.Name }
-	hooks := trackerHooks(lookup, names, bus, "local", slog.New(slog.DiscardHandler))
+	hooks := trackerHooks(signals, names, bus, "local", slog.New(slog.DiscardHandler))
 	f := &hookFixture{handler: withTrackerHooks(http.NotFoundHandler(), hooks)}
-	k.gh.AddReview(trackertest.GHReview{ID: 500, Pull: 5, State: "APPROVED", User: trackertest.GHUser{Login: "ann", ID: 7}})
+	k.gh.AddReview(codehosttest.GHReview{ID: 500, Pull: 5, State: "APPROVED", User: codehosttest.GHUser{Login: "ann", ID: 7}})
 	body := `{"action":"submitted","pull_request":{"number":5,"state":"open","head":{"ref":"x","sha":"abc1234"}},"review":{"state":"approved","submitted_at":"2026-12-28T10:00:00Z"},"repository":{"full_name":"acme/app"}}`
 	if code := f.post(trackerHooksPrefix+"gh-acme", body, ghHeaders("wrong", "pull_request_review", body)); code != http.StatusUnauthorized {
 		t.Fatalf("a bad signature = %d, want 401", code)
@@ -337,19 +300,4 @@ func TestPRWatcherWebhookWithoutATracker(t *testing.T) {
 	if n := r.total(); n != 2 {
 		t.Fatalf("reads = %v, want the first poll and the signal's", r.reads)
 	}
-}
-
-// A block that names no tracker reads its gitlab pull-requests connection
-// on its gitlab-url.
-func TestPRWatcherSetGitLabURL(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		k := newWatcherKit(jam.Connection{ID: "con_gl", Name: "gl", Kind: "gitlab"})
-		k.stopOnCleanup(t)
-		pt := prsBlock("pid_a", "con_gl")
-		pt.config.GitLabURL = "https://gitlab.example.com"
-		k.reconcile(t, pt)
-		if r, ok := k.byConn()["gl"].prs.(mrReader); !ok || r.WebURL() != "https://gitlab.example.com" || k.urls["gl"] != "https://gitlab.example.com" {
-			t.Errorf("gl's client = %T, opened on %q; want one on the block's gitlab-url", k.byConn()["gl"].prs, k.urls["gl"])
-		}
-	})
 }

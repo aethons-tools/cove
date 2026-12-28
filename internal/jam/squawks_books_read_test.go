@@ -136,12 +136,11 @@ func TestBookReaderRoutes(t *testing.T) {
 func TestSquawksRoutesBooks(t *testing.T) {
 	f := newSqFixture(t)
 	store := books.NewMem(anchors.StripMarks)
-	pg, probs := tree.FromMarkdown("help", "a.md", "# A\n", &tree.Counter{}, nil)
+	pg, probs := tree.FromMarkdown("help", "# A\n", &tree.Counter{}, nil)
 	if pg == nil || len(probs) > 0 {
 		t.Fatal(probs)
 	}
-	pg.Label = "help/a"
-	bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help", Label: "help/", Nav: []books.NavEntry{{Page: pg.ID, Title: "A"}}}}
+	bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help", Nav: []books.NavEntry{{Page: pg.ID, Title: "A"}}}}
 	var reqs []books.TreeRequest
 	for _, id := range []string{"targets", "commit", "uploads"} {
 		reqs = append(reqs, books.TreeRequest{ID: id, Title: id, Changelog: id, State: books.Approved, Version: 1})
@@ -149,7 +148,7 @@ func TestSquawksRoutesBooks(t *testing.T) {
 	if _, err := store.Replace(context.Background(), string(f.project.ID), books.Set{Commit: "c1"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SwitchToTree(context.Background(), string(f.project.ID), bk, []tree.Page{*pg}, nil, reqs); err != nil {
+	if err := store.SwitchToTree(context.Background(), string(f.project.ID), bk, []tree.Page{*pg}, nil, reqs, nil); err != nil {
 		t.Fatal(err)
 	}
 	f.h.SetBooks(&BooksRoutes{

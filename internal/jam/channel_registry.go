@@ -97,8 +97,8 @@ const (
 	BindEgress BindingMode = "egress"
 )
 
-// Binding is a surface a channel is rendered on: a ref (a Linear issue key, a
-// Discord channel id) on a connection.
+// Binding is a surface a channel is rendered on: a ref (a Discord channel
+// id) on a connection.
 type Binding struct {
 	ConnectionID ident.ID    `json:"connection_id"`
 	Ref          string      `json:"ref"`
@@ -368,8 +368,8 @@ func (m *memState) checkBindings(bs []Binding, self ident.ID) error {
 		if err != nil {
 			return err
 		}
-		if !slices.Contains(RoomKinds, c.Kind) {
-			return fmt.Errorf("channel: connection %q is a %s connection; a binding is on one of %v", c.Name, c.Kind, RoomKinds)
+		if !slices.Contains(bindingKinds, c.Kind) {
+			return fmt.Errorf("channel: connection %q is a %s connection; a binding is on one of %v", c.Name, c.Kind, bindingKinds)
 		}
 		if slices.ContainsFunc(bs[:i], func(x Binding) bool { return x.ConnectionID == b.ConnectionID && x.Ref == b.Ref }) {
 			return fmt.Errorf("channel: binding %s on %s given twice", b.Ref, b.ConnectionID)

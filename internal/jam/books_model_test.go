@@ -29,7 +29,7 @@ func newTreeFixtureWith(t *testing.T, requests ...books.TreeRequest) *reqFixture
 	t.Helper()
 	f := newReqFixture(t)
 	f.rq.Trees = f.books
-	pg, probs := tree.FromMarkdown("help", "start.md", treeStart, &tree.Counter{}, nil)
+	pg, probs := tree.FromMarkdown("help", treeStart, &tree.Counter{}, nil)
 	if pg == nil || len(probs) > 0 {
 		t.Fatalf("FromMarkdown: %v", probs)
 	}
@@ -37,32 +37,31 @@ func newTreeFixtureWith(t *testing.T, requests ...books.TreeRequest) *reqFixture
 	if start.ID != treeStartID {
 		t.Fatalf("start's id = %s; want %s", start.ID, treeStartID)
 	}
-	start.Label = "help/start"
-	bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help", Label: "help/", Nav: []books.NavEntry{{Page: start.ID, Title: "Start"}}}}
-	if err := f.books.SwitchToTree(context.Background(), string(f.project.ID), bk, []tree.Page{start}, nil, requests); err != nil {
+	bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help", Nav: []books.NavEntry{{Page: start.ID, Title: "Start"}}}}
+	if err := f.books.SwitchToTree(context.Background(), string(f.project.ID), bk, []tree.Page{start}, nil, requests, nil); err != nil {
 		t.Fatal(err)
 	}
 	return f
 }
 
-// treePage is the stored page at path.
-func (f *reqFixture) treePage(path string) tree.Page {
+// treePage is the stored page id.
+func (f *reqFixture) treePage(id string) tree.Page {
 	f.t.Helper()
 	pgs, err := f.books.TreePages(context.Background(), string(f.project.ID), "help")
 	if err != nil {
 		f.t.Fatal(err)
 	}
 	for _, p := range pgs {
-		if p.Path == path {
+		if p.ID == id {
 			return p
 		}
 	}
-	f.t.Fatalf("no page %s", path)
+	f.t.Fatalf("no page %s", id)
 	return tree.Page{}
 }
 
-// nodeOf is the id of the block of page path whose text is text.
-func (f *reqFixture) nodeOf(path, text string) string {
+// nodeOf is the id of the block of page id whose text is text.
+func (f *reqFixture) nodeOf(id, text string) string {
 	f.t.Helper()
 	var find func(n *tree.Node) string
 	find = func(n *tree.Node) string {
@@ -85,10 +84,10 @@ func (f *reqFixture) nodeOf(path, text string) string {
 		}
 		return ""
 	}
-	if id := find(f.treePage(path).Doc); id != "" {
-		return id
+	if n := find(f.treePage(id).Doc); n != "" {
+		return n
 	}
-	f.t.Fatalf("no block %q in %s", text, path)
+	f.t.Fatalf("no block %q in %s", text, id)
 	return ""
 }
 

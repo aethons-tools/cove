@@ -149,15 +149,14 @@ func TestCredentialsPageOverServeStores(t *testing.T) {
 }
 
 // A credentials: entry nothing else names is required at startup, not
-// unused; the runtime.requisitioner tracker connection's credential and
-// webhook-cred are read once at startup.
+// unused; a linear connection's credential and webhook-cred are no longer
+// read at startup.
 func TestServeCredentialsRequiredAndStartupReads(t *testing.T) {
 	path := writeCredFile(t, "credentials:\n  spare: { value: s }\n  lin-tok: { value: t }\n  lin-hook: { value: h }\n")
 	cfg := serveConfig{
 		SecretStores: []secretstore.Config{{Name: "local", Kind: secretstore.KindFile, Path: path}},
 		Credentials:  map[string]credSpec{"spare": {}},
 	}
-	cfg.Runtime.Requisitioner = &requisitionerConfig{TrackerTokenCred: "lin-tok"}
 	file, err := secretstore.New(cfg.SecretStores[0], secretstore.Deps{Runner: &runner.Fake{}})
 	if err != nil {
 		t.Fatal(err)
@@ -174,8 +173,8 @@ func TestServeCredentialsRequiredAndStartupReads(t *testing.T) {
 		t.Errorf("spare = %+v, want required", cr)
 	}
 	for _, n := range []string{"lin-tok", "lin-hook"} {
-		if !got[n].SinceStart {
-			t.Errorf("%s = %+v, want read at start", n, got[n])
+		if got[n].SinceStart {
+			t.Errorf("%s = %+v, want it not read at start", n, got[n])
 		}
 	}
 }

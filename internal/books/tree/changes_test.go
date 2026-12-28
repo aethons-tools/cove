@@ -7,7 +7,7 @@ import (
 
 func changesBase() Pages {
 	return pagesOf(
-		pg("p1", "status.md", doc(
+		pg("p1", doc(
 			heading("n1", 1, "Status page"),
 			heading("n2", 2, "Statuses"),
 			table("n3", row("n4", header("n13", "State")), row("n14", cell("n15", "Done"))),
@@ -18,7 +18,7 @@ func changesBase() Pages {
 			codeBlock("n9", "sh", "x"),
 			bullets("n10", item("n11", ps("n21", "First")), item("n12", ps("n22", "Second"))),
 		)),
-		pg("p2", "other.md", doc(heading("n30", 1, "Other"))),
+		pg("p2", doc(heading("n30", 1, "Other"))),
 	)
 }
 
@@ -74,7 +74,7 @@ func TestChanges(t *testing.T) {
 		{"text in an item's paragraph", []Edit{chText("p1", "n21", "First!", b)},
 			[]Change{{"p1", "n11", "changed", `reworded item "First!" in the list under Setup`}}},
 		{"new page", []Edit{
-			{Op: OpAddPage, Page: "p9", Book: "arch", Path: "new.md", Label: "arch/new", Content: newDoc},
+			{Op: OpAddPage, Page: "p9", Book: "arch", Content: newDoc},
 			{Op: OpFront, Page: "p9", Field: "summary", Value: strp("S")},
 			{Op: OpFront, Page: "p9", Field: "read_when", Value: strp("R")},
 		}, []Change{{"p9", "", "new-page", `new page Telling agents what they need to know`}}},
@@ -159,9 +159,9 @@ func TestChangesOfStaleEdits(t *testing.T) {
 			Change{"p1", "n97", "removed", `removed a block`}},
 		{"attrs on a gone heading", Edit{Op: OpAttrs, Page: "p1", Node: "n96", Attrs: map[string]any{"level": 3}, Base: "x"},
 			Change{"p1", "n96", "changed", `changed a block: level 3`}},
-		{"add-page with no doc", Edit{Op: OpAddPage, Page: "p9", Book: "arch", Path: "new.md"},
+		{"add-page with no doc", Edit{Op: OpAddPage, Page: "p9", Book: "arch"},
 			Change{"p9", "", "new-page", `new page p9`}},
-		{"add-page with no title", Edit{Op: OpAddPage, Page: "p9", Book: "arch", Path: "new.md", Content: doc(ps("n71", "Body"))},
+		{"add-page with no title", Edit{Op: OpAddPage, Page: "p9", Book: "arch", Content: doc(ps("n71", "Body"))},
 			Change{"p9", "", "new-page", `new page p9`}},
 		{"add-page with no path", Edit{Op: OpAddPage, Page: "p9"},
 			Change{"p9", "", "new-page", `new page p9`}},

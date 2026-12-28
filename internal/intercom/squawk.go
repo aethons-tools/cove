@@ -88,8 +88,8 @@ const (
 )
 
 // Classify is the structural reach rule, correct for every target kind that
-// exists today: actor → Internal, human → External, channel → External (every
-// current channel is a Linear ticket, an external surface). Per-channel
+// exists today: actor → Internal, human → External, channel → External (a
+// channel may be rendered on an external surface, such as Discord). Per-channel
 // internal/external resolution — for a future agent-only channel — is deferred
 // to when such a channel type exists (it will take a directory lookup then).
 func Classify(t Target) Reach {

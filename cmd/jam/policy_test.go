@@ -4,7 +4,6 @@ import (
 	"context"
 	"reflect"
 	"testing"
-	"time"
 
 	"github.com/aethons-tools/cove/internal/allocator"
 	"github.com/aethons-tools/cove/internal/dispatcher"
@@ -82,32 +81,32 @@ func TestRosterPolicy_NoRoleNoFallback(t *testing.T) {
 
 // Without a Requisitioner, the Allocator's policy has no ephemeral fallback (the
 // roster alone decides); with one, the Requisitioner's max-concurrent seeds the
-// fallback for its own (project, role), with an empty project normalized to
-// the default so grants and releases share one stream.
+// fallback for its own (project, role).
 func TestNewRosterPolicy_FallbackOnlyWithRequisitioner(t *testing.T) {
 	st := newPolicyStore(t)
 	if pol, ok := newRosterPolicy(st, nil).Policy(jam.DefaultProject, "worker"); ok {
 		t.Fatalf("no Requisitioner: policy = %+v, want none", pol)
 	}
-	dc := &requisitionerConfig{Role: "worker", MaxConcurrent: 2}
-	p := newRosterPolicy(st, legacyFallback(t, st, dc, resolveRequisitionerProject(st, dc, nil)))
+	mustCreateProject(t, st, jam.DefaultProject)
+	p := newRosterPolicy(st, blockFallback(t, st, jam.DefaultProject, "worker", 2))
 	if pol, ok := p.Policy(jam.DefaultProject, "worker"); !ok || pol.MaxEphemeral != 2 {
 		t.Fatalf("Requisitioner fallback = %+v,%v; want max-ephemeral 2 on %s/worker", pol, ok, jam.DefaultProject)
 	}
 }
 
-// legacyFallback is a requisitionerSet running only the legacy block dc in
-// project, with its role, reconciled: the Allocator's fallback serve builds
-// for it.
-func legacyFallback(t *testing.T, st *jam.MemStore, dc *requisitionerConfig, project string) *requisitionerSet {
+// blockFallback is a requisitionerSet running project's requisitioner
+// block, raising role with max-concurrent max, reconciled: the Allocator's
+// fallback serve builds for it.
+func blockFallback(t *testing.T, st *jam.MemStore, project, role string, max int) *requisitionerSet {
 	t.Helper()
-	if err := st.PutRole(project, jam.Role{Name: dc.Role}); err != nil {
+	if err := st.PutRole(project, jam.Role{Name: role}); err != nil {
 		t.Fatal(err)
 	}
-	lookup := newTrackerLookup(st, time.Minute)
-	s := newRequisitionerSet(st, lookup, nil, nil, nil, nil, nil)
+	if err := st.SetProjectRequisitioner(project, &jam.ProjectRequisitioner{Role: role, MaxConcurrent: max}); err != nil {
+		t.Fatal(err)
+	}
+	s := newRequisitionerSet(st, nil, nil, nil, nil)
 	s.run = func(context.Context, *dispatcher.Units) {}
-	s.legacy = &projectTracker{project: project, config: legacyRequisitioner(dc, "con_1", ""), tracker: &fakeTracker{}}
 	if err := s.reconcile(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -129,24 +128,17 @@ func TestRosterPolicy_StandingNames(t *testing.T) {
 	}
 }
 
-// The Requisitioner's project is resolved to its id at startup (the default
-// one created if missing), so its fallback and its dispatch survive a rename.
+// A Requisitioner's fallback is keyed by its project's id, so it survives
+// a rename.
 func TestRequisitionerProjectByID(t *testing.T) {
 	st := newPolicyStore(t)
-	dc := &requisitionerConfig{Role: "worker", MaxConcurrent: 2}
-	id := resolveRequisitionerProject(st, dc, nil)
-	def, ok := st.GetProject(jam.DefaultProject)
-	if !ok || id != string(def.ID) {
-		t.Fatalf("resolved = %q, default = %+v %v", id, def, ok)
-	}
 	mustCreateProject(t, st, "acme")
-	dc.Project = "acme"
-	id = resolveRequisitionerProject(st, dc, nil)
-	p := newRosterPolicy(st, legacyFallback(t, st, dc, id))
+	acme, _ := st.GetProject("acme")
+	p := newRosterPolicy(st, blockFallback(t, st, "acme", "worker", 2))
 	if err := st.RenameProject("acme", "apex"); err != nil {
 		t.Fatal(err)
 	}
-	for _, ref := range []string{"apex", id} {
+	for _, ref := range []string{"apex", string(acme.ID)} {
 		if pol, ok := p.Policy(ref, "worker"); !ok || pol.MaxEphemeral != 2 {
 			t.Fatalf("fallback after rename via %q = %+v, %v", ref, pol, ok)
 		}

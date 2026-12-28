@@ -15,7 +15,6 @@ import (
 
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/gitsource"
-	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/runner"
 	"github.com/aethons-tools/cove/internal/secret"
 	"github.com/aethons-tools/cove/internal/wakeon"
@@ -291,88 +290,6 @@ func TestServeConfigRejectsRuntimeLauncher(t *testing.T) {
 	}
 }
 
-func TestRuntimeRequisitionerParsed(t *testing.T) {
-	c, err := parseServeConfig([]byte(`
-runtime:
-  requisitioner:
-    role: implementer
-    project: cove
-    max-concurrent: 3
-    poll-interval: 45s
-    wake-poll-interval: 15s
-    wait-max: 24h
-    warm-timeout: 5m
-    escalation-poll-interval: 45s
-    tracker-token-cred: linear-bot
-    linear:
-      team: COV
-      poll-interval: 60s
-      states: { ready: Todo, in-progress: In Progress, in-review: In Review, done: Done, needs-input: Needs Input, blocked: Backlog }
-`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	dc := c.Runtime.Requisitioner
-	if dc == nil {
-		t.Fatal("runtime.requisitioner did not parse")
-	}
-	if dc.Role != "implementer" ||
-		dc.Project != "cove" ||
-		dc.MaxConcurrent != 3 ||
-		dc.PollInterval != "45s" ||
-		dc.WakePollInterval != "15s" ||
-		dc.WaitMax != "24h" ||
-		dc.WarmTimeout != "5m" ||
-		dc.EscalationPollInterval != "45s" {
-		t.Fatalf("Requisitioner config = %+v", dc)
-	}
-	if dc.TrackerTokenCred != "linear-bot" {
-		t.Fatalf("tracker-token-cred = %q", dc.TrackerTokenCred)
-	}
-	if dc.Linear == nil || dc.Linear.Team != "COV" {
-		t.Fatalf("linear.team did not parse: %+v", dc.Linear)
-	}
-	// runtime.requisitioner is a known key (no unknown-key warning).
-	if got := unknownServeKeys([]byte("runtime:\n  requisitioner:\n    role: r\n")); len(got) != 0 {
-		t.Fatalf("unknown keys = %v", got)
-	}
-}
-
-func TestValidateRequisitionerRequiredFields(t *testing.T) {
-	// no Requisitioner block at all → no error.
-	if err := (serveConfig{}).validateRequisitioner(); err != nil {
-		t.Fatalf("nil Requisitioner should not error: %v", err)
-	}
-	base := func() *requisitionerConfig {
-		return &requisitionerConfig{
-			Role:             "implementer",
-			MaxConcurrent:    1,
-			Linear:           &kit.LinearTracker{Team: "COV"},
-			TrackerTokenCred: "linear-bot",
-		}
-	}
-	// all required fields present → ok.
-	c := serveConfig{Credentials: map[string]credSpec{"linear-bot": {}}}
-	c.Runtime.Requisitioner = base()
-	if err := c.validateRequisitioner(); err != nil {
-		t.Fatalf("complete Requisitioner block should not error: %v", err)
-	}
-
-	for field, mutate := range map[string]func(*requisitionerConfig){
-		"role":               func(d *requisitionerConfig) { d.Role = "" },
-		"max-concurrent":     func(d *requisitionerConfig) { d.MaxConcurrent = 0 },
-		"linear":             func(d *requisitionerConfig) { d.Linear = nil },
-		"tracker-token-cred": func(d *requisitionerConfig) { d.TrackerTokenCred = "" },
-	} {
-		bad := serveConfig{Credentials: map[string]credSpec{"linear-bot": {}}}
-		bad.Runtime.Requisitioner = base()
-		mutate(bad.Runtime.Requisitioner)
-		if err := bad.validateRequisitioner(); err == nil {
-			t.Fatalf("missing/invalid %s should error", field)
-		}
-	}
-}
-
 func TestBrowserAuthConfig(t *testing.T) {
 	cfg, err := parseServeConfig([]byte(`
 operator-auth:
@@ -582,8 +499,8 @@ func TestRuntimeWakeParsedAndKnown(t *testing.T) {
 	}
 }
 
-// Each wake-on setting resolves runtime.wake > runtime.requisitioner > the engine
-// default (zero), independently per field.
+// Each wake-on setting resolves runtime.wake > the engine default (zero),
+// independently per field.
 func TestWakeSettingsPrecedence(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -591,12 +508,8 @@ func TestWakeSettingsPrecedence(t *testing.T) {
 		want wakeon.Config
 	}{
 		{"defaults", "runtime: {}\n", wakeon.Config{}},
-		{"Requisitioner fallback", "runtime:\n  requisitioner:\n    wake-poll-interval: 15s\n    wait-max: 24h\n    warm-timeout: 5m\n",
-			wakeon.Config{PollInterval: 15 * time.Second, MaxWait: 24 * time.Hour, WarmTimeout: 5 * time.Minute}},
-		{"wake wins", "runtime:\n  wake:\n    poll-interval: 5s\n    wait-max: 2h\n    warm-timeout: 90s\n  requisitioner:\n    wake-poll-interval: 15s\n    wait-max: 24h\n    warm-timeout: 5m\n",
+		{"wake", "runtime:\n  wake:\n    poll-interval: 5s\n    wait-max: 2h\n    warm-timeout: 90s\n",
 			wakeon.Config{PollInterval: 5 * time.Second, MaxWait: 2 * time.Hour, WarmTimeout: 90 * time.Second}},
-		{"per field", "runtime:\n  wake:\n    wait-max: 2h\n  requisitioner:\n    wake-poll-interval: 15s\n    wait-max: 24h\n",
-			wakeon.Config{PollInterval: 15 * time.Second, MaxWait: 2 * time.Hour}},
 		{"wake only", "runtime:\n  wake:\n    warm-timeout: 90s\n", wakeon.Config{WarmTimeout: 90 * time.Second}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -611,8 +524,7 @@ func TestWakeSettingsPrecedence(t *testing.T) {
 	}
 }
 
-// An invalid runtime.wake duration is a config error (the Requisitioner's legacy
-// fields stay lenient: invalid ⇒ engine default).
+// An invalid runtime.wake duration is a config error.
 func TestValidateWake(t *testing.T) {
 	if err := (serveConfig{}).validateWake(); err != nil {
 		t.Fatalf("unset runtime.wake: %v", err)
@@ -875,58 +787,11 @@ runtime:
 	}
 }
 
-func TestValidateRequisitioner_InlineTrackerTokenRejected(t *testing.T) {
-	cfg, err := parseServeConfig([]byte(`
-credentials:
-  linear-bot:
-runtime:
-  requisitioner:
-    role: worker
-    max-concurrent: 1
-    linear: { team: T }
-    tracker-token: { value: "x" }
-`))
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	if err := cfg.validateRequisitioner(); err == nil {
-		t.Fatal("want error for inline runtime.requisitioner.tracker-token, got nil")
-	}
-}
-
-func TestValidateRequisitioner_CredReferenceOK(t *testing.T) {
-	cfg, err := parseServeConfig([]byte(`
-credentials:
-  linear-bot:
-runtime:
-  requisitioner:
-    role: worker
-    max-concurrent: 1
-    linear: { team: T }
-    tracker-token-cred: linear-bot
-`))
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	if err := cfg.validateRequisitioner(); err != nil {
-		t.Fatalf("tracker-token-cred reference should validate: %v", err)
-	}
-}
-
 func TestValidateDiscord_PoolCredNotAccepted(t *testing.T) {
 	cfg := serveConfig{}
 	cfg.Pool = &poolConfig{CredName: "anthropic-sub"}
 	cfg.Runtime.Discord = &discordConfig{BotTokenCred: "anthropic-sub"}
 	if err := cfg.validateDiscord(); err == nil {
-		t.Fatal("want error: the pool cred is not a demanded credentials: key")
-	}
-}
-
-func TestValidateRequisitioner_PoolCredNotAccepted(t *testing.T) {
-	cfg := serveConfig{}
-	cfg.Pool = &poolConfig{CredName: "anthropic-sub"}
-	cfg.Runtime.Requisitioner = &requisitionerConfig{Role: "w", MaxConcurrent: 1, Linear: &kit.LinearTracker{}, TrackerTokenCred: "anthropic-sub"}
-	if err := cfg.validateRequisitioner(); err == nil {
 		t.Fatal("want error: the pool cred is not a demanded credentials: key")
 	}
 }
@@ -1038,13 +903,12 @@ func TestCredNames(t *testing.T) {
 	}
 }
 
-// The escalation poll interval: runtime.escalation-poll-interval wins over
-// runtime.requisitioner's key (kept for compatibility); neither = default.
+// The escalation poll interval: runtime.escalation-poll-interval, else the
+// default.
 func TestEscalationPollInterval(t *testing.T) {
 	for yml, want := range map[string]time.Duration{
-		"runtime:\n  escalation-poll-interval: 10s\n  requisitioner:\n    escalation-poll-interval: 20s\n": 10 * time.Second,
-		"runtime:\n  requisitioner:\n    escalation-poll-interval: 20s\n":                                  20 * time.Second,
-		"runtime:\n  listen: x\n": 0,
+		"runtime:\n  escalation-poll-interval: 10s\n": 10 * time.Second,
+		"runtime:\n  listen: x\n":                     0,
 	} {
 		cfg, err := parseServeConfig([]byte(yml))
 		if err != nil {
@@ -1380,125 +1244,6 @@ func TestDevSampleConfigValidates(t *testing.T) {
 	}
 	if !c.Runtime.StudioManagers {
 		t.Error("runtime.studio-managers should be true")
-	}
-}
-
-func ghBlock() *kit.GitHubTracker {
-	return &kit.GitHubTracker{Repo: "acme/board", States: kit.StateMap{Ready: "status:ready", InProgress: "status:in-progress",
-		InReview: "status:in-review", NeedsInput: "status:needs-input", Blocked: "status:blocked"}}
-}
-
-func glBlock() *kit.GitLabTracker {
-	return &kit.GitLabTracker{Project: "acme/board", States: kit.StateMap{Ready: "status::ready", InProgress: "status::in-progress",
-		InReview: "status::in-review", NeedsInput: "status::needs-input", Blocked: "status::blocked"}}
-}
-
-func TestValidateRequisitionerTrackerChoice(t *testing.T) {
-	for name, tc := range map[string]struct {
-		mutate func(*requisitionerConfig)
-		want   string // "" = valid
-	}{
-		"github":          {func(d *requisitionerConfig) { d.GitHub = ghBlock() }, ""},
-		"linear":          {func(d *requisitionerConfig) { d.Linear = &kit.LinearTracker{Team: "T"} }, ""},
-		"neither":         {func(d *requisitionerConfig) {}, "runtime.requisitioner: set exactly one of linear, github or gitlab"},
-		"both":            {func(d *requisitionerConfig) { d.Linear, d.GitHub = &kit.LinearTracker{Team: "T"}, ghBlock() }, "runtime.requisitioner: set exactly one of linear, github or gitlab"},
-		"padded repo":     {func(d *requisitionerConfig) { d.GitHub = ghBlock(); d.GitHub.Repo = " acme/board " }, ""}, // checked trimmed, as NewJam uses it
-		"bad repo":        {func(d *requisitionerConfig) { d.GitHub = ghBlock(); d.GitHub.Repo = "acme" }, "runtime.requisitioner.github.repo: github repo must be owner/name"},
-		"dot-dot repo":    {func(d *requisitionerConfig) { d.GitHub = ghBlock(); d.GitHub.Repo = "acme/.." }, "github repo must be owner/name"},
-		"missing state":   {func(d *requisitionerConfig) { d.GitHub = ghBlock(); d.GitHub.States.Blocked = "" }, "runtime.requisitioner.github.states.blocked is required"},
-		"github + legacy": {func(d *requisitionerConfig) { d.GitHub, d.Connection, d.TrackerTokenCred = ghBlock(), "", "gh-bot" }, "tracker-token-cred is Linear-only"},
-		"gitlab":          {func(d *requisitionerConfig) { d.GitLab = glBlock() }, ""},
-		"gitlab nested":   {func(d *requisitionerConfig) { d.GitLab = glBlock(); d.GitLab.Project = "acme/sub/board" }, ""},
-		"gitlab url":      {func(d *requisitionerConfig) { d.GitLab = glBlock(); d.GitLab.URL = "https://gl.example.com" }, ""},
-		"gitlab bad url":  {func(d *requisitionerConfig) { d.GitLab = glBlock(); d.GitLab.URL = "gl.example.com" }, "runtime.requisitioner.gitlab.url"},
-		"gitlab project":  {func(d *requisitionerConfig) { d.GitLab = glBlock(); d.GitLab.Project = "acme" }, "runtime.requisitioner.gitlab.project"},
-		"gitlab dots":     {func(d *requisitionerConfig) { d.GitLab = glBlock(); d.GitLab.Project = "acme/../board" }, "runtime.requisitioner.gitlab.project"},
-		"gitlab state":    {func(d *requisitionerConfig) { d.GitLab = glBlock(); d.GitLab.States.Ready = "" }, "runtime.requisitioner.gitlab.states.ready is required"},
-		"gitlab + legacy": {func(d *requisitionerConfig) { d.GitLab, d.Connection, d.TrackerTokenCred = glBlock(), "", "gh-bot" }, "tracker-token-cred is Linear-only"},
-		"linear + gitlab": {func(d *requisitionerConfig) { d.Linear, d.GitLab = &kit.LinearTracker{Team: "T"}, glBlock() }, "runtime.requisitioner: set exactly one of linear, github or gitlab"},
-		"github + gitlab": {func(d *requisitionerConfig) { d.GitHub, d.GitLab = ghBlock(), glBlock() }, "runtime.requisitioner: set exactly one of linear, github or gitlab"},
-		"all three": {func(d *requisitionerConfig) {
-			d.Linear, d.GitHub, d.GitLab = &kit.LinearTracker{Team: "T"}, ghBlock(), glBlock()
-		}, "runtime.requisitioner: set exactly one of linear, github or gitlab"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			c := serveConfig{Credentials: map[string]credSpec{"gh-bot": {}}}
-			c.Runtime.Requisitioner = &requisitionerConfig{Role: "w", MaxConcurrent: 1, Connection: "gh-acme"}
-			tc.mutate(c.Runtime.Requisitioner)
-			err := c.validateRequisitioner()
-			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
-				t.Fatalf("validate = %v; want %q", err, tc.want)
-			}
-			if strings.HasPrefix(tc.want, "runtime.requisitioner: ") && err.Error() != tc.want {
-				t.Fatalf("validate = %q; want exactly %q", err, tc.want)
-			}
-		})
-	}
-}
-
-func TestParseRequisitionerGitHubBlock(t *testing.T) {
-	cfg, err := parseServeConfig([]byte(`
-runtime:
-  requisitioner:
-    role: worker
-    max-concurrent: 1
-    connection: gh-acme
-    github:
-      repo: acme/board
-      poll-interval: 2m
-      dispatch-label-prefix: "go:"
-      states: { ready: "status:ready", in-progress: "status:in-progress", in-review: "status:in-review", needs-input: "status:needs-input", blocked: "status:blocked" }
-`))
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	d := cfg.Runtime.Requisitioner
-	if d.GitHub == nil || d.GitHub.Repo != "acme/board" || d.GitHub.DispatchLabelPrefix != "go:" || d.trackerKind() != "github" || d.pollInterval() != "2m" {
-		t.Fatalf("github block = %+v", d.GitHub)
-	}
-	if err := cfg.validateRequisitioner(); err != nil {
-		t.Fatalf("validate: %v", err)
-	}
-	d.PollInterval = "45s"
-	if d.pollInterval() != "45s" {
-		t.Fatal("requisitioner poll-interval wins over the tracker block's")
-	}
-}
-
-func TestParseRequisitionerGitLabBlock(t *testing.T) {
-	cfg, err := parseServeConfig([]byte(`
-runtime:
-  requisitioner:
-    role: worker
-    max-concurrent: 1
-    connection: gl-acme
-    gitlab:
-      project: acme/sub/board
-      dispatch-label-prefix: "go:"
-      states: { ready: "status::ready", in-progress: "status::in-progress", in-review: "status::in-review", needs-input: "status::needs-input", blocked: "status::blocked" }
-`))
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	d := cfg.Runtime.Requisitioner
-	if d.GitLab == nil || d.GitLab.Project != "acme/sub/board" || d.GitLab.BaseURL() != "https://gitlab.com" || d.trackerKind() != "gitlab" {
-		t.Fatalf("gitlab block = %+v", d.GitLab)
-	}
-	if err := cfg.validateRequisitioner(); err != nil {
-		t.Fatalf("validate: %v", err)
-	}
-}
-
-// F10: a Linear requisitioner keeps its effective poll interval — its own
-// poll-interval only; linear.poll-interval stays unhonoured.
-func TestPollIntervalLinearUnchanged(t *testing.T) {
-	d := &requisitionerConfig{Linear: &kit.LinearTracker{Team: "T", PollInterval: "5m"}}
-	if d.trackerKind() != "linear" || d.pollInterval() != "" {
-		t.Fatalf("linear: kind %q, poll %q; want linear and the Requisitioner default", d.trackerKind(), d.pollInterval())
-	}
-	d.PollInterval = "45s"
-	if d.pollInterval() != "45s" {
-		t.Fatalf("linear with its own poll-interval = %q", d.pollInterval())
 	}
 }
 

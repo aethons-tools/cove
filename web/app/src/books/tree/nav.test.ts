@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 import type { TreeBook, TreePageEntry } from "../../api/types";
 import { canMove, liveNav, movedNav, navFolders, placeOf, requestNav, treeNav, withEntry } from "./nav";
 
-const page = (id: string, path: string, title: string, book = "help"): TreePageEntry => ({ id, book, path, label: path, title });
-const pages = [page("p1", "start.md", "Start"), page("p2", "usage/books.md", "Usage books"), page("p3", "stray.md", "Stray"), page("p4", "a.md", "Aaa"), page("px", "x.md", "Other book", "arch")];
-const book = (nav: TreeBook["nav"]): TreeBook => ({ folder: "help", name: "help", title: "Help", label: "", nav, public: true });
+const page = (id: string, title: string, book = "help"): TreePageEntry => ({ id, book, title });
+const pages = [page("p1", "Start"), page("p2", "Usage books"), page("p3", "Stray"), page("p4", "Aaa"), page("px", "Other book", "arch")];
+const book = (nav: TreeBook["nav"]): TreeBook => ({ folder: "help", name: "help", title: "Help", nav, public: true });
 
 describe("treeNav", () => {
   it("lists nav entries by page id, headings without one, and the rest under other, by title", () => {

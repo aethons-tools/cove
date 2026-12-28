@@ -48,9 +48,9 @@ function Manual({ brand }: { brand?: string }): ReactNode {
   const model = useMemo(() => {
     if (!data) return undefined;
     const book = data.book.folder;
-    const pages = data.pages.map((p): TreePage => ({ ...p, book, path: "", label: "" }));
-    const entries = pages.map((p) => ({ id: p.id, book, path: p.id, label: "", title: p.title }));
-    const { navs, other } = treeNav({ ...data.book, label: "" }, entries, new Map());
+    const pages = data.pages.map((p): TreePage => ({ ...p, book }));
+    const entries = pages.map((p) => ({ id: p.id, book, title: p.title }));
+    const { navs, other } = treeNav(data.book, entries, new Map());
     const start = firstPage(navs.flat()) ?? entries[0]?.id;
     const byID = new Map(pages.map((p) => [p.id, p]));
     const hrefOf = (id: string) => {

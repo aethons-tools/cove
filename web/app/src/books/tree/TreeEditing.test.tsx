@@ -79,7 +79,7 @@ describe("editing a spec on a tree project", () => {
     const body = posted[0]!.body as BookRequestEdit;
     expect(body).toMatchObject({ version: 3, ops: [] });
     expect(body.pages).toHaveLength(1);
-    expect(body.pages![0]).toMatchObject({ id: "p2", book: "help", path: "start.md" });
+    expect(body.pages![0]).toMatchObject({ id: "p2", book: "help" });
     const doc = body.pages![0]!.doc;
     const rows = (d: TreeNode) => d.content!.find((n) => n.type === "table")!.content!;
     expect(rows(doc).map((r) => r.attrs?.id)).toEqual(["n5", "n6", "n7", undefined]);
@@ -393,7 +393,7 @@ describe("editing a spec on a tree project", () => {
       answer: (_, body) => {
         // The page added shows in the view, as the request's.
         const op = body.ops[0];
-        if (op?.op === "add-page") view.requests[0]!.added.push({ id: `p${10 + posted.length}`, book: "help", path: `p${10 + posted.length}.md`, label: "", title: "Books" });
+        if (op?.op === "add-page") view.requests[0]!.added.push({ id: `p${10 + posted.length}`, book: "help", title: "Books" });
         return undefined;
       },
     });

@@ -197,13 +197,13 @@ func TestBooksSwitchHoldsTheLock(t *testing.T) {
 	}
 }
 
-// A conversion the store would refuse (here a label ValidateTree refuses)
+// A conversion the store would refuse (here a folder ValidateTree refuses)
 // is an error problem in the dry run, and the apply is ErrSwitchProblems.
 func TestBooksSwitchInvalidTree(t *testing.T) {
 	f := newSwitchFixture(t, switchReq)
 	ctx := context.Background()
 	set := books.Set{Commit: c1, Books: []books.BookFiles{{
-		Book:  books.Book{Name: "help", Folder: "help", Label: "help", Config: []byte("name: help\ntitle: Help\n")},
+		Book:  books.Book{Name: "help", Folder: `help\more`, Label: "help/", Config: []byte("name: help\ntitle: Help\n")},
 		Files: []books.File{{Path: "start.md", Data: []byte(reqStart)}},
 	}}}
 	if _, err := f.books.Replace(ctx, string(f.project.ID), set); err != nil {
@@ -261,8 +261,8 @@ type cancelAfterSwitchTrees struct {
 	cancel context.CancelFunc
 }
 
-func (c cancelAfterSwitchTrees) SwitchToTree(ctx context.Context, project string, bs []books.TreeBook, pages []tree.Page, files []books.File, requests []books.TreeRequest) error {
-	err := c.TreeStore.SwitchToTree(ctx, project, bs, pages, files, requests)
+func (c cancelAfterSwitchTrees) SwitchToTree(ctx context.Context, project string, bs []books.TreeBook, pages []tree.Page, files []books.File, requests []books.TreeRequest, aliases []books.PageAlias) error {
+	err := c.TreeStore.SwitchToTree(ctx, project, bs, pages, files, requests, aliases)
 	c.cancel()
 	return err
 }

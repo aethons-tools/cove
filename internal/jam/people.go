@@ -13,20 +13,22 @@ import (
 // of "humans" (intercom 1a-3e).
 
 // Member is a live user who is a member of a project: their per-project
-// delivery addresses, the @-handles of their accounts on the tracker
-// connections, and the Discord user id of their discord account.
+// delivery addresses, their logins on the code hosts (the handles of their
+// github and gitlab accounts), and the Discord user id of their discord
+// account.
 type Member struct {
 	User       User
 	Delivery   []DeliveryProfile
-	Handle     string            // their @-handle on the store's TrackerConnection; "" = none
-	Handles    map[string]string // tracker kind → their @-handle on that kind's connection
+	Handle     string            // their code host login: on the project's tracker's kind, else github's, else gitlab's; "" = none
+	Handles    map[string]string // code host kind → their login on that kind's connection
 	DiscordUID string            // their discord account's user id; "" = unbound
 }
 
-// HandleOn is the member's @-handle on the tracker of kind ("" = none).
-// The relay mentions people on the tracker serve resolved with it: a
-// GitHub-tracked Jam's mention is the github login, whatever linear handle
-// the member also holds.
+// handleKinds are the connection kinds a member's handle (their login) is
+// on: the code hosts.
+var handleKinds = []string{"github", "gitlab"}
+
+// HandleOn is the member's login on the code host of kind ("" = none).
 func (m Member) HandleOn(kind string) string { return m.Handles[kind] }
 
 // Inbox is the member's address on service (for "discord", the inbox channel
@@ -65,7 +67,7 @@ func MemberOf(store Store, project, user ident.ID) (Member, bool) {
 	}
 	ms, _ := store.GetMembership(project, user)
 	m := Member{User: u, Delivery: slices.Clone(ms.Delivery)}
-	for _, kind := range TrackerKinds { // a github handle is a login
+	for _, kind := range handleKinds {
 		if a, ok := linkedAccount(store, kind, user, func(a Account) bool { return a.Handle != "" }); ok {
 			if m.Handles == nil {
 				m.Handles = map[string]string{}
@@ -75,6 +77,8 @@ func MemberOf(store Store, project, user ident.ID) (Member, bool) {
 	}
 	if c, ok := ProjectTracker(store, project); ok {
 		m.Handle = m.HandleOn(c.Kind)
+	} else {
+		m.Handle = cmp.Or(m.HandleOn("github"), m.HandleOn("gitlab"))
 	}
 	if a, ok := linkedAccount(store, "discord", user, func(a Account) bool { return a.ServiceUID != "" }); ok {
 		m.DiscordUID = a.ServiceUID
@@ -247,8 +251,8 @@ func AddPerson(store Store, project string, h Human) error {
 	if err := store.PutMembership(ms); err != nil {
 		return err
 	}
-	if h.Handle != "" { // on the project's tracker's kind; with no tracker connection yet, linear's (created)
-		kind := "linear"
+	if h.Handle != "" { // on the project's tracker's kind (a linear handle is no member's handle), else github's: a login (created)
+		kind := "github"
 		if c, ok := ProjectTracker(store, p.ID); ok {
 			kind = c.Kind
 		}

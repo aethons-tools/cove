@@ -20,15 +20,14 @@ import (
 	"github.com/aethons-tools/cove/internal/ticketkey"
 )
 
-// CacheTTL is how long a ticket check or a book site's page index is
-// reused.
+// CacheTTL is how long what GitHub says a number is, or a book site's
+// page index, is reused.
 const CacheTTL = 10 * time.Minute
 
 // The services' default API endpoints.
 const (
 	DefaultGitHubAPI = "https://api.github.com"
 	DefaultGitHubWeb = "https://github.com"
-	DefaultLinearAPI = "https://api.linear.app/graphql"
 )
 
 // maxBody bounds a response body read (a book site's page index is the
@@ -41,7 +40,7 @@ type CredResolver interface {
 }
 
 // Resolver is Jam's part of the duty: it checks references, builds their
-// URLs from a link map and checks their targets. Its ticket checks and
+// URLs from a link map and checks their targets. Its number checks and
 // page indexes are cached for CacheTTL. Creds is required.
 type Resolver struct {
 	Creds CredResolver
@@ -49,7 +48,7 @@ type Resolver struct {
 	Now   func() time.Time // nil = time.Now
 	// The services' endpoints ("" = the Default*); tests point them at a
 	// fake.
-	GitHubAPI, GitHubWeb, LinearAPI string
+	GitHubAPI, GitHubWeb string
 
 	mu    sync.Mutex
 	cache map[string]cached
@@ -134,74 +133,46 @@ func safeURL(u string) string {
 
 // ---- tickets and pull requests ----
 
-var (
-	linearKey = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]*-[0-9]+$`)
-	bareKey   = regexp.MustCompile(`^#([0-9]+)$`)
-)
+var bareKey = regexp.MustCompile(`^#([0-9]+)$`)
 
-// number resolves a ticket or a pull request. In a cut-over project (the
-// map's Unit), a ticket is a unit of the project in Jam's own records, by
-// its key; else a GitHub number (#N or owner/name#N) is whichever GitHub
-// says it is (number's issue), and a Linear or GitLab key is a ticket on
-// the project's tracker.
+// number resolves a ticket or a pull request: a ticket is a unit of the
+// project in Jam's own records (the map's Unit), by its key; a GitHub
+// number (#N or owner/name#N) is a pull request when GitHub says it is
+// one (number's issue), and never a ticket.
 func (msg *message) number(ctx context.Context, ref Ref) (string, error) {
 	if ref.Kind == KindTicket && msg.m.Unit != nil {
 		if p, ok := msg.m.Unit(ref.Key); ok {
 			return p, nil
 		}
 	}
-	t := msg.m.Tracker
-	if repo, n, ok := msg.githubNumber(ref.Key); ok {
-		is, err := msg.issue(ctx, repo, n)
-		if err != nil {
-			return "", err
-		}
-		if is.PR || t != nil && t.Kind == "github" && strings.EqualFold(repo.Name, t.Repo) {
-			return is.URL, nil
-		}
-		return "", errNotFound // an issue outside the tracker
-	}
-	if ref.Kind != KindTicket || t == nil {
+	repo, n, ok := msg.githubNumber(ref.Key)
+	if !ok {
 		return "", errNotFound
 	}
-	switch t.Kind {
-	case "linear":
-		if linearKey.MatchString(ref.Key) {
-			return msg.r.linearIssue(ctx, *t, strings.ToUpper(ref.Key))
-		}
-	case "gitlab":
-		if project, iid, err := ticketkey.ParseGitLab(ref.Key); err == nil && strings.EqualFold(project, t.Repo) {
-			return msg.r.gitlabIssue(ctx, *t, project, iid)
-		}
+	is, err := msg.issue(ctx, repo, n)
+	if err != nil {
+		return "", err
 	}
-	return "", errNotFound
+	if !is.PR {
+		return "", errNotFound // an issue: a unit is never written as #N
+	}
+	return is.URL, nil
 }
 
 // githubNumber is the repo and number a GitHub number reference names: a
-// bare #N is on the tracker's repo in a GitHub-tracked project, else the
-// first of repos:; owner/name#N must be one of those repos. ok=false: not
-// a GitHub number, or on a repo outside the project.
+// bare #N is on the first of repos:; owner/name#N must be one of them.
+// ok=false: not a GitHub number, or on a repo outside the project.
 func (msg *message) githubNumber(key string) (Repo, int, bool) {
-	t := msg.m.Tracker
 	if b := bareKey.FindStringSubmatch(key); b != nil {
 		n, err := strconv.Atoi(b[1])
-		if err != nil || n < 1 {
+		if err != nil || n < 1 || len(msg.m.Repos) == 0 {
 			return Repo{}, 0, false
 		}
-		switch {
-		case t != nil && t.Kind == "github":
-			return msg.repo(t.Repo), n, true
-		case len(msg.m.Repos) > 0:
-			return msg.m.Repos[0], n, true
-		}
-		return Repo{}, 0, false
+		return msg.m.Repos[0], n, true
 	}
 	name, n, err := ticketkey.ParseGitHub(key)
 	if err != nil {
 		return Repo{}, 0, false
-	}
-	if t != nil && t.Kind == "github" && strings.EqualFold(name, t.Repo) {
-		return msg.repo(t.Repo), n, true
 	}
 	for _, r := range msg.m.Repos {
 		if strings.EqualFold(r.Name, name) {
@@ -209,17 +180,6 @@ func (msg *message) githubNumber(key string) (Repo, int, bool) {
 		}
 	}
 	return Repo{}, 0, false
-}
-
-// repo is the project's repo name with the credential to ask it with: its
-// repos: entry's, else (the tracker's repo) the tracker's.
-func (msg *message) repo(name string) Repo {
-	for _, r := range msg.m.Repos {
-		if strings.EqualFold(r.Name, name) {
-			return r
-		}
-	}
-	return Repo{Name: name, Cred: msg.m.Tracker.Cred}
 }
 
 // issueInfo is what GitHub says a number is.
@@ -258,53 +218,6 @@ func (r *Resolver) pullHead(ctx context.Context, repo Repo, n int) (string, erro
 		return "", errNotFound
 	}
 	return pr.Head.SHA, nil
-}
-
-func (r *Resolver) linearIssue(ctx context.Context, t Tracker, key string) (string, error) {
-	return cachedCall(r, "linear:"+t.Cred+":"+key, func() (string, error) {
-		tok, err := r.Creds.Resolve(t.Cred)
-		if err != nil {
-			return "", err
-		}
-		body, _ := json.Marshal(map[string]any{ // strings always encode
-			"query":     `query($id: String!) { issue(id: $id) { url } }`,
-			"variables": map[string]string{"id": key},
-		})
-		var out struct {
-			Data struct {
-				Issue *struct {
-					URL string `json:"url"`
-				} `json:"issue"`
-			} `json:"data"`
-		}
-		if err := r.do(ctx, http.MethodPost, or(r.LinearAPI, DefaultLinearAPI), tok, body, &out); err != nil {
-			return "", err
-		}
-		if out.Data.Issue == nil || out.Data.Issue.URL == "" {
-			return "", errNotFound // Linear answers an unknown key with an error and no issue
-		}
-		return out.Data.Issue.URL, nil
-	})
-}
-
-func (r *Resolver) gitlabIssue(ctx context.Context, t Tracker, project string, iid int) (string, error) {
-	return cachedCall(r, "gitlab:"+t.BaseURL+":"+project+"#"+strconv.Itoa(iid), func() (string, error) {
-		tok, err := r.Creds.Resolve(t.Cred)
-		if err != nil {
-			return "", err
-		}
-		u := strings.TrimRight(t.BaseURL, "/") + "/api/v4/projects/" + url.PathEscape(project) + "/issues/" + strconv.Itoa(iid)
-		var is struct {
-			WebURL string `json:"web_url"`
-		}
-		if err := r.do(ctx, http.MethodGet, u, "Bearer "+tok, nil, &is); err != nil {
-			return "", err
-		}
-		if is.WebURL == "" {
-			return "", errNotFound
-		}
-		return is.WebURL, nil
-	})
 }
 
 // ---- code ----
@@ -671,21 +584,18 @@ func (r *Resolver) github(ctx context.Context, repo Repo, path string, out any) 
 		method = http.MethodHead
 	}
 	u := strings.TrimRight(or(r.GitHubAPI, DefaultGitHubAPI), "/") + "/repos/" + repo.Name + path
-	return r.do(ctx, method, u, "Bearer "+tok, nil, out)
+	return r.do(ctx, method, u, "Bearer "+tok, out)
 }
 
 // do makes one request; a 404, 410 or 422 is errNotFound (GitHub answers
 // 422 for a commit it doesn't have).
-func (r *Resolver) do(ctx context.Context, method, u, auth string, body []byte, out any) error {
-	req, err := http.NewRequestWithContext(ctx, method, u, bytes.NewReader(body))
+func (r *Resolver) do(ctx context.Context, method, u, auth string, out any) error {
+	req, err := http.NewRequestWithContext(ctx, method, u, nil)
 	if err != nil {
 		return errNotFound
 	}
 	req.Header.Set("Authorization", auth)
 	req.Header.Set("Accept", "application/json")
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
 	resp, err := r.http().Do(req)
 	if err != nil {
 		return err

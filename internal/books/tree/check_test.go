@@ -8,7 +8,7 @@ import (
 )
 
 func ckBase() Pages {
-	return pagesOf(pg("p1", "a.md", doc(
+	return pagesOf(pg("p1", doc(
 		heading("n1", 1, "Title"),
 		ps("n2", "the red fox"),
 		ps("n3", "other"),
@@ -42,24 +42,6 @@ func TestCheckClean(t *testing.T) {
 		if !reflect.DeepEqual(states[id], want) {
 			t.Errorf("state %s = %+v, want %+v", id, states[id], want)
 		}
-	}
-}
-
-// A request stored with a move-page, from before a page's place was its
-// nav, stays ready: Apply skips the move-page, the reword beside it on the
-// same page applies, and the change list has no line for it.
-func TestCheckStoredMovePage(t *testing.T) {
-	edits := []Edit{ckText("n2", "the red fox", "the blue fox"), {Op: OpMovePage, Page: "p1", Book: "arch", Path: "guides/a.md"}}
-	probs, states := Check(ckBase(), []RequestEdits{{ID: "A", Edits: edits}})
-	if len(probs) != 0 || !states["A"].Ready {
-		t.Fatalf("problems %v, state %+v; want none and ready", probs, states["A"])
-	}
-	got, aprobs := Apply(ckBase(), edits)
-	if len(aprobs) != 0 || got["p1"].Path != "a.md" || got["p1"].Doc.Content[1].Content[0].Text != "the blue fox" {
-		t.Errorf("Apply = %+v, %v; want the reword, the path kept", got["p1"], aprobs)
-	}
-	if cs := Changes(ckBase(), edits); len(cs) != 1 || cs[0].Node != "n2" {
-		t.Errorf("Changes = %+v; want the reword's line only", cs)
 	}
 }
 
@@ -124,7 +106,6 @@ func TestCheckStaleAndNotAfter(t *testing.T) {
 func TestCheckBadEdits(t *testing.T) {
 	big := base64.StdEncoding.EncodeToString(make([]byte, MaxFileSize+1))
 	one := "x"
-	newDoc := doc(heading("n20", 1, "T"))
 	cases := []struct {
 		name string
 		edit Edit
@@ -136,10 +117,9 @@ func TestCheckBadEdits(t *testing.T) {
 		{"add-file too big", Edit{Op: OpAddFile, Path: "a.png", Data: big}},
 		{"attrs no keys", Edit{Op: OpAttrs, Page: "p1", Node: "n1"}},
 		{"front no field", Edit{Op: OpFront, Page: "p1", Value: &one}},
-		{"add-page no .md", Edit{Op: OpAddPage, Page: "p9", Book: "arch", Path: "new.txt", Content: newDoc}},
 		{"text null run", Edit{Op: OpText, Page: "p1", Node: "n2", Was: []*Node{txt("the red fox")}, Now: []*Node{nil}, Base: hashRuns([]*Node{txt("the red fox")})}},
 		{"insert null child", Edit{Op: OpInsert, Page: "p1", Content: blockOf("n9", TypeBlockquote, nil, nil)}},
-		{"add-page null child", Edit{Op: OpAddPage, Page: "p9", Book: "arch", Path: "new.md", Content: doc(heading("n20", 1, "T"), nil)}},
+		{"add-page null child", Edit{Op: OpAddPage, Page: "p9", Book: "arch", Content: doc(heading("n20", 1, "T"), nil)}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -173,7 +153,7 @@ func TestCheckBadEdits(t *testing.T) {
 // An edit is checked on the goal its request is written on: one that leans
 // on what a request it is after does is not malformed.
 func TestCheckBadEditsOnTheAfterGoal(t *testing.T) {
-	base := pagesOf(pg("p1", "a.md", doc(
+	base := pagesOf(pg("p1", doc(
 		heading("n1", 1, "Title"),
 		blockOf("n3", TypeBlockquote, nil, blockOf("n5", TypeBlockquote, nil, ps("n6", "x"))),
 		ps("n7", "seven"),

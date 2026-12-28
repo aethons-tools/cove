@@ -10,8 +10,8 @@ import (
 // on their docs.
 func matched(t *testing.T, base, goal string) (b, g *tree.Page, relabel map[string]string) {
 	t.Helper()
-	b, _ = tree.FromMarkdown("help", "a.md", base, &tree.Counter{}, nil)
-	g, _ = tree.FromMarkdown("help", "a.md", goal, &tree.Counter{N: 1000}, nil)
+	b, _ = tree.FromMarkdown("help", base, &tree.Counter{}, nil)
+	g, _ = tree.FromMarkdown("help", goal, &tree.Counter{N: 1000}, nil)
 	relabel = map[string]string{}
 	matchIDs(b.Doc, g.Doc, relabel)
 	return b, g, relabel

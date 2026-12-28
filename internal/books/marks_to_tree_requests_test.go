@@ -146,8 +146,11 @@ func TestMarksToTreeRequestPagesAndFront(t *testing.T) {
 		t.Fatalf("edits = %+v", r.Edits)
 	}
 	add := byOp["add-page"]
-	if add.Path != "new.md" || add.Book != "help" || add.Label != books.PageLabel("help/", "new.md", "# New\n\nHello.\n") || add.Content == nil || add.Content.Type != tree.TypeDoc {
+	if add.Path != "" || add.Book != "help" || add.Content == nil || add.Content.Type != tree.TypeDoc {
 		t.Errorf("add-page = %+v", add)
+	}
+	if a := aliasAt(t, ts, "help", "new.md"); a.Page != add.Page || a.Label != "help/new" {
+		t.Errorf("new.md's alias = %+v, want page %s, label help/new", a, add.Page)
 	}
 	if rm := byOp["remove-page"]; rm.Page != pageAt(t, ts, "help", "old.md").ID {
 		t.Errorf("remove-page = %+v", rm)

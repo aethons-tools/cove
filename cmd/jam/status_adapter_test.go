@@ -8,7 +8,6 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/userui"
-	"github.com/aethons-tools/cove/internal/kit"
 )
 
 // statusAdapterFixture is a store with project app, whose requisitioner
@@ -19,7 +18,7 @@ func statusAdapterFixture(t *testing.T) (statusBoards, ident.ID) {
 	pid := ident.New(ident.Project)
 	if err := st.ApplyConfig(jam.ConfigWrite{
 		Projects: []jam.Project{{ID: pid, Name: "app",
-			Requisitioner: &jam.ProjectRequisitioner{Role: "worker", Linear: &kit.LinearTracker{Team: "COV"}}}},
+			Requisitioner: &jam.ProjectRequisitioner{Role: "worker", Linear: &jam.LinearBlock{Team: "COV"}}}},
 	}); err != nil {
 		t.Fatal(err)
 	}

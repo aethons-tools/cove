@@ -53,7 +53,7 @@ func bookPutSession(t *testing.T, j *bookJam) *mcp.ClientSession {
 }
 
 func TestMCPBookPut(t *testing.T) {
-	j := &bookJam{status: 200, answer: map[string]any{"folder": "help", "name": "help", "title": "T", "label": "", "nav": []any{}}}
+	j := &bookJam{status: 200, answer: map[string]any{"folder": "help", "name": "help", "title": "T", "nav": []any{}}}
 	sess := bookPutSession(t, j)
 	text, isErr := toolText(t, sess, "book_put", map[string]any{"folder": "help", "title": "T"})
 	if isErr || !strings.Contains(text, `"title":"T"`) {
@@ -62,8 +62,8 @@ func TestMCPBookPut(t *testing.T) {
 	if j.got != `{"folder":"help","title":"T"}` {
 		t.Fatalf("Jam got %s; want exactly folder and title", j.got)
 	}
-	if _, isErr := toolText(t, sess, "book_put", map[string]any{"folder": "help", "label": ""}); isErr || j.got != `{"folder":"help","label":""}` {
-		t.Fatalf("empty label: error %v, Jam got %s", isErr, j.got)
+	if _, isErr := toolText(t, sess, "book_put", map[string]any{"folder": "help", "name": ""}); isErr || j.got != `{"folder":"help","name":""}` {
+		t.Fatalf("empty name: error %v, Jam got %s", isErr, j.got)
 	}
 	if _, isErr := toolText(t, sess, "book_put", map[string]any{"folder": "help", "nav": []any{map[string]any{"title": "Start", "page": "p1"}}}); isErr || !strings.Contains(j.got, `"nav":[{"page":"p1","title":"Start"}]`) {
 		t.Fatalf("nav: error %v, Jam got %s", isErr, j.got)

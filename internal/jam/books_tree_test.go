@@ -3,22 +3,20 @@ package jam
 import (
 	"context"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/books/tree"
 )
 
-// snapPage is a "help" page at path made from src, with ids from ctr.
-func snapPage(t *testing.T, ctr *tree.Counter, path, src string) *tree.Page {
+// snapPage is a "help" page named name (for messages) made from src, with ids from ctr.
+func snapPage(t *testing.T, ctr *tree.Counter, name, src string) *tree.Page {
 	t.Helper()
-	pg, probs := tree.FromMarkdown("help", path, src, ctr, nil)
+	pg, probs := tree.FromMarkdown("help", src, ctr, nil)
 	if pg == nil || len(probs) > 0 {
-		t.Fatalf("FromMarkdown %s: %v", path, probs)
+		t.Fatalf("FromMarkdown %s: %v", name, probs)
 	}
 	pg.ID = ctr.Next()
-	pg.Label = "help/" + strings.TrimSuffix(path, ".md")
 	return pg
 }
 
@@ -157,7 +155,7 @@ func TestTreeSnapNavEdits(t *testing.T) {
 	newID := "p900"
 	doc := tree.NewNode(tree.TypeDoc, nil,
 		tree.NewNode(tree.TypeHeading, map[string]any{"id": "n901", "level": 1}, tree.Text("New")))
-	add := tree.Edit{Op: tree.OpAddPage, Page: newID, Book: "help", Path: "new.md", Label: "help/new", Content: doc}
+	add := tree.Edit{Op: tree.OpAddPage, Page: newID, Book: "help", Path: "new.md", Content: doc}
 	newNav := []books.NavEntry{{Page: start.ID, Title: "Start"}, {Page: newID, Title: "New"}}
 	navEdit := tree.Edit{Op: tree.OpNav, Book: "help", Nav: newNav, Base: books.NavHash(nav)}
 	s := snapOf(nav, []*tree.Page{start},

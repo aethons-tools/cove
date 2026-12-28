@@ -22,9 +22,11 @@ import (
 // in the report. Reads (and extends) the plan's connections and channels, so
 // one plan may hold several rooms. Caller holds mu.
 func (m *memState) planRoom(plan *humanPlan, p Project, rc RosterChannel, demote bool) error {
+	// The migration keeps what older Jams stored: a room bound on a tracker
+	// is ignored (RoomBindingsIgnored), not lost.
 	service := strings.ToLower(strings.TrimSpace(cmp.Or(rc.Service, "linear")))
-	if !slices.Contains(RoomKinds, service) {
-		return fmt.Errorf("channel %q: unknown service %q (want one of %v)", rc.Name, rc.Service, RoomKinds)
+	if !slices.Contains(bindingKinds, service) {
+		return fmt.Errorf("channel %q: unknown service %q (want one of %v)", rc.Name, rc.Service, bindingKinds)
 	}
 	planned := slices.IndexFunc(plan.channels, func(c Channel) bool {
 		return c.ProjectID == p.ID && c.Kind == SourceRoom && c.Key == rc.Name
@@ -70,6 +72,17 @@ func (m *memState) planRoom(plan *humanPlan, p Project, rc RosterChannel, demote
 		plan.channels = append(plan.channels, ch)
 	}
 	return nil
+}
+
+// bindingRef is ref as a binding on a connection of kind: on github a ticket
+// key (owner/repo#<n>), on gitlab one (group/project#<iid>), in its
+// canonical spelling; refused when it is none. Other services' refs are
+// kept as given.
+func bindingRef(kind, ref string) (string, error) {
+	if !keyedKind(kind) {
+		return ref, nil
+	}
+	return canonicalKey(kind, ref)
 }
 
 // planConnectionOfKind is the connection of kind k: the store's, else one

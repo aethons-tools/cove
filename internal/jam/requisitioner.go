@@ -33,10 +33,10 @@ type ProjectRequisitioner struct {
 	PullRequests ident.ID `json:"pull_requests,omitempty"`
 	// GitLabURL is a gitlab PullRequests connection's instance on a block
 	// that names no tracker ("": gitlab.com).
-	GitLabURL string             `json:"gitlab_url,omitempty"`
-	Linear    *kit.LinearTracker `json:"linear,omitempty"`
-	GitHub    *kit.GitHubTracker `json:"github,omitempty"`
-	GitLab    *kit.GitLabTracker `json:"gitlab,omitempty"`
+	GitLabURL string       `json:"gitlab_url,omitempty"`
+	Linear    *LinearBlock `json:"linear,omitempty"`
+	GitHub    *GitHubBlock `json:"github,omitempty"`
+	GitLab    *GitLabBlock `json:"gitlab,omitempty"`
 }
 
 // TrackerKind is the kind of the block's tracker (and of its connection):
@@ -75,6 +75,37 @@ func (r ProjectRequisitioner) TrackerRef() string {
 	return ""
 }
 
+// trackerName names the block's tracker for a person: "linear team ACM",
+// "github repo acme/app" or "gitlab project gitlab.com/acme/app".
+func (r ProjectRequisitioner) trackerName() string {
+	switch {
+	case r.GitHub != nil:
+		return "github repo " + r.GitHub.Repo
+	case r.GitLab != nil:
+		return "gitlab project " + r.GitLab.Host() + "/" + r.GitLab.Project
+	case r.Linear != nil:
+		return "linear team " + r.Linear.Team
+	}
+	return ""
+}
+
+// CheckNoTrackers refuses a Jam with a project whose requisitioner block
+// still names a tracker, naming the first by name: Jam no longer reads the
+// trackers, so serve starts only once every project has cut over
+// (work-cutover.md, "The release that removes the trackers").
+func CheckNoTrackers(store Store) error {
+	names := store.ListProjects()
+	slices.Sort(names)
+	for _, name := range names {
+		p, ok := store.GetProject(name)
+		if !ok || p.Status == StatusRemoved || p.Requisitioner == nil || !p.Requisitioner.NamesTracker() {
+			continue
+		}
+		return fmt.Errorf("project %s still uses %s: cut it over first (work-cutover.md)", p.Name, p.Requisitioner.trackerName())
+	}
+	return nil
+}
+
 // Poll is the block's poll interval with the default applied.
 func (r ProjectRequisitioner) Poll() time.Duration {
 	if r.PollInterval > 0 {
@@ -97,7 +128,7 @@ func LogRequisitionerBlocks(store Store, projects []string, log *slog.Logger) {
 		}
 		r := p.Requisitioner
 		log.Info("requisitioner: project block applied; serve runs it from its next reconcile",
-			"project", p.Name, "role", r.Role, "tracker", r.TrackerRef(), "max-concurrent", r.MaxConcurrent)
+			"project", p.Name, "role", r.Role, "max-concurrent", r.MaxConcurrent)
 	}
 }
 
@@ -108,12 +139,10 @@ func copyRequisitioner(r *ProjectRequisitioner) *ProjectRequisitioner {
 	c := *r
 	if r.Linear != nil {
 		l := *r.Linear
-		l.Secrets = nil
 		c.Linear = &l
 	}
 	if r.GitHub != nil {
 		g := *r.GitHub
-		g.Secrets = nil
 		c.GitHub = &g
 	}
 	if r.GitLab != nil {
@@ -199,29 +228,12 @@ func (e requisitionerRefs) resolve(f *RequisitionerFile) (*ProjectRequisitioner,
 		}
 		return c.ID, nil
 	}
-	var err error
-	if f.Connection != "" {
-		if r.Connection, err = conn("connection", f.Connection); err != nil {
-			return nil, err
-		}
-	}
 	r.GitLabURL = f.GitLabURL
 	if f.PullRequests != "" {
+		var err error
 		if r.PullRequests, err = conn("pull-requests", f.PullRequests); err != nil {
 			return nil, err
 		}
-	}
-	if f.Linear != nil {
-		l := *f.Linear
-		r.Linear = &l
-	}
-	if f.GitHub != nil {
-		g := *f.GitHub
-		r.GitHub = &g
-	}
-	if f.GitLab != nil {
-		g := *f.GitLab
-		r.GitLab = &g
 	}
 	return r, nil
 }
@@ -231,11 +243,6 @@ func (e requisitionerRefs) resolve(f *RequisitionerFile) (*ProjectRequisitioner,
 func (e requisitionerRefs) check(proj Project, r ProjectRequisitioner) error {
 	if !e.hasRole(proj, r.Role) {
 		return fmt.Errorf("requisitioner.role: %s is not a role of project %s", r.Role, proj.Name)
-	}
-	if r.NamesTracker() {
-		if err := e.checkConnection("connection", r.Connection, r.TrackerKind()); err != nil {
-			return err
-		}
 	}
 	if r.PullRequests != "" {
 		if err := e.checkConnection("pull-requests", r.PullRequests, "github", "gitlab"); err != nil {
@@ -275,39 +282,16 @@ func (e requisitionerRefs) checkConnection(field string, id ident.ID, kinds ...s
 	return nil
 }
 
-// trackerClaimed is the refusal for block r naming project other's tracker.
-func trackerClaimed(r ProjectRequisitioner, other string) error {
-	field, val := "linear.team", ""
-	if r.GitHub != nil {
-		field, val = "github.repo", r.GitHub.Repo
-	} else if r.GitLab != nil {
-		field, val = "gitlab.project", r.GitLab.Host()+"/"+r.GitLab.Project
-	} else if r.Linear != nil {
-		val = r.Linear.Team
-	}
-	return fmt.Errorf("requisitioner.%s %s is also project %s's tracker; one tracker, one project", field, val, other)
-}
-
-// gitlabInstance is a GitLab tracker's instance as blocks sharing its
-// connection compare it: the scheme, the host as Host has it, and the path
-// without a trailing slash.
-func gitlabInstance(g kit.GitLabTracker) string {
-	u, err := url.Parse(g.BaseURL())
+// gitlabInstance is a GitLab instance's URL (raw, the default applied) as
+// blocks sharing a gitlab connection compare it: the scheme, the host as
+// kit.GitLabHost has it, and the path without a trailing slash.
+func gitlabInstance(raw string) string {
+	base := kit.GitLabBaseURL(raw)
+	u, err := url.Parse(base)
 	if err != nil {
-		return g.BaseURL()
+		return base
 	}
-	return strings.ToLower(u.Scheme) + "://" + g.Host() + strings.TrimRight(u.Path, "/")
-}
-
-// gitlabURLConflict is the refusal for block r when project other's block o
-// has a GitLab tracker on the same gitlab connection on another instance
-// (nil: they agree, or don't share one). connName names the connection.
-func gitlabURLConflict(r, o ProjectRequisitioner, other, connName string) error {
-	if r.GitLab == nil || o.GitLab == nil || r.Connection != o.Connection || gitlabInstance(*r.GitLab) == gitlabInstance(*o.GitLab) {
-		return nil
-	}
-	return fmt.Errorf("requisitioner.gitlab.url %s: project %s's GitLab tracker uses connection %s on %s; blocks sharing a gitlab connection must agree on gitlab.url",
-		r.GitLab.BaseURL(), other, connName, o.GitLab.BaseURL())
+	return strings.ToLower(u.Scheme) + "://" + kit.GitLabHost(raw) + strings.TrimRight(u.Path, "/")
 }
 
 // SetRequisitioner sets project's requisitioner block to f, or removes it
@@ -331,24 +315,12 @@ func SetRequisitioner(store Store, project string, f *RequisitionerFile, credExi
 		return store.SetProjectRequisitioner(project, nil)
 	}
 	c := *f // normalize trims in place: leave the caller's block alone
-	if c.Linear != nil {
-		l := *c.Linear
-		c.Linear = &l
-	}
-	if c.GitHub != nil {
-		g := *c.GitHub
-		c.GitHub = &g
-	}
-	if c.GitLab != nil {
-		g := *c.GitLab
-		c.GitLab = &g
-	}
 	f = &c
 	if err := f.normalize(); err != nil {
 		return err
 	}
-	if !f.NamesTracker() && p.Work.KeyPrefix == "" {
-		return errors.New("requisitioner: set one of linear, github or gitlab; a block that names no tracker needs the project's work.key-prefix (work-cutover.md)")
+	if p.Work.KeyPrefix == "" {
+		return errors.New("requisitioner: a project with a requisitioner block needs work.key-prefix: its units are Jam's own (projects.md#the-work-block)")
 	}
 	refs := requisitionerRefs{
 		hasRole: func(proj Project, role string) bool {
@@ -378,17 +350,16 @@ func SetRequisitioner(store Store, project string, f *RequisitionerFile, credExi
 	if err := CheckWorkWrite(p, now, units); err != nil {
 		return err
 	}
+	seen := map[ident.ID]prURL{}
 	for _, n := range store.ListProjects() {
 		o, ok := store.GetProject(n)
 		if !ok || o.ID == p.ID || o.Status == StatusRemoved || o.Requisitioner == nil {
 			continue
 		}
-		if r.NamesTracker() && o.Requisitioner.TrackerRef() == r.TrackerRef() {
-			return trackerClaimed(*r, o.Name)
-		}
-		if err := gitlabURLConflict(*r, *o.Requisitioner, o.Name, f.Connection); err != nil {
-			return err
-		}
+		prGitLabURLConflict(*o.Requisitioner, o.Name, seen) // records o's
+	}
+	if err := prGitLabURLConflict(*r, p.Name, seen); err != nil {
+		return err
 	}
 	return store.SetProjectRequisitioner(project, r)
 }
@@ -461,10 +432,9 @@ func prGitLabURLConflict(r ProjectRequisitioner, project string, seen map[ident.
 		seen[r.PullRequests] = prURL{project, r.GitLabURL}
 		return nil
 	}
-	mine, theirs := kit.GitLabTracker{URL: r.GitLabURL}, kit.GitLabTracker{URL: o.url}
-	if gitlabInstance(mine) == gitlabInstance(theirs) {
+	if gitlabInstance(r.GitLabURL) == gitlabInstance(o.url) {
 		return nil
 	}
 	return fmt.Errorf("requisitioner.gitlab-url %s: project %s's block reads that pull-requests connection on %s; blocks sharing a gitlab connection must agree on gitlab-url",
-		mine.BaseURL(), o.project, theirs.BaseURL())
+		kit.GitLabBaseURL(r.GitLabURL), o.project, kit.GitLabBaseURL(o.url))
 }

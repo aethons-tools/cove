@@ -75,13 +75,12 @@ func newMapFixture(t *testing.T) *mapFixture {
 func newTreeMapFixture(t *testing.T) *mapFixture {
 	t.Helper()
 	f := newMapFixture(t)
-	pg, probs := tree.FromMarkdown("help", "a.md", "# A\n\nOne.\n", &tree.Counter{}, nil)
+	pg, probs := tree.FromMarkdown("help", "# A\n\nOne.\n", &tree.Counter{}, nil)
 	if pg == nil || len(probs) > 0 {
 		t.Fatal(probs)
 	}
-	pg.Label = "help/a"
-	bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help", Label: "help/", Nav: []books.NavEntry{{Page: pg.ID, Title: "A"}}}}
-	if err := f.books.SwitchToTree(context.Background(), f.pid, bk, []tree.Page{*pg}, nil, nil); err != nil {
+	bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help", Nav: []books.NavEntry{{Page: pg.ID, Title: "A"}}}}
+	if err := f.books.SwitchToTree(context.Background(), f.pid, bk, []tree.Page{*pg}, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	return f

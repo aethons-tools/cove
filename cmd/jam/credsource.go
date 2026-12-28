@@ -175,19 +175,6 @@ func (s serveCredentials) serveUses() (map[string][]adminui.CredentialUse, map[s
 			}
 		}
 	}
-	if r := c.Runtime.Requisitioner; r != nil {
-		// Serve opens the tracker at startup: it reads the tracker
-		// connection's credential (the deprecated tracker-token-cred names
-		// it) and webhook-cred once.
-		add("runtime.requisitioner.tracker-token-cred", r.TrackerTokenCred, true)
-		if conn, ok := s.trackerConnection(r); ok {
-			for _, n := range []string{conn.CredName, conn.WebhookCred} {
-				if n != "" {
-					sinceStart[n] = true
-				}
-			}
-		}
-	}
 	if c.Pool != nil {
 		add("pool.cred-name", c.Pool.CredName, false)
 	}
@@ -207,21 +194,6 @@ func (s serveCredentials) serveUses() (map[string][]adminui.CredentialUse, map[s
 		add(fmt.Sprintf("secret-stores[%d].cred", i), sc.Cred, false)
 	}
 	return uses, sinceStart
-}
-
-// trackerConnection is the connection runtime.requisitioner names, else the
-// one of its tracker's kind serve takes (resolveServeConnection).
-func (s serveCredentials) trackerConnection(r *requisitionerConfig) (jam.Connection, bool) {
-	kind := r.trackerKind()
-	if r.Connection == "" {
-		return s.st.ConnectionOfKind(kind)
-	}
-	for _, conn := range s.st.ListConnections() {
-		if conn.Kind == kind && conn.Name == r.Connection {
-			return conn, true
-		}
-	}
-	return jam.Connection{}, false
 }
 
 // configCredentialUses is what the config, as the config repo applied it,

@@ -2,12 +2,11 @@ package jam
 
 import (
 	"context"
-	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/aethons-tools/cove/internal/ident"
-	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/signal"
 )
 
@@ -148,7 +147,7 @@ func TestSignalAfterLeavingChannelIgnored(t *testing.T) {
 	}
 }
 
-// A github signal counts only on one of the project's connections.
+// A github signal counts only on the project's pull-requests connection.
 func TestSignalGitHubOnProjectConnectionOnly(t *testing.T) {
 	sup, store, now := raiseWithTurnEnd(t, TurnEndPolicy{})
 	*now = time.Date(2026, 10, 5, 12, 0, 0, 0, time.UTC)
@@ -156,8 +155,7 @@ func TestSignalGitHubOnProjectConnectionOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SetProjectRequisitioner("default", &ProjectRequisitioner{Role: "te", Connection: conn.ID,
-		GitHub: &kit.GitHubTracker{Repo: "aethons-tools/cove"}}); err != nil {
+	if err := store.SetProjectRequisitioner("default", &ProjectRequisitioner{Role: "te", PullRequests: conn.ID}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := sup.SetAlarm("w1", "pr", "@hourly", "", "./gate.sh", []string{"github:aethons-tools/cove#812"}); err != nil {
@@ -179,41 +177,59 @@ func TestSignalGitHubOnProjectConnectionOnly(t *testing.T) {
 	}
 }
 
-// An alarm on a gitlab issue comes due when a signal on it arrives on the
-// project's GitLab connection.
-func TestSignalGitLabIssue(t *testing.T) {
-	sup, store, now := raiseWithTurnEnd(t, TurnEndPolicy{})
-	*now = time.Date(2026, 10, 5, 12, 0, 0, 0, time.UTC)
-	conn, err := store.CreateConnection(Connection{Kind: "gitlab", Name: "gl-acme"})
+// Jam reads no tracker: an alarm with a linear entry, or a gitlab entry
+// naming an issue, is refused with a message that says so. A github entry
+// on the GitHub tracker's own repo still is on the project's connections,
+// and a gitlab one on a gitlab pull-requests connection.
+func TestAlarmsOnTrackerRefused(t *testing.T) {
+	sup, store, _ := raiseWithTurnEnd(t, TurnEndPolicy{})
+	gh, err := store.CreateConnection(Connection{Kind: "github", Name: "gh-acme"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SetProjectRequisitioner("default", &ProjectRequisitioner{Role: "te", Connection: conn.ID,
-		GitLab: &kit.GitLabTracker{Project: "Acme/Ops/Board"}}); err != nil {
+	gl, err := store.CreateConnection(Connection{Kind: "gitlab", Name: "gl-acme"})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sup.SetAlarm("w1", "other", "@hourly", "", "", []string{"gitlab:acme/ops/other#12"}); err == nil {
-		t.Fatal("an alarm on another gitlab project was set")
-	}
-	if _, err := sup.SetAlarm("w1", "issue", "@hourly", "", "./gate.sh", []string{"gitlab:acme/ops/board#12"}); err != nil {
+	if err := store.SetProjectRequisitioner("default", &ProjectRequisitioner{Role: "te", Connection: gh.ID,
+		GitHub: &GitHubBlock{Repo: "aethons-tools/cove"}}); err != nil {
 		t.Fatal(err)
 	}
-	_ = sup.Report(context.Background(), "w1", ActivityWaiting)
-	note := func(conn string, iid int) signal.Signal {
-		return signal.Signal{V: signal.Version, ID: "s1", Source: signal.SourceGitLab, Connection: conn,
-			GitLab: &signal.GitLab{Project: "acme/ops/board", Issue: fmt.Sprintf("acme/ops/board#%d", iid), Number: iid, Event: "issue_comment", Action: "created"}}
+	for _, on := range []string{"linear:COV", "linear:COV-470 Comment.create", "gitlab:acme/ops/board#12"} {
+		_, err := sup.SetAlarm("w1", "pr", "@hourly", "", "", []string{on})
+		if err == nil || !strings.Contains(err.Error(), "Jam reads no tracker") {
+			t.Errorf("%s: err = %v, want refused: Jam reads no tracker", on, err)
+		}
 	}
-	if due, _ := sup.SignalAlarms("w1", note("gl-acme", 13), *now); due {
-		t.Fatal("a signal on another issue brought the alarm due")
+	if _, err := sup.SetAlarm("w1", "pr", "@hourly", "", "", []string{"github:aethons-tools/other"}); err == nil {
+		t.Error("a github entry off the tracker's repo was set without a pull-requests connection")
 	}
-	if due, _ := sup.SignalAlarms("w1", note("gl-other", 12), *now); due {
-		t.Fatal("a signal on another connection brought the alarm due")
+	if _, err := sup.SetAlarm("w1", "pr", "@hourly", "", "", []string{"github:aethons-tools/cove#1"}); err != nil {
+		t.Errorf("a github entry on the tracker's repo: %v", err)
 	}
-	if due, _ := sup.SignalAlarms("w1", note("gl-acme", 12), *now); !due {
-		t.Fatal("a signal on the issue didn't bring the alarm due")
+	if err := store.SetProjectRequisitioner("default", &ProjectRequisitioner{Role: "te", Connection: gh.ID, PullRequests: gl.ID,
+		GitLab: &GitLabBlock{Project: "acme/ops/board"}}); err != nil {
+		t.Fatal(err)
 	}
-	if a := mustAlarm(t, store, "issue"); !a.SignalDue.Equal(*now) || a.LastSignal != "gitlab:acme/ops/board#12 issue_comment.created" {
-		t.Fatalf("alarm = %+v", a)
+	if _, err := sup.SetAlarm("w1", "pr", "@hourly", "", "", []string{"gitlab:acme/ops/app"}); err != nil {
+		t.Errorf("a gitlab entry on the gitlab pull-requests connection: %v", err)
+	}
+	if inst, _ := store.GetInstance("w1"); len(inst.Alarms) != 1 || inst.Alarms[0].On[0] != "gitlab:acme/ops/app" {
+		t.Fatalf("alarms = %+v; want only the gitlab one", inst.Alarms)
+	}
+}
+
+// An alarm stored with an entry that no longer parses (a linear one, set
+// before trackers went) still wakes on its other entries.
+func TestSignalSkipsAStoredEntryThatNoLongerParses(t *testing.T) {
+	sup, store, now, ch := signalSession(t, "@hourly", "./gate.sh")
+	inst, _ := store.GetInstance("w1")
+	inst.Alarms[0].On = append([]string{"linear:COV-470"}, inst.Alarms[0].On...)
+	if err := store.PutInstance(inst); err != nil {
+		t.Fatal(err)
+	}
+	if due, err := sup.SignalAlarms("w1", roomSignal(ch), *now); err != nil || !due {
+		t.Fatalf("due = %v, err = %v; want the room's signal to bring the alarm due", due, err)
 	}
 }
 
@@ -227,10 +243,6 @@ func TestSignalLabel(t *testing.T) {
 		{signal.Signal{Source: signal.SourceGitHub, GitHub: &signal.GitHub{Repo: "o/r", Event: "check_suite", Action: "completed", Numbers: []int{7}, Ref: "b"}},
 			"github:o/r#7 check_suite.completed"},
 		{signal.Signal{Source: signal.SourceGitHub, GitHub: &signal.GitHub{Repo: "o/r", Event: "push", Ref: "main"}}, "github:o/r@main push"},
-		{signal.Signal{Source: signal.SourceLinear, Linear: &signal.Linear{Team: "COV", Issue: "COV-1", Type: "Comment", Action: "create"}},
-			"linear:COV-1 Comment.create"},
-		{signal.Signal{Source: signal.SourceGitLab, GitLab: &signal.GitLab{Project: "a/b/c", Issue: "a/b/c#12", Number: 12, Event: "issues", Action: "labeled"}},
-			"gitlab:a/b/c#12 issues.labeled"},
 		{signal.Signal{Source: signal.SourceGitLab, GitLab: &signal.GitLab{Project: "a/b/c", MR: "a/b/c!7", Event: "merge_request", Action: "merged"}},
 			"gitlab:a/b/c!7 merge_request.merged"},
 		{signal.Signal{Source: signal.SourceGitLab, GitLab: &signal.GitLab{Project: "a/b/c", MR: "a/b/c!7", Event: "pipeline", SHA: "s", Ref: "f", Status: "failed"}},

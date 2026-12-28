@@ -578,15 +578,15 @@ func TestStatusHeldBySpecs(t *testing.T) {
 // switchTree moves project's books in st to the block model, with requests.
 func switchTree(t *testing.T, st *books.Mem, project string, requests ...books.TreeRequest) {
 	t.Helper()
-	pg, probs := tree.FromMarkdown("help", "start.md", "# Start\n\nHi.\n", &tree.Counter{}, nil)
+	pg, probs := tree.FromMarkdown("help", "# Start\n\nHi.\n", &tree.Counter{}, nil)
 	if pg == nil || len(probs) > 0 {
 		t.Fatalf("FromMarkdown: %v", probs)
 	}
 	if _, err := st.Replace(t.Context(), project, books.Set{Commit: "c1"}); err != nil {
 		t.Fatal(err)
 	}
-	bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help", Label: "help/", Nav: []books.NavEntry{{Page: pg.ID, Title: "Start"}}}}
-	if err := st.SwitchToTree(t.Context(), project, bk, []tree.Page{*pg}, nil, requests); err != nil {
+	bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help", Nav: []books.NavEntry{{Page: pg.ID, Title: "Start"}}}}
+	if err := st.SwitchToTree(t.Context(), project, bk, []tree.Page{*pg}, nil, requests, nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -726,31 +726,6 @@ func TestStatusMarksTicketChangesEmpty(t *testing.T) {
 	}
 	if strings.Contains(rec.Body.String(), `"changes":null`) {
 		t.Errorf("body has null changes: %s", rec.Body)
-	}
-}
-
-// A ticket names a page by its id: after a move it still resolves, and its
-// route, which names it by id, stays the same.
-func TestStatusPageAfterMove(t *testing.T) {
-	e, p, st, proj := statusTreeEnv(t)
-	pages, err := st.TreePages(t.Context(), proj, "help")
-	if err != nil || len(pages) != 1 {
-		t.Fatalf("pages = %v, %v", pages, err)
-	}
-	moved := pages[0]
-	moved.Path = "guides/start.md"
-	for _, to := range []books.State{books.Proposed, books.Approved, books.Building} {
-		if _, err := st.SetTreeRequestState(t.Context(), proj, "COV-9", to); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := st.ApplyTree(t.Context(), proj, "COV-9", []tree.Page{moved}, nil, nil); err != nil {
-		t.Fatal(err)
-	}
-	v := decodeAs[StatusView](t, getStatus(Handler(e.Deps, slog.New(slog.DiscardHandler)), p, "proj"))
-	want := []StatusPage{{ID: moved.ID, Title: "Start", URL: "/app/user/p/proj/books/help/" + moved.ID + "/start"}}
-	if got := ticketOf(t, v, "COV-9").Pages; !reflect.DeepEqual(got, want) {
-		t.Errorf("COV-9 pages = %+v, want %+v", got, want)
 	}
 }
 

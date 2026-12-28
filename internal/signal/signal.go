@@ -3,8 +3,8 @@
 // and Pub/Sub attributes, the Bus that carries it (opened by URL with
 // gocloud.dev/pubsub), a coalescing helper for consumers, and a tracker of
 // each connection's health. A signal names what changed and never carries
-// content. Package webhook reduces a verified GitHub, Linear or GitLab
-// webhook to one signal.
+// content. Package webhook reduces a verified GitHub or GitLab webhook to one
+// signal.
 package signal
 
 import (
@@ -29,7 +29,6 @@ type Source string
 
 const (
 	SourceGitHub   Source = "github"
-	SourceLinear   Source = "linear"
 	SourceGitLab   Source = "gitlab"
 	SourceIntercom Source = "intercom"
 	SourceStudio   Source = "studio"
@@ -50,7 +49,6 @@ type Signal struct {
 	Origin     string    `json:"origin,omitempty"`
 
 	GitHub   *GitHub   `json:"github,omitempty"`
-	Linear   *Linear   `json:"linear,omitempty"`
 	GitLab   *GitLab   `json:"gitlab,omitempty"`
 	Intercom *Intercom `json:"intercom,omitempty"`
 	Studio   *Studio   `json:"studio,omitempty"`
@@ -73,28 +71,14 @@ type GitHub struct {
 	Truncated  bool   `json:"truncated,omitempty"`
 }
 
-// Linear is a Linear webhook's block.
-type Linear struct {
-	Team   string `json:"team,omitempty"`
-	Issue  string `json:"issue,omitempty"`
-	Type   string `json:"type"`
-	Action string `json:"action,omitempty"`
-	State  string `json:"state,omitempty"`
-}
-
-// GitLab is a GitLab webhook's block: an issue or a note on one, in the
-// github block's shape (Event issues or issue_comment, GitHub's actions and
-// states), or a merge request or a pipeline (Event merge_request or
-// pipeline), which has no Issue and no Number and names its merge request
-// by MR (a pipeline only when it ran for one).
+// GitLab is a GitLab webhook's block: a merge request or a pipeline (Event
+// merge_request or pipeline), which names its merge request by MR (a
+// pipeline only when it ran for one).
 type GitLab struct {
 	Project string `json:"project"`
-	Issue   string `json:"issue,omitempty"`
-	Number  int    `json:"number,omitempty"`
 	MR      string `json:"mr,omitempty"`
 	Event   string `json:"event"`
 	Action  string `json:"action,omitempty"`
-	State   string `json:"state,omitempty"`
 	SHA     string `json:"sha,omitempty"`
 	Ref     string `json:"ref,omitempty"`
 	Status  string `json:"status,omitempty"`
@@ -174,7 +158,6 @@ func (s Signal) Validate() error {
 	}
 	blocks := map[Source]bool{
 		SourceGitHub:   s.GitHub != nil,
-		SourceLinear:   s.Linear != nil,
 		SourceGitLab:   s.GitLab != nil,
 		SourceIntercom: s.Intercom != nil,
 		SourceStudio:   s.Studio != nil,
@@ -284,25 +267,18 @@ func Decode(b []byte) (Signal, error) {
 }
 
 // Subject is the value a consumer filters on first: the github block's
-// repo, the linear block's team, the gitlab block's issue (its ticket key),
-// else its mr, else its project, the intercom block's channel, the studio
-// block's session, the board block's board, the unit block's unit, or the
-// books block's project.
+// repo, the gitlab block's mr, else its project, the intercom block's
+// channel, the studio block's session, the board block's board, the unit
+// block's unit, or the books block's project.
 func (s Signal) Subject() (key, value string) {
 	switch {
 	case s.GitHub != nil:
 		return "repo", s.GitHub.Repo
-	case s.Linear != nil:
-		return "team", s.Linear.Team
 	case s.GitLab != nil:
-		switch g := s.GitLab; {
-		case g.Issue != "":
-			return "issue", g.Issue
-		case g.MR != "":
-			return "mr", g.MR
-		default:
-			return "project", g.Project
+		if s.GitLab.MR != "" {
+			return "mr", s.GitLab.MR
 		}
+		return "project", s.GitLab.Project
 	case s.Intercom != nil:
 		return "channel", s.Intercom.Channel
 	case s.Studio != nil:

@@ -155,11 +155,11 @@ func (f failingTrees) Model(ctx context.Context, project string) (string, error)
 	return f.TreeStore.Model(ctx, project)
 }
 
-func (f failingTrees) SwitchToTree(ctx context.Context, project string, bs []books.TreeBook, pages []tree.Page, files []books.File, requests []books.TreeRequest) error {
+func (f failingTrees) SwitchToTree(ctx context.Context, project string, bs []books.TreeBook, pages []tree.Page, files []books.File, requests []books.TreeRequest, aliases []books.PageAlias) error {
 	if f.switches[project] {
 		return errFailingTrees
 	}
-	return f.TreeStore.SwitchToTree(ctx, project, bs, pages, files, requests)
+	return f.TreeStore.SwitchToTree(ctx, project, bs, pages, files, requests, aliases)
 }
 
 // A model that can't be read, and a switch that fails for another reason,
@@ -256,12 +256,12 @@ func (c cancellingTrees) Model(ctx context.Context, project string) (string, err
 	return c.TreeStore.Model(ctx, project)
 }
 
-func (c cancellingTrees) SwitchToTree(ctx context.Context, project string, bs []books.TreeBook, pages []tree.Page, files []books.File, requests []books.TreeRequest) error {
+func (c cancellingTrees) SwitchToTree(ctx context.Context, project string, bs []books.TreeBook, pages []tree.Page, files []books.File, requests []books.TreeRequest, aliases []books.PageAlias) error {
 	if c.switches[project] {
 		c.cancel()
 		return ctx.Err()
 	}
-	return c.TreeStore.SwitchToTree(ctx, project, bs, pages, files, requests)
+	return c.TreeStore.SwitchToTree(ctx, project, bs, pages, files, requests, aliases)
 }
 
 // A cancelled run logs no project as failed: it only returns ctx's error.

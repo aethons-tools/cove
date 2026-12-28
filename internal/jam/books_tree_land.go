@@ -21,7 +21,7 @@ import (
 )
 
 // landedPages is what landing changes: the pages of now that are new or
-// whose doc, book, path, front, label or title differ from old's, and the ids
+// whose doc, book, front or title differ from old's, and the ids
 // of old's pages that are gone. Both are in id order.
 func landedPages(old, now tree.Pages) (changed []tree.Page, removed []string) {
 	for _, id := range slices.Sorted(maps.Keys(now)) {
@@ -29,7 +29,7 @@ func landedPages(old, now tree.Pages) (changed []tree.Page, removed []string) {
 		if p == nil {
 			continue
 		}
-		if o == nil || tree.PageHash(o) != tree.PageHash(p) || o.Label != p.Label || o.Title != p.Title {
+		if o == nil || tree.PageHash(o) != tree.PageHash(p) || o.Title != p.Title {
 			changed = append(changed, *p)
 		}
 	}

@@ -12,7 +12,6 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam/links"
-	"github.com/aethons-tools/cove/internal/kit"
 )
 
 // cutOverFixture is an sqFixture whose project acme is cut over: it has no
@@ -290,13 +289,13 @@ func TestAlarmsOnNativeUnit(t *testing.T) {
 	}
 }
 
-// A cut-over project's link map checks a ticket against Jam's units, and
-// links it to the unit's page; a tracker project's map has no units.
-func TestLinkMapCutOver(t *testing.T) {
+// A project's link map checks a ticket against Jam's units, and links it
+// to the unit's page; with no units, it has no tickets.
+func TestLinkMapUnits(t *testing.T) {
 	f := newCutOverFixture(t)
 	m := f.ic.LinkMap(f.ticket)
-	if m.Tracker != nil || m.Unit == nil {
-		t.Fatalf("map %+v, want units and no tracker", m)
+	if m.Unit == nil {
+		t.Fatalf("map %+v, want units", m)
 	}
 	if _, ok := m.Kinds()[links.KindTicket]; !ok {
 		t.Fatalf("kinds %v, want tickets", m.Kinds())
@@ -307,15 +306,8 @@ func TestLinkMapCutOver(t *testing.T) {
 		}
 	}
 
-	g := newLinksFixture(t)
-	g.ic.SetUnits(NewMemUnitStore(nil, nil))
-	if m := g.ic.LinkMap(g.ticket); m.Unit != nil || m.Tracker == nil {
-		t.Fatalf("a tracker project's map %+v", m)
-	}
-	// A tracker project whose connection isn't live has no tracker, and
-	// still no units: it isn't cut over.
-	must(t, g.store.SetProjectRequisitioner("acme", &ProjectRequisitioner{Role: "impl", MaxConcurrent: 1, Connection: "con_gone", Linear: &kit.LinearTracker{Team: "ACME"}}))
-	if m := g.ic.LinkMap(g.ticket); m.Unit != nil || m.Tracker != nil {
-		t.Fatalf("a tracker project's map with no live connection %+v", m)
+	g := newSqFixture(t)
+	if m := g.ic.LinkMap(g.ticket); m.Unit != nil {
+		t.Fatalf("a map with no units %+v", m)
 	}
 }

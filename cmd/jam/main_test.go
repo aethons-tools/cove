@@ -248,7 +248,7 @@ func TestProjectMemberAndRoomCommands(t *testing.T) {
 		argv []string
 		want string
 	}{
-		{[]string{"room", "list", "--admin-url", ts.URL, "acme"}, "linear-acme\tref=ACME-1"},
+		{[]string{"room", "list", "--admin-url", ts.URL, "acme"}, "\tdiscord\tref=ACME-1"},
 		{[]string{"project", "member", "list", "--admin-url", ts.URL, "acme"}, "member\talice\n"},
 		{[]string{"--full-ids", "project", "member", "list", "--admin-url", ts.URL, "acme"}, "member\talice\tusr_"},
 	}

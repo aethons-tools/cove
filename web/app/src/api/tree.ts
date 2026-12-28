@@ -30,9 +30,6 @@ export interface TreePage {
   id: string;
   /** the book's folder */
   book: string;
-  /** under the book, with .md */
-  path: string;
-  label: string;
   title: string;
   front?: TreeField[];
   /** type "doc" */
@@ -51,7 +48,7 @@ export interface TreeNavItem {
 
 /** One change to a page tree. */
 export interface TreeEdit {
-  /** insert | delete | move | text | attrs | add-page | remove-page | move-page | front | add-file | nav */
+  /** insert | delete | move | text | attrs | add-page | remove-page | front | add-file | nav */
   op: string;
   page?: string;
   book?: string;
@@ -63,8 +60,8 @@ export interface TreeEdit {
   now?: TreeNode[];
   attrs?: Record<string, unknown>;
   base?: string;
+  /** add-file: the file's path in its book */
   path?: string;
-  label?: string;
   field?: string;
   value?: string;
   /** add-file: base64 */

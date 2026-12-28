@@ -332,7 +332,7 @@ type DeliveryRow struct {
 type MemberRow struct {
 	UserID       string        `json:"userId"`
 	Name         string        `json:"name"`
-	Handle       string        `json:"handle"` // tracker @-handle; "" = none
+	Handle       string        `json:"handle"` // code host login; "" = none
 	Delivery     []DeliveryRow `json:"delivery"`
 	DeliverySpec string        `json:"deliverySpec"` // the edit form's lines
 }
@@ -1550,38 +1550,21 @@ type ProjectDispatch struct {
 	Status  *DispatchStatus  `json:"status"`
 	Tickets []DispatchTicket `json:"tickets"` // its ticket agents now running
 	JamWide *DispatchJamWide `json:"jamWide"` // null: no runtime.dispatch.max-concurrent
-	// Connections and Roles are the form's options: the live tracker
-	// connections (linear, github) and the project's roles.
+	// Connections and Roles are the form's options: the live github and
+	// gitlab connections, for pull-requests, and the project's roles.
 	Connections []DispatchConnection `json:"connections"`
 	Roles       []string             `json:"roles"`
 }
 
 // DispatchConfig is project.yml's requisitioner block, flattened for the
-// page: Team for a Linear tracker, Repo for a GitHub one.
+// page.
 type DispatchConfig struct {
-	Connection     string         `json:"connection"`
-	ConnectionKind string         `json:"connectionKind"` // linear, github or gitlab
-	Team           string         `json:"team"`
-	Repo           string         `json:"repo"`
-	Role           string         `json:"role"`
-	MaxConcurrent  int            `json:"maxConcurrent"`
-	PollInterval   string         `json:"pollInterval"` // "" = the default, DefaultPoll
-	DefaultPoll    string         `json:"defaultPoll"`
-	PullRequests   string         `json:"pullRequests"` // "" = none set
-	DispatchLabel  string         `json:"dispatchLabel"`
-	ClassLabel     string         `json:"classLabel"`
-	States         DispatchStates `json:"states"`
-}
-
-// DispatchStates maps a ticket's lifecycle to the tracker's state names
-// (Linear) or status labels (GitHub; done closes the issue).
-type DispatchStates struct {
-	Ready      string `json:"ready"`
-	InProgress string `json:"inProgress"`
-	InReview   string `json:"inReview"`
-	NeedsInput string `json:"needsInput"`
-	Blocked    string `json:"blocked"`
-	Done       string `json:"done"`
+	Role          string `json:"role"`
+	MaxConcurrent int    `json:"maxConcurrent"`
+	PollInterval  string `json:"pollInterval"` // "" = the default, DefaultPoll
+	DefaultPoll   string `json:"defaultPoll"`
+	PullRequests  string `json:"pullRequests"` // "" = none set: no PR watcher
+	GitLabURL     string `json:"gitlabUrl"`    // a gitlab pull-requests connection's instance; "" = gitlab.com
 }
 
 // DispatchStatus is how serve runs a project's Requisitioner. A field
@@ -1619,31 +1602,13 @@ type DispatchConnection struct {
 }
 
 // DispatchSave is a Dispatch write (PUT …/requisitioner). A field left out
-// keeps its saved value — or, setting dispatch up, its default; one sent
-// empty clears it. Team is read for a Linear connection, Repo for a GitHub
-// one.
+// keeps its saved value; one sent empty clears it.
 type DispatchSave struct {
-	Connection    *string             `json:"connection,omitempty"`
-	Team          *string             `json:"team,omitempty"`
-	Repo          *string             `json:"repo,omitempty"`
-	Role          *string             `json:"role,omitempty"`
-	MaxConcurrent *int                `json:"maxConcurrent,omitempty"`
-	PollInterval  *string             `json:"pollInterval,omitempty"`
-	PullRequests  *string             `json:"pullRequests,omitempty"`
-	DispatchLabel *string             `json:"dispatchLabel,omitempty"`
-	ClassLabel    *string             `json:"classLabel,omitempty"`
-	States        *DispatchStatesSave `json:"states,omitempty"`
-}
-
-// DispatchStatesSave is DispatchSave's states: a state left out keeps its
-// saved value.
-type DispatchStatesSave struct {
-	Ready      *string `json:"ready,omitempty"`
-	InProgress *string `json:"inProgress,omitempty"`
-	InReview   *string `json:"inReview,omitempty"`
-	NeedsInput *string `json:"needsInput,omitempty"`
-	Blocked    *string `json:"blocked,omitempty"`
-	Done       *string `json:"done,omitempty"`
+	Role          *string `json:"role,omitempty"`
+	MaxConcurrent *int    `json:"maxConcurrent,omitempty"`
+	PollInterval  *string `json:"pollInterval,omitempty"`
+	PullRequests  *string `json:"pullRequests,omitempty"`
+	GitLabURL     *string `json:"gitlabUrl,omitempty"`
 }
 
 // CredentialsResponse is GET /app/admin/api/credentials

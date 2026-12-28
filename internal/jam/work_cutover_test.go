@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/aethons-tools/cove/internal/ident"
-	"github.com/aethons-tools/cove/internal/kit"
 )
 
 // cutoverFiles is project donuts on Linear team DON (connection
@@ -26,14 +25,30 @@ func cutoverFiles(project string) map[string]string {
 const (
 	donTracker = "requisitioner:\n  role: jam-go\n  max-concurrent: 3\n  connection: linear-don\n  pull-requests: gh-don\n  linear: {team: DON}\n"
 	donJam     = "work: {key-prefix: DON}\nrequisitioner:\n  role: jam-go\n  max-concurrent: 3\n  pull-requests: gh-don\n"
+	// noTracker is the config plan's refusal of donTracker.
+	noTracker = "projects/donuts/project.yml: requisitioner.linear: Jam holds the units; remove the tracker (work-cutover.md)"
 )
 
 // cutoverStore is a Jam with donuts on its tracker.
 func cutoverStore(t *testing.T) *MemStore {
 	t.Helper()
 	st := NewMemStore()
-	applyPlan(t, st, planOn(t, st, treeOf(t, cutoverFiles(donTracker))))
+	applyPlan(t, st, planOn(t, st, treeOf(t, cutoverFiles(""))))
+	putDonTracker(t, st)
 	return st
+}
+
+// putDonTracker puts donuts back on its tracker, donTracker's block, as the
+// release before the trackers' removal left it: the config plan refuses
+// the block now.
+func putDonTracker(t *testing.T, st *MemStore) {
+	t.Helper()
+	lin, _ := st.LookupName(ident.Connection, "linear-don")
+	gh, _ := st.LookupName(ident.Connection, "gh-don")
+	if err := st.SetProjectRequisitioner("donuts", &ProjectRequisitioner{Role: "jam-go", MaxConcurrent: 3, Connection: lin, PullRequests: gh,
+		Linear: &LinearBlock{Team: "DON"}}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func planEnv(t *testing.T, st *MemStore, files map[string]string, env ConfigEnv) ConfigPlan {
@@ -95,14 +110,12 @@ func TestPlanCutover(t *testing.T) {
 	if a.Digest != b.Digest {
 		t.Error("the unit counts changed the digest")
 	}
-	for name, project := range map[string]string{
-		"a key prefix, the tracker kept": "work: {key-prefix: DON}\n" + donTracker,
-		"the block dropped, no prefix":   "",
-	} {
-		plan := planEnv(t, st, cutoverFiles(project), env)
-		if op := opOf(plan, ConfigKindProject, "donuts"); op.Action != ConfigUpdate || len(plan.Cutovers) > 0 {
-			t.Errorf("%s: op %+v, cutovers %+v", name, op, plan.Cutovers)
-		}
+	if plan := planEnv(t, st, cutoverFiles(""), env); opOf(plan, ConfigKindProject, "donuts").Action != ConfigUpdate || len(plan.Cutovers) > 0 {
+		t.Errorf("the block dropped, no prefix: op %+v, cutovers %+v", opOf(plan, ConfigKindProject, "donuts"), plan.Cutovers)
+	}
+	// Keeping the tracker is refused: Jam no longer reads it.
+	if plan := planEnv(t, st, cutoverFiles("work: {key-prefix: DON}\n"+donTracker), env); !slices.Contains(plan.Refusals, noTracker) || len(plan.Cutovers) > 0 {
+		t.Errorf("the tracker kept: refusals %v, cutovers %+v", plan.Refusals, plan.Cutovers)
 	}
 }
 
@@ -139,9 +152,8 @@ func TestPlanCutoverRefusals(t *testing.T) {
 
 	applyPlan(t, st, planEnv(t, st, cutoverFiles(donJam), ConfigEnv{}))
 	plan = planEnv(t, st, cutoverFiles("work: {key-prefix: DON}\n"+donTracker), ConfigEnv{})
-	want = "projects/donuts/project.yml: requisitioner: project donuts's units are Jam's own; a cutover is final, and no change puts a project back on a tracker (work-cutover.md)"
-	if !slices.Contains(plan.Refusals, want) {
-		t.Errorf("refusals %v, want %q", plan.Refusals, want)
+	if !slices.Contains(plan.Refusals, noTracker) {
+		t.Errorf("refusals %v, want %q", plan.Refusals, noTracker)
 	}
 }
 
@@ -238,14 +250,14 @@ func TestSetRequisitionerCutover(t *testing.T) {
 	if err := SetRequisitioner(st, "donuts", none, creds, nil); err != nil {
 		t.Fatalf("a block with no tracker = %v", err)
 	}
-	back := &RequisitionerFile{Role: "jam-go", MaxConcurrent: 2, Connection: "linear-don", Linear: &kit.LinearTracker{Team: "DON"}}
-	if err := SetRequisitioner(st, "donuts", back, creds, nil); err == nil || !strings.Contains(err.Error(), "a cutover is final") {
+	back := &RequisitionerFile{Role: "jam-go", MaxConcurrent: 2, Connection: "linear-don", Linear: &LinearBlock{Team: "DON"}}
+	if err := SetRequisitioner(st, "donuts", back, creds, nil); err == nil || err.Error() != "requisitioner.linear: Jam holds the units; remove the tracker (work-cutover.md)" {
 		t.Errorf("back on a tracker: %v", err)
 	}
 	if err := st.SetProjectWork("donuts", ProjectWork{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := SetRequisitioner(st, "donuts", none, creds, nil); err == nil || !strings.Contains(err.Error(), "needs the project's work.key-prefix") {
+	if err := SetRequisitioner(st, "donuts", none, creds, nil); err == nil || !strings.Contains(err.Error(), "needs work.key-prefix") {
 		t.Errorf("no key prefix: %v", err)
 	}
 }
@@ -261,7 +273,7 @@ func TestPlanCutoverDecidedByUnits(t *testing.T) {
 	applyPlan(t, st, planEnv(t, st, cutoverFiles(donJam), own))
 	for name, tc := range map[string]struct{ project, want string }{
 		"the prefix dropped":   {"", "projects/donuts/project.yml: work.key-prefix: project donuts's units are Jam's own (DON-<n>); it keeps its key prefix (work-cutover.md)"},
-		"a tracker, no prefix": {donTracker, "projects/donuts/project.yml: requisitioner: project donuts's units are Jam's own; a cutover is final"},
+		"a tracker, no prefix": {donTracker, noTracker},
 	} {
 		plan := planEnv(t, st, cutoverFiles(tc.project), own)
 		if !slices.ContainsFunc(plan.Refusals, func(r string) bool { return strings.HasPrefix(r, tc.want) }) {
@@ -280,7 +292,7 @@ func TestPlanCutoverDecidedByUnits(t *testing.T) {
 		}
 	}
 	// With the block back, the same change is the cutover.
-	applyPlan(t, st, planEnv(t, st, cutoverFiles(donTracker), tracked))
+	putDonTracker(t, st)
 	if plan := planEnv(t, st, cutoverFiles(donJam), tracked); len(plan.Refusals) > 0 || len(plan.Cutovers) != 1 {
 		t.Errorf("with the block back: refusals %v, cutovers %+v", plan.Refusals, plan.Cutovers)
 	}
@@ -321,7 +333,7 @@ func TestCheckWorkWrite(t *testing.T) {
 		t.Errorf("dropping the prefix = %v", err)
 	}
 	back := noPrefix
-	back.Requisitioner = &ProjectRequisitioner{Role: "jam-go", MaxConcurrent: 1, Connection: "con_x", Linear: &kit.LinearTracker{Team: "DON"}}
+	back.Requisitioner = &ProjectRequisitioner{Role: "jam-go", MaxConcurrent: 1, Connection: "con_x", Linear: &LinearBlock{Team: "DON"}}
 	if err := CheckWorkWrite(noPrefix, back, ownUnits); err == nil || !strings.Contains(err.Error(), "a cutover is final") {
 		t.Errorf("a tracker after the prefix went = %v", err)
 	}

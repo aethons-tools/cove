@@ -10,7 +10,6 @@ import (
 
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
-	"github.com/aethons-tools/cove/internal/kit"
 )
 
 // A project's Dispatch page (the architecture book's ui-projects.md#sections):
@@ -50,124 +49,25 @@ func (d dispatchAPI) statusOf(ctx context.Context, p jam.Project) (jam.Requisiti
 	return d.status(ctx, p.Name) // serve keys a project it found by name only by its name
 }
 
-// Defaults a Dispatch set-up fills in for the fields it leaves out.
-const (
-	defaultDispatchLabel = "dispatch:"
-	defaultClassLabel    = "class:"
-)
-
-// defaultStates is a new tracker's state map, by tracker kind: Linear's
-// stock workflow, and GitHub's (and GitLab's) status labels.
-func defaultStates(kind string) kit.StateMap {
-	if kind == "github" || kind == "gitlab" {
-		return kit.StateMap{Ready: "status:ready", InProgress: "status:in-progress", InReview: "status:in-review",
-			NeedsInput: "status:needs-input", Blocked: "status:blocked"}
-	}
-	return kit.StateMap{Ready: "Todo", InProgress: "In Progress", InReview: "In Review",
-		NeedsInput: "Needs Input", Blocked: "Blocked", Done: "Done"}
-}
-
-// trackerFields are the parts of a tracker block every kind shares.
-type trackerFields struct {
-	dispatch, class string
-	states          kit.StateMap
-}
-
-func trackerFieldsOf(r *jam.ProjectRequisitioner) (trackerFields, bool) {
-	switch {
-	case r == nil:
-	case r.Linear != nil:
-		return trackerFields{r.Linear.DispatchLabelPrefix, r.Linear.ClassLabelPrefix, r.Linear.States}, true
-	case r.GitHub != nil:
-		return trackerFields{r.GitHub.DispatchLabelPrefix, r.GitHub.ClassLabelPrefix, r.GitHub.States}, true
-	case r.GitLab != nil:
-		return trackerFields{r.GitLab.DispatchLabelPrefix, r.GitLab.ClassLabelPrefix, r.GitLab.States}, true
-	}
-	return trackerFields{}, false
-}
-
-// liveConnectionNamed is the live connection named name.
-func liveConnectionNamed(store jam.Store, name string) (jam.Connection, bool) {
-	for _, c := range store.ListConnections() {
-		if c.Status == jam.StatusLive && c.Name == name {
-			return c, true
-		}
-	}
-	return jam.Connection{}, false
-}
-
 // dispatchFile is the requisitioner block a PUT writes: saved (nil when
 // setting dispatch up) with s's fields over it. A field s leaves out keeps
-// its saved value, or its default. The tracker's kind is its connection's;
-// changing kind keeps the labels, and starts the new kind's states from its
-// defaults. A GitLab block's url and project are kept as saved (the page
-// does not edit them yet).
+// its saved value.
 func dispatchFile(store jam.Store, saved *jam.ProjectRequisitioner, s DispatchSave) jam.RequisitionerFile {
 	var f jam.RequisitionerFile
-	team, repo := "", ""
-	oldKind := ""
-	var gl kit.GitLabTracker
 	if saved != nil {
 		f = jam.RequisitionerFileOf(store, *saved)
-		oldKind = saved.TrackerKind()
-		if saved.Linear != nil {
-			team = saved.Linear.Team
-		}
-		if saved.GitHub != nil {
-			repo = saved.GitHub.Repo
-		}
-		if saved.GitLab != nil {
-			gl.URL, gl.Project = saved.GitLab.URL, saved.GitLab.Project
-		}
-		f.Linear, f.GitHub, f.GitLab = nil, nil, nil
 	}
 	set := func(dst *string, v *string) {
 		if v != nil {
 			*dst = *v
 		}
 	}
-	set(&f.Connection, s.Connection)
 	set(&f.Role, s.Role)
 	set(&f.PollInterval, s.PollInterval)
 	set(&f.PullRequests, s.PullRequests)
-	set(&team, s.Team)
-	set(&repo, s.Repo)
+	set(&f.GitLabURL, s.GitLabURL)
 	if s.MaxConcurrent != nil {
 		f.MaxConcurrent = *s.MaxConcurrent
-	}
-
-	kind := oldKind
-	if c, ok := liveConnectionNamed(store, f.Connection); ok && slices.Contains(jam.TrackerKinds, c.Kind) {
-		kind = c.Kind
-	} else if kind == "" && s.Repo != nil && s.Team == nil {
-		kind = "github"
-	}
-	tf, ok := trackerFieldsOf(saved)
-	if !ok {
-		tf = trackerFields{defaultDispatchLabel, defaultClassLabel, defaultStates(kind)}
-	} else if kind != oldKind {
-		tf.states = defaultStates(kind)
-	}
-	set(&tf.dispatch, s.DispatchLabel)
-	set(&tf.class, s.ClassLabel)
-	if st := s.States; st != nil {
-		set(&tf.states.Ready, st.Ready)
-		set(&tf.states.InProgress, st.InProgress)
-		set(&tf.states.InReview, st.InReview)
-		set(&tf.states.NeedsInput, st.NeedsInput)
-		set(&tf.states.Blocked, st.Blocked)
-		set(&tf.states.Done, st.Done)
-	}
-	switch kind {
-	case "github":
-		tf.states.Done = "" // done closes the issue
-		f.GitHub = &kit.GitHubTracker{Repo: repo, DispatchLabelPrefix: tf.dispatch, ClassLabelPrefix: tf.class, States: tf.states}
-	case "gitlab":
-		tf.states.Done = "" // done closes the issue
-		gl.DispatchLabelPrefix, gl.ClassLabelPrefix, gl.States = tf.dispatch, tf.class, tf.states
-		f.GitLab = &gl
-	default:
-		f.Linear = &kit.LinearTracker{Team: team, DispatchLabelPrefix: tf.dispatch, ClassLabelPrefix: tf.class, States: tf.states}
 	}
 	return f
 }
@@ -180,7 +80,7 @@ func projectDispatchOf(ctx context.Context, store jam.Store, d dispatchAPI, proj
 	}
 	out := ProjectDispatch{Project: p.Name, Tickets: []DispatchTicket{}, Connections: []DispatchConnection{}, Roles: []string{}}
 	for _, c := range store.ListConnections() {
-		if c.Status == jam.StatusLive && slices.Contains(jam.TrackerKinds, c.Kind) {
+		if c.Status == jam.StatusLive && (c.Kind == "github" || c.Kind == "gitlab") {
 			out.Connections = append(out.Connections, DispatchConnection{Name: c.Name, Kind: c.Kind})
 		}
 	}
@@ -238,20 +138,8 @@ func ticketURLs(units jam.UnitStore, project ident.ID) map[string]string {
 
 func dispatchConfigOf(store jam.Store, r jam.ProjectRequisitioner) *DispatchConfig {
 	f := jam.RequisitionerFileOf(store, r)
-	c := &DispatchConfig{Connection: f.Connection, ConnectionKind: r.TrackerKind(), Role: r.Role, MaxConcurrent: r.MaxConcurrent,
-		PollInterval: f.PollInterval, DefaultPoll: fmtDur(jam.DefaultRequisitionerPoll), PullRequests: f.PullRequests}
-	if r.Linear != nil {
-		c.Team = r.Linear.Team
-	}
-	if r.GitHub != nil {
-		c.Repo = r.GitHub.Repo
-	}
-	if tf, ok := trackerFieldsOf(&r); ok {
-		c.DispatchLabel, c.ClassLabel = tf.dispatch, tf.class
-		s := tf.states
-		c.States = DispatchStates{Ready: s.Ready, InProgress: s.InProgress, InReview: s.InReview, NeedsInput: s.NeedsInput, Blocked: s.Blocked, Done: s.Done}
-	}
-	return c
+	return &DispatchConfig{Role: r.Role, MaxConcurrent: r.MaxConcurrent, PollInterval: f.PollInterval,
+		DefaultPoll: fmtDur(jam.DefaultRequisitionerPoll), PullRequests: f.PullRequests, GitLabURL: f.GitLabURL}
 }
 
 func apiDispatch(api *http.ServeMux, store jam.Store, d dispatchAPI, log *slog.Logger) {

@@ -8,12 +8,12 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/codehost"
-	"github.com/aethons-tools/cove/internal/tracker/trackertest"
+	"github.com/aethons-tools/cove/internal/codehost/codehosttest"
 )
 
-func mrReader(t *testing.T, g *trackertest.GitLab) *codehost.GitLab {
+func mrReader(t *testing.T, g *codehosttest.GitLab) *codehost.GitLab {
 	t.Helper()
-	c, err := codehost.NewGitLab(g.URL(), trackertest.Token, nil)
+	c, err := codehost.NewGitLab(g.URL(), codehosttest.Token, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,14 +36,14 @@ func TestNewGitLab(t *testing.T) {
 // A merge request, open, merged and closed, with its head pipeline; its
 // approvers; and a pipeline and its jobs, by the project's numeric id.
 func TestMergeRequests(t *testing.T) {
-	g := trackertest.NewGitLab(t, "acme/ops/app", "jam-bot")
+	g := codehosttest.NewGitLab(t, "acme/ops/app", "jam-bot")
 	c := mrReader(t, g)
 	ctx := t.Context()
-	ann := trackertest.GLUser{ID: 7, Username: "ann"}
-	g.SetPipeline(trackertest.GLPipeline{ID: 90, SHA: "abc1234", Status: "failed", Jobs: []trackertest.GLJob{
+	ann := codehosttest.GLUser{ID: 7, Username: "ann"}
+	g.SetPipeline(codehosttest.GLPipeline{ID: 90, SHA: "abc1234", Status: "failed", Jobs: []codehosttest.GLJob{
 		{Name: "lint", Status: "failed"}, {Name: "test", Status: "success"}, {Name: "flaky", Status: "failed", AllowFailure: true},
 	}})
-	g.AddMergeRequest(trackertest.GLMergeRequest{IID: 7, Title: "Fix", SHA: "abc1234", Pipeline: 90})
+	g.AddMergeRequest(codehosttest.GLMergeRequest{IID: 7, Title: "Fix", SHA: "abc1234", Pipeline: 90})
 	mr, err := c.MergeRequest(ctx, "acme/ops/app", 7)
 	if err != nil {
 		t.Fatal(err)
@@ -51,17 +51,17 @@ func TestMergeRequests(t *testing.T) {
 	if mr.IID != 7 || mr.Title != "Fix" || mr.State != codehost.MergeRequestOpen || mr.SHA != "abc1234" || mr.WebURL != g.MRWebURL(7) {
 		t.Fatalf("MergeRequest = %+v", mr)
 	}
-	if p := mr.Pipeline; p == nil || p.ID != 90 || p.ProjectID != trackertest.GLProjectID || p.Status != "failed" || p.SHA != "abc1234" {
+	if p := mr.Pipeline; p == nil || p.ID != 90 || p.ProjectID != codehosttest.GLProjectID || p.Status != "failed" || p.SHA != "abc1234" {
 		t.Fatalf("head pipeline = %+v", mr.Pipeline)
 	}
 
-	g.SetApprovers(7, ann, trackertest.GLUser{ID: 8, Username: "bob"})
+	g.SetApprovers(7, ann, codehosttest.GLUser{ID: 8, Username: "bob"})
 	us, err := c.MergeRequestApprovers(ctx, "acme/ops/app", 7)
 	if err != nil || len(us) != 2 || us[0] != (codehost.GitLabUser{ID: 7, Username: "ann"}) {
 		t.Fatalf("approvers = %+v, %v", us, err)
 	}
 
-	pid := strconv.Itoa(trackertest.GLProjectID)
+	pid := strconv.Itoa(codehosttest.GLProjectID)
 	p, err := c.Pipeline(ctx, pid, 90)
 	if err != nil || p.Status != "failed" || p.WebURL == "" {
 		t.Fatalf("Pipeline = %+v, %v", p, err)
@@ -79,26 +79,26 @@ func TestMergeRequests(t *testing.T) {
 		t.Fatalf("jobs = %+v, want every page", jobs)
 	}
 
-	g.AddMergeRequest(trackertest.GLMergeRequest{IID: 7, Title: "Fix", State: "merged", By: ann})
+	g.AddMergeRequest(codehosttest.GLMergeRequest{IID: 7, Title: "Fix", State: "merged", By: ann})
 	if mr, err = c.MergeRequest(ctx, "acme/ops/app", 7); err != nil || mr.State != codehost.MergeRequestMerged || mr.By.Username != "ann" || mr.Pipeline != nil {
 		t.Fatalf("merged = %+v, %v", mr, err)
 	}
-	g.AddMergeRequest(trackertest.GLMergeRequest{IID: 7, Title: "Fix", State: "merged", By: ann, OldMerge: true})
+	g.AddMergeRequest(codehosttest.GLMergeRequest{IID: 7, Title: "Fix", State: "merged", By: ann, OldMerge: true})
 	if mr, err = c.MergeRequest(ctx, "acme/ops/app", 7); err != nil || mr.By.Username != "ann" {
 		t.Fatalf("merged, by merged_by only = %+v, %v", mr, err)
 	}
-	g.AddMergeRequest(trackertest.GLMergeRequest{IID: 7, Title: "Fix", State: "closed", By: ann})
+	g.AddMergeRequest(codehosttest.GLMergeRequest{IID: 7, Title: "Fix", State: "closed", By: ann})
 	if mr, err = c.MergeRequest(ctx, "acme/ops/app", 7); err != nil || mr.State != codehost.MergeRequestClosed || mr.By.ID != 7 {
 		t.Fatalf("closed = %+v, %v", mr, err)
 	}
-	g.AddMergeRequest(trackertest.GLMergeRequest{IID: 7, Title: "Fix", State: "locked"})
+	g.AddMergeRequest(codehosttest.GLMergeRequest{IID: 7, Title: "Fix", State: "locked"})
 	if mr, err = c.MergeRequest(ctx, "acme/ops/app", 7); err != nil || mr.State != codehost.MergeRequestOpen {
 		t.Fatalf("locked = %+v, %v", mr, err)
 	}
 }
 
 func TestMergeRequestMissingAndLimited(t *testing.T) {
-	g := trackertest.NewGitLab(t, "acme/ops/app", "jam-bot")
+	g := codehosttest.NewGitLab(t, "acme/ops/app", "jam-bot")
 	c := mrReader(t, g)
 	if _, err := c.MergeRequest(t.Context(), "acme/ops/app", 9); !errors.Is(err, codehost.ErrNoMergeRequest) {
 		t.Fatalf("a missing merge request = %v, want ErrNoMergeRequest", err)

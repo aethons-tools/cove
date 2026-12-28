@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/aethons-tools/cove/internal/books"
-	"github.com/aethons-tools/cove/internal/tracker"
+	"github.com/aethons-tools/cove/internal/codehost"
 )
 
 // WithBooksAdmin mounts the operator routes for the block model (books.md,
@@ -106,7 +106,7 @@ func WithBooksAdmin(store Store, sw *BooksSwitch, set *BookSettings, pub *Manual
 func mountBooksPublish(mux *adminMux, store Store, pub *ManualPublisher, log *slog.Logger) {
 	refuse := func(w http.ResponseWriter, err error) {
 		var ge *GitHubError
-		var rl *tracker.RateLimitError
+		var rl *codehost.RateLimitError
 		var re *BookRequestError
 		switch {
 		case errors.Is(err, books.ErrNotFound):

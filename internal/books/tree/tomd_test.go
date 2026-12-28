@@ -8,7 +8,7 @@ import (
 // parse reads src as the page b/a/x.md with ids from a fresh counter.
 func parse(t *testing.T, src string) *Page {
 	t.Helper()
-	p, probs := FromMarkdown("b", "a/x.md", src, &Counter{}, nil)
+	p, probs := FromMarkdown("b", src, &Counter{}, nil)
 	for _, pr := range probs {
 		if pr.Level == "error" {
 			t.Fatalf("FromMarkdown(%q): %+v", src, pr)
@@ -119,7 +119,7 @@ func checkToMarkdown(t *testing.T, src, md, tagged string) {
 	if got := ToMarkdown(p, MarkdownOptions{IDs: true}); got != tagged {
 		t.Fatalf("tagged got:\n%s\nwant:\n%s", got, tagged)
 	}
-	back, probs := FromMarkdown("b", "a/x.md", tagged, &failIDs{t: t}, nil)
+	back, probs := FromMarkdown("b", tagged, &failIDs{t: t}, nil)
 	if len(probs) > 0 {
 		t.Fatalf("problems reading the tagged form: %+v", probs)
 	}
@@ -162,7 +162,7 @@ func TestToMarkdownDiagramAlt(t *testing.T) {
 
 // handPage is a page with the given blocks, laid out as FromMarkdown would give it.
 func handPage(blocks ...*Node) *Page {
-	return &Page{ID: "p1", Book: "b", Path: "a/x.md", Doc: &Node{Type: TypeDoc, Content: blocks}}
+	return &Page{ID: "p1", Book: "b", Doc: &Node{Type: TypeDoc, Content: blocks}}
 }
 
 func withID(id string, n *Node) *Node {
@@ -216,7 +216,7 @@ func TestToMarkdownEscapesOnlyWhatWouldParse(t *testing.T) {
 			if got := ToMarkdown(p, MarkdownOptions{}); got != tt.want+"\n" {
 				t.Fatalf("got %q, want %q", got, tt.want+"\n")
 			}
-			back, probs := FromMarkdown("b", "a/x.md", tt.want+"\n", &Counter{}, nil)
+			back, probs := FromMarkdown("b", tt.want+"\n", &Counter{}, nil)
 			if len(probs) > 0 {
 				t.Fatalf("problems: %+v", probs)
 			}
@@ -255,7 +255,7 @@ func TestToMarkdownKeepsAdjacentListsApart(t *testing.T) {
 				if !o.IDs && md != tt.want {
 					t.Fatalf("got %q, want %q", md, tt.want)
 				}
-				back, probs := FromMarkdown("b", "a/x.md", md, &Counter{}, nil)
+				back, probs := FromMarkdown("b", md, &Counter{}, nil)
 				if len(probs) > 0 {
 					t.Fatalf("problems: %+v", probs)
 				}
@@ -334,7 +334,7 @@ func TestToMarkdownFencesOutlastTheirContent(t *testing.T) {
 			t.Fatalf("got %q, want %q", got, want)
 		}
 		for _, o := range []MarkdownOptions{{}, {IDs: true}} {
-			back, probs := FromMarkdown("b", "a/x.md", ToMarkdown(p, o), &Counter{N: 0}, nil)
+			back, probs := FromMarkdown("b", ToMarkdown(p, o), &Counter{N: 0}, nil)
 			if len(probs) > 0 {
 				t.Fatalf("%+v: %+v", o, probs)
 			}
@@ -421,12 +421,13 @@ func TestToMarkdownRendersUnresolvedLinksVerbatim(t *testing.T) {
 	})
 	t.Run("resolved through RelativeLinks", func(t *testing.T) {
 		a := parse(t, "# A\n\ntext\n")
-		b, _ := FromMarkdown("b", "a/y.md", "[x](x.md#a) [y](x.md)\n", &Counter{N: 10}, nil)
+		b, _ := FromMarkdown("b", "[x](x.md#a) [y](x.md)\n", &Counter{N: 10}, nil)
 		pages := Pages{a.ID: a, b.ID: b}
-		if probs := ResolveLinks(b, PagesResolver(pages)); len(probs) > 0 {
+		paths := PagePaths{a.ID: "x.md", b.ID: "b.md"}
+		if probs := ResolveFileLinks(b, "b.md", PagesResolver(pages, paths)); len(probs) > 0 {
 			t.Fatalf("problems: %+v", probs)
 		}
-		md := ToMarkdown(b, MarkdownOptions{Links: RelativeLinks(b, pages)})
+		md := ToMarkdown(b, MarkdownOptions{Links: RelativeLinks(b, pages, paths)})
 		if md != "[x](x.md#a) [y](x.md)\n" {
 			t.Fatalf("got %q", md)
 		}

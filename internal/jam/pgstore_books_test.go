@@ -4,9 +4,13 @@ package jam
 
 import (
 	"context"
+	"encoding/json"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/books/bookstest"
@@ -119,144 +123,173 @@ func TestPgBookSetsHaveNoCopyCursors(t *testing.T) {
 	}
 }
 
-// 0048_books_internal_pages.sql marks each page in one of its book's
-// internal_areas internal: true, as-is and at its revisions, then drops
-// internal_areas.
-func TestPgBooksInternalPagesMigration(t *testing.T) {
+// 0053_books_pages_without_paths.sql, run as an upgrade does on a project
+// with open requests: the pages, revisions and books lose their paths and
+// labels, which stay in book_page_aliases; an open request's move-page edits
+// go and its add-page edits lose theirs, while a closed request keeps its
+// edits; and MoveRemovePageBases then moves a good remove-page base to the
+// hash without the path, leaving a stale one stale.
+func TestPgPagesWithoutPathsMigration(t *testing.T) {
 	ctx := context.Background()
 	s := openPgForUnits(t)
 	bs := NewPgBookStore(s.Pool(), bookstest.AsIs)
 	const prj = "prj_a"
-	page := func(id, path string, front ...tree.Field) tree.Page {
-		return tree.Page{ID: id, Book: "help", Path: path, Label: "help/" + path, Title: id, Front: front,
+	page := func(id, text string) tree.Page {
+		return tree.Page{ID: id, Book: "help", Title: text,
 			Doc: &tree.Node{Type: tree.TypeDoc, Content: []*tree.Node{{Type: tree.TypeHeading, Attrs: map[string]any{"id": "n" + id[1:], "level": 1},
-				Content: []*tree.Node{{Type: tree.TypeText, Text: id}}}}}}
+				Content: []*tree.Node{{Type: tree.TypeText, Text: text}}}}}}
 	}
-	pages := []tree.Page{
-		page("p1", "ops/run.md", tree.Field{Key: "summary", Value: "s"}),
-		page("p2", "ops/deep/x.md", tree.Field{Key: "internal", Value: "false"}, tree.Field{Key: "summary", Value: "s"}),
-		page("p3", "opsy.md"),
-		page("p4", "start.md"),
-		page("p5", "hr/a.md"),
-		page("p6", "b.md", tree.Field{Key: "internal", Value: "no"}),
-		page("p7", "c.md", tree.Field{Key: "internal", Value: "a<b&c>"}),
+	pages := []tree.Page{page("p1", "Start"), page("p2", "Other")}
+	bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help", Nav: []books.NavEntry{{Page: "p1"}, {Page: "p2"}}}}
+	reqs := []books.TreeRequest{
+		{ID: "COV-1", Unit: "COV-1", Title: "One", Base: 1, State: books.Approved, Version: 1},
+		{ID: "COV-2", Unit: "COV-2", Title: "Two", Base: 1, State: books.Applied, Version: 1},
+		{ID: "COV-3", Unit: "COV-3", Title: "Three", Base: 1, State: books.Draft, Version: 1},
 	}
-	yes := "true"
-	req := books.TreeRequest{ID: "COV-1", Title: "One", Base: 1, State: books.Approved, Version: 1, Edits: []tree.Edit{
-		{Op: tree.OpAddPage, Page: "p9", Book: "help", Path: "ops/new.md", Content: page("p9", "ops/new.md").Doc},
-		{Op: tree.OpMovePage, Page: "p6", Path: "hr/b.md"},
-		{Op: tree.OpMovePage, Page: "p4", Path: "ops/start.md"},
-		{Op: tree.OpMovePage, Page: "p1", Path: "ops/run2.md"},
-		{Op: tree.OpMovePage, Page: "p3", Path: "opsy2.md"},
-		{Op: tree.OpAddPage, Page: "p9", Book: "help", Path: "ops/new2.md", Content: page("p9", "ops/new.md").Doc},
-	}}
-	// COV-3 sets p3's internal itself, adds p10 and moves it under ops, and
-	// moves p7, whose internal value Go's JSON escapes, under hr.
-	own := books.TreeRequest{ID: "COV-3", Title: "Three", Base: 1, State: books.Proposed, Version: 1, Edits: []tree.Edit{
-		{Op: tree.OpMovePage, Page: "p3", Path: "ops/opsy.md"},
-		{Op: tree.OpFront, Page: "p3", Field: "internal", Value: &yes},
-		{Op: tree.OpAddPage, Page: "p10", Book: "help", Path: "n.md", Content: page("p10", "n.md").Doc},
-		{Op: tree.OpMovePage, Page: "p10", Path: "ops/n.md"},
-		{Op: tree.OpMovePage, Page: "p7", Path: "hr/c.md"},
-	}}
-	closed := books.TreeRequest{ID: "COV-2", Title: "Two", Base: 1, State: books.Applied, Version: 1, Edits: []tree.Edit{
-		{Op: tree.OpAddPage, Page: "p8", Book: "help", Path: "ops/old.md", Content: page("p8", "ops/old.md").Doc},
-	}}
-	bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help", Public: true}}
 	if _, err := bs.Replace(ctx, prj, books.Set{Commit: "c1"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := bs.SwitchToTree(ctx, prj, bk, pages, nil, []books.TreeRequest{req, own, closed}); err != nil {
+	if err := bs.SwitchToTree(ctx, prj, bk, pages, nil, reqs, nil); err != nil {
 		t.Fatal(err)
 	}
-	// Run the migration as an upgrade does, on a book with areas.
-	sql, err := migrationFiles.ReadFile("migrations/0048_books_internal_pages.sql")
+	sql, err := migrationFiles.ReadFile("migrations/0053_books_pages_without_paths.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Pool().Exec(ctx, `ALTER TABLE book_tree_books ADD COLUMN IF NOT EXISTS internal_areas jsonb NOT NULL DEFAULT '[]'`); err != nil {
-		t.Fatal(err)
+	// The tables as they were before it, with paths, labels and the edits
+	// that named them.
+	added := mustJSON(t, page("p9", "New").Doc)
+	good := tree.PathPageHash(&pages[1], "guides/other.md")
+	before := []string{
+		`ALTER TABLE book_sets ADD COLUMN page_relative_file_links boolean NOT NULL DEFAULT false`,
+		`ALTER TABLE book_tree_books ADD COLUMN label text NOT NULL DEFAULT ''`,
+		`ALTER TABLE book_tree_pages ADD COLUMN path text NOT NULL DEFAULT '', ADD COLUMN label text NOT NULL DEFAULT ''`,
+		`DROP TABLE book_page_old_paths`,
+		`UPDATE book_tree_books SET label = 'help/'`,
+		`UPDATE book_tree_pages SET path = CASE page_id WHEN 'p1' THEN 'start.md' ELSE 'guides/other.md' END,
+			label = CASE page_id WHEN 'p1' THEN 'help/start' ELSE 'help/guides/other' END`,
+		`ALTER TABLE book_tree_pages ADD CONSTRAINT book_tree_pages_project_id_folder_path_key UNIQUE (project_id, folder, path)`,
+		`UPDATE book_tree_page_revisions r SET page = r.page || jsonb_build_object('path', p.path, 'label', p.label)
+			FROM book_tree_pages p WHERE p.project_id = r.project_id AND p.page_id = r.page_id`,
+		`UPDATE book_tree_requests SET edits = jsonb_build_array(
+			jsonb_build_object('op', 'move-page', 'page', 'p1', 'path', 'guides/start.md'),
+			jsonb_build_object('op', 'add-page', 'page', 'p9', 'book', 'help', 'path', 'p9.md', 'label', 'help/p9', 'content', '` + string(added) + `'::jsonb),
+			jsonb_build_object('op', 'remove-page', 'page', 'p2', 'base', '` + good + `')) WHERE id = 'COV-1'`,
+		`UPDATE book_tree_requests SET edits = '[{"op": "move-page", "page": "p2", "path": "old.md"}]' WHERE id = 'COV-2'`,
+		`UPDATE book_tree_requests SET edits = '[{"op": "remove-page", "page": "p2", "base": "0123456789abcdef"}]' WHERE id = 'COV-3'`,
 	}
-	if _, err := s.Pool().Exec(ctx, `UPDATE book_tree_books SET internal_areas = '["/ops/", "", "hr"]'`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Pool().Exec(ctx, string(sql)); err != nil {
-		t.Fatalf("0048_books_internal_pages.sql: %v", err)
-	}
-	want := map[string][]tree.Field{
-		"p1": {{Key: "summary", Value: "s"}, {Key: "internal", Value: "true"}},
-		"p2": {{Key: "internal", Value: "true"}, {Key: "summary", Value: "s"}},
-		"p3": nil,
-		"p4": nil,
-		"p5": {{Key: "internal", Value: "true"}},
-		"p6": {{Key: "internal", Value: "no"}},
-		"p7": {{Key: "internal", Value: "a<b&c>"}},
-	}
-	check := func(what string, got []tree.Page) {
+	run := func(tx pgx.Tx, stmts ...string) {
 		t.Helper()
-		if len(got) != len(want) {
-			t.Fatalf("%s: %d pages, want %d", what, len(got), len(want))
-		}
-		for _, p := range got {
-			if !reflect.DeepEqual(p.Front, want[p.ID]) {
-				t.Errorf("%s: %s front = %+v, want %+v", what, p.ID, p.Front, want[p.ID])
+		for _, q := range stmts {
+			if _, err := tx.Exec(ctx, q); err != nil {
+				t.Fatalf("%s: %v", q, err)
 			}
 		}
+	}
+
+	// A project still marked page_relative_file_links stops it, and
+	// nothing changes.
+	tx, err := s.Pool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(tx, before...)
+	run(tx, `UPDATE book_sets SET page_relative_file_links = true`)
+	_, err = tx.Exec(ctx, string(sql))
+	if err == nil || !strings.Contains(err.Error(), "page-relative file links") || !strings.Contains(err.Error(), "COV-1080") {
+		t.Errorf("with page-relative file links: %v; want it refused, naming COV-1080", err)
+	}
+	if err := tx.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	tx, err = s.Pool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(tx, before...)
+	run(tx, string(sql))
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, c := range []struct{ table, column string }{
+		{"book_tree_pages", "path"}, {"book_tree_pages", "label"}, {"book_tree_books", "label"}, {"book_sets", "page_relative_file_links"},
+	} {
+		var n int
+		if err := s.Pool().QueryRow(ctx, `SELECT count(*) FROM information_schema.columns
+			WHERE table_schema = current_schema() AND table_name = $1 AND column_name = $2`, c.table, c.column).Scan(&n); err != nil || n != 0 {
+			t.Errorf("%s keeps %s (%d, %v)", c.table, c.column, n, err)
+		}
+	}
+	var n int
+	if err := s.Pool().QueryRow(ctx, `SELECT count(*) FROM book_tree_page_revisions WHERE page ? 'path' OR page ? 'label'`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("%d revisions keep a path or label (%v)", n, err)
+	}
+	aliases, err := bs.PageAliases(ctx, prj)
+	want := []books.PageAlias{
+		{Folder: "help", Path: "start", Label: "help/start", Page: "p1"},
+		{Folder: "help", Path: "guides/other", Label: "help/guides/other", Page: "p2"},
+		{Folder: "help", Path: "p9", Label: "help/p9", Page: "p9"},
+	}
+	if err != nil || !reflect.DeepEqual(aliases, want) {
+		t.Errorf("aliases = %+v, %v\nwant %+v", aliases, err, want)
+	}
+	edits := func(id string) string {
+		t.Helper()
+		var j []byte
+		if err := s.Pool().QueryRow(ctx, `SELECT edits FROM book_tree_requests WHERE project_id = $1 AND id = $2`, prj, id).Scan(&j); err != nil {
+			t.Fatal(err)
+		}
+		var v any
+		if err := json.Unmarshal(j, &v); err != nil {
+			t.Fatal(err)
+		}
+		return string(mustJSON(t, v))
+	}
+	norm := func(js string) string {
+		t.Helper()
+		var v any
+		if err := json.Unmarshal([]byte(js), &v); err != nil {
+			t.Fatal(err)
+		}
+		return string(mustJSON(t, v))
+	}
+	cov1 := func(base string) string {
+		return norm(`[{"op": "add-page", "page": "p9", "book": "help", "content": ` + string(added) + `}, {"op": "remove-page", "page": "p2", "base": "` + base + `"}]`)
+	}
+	if got := edits("COV-1"); got != cov1(good) {
+		t.Errorf("COV-1 edits = %s\nwant %s", got, cov1(good))
+	}
+	if got, want := edits("COV-2"), norm(`[{"op": "move-page", "page": "p2", "path": "old.md"}]`); got != want {
+		t.Errorf("closed COV-2 edits = %s; want them as they were", got)
+	}
+
+	moved, err := bs.MoveRemovePageBases(ctx)
+	if err != nil || !slices.Equal(moved, []string{prj}) {
+		t.Fatalf("MoveRemovePageBases = %v, %v; want [%s]", moved, err, prj)
+	}
+	if got, want := edits("COV-1"), cov1(tree.PageHash(&pages[1])); got != want {
+		t.Errorf("COV-1 edits after the move = %s\nwant %s", got, want)
+	}
+	if got, want := edits("COV-3"), norm(`[{"op": "remove-page", "page": "p2", "base": "0123456789abcdef"}]`); got != want {
+		t.Errorf("COV-3's stale base moved: %s", got)
+	}
+	if moved, err := bs.MoveRemovePageBases(ctx); err != nil || len(moved) != 0 {
+		t.Errorf("a second MoveRemovePageBases = %v, %v; want nothing", moved, err)
 	}
 	err = bs.ViewTree(ctx, prj, func(r books.TreeReader) error {
-		got, err := r.TreePages(ctx, prj, "help")
+		snap, err := ReadTree(ctx, r, prj)
 		if err != nil {
 			return err
 		}
-		check("as-is", got)
-		rev, err := r.AsIsRevision(ctx, prj)
-		if err != nil {
-			return err
-		}
-		if got, err = r.TreePagesAt(ctx, prj, rev); err != nil {
-			return err
-		}
-		check("at its revision", got)
-		if b, err := r.TreeBooks(ctx, prj); err != nil || len(b) != 1 || !b[0].Public {
-			t.Errorf("books = %+v, %v", b, err)
-		}
-		// COV-1 adds p9 under ops and moves p6 and p4 into areas: each gets
-		// one front edit, p6's with the base Apply expects; p1 is internal
-		// already, and p3 moves to no area. COV-2 is closed.
-		front := func(id string) tree.Edit {
-			return tree.Edit{Op: tree.OpFront, Page: id, Field: "internal", Value: &yes}
-		}
-		p6 := tree.FillBase(tree.Pages{"p6": &pages[5]}, front("p6"))
-		if p6.Base == "" {
-			t.Fatal("p6's front edit has no base")
-		}
-		p7 := tree.FillBase(tree.Pages{"p7": &pages[6]}, front("p7"))
-		for _, c := range []struct {
-			id   string
-			want []tree.Edit
-		}{
-			{"COV-1", append(slices.Clone(req.Edits), front("p9"), p6, front("p4"))},
-			{"COV-3", append(slices.Clone(own.Edits), front("p10"), p7)},
-			{"COV-2", closed.Edits},
-		} {
-			got, err := r.TreeRequest(ctx, prj, c.id)
-			if err != nil {
-				return err
-			}
-			// As JSON: a reloaded attr number is a float64.
-			if gj, wj := mustJSON(t, got.Edits), mustJSON(t, c.want); string(gj) != string(wj) {
-				t.Errorf("%s edits = %s\nwant %s", c.id, gj, wj)
-			}
+		if _, goal, probs := snap.Goal("COV-1"); len(probs) > 0 || goal["p2"] != nil || goal["p9"] == nil {
+			t.Errorf("COV-1's goal: p2 %v, p9 %v, problems %+v; want p2 removed and p9 added", goal["p2"] != nil, goal["p9"] != nil, probs)
 		}
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
-	}
-	var n int
-	if err := s.Pool().QueryRow(ctx, `SELECT count(*) FROM information_schema.columns
-		WHERE table_schema = current_schema() AND table_name = 'book_tree_books' AND column_name = 'internal_areas'`).Scan(&n); err != nil || n != 0 {
-		t.Errorf("book_tree_books keeps internal_areas (%d, %v)", n, err)
 	}
 }
 
@@ -268,8 +301,8 @@ func TestPgBooksInternalPagesMigrationNullLists(t *testing.T) {
 	s := openPgForUnits(t)
 	bs := NewPgBookStore(s.Pool(), bookstest.AsIs)
 	const prj = "prj_a"
-	page := func(id, book, path string) tree.Page {
-		return tree.Page{ID: id, Book: book, Path: path, Label: book + "/" + path, Title: id,
+	page := func(id, book string) tree.Page {
+		return tree.Page{ID: id, Book: book, Title: id,
 			Doc: &tree.Node{Type: tree.TypeDoc, Content: []*tree.Node{{Type: tree.TypeHeading, Attrs: map[string]any{"id": "n" + id[1:], "level": 1},
 				Content: []*tree.Node{{Type: tree.TypeText, Text: id}}}}}}
 	}
@@ -278,23 +311,33 @@ func TestPgBooksInternalPagesMigrationNullLists(t *testing.T) {
 	}
 	if err := bs.SwitchToTree(ctx, prj,
 		[]books.TreeBook{{Folder: "arch", Name: "arch", Title: "Arch"}, {Folder: "help", Name: "help", Title: "Help"}},
-		[]tree.Page{page("p1", "arch", "ops/a.md"), page("p2", "help", "ops/b.md")}, nil,
+		[]tree.Page{page("p1", "arch"), page("p2", "help")}, nil,
 		[]books.TreeRequest{
 			{ID: "COV-1", Title: "One", Base: 1, State: books.Draft, Version: 1},
 			{ID: "COV-2", Title: "Two", Base: 1, State: books.Draft, Version: 1, Edits: []tree.Edit{
-				{Op: tree.OpAddPage, Page: "p9", Book: "help", Path: "ops/new.md", Content: page("p9", "help", "ops/new.md").Doc}}},
-		}); err != nil {
+				{Op: tree.OpAddPage, Page: "p9", Book: "help", Path: "ops/new.md", Content: page("p9", "help").Doc}}},
+		}, nil); err != nil {
 		t.Fatal(err)
 	}
 	sql, err := migrationFiles.ReadFile("migrations/0048_books_internal_pages.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The pages had paths then (0053 drops them): put them back for 0048
+	// to read, and take them out again after.
+	t.Cleanup(func() {
+		if _, err := s.Pool().Exec(ctx, `ALTER TABLE book_tree_pages DROP COLUMN IF EXISTS path`); err != nil {
+			t.Error(err)
+		}
+	})
 	for _, q := range []string{
+		`ALTER TABLE book_tree_pages ADD COLUMN path text NOT NULL DEFAULT ''`,
+		`UPDATE book_tree_pages SET path = CASE page_id WHEN 'p1' THEN 'ops/a.md' ELSE 'ops/b.md' END`,
 		`ALTER TABLE book_tree_books ADD COLUMN internal_areas jsonb NOT NULL DEFAULT '[]'`,
 		`UPDATE book_tree_books SET internal_areas = CASE folder WHEN 'help' THEN '["ops"]'::jsonb ELSE 'null' END`,
 		`UPDATE book_tree_requests SET edits = 'null' WHERE id = 'COV-1'`,
 		string(sql),
+		`ALTER TABLE book_tree_pages DROP COLUMN path`,
 	} {
 		if _, err := s.Pool().Exec(ctx, q); err != nil {
 			t.Fatalf("%.60s: %v", q, err)
@@ -363,7 +406,7 @@ func TestPgBooksEmptyListsAreArrays(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := bs.SwitchToTree(ctx, prj, []books.TreeBook{{Folder: "arch", Name: "arch", Title: "Arch"}}, nil, nil,
-		[]books.TreeRequest{{ID: "COV-1", Title: "One", Base: 1, State: books.Draft, Version: 1}}); err != nil {
+		[]books.TreeRequest{{ID: "COV-1", Title: "One", Base: 1, State: books.Draft, Version: 1}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := bs.PutBook(ctx, prj, books.TreeBook{Folder: "help", Name: "help", Title: "Help"}); err != nil {
@@ -430,7 +473,7 @@ func TestPgBooksListsArraysMigration(t *testing.T) {
 		[]books.TreeRequest{
 			{ID: "COV-1", Title: "One", Base: 1, State: books.Draft, Version: 1},
 			{ID: "COV-2", Title: "Two", Base: 1, State: books.Draft, Version: 1, After: []string{"COV-1"}},
-		}); err != nil {
+		}, nil); err != nil {
 		t.Fatal(err)
 	}
 	sql, err := migrationFiles.ReadFile("migrations/0052_books_lists_arrays.sql")

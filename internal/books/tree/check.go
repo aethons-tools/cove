@@ -289,10 +289,6 @@ func validateOne(a *applier, e Edit) *Problem {
 			return fail("the file is over the size limit")
 		}
 		return nil
-	case OpAddPage:
-		if !strings.HasSuffix(e.Path, ".md") {
-			return fail("a page's path ends in .md")
-		}
 	}
 	p := a.apply(e)
 	if p != nil && p.Code == "bad-edit" {

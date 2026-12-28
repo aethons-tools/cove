@@ -19,9 +19,9 @@ import (
 )
 
 // PgUnitStore is the UnitStore on Postgres (work-unit-stream.md#storage):
-// units, unit_events and unit_state, with unit_outbox and unit_aliases.
-// An append locks the unit's units row, inserts its events and their outbox
-// rows, and rewrites its unit_state row, all in one transaction.
+// units, unit_events and unit_state, with unit_aliases. An append locks the
+// unit's units row, inserts its events, and rewrites its unit_state row, all
+// in one transaction.
 type PgUnitStore struct {
 	pool   *pgxpool.Pool
 	pub    UnitPublisher // nil: no signals
@@ -241,7 +241,6 @@ func (s *PgUnitStore) append(ctx context.Context, unit ident.ID, seq int64, evs 
 		}
 		now := s.now().UTC().Truncate(time.Microsecond)
 		st = prev
-		var rows []OutboxRow
 		var oldKeys []string
 		for i := range fresh {
 			ev := &fresh[i]
@@ -259,9 +258,6 @@ func (s *PgUnitStore) append(ctx context.Context, unit ident.ID, seq int64, evs 
 			if before.Ref != nil && st.Ref != nil && before.Ref.Key != st.Ref.Key {
 				oldKeys = append(oldKeys, before.Ref.Key)
 			}
-			for _, op := range outboxOps(st, *ev) {
-				rows = append(rows, OutboxRow{Unit: unit, Seq: ev.Seq, Connection: st.Ref.Connection, Op: op, ClockFrom: now, NextAt: now})
-			}
 		}
 		if err := checkUnitRefTx(ctx, tx, unit, st.issueRef()); err != nil {
 			return err
@@ -271,14 +267,6 @@ func (s *PgUnitStore) append(ctx context.Context, unit ident.ID, seq int64, evs 
 		}
 		if err := putUnitRowTx(ctx, tx, st, oldKeys); err != nil {
 			return err
-		}
-		if !prev.Own() && st.Own() {
-			// Its cutover drops the moves and comments still on their way to
-			// its tracker, which no longer backs it (work-cutover.md, step 2).
-			if _, err := tx.Exec(ctx, `UPDATE unit_outbox SET failed_at = $2, error = 'dropped at the unit''s cutover'
-				WHERE unit_id = $1 AND done_at IS NULL AND failed_at IS NULL`, unit, now); err != nil {
-				return err
-			}
 		}
 		if logs != nil {
 			held, err := heldKeysTx(ctx, tx, st)
@@ -294,16 +282,6 @@ func (s *PgUnitStore) append(ctx context.Context, unit ident.ID, seq int64, evs 
 		}
 		for _, ev := range fresh {
 			if err := insertUnitEventTx(ctx, tx, ev); err != nil {
-				return err
-			}
-		}
-		for _, r := range rows {
-			op, err := json.Marshal(r.Op)
-			if err != nil {
-				return err
-			}
-			if _, err := tx.Exec(ctx, `INSERT INTO unit_outbox (unit_id, seq, connection, op, clock_from, next_at) VALUES ($1, $2, $3, $4, $5, $6)`,
-				r.Unit, r.Seq, r.Connection, op, r.ClockFrom, r.NextAt); err != nil {
 				return err
 			}
 		}
@@ -712,15 +690,6 @@ func (s *PgUnitStore) Unit(id ident.ID) (UnitState, bool) {
 	return s.unitWhere("Unit", `u.id = $1`, id)
 }
 
-// UnitByRef implements UnitStore: by a unit's current key first, then by a
-// key a unit's ref held before.
-func (s *PgUnitStore) UnitByRef(connection, key string) (UnitState, bool) {
-	if st, ok := s.unitWhere("UnitByRef", `u.connection = $1 AND u.ref_key = $2`, connection, key); ok {
-		return st, true
-	}
-	return s.unitWhere("UnitByRef", `u.id = (SELECT unit_id FROM unit_aliases WHERE connection = $1 AND key = $2)`, connection, key)
-}
-
 // KeyPrefixUse implements UnitStore: by the units' keys (their key_number),
 // their issue keys (ref_key, which a second unit of one issue key holds
 // without its key) and their aliases.
@@ -761,11 +730,6 @@ func (s *PgUnitStore) UnitByKey(key string) (UnitState, bool) {
 		return st, true
 	}
 	return s.unitWhere("UnitByKey", `u.id = (SELECT a.unit_id FROM unit_aliases a JOIN units x ON x.id = a.unit_id WHERE a.key = $1 ORDER BY x.n DESC LIMIT 1)`, key)
-}
-
-// UnitByIssue implements UnitStore.
-func (s *PgUnitStore) UnitByIssue(connection, issueID string) (UnitState, bool) {
-	return s.unitWhere("UnitByIssue", `u.connection = $1 AND u.issue_id = $2`, connection, issueID)
 }
 
 // UnitByLog implements UnitStore.
@@ -910,16 +874,6 @@ func unitEventsTx(ctx context.Context, q pgxQuerier, unit ident.ID, afterSeq int
 		out = append(out, ev)
 	}
 	return out, rows.Err()
-}
-
-// OutboxRows lists unit's outbox rows, in order.
-func (s *PgUnitStore) OutboxRows(unit ident.ID) []OutboxRow {
-	out, err := s.outboxWhere(`unit_id = $1`, unit)
-	if err != nil {
-		s.log.Error("pgstore: units: outbox failed", "unit", unit, "err", err)
-		return nil
-	}
-	return out
 }
 
 func (s *PgUnitStore) publish(sig *signal.Signal) {

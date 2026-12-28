@@ -34,6 +34,11 @@ func (f *icFixture) withUnits() (*failingUnits, UnitState) {
 	if err != nil {
 		f.t.Fatal(err)
 	}
+	// The ticket session works on it, by its id.
+	f.ticket.UnitID = u.ID
+	if err := f.store.PutInstance(f.ticket); err != nil {
+		f.t.Fatal(err)
+	}
 	f.ic.SetUnits(units)
 	return units, u
 }
@@ -113,23 +118,6 @@ func TestIntercomAppendsWorkerEvents(t *testing.T) {
 	}
 }
 
-// A session that carries no UnitID (raised before units, or by hand) finds
-// its unit by its ticket's ref.
-func TestIntercomFindsUnitByRefWithoutUnitID(t *testing.T) {
-	f := newICFixture(t)
-	units, u := f.withUnits()
-	if err := f.ic.SetUp(f.ticket); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.ic.Ended(f.ticket); err != nil {
-		t.Fatal(err)
-	}
-	a := f.ticket.ActorID
-	if got, want := kinds(units, u.ID, 1), []string{"worker.started start:" + a, "worker.stopped stop:" + a}; !eqStrings(got, want) {
-		t.Fatalf("events = %q\nwant %q", got, want)
-	}
-}
-
 // A failed append never fails the swap or the end; no unit store, or a
 // session with no unit, appends nothing.
 func TestIntercomWorkerAppendFailureIsNonFatal(t *testing.T) {
@@ -170,10 +158,6 @@ func reportVia(h *ReportHandler, f *sqFixture, body string) *httptest.ResponseRe
 func TestReportAppendsUnitReported(t *testing.T) {
 	f := newSqFixture(t)
 	units, u := f.withUnits()
-	f.ticket.UnitID = u.ID
-	if err := f.store.PutInstance(f.ticket); err != nil {
-		t.Fatal(err)
-	}
 	h := NewReportHandler(f.store, &fakeReporter{}, &fakeReportSetter{}, func() time.Time { return f.now }, testLogger())
 	h.SetIntercom(f.ic)
 	const body = `{"state":"in-review","summary":"PR is up","pr":"https://github.com/o/r/pull/7"}`

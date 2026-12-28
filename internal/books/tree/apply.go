@@ -338,8 +338,6 @@ func (a *applier) apply(e Edit) *Problem {
 	case OpAddPage:
 		return a.addPage(e)
 	case OpInsert, OpDelete, OpMove, OpText, OpAttrs, OpRemovePage, OpFront:
-	case OpMovePage:
-		return nil // a stored edit: a page's place is its nav now
 	default:
 		return fail(badEdit(e, "unknown op "+e.Op))
 	}
@@ -566,8 +564,8 @@ func applyFront(p *Page, e Edit) *Problem {
 
 func (a *applier) addPage(e Edit) *Problem {
 	ps := a.ps
-	if e.Page == "" || e.Path == "" || e.Book == "" || e.Content == nil || e.Content.Type != TypeDoc {
-		b := badEdit(e, "an added page needs an id, a book, a path and a doc")
+	if e.Page == "" || e.Book == "" || e.Content == nil || e.Content.Type != TypeDoc {
+		b := badEdit(e, "an added page needs an id, a book and a doc")
 		return &b
 	}
 	if why := a.checkContent(e.Content); why != "" {
@@ -578,13 +576,7 @@ func (a *applier) addPage(e Edit) *Problem {
 		s := stale(e, "the page has changed")
 		return &s
 	}
-	for _, q := range ps {
-		if q.Book == e.Book && q.Path == e.Path {
-			s := stale(e, e.Book+"/"+e.Path+" is taken")
-			return &s
-		}
-	}
 	doc := cloneNode(e.Content)
-	a.setPage(e.Page, &Page{ID: e.Page, Book: e.Book, Path: e.Path, Label: e.Label, Title: titleOf(doc), Doc: doc})
+	a.setPage(e.Page, &Page{ID: e.Page, Book: e.Book, Title: titleOf(doc), Doc: doc})
 	return nil
 }

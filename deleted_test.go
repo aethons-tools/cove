@@ -9,14 +9,16 @@ import (
 )
 
 // deletedPackages are the binaries and packages jam-only slice 2 removed
-// (docs/superpowers/specs/2026-10-26-jam-only-design.md §2). None may come back
-// as a tracked file or an import.
+// (docs/superpowers/specs/2026-10-26-jam-only-design.md §2), and the tracker
+// packages the release that removes the trackers removed (work-cutover.md).
+// None may come back as a tracked file or an import.
 var deletedPackages = []string{
 	"cmd/at-cove", "cmd/at-switchboard", "cmd/at-task",
 	"internal/atswitchboard", "internal/attask", "internal/awake",
 	"internal/dispatch/exec", "internal/dispatch/github", "internal/dispatch/gitlab",
 	"internal/dispatch/worker", "internal/dispatchrun", "internal/dockere2e",
 	"internal/sshconfig", "internal/state", "internal/switchboard",
+	"internal/dispatch", "internal/tracker", "internal/unitsync",
 }
 
 // deletedMentions are tokens that only make sense while a deleted binary or
@@ -80,7 +82,7 @@ func isDeleted(ip string) (string, bool) {
 func TestDeletedPackagesStayDeleted(t *testing.T) {
 	for _, p := range deletedPackages {
 		if files := gitLsFiles(t, p+"/"); len(files) > 0 {
-			t.Errorf("%s is tracked again (%s); slice 2 deleted it", p, files[0])
+			t.Errorf("%s is tracked again (%s); it was deleted", p, files[0])
 		}
 	}
 	// Every package of the module and everything it reaches, test and

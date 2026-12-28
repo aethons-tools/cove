@@ -65,9 +65,7 @@ type Field struct {
 // Page is a book page (books-tree.md, "The node model").
 type Page struct {
 	ID    string  `json:"id"`    // "p…"
-	Book  string  `json:"book"`  // the book's folder
-	Path  string  `json:"path"`  // under the book, e.g. "usage/jam/books.md"; display and URLs only
-	Label string  `json:"label"` // frozen at creation
+	Book  string  `json:"book"`  // the book's folder; its nav places the page
 	Title string  `json:"title"` // the level-1 heading's text
 	Front []Field `json:"front,omitempty"`
 	Doc   *Node   `json:"doc"` // type "doc"

@@ -16,7 +16,6 @@ import (
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/assistantspec"
 	"github.com/aethons-tools/cove/internal/jam/sessionctx"
-	"github.com/aethons-tools/cove/internal/kit"
 )
 
 // RunConformance exercises the full jam.Store contract. newStore must return
@@ -785,7 +784,7 @@ func RunConformance(t *testing.T, newStore func(t *testing.T) jam.Store) {
 		if ms := jam.MembersOf(s, acme.ID); len(ms) != 1 || ms[0].User.Name != "alice" || ms[0].Handle != "@alice" {
 			t.Fatalf("members = %+v", ms)
 		}
-		if got := roomSummary(s, "acme"); len(got) != 1 || got[0] != "eng linear ACME-1" {
+		if got := roomSummary(s, "acme"); len(got) != 1 || got[0] != "eng discord ACME-1" {
 			t.Fatalf("rooms = %v", got)
 		}
 		tiers := []jam.EscalationTier{{Targets: []string{"human:alice"}, Timeout: time.Minute}}
@@ -830,7 +829,7 @@ func RunConformance(t *testing.T, newStore func(t *testing.T) jam.Store) {
 		}
 		// a requisitioner block set + removed round-trips through GetProject
 		req := &jam.ProjectRequisitioner{Role: "coder", MaxConcurrent: 2, PollInterval: time.Minute, Connection: "con_x",
-			Linear: &kit.LinearTracker{Team: "ACME", States: kit.StateMap{Ready: "Todo"}}}
+			Linear: &jam.LinearBlock{Team: "ACME", States: jam.StateMap{Ready: "Todo"}}}
 		if err := s.SetProjectRequisitioner("acme", req); err != nil {
 			t.Fatalf("SetProjectRequisitioner: %v", err)
 		}
