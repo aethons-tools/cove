@@ -136,6 +136,21 @@ func TestTreeSnapFindPage(t *testing.T) {
 	}
 }
 
+// A page's route names it by id, then its title as a slug.
+func TestBookPageRoute(t *testing.T) {
+	for _, c := range []struct{ project, folder, id, title, want string }{
+		{"jam", "help", "p7", "Signing in", "/app/user/p/jam/books/help/p7/signing-in"},
+		{"my app", "a b", "p1a", "  Books: the view (v2)!  ", "/app/user/p/my%20app/books/a%20b/p1a/books-the-view-v2"},
+		{"jam", "help", "p7", "Café — Ünïcode", "/app/user/p/jam/books/help/p7/caf-n-code"},
+		{"jam", "help", "p7", "", "/app/user/p/jam/books/help/p7"},
+		{"jam", "help", "p7", "?!", "/app/user/p/jam/books/help/p7"},
+	} {
+		if got := BookPageRoute(c.project, c.folder, c.id, c.title); got != c.want {
+			t.Errorf("BookPageRoute(%q, %q, %q, %q) = %q, want %q", c.project, c.folder, c.id, c.title, got, c.want)
+		}
+	}
+}
+
 func TestTreeSnapNavEdits(t *testing.T) {
 	ctr := &tree.Counter{}
 	start := snapPage(t, ctr, "start.md", "# Start\n\nHello.\n")

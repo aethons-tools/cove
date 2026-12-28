@@ -274,12 +274,31 @@ func (s TreeSnap) FindPage(pages tree.Pages, ref string) (*tree.Page, bool) {
 func (s TreeSnap) PagePath(p *tree.Page) string { return p.Book + "/" + p.Path }
 
 // BookPageRoute is a page's route in the Jam app's Books view, as the app's
-// booksPath builds it: the page's path in its book, without .md
-// (the architecture book's books-view.md).
-func BookPageRoute(project, folder, path string) string {
-	segs := strings.Split(strings.TrimSuffix(path, ".md"), "/")
-	for i, s := range segs {
-		segs[i] = url.PathEscape(s)
+// booksPath builds it: the page's id, which finds it, then its title as a
+// slug, for people to read (the architecture book's books-view.md).
+func BookPageRoute(project, folder, id, title string) string {
+	r := "/app/user/p/" + url.PathEscape(project) + "/books/" + url.PathEscape(folder) + "/" + url.PathEscape(id)
+	if s := PageSlug(title); s != "" {
+		r += "/" + s
 	}
-	return "/app/user/p/" + url.PathEscape(project) + "/books/" + url.PathEscape(folder) + "/" + strings.Join(segs, "/")
+	return r
+}
+
+// PageSlug is a page title as its route's slug, as the app's pageSlug makes
+// it: lowercase, each run of other than a-z and 0-9 one "-", none at the ends.
+func PageSlug(title string) string {
+	var b strings.Builder
+	dash := false
+	for _, r := range strings.ToLower(title) {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+			if dash && b.Len() > 0 {
+				b.WriteByte('-')
+			}
+			dash = false
+			b.WriteRune(r)
+			continue
+		}
+		dash = true
+	}
+	return b.String()
 }

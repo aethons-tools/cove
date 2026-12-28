@@ -199,7 +199,7 @@ func (h *handler) statusTree(ctx context.Context, proj jam.Project, reqs map[str
 		if title == "" {
 			title = pg.Label
 		}
-		pages[pg.Label] = StatusPage{Label: pg.Label, Title: title, URL: bookPageRoute(proj.Name, pg.Book, pg.Path)}
+		pages[pg.Label] = StatusPage{Label: pg.Label, Title: title, URL: bookPageRoute(proj.Name, pg.Book, pg.ID, pg.Title)}
 	}
 	return snap, nil
 }
@@ -343,7 +343,9 @@ func foreignParent(proj jam.Project, i tracker.BoardIssue) bool {
 
 // bookPageRoute is a page's route in the Jam app's Books view
 // (jam.BookPageRoute).
-func bookPageRoute(project, folder, p string) string { return jam.BookPageRoute(project, folder, p) }
+func bookPageRoute(project, folder, id, title string) string {
+	return jam.BookPageRoute(project, folder, id, title)
+}
 
 // statusView joins a project's board with its map, its requests, its
 // tickets' parent units' requests in other projects (parentRequests), whether

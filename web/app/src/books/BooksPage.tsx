@@ -10,7 +10,7 @@ import "./books.css";
 // BooksPage is a project's Books view (the architecture book's books-view.md):
 // the book switcher and the page tree on the left, the version switch and the
 // page rendered in the middle, and the page panel on the right. The route
-// names the book and the page (p/<project>/books/<book>/<path>); ?v= names
+// names the book and the page (p/<project>/books/<book>/<id>/<slug>); ?v= names
 // the version: Next (none), goal, or a request's id. In embed, as the status
 // page's Board shows it, the view keeps where it is itself, and tells
 // embed.onPoint the page it shows, and a change or a selection the viewer

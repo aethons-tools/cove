@@ -360,11 +360,12 @@ func TestLinkMapTreePages(t *testing.T) {
 	if m.Pages == nil {
 		t.Fatal("a tree project has no Pages")
 	}
+	route := func(i int) string { return "/app/user/p/acme/books/" + pages[i].Book + "/" + pages[i].ID + "/t" }
 	for path, want := range map[string]string{
-		"help/start.md":       "/app/user/p/acme/books/help/start",
-		"help/guides/only.md": "/app/user/p/acme/books/help/guides/only",
-		"guides/only.md":      "/app/user/p/acme/books/help/guides/only",
-		"dev/start.md":        "/app/user/p/acme/books/dev/start",
+		"help/start.md":       route(0),
+		"help/guides/only.md": route(1),
+		"guides/only.md":      route(1),
+		"dev/start.md":        route(2),
 		"start.md":            "", // in two books
 		"nothing.md":          "",
 	} {

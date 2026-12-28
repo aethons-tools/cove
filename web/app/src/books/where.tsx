@@ -8,8 +8,9 @@ export const NEXT = "next";
 export const GOAL = "goal";
 
 // Where is the page the Books view shows: the book's folder (undefined for
-// the first book), the page's path in it (without .md; "" for its start
-// page), the version (?v=), and the #fragment.
+// the first book), the rest of its route (the page's id and slug, or an old
+// route's path in the book; "" for its start page), the version (?v=), and
+// the #fragment.
 export type Where = { book?: string; path: string; version: string; hash: string };
 
 // Embed is the Books view shown in another page, as the status page's
