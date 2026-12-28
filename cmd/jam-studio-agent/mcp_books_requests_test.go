@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -375,6 +376,12 @@ func TestSpecEditAddFileLocalPath(t *testing.T) {
 	if err := os.Truncate(big, tree.MaxFileSize+1); err != nil {
 		t.Fatal(err)
 	}
+	// A FIFO is refused before it is opened: opening one with no writer
+	// would hang the tool.
+	fifo := filepath.Join(dir, "fifo.png")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	bodies = nil
 	for _, c := range []struct {
 		op   map[string]any
@@ -384,7 +391,8 @@ func TestSpecEditAddFileLocalPath(t *testing.T) {
 		{map[string]any{"op": "add-file", "path": "help/a.png", "localPath": dir}, "not a regular file"},
 		{map[string]any{"op": "add-file", "path": "help/a.png", "localPath": big}, "the file is over 10 MiB"},
 		{map[string]any{"op": "add-file", "path": "help/a.png", "localPath": local, "data": "AAAA"}, "data or localPath, not both"},
-		{map[string]any{"op": "add-file", "path": "help/a.png"}, "needs data or localPath"},
+		{map[string]any{"op": "add-file", "path": "help/a.png", "localPath": fifo}, "not a regular file"},
+		{map[string]any{"op": "add-file", "path": "help/a.png", "localPath": "books-edit.png"}, "localPath books-edit.png: not an absolute path"},
 		{map[string]any{"op": "add-page", "path": "help/a.md", "text": "# A\n", "localPath": local}, "only add-file takes localPath"},
 	} {
 		args := map[string]any{"item": "ACME-7", "version": 1, "ops": []map[string]any{c.op}}
@@ -395,5 +403,25 @@ func TestSpecEditAddFileLocalPath(t *testing.T) {
 	}
 	if len(bodies) != 0 {
 		t.Errorf("a refused localPath sent %q", bodies)
+	}
+
+	// An empty file goes to Jam the same way through data and localPath, and
+	// Jam decides whether it will do.
+	empty := filepath.Join(dir, "empty.png")
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []map[string]any{
+		{"op": "add-file", "path": "help/a.png"},
+		{"op": "add-file", "path": "help/a.png", "data": ""},
+		{"op": "add-file", "path": "help/a.png", "localPath": empty},
+	} {
+		args := map[string]any{"item": "ACME-7", "version": 1, "ops": []map[string]any{file}}
+		if text, isErr := toolText(t, sess, "spec_edit", args); isErr {
+			t.Fatalf("spec_edit %v → %s", file, text)
+		}
+	}
+	if len(bodies) != 3 || bodies[0] != bodies[1] || bodies[0] != bodies[2] {
+		t.Errorf("an empty file sent %q; want the same body each way", bodies)
 	}
 }

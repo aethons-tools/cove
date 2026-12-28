@@ -25,7 +25,8 @@ As in board-intake, your session tells you which board holds the project's work:
   write the board through your session's connections (the Linear MCP or API, or
   `gh` for GitHub Issues).
 
-If your context names neither, ask a human; never guess.
+If neither your context nor the ticket names a key prefix or a tracker, ask a
+human; never guess.
 
 ## How dispatch works
 
@@ -36,8 +37,8 @@ dispatchable.
 
 - **Jam's units:** it dispatches units with lane `autonomous` and status
   `todo` whose blockers are all `done` (a `canceled` blocker still blocks).
-  Record blockers in the unit's `blockers` field. It also holds a unit, and
-  every unit under it, while the unit's parent has a spec that isn't approved.
+  Record blockers in the unit's `blockers` field. It also holds a unit while
+  its own spec, or the spec of any unit over it, is draft or proposed.
 - **A tracker:** it polls for issues in the ready state that carry a
   `dispatch:` label. Record blockers as Linear blocking relations, or as
   `Depends on #N` in a GitHub issue body.
@@ -65,7 +66,9 @@ default branch). So each dispatchable issue must be:
     key, its `lane`, `blockers` (unit keys) where needed, and `status: todo`;
     or create them in `backlog` and `item_move` each to `todo` once all exist.
     Fix a unit you already made with `item_edit` (`add_blockers` adds blockers
-    without restating the list).
+    without restating the list). A unit already in `todo` can be raised before
+    you add its blockers: move it to `backlog` first, or give each unit its
+    blockers before it reaches `todo`.
   - **A tracker:** create sub-issues of the parent, label them, and move them
     to the ready state.
 
