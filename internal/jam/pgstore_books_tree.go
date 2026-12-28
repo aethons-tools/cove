@@ -754,3 +754,29 @@ func (s *PgBookStore) SwitchToTree(ctx context.Context, project string, bs []boo
 		return err
 	})
 }
+
+// PageAlias implements books.TreeStore: book_page_aliases, which only its
+// migration fills.
+func (s *PgBookStore) PageAlias(ctx context.Context, project, folder, path string) (string, error) {
+	return s.pageAlias(ctx, `folder = $2 AND path = $3`, project, folder, path)
+}
+
+// PageAliasByLabel implements books.TreeStore.
+func (s *PgBookStore) PageAliasByLabel(ctx context.Context, project, label string) (string, error) {
+	return s.pageAlias(ctx, `label = $2`, project, label)
+}
+
+// pageAlias is the first page id, by byte, of the project's aliases that
+// match where (a condition using $2 and up).
+func (s *PgBookStore) pageAlias(ctx context.Context, where, project string, args ...any) (string, error) {
+	var id string
+	err := s.pool.QueryRow(ctx, `SELECT page_id FROM book_page_aliases WHERE project_id = $1 AND `+where+`
+		ORDER BY page_id COLLATE "C" LIMIT 1`, append([]any{project}, args...)...).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", fmt.Errorf("pgstore: books: page alias: %w", books.ErrNotFound)
+	}
+	if err != nil {
+		return "", fmt.Errorf("pgstore: books: page alias: %w", err)
+	}
+	return id, nil
+}

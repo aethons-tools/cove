@@ -21,6 +21,7 @@ func (h *handler) booksRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /app/user/api/projects/{project}/books", h.apiBooks)
 	mux.HandleFunc("GET /app/user/api/projects/{project}/books/pages/{pageID}", h.apiBookTreePage)
 	mux.HandleFunc("GET /app/user/api/projects/{project}/books/{book}/files/{path...}", h.bookFile)
+	mux.HandleFunc("GET /app/user/api/projects/{project}/books/{book}/aliases/{path...}", h.apiBookAlias)
 	mux.HandleFunc("GET /app/user/api/projects/{project}/books/requests/{id}", h.apiBookRequest)
 	mux.HandleFunc("POST /app/user/api/projects/{project}/books/requests", h.apiBookRequestCreate)
 	mux.HandleFunc("POST /app/user/api/projects/{project}/books/requests/{id}/{move}", h.apiBookRequestMove)

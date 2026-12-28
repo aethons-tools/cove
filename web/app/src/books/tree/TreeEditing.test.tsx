@@ -205,7 +205,7 @@ describe("editing a spec on a tree project", () => {
       },
     });
     const user = userEvent.setup();
-    open(url);
+    const { router } = open(url);
     await startEditing(user);
     await user.click(screen.getByRole("button", { name: "Folder menu: Usage" }));
     await user.click(await screen.findByRole("menuitem", { name: "Add page" }));
@@ -218,6 +218,8 @@ describe("editing a spec on a tree project", () => {
       version: 4, ops: [],
       edits: [{ op: "nav", book: "help", nav: [{ page: "p2" }, { title: "Usage", children: [{ page: "p3" }, { page: "p10" }] }] }],
     });
+    // It opens by its id: no alias holds its path.
+    await waitFor(() => expect(router.state.location.pathname + router.state.location.search).toBe("/app/user/p/jam/books/help/p10/more?v=COV-1"));
   });
 
   it("adds a page at the top of the book and lists it last in the nav", async () => {
@@ -442,7 +444,7 @@ describe("editing a spec on a tree project", () => {
   it("notes that a page the request adds is all new", async () => {
     serveTree({ request: request() });
     const user = userEvent.setup();
-    open("/app/user/p/jam/books/help/new?v=COV-1");
+    open("/app/user/p/jam/books/help/p9/new-page?v=COV-1");
     await screen.findByLabelText("Spec state");
     await user.click(await panel().findByRole("button", { name: "Edit" }));
     expect(await screen.findByText("This request adds this page: it's all new.")).toBeInTheDocument();

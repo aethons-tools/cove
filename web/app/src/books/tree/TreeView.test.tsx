@@ -124,6 +124,17 @@ describe("the Books view on a tree project", () => {
     expect(nested.router.state.location.pathname).toBe("/app/user/p/jam/books/help/p3/books");
   });
 
+  it("opens an old path by the aliases, not by the pages' paths", async () => {
+    serveTree({ aliases: { "help/old/start": "p2" } });
+    const { router, unmount } = open("/app/user/p/jam/books/help/old/start");
+    await screen.findByText("Old words.");
+    expect(router.state.location.pathname).toBe("/app/user/p/jam/books/help/p2/start");
+    unmount();
+    // start.md is p2's path, but no alias holds it.
+    open("/app/user/p/jam/books/help/start");
+    expect(await screen.findByText("Nothing here.")).toBeInTheDocument();
+  });
+
   it("rewrites a stale or missing slug, and a page in another book, to the page's route", async () => {
     serveTree();
     const { router, unmount } = open("/app/user/p/jam/books/help/p2/an-old-title?v=COV-1#n9");

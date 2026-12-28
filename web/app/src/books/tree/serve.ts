@@ -5,10 +5,14 @@ import { treePages, treeRequest, treeView } from "./fixtures";
 
 const status = { project: "jam", mapMissing: true, fetched: "2026-12-21T10:00:00Z", outside: [], agents: [], tickets: [] } as unknown as StatusView;
 
+// treeAliases are book_page_aliases for the fixtures: each page's old path,
+// by book, and one path that no page has now.
+const treeAliases: Record<string, string> = { "help/start": "p2", "help/usage/books": "p3", "architecture/index": "p4", "help/old/start": "p2" };
+
 // serveTree answers the tree view's API for the test, and records the writes.
-export function serveTree(opts: { view?: TreeBooksView; pages?: Record<string, TreeBookPage>; request?: TreeBookRequest | (() => TreeBookRequest); answer?: (path: string, body: BookRequestEdit) => Response | undefined } = {}): { posted: { path: string; body: unknown }[] } {
+export function serveTree(opts: { view?: TreeBooksView; pages?: Record<string, TreeBookPage>; request?: TreeBookRequest | (() => TreeBookRequest); aliases?: Record<string, string>; answer?: (path: string, body: BookRequestEdit) => Response | undefined } = {}): { posted: { path: string; body: unknown }[] } {
   const posted: { path: string; body: unknown }[] = [];
-  const { view = treeView, pages = treePages, request: given = treeRequest(), answer } = opts;
+  const { view = treeView, pages = treePages, request: given = treeRequest(), aliases = treeAliases, answer } = opts;
   const current = () => (typeof given === "function" ? given() : given);
   server.use(
     http.get("/app/user/api/rail", () => HttpResponse.json({ unreadTotal: 0, me: [], work: [], agents: [], history: [] })),
@@ -16,6 +20,11 @@ export function serveTree(opts: { view?: TreeBooksView; pages?: Record<string, T
     http.get("/app/user/api/projects/jam/books/pages/:id", ({ params, request: r }) => {
       const p = pages[`${String(params.id)}?v=${new URL(r.url).searchParams.get("v") ?? "next"}`];
       return p ? HttpResponse.json(p) : HttpResponse.json({ error: "no such page" }, { status: 404 });
+    }),
+    http.get("/app/user/api/projects/jam/books/:book/aliases/*", ({ params, request: r }) => {
+      const path = decodeURIComponent(new URL(r.url).pathname.split("/aliases/")[1] ?? "").replace(/\.md$/, "");
+      const page = aliases[`${String(params.book)}/${path}`];
+      return page ? HttpResponse.json({ page, route: "" }) : HttpResponse.json({ error: "no such page" }, { status: 404 });
     }),
     http.get("/app/user/api/projects/jam/books/requests/:id", ({ params }) =>
       params.id === current().id ? HttpResponse.json(current()) : HttpResponse.json({ error: "no" }, { status: 404 })),

@@ -14,3 +14,12 @@ func TestMem(t *testing.T) {
 func TestMemTree(t *testing.T) {
 	bookstest.RunTree(t, func(*testing.T) bookstest.Stores { return books.NewMem(bookstest.AsIs) })
 }
+
+func TestMemPageAliases(t *testing.T) {
+	bookstest.RunPageAliases(t, func(*testing.T) bookstest.Stores { return books.NewMem(bookstest.AsIs) },
+		func(t *testing.T, s bookstest.Stores, project string) {
+			if err := s.(*books.Mem).FillPageAliases(project); err != nil {
+				t.Fatal(err)
+			}
+		})
+}

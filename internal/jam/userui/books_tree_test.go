@@ -486,3 +486,32 @@ func TestTreeRequestEditOneBody(t *testing.T) {
 		t.Errorf("edits = %+v; want one text, one add-page and the file", got.Edits)
 	}
 }
+
+// An old path route finds its page by book_page_aliases, with or without
+// ".md", and answers the page's route; a path no page had is a 404.
+func TestTreeBookAlias(t *testing.T) {
+	e, p, h, start := treeBooksEnv(t)
+	proj, _ := e.st.GetProject("proj")
+	if rec := booksGet(h, p, "proj/books/help/aliases/start"); rec.Code != http.StatusNotFound {
+		t.Errorf("before the aliases = %d", rec.Code)
+	}
+	if err := e.Deps.Trees.(*books.Mem).FillPageAliases(string(proj.ID)); err != nil {
+		t.Fatal(err)
+	}
+	want := jam.BookPageRoute("proj", "help", start.ID, "Start")
+	for _, path := range []string{"start", "start.md"} {
+		rec := booksGet(h, p, "proj/books/help/aliases/"+path)
+		var got TreeBookAlias
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &got) != nil || got.Page != start.ID || got.Route != want {
+			t.Errorf("alias %s = %d %s; want %s %s", path, rec.Code, rec.Body, start.ID, want)
+		}
+	}
+	for _, path := range []string{"nope", "start/more"} {
+		if rec := booksGet(h, p, "proj/books/help/aliases/"+path); rec.Code != http.StatusNotFound {
+			t.Errorf("alias %s = %d; want 404", path, rec.Code)
+		}
+	}
+	if rec := booksGet(h, p, "proj/books/other/aliases/start"); rec.Code != http.StatusNotFound {
+		t.Errorf("alias in another book = %d; want 404", rec.Code)
+	}
+}

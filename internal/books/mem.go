@@ -37,6 +37,7 @@ type memProject struct {
 	nextID   int64
 	revision int
 	tree     *memTree
+	aliases  []PageAlias // FillPageAliases's; never changed in place
 }
 
 type memBook struct {

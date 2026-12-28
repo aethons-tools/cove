@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiGet, ApiError } from "../../api/client";
-import type { BookRequestEdit, TreeBookPage, TreeBookRequest } from "../../api/types";
+import type { BookRequestEdit, TreeBookAlias, TreeBookPage, TreeBookRequest } from "../../api/types";
 import { write } from "../api";
 
 // The tree view's queries and writes. Keys start with "books", so a `books`
@@ -15,6 +15,15 @@ export const treePageQuery = (p: string, pageID: string, v: string) => ({
 export const useTreePage = (p: string, pageID: string, v: string) => useQuery<TreeBookPage, ApiError>({
   ...treePageQuery(p, pageID, v),
   enabled: pageID !== "",
+});
+
+// useTreeAlias is the page that had path in the book, by its old path
+// (book_page_aliases); none for an empty path.
+export const useTreeAlias = (p: string, book: string, path: string) => useQuery<TreeBookAlias, ApiError>({
+  queryKey: ["books", p, "alias", book, path],
+  queryFn: () => apiGet<TreeBookAlias>(`${project(p)}/${encodeURIComponent(book)}/aliases/${path.split("/").map(encodeURIComponent).join("/")}`),
+  enabled: path !== "",
+  retry: false,
 });
 
 // useTreeRequest is a request in full, by id.

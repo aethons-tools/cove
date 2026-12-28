@@ -1203,6 +1203,14 @@ export interface TreeRequestEntry {
   added: TreePageEntry[];
 }
 /**
+ * TreeBookAlias is GET …/books/{book}/aliases/{path}: the page that had
+ * that path in the book, by book_page_aliases (books.md, "Pages without paths").
+ */
+export interface TreeBookAlias {
+  page: string; // its id
+  route: string; // its route in the Books view (jam.BookPageRoute)
+}
+/**
  * TreeBookPage is GET …/books/pages/{pageID}?v=next|goal|<request id>: a page on the block model.
  */
 export interface TreeBookPage {
