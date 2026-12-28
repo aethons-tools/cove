@@ -15,6 +15,7 @@ import (
 	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
 	"github.com/aethons-tools/cove/internal/dispatcher"
 	"github.com/aethons-tools/cove/internal/ident"
+	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/tracker"
@@ -982,5 +983,53 @@ func TestRequisitionersStopTheLegacyBlockWithItsProjectOrRole(t *testing.T) {
 				t.Errorf("moves = %q", m)
 			}
 		})
+	}
+}
+
+type fakeChannelLog map[ident.ID][]intercom.Squawk
+
+func (f fakeChannelLog) ChannelBefore(ch ident.ID, _ int64, limit int) []intercom.Squawk {
+	m := f[ch]
+	return m[max(0, len(m)-limit):]
+}
+
+type fakeNames struct{}
+
+func (fakeNames) Resolve(id ident.ID) (jam.Entry, bool) {
+	if id == "usr_alice" {
+		return jam.Entry{ID: id, Name: "alice"}, true
+	}
+	return jam.Entry{}, false
+}
+
+func (fakeNames) GetInstance(id string) (jam.Instance, bool) {
+	return jam.Instance{ActorID: id, Name: "j.pm"}, id == "ses_live"
+}
+
+func (fakeNames) EndedSession(id string) (jam.Instance, bool) {
+	return jam.Instance{ActorID: id}, id == "ses_gone"
+}
+
+// A native unit's brief reads its work log's last entries, each author by
+// name.
+func TestUnitLogsRecent(t *testing.T) {
+	at := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
+	l := unitLogs{log: fakeChannelLog{"chn_log": {
+		{From: "usr_old", Body: "cut", At: at},
+		{From: "usr_alice", Body: "one", At: at},
+		{From: "ses_live", Body: "two", At: at},
+		{From: "ses_gone", Body: "three", At: at},
+		{From: "usr_who", Body: "four", At: at},
+	}}, names: fakeNames{}}
+	got := l.Recent(jam.UnitState{Log: "chn_log"}, 4)
+	want := []dispatcher.LogEntry{
+		{Author: "alice", At: at, Body: "one"}, {Author: "j.pm", At: at, Body: "two"},
+		{Author: "ses_gone", At: at, Body: "three"}, {Author: "usr_who", At: at, Body: "four"},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("Recent = %+v, want %+v", got, want)
+	}
+	if got := l.Recent(jam.UnitState{}, 4); got != nil {
+		t.Fatalf("Recent without a log = %+v, want none", got)
 	}
 }

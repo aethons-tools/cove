@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
 	"github.com/aethons-tools/cove/internal/dispatcher"
 	"github.com/aethons-tools/cove/internal/ident"
+	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/signal"
@@ -67,6 +69,9 @@ type requisitionerSet struct {
 	requests jam.RequestReader
 	// briefs adds a unit's specs to its ticket session's brief (nil: none).
 	briefs dispatcher.SpecBriefer
+	// logs reads a unit's work log for a native project's brief (nil:
+	// none).
+	logs dispatcher.WorkLogs
 	// signals carries the unit signals a Requisitioner makes a pass on (nil:
 	// its poll alone).
 	signals signal.Bus
@@ -343,6 +348,9 @@ func (s *requisitionerSet) apply(ctx context.Context, project string, cfg jam.Pr
 	if s.briefs != nil {
 		d.SetBriefs(s.briefs)
 	}
+	if s.logs != nil {
+		d.SetLogs(s.logs)
+	}
 	s.lookup.setRequisitioner(project, d)
 	s.run(runCtx, d)
 	s.log.Info("requisitioner: resident", "project", project, "kind", cfg.TrackerKind(), "role", cfg.Role, "tracker", cfg.TrackerRef(), "max-concurrent", cfg.MaxConcurrent)
@@ -390,6 +398,45 @@ func onProject(r interface {
 type noComments struct{}
 
 func (noComments) Comments(context.Context, string) ([]scheduler.Comment, error) { return nil, nil }
+
+// unitLogs reads a unit's work log for its ticket session's brief
+// (dispatcher.WorkLogs): the log's entries, each author by the name people
+// know it by.
+type unitLogs struct {
+	log interface {
+		ChannelBefore(ch ident.ID, beforeSeq int64, limit int) []intercom.Squawk
+	}
+	names interface {
+		Resolve(id ident.ID) (jam.Entry, bool)
+		GetInstance(actorID string) (jam.Instance, bool)
+		EndedSession(actorID string) (jam.Instance, bool)
+	}
+}
+
+// Recent implements dispatcher.WorkLogs.
+func (l unitLogs) Recent(u jam.UnitState, n int) []dispatcher.LogEntry {
+	if u.Log == "" {
+		return nil
+	}
+	var out []dispatcher.LogEntry
+	for _, m := range l.log.ChannelBefore(u.Log, 0, n) {
+		out = append(out, dispatcher.LogEntry{Author: l.author(m.From), At: m.At, Body: m.Body})
+	}
+	return out
+}
+
+// author is id as people name it: a user's or a session's name, else id.
+func (l unitLogs) author(id ident.ID) string {
+	if e, ok := l.names.Resolve(id); ok && e.Name != "" {
+		return e.Label()
+	}
+	for _, get := range []func(string) (jam.Instance, bool){l.names.GetInstance, l.names.EndedSession} {
+		if inst, ok := get(string(id)); ok {
+			return cmp.Or(inst.Name, inst.ActorID)
+		}
+	}
+	return string(id)
+}
 
 // sameTracker reports whether blocks a and b read the same tracker with the
 // same client: same connection, same tracker block.
