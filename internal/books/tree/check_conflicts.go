@@ -24,6 +24,7 @@ type touch struct {
 	removed map[string]bool              // pages removed
 	from    map[string]bool              // pages a move takes a node off, as-is
 	onPage  map[string]bool              // pages an edit other than add-page/remove-page names
+	paths   map[string][]string          // book+path -> the pages added there (stored paths, from before pages had none)
 	files   map[string]string            // path -> data
 	links   map[string]bool              // targets "p1" or "p1#n9" of links the edits add
 	pageOf  map[string]string            // node id -> its page, for reporting
@@ -43,7 +44,7 @@ func touches(r RequestEdits, base Pages) touch {
 		text: map[string][]span{}, runs: map[string][2][]*Node{}, deleted: map[string]*Node{},
 		touched: map[string]bool{}, attrs: map[string]map[string]string{}, moves: map[string]place{},
 		front: map[string]string{}, removed: map[string]bool{}, from: map[string]bool{}, onPage: map[string]bool{},
-		files: map[string]string{}, links: map[string]bool{},
+		paths: map[string][]string{}, files: map[string]string{}, links: map[string]bool{},
 		pageOf: map[string]string{},
 	}
 	touch1 := func(page, node string) {
@@ -105,6 +106,8 @@ func touches(r RequestEdits, base Pages) touch {
 		case OpRemovePage:
 			t.removed[e.Page] = true
 		case OpAddPage:
+			k := e.Book + "\x00" + e.Path
+			t.paths[k] = append(t.paths[k], e.Page)
 			if e.Content != nil {
 				t.addLinkNode(e.Content)
 			}
@@ -248,6 +251,15 @@ func clashes(a, b touch) []clash {
 	}
 	rem(a, b)
 	rem(b, a)
+
+	// Two added pages at one stored path, which a landing refuses: only
+	// add-pages stored before Jam made each page's path from its id can.
+	for _, k := range sortedKeysOf(a.paths) {
+		if len(b.paths[k]) > 0 {
+			_, path, _ := strings.Cut(k, "\x00")
+			add(a.paths[k][0], "", "", "both put a page at "+path)
+		}
+	}
 
 	// One file path, two contents.
 	for _, p := range sortedKeysOf(a.files) {

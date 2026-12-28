@@ -9,9 +9,12 @@ const (
 	OpAttrs      = "attrs"
 	OpAddPage    = "add-page"
 	OpRemovePage = "remove-page"
-	OpFront      = "front"
-	OpAddFile    = "add-file"
-	OpNav        = "nav"
+	// OpMovePage is gone: a page's place is its book's nav, so a move is a
+	// nav edit. Only a request stored before holds one; Apply skips it.
+	OpMovePage = "move-page"
+	OpFront    = "front"
+	OpAddFile  = "add-file"
+	OpNav      = "nav"
 )
 
 // MaxFileSize is the largest add-file, as anchors.MaxFileSize.

@@ -338,8 +338,8 @@ func (a *applier) apply(e Edit) *Problem {
 	case OpAddPage:
 		return a.addPage(e)
 	case OpInsert, OpDelete, OpMove, OpText, OpAttrs, OpRemovePage, OpFront:
-	case "move-page":
-		return fail(badEdit(e, "a page moves by a nav edit, not move-page"))
+	case OpMovePage:
+		return nil // a stored edit: a page's place is its nav now
 	default:
 		return fail(badEdit(e, "unknown op "+e.Op))
 	}

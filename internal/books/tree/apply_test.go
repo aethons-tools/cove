@@ -164,9 +164,9 @@ func TestApplyStale(t *testing.T) {
 func TestApplyMessages(t *testing.T) {
 	_, probs := Apply(applyBase(), []Edit{
 		{Op: OpDelete, Page: "p1", Node: "n99"},
-		{Op: "move-page", Page: "p1", Book: "arch", Path: "two.md"},
+		{Op: OpRemovePage, Page: "p1", Base: "zz"},
 	})
-	want := []string{"delete of n99 no longer applies: the node is gone", "move-page of p1 is malformed: a page moves by a nav edit, not move-page"}
+	want := []string{"delete of n99 no longer applies: the node is gone", "remove-page of p1 no longer applies: the page has changed"}
 	for i, w := range want {
 		if probs[i].Message != w {
 			t.Errorf("message %d = %q, want %q", i, probs[i].Message, w)

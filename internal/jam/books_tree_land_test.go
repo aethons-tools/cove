@@ -408,6 +408,22 @@ func TestTreeLandKeepsStandingOpen(t *testing.T) {
 	}
 }
 
+// A request stored with a move-page beside a reword of the same page lands:
+// the move-page is skipped, as a page's place is its nav, and the reword
+// stands.
+func TestTreeLandStoredMovePage(t *testing.T) {
+	f := newTreeFixture(t)
+	edits := append(f.reword(2, "Log in first."), tree.Edit{Op: tree.OpMovePage, Page: treeStartID, Book: "help", Path: "guides/start.md"})
+	f.sevenReq(nil, edits...)
+	f.landTree("ACME-7")
+	if got := f.treeRequest("ACME-7"); got.State != books.Applied {
+		t.Fatalf("request = %s, findings %+v; want applied", got.State, got.Findings)
+	}
+	if !strings.Contains(f.treeText("start.md"), "Log in first.") {
+		t.Errorf("start.md = %q; want the reword, at its path", f.treeText("start.md"))
+	}
+}
+
 func TestTreeApplyApproverOnly(t *testing.T) {
 	f := newTreeFixture(t)
 	f.sevenReq(nil, f.reword(2, "Log in first.")...)

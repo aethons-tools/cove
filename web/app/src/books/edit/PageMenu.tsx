@@ -12,9 +12,9 @@ export type Moves = {
 };
 
 // PageMenu is a page's menu in the tree in edit mode (books-view.md,
-// "Editing"): Add page, a new page beside it, and Remove page. Each saves
-// the edit with its op, and the edit goes on. Add page asks only for the
-// page's title. moves moves the page in the nav.
+// "Editing"): Add page, a new page last in the book's nav, and Remove page.
+// Each saves the edit with its op, and the edit goes on. Add page asks only
+// for the page's title. moves moves the page in the nav.
 export function PageMenu({ page, title, onAdd, onRemove, moves }: {
   page: string; // the page's id
   title: string;
