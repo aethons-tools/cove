@@ -1184,6 +1184,14 @@ func (f UnitFilter) Match(s UnitState) bool {
 // prefix of the keys UnitStore.Create mints for it (ok=false: none).
 type UnitKeyPrefixes func(project ident.ID) (prefix string, ok bool)
 
+// KeyPrefixUse is which units have keys of the form <prefix>-<n> (their
+// keys, issue keys or aliases): the projects they are in, sorted, and the
+// highest n. The next unit Create mints with the prefix is Last+1.
+type KeyPrefixUse struct {
+	Projects []ident.ID
+	Last     int64
+}
+
 // unitKeyPrefix matches a project's key-prefix.
 var unitKeyPrefix = regexp.MustCompile(`^[A-Z][A-Z0-9]{0,9}$`)
 
@@ -1235,6 +1243,7 @@ type UnitStore interface {
 	CreateRef(ctx context.Context, project ident.ID, ref *UnitRef, reference bool) (UnitState, error)
 	Unit(id ident.ID) (UnitState, bool)
 	UnitByKey(key string) (UnitState, bool)                   // by its key or an alias
+	KeyPrefixUse(prefix string) KeyPrefixUse                  // the units whose keys have prefix
 	UnitByRef(connection, key string) (UnitState, bool)       // the tracker path's
 	UnitByIssue(connection, issueID string) (UnitState, bool) // by the tracker's own id
 	UnitByLog(log ident.ID) (UnitState, bool)                 // by its work log's channel id (the newest unit's, should two hold it)

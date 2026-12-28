@@ -13,6 +13,7 @@ import { IntercomPage } from "./projects/IntercomPage";
 import { EscalationPage } from "./projects/EscalationPage";
 import { DispatchPage } from "./projects/DispatchPage";
 import { BooksPage } from "./projects/BooksPage";
+import { WorkPage } from "./projects/WorkPage";
 import { AgentsPage } from "./roles/AgentsPage";
 import { RolePage } from "./roles/RolePage";
 import { DestinationsPage } from "./specs/DestinationsPage";
@@ -50,6 +51,7 @@ export function adminRoutes(boot: Bootstrap): RouteObject[] {
       { path: "config/projects/:project/intercom", element: <IntercomPage /> },
       { path: "config/projects/:project/escalation", element: <EscalationPage /> },
       { path: "config/projects/:project/dispatch", element: <DispatchPage /> },
+      { path: "config/projects/:project/work", element: <WorkPage /> },
       { path: "config/projects/:project/books", element: <BooksPage /> },
       { path: "config/projects/:project/agents", element: <AgentsPage /> },
       { path: "config/projects/:project/agents/:role", element: <RolePage /> },

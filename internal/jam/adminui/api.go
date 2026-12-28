@@ -38,7 +38,7 @@ func registerApp(mux *http.ServeMux, src frameSource, msgs SquawkReader, ra role
 	api.HandleFunc("GET "+apiPrefix+"tree", treeHandler(src))
 	apiUsers(api, src, log)
 	apiTracking(api, src.store, f.config, env, log)
-	apiProjects(api, src, msgs, log)
+	apiProjects(api, src, msgs, workAPI{units: dp.units, unitKeyProjects: env.UnitKeyProjects}, log)
 	apiDispatch(api, src.store, dp, log)
 	apiRoles(api, src, ra, log)
 	apiSpecs(api, src, su, ra.credExists, log)

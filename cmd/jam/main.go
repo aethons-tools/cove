@@ -2291,6 +2291,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		return 1
 	}
 	units.KeepLogs(pgStore)
+	units.KeyPrefixes(jam.ProjectKeyPrefixes(st)) // each project's work.key-prefix
 	ic.SetUnits(units)
 	// Each project's books, requests, and map (usage/jam/books.md): sessions
 	// read and write them over /squawks/books/, and the app's Books
@@ -2984,7 +2985,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		// One planner view of the serve for the config admin API and the UI's
 		// Config page.
 		cfgEnv := jam.ConfigEnv{CredExists: credExists, CredLookup: cfg.credLookup(storeLookup(stores)), PoolConfigured: cfg.Pool != nil, PoolCredName: cfg.poolCredName(), SubdomainsConfigured: destDomain != "", Serve: portable, ServeHostKeys: hostKeys, Conditions: conds,
-			Followed: cfg.followedSource()}
+			Followed: cfg.followedSource(), UnitKeyProjects: jam.UnitKeyProjects(st, units)}
 		if src := cfgEnv.Followed; src.Repo != "" {
 			// Named as configured: a config.git url (a local path or ssh)
 			// does not re-parse as a kit source, and carries no password.

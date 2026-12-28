@@ -272,6 +272,9 @@ func projectFileOf(m *memState, p Project) ProjectFile {
 		}
 		f.Books.Approvers = append(f.Books.Approvers, n)
 	}
+	if p.Work.KeyPrefix != "" {
+		f.Work = &WorkFile{KeyPrefix: p.Work.KeyPrefix}
+	}
 	if r := p.Requisitioner; r != nil {
 		rf := requisitionerFileOf(*r, func(id ident.ID) (Connection, bool) { c, ok := m.connections[id]; return c, ok })
 		f.Requisitioner = &rf

@@ -897,6 +897,42 @@ func runRegistryConformance(t *testing.T, newStore func(t *testing.T) jam.Store)
 		}
 	})
 
+	t.Run("project_work", func(t *testing.T) {
+		s := newStore(t)
+		mustProject(t, s, "acme")
+		mustProject(t, s, "apex")
+		if err := s.SetProjectWork("acme", jam.ProjectWork{KeyPrefix: " COV "}); err != nil {
+			t.Fatalf("SetProjectWork: %v", err)
+		}
+		if p, _ := s.GetProject("acme"); p.Work.KeyPrefix != "COV" {
+			t.Fatalf("work = %+v", p.Work)
+		}
+		s2 := newStore(t)
+		if err := s2.ImportConfig(s.ExportConfig()); err != nil {
+			t.Fatalf("ImportConfig: %v", err)
+		}
+		if p, _ := s2.GetProject("acme"); p.Work.KeyPrefix != "COV" {
+			t.Fatalf("restored work = %+v", p.Work)
+		}
+		for _, bad := range []string{"cov", "1COV", "ABCDEFGHIJK", "CO V"} {
+			if err := s.SetProjectWork("acme", jam.ProjectWork{KeyPrefix: bad}); err == nil {
+				t.Errorf("SetProjectWork(%q) succeeded", bad)
+			}
+		}
+		if err := s.SetProjectWork("apex", jam.ProjectWork{KeyPrefix: "COV"}); err == nil {
+			t.Error("SetProjectWork took another project's prefix")
+		}
+		if err := s.SetProjectWork("ghost", jam.ProjectWork{}); !errors.Is(err, jam.ErrProjectNotFound) {
+			t.Fatalf("unknown project: %v, want ErrProjectNotFound", err)
+		}
+		if err := s.SetProjectWork("acme", jam.ProjectWork{}); err != nil {
+			t.Fatal(err)
+		}
+		if p, _ := s.GetProject("acme"); p.Work.KeyPrefix != "" {
+			t.Fatalf("cleared work = %+v", p.Work)
+		}
+	})
+
 	t.Run("export_import_v2_round_trips_registry", func(t *testing.T) {
 		s := newStore(t)
 		// A v1 restore builds the registry (and legacy aliases) from humans.

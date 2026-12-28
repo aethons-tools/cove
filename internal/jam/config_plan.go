@@ -122,6 +122,11 @@ type ConfigEnv struct {
 	// status, and a sync (the first apply's confirm) refreshes it. Planning
 	// never reads it.
 	Follower *ConfigFollower
+	// UnitKeyProjects names the projects whose units have keys (or aliases)
+	// of the form <prefix>-<n>: each by name, a removed one by id. The plan
+	// refuses a work.key-prefix another project's units' keys have. nil =
+	// no project's units have any.
+	UnitKeyProjects func(prefix string) []string
 }
 
 // ConfigPlanInput is one PlanConfig run's input.
@@ -186,6 +191,7 @@ func PlanConfig(in ConfigPlanInput) ConfigPlan {
 	p.planDeletes()
 	p.checkRequisitioners()
 	p.checkBooks()
+	p.checkWork()
 	p.planUnmanaged()
 	slices.Sort(p.plan.Refusals)
 	p.plan.Refusals = slices.Compact(p.plan.Refusals)
@@ -837,6 +843,10 @@ func (p *planner) writeProject(f ProjectFile, create bool) error {
 	if proj.Books, err = p.resolveBooks(f.Books); err != nil {
 		return err
 	}
+	proj.Work = ProjectWork{} // checkWork checks the prefix against the other projects
+	if f.Work != nil {
+		proj.Work.KeyPrefix = f.Work.KeyPrefix
+	}
 	p.m.applyPutProject(proj)
 	p.w.Projects = append(p.w.Projects, proj)
 	if err := p.writeMembers(proj.ID, f.Members); err != nil {
@@ -969,6 +979,29 @@ func (p *planner) checkBooks() {
 		}
 		for _, e := range p.m.booksProblems(proj, proj.Books) {
 			p.refuse("%s: books.%s: %s", ConfigKey{ConfigKindProject, n}.Path(), e.Field, e.Message)
+		}
+	}
+}
+
+// checkWork checks every live project's work.key-prefix against the
+// planned state: no other project's units have keys with it, and no other
+// project has it.
+func (p *planner) checkWork() {
+	taken := map[string]string{} // key-prefix → the project that has it
+	for _, n := range slices.Sorted(maps.Keys(p.m.projects)) {
+		proj := p.m.projects[n]
+		prefix := proj.Work.KeyPrefix
+		if proj.Status == StatusRemoved || prefix == "" {
+			continue
+		}
+		path := ConfigKey{ConfigKindProject, n}.Path()
+		if other, ok := taken[prefix]; ok {
+			p.refuse("%s: %s", path, prefixTaken(other, prefix))
+			continue
+		}
+		taken[prefix] = n
+		if err := CheckKeyPrefix(n, prefix, p.in.Env.UnitKeyProjects); err != nil {
+			p.refuse("%s: %s", path, err)
 		}
 	}
 }

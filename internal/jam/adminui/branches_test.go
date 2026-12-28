@@ -69,6 +69,8 @@ type editSetup struct {
 	log  *slog.Logger
 	opts []adminui.Option
 	pool bool
+	// unitKeys is the env's UnitKeyProjects; nil: none.
+	unitKeys func(prefix string) []string
 }
 
 // editOn opens editBranch as s sets it up.
@@ -111,7 +113,7 @@ func editOn(t *testing.T, s editSetup) *branchEdit {
 		}
 	}
 	live := newStore(t)
-	env := jam.ConfigEnv{CredExists: cred, PoolConfigured: s.pool, Followed: gitsource.Source{Repo: url, Ref: "main", Dir: "config"}}
+	env := jam.ConfigEnv{CredExists: cred, PoolConfigured: s.pool, Followed: gitsource.Source{Repo: url, Ref: "main", Dir: "config"}, UnitKeyProjects: s.unitKeys}
 	b := &jam.ConfigBranches{Repo: repo, Dir: "config", Env: env, Live: live}
 	opts = append([]adminui.Option{adminui.WithConfigEnv(env)}, opts...)
 	factory := func(st jam.Store) http.Handler {
