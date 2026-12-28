@@ -281,7 +281,7 @@ func (m *MemUnitStore) checkRef(unit ident.ID, old, next *UnitRef) error {
 
 // dropOutboxLocked marks unit's open outbox rows failed at now: its
 // cutover drops the moves and comments still on their way to its tracker,
-// which no longer backs it (work-cutover.md#what-jam-does-on-apply). The
+// which no longer backs it (work-cutover.md, the apply's step 2). The
 // caller holds m.mu.
 func (m *MemUnitStore) dropOutboxLocked(unit ident.ID, now time.Time) {
 	for i := range m.outbox {
