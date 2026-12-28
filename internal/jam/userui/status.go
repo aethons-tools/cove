@@ -85,7 +85,7 @@ func (h *handler) apiStatus(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusInternalServerError, "internal", "books unavailable")
 		return
 	}
-	v := statusView(proj, m, reqs, parents, held, pages, treeChanges(snap, issues, now), issues, ownTeam, now)
+	v := statusView(proj, m, labelDistricts(m, snap), reqs, parents, held, pages, treeChanges(snap, issues, now), issues, ownTeam, now)
 	agents := h.statusAgents(r, p, proj.Name)
 	v.Agents = make([]string, len(agents))
 	for i, inst := range agents {
@@ -202,6 +202,28 @@ func (h *handler) statusTree(ctx context.Context, proj jam.Project, reqs map[str
 		pages[pg.Label] = StatusPage{Label: pg.Label, Title: title, URL: bookPageRoute(proj.Name, pg.Book, pg.ID, pg.Title)}
 	}
 	return snap, nil
+}
+
+// labelDistricts is, by page label, the district that covers the page
+// (books.Cover), for status.Place: tickets still name pages by their page:
+// labels. With no map or no snapshot it is empty.
+func labelDistricts(m *status.Map, snap *jam.TreeSnap) map[string]string {
+	out := map[string]string{}
+	if m == nil || snap == nil {
+		return out
+	}
+	var ids []string
+	for id, pg := range snap.AsIs {
+		if pg != nil {
+			ids = append(ids, id)
+		}
+	}
+	for id, d := range books.Cover(*m, snap.Navs(), ids) {
+		if l := snap.AsIs[id].Label; l != "" {
+			out[l] = d
+		}
+	}
+	return out
 }
 
 // treeChanges is, by ticket identifier, the change list of each shown
@@ -347,12 +369,13 @@ func bookPageRoute(project, folder, id, title string) string {
 	return jam.BookPageRoute(project, folder, id, title)
 }
 
-// statusView joins a project's board with its map, its requests, its
+// statusView joins a project's board with its map (byLabel: a page's label
+// to its district, labelDistricts), its requests, its
 // tickets' parent units' requests in other projects (parentRequests), whether
 // a spec holds each (heldBySpecs) and its pages (statusBooks); changes are the change lists of the tickets that are a tree request's unit. A nil map is a project with no map: every ticket is on the
 // Unplaced lot. A canceled ticket, or one done before the window, isn't
 // shown.
-func statusView(proj jam.Project, m *status.Map, reqs, parents map[string]books.Request, held map[string]bool, pages map[string]StatusPage,
+func statusView(proj jam.Project, m *status.Map, byLabel map[string]string, reqs, parents map[string]books.Request, held map[string]bool, pages map[string]StatusPage,
 	changes map[string][]tree.Change, issues []tracker.BoardIssue, ownTeam string, now time.Time) StatusView {
 	v := StatusView{Project: proj.Name, MapMissing: m == nil,
 		Tickets: []StatusTicket{}, Outside: []StatusBlocker{}, Fetched: now}
@@ -372,7 +395,7 @@ func statusView(proj jam.Project, m *status.Map, reqs, parents map[string]books.
 		}
 		req := ticketRequest(proj, i, reqs, parents, held, board)
 		t := StatusTicket{Identifier: i.Identifier, Title: i.Title, URL: i.URL, State: i.State,
-			Status: string(status.Classify(i, req)), District: status.Place(placing, ownTeam, i),
+			Status: string(status.Classify(i, req)), District: status.Place(placing, ownTeam, i, byLabel),
 			Pages: []StatusPage{}, SpecURL: specURL(proj, i, reqs), Changes: nonNil(changes[i.Identifier]), Labels: nonNil(i.Labels), WaitsOn: nonNil(status.WaitsOn(i, req)), Blockers: []StatusBlocker{}}
 		for _, l := range i.Labels {
 			label, ok := strings.CutPrefix(l, "page:")

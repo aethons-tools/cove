@@ -47,14 +47,16 @@ func TestClassify(t *testing.T) {
 
 func testMap() Map {
 	return Map{Districts: []District{
-		{ID: "a", Pages: []string{"arch/usage/jam/session-*"}},
-		{ID: "b", Pages: []string{"arch/book-build"}},
+		{ID: "a", Pages: []string{"n1"}},
+		{ID: "b", Pages: []string{"p2"}},
 		{ID: "p", Outside: true, Teams: []string{"AET"}},
 	}}
 }
 
 func TestPlace(t *testing.T) {
 	m := testMap()
+	// The districts that cover the pages with these labels (books.Cover).
+	byLabel := map[string]string{"arch/book-build": "b", "arch/usage/jam/session-card": "a"}
 	for _, tc := range []struct {
 		name string
 		own  string
@@ -62,7 +64,7 @@ func TestPlace(t *testing.T) {
 		want string
 	}{
 		{"first matching label", "COV", tracker.BoardIssue{Team: "COV", Labels: []string{"bug", "page:arch/book-build", "page:arch/usage/jam/session-card"}}, "b"},
-		{"glob", "COV", tracker.BoardIssue{Team: "COV", Labels: []string{"page:arch/nowhere", "page:arch/usage/jam/session-card"}}, "a"},
+		{"later label", "COV", tracker.BoardIssue{Team: "COV", Labels: []string{"page:arch/nowhere", "page:arch/usage/jam/session-card"}}, "a"},
 		{"other team", "COV", tracker.BoardIssue{Team: "AET"}, "p"},
 		{"other team before labels", "COV", tracker.BoardIssue{Team: "AET", Labels: []string{"page:arch/book-build"}}, "p"},
 		{"no page label", "COV", tracker.BoardIssue{Team: "COV", Labels: []string{"bug"}}, Unplaced},
@@ -70,7 +72,7 @@ func TestPlace(t *testing.T) {
 		{"own team named by a district", "AET", tracker.BoardIssue{Team: "AET", Labels: []string{"page:arch/book-build"}}, "b"},
 		{"own team in another case", "aet", tracker.BoardIssue{Team: "AET", Labels: []string{"page:arch/book-build"}}, "b"},
 	} {
-		if got := Place(m, tc.own, tc.i); got != tc.want {
+		if got := Place(m, tc.own, tc.i, byLabel); got != tc.want {
 			t.Errorf("%s: Place = %q, want %q", tc.name, got, tc.want)
 		}
 	}

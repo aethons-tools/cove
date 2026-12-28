@@ -902,7 +902,7 @@ type StatusDistrict struct {
 	Height  float64   `json:"height"`
 	Outside bool      `json:"outside"` // a system the project talks to
 	Teams   []string  `json:"teams"`
-	Pages   []string  `json:"pages"` // page-label globs
+	Pages   []string  `json:"pages"` // the page (p…) and nav entry (n…) ids it covers
 }
 
 // StatusTicket is one ticket on the status view.

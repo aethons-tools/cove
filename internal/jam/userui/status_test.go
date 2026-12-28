@@ -51,8 +51,8 @@ func (f *fakeStatus) Board(_ context.Context, projectID string) (tracker.BoardLi
 }
 
 const statusMapJSON = `{"title":"Jam","districts":[
- {"id":"intercom","name":"Intercom & sessions","at":[0,0],"size":[4,3],"height":1.2,"outside":false,"teams":[],"pages":["arch/usage/jam/session-*"]},
- {"id":"books","name":"Books","at":[5,0],"size":[3,3],"height":1,"outside":false,"teams":[],"pages":["arch/book-build"]},
+ {"id":"intercom","name":"Intercom & sessions","at":[0,0],"size":[4,3],"height":1.2,"outside":false,"teams":[],"pages":["n1"]},
+ {"id":"books","name":"Books","at":[5,0],"size":[3,3],"height":1,"outside":false,"teams":[],"pages":["p2"]},
  {"id":"process","name":"Process","at":[0,5],"size":[2,2],"height":1,"outside":true,"teams":["AET"],"pages":[]}],
  "links":[["intercom","books"]]}`
 
@@ -136,9 +136,12 @@ func TestStatusAPI(t *testing.T) {
 	for _, tk := range v.Tickets {
 		got = append(got, row{tk.Identifier, tk.Status, tk.District})
 	}
-	// Canceled COV-6 and COV-7, done before the window, aren't shown.
+	// Canceled COV-6 and COV-7, done before the window, aren't shown. A
+	// project still on marks has no pages for its districts to cover, so
+	// no ticket stands on one by its page: labels
+	// (TestStatusTreePlacesByCoverage).
 	want := []row{
-		{"COV-1", "done", "intercom"}, {"COV-2", "ready", "books"}, {"COV-3", "ready", status.Unplaced},
+		{"COV-1", "done", status.Unplaced}, {"COV-2", "ready", status.Unplaced}, {"COV-3", "ready", status.Unplaced},
 		{"COV-4", "blocked", status.Unplaced}, {"COV-5", "plan", status.Unplaced},
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -402,7 +405,7 @@ func TestStatusViewParentRequest(t *testing.T) {
 		tracker.BoardIssue{Identifier: "COV-81", Role: tracker.RoleReady, Parent: "COV-10", ParentProject: "prj_other"}, // its parent is in another project, which has no request for it
 		tracker.BoardIssue{Identifier: "COV-91", Role: tracker.RoleReady, Parent: "COV-10", ParentProject: "prj_proj"},  // its parent is in the project
 	)
-	v := statusView(jam.Project{ID: "prj_proj", Name: "proj"}, nil, reqs, parents, nil, map[string]StatusPage{}, nil, issues, "COV", time.Now())
+	v := statusView(jam.Project{ID: "prj_proj", Name: "proj"}, nil, nil, reqs, parents, nil, map[string]StatusPage{}, nil, issues, "COV", time.Now())
 	type row struct {
 		status  string
 		waitsOn []string
@@ -511,7 +514,7 @@ func TestStatusHeldBySpecs(t *testing.T) {
 		t.Errorf("heldBySpecs = %v, want %v", held, want)
 	}
 	// So the view shows COV-1 waiting, whatever the board says of its parents.
-	v := statusView(proj, nil, map[string]books.Request{}, map[string]books.Request{}, held, map[string]StatusPage{}, nil,
+	v := statusView(proj, nil, nil, map[string]books.Request{}, map[string]books.Request{}, held, map[string]StatusPage{}, nil,
 		[]tracker.BoardIssue{{Identifier: "COV-1", Role: tracker.RoleReady, Parent: "OTH-2", ParentProject: "prj_other"}}, "COV", time.Now())
 	if tk := v.Tickets[0]; tk.Status != "waiting" || !slices.Equal(tk.WaitsOn, []string{"spec: not approved"}) {
 		t.Errorf("COV-1 = %s %v, want waiting on spec: not approved", tk.Status, tk.WaitsOn)
@@ -555,7 +558,7 @@ func TestStatusHeldByTreeSpec(t *testing.T) {
 	if want := map[string]bool{"COV-1": true}; !reflect.DeepEqual(held, want) {
 		t.Fatalf("heldBySpecs = %v, want %v", held, want)
 	}
-	v := statusView(proj, nil, map[string]books.Request{}, map[string]books.Request{}, held, map[string]StatusPage{}, nil, board, "COV", time.Now())
+	v := statusView(proj, nil, nil, map[string]books.Request{}, map[string]books.Request{}, held, map[string]StatusPage{}, nil, board, "COV", time.Now())
 	if tk := v.Tickets[0]; tk.Status != "waiting" || !slices.Equal(tk.WaitsOn, []string{"spec: not approved"}) {
 		t.Errorf("COV-1 = %s %v, want waiting on spec: not approved", tk.Status, tk.WaitsOn)
 	}
@@ -573,6 +576,32 @@ func statusTreeEnv(t *testing.T) (*env, jam.Participant, *books.Mem, string) {
 		{Identifier: "COV-8", Title: "No spec", Role: tracker.RoleReady, Team: "COV"},
 	}}}
 	return e, p, e.Deps.Trees.(*books.Mem), string(proj.ID)
+}
+
+// On the block model a ticket stands on the district that covers the page
+// its page: label names (books.Cover): here help/start, by its id.
+func TestStatusTreePlacesByCoverage(t *testing.T) {
+	e, p, st, proj := statusTreeEnv(t)
+	bs, err := st.TreeBooks(t.Context(), proj)
+	if err != nil || len(bs) == 0 || len(bs[0].Nav) < 2 {
+		t.Fatalf("books = %+v, %v", bs, err)
+	}
+	yml := "title: T\ndistricts:\n  - {id: other, name: O, at: [0, 0], size: [1, 1], pages: [n999]}\n" +
+		"  - {id: help, name: H, at: [2, 0], size: [1, 1], pages: [" + bs[0].Nav[1].Page + "]}\n"
+	if _, err := st.SetMap(t.Context(), proj, []byte(yml), 0); err != nil {
+		t.Fatal(err)
+	}
+	rec := getStatus(Handler(e.Deps, slog.New(slog.DiscardHandler)), p, "proj")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body)
+	}
+	v := decodeAs[StatusView](t, rec)
+	if d := ticketOf(t, v, "COV-9").District; d != "help" {
+		t.Errorf("COV-9 district = %q, want help", d)
+	}
+	if d := ticketOf(t, v, "COV-8").District; d != status.Unplaced {
+		t.Errorf("COV-8 district = %q, want %s", d, status.Unplaced)
+	}
 }
 
 func ticketOf(t *testing.T, v StatusView, id string) StatusTicket {
@@ -714,7 +743,7 @@ func TestStatusTicketSpecURL(t *testing.T) {
 		{Identifier: "COV-7", Role: tracker.RoleReady},
 		{Identifier: "COV-8", Role: tracker.RoleReady},
 	}
-	v := statusView(jam.Project{ID: "prj_jam", Name: "jam"}, nil, reqs, map[string]books.Request{}, nil, map[string]StatusPage{}, nil, issues, "COV", time.Now())
+	v := statusView(jam.Project{ID: "prj_jam", Name: "jam"}, nil, nil, reqs, map[string]books.Request{}, nil, map[string]StatusPage{}, nil, issues, "COV", time.Now())
 	for id, want := range map[string]string{"COV-9": "/app/user/p/jam/books?v=COV-9", "COV-7": "", "COV-8": ""} {
 		if got := ticketOf(t, v, id).SpecURL; got != want {
 			t.Errorf("%s specUrl = %q, want %q", id, got, want)

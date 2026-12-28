@@ -3,7 +3,6 @@ package books
 import (
 	"fmt"
 	"math"
-	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -12,6 +11,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/aethons-tools/cove/internal/books/anchors"
+	"github.com/aethons-tools/cove/internal/books/tree"
 	"github.com/aethons-tools/cove/internal/metafore/status"
 )
 
@@ -184,11 +184,6 @@ func ParseMap(yml []byte) (*status.Map, []Finding) {
 			}
 			*f.to = l
 		}
-		for _, g := range district.Pages {
-			if why := badGlob(g); why != "" {
-				problem(d, "district "+name+"'s page glob "+g+": "+why)
-			}
-		}
 		m.Districts = append(m.Districts, district)
 	}
 	if ln := get(top, "links"); ln != nil {
@@ -213,69 +208,6 @@ func ParseMap(yml []byte) (*status.Map, []Finding) {
 		return nil, fs
 	}
 	return m, nil
-}
-
-// badGlob says why glob is malformed, as the map's glob compile does:
-// what path.Match rejects with ErrBadPattern, and a range from high to low,
-// which path.Match takes but which matches nothing. "" means it is fine.
-func badGlob(glob string) string {
-	cs := []rune(glob)
-	i := 0
-	// esc reads one class character; ok is false where a class wants one.
-	esc := func() (rune, bool) {
-		if i >= len(cs) {
-			return 0, false
-		}
-		c := cs[i]
-		i++
-		if c == '\\' {
-			if i >= len(cs) {
-				return 0, false
-			}
-			i++
-			return cs[i-1], true
-		}
-		return c, c != '-' && c != ']'
-	}
-	for i < len(cs) {
-		c := cs[i]
-		i++
-		switch c {
-		case '\\':
-			if i >= len(cs) {
-				return `it ends in \`
-			}
-			i++
-		case '[':
-			if i < len(cs) && cs[i] == '^' {
-				i++
-			}
-			for ranges := 0; ; ranges++ {
-				if i >= len(cs) {
-					return "a [ has no ]"
-				}
-				if cs[i] == ']' && ranges > 0 {
-					i++
-					break
-				}
-				lo, ok := esc()
-				if !ok {
-					return "a class has a bad character"
-				}
-				if i < len(cs) && cs[i] == '-' {
-					i++
-					hi, ok := esc()
-					if !ok {
-						return "a class has a bad range"
-					}
-					if hi < lo {
-						return fmt.Sprintf("the range %c-%c runs backwards", lo, hi)
-					}
-				}
-			}
-		}
-	}
-	return ""
 }
 
 // yamlError is a YAML syntax error: its line (1 when it names none) and
@@ -436,16 +368,16 @@ func inFolders(p string, folders []string) bool {
 	return slices.ContainsFunc(folders, func(f string) bool { return strings.HasPrefix(p, f+"/") })
 }
 
-// LabelledPage is a page the map's districts are checked against: its file
-// (a marks page's path, folder first) or its id (a tree page's), and its label.
-type LabelledPage struct{ File, Page, Label string }
+// MapPage is a page the map's districts are checked against: its id and
+// its title.
+type MapPage struct{ ID, Title string }
 
-// MapFindings is the map's own findings for either model (books-map.md,
-// "The findings"): its bad-map findings, each district that covers no page,
-// and each page no district covers. mapYAML, when set, is parsed and
-// replaces m; with neither there are none. A finding on a page names its
-// File, or its Page id when it has no file.
-func MapFindings(mapYAML []byte, m *status.Map, pages []LabelledPage) []Finding {
+// MapFindings is the map's own findings (books-map.md, "The findings"): its
+// bad-map findings, each district that covers no page, and each page no
+// district covers, by Cover over navs, each book's nav. mapYAML, when set,
+// is parsed and replaces m; with neither there are none. A finding on a page
+// names its id.
+func MapFindings(mapYAML []byte, m *status.Map, navs [][]tree.NavEntry, pages []MapPage) []Finding {
 	var fs []Finding
 	if len(mapYAML) > 0 {
 		var bad []Finding
@@ -455,15 +387,18 @@ func MapFindings(mapYAML []byte, m *status.Map, pages []LabelledPage) []Finding 
 	if m == nil {
 		return fs
 	}
-	covers := func(d status.District, label string) bool {
-		return slices.ContainsFunc(d.Pages, func(g string) bool {
-			ok, _ := path.Match(g, label)
-			return ok
-		})
+	ids := make([]string, len(pages))
+	for i, p := range pages {
+		ids[i] = p.ID
+	}
+	cover := Cover(*m, navs, ids)
+	covering := map[string]bool{}
+	for _, d := range cover {
+		covering[d] = true
 	}
 	lines := districtLines(mapYAML)
 	for i, d := range m.Districts {
-		if !slices.ContainsFunc(pages, func(p LabelledPage) bool { return covers(d, p.Label) }) {
+		if !covering[d.ID] {
 			line := 1
 			if i < len(lines) {
 				line = lines[i]
@@ -472,8 +407,8 @@ func MapFindings(mapYAML []byte, m *status.Map, pages []LabelledPage) []Finding 
 		}
 	}
 	for _, p := range pages {
-		if !slices.ContainsFunc(m.Districts, func(d status.District) bool { return covers(d, p.Label) }) {
-			fs = append(fs, Finding{Level: "info", Code: "map-uncovered-page", File: p.File, Page: p.Page, Line: 1, Message: "no district covers " + p.Label})
+		if _, ok := cover[p.ID]; !ok {
+			fs = append(fs, Finding{Level: "info", Code: "map-uncovered-page", Page: p.ID, Line: 1, Message: "no district covers " + p.Title + " (" + p.ID + ")"})
 		}
 	}
 	return fs

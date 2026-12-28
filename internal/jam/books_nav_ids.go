@@ -37,7 +37,8 @@ func giveNavIDs(ctx context.Context, trees books.TreeStore, project string) (int
 	return n, nil
 }
 
-// navIDs gives project's nav entries their ids under its books lock, at start.
+// navIDs gives project's nav entries their ids, and turns its map's globs
+// into ids (mapGlobsToIDs), under its books lock, at start.
 func (s *BooksSwitch) navIDs(ctx context.Context, name, project string) {
 	unlock, err := s.Locks.Lock(ctx, project)
 	if err != nil {
@@ -52,5 +53,11 @@ func (s *BooksSwitch) navIDs(ctx context.Context, name, project string) {
 	}
 	if n > 0 {
 		s.log().Info("books nav entries given ids", "project", name, "books", n)
+	}
+	switch changed, err := mapGlobsToIDs(ctx, s.Trees, s.Books, project); {
+	case err != nil:
+		s.log().Error("books map globs to ids at start failed", "project", name, "error", err.Error())
+	case changed:
+		s.log().Info("books map districts now name pages by id", "project", name)
 	}
 }

@@ -1,6 +1,7 @@
 import { Anchor, Badge, Group, Stack, Text, Title } from "@mantine/core";
-import type { BookCheck, StatusView, TreeRequestEntry } from "../api/types";
+import type { BookCheck, StatusView, TreeNavEntry, TreeRequestEntry } from "../api/types";
 import { statusPath } from "../paths";
+import { cover } from "../status/coverage";
 import { STATUS, statusOf } from "../status/statuses";
 import { useStatus } from "../status/StatusPage";
 import { BooksLink } from "./where";
@@ -9,8 +10,10 @@ import { BooksLink } from "./where";
 // the tickets labeled with the page and their statuses (from the status API),
 // and the open requests that change it and their states. The district opens
 // the status page with its window open, and a ticket its card there.
-export function PagePanel({ project, label, requests, requestHref }: {
+export function PagePanel({ project, page, navs, label, requests, requestHref }: {
   project: string;
+  page: string; // its id
+  navs: TreeNavEntry[][]; // the books' navs, which place it in a district
   label: string; // "" for a page a request adds
   requests: TreeRequestEntry[];
   requestHref: (id: string) => string; // the page with the request applied
@@ -22,7 +25,7 @@ export function PagePanel({ project, label, requests, requestHref }: {
         <Title order={6}>Label</Title>
         {label ? <Text size="sm" ff="monospace">{label}</Text> : <Text size="sm" c="dimmed">None yet: a request adds this page.</Text>}
       </section>
-      {label && status.data && <OnTheMap project={project} label={label} v={status.data} />}
+      {status.data && <OnTheMap project={project} page={page} navs={navs} label={label} v={status.data} />}
       <section>
         <Title order={6}>Requests</Title>
         {requests.length === 0
@@ -42,10 +45,11 @@ export function PagePanel({ project, label, requests, requestHref }: {
   );
 }
 
-// OnTheMap is the page's district, and the tickets labeled with it.
-function OnTheMap({ project, label, v }: { project: string; label: string; v: StatusView }) {
-  const district = v.map?.districts.find((d) => d.pages.some((g) => globMatch(g, label)));
-  const tickets = v.tickets.filter((t) => t.pages.some((p) => p.label === label) || t.labels.includes(`page:${label}`));
+// OnTheMap is the page's district (cover), and the tickets labeled with it.
+function OnTheMap({ project, page, navs, label, v }: { project: string; page: string; navs: TreeNavEntry[][]; label: string; v: StatusView }) {
+  const id = v.map && cover(v.map, navs, [page]).get(page);
+  const district = v.map?.districts.find((d) => d.id === id);
+  const tickets = label ? v.tickets.filter((t) => t.pages.some((p) => p.label === label) || t.labels.includes(`page:${label}`)) : [];
   return (
     <>
       <section>
@@ -87,27 +91,4 @@ export function stateOf(s?: BookCheck): { text: string; color: string } {
   if (s.notAfter.length) return { text: "not after", color: "orange" };
   if (s.deadLinks.length) return { text: "dead links", color: "orange" };
   return s.ready ? { text: "ready", color: "green" } : { text: "not ready", color: "gray" };
-}
-
-// globMatch is Go's path.Match, as the status view places a ticket by its
-// page: label: * matches a run of characters but /, ? one, and [...] a class.
-export function globMatch(glob: string, s: string): boolean {
-  let re = "";
-  for (let i = 0; i < glob.length; i++) {
-    const c = glob[i]!;
-    if (c === "*") re += "[^/]*";
-    else if (c === "?") re += "[^/]";
-    else if (c === "\\" && i + 1 < glob.length) re += `\\${glob[++i]}`;
-    else if (c === "[") {
-      const end = glob.indexOf("]", i + 2);
-      if (end < 0) return false;
-      re += `[${glob.slice(i + 1, end)}]`;
-      i = end;
-    } else re += c.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
-  }
-  try {
-    return new RegExp(`^${re}$`).test(s);
-  } catch {
-    return false;
-  }
 }

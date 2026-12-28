@@ -412,9 +412,6 @@ func TestTreeLandMovePageKeepsLinksLabelDistrict(t *testing.T) {
 	f := newTreeFixture(t)
 	ctx, project := context.Background(), string(f.project.ID)
 	start := f.treePage("start.md")
-	if _, err := f.books.SetMap(ctx, project, []byte("title: App\ndistricts:\n  - {id: h, name: H, at: [0, 0], size: [1, 1], pages: [\"help/*\"]}\n"), 0); err != nil {
-		t.Fatal(err)
-	}
 	// other.md links to start by id; it is put in the books through a request of its own.
 	other := newPage(t, "other.md", "# Other\n\nSee [the start](start.md).\n", 100)
 	other.Doc = &tree.Node{Type: tree.TypeDoc, Content: []*tree.Node{
@@ -425,6 +422,10 @@ func TestTreeLandMovePageKeepsLinksLabelDistrict(t *testing.T) {
 	}}
 	f.treeReq("SETUP", nil, []tree.Edit{addPageEdit(other)})
 	f.landTree("SETUP")
+	yml := "title: App\ndistricts:\n  - {id: h, name: H, at: [0, 0], size: [1, 1], pages: [" + start.ID + ", " + f.treePage("other.md").ID + "]}\n"
+	if _, err := f.books.SetMap(ctx, project, []byte(yml), 0); err != nil {
+		t.Fatal(err)
+	}
 
 	f.sevenReq(nil, tree.Edit{Op: tree.OpMovePage, Page: start.ID, Book: "help", Path: "guides/start.md"})
 	f.landTree("ACME-7")
