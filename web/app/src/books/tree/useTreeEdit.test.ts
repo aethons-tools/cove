@@ -85,5 +85,8 @@ describe("moveEdit", () => {
   it("is undefined for a folder into itself, or a move that changes nothing", () => {
     expect(moveEdit("help", { nav, live }, { at: [2] }, { parent: [2] })).toBeUndefined();
     expect(moveEdit("help", { nav, live }, { at: [0] }, { parent: [], index: 0 })).toBeUndefined();
+    // A page not in the version, and a page past one, move nowhere in the nav sent.
+    expect(moveEdit("help", { nav, live }, { at: [1] }, { parent: [2] })).toBeUndefined();
+    expect(moveEdit("help", { nav, live }, { at: [0] }, { parent: [], index: 2 })).toBeUndefined();
   });
 });
