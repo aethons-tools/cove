@@ -2301,7 +2301,6 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// (tracker-adapters.md#rate-limits).
 	trackerGates := &tracker.Gates{}
 	bookStore := jam.NewPgBookStore(pgPool, anchors.StripMarks)
-	ic.SetBooks(bookStore)
 	// One lock per project over its books' writes, which
 	// map_edit, the requests' moves, and the request builds share.
 	booksLocks := &jam.BooksLocks{}
