@@ -5,7 +5,7 @@ import { canMove, liveNav, movedNav, navFolders, placeOf, requestNav, treeNav, w
 
 const page = (id: string, path: string, title: string, book = "help"): TreePageEntry => ({ id, book, path, label: path, title });
 const pages = [page("p1", "start.md", "Start"), page("p2", "usage/books.md", "Usage books"), page("p3", "stray.md", "Stray"), page("p4", "a.md", "Aaa"), page("px", "x.md", "Other book", "arch")];
-const book = (nav: TreeBook["nav"]): TreeBook => ({ folder: "help", name: "help", title: "Help", label: "", nav, internalAreas: [], public: true });
+const book = (nav: TreeBook["nav"]): TreeBook => ({ folder: "help", name: "help", title: "Help", label: "", nav, public: true });
 
 describe("treeNav", () => {
   it("lists nav entries by page, headings without one, and the rest under other", () => {

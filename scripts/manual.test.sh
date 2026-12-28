@@ -72,9 +72,6 @@ JSON
 cat >"$WORK/page-internal-no.json" <<'JSON'
 {"pages":[{"id":"p1","path":"help/a.md","front":[{"key":"internal","value":"no"}],"blocks":[]}]}
 JSON
-cat >"$WORK/leak-area.json" <<'JSON'
-{"book":{"name":"help","internalAreas":["architecture"]},"pages":[{"id":"p1","path":"help/a.md","blocks":[]}]}
-JSON
 echo '{"pages":[]}' >"$WORK/empty.json"
 echo 'not json' >"$WORK/bad.json"
 # A file jam can't decode: jam would serve no manual.
@@ -181,7 +178,7 @@ for f in bad empty badfile; do
 done
 
 # --- leaks refuse, required or not ---
-for f in leak-block leak-phrase leak-page leak-page-True leak-page-yes leak-page-on leak-page-y leak-page-ON-spaced leak-area; do
+for f in leak-block leak-phrase leak-page leak-page-True leak-page-yes leak-page-on leak-page-y leak-page-ON-spaced; do
   for req in "" 1; do
     fresh
     before="$(snap)"

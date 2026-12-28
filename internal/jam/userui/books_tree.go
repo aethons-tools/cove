@@ -79,7 +79,7 @@ func (h *handler) apiTreeBooks(w http.ResponseWriter, r *http.Request, proj jam.
 	v := TreeBooksView{Model: books.ModelTree, Project: proj.Name, Books: []TreeBook{}, Pages: []TreePageEntry{}, Requests: []TreeRequestEntry{}}
 	for _, b := range snap.Books {
 		v.Books = append(v.Books, TreeBook{Folder: b.Folder, Name: b.Name, Title: b.Title, Label: b.Label, Nav: treeNav(b.Nav),
-			InternalAreas: nonNil(b.InternalAreas), Public: b.Public})
+			Public: b.Public})
 	}
 	for _, p := range snap.AsIs {
 		v.Pages = append(v.Pages, TreePageEntry{ID: p.ID, Book: p.Book, Path: p.Path, Label: p.Label, Title: p.Title})

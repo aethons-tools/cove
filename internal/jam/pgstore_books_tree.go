@@ -84,25 +84,19 @@ func (r pgBookReader) Model(ctx context.Context, project string) (string, error)
 
 // treeBooksQ is the project's books in folder order.
 func treeBooksQ(ctx context.Context, q pgQuerier, project string) ([]books.TreeBook, error) {
-	rows, err := q.Query(ctx, `SELECT folder, name, title, label, nav, internal_areas, public FROM book_tree_books
+	rows, err := q.Query(ctx, `SELECT folder, name, title, label, nav, public FROM book_tree_books
 		WHERE project_id = $1 ORDER BY folder COLLATE "C"`, project)
 	if err != nil {
 		return nil, err
 	}
 	return orNil(pgx.CollectRows(rows, func(r pgx.CollectableRow) (books.TreeBook, error) {
 		var b books.TreeBook
-		var nav, areas []byte
-		if err := r.Scan(&b.Folder, &b.Name, &b.Title, &b.Label, &nav, &areas, &b.Public); err != nil {
+		var nav []byte
+		if err := r.Scan(&b.Folder, &b.Name, &b.Title, &b.Label, &nav, &b.Public); err != nil {
 			return b, err
 		}
 		if err := json.Unmarshal(nav, &b.Nav); err != nil {
 			return b, fmt.Errorf("nav: %w", err)
-		}
-		if err := json.Unmarshal(areas, &b.InternalAreas); err != nil {
-			return b, fmt.Errorf("internal areas: %w", err)
-		}
-		if len(b.InternalAreas) == 0 {
-			b.InternalAreas = nil
 		}
 		return b, nil
 	}))
@@ -420,15 +414,11 @@ func putBookTx(ctx context.Context, tx pgx.Tx, project string, b books.TreeBook)
 	if err != nil {
 		return err
 	}
-	areas, err := json.Marshal(b.InternalAreas)
-	if err != nil {
-		return err
-	}
-	_, err = tx.Exec(ctx, `INSERT INTO book_tree_books (project_id, folder, name, title, label, nav, internal_areas, public)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+	_, err = tx.Exec(ctx, `INSERT INTO book_tree_books (project_id, folder, name, title, label, nav, public)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
 		ON CONFLICT (project_id, folder) DO UPDATE SET name = EXCLUDED.name, title = EXCLUDED.title, label = EXCLUDED.label,
-			nav = EXCLUDED.nav, internal_areas = EXCLUDED.internal_areas, public = EXCLUDED.public`,
-		project, b.Folder, b.Name, b.Title, b.Label, nav, areas, b.Public)
+			nav = EXCLUDED.nav, public = EXCLUDED.public`,
+		project, b.Folder, b.Name, b.Title, b.Label, nav, b.Public)
 	return err
 }
 

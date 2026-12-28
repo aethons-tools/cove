@@ -10,8 +10,8 @@ import (
 )
 
 // book_put: a writer's change to one of its project's books on the block
-// model (POST /squawks/books/book). public and internalAreas are an
-// operator's, so the tool has no such fields.
+// model (POST /squawks/books/book). public is an operator's, so the
+// tool has no such field.
 
 // bookPutIn holds the optional fields as pointers, so a left-out field is
 // absent from the body (Jam keeps its value) and an empty one is sent.
@@ -51,7 +51,7 @@ func addBookPutTool(s *mcp.Server, client *messagingClient, cfgErr error) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "book_put",
 		Description: "Add or change a book of your project on the block model: folder, and any of name, title, label (empty or a prefix ending in /) and nav (entries by page id, each keeping its id; a new entry has none and Jam gives it one); a field you leave out keeps its value. A new book needs name and title. " +
-			"Whether a book is published (public) and which folders are team-only (internalAreas) are an operator's settings: ask a person. " +
+			"Whether a book is published (public) is an operator's setting: ask a person. " +
 			"Refused for a project with no books in Jam or whose books aren't on the block model yet (409), a bad setting (422), and a role not in books.writers (403).",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in bookPutIn) (*mcp.CallToolResult, map[string]any, error) {
 		if cfgErr != nil {

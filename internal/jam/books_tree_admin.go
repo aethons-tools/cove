@@ -1,9 +1,12 @@
 package jam
 
 import (
+	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/tracker"
@@ -55,9 +58,21 @@ func WithBooksAdmin(store Store, sw *BooksSwitch, set *BookSettings, pub *Manual
 			}
 		})
 		mux.HandleFunc("PUT /admin/books/{project}/books/{folder}", func(w http.ResponseWriter, r *http.Request) {
+			var raw map[string]json.RawMessage
 			var b BookPut
-			if !decode(w, r, &b) {
+			body, err := io.ReadAll(r.Body)
+			if err != nil || json.Unmarshal(body, &raw) != nil || json.Unmarshal(body, &b) != nil {
+				http.Error(w, "invalid JSON body", http.StatusBadRequest)
 				return
+			}
+			// internalAreas is gone (books.md, "Pages without paths"): say so,
+			// rather than store nothing and answer 200. encoding/json matches
+			// names without regard to case, so the check does too.
+			for k := range raw {
+				if strings.EqualFold(k, "internalAreas") {
+					http.Error(w, "internalAreas is gone: mark each team-only page internal: true in its front matter", http.StatusBadRequest)
+					return
+				}
 			}
 			b.Folder = r.PathValue("folder")
 			p, ok := store.GetProject(r.PathValue("project"))
@@ -69,11 +84,11 @@ func WithBooksAdmin(store Store, sw *BooksSwitch, set *BookSettings, pub *Manual
 			switch {
 			case err == nil:
 				log.Info("admin book put", "operator", OperatorID(r), "project", r.PathValue("project"), "folder", b.Folder)
-				// Whether a book is published, and its team-only areas, are an
-				// operator's alone: each change of either is logged.
-				if b.Public != nil || b.InternalAreas != nil {
+				// Whether a book is published is an operator's alone: each
+				// change is logged.
+				if b.Public != nil {
 					log.Info("admin book visibility", "operator", OperatorID(r), "project", r.PathValue("project"), "folder", b.Folder,
-						"public", out.Public, "internalAreas", out.InternalAreas)
+						"public", out.Public)
 				}
 				writeJSON(w, http.StatusOK, out)
 			case errors.Is(err, books.ErrModel):

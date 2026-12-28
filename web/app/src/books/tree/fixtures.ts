@@ -23,8 +23,8 @@ export const treeView: TreeBooksView = {
   model: "tree",
   project: "jam",
   books: [
-    { folder: "help", name: "jam", title: "Jam manual", label: "", nav: [{ page: "p2" }, { title: "Usage", children: [{ page: "p3" }] }], internalAreas: [], public: true },
-    { folder: "architecture", name: "architecture", title: "Architecture", label: "arch/", nav: [{ page: "p4" }], internalAreas: [], public: false },
+    { folder: "help", name: "jam", title: "Jam manual", label: "", nav: [{ page: "p2" }, { title: "Usage", children: [{ page: "p3" }] }], public: true },
+    { folder: "architecture", name: "architecture", title: "Architecture", label: "arch/", nav: [{ page: "p4" }], public: false },
   ],
   pages: [
     { id: "p2", book: "help", path: "start.md", label: "start", title: "Start" },
@@ -150,7 +150,7 @@ const shotChanges: TreeChange[] = [
 export const treeShotView: TreeBooksView = {
   model: "tree",
   project: "acme-tree",
-  books: [{ folder: "help", name: "acme", title: "Acme manual", label: "", nav: [{ page: "p2" }], internalAreas: [], public: true }],
+  books: [{ folder: "help", name: "acme", title: "Acme manual", label: "", nav: [{ page: "p2" }], public: true }],
   pages: [shotInfo],
   requests: [{ id: shotReq, title: "Show changes on the page", lifecycle: "approved", state: check, changes: shotChanges, added: [] }],
 };

@@ -26,7 +26,7 @@ const p2: TreePage = {
   ),
 };
 const book: PublicBookExport = {
-  book: { folder: "help", name: "help", title: "Help", label: "help", nav: [{ page: "p1" }, { page: "p2" }], internalAreas: [], public: true },
+  book: { folder: "help", name: "help", title: "Help", label: "help", nav: [{ page: "p1" }, { page: "p2" }], public: true },
   pages: [p1, p2],
   files: {},
 };

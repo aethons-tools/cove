@@ -31,13 +31,12 @@ type NavEntry = tree.NavEntry
 
 // TreeBook is a book of a project on the block model: its settings and nav.
 type TreeBook struct {
-	Folder        string     `json:"folder"`
-	Name          string     `json:"name"`
-	Title         string     `json:"title"`
-	Label         string     `json:"label"`
-	Nav           []NavEntry `json:"nav"` // the book's tree of nav entries, by page id
-	InternalAreas []string   `json:"internalAreas,omitempty"`
-	Public        bool       `json:"public"`
+	Folder string     `json:"folder"`
+	Name   string     `json:"name"`
+	Title  string     `json:"title"`
+	Label  string     `json:"label"`
+	Nav    []NavEntry `json:"nav"` // the book's tree of nav entries, by page id
+	Public bool       `json:"public"`
 }
 
 // TreeRequest is a request on the block model: a list of edits written
