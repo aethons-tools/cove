@@ -1285,3 +1285,44 @@ type BookRequestRefusal struct {
 	Version  int           `json:"version,omitempty"`
 	Findings []BookFinding `json:"findings,omitempty"`
 }
+
+// WorkTree is GET /app/user/api/work: the Work tab's tree (the architecture
+// book's member tabs page, The work tree).
+type WorkTree struct {
+	Units []WorkTreeRow `json:"units"`
+}
+
+// WorkTreeRow is one unit of work in the tree.
+type WorkTreeRow struct {
+	Key      string   `json:"key"`
+	Project  string   `json:"project"` // its project's name
+	Title    string   `json:"title"`
+	Status   string   `json:"status"`
+	Priority int      `json:"priority"`
+	Lane     string   `json:"lane"`
+	Parent   *WorkRef `json:"parent,omitempty"` // as WorkUnit.Parent
+	// Changed is the time of the unit's last event.
+	Changed time.Time `json:"changed"`
+	// Spec is the unit's spec; nil when it has none.
+	Spec *WorkTreeSpec `json:"spec,omitempty"`
+	// Worker is the unit's current worker, as WorkRow.Worker; nil with none.
+	Worker *WorkWorker `json:"worker,omitempty"`
+	// Unread is the viewer's unread entries in the unit's work log.
+	Unread int `json:"unread"`
+	// NeedsYou is as a Me row's for the work log: an agent in it asked for
+	// a person or is blocked, or it has an open ask the viewer may answer.
+	NeedsYou bool `json:"needsYou"`
+}
+
+// WorkTreeSpec is a tree row's spec.
+type WorkTreeSpec struct {
+	State string `json:"state"`
+}
+
+// WorkTreePrefs is GET and PUT /app/user/api/prefs/work-tree: the viewer's
+// saved grouping (state, project, or none) and sorting (priority, key, or
+// changed) of the tree.
+type WorkTreePrefs struct {
+	Group string `json:"group"`
+	Sort  string `json:"sort"`
+}

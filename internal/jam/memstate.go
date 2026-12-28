@@ -2,6 +2,7 @@ package jam
 
 import (
 	"cmp"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -75,6 +76,8 @@ type memState struct {
 	// railOrders is each person's saved rail order per section
 	// (rail_orders.go).
 	railOrders map[ident.ID]map[RailSection][]string
+	// userPrefs is each person's saved preferences by name (user_prefs.go).
+	userPrefs map[ident.ID]map[string]json.RawMessage
 	// appScopes is each person's app scope (app_scopes.go).
 	appScopes map[ident.ID]appScope
 	// addedCreds is the credential names added from the Credentials page
@@ -139,6 +142,7 @@ func newMemState() *memState {
 		pluginRevs:      map[string]PluginRev{},
 		ended:           map[string]Instance{},
 		railOrders:      map[ident.ID]map[RailSection][]string{},
+		userPrefs:       map[ident.ID]map[string]json.RawMessage{},
 		appScopes:       map[ident.ID]appScope{},
 		addedCreds:      map[string]bool{},
 		managers:        map[string]ManagerRecord{},

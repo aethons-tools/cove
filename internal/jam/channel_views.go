@@ -41,12 +41,7 @@ func UserChannels(store Store, ic *Intercom, lg intercom.Store, u ident.ID) []Ch
 	for _, st := range lg.InboxChannels(u) {
 		ids[st.Channel] = true
 	}
-	unread := unreadByChannel(store, lg, u)
-	// Every open ask, read once for the whole rail (not per channel).
-	open := map[ident.ID][]intercom.Ask{}
-	for _, a := range lg.ListAsks(intercom.AskFilter{State: intercom.AskOpen}) {
-		open[a.Channel] = append(open[a.Channel], a)
-	}
+	unread, open := unreadByChannel(store, lg, u), openAsksByChannel(lg)
 	var out []ChannelView
 	for id := range ids {
 		if v, ok := userChannel(store, ic, lg, u, id, open[id]); ok {
@@ -56,6 +51,34 @@ func UserChannels(store Store, ic *Intercom, lg intercom.Store, u ident.ID) []Ch
 	}
 	sortChannels(out)
 	return out
+}
+
+// UserChannelsIn is channels ids as user u sees them, with their unread, by
+// id; a channel u may not see is left out. Their open asks and u's unread
+// are read once for them all (the Work tab's tree: needsYou and unread).
+func UserChannelsIn(store Store, ic *Intercom, lg intercom.Store, u ident.ID, ids []ident.ID) map[ident.ID]ChannelView {
+	out := map[ident.ID]ChannelView{}
+	if lg == nil || u == "" || len(ids) == 0 {
+		return out
+	}
+	unread, open := unreadByChannel(store, lg, u), openAsksByChannel(lg)
+	for _, id := range ids {
+		if v, ok := userChannel(store, ic, lg, u, id, open[id]); ok {
+			v.Unread = unread[id]
+			out[id] = v
+		}
+	}
+	return out
+}
+
+// openAsksByChannel is every open ask by its channel, read once (not per
+// channel).
+func openAsksByChannel(lg intercom.Store) map[ident.ID][]intercom.Ask {
+	open := map[ident.ID][]intercom.Ask{}
+	for _, a := range lg.ListAsks(intercom.AskFilter{State: intercom.AskOpen}) {
+		open[a.Channel] = append(open[a.Channel], a)
+	}
+	return open
 }
 
 // unreadByChannel counts user u's deliveries above their read cursor, per
