@@ -2312,6 +2312,16 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	publisher := &jam.ManualPublisher{Store: st, Trees: bookStore, Branch: ghBranch, Log: log}
 	bookRequests := &jam.BookRequests{Store: st, Books: bookStore, Trees: bookStore, Units: units, Talk: ic, Bus: signalBus, Locks: booksLocks, Log: log}
 	bookRequests.Publish = publisher
+	// The trees stored before COV-1080 read their file links from the
+	// page's folder: move them to the book's root, once per project, with
+	// each request's base hashes worked out again (books.md, "File links from
+	// the book's root"). A project that fails keeps its links and is tried
+	// again at the next start.
+	if moved, err := bookStore.MoveFileLinksToRoot(context.Background()); err != nil {
+		log.Error("books: moving file links to the book's root", "error", err.Error())
+	} else if len(moved) > 0 {
+		log.Info("books: moved file links to the book's root", "projects", moved)
+	}
 	booksSwitch := &jam.BooksSwitch{Store: st, Books: bookStore, Trees: bookStore, Locks: booksLocks, Bus: signalBus, Log: log}
 	// Every project still on marks moves to block trees now. A project
 	// whose conversion fails stays read-only (logged); that never stops Jam.
