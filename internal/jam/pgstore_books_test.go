@@ -251,3 +251,72 @@ func TestPgBooksInternalPagesMigration(t *testing.T) {
 		t.Errorf("book_tree_books keeps internal_areas (%d, %v)", n, err)
 	}
 }
+
+// Before 0048 Jam stored a book with no internal_areas, and a request with no
+// edits, as JSON null (Go's nil slice), not []: the migration reads both as
+// empty, and still marks another book's pages.
+func TestPgBooksInternalPagesMigrationNullLists(t *testing.T) {
+	ctx := context.Background()
+	s := openPgForUnits(t)
+	bs := NewPgBookStore(s.Pool(), bookstest.AsIs)
+	const prj = "prj_a"
+	page := func(id, book, path string) tree.Page {
+		return tree.Page{ID: id, Book: book, Path: path, Label: book + "/" + path, Title: id,
+			Doc: &tree.Node{Type: tree.TypeDoc, Content: []*tree.Node{{Type: tree.TypeHeading, Attrs: map[string]any{"id": "n" + id[1:], "level": 1},
+				Content: []*tree.Node{{Type: tree.TypeText, Text: id}}}}}}
+	}
+	if _, err := bs.Replace(ctx, prj, books.Set{Commit: "c1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := bs.SwitchToTree(ctx, prj,
+		[]books.TreeBook{{Folder: "arch", Name: "arch", Title: "Arch"}, {Folder: "help", Name: "help", Title: "Help"}},
+		[]tree.Page{page("p1", "arch", "ops/a.md"), page("p2", "help", "ops/b.md")}, nil,
+		[]books.TreeRequest{
+			{ID: "COV-1", Title: "One", Base: 1, State: books.Draft, Version: 1},
+			{ID: "COV-2", Title: "Two", Base: 1, State: books.Draft, Version: 1, Edits: []tree.Edit{
+				{Op: tree.OpAddPage, Page: "p9", Book: "help", Path: "ops/new.md", Content: page("p9", "help", "ops/new.md").Doc}}},
+		}); err != nil {
+		t.Fatal(err)
+	}
+	var kind string
+	if err := s.Pool().QueryRow(ctx, `SELECT jsonb_typeof(edits) FROM book_tree_requests WHERE id = 'COV-1'`).Scan(&kind); err != nil || kind != "null" {
+		t.Fatalf("a request with no edits holds JSON %q (%v), want null", kind, err)
+	}
+	sql, err := migrationFiles.ReadFile("migrations/0048_books_internal_pages.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`ALTER TABLE book_tree_books ADD COLUMN internal_areas jsonb NOT NULL DEFAULT '[]'`,
+		`UPDATE book_tree_books SET internal_areas = CASE folder WHEN 'help' THEN '["ops"]'::jsonb ELSE 'null' END`,
+		string(sql),
+	} {
+		if _, err := s.Pool().Exec(ctx, q); err != nil {
+			t.Fatalf("%.60s: %v", q, err)
+		}
+	}
+	err = bs.ViewTree(ctx, prj, func(r books.TreeReader) error {
+		for book, want := range map[string]bool{"arch": false, "help": true} {
+			got, err := r.TreePages(ctx, prj, book)
+			if err != nil {
+				return err
+			}
+			if len(got) != 1 || got[0].Internal() != want {
+				t.Errorf("%s pages = %+v, want one with internal %v", book, got, want)
+			}
+		}
+		for id, want := range map[string]int{"COV-1": 0, "COV-2": 2} {
+			got, err := r.TreeRequest(ctx, prj, id)
+			if err != nil {
+				return err
+			}
+			if len(got.Edits) != want {
+				t.Errorf("%s has %d edits, want %d", id, len(got.Edits), want)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
