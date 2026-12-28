@@ -9,15 +9,15 @@ import { NotFound } from "../../routes/NotFound";
 import { fileUrl } from "../api";
 import { dirname } from "../render/path";
 import { BookSwitcher } from "../BookSwitcher";
-import { FolderMenu, PageMenu } from "../edit/PageMenu";
+import { FolderMenu, PageMenu, type Moves } from "../edit/PageMenu";
 import { PagePanel } from "../PagePanel";
-import { PageTree, type NavItem } from "../PageTree";
+import { PageTree, type NavItem, type TreeFrom, type TreeMoves } from "../PageTree";
 import { VersionSwitch } from "../VersionSwitch";
 import { GOAL, NEXT, useEmbed, useGo, useWhere } from "../where";
 import { useTreePage, useTreeRequest } from "./api";
 import { TreeEditPage } from "./TreeEditPage";
 import { newPath, useTreeEdit, type NavPlace, type TreeEditing } from "./useTreeEdit";
-import { firstPath, liveNav, requestNav, treeNav } from "./nav";
+import { canMove, firstPath, liveNav, navFolders, requestNav, treeNav, type NavSource, type NavTarget } from "./nav";
 import { TreeDoc, type TreeContext, type TreePointAt } from "./TreeDoc";
 import { TreeRequestPanel } from "./TreeRequestPanel";
 import { Revert } from "./Revert";
@@ -112,9 +112,35 @@ export function TreeView({ project, view }: { project: string; view: TreeBooksVi
     const np = pagePath(folder, t);
     if (await edit.addPage(book.folder, np, t, into)) navigate(to(book.folder, np));
   };
+  // A move changes only the nav: an entry of it moves, or a page from Other
+  // pages is listed in it. The empty folders' names go by place, which a
+  // move changes: they are forgotten.
+  const shownNav = { nav, live, ...(navEdit?.base && { base: navEdit.base }) };
+  const sourceOf = (f: TreeFrom): NavSource | undefined => {
+    if ("at" in f) return f;
+    const id = inVersion.find((x) => x.book === book.folder && x.path === f.path)?.id;
+    return id ? { entry: { page: id } } : undefined;
+  };
+  const fits = (f: TreeFrom, to: NavTarget) => {
+    const src = sourceOf(f);
+    return !!src && canMove(src, to);
+  };
+  const move = async (f: TreeFrom, to: NavTarget) => {
+    const src = sourceOf(f);
+    if (!src || !(await edit.moveEntry(book.folder, shownNav, src, to))) return;
+    const mine = named("");
+    setNames((m) => new Map([...m].filter(([k]) => !k.startsWith(mine))));
+  };
+  const allFolders = navFolders(navs.flat());
+  const movesOf = (m: TreeMoves): Moves => ({
+    ...(m.up && { up: () => void move(m.from, m.up!) }),
+    ...(m.down && { down: () => void move(m.from, m.down!) }),
+    to: (at) => void move(m.from, { parent: at }),
+    folders: allFolders.filter((f) => fits(m.from, { parent: f.at })),
+  });
   const menu = editing
-    ? (p: string, title: string) => (
-      <PageMenu path={p} title={title}
+    ? (p: string, title: string, m: TreeMoves) => (
+      <PageMenu path={p} title={title} moves={movesOf(m)}
         onAdd={(t) => addPage(dirname(p) === "." ? "" : dirname(p), t)}
         onRemove={async (rp) => {
           const e = inVersion.find((x) => x.book === book.folder && x.path === rp);
@@ -125,10 +151,10 @@ export function TreeView({ project, view }: { project: string; view: TreeBooksVi
     )
     : undefined;
   // A folder's menu, or with at [] and folder "" the book's.
-  const folderMenu = (label: string, at: number[], folder: string, icon?: string) => {
-    const into = { nav, at, live, ...(navEdit?.base && { base: navEdit.base }) };
+  const folderMenu = (label: string, at: number[], folder: string, icon?: string, moves?: Moves) => {
+    const into = { ...shownNav, at };
     return (
-      <FolderMenu label={label} icon={icon}
+      <FolderMenu label={label} icon={icon} moves={moves}
         onFolder={async (t) => {
           const f = folderPath(folder, t);
           const added = await edit.addFolder(book.folder, t, into);
@@ -142,8 +168,9 @@ export function TreeView({ project, view }: { project: string; view: TreeBooksVi
       <div className="books-side">
         <BookSwitcher books={view.books} book={book.folder} onBook={(b) => navigate(to(b, ""))} />
         <PageTree navs={navs} other={other} open={path} href={(p) => to(book.folder, p)} menu={menu}
-          folderMenu={editing ? (item) => folderMenu(`Folder menu: ${item.title}`, item.at ?? [], item.folder ?? "") : undefined}
-          top={editing && folderMenu(`Book menu: ${book.title}`, [], "", "+")} />
+          folderMenu={editing ? (item, m) => folderMenu(`Folder menu: ${item.title}`, item.at ?? [], item.folder ?? "", undefined, movesOf(m)) : undefined}
+          top={editing && folderMenu(`Book menu: ${book.title}`, [], "", "+")}
+          onMove={editing ? (f, to) => void move(f, to) : undefined} canMove={fits} />
       </div>
       <div className="books-main">
         <Group gap="sm" className="book-bar">

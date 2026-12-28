@@ -7,7 +7,7 @@ import { RequestRefused } from "../api";
 import { editTreeRequest, treePageQuery } from "./api";
 import type { TreeEditorHandle } from "./editor/TreeEditor";
 import { sameTree, walkTree } from "./model";
-import { liveNav, placeOf, withEntry } from "./nav";
+import { liveNav, movedNav, placeOf, withEntry, type NavSource, type NavTarget } from "./nav";
 import { slug } from "../render/path";
 
 // The edit session of a request on a tree project (books-view.md, "Editing"):
@@ -107,6 +107,14 @@ export type NavPlace = { nav: TreeNavEntry[]; at: number[]; live: Set<string>; b
 export function navEdit(book: string, p: NavPlace, entry: TreeNavEntry, page?: string): TreeEdit {
   const nav = liveNav(withEntry(p.nav, p.at, entry), (id) => id === page || p.live.has(id));
   return { op: "nav", book, nav, ...(p.base && { base: p.base }) };
+}
+
+// moveEdit is the nav edit that moves from to to in the nav shown (p): the
+// book's whole nav, with the entries of pages not in the version taken out;
+// undefined when the move can't go there or changes nothing.
+export function moveEdit(book: string, p: Omit<NavPlace, "at">, from: NavSource, to: NavTarget): TreeEdit | undefined {
+  const moved = movedNav(p.nav, from, to);
+  return moved && { op: "nav", book, nav: liveNav(moved, (id) => p.live.has(id)), ...(p.base && { base: p.base }) };
 }
 
 // draftOf is the draft of a goal page.
@@ -239,6 +247,13 @@ export function useTreeEdit(project: string, request?: TreeBookRequest) {
     const r = await again([], [e]);
     return r && { request: r, at: placeOf(e.nav ?? [], heading) ?? [] };
   }, [again]);
+  // moveEntry moves an entry of the nav shown (in), or lists a page it
+  // doesn't, by the nav edit: the book's whole nav. A page's path stays. A
+  // move that can't go there or changes nothing sends nothing.
+  const moveEntry = useCallback(async (book: string, into: Omit<NavPlace, "at">, from: NavSource, to: NavTarget) => {
+    const e = moveEdit(book, into, from, to);
+    return e && again([], [e]);
+  }, [again]);
   // removePage sends edits with the op: the nav edit, when the request has
   // one, without the page.
   const removePage = useCallback((pageID: string, edits: TreeEdit[] = []) => again([{ op: "remove-page", page: pageID }], edits), [again]);
@@ -288,6 +303,6 @@ export function useTreeEdit(project: string, request?: TreeBookRequest) {
   const dirty = !!session && saveBody(session) !== undefined;
   return useMemo(() => ({
     session, gen, handle: handle as RefObject<TreeEditorHandle | null>, saving, refused, conflict, dirty,
-    start, cancel, draft, edited, save, addPage, addFolder, removePage, writeAfter, keepPage, rebase, reload,
-  }), [session, gen, saving, refused, conflict, dirty, start, cancel, draft, edited, save, addPage, addFolder, removePage, writeAfter, keepPage, rebase, reload]);
+    start, cancel, draft, edited, save, addPage, addFolder, moveEntry, removePage, writeAfter, keepPage, rebase, reload,
+  }), [session, gen, saving, refused, conflict, dirty, start, cancel, draft, edited, save, addPage, addFolder, moveEntry, removePage, writeAfter, keepPage, rebase, reload]);
 }
