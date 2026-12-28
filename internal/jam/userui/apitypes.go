@@ -1026,9 +1026,27 @@ type TreeBookPage struct {
 // jam.PublicBookExport, which lives in package jam, so the app's types have it.
 // Nothing in userui serves it.
 type PublicBookExport struct {
-	Book  TreeBook          `json:"book"`
-	Pages []tree.Page       `json:"pages"`
+	Book  PublicBook        `json:"book"`
+	Pages []PublicPage      `json:"pages"`
 	Files map[string]string `json:"files"`
+}
+
+// PublicBook is a published book's settings: its nav names its pages by id.
+type PublicBook struct {
+	Folder string         `json:"folder"`
+	Name   string         `json:"name"`
+	Title  string         `json:"title"`
+	Nav    []TreeNavEntry `json:"nav"`
+	Public bool           `json:"public"`
+}
+
+// PublicPage is a published page: no path and no label, its id its only key
+// and its book's nav its place.
+type PublicPage struct {
+	ID    string       `json:"id"`
+	Title string       `json:"title"`
+	Front []tree.Field `json:"front,omitempty"`
+	Doc   *tree.Node   `json:"doc" tstype:"TreeNode,required"`
 }
 
 // TreeBookRequest is GET …/books/requests/{id} on a project on the block

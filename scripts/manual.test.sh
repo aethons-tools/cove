@@ -37,45 +37,49 @@ GH
 chmod +x "$WORK/bin/gh"
 
 cat >"$WORK/good.json" <<'JSON'
-{"book":{"name":"help","title":"Help"},"pages":[
- {"id":"p1","path":"help/index.md","title":"Home","front":[{"key":"title","value":"Home"}],
-  "blocks":[{"type":"paragraph","children":[{"type":"text","text":"Hello"}]}]},
- {"id":"p2","path":"help/guide.md","title":"Guide",
-  "blocks":[{"type":"table","rows":[["a","b"]]},{"type":"image","src":"img/a.png"}]}
+{"book":{"folder":"help","name":"help","title":"Help","nav":[{"page":"p1"},{"page":"p2"}],"public":true},"pages":[
+ {"id":"p1","title":"Home","front":[{"key":"title","value":"Home"}],
+  "doc":{"type":"doc","content":[{"type":"paragraph","attrs":{"id":"n1"},"content":[{"type":"text","text":"Hello"}]}]}},
+ {"id":"p2","title":"Guide",
+  "doc":{"type":"doc","content":[{"type":"image","attrs":{"id":"n2","src":"img/a.png"}}]}}
 ],"files":{"img/a.png":"aGk="}}
 JSON
 cat >"$WORK/leak-block.json" <<'JSON'
-{"pages":[{"id":"p1","path":"help/a.md","blocks":[{"type":"internal","children":[]}]}]}
+{"pages":[{"id":"p1","title":"A","doc":{"type":"doc","content":[{"type":"internal","attrs":{"id":"n1"},"content":[]}]}}]}
 JSON
 cat >"$WORK/leak-phrase.json" <<'JSON'
-{"pages":[{"id":"p1","path":"help/a.md","blocks":[{"type":"paragraph","children":[{"type":"text","text":"x","marks":[{"type":"internal_phrase"}]},{"type":"internal_phrase","children":[]}]}]}]}
+{"pages":[{"id":"p1","title":"A","doc":{"type":"doc","content":[{"type":"paragraph","attrs":{"id":"n1"},"content":[{"type":"text","text":"x","marks":[{"type":"internal_phrase"}]}]}]}}]}
 JSON
 cat >"$WORK/leak-page.json" <<'JSON'
-{"pages":[{"id":"p1","path":"help/a.md","front":[{"key":"internal","value":"true"}],"blocks":[]}]}
+{"pages":[{"id":"p1","title":"A","front":[{"key":"internal","value":"true"}],"doc":{"type":"doc","content":[]}}]}
 JSON
 cat >"$WORK/leak-page-True.json" <<'JSON'
-{"pages":[{"id":"p1","path":"help/a.md","front":[{"key":"internal","value":"True"}],"blocks":[]}]}
+{"pages":[{"id":"p1","title":"A","front":[{"key":"internal","value":"True"}],"doc":{"type":"doc","content":[]}}]}
 JSON
 cat >"$WORK/leak-page-yes.json" <<'JSON'
-{"pages":[{"id":"p1","path":"help/a.md","front":[{"key":"internal","value":"yes"}],"blocks":[]}]}
+{"pages":[{"id":"p1","title":"A","front":[{"key":"internal","value":"yes"}],"doc":{"type":"doc","content":[]}}]}
 JSON
 cat >"$WORK/leak-page-on.json" <<'JSON'
-{"pages":[{"id":"p1","path":"help/a.md","front":[{"key":"internal","value":"on"}],"blocks":[]}]}
+{"pages":[{"id":"p1","title":"A","front":[{"key":"internal","value":"on"}],"doc":{"type":"doc","content":[]}}]}
 JSON
 cat >"$WORK/leak-page-y.json" <<'JSON'
-{"pages":[{"id":"p1","path":"help/a.md","front":[{"key":"internal","value":"y"}],"blocks":[]}]}
+{"pages":[{"id":"p1","title":"A","front":[{"key":"internal","value":"y"}],"doc":{"type":"doc","content":[]}}]}
 JSON
 cat >"$WORK/leak-page-ON-spaced.json" <<'JSON'
-{"pages":[{"id":"p1","path":"help/a.md","front":[{"key":"internal","value":" ON "}],"blocks":[]}]}
+{"pages":[{"id":"p1","title":"A","front":[{"key":"internal","value":" ON "}],"doc":{"type":"doc","content":[]}}]}
 JSON
 # internal: no is YAML false: not team-only, embeds.
 cat >"$WORK/page-internal-no.json" <<'JSON'
-{"pages":[{"id":"p1","path":"help/a.md","front":[{"key":"internal","value":"no"}],"blocks":[]}]}
+{"pages":[{"id":"p1","title":"A","front":[{"key":"internal","value":"no"}],"doc":{"type":"doc","content":[]}}]}
 JSON
 echo '{"pages":[]}' >"$WORK/empty.json"
 echo 'not json' >"$WORK/bad.json"
 # A file jam can't decode: jam would serve no manual.
-echo '{"pages":[{"id":"p1","path":"help/a.md","blocks":[]}],"files":{"img/a.png":"not base64!"}}' >"$WORK/badfile.json"
+echo '{"pages":[{"id":"p1","title":"A","doc":{"type":"doc","content":[]}}],"files":{"img/a.png":"not base64!"}}' >"$WORK/badfile.json"
+
+# A page the manual can't open by id, or can't show.
+echo '{"pages":[{"title":"A","doc":{"type":"doc","content":[]}}]}' >"$WORK/noid.json"
+echo '{"pages":[{"id":"p1","title":"A"}]}' >"$WORK/nodoc.json"
 
 out="$WORK/out"
 # fresh: an out dir with .keep and a book.json from an earlier run.
@@ -164,7 +168,7 @@ assert_eq "download fails, required: exit" 1 "$rc"
 assert_eq "download fails, required: out unchanged" "$before" "$(snap)"
 
 # --- bad export ---
-for f in bad empty badfile; do
+for f in bad empty badfile noid nodoc; do
   fresh
   before="$(snap)"
   run MANUAL_FILE="$WORK/$f.json" MANUAL_REQUIRED=1

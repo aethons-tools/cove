@@ -83,10 +83,15 @@ func TestStripTeamOnly(t *testing.T) {
 	if after, _ := json.Marshal(pages); string(before) != string(after) {
 		t.Fatal("stripTeamOnly changed its input")
 	}
-	if len(got.Pages) != 1 || got.Pages[0].Path != "a.md" {
+	if len(got.Pages) != 1 || got.Pages[0].ID != pages[0].ID || got.Pages[0].Title != "Alpha" {
 		t.Fatalf("pages = %+v, want only a", got.Pages)
 	}
 	raw, _ := json.Marshal(got)
+	for _, key := range []string{`"path"`, `"label"`, `"book":"help"`} {
+		if strings.Contains(string(raw), key) {
+			t.Errorf("the export carries %s: a page is named by id, placed by the nav", key)
+		}
+	}
 	for _, leak := range []string{"Secret plans", bID, "b.md", "internal_phrase", `"internal"`, "only the team", "team item", "Secret block", "Team only", "team", "Ops", "img/b.png"} {
 		if strings.Contains(string(raw), leak) {
 			t.Errorf("the export holds %q: %s", leak, raw)
@@ -127,7 +132,8 @@ func TestStripTeamOnly(t *testing.T) {
 }
 
 // A page in a folder: its image's stored src is relative to the book, its
-// link's href relative to the page; the export keeps the files both name.
+// link's href relative to the page; the export keeps the files both name, and
+// rewrites the link relative to the book's root, as its pages have no path.
 func TestStripTeamOnlyFilesFromSubfolder(t *testing.T) {
 	src := "# Books\n\n![Up](../img/a.png)\n\n![Here](pics/y.png)\n\nGet [the guide](../files/guide.pdf).\n"
 	pg, probs := tree.FromMarkdown("help", "concepts/books.md", src, &tree.Counter{}, nil)
@@ -147,6 +153,40 @@ func TestStripTeamOnlyFilesFromSubfolder(t *testing.T) {
 	slices.Sort(names)
 	if !slices.Equal(names, want) {
 		t.Errorf("files = %v, want %v", names, want)
+	}
+	var hrefs []string
+	for _, n := range got.Pages[0].Doc.Content[3].Content {
+		for _, m := range n.Marks {
+			if m.Type == tree.MarkLink {
+				hrefs = append(hrefs, m.Attrs["href"].(string))
+			}
+		}
+	}
+	if want := []string{"files/guide.pdf"}; !slices.Equal(hrefs, want) {
+		t.Errorf("link hrefs = %v, want %v", hrefs, want)
+	}
+	if h := tree.PlainText(pg.Doc.Content[3]); h != "Get the guide." {
+		t.Errorf("the input changed: %q", h)
+	}
+	if href := pg.Doc.Content[3].Content[1].Marks[0].Attrs["href"]; href != "../files/guide.pdf" {
+		t.Errorf("the input's link changed: %v", href)
+	}
+}
+
+func TestRootHref(t *testing.T) {
+	for _, c := range []struct{ from, href, want string }{
+		{"concepts/a.md", "../files/g.pdf#x", "files/g.pdf#x"},
+		{"concepts/a.md", "pics/a%20b%23c.png?v=1", "concepts/pics/a%20b%23c.png?v=1"},
+		{"a.md", "files/g.pdf", ""},      // already from the root
+		{"a.md", "a%20b.pdf", ""},        // already from the root, escaped
+		{"concepts/a.md", "page:p1", ""}, // a page, no file
+		{"concepts/a.md", "https://x.test/y", ""},
+		{"concepts/a.md", "../../out.pdf", ""}, // leaves the book
+	} {
+		got, ok := rootHref(c.from, c.href)
+		if got != c.want || ok != (c.want != "") {
+			t.Errorf("rootHref(%q, %q) = %q, %v; want %q", c.from, c.href, got, ok, c.want)
+		}
 	}
 }
 
