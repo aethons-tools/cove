@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -147,4 +149,65 @@ func TestBooksBookPublicAndAreasAreOperators(t *testing.T) {
 	if help, _ := f.book(t, "help"); !help.Public || len(help.InternalAreas) != 1 {
 		t.Errorf("help = %+v, want public with its internal areas", help)
 	}
+}
+
+func TestBooksBookNavIDs(t *testing.T) {
+	f := newBookFixture(t, bookTree)
+	help, _ := f.book(t, "help")
+	start := help.Nav[0].Page
+	body := `{"folder":"help","nav":[{"page":"` + start + `"},{"id":"n77","title":"Usage","children":[{"url":"https://x.test","title":"X"}]}]}`
+	if code, out := f.post(body); code != 200 {
+		t.Fatalf("put = %d %s", code, out)
+	}
+	got, _ := f.book(t, "help")
+	if len(got.Nav) != 2 || got.Nav[1].ID != "n77" || len(got.Nav[1].Children) != 1 {
+		t.Fatalf("nav = %+v; want the given id kept", got.Nav)
+	}
+	a, c := got.Nav[0].ID, got.Nav[1].Children[0].ID
+	if !regexp.MustCompile(`^`+tree.IDPattern+`$`).MatchString(a) || !regexp.MustCompile(`^`+tree.IDPattern+`$`).MatchString(c) || a == c || a == "n77" || c == "n77" {
+		t.Fatalf("nav = %+v; want fresh, distinct ids for the entries with none", got.Nav)
+	}
+	// A fresh id comes from the project's counter: no node or page uses it.
+	pg, err := f.store.TreePage(context.Background(), string(f.project.ID), start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{a, c} {
+		if pg.ID == "p"+id[1:] || slices.Contains(nodeIDs(pg.Doc), id) {
+			t.Errorf("nav id %s is already the page's or a node's", id)
+		}
+	}
+
+	// A put keeping the ids keeps them; one giving two entries one id is refused.
+	if code, out := f.post(`{"folder":"help","title":"Help!"}`); code != 200 {
+		t.Fatalf("put = %d %s", code, out)
+	}
+	if again, _ := f.book(t, "help"); again.Nav[0].ID != a {
+		t.Errorf("nav after a title put = %+v; want the ids kept", again.Nav)
+	}
+	dup := `{"folder":"help","nav":[{"id":"n77","page":"` + start + `"},{"id":"n77","title":"Usage"}]}`
+	if code, out := f.post(dup); code != 422 || !strings.Contains(out, "n77") {
+		t.Errorf("two entries with one id = %d %s, want 422 naming n77", code, out)
+	}
+	if code, out := f.post(`{"folder":"help","nav":[{"id":"x1","title":"Usage"}]}`); code != 422 {
+		t.Errorf("an entry id that isn't an id = %d %s, want 422", code, out)
+	}
+	if after, _ := f.book(t, "help"); after.Nav[0].ID != a || len(after.Nav) != 2 {
+		t.Errorf("a refused put changed the nav: %+v", after.Nav)
+	}
+}
+
+// nodeIDs is the ids of n and every node under it.
+func nodeIDs(n *tree.Node) []string {
+	if n == nil {
+		return nil
+	}
+	var out []string
+	if id := n.ID(); id != "" {
+		out = append(out, id)
+	}
+	for _, c := range n.Content {
+		out = append(out, nodeIDs(c)...)
+	}
+	return out
 }

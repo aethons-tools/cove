@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/books"
+	"github.com/aethons-tools/cove/internal/books/tree"
 	"github.com/aethons-tools/cove/internal/signal"
 )
 
@@ -83,6 +84,9 @@ func (s *BookSettings) Put(ctx context.Context, p Project, b BookPut) (books.Tre
 	if !found && (out.Name == "" || out.Title == "") {
 		return books.TreeBook{}, fmt.Errorf("%w: a new book %q needs a name and a title", books.ErrInvalid, b.Folder)
 	}
+	if err := tree.CheckNavIDs(out.Nav); err != nil {
+		return books.TreeBook{}, fmt.Errorf("%w: book %s: %v", books.ErrInvalid, b.Folder, err)
+	}
 	if fresh {
 		if err := books.ValidateTree([]books.TreeBook{out}, nil, nil, nil); err != nil {
 			return books.TreeBook{}, err
@@ -90,6 +94,15 @@ func (s *BookSettings) Put(ctx context.Context, p Project, b BookPut) (books.Tre
 		if err := s.Trees.CreateBookSet(ctx, id); err != nil && !errors.Is(err, books.ErrExists) {
 			return books.TreeBook{}, err
 		}
+	}
+	// An entry with no id gets a fresh one (books.md, "A book's settings").
+	if tree.NavMissingIDs(out.Nav) {
+		ids := newTreeIDs(ctx, s.Trees, id)
+		nav, ok := tree.WithNavIDs(out.Nav, ids)
+		if !ok {
+			return books.TreeBook{}, ids.Err()
+		}
+		out.Nav = nav
 	}
 	if err := s.Trees.PutBook(ctx, id, out); err != nil {
 		return books.TreeBook{}, err

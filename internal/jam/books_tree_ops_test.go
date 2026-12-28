@@ -507,6 +507,19 @@ func TestTreeDirectEditsFillBase(t *testing.T) {
 	if len(w.Nav) != 1 || len(w.Nav[0].Nav) != 1 {
 		t.Errorf("a second nav edit on the book: Nav = %+v", w.Nav)
 	}
+	// An entry with no id gets a fresh one; one with an id keeps it; two
+	// entries with one id are refused.
+	nav.Nav = []books.NavEntry{{ID: "n900", Page: start.ID}, {Title: "Usage", Children: []books.NavEntry{{Page: other}}}}
+	if err := applyDirectEdits(s, w, []tree.Edit{nav}, ctr); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.Nav[0].Nav; got[0].ID != "n900" || got[1].ID == "" || got[1].Children[0].ID == "" || got[1].ID == got[1].Children[0].ID {
+		t.Errorf("nav ids = %+v; want n900 kept and fresh ids for the rest", got)
+	}
+	if nav.Nav[1].ID != "" {
+		t.Errorf("applyDirectEdits changed the edit it was given: %+v", nav.Nav)
+	}
+	wantRefusal(t, applyDirectEdits(s, w, []tree.Edit{{Op: tree.OpNav, Book: "help", Nav: []books.NavEntry{{ID: "n900", Page: start.ID}, {ID: "n900", Title: "x"}}}}, ctr), 422, "n900")
 	wantRefusal(t, applyDirectEdits(s, w, []tree.Edit{{Op: tree.OpNav, Book: "help", Nav: []books.NavEntry{{Page: "p999"}}}}, ctr), 422, "p999")
 	wantRefusal(t, applyDirectEdits(s, w, []tree.Edit{{Op: tree.OpNav, Book: "nope"}}, ctr), 422, "no book")
 	wantRefusal(t, applyDirectEdits(s, w, []tree.Edit{{Op: tree.OpNav, Book: "help", Base: "1111111111111111"}}, ctr), 409, "nav of help")

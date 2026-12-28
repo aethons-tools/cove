@@ -94,6 +94,21 @@ func landNav(nav []books.NavEntry, d navDelta) []books.NavEntry {
 	return out
 }
 
+// sameNav reports whether a and b are one nav, entry ids and all.
+func sameNav(a, b []books.NavEntry) bool {
+	return books.NavHash(a) == books.NavHash(b) && slices.Equal(navIDs(a), navIDs(b))
+}
+
+// navIDs is nav's entry ids in pre-order.
+func navIDs(nav []books.NavEntry) []string {
+	var out []string
+	for _, e := range nav {
+		out = append(out, e.ID)
+		out = append(out, navIDs(e.Children)...)
+	}
+	return out
+}
+
 func dropNav(nav []books.NavEntry, drop []string) []books.NavEntry {
 	var out []books.NavEntry
 	for _, n := range nav {
@@ -271,6 +286,7 @@ func (s *BookRequests) landTreeSay(ctx context.Context, p Project, id string) (s
 			deltas[e.Book] = &navDelta{}
 		}
 	}
+	ids := newTreeIDs(ctx, s.Trees, project)
 	next := snap
 	next.AsIs, next.Revision = now, rev
 	next.Books = slices.Clone(snap.Books)
@@ -283,8 +299,15 @@ func (s *BookRequests) landTreeSay(ctx context.Context, p Project, id string) (s
 		if ei := slices.IndexFunc(navEdits, func(e tree.Edit) bool { return e.Book == b.Folder }); ei >= 0 {
 			nav = navEdits[ei].Nav
 		}
-		nav = landNav(nav, *d)
-		if books.NavHash(nav) == books.NavHash(b.Nav) {
+		// Entries keep their ids; an entry written before the book's had
+		// ids takes its old one, and a new entry gets a fresh one.
+		nav, ok := tree.WithNavIDs(tree.CarryNavIDs(b.Nav, landNav(nav, *d)), ids)
+		if !ok {
+			s.log().Warn("books requests: allocating a landed request's nav ids failed", "project", p.Name, "request", id, "book", b.Folder, "error", fmt.Sprint(ids.Err()))
+			notes = append(notes, fmt.Sprintf("Book %s's nav wasn't updated: %v; book_put fixes it.", b.Folder, ids.Err()))
+			continue
+		}
+		if sameNav(nav, b.Nav) {
 			continue
 		}
 		nb := b

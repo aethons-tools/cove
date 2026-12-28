@@ -8,6 +8,7 @@ import (
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/books/anchors"
+	"github.com/aethons-tools/cove/internal/books/tree"
 	"github.com/aethons-tools/cove/internal/signal"
 	"github.com/aethons-tools/cove/internal/signal/signaltest"
 )
@@ -223,5 +224,28 @@ func TestBooksSwitchInvalidTree(t *testing.T) {
 	}
 	if m := f.model(t); m != books.ModelMarks {
 		t.Errorf("model = %q; want marks", m)
+	}
+}
+
+func TestBooksSwitchGivesNavIDs(t *testing.T) {
+	f := newSwitchFixture(t, switchReq)
+	ctx, id := context.Background(), string(f.project.ID)
+	set := books.Set{Commit: c1, Books: []books.BookFiles{{
+		Book:  books.Book{Name: "help", Folder: "help", Config: []byte("name: help\ntitle: Help\nnav: [nav.md]\n")},
+		Files: []books.File{{Path: "start.md", Data: []byte(reqStart)}, {Path: "nav.md", Data: []byte("* [Start](start.md)\n* Usage\n  * [Start again](start.md)\n")}},
+	}}}
+	if _, err := f.books.Replace(ctx, id, set); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.sw.Switch(ctx, "acme", true); err != nil {
+		t.Fatal(err)
+	}
+	bs, err := f.books.TreeBooks(ctx, id)
+	if err != nil || len(bs) != 1 {
+		t.Fatalf("books = %+v, %v", bs, err)
+	}
+	nav := bs[0].Nav
+	if len(nav) != 2 || len(nav[1].Children) != 1 || tree.NavMissingIDs(nav) || tree.CheckNavIDs(nav) != nil {
+		t.Fatalf("nav = %+v; want every entry given its own id", nav)
 	}
 }

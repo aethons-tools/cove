@@ -23,12 +23,13 @@ type Stores interface {
 // TreeFixture is a small project on the block model: two books (help, and
 // architecture with the label arch/), three pages, one file, and two
 // requests (COV-1 approved with a text and an insert edit, COV-2 applied).
-// Node ids run up to n1z, base 36 for 71. Each call gives a fresh copy.
+// Node ids run up to n1z, base 36 for 71; two nav entries have ids n30 and
+// n31. Each call gives a fresh copy.
 func TreeFixture() ([]books.TreeBook, []tree.Page, []books.File, []books.TreeRequest) {
 	bs := []books.TreeBook{
 		{Folder: "help", Name: "help", Title: "Help", Nav: []books.NavEntry{
 			{Page: "p1", Title: "Start"},
-			{Title: "Usage", Children: []books.NavEntry{{Page: "p2"}}},
+			{ID: "n30", Title: "Usage", Children: []books.NavEntry{{ID: "n31", Page: "p2"}}},
 			{URL: "https://example.com", Title: "Elsewhere"},
 		}},
 		{Folder: "architecture", Name: "architecture", Title: "Architecture", Label: "arch/", Public: true,

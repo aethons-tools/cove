@@ -107,6 +107,9 @@ func TestValidateTree(t *testing.T) {
 		"nav names no page": func(bs *[]books.TreeBook, _ *[]tree.Page, _ *[]books.File, _ *[]books.TreeRequest) {
 			(*bs)[1].Nav = []books.NavEntry{{Page: "p99"}}
 		},
+		"two nav entries with one id": func(bs *[]books.TreeBook, _ *[]tree.Page, _ *[]books.File, _ *[]books.TreeRequest) {
+			(*bs)[0].Nav = []books.NavEntry{{ID: "n90", Title: "A"}, {ID: "n90", Title: "B"}}
+		},
 		"file path not folder/path": func(_ *[]books.TreeBook, _ *[]tree.Page, fs *[]books.File, _ *[]books.TreeRequest) {
 			(*fs)[0].Path = "img/a.png"
 		},
@@ -156,6 +159,15 @@ func TestNavHash(t *testing.T) {
 	}
 	if !regexp.MustCompile(`^[0-9a-f]{16}$`).MatchString(h) {
 		t.Fatalf("hash %q isn't 16 lowercase hex digits", h)
+	}
+	// Entry ids are Jam's: giving them changes no nav.
+	ided := []books.NavEntry{{ID: "n1", Page: "p1"}, {ID: "n2", Page: "p2", Children: []books.NavEntry{{ID: "n3", Title: "t"}}}}
+	plain := []books.NavEntry{{Page: "p1"}, {Page: "p2", Children: []books.NavEntry{{Title: "t"}}}}
+	if books.NavHash(ided) != books.NavHash(plain) {
+		t.Fatal("entry ids changed the hash")
+	}
+	if ided[0].ID != "n1" || ided[1].Children[0].ID != "n3" {
+		t.Fatalf("NavHash changed its input: %+v", ided)
 	}
 }
 

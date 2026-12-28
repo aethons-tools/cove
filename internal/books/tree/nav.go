@@ -1,0 +1,117 @@
+package tree
+
+import "fmt"
+
+// WithNavIDs is a copy of nav in which each entry with no id has a fresh one
+// from ids, in pre-order; ok is false when ids gave none (books.md, "A book's
+// settings").
+func WithNavIDs(nav []NavEntry, ids IDs) (out []NavEntry, ok bool) {
+	ok = true
+	var fill func(es []NavEntry) []NavEntry
+	fill = func(es []NavEntry) []NavEntry {
+		if es == nil {
+			return nil
+		}
+		out := make([]NavEntry, len(es))
+		for i, e := range es {
+			if e.ID == "" {
+				if e.ID = ids.Next(); e.ID == "" {
+					ok = false
+				}
+			}
+			e.Children = fill(e.Children)
+			out[i] = e
+		}
+		return out
+	}
+	return fill(nav), ok
+}
+
+// NavMissingIDs reports whether an entry of nav has no id.
+func NavMissingIDs(nav []NavEntry) bool {
+	for _, e := range nav {
+		if e.ID == "" || NavMissingIDs(e.Children) {
+			return true
+		}
+	}
+	return false
+}
+
+// CheckNavIDs refuses a nav with an id that isn't a node id, or one id on
+// two entries. An entry with no id passes: WithNavIDs gives it one.
+func CheckNavIDs(nav []NavEntry) error {
+	seen := map[string]bool{}
+	var walk func(es []NavEntry) error
+	walk = func(es []NavEntry) error {
+		for _, e := range es {
+			if e.ID != "" {
+				if !idRE.MatchString(e.ID) {
+					return fmt.Errorf("the nav entry id %q isn't an id (n…)", e.ID)
+				}
+				if seen[e.ID] {
+					return fmt.Errorf("the nav gives two entries the id %s", e.ID)
+				}
+				seen[e.ID] = true
+			}
+			if err := walk(e.Children); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return walk(nav)
+}
+
+// CarryNavIDs is a copy of nav in which each entry with no id takes the id
+// of an entry of from for the same page (or, with no page, the same URL and
+// title) that nav doesn't use yet; the rest stay without one. Landing uses
+// it so a nav edit written before its book's entries had ids keeps them.
+func CarryNavIDs(from, nav []NavEntry) []NavEntry {
+	used := map[string]bool{}
+	var mark func(es []NavEntry)
+	mark = func(es []NavEntry) {
+		for _, e := range es {
+			if e.ID != "" {
+				used[e.ID] = true
+			}
+			mark(e.Children)
+		}
+	}
+	mark(nav)
+	free := map[[3]string][]string{}
+	var index func(es []NavEntry)
+	index = func(es []NavEntry) {
+		for _, e := range es {
+			if e.ID != "" && !used[e.ID] {
+				k := navKey(e)
+				free[k] = append(free[k], e.ID)
+			}
+			index(e.Children)
+		}
+	}
+	index(from)
+	var carry func(es []NavEntry) []NavEntry
+	carry = func(es []NavEntry) []NavEntry {
+		if es == nil {
+			return nil
+		}
+		out := make([]NavEntry, len(es))
+		for i, e := range es {
+			if k := navKey(e); e.ID == "" && len(free[k]) > 0 {
+				e.ID, free[k] = free[k][0], free[k][1:]
+			}
+			e.Children = carry(e.Children)
+			out[i] = e
+		}
+		return out
+	}
+	return carry(nav)
+}
+
+// navKey is what CarryNavIDs matches entries by.
+func navKey(e NavEntry) [3]string {
+	if e.Page != "" {
+		return [3]string{e.Page}
+	}
+	return [3]string{"", e.URL, e.Title}
+}

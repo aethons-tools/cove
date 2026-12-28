@@ -970,8 +970,10 @@ type TreeBook struct {
 }
 
 // TreeNavEntry is an entry of a book's nav: a page by id, or a link outside
-// the books (URL), with its own title and children.
+// the books (URL), with its own title and children. ID ("n…") is the
+// entry's id, which Jam gives it.
 type TreeNavEntry struct {
+	ID       string         `json:"id,omitempty"`
 	Page     string         `json:"page,omitempty"`
 	URL      string         `json:"url,omitempty"`
 	Title    string         `json:"title,omitempty"`
