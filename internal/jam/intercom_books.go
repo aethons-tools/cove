@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/aethons-tools/cove/internal/books"
+	"github.com/aethons-tools/cove/internal/books/tree"
 	"time"
 
 	"github.com/aethons-tools/cove/internal/ident"
@@ -92,7 +93,7 @@ func (ic *Intercom) bookPageLinks(project Project) func(path string) (string, bo
 		if err != nil {
 			return "", false
 		}
-		var folder, rel string
+		var hit tree.Page
 		n := 0
 		for _, b := range bs {
 			pages, err := ic.trees.TreePages(ctx, id, b.Folder)
@@ -101,7 +102,7 @@ func (ic *Intercom) bookPageLinks(project Project) func(path string) (string, bo
 			}
 			for _, p := range pages {
 				if p.Book+"/"+p.Path == path || p.Path == path {
-					folder, rel = p.Book, p.Path
+					hit = p
 					n++
 				}
 			}
@@ -109,6 +110,6 @@ func (ic *Intercom) bookPageLinks(project Project) func(path string) (string, bo
 		if n != 1 {
 			return "", false
 		}
-		return BookPageRoute(project.Name, folder, rel), true
+		return BookPageRoute(project.Name, hit.Book, hit.ID, hit.Title), true
 	}
 }

@@ -10,16 +10,24 @@ export const workPath = (key: string) => `${APP}w/${encodeURIComponent(key)}`;
 export const statusPath = (project: string) => `${APP}p/${encodeURIComponent(project)}/status`;
 
 // booksPath is the Books view of the project named project: its first book's
-// start page, or the page at path (in the book, without .md) of the book
-// whose folder is book, or, with no path, that book's start page
+// start page, the start page of the book whose folder is book, or, with a
+// page id, that page in the book: books/<book>/<id>/<slug>. The id finds the
+// page, so the route stays good when the page moves; the slug, the page's
+// title (pageSlug), is only for people to read
 // (metafore/books/architecture/usage/jam/books-view.md).
-export const booksPath = (project: string, book?: string, path?: string) =>
+export const booksPath = (project: string, book?: string, id?: string, title = "") =>
   `${APP}p/${encodeURIComponent(project)}/books` +
-  (book ? `/${encodeURIComponent(book)}` + (path ? `/${path.split("/").map(encodeURIComponent).join("/")}` : "") : "");
+  (book ? `/${encodeURIComponent(book)}` + (id ? `/${encodeURIComponent(id)}` + (pageSlug(title) && `/${pageSlug(title)}`) : "") : "");
 
-// booksPagePath is a page of the project's Books view by its id (it stays
-// the same when the page is renamed or moved): in version v (none is Next),
-// at the node.
+// pageSlug is a page's title as its route's slug, as the server's
+// jam.PageSlug makes it: lowercase, each run of other than a-z and 0-9 one
+// "-", none at the ends.
+export const pageSlug = (title: string) => title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+
+// booksPagePath is a page of the project's Books view by its id alone, for a
+// link that doesn't know the page's book and title: books/-/<id>, which the
+// view replaces with the page's booksPath. In version v (none is Next), at
+// the node.
 export const booksPagePath = (project: string, pageID: string, v?: string, node?: string) =>
   `${APP}p/${encodeURIComponent(project)}/books/-/${encodeURIComponent(pageID)}` +
   (v ? `?v=${encodeURIComponent(v)}` : "") + (node ? `#${encodeURIComponent(node)}` : "");

@@ -1,8 +1,7 @@
 import { Alert, Anchor, Badge, Button, Group, Stack, Text, Title } from "@mantine/core";
 import { useState } from "react";
-import type { TreeChange } from "../../api/tree";
 import type { TreeBookRequest } from "../../api/types";
-import { booksPagePath, workPath } from "../../paths";
+import { workPath } from "../../paths";
 import { ChangeList } from "../ChangeList";
 import { stateOf } from "../PagePanel";
 import { BooksLink } from "../where";
@@ -16,12 +15,13 @@ const MOVES: { move: Move; label: string }[] = [
 
 // TreeRequestPanel is the page panel's place while a spec is shown on a tree
 // project: what RequestPanel shows, with the change list in place of the
-// pages it changes, and the stale edits it can drop or keep.
-export function TreeRequestPanel({ project, request, edit, href, onMoved }: {
+// pages it changes, and the stale edits it can drop or keep. pageHref is the
+// route of a node on a page, by the page's id, in the request.
+export function TreeRequestPanel({ project, request, edit, pageHref, onMoved }: {
   project: string;
   request: TreeBookRequest;
   edit: TreeEditing | null;
-  href: (c: TreeChange) => string | undefined;
+  pageHref: (page: string, node?: string) => string;
   onMoved: (r: TreeBookRequest) => void;
 }) {
   const [busy, setBusy] = useState<string>();
@@ -46,7 +46,7 @@ export function TreeRequestPanel({ project, request, edit, href, onMoved }: {
     }
   };
   const findingLink = (f: TreeBookRequest["findings"][number]) =>
-    f.page ? booksPagePath(project, f.page, request.id, f.node) : undefined;
+    f.page ? pageHref(f.page, f.node) : undefined;
   return (
     <Stack gap="sm" className="book-panel" component="aside" aria-label="Spec">
       <section>
@@ -128,7 +128,7 @@ export function TreeRequestPanel({ project, request, edit, href, onMoved }: {
       </section>
       <section>
         <Title order={6}>Changes</Title>
-        <ChangeList changes={request.changes} href={href} label="Changes" />
+        <ChangeList changes={request.changes} href={(c) => (c.page ? pageHref(c.page, c.node) : undefined)} label="Changes" />
       </section>
       {editing
         ? (

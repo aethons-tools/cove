@@ -587,7 +587,7 @@ func ticketOf(t *testing.T, v StatusView, id string) StatusTicket {
 // On the block model a ticket that is a spec's unit lists the spec's change
 // lines, any other lists none (not null), and its pages come from the trees.
 func TestStatusTreeTicketChanges(t *testing.T) {
-	e, p, _, _ := statusTreeEnv(t)
+	e, p, st, proj := statusTreeEnv(t)
 	rec := getStatus(Handler(e.Deps, slog.New(slog.DiscardHandler)), p, "proj")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body)
@@ -599,7 +599,11 @@ func TestStatusTreeTicketChanges(t *testing.T) {
 	if tk := ticketOf(t, v, "COV-8"); tk.Changes == nil || len(tk.Changes) != 0 {
 		t.Errorf("COV-8 changes = %#v, want []", tk.Changes)
 	}
-	want := []StatusPage{{Label: "help/start", Title: "Start", URL: jam.BookPageRoute("proj", "help", "start.md")}}
+	pages, err := st.TreePages(t.Context(), proj, "help")
+	if err != nil || len(pages) != 1 {
+		t.Fatalf("pages = %v, %v", pages, err)
+	}
+	want := []StatusPage{{Label: "help/start", Title: "Start", URL: jam.BookPageRoute("proj", "help", pages[0].ID, "Start")}}
 	if got := ticketOf(t, v, "COV-9").Pages; !reflect.DeepEqual(got, want) {
 		t.Errorf("COV-9 pages = %+v, want %+v", got, want)
 	}
@@ -628,7 +632,7 @@ func TestStatusMarksTicketChangesEmpty(t *testing.T) {
 }
 
 // A page's label is stored with it: after a move its label still resolves,
-// to the page's new route.
+// and its route, which names it by id, stays the same.
 func TestStatusPageLabelAfterMove(t *testing.T) {
 	e, p, st, proj := statusTreeEnv(t)
 	pages, err := st.TreePages(t.Context(), proj, "help")
@@ -646,7 +650,7 @@ func TestStatusPageLabelAfterMove(t *testing.T) {
 		t.Fatal(err)
 	}
 	v := decodeAs[StatusView](t, getStatus(Handler(e.Deps, slog.New(slog.DiscardHandler)), p, "proj"))
-	want := []StatusPage{{Label: "help/start", Title: "Start", URL: jam.BookPageRoute("proj", "help", "guides/start.md")}}
+	want := []StatusPage{{Label: "help/start", Title: "Start", URL: "/app/user/p/proj/books/help/" + moved.ID + "/start"}}
 	if got := ticketOf(t, v, "COV-9").Pages; !reflect.DeepEqual(got, want) {
 		t.Errorf("COV-9 pages = %+v, want %+v", got, want)
 	}

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { blobPath, boardPath, booksPagePath, booksPath, conversationPath, sameId, sessionPath, statusPath } from "./paths";
+import { blobPath, boardPath, booksPagePath, booksPath, conversationPath, pageSlug, sameId, sessionPath, statusPath } from "./paths";
 
 describe("links by short id", () => {
   it("links by the short id, else the full id", () => {
@@ -25,12 +25,20 @@ describe("links by short id", () => {
 });
 
 describe("a project's pages", () => {
-  it("links to its status view and its Books view, a book, and a page by its path", () => {
+  it("links to its status view and its Books view, a book, and a page by its id and title", () => {
     expect(statusPath("my app")).toBe("/app/user/p/my%20app/status");
     expect(booksPath("jam")).toBe("/app/user/p/jam/books");
     expect(booksPath("jam", "help")).toBe("/app/user/p/jam/books/help");
-    expect(booksPath("jam", "architecture", "usage/jam/books")).toBe("/app/user/p/jam/books/architecture/usage/jam/books");
-    expect(booksPath("my app", "a b", "x y/c#d")).toBe("/app/user/p/my%20app/books/a%20b/x%20y/c%23d");
+    expect(booksPath("jam", "architecture", "p7", "Signing in")).toBe("/app/user/p/jam/books/architecture/p7/signing-in");
+    expect(booksPath("my app", "a b", "p#1", "  Books: the view (v2)!  ")).toBe("/app/user/p/my%20app/books/a%20b/p%231/books-the-view-v2");
+    expect(booksPath("jam", "help", "p7")).toBe("/app/user/p/jam/books/help/p7");
+  });
+
+  it("slugs a title as the server does", () => {
+    // The same cases as internal/jam's TestBookPageRoute.
+    expect(pageSlug("Signing in")).toBe("signing-in");
+    expect(pageSlug("Café — Ünïcode")).toBe("caf-n-code");
+    expect(pageSlug("?!")).toBe("");
   });
 
   it("builds a page-id route", () => {
