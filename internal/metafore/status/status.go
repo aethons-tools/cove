@@ -159,23 +159,19 @@ func WaitsOn(i BoardIssue, req *Request) []string {
 
 // Place gives the district a ticket stands on: for a ticket from another team
 // than ownTeam (as for PlaceBlocker), the one whose teams name its team; else
-// the one that covers its first page: label that a district covers
-// (byLabel, a page's label to the district that covers the page, by
-// books.Cover); else Unplaced. A ticket is never placed by its title. Teams
+// the district that covers the first of its pages that any district covers
+// (byPage, a page's id to the district that covers it, by books.Cover); else
+// Unplaced. A ticket is never placed by its title or its labels. Teams
 // compare without regard to case: an issue key names a GitHub or GitLab
 // repository in lowercase.
-func Place(m Map, ownTeam string, i BoardIssue, byLabel map[string]string) string {
+func Place(m Map, ownTeam string, i BoardIssue, byPage map[string]string) string {
 	if !strings.EqualFold(i.Team, ownTeam) {
 		if d := byTeam(m, i.Team); d != "" {
 			return d
 		}
 	}
-	for _, l := range i.Labels {
-		label, ok := strings.CutPrefix(l, "page:")
-		if !ok {
-			continue
-		}
-		if d := byLabel[label]; d != "" {
+	for _, id := range i.Pages {
+		if d := byPage[id]; d != "" {
 			return d
 		}
 	}

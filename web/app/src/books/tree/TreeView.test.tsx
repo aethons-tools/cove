@@ -7,6 +7,7 @@ import { boot, renderApp } from "../../test/render";
 import { treeRequest, treeView } from "./fixtures";
 import { serveTree } from "./serve";
 import type { StatusView } from "../../api/types";
+import { STATUS } from "../../status/statuses";
 
 const tabs = [...boot.tabs, { key: "books", label: "Books", href: "/app/user/p/jam/books", badge: 0, badgeRed: false, badgeTitle: "" }];
 const open = (path: string) => renderApp({ ...boot, tabs, projects: ["jam"] }, path);
@@ -22,7 +23,6 @@ describe("the Books view on a tree project", () => {
     expect(within(tree()).getByRole("link", { name: "Start" })).toHaveAttribute("aria-current", "page");
     expect(within(tree()).getByRole("link", { name: "Books" })).toHaveAttribute("href", "/app/user/p/jam/books/help/p3/books");
     const panel = screen.getByRole("complementary", { name: "Page" });
-    expect(within(panel).getByText("start")).toBeInTheDocument();
     expect(within(panel).getByRole("link", { name: "COV-1" })).toHaveAttribute("href", "/app/user/p/jam/books/help/p2/start?v=COV-1");
     expect(within(panel).queryByText("Revisions")).toBeNull();
   });
@@ -268,5 +268,27 @@ describe("the Books view on a tree project", () => {
     unmount();
     open("/app/user/p/jam/books/help/p2/start");
     expect(await within(await screen.findByRole("complementary", { name: "Page" })).findByText("On no district of the map.")).toBeInTheDocument();
+  });
+
+  it("lists the units whose pages name the page, with their statuses", async () => {
+    serveTree();
+    const unit = (identifier: string, status: string, pages: string[], labels: string[] = []) => ({
+      identifier, title: `Unit ${identifier}`, url: "", state: status, status, district: "_unplaced", specUrl: "", changes: [],
+      labels, owner: "", lane: "", waitsOn: [], blockers: [], pages: pages.map((id) => ({ id, title: id, url: "" })),
+    });
+    const status = { project: "jam", mapMissing: true, fetched: "2026-12-21T10:00:00Z", outside: [], agents: [],
+      tickets: [unit("COV-1", "progress", ["p9", "p3"]), unit("COV-2", "ready", ["p2"]), unit("COV-3", "blocked", [], ["page:p3"])] } as unknown as StatusView;
+    server.use(http.get("/app/user/api/projects/jam/status", () => HttpResponse.json(status)));
+    const { unmount } = open("/app/user/p/jam/books/help/p3/books");
+    const panel = await screen.findByRole("complementary", { name: "Page" });
+    const link = await within(panel).findByRole("link", { name: "COV-1" });
+    expect(link).toHaveAttribute("href", "/app/user/p/jam/status?ticket=COV-1");
+    expect(link.closest("li")!.querySelector(".dot")).toHaveStyle({ background: STATUS.progress.color });
+    expect(within(panel).queryByRole("link", { name: "COV-2" })).toBeNull();
+    expect(within(panel).queryByRole("link", { name: "COV-3" })).toBeNull();
+    expect(within(panel).queryByText("Label")).toBeNull();
+    unmount();
+    open("/app/user/p/jam/books/architecture/p4/overview");
+    expect(await within(await screen.findByRole("complementary", { name: "Page" })).findByText("No unit of work names this page.")).toBeInTheDocument();
   });
 });

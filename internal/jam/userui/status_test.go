@@ -71,9 +71,9 @@ func statusSet(t *testing.T) books.Set {
 func statusIssues(now time.Time) []status.BoardIssue {
 	return []status.BoardIssue{
 		{Identifier: "COV-1", Title: "Shipped", Role: status.RoleDone, DoneAt: now.Add(-time.Hour), Team: "COV",
-			Labels: []string{"page:arch/usage/jam/session-card", "page:arch/untitled"}},
+			Pages: []string{"p1sc", "p1un"}},
 		{Identifier: "COV-2", Title: "Ready, its request ready", Role: status.RoleReady, Team: "COV",
-			Labels: []string{"bug", "page:arch/book-build", "page:arch/nowhere"}},
+			Labels: []string{"bug", "page:p2"}, Pages: []string{"p2", "p9no"}},
 		{Identifier: "COV-3", Title: "Its request conflicts", Role: status.RoleReady, Team: "COV"},
 		{Identifier: "COV-4", Title: "Waits on another team", Role: status.RoleInProgress, Team: "COV",
 			Blockers: []status.BoardBlocker{{Identifier: "AET-7", Title: "Process", State: "In Review", Team: "AET"}}},
@@ -137,8 +137,7 @@ func TestStatusAPI(t *testing.T) {
 	}
 	// Canceled COV-6 and COV-7, done before the window, aren't shown. A
 	// project still on marks has no pages for its districts to cover, so
-	// no ticket stands on one by its page: labels
-	// (TestStatusTreePlacesByCoverage).
+	// no ticket stands on one by its pages (TestStatusTreePlacesByCoverage).
 	want := []row{
 		{"COV-1", "done", status.Unplaced}, {"COV-2", "ready", status.Unplaced}, {"COV-3", "ready", status.Unplaced},
 		{"COV-4", "blocked", status.Unplaced}, {"COV-5", "plan", status.Unplaced},
@@ -150,8 +149,8 @@ func TestStatusAPI(t *testing.T) {
 	for _, tk := range v.Tickets {
 		byID[tk.Identifier] = tk
 	}
-	// A project still on marks has no pages to link: each label stands as written.
-	wantPages := []StatusPage{{Label: "arch/book-build", Title: "arch/book-build"}, {Label: "arch/nowhere", Title: "arch/nowhere"}}
+	// A project still on marks has no pages to link: each id is its own title.
+	wantPages := []StatusPage{{ID: "p2", Title: "p2"}, {ID: "p9no", Title: "p9no"}}
 	if got := byID["COV-2"].Pages; !reflect.DeepEqual(got, wantPages) {
 		t.Errorf("COV-2 pages = %+v\nwant %+v", got, wantPages)
 	}
@@ -204,7 +203,7 @@ func TestStatusAPINotFound(t *testing.T) {
 // With nothing in Jam's books store for the project (no import, or no
 // store at all), the view still shows every ticket: no map, every ticket on
 // the Unplaced lot (Review Focus 1); no state, so a ticket waits only on
-// its blockers; no books, so each page keeps its label as its title.
+// its blockers; no books, so each page keeps its id as its title.
 func TestStatusAPINothingImported(t *testing.T) {
 	for name, noStore := range map[string]bool{"empty store": false, "no store": true} {
 		t.Run(name, func(t *testing.T) {
@@ -227,8 +226,8 @@ func TestStatusAPINothingImported(t *testing.T) {
 					t.Errorf("%s on %q, want %q", tk.Identifier, tk.District, status.Unplaced)
 				}
 				for _, pg := range tk.Pages {
-					if pg.URL != "" || pg.Title != pg.Label {
-						t.Errorf("%s page %+v, want its label as its title and no URL", tk.Identifier, pg)
+					if pg.URL != "" || pg.Title != pg.ID {
+						t.Errorf("%s page %+v, want its id as its title and no URL", tk.Identifier, pg)
 					}
 				}
 				if tk.Identifier == "COV-3" && (tk.Status != "ready" || len(tk.WaitsOn) != 0) {
@@ -620,21 +619,25 @@ func TestStatusHeldByTreeSpec(t *testing.T) {
 }
 
 // statusTreeEnv is treeBooksEnv with the status view over a board of COV-9
-// (the unit of the open request, which rewords a line of help/start), COV-8
-// (no spec) and COV-7 (no spec), and the tree's request COV-9 in state.
+// (the unit of the open request, which rewords a line of help/start, and
+// names it in its pages), COV-8 (no spec; a page: label and a title that
+// name the page, but no pages), and COV-7 (no spec; a page id that is no
+// page, then help/start), and the tree's request COV-9 in state.
 func statusTreeEnv(t *testing.T) (*env, jam.Participant, *books.Mem, string) {
 	t.Helper()
-	e, p, _, _ := treeBooksEnv(t)
+	e, p, _, start := treeBooksEnv(t)
 	proj, _ := e.st.GetProject("proj")
 	e.Deps.Status = &fakeStatus{ownTeam: "COV", board: &fakeBoard{issues: []status.BoardIssue{
-		{Identifier: "COV-9", Title: "Reword", Role: status.RoleReady, Team: "COV", Labels: []string{"page:help/start"}},
-		{Identifier: "COV-8", Title: "No spec", Role: status.RoleReady, Team: "COV"},
+		{Identifier: "COV-9", Title: "Reword", Role: status.RoleReady, Team: "COV", Pages: []string{start.ID}},
+		{Identifier: "COV-8", Title: start.ID, Role: status.RoleReady, Team: "COV", Labels: []string{"page:help/start", "page:" + start.ID}},
+		{Identifier: "COV-7", Title: "Two pages", Role: status.RoleReady, Team: "COV", Pages: []string{"p999zz", start.ID}},
 	}}}
 	return e, p, e.Deps.Trees.(*books.Mem), string(proj.ID)
 }
 
-// On the block model a ticket stands on the district that covers the page
-// its page: label names (books.Cover): here help/start, by its id.
+// On the block model a ticket stands on the district that covers the first
+// of its pages that any district covers (books.Cover): here help/start, by
+// its id; never by its labels or its title.
 func TestStatusTreePlacesByCoverage(t *testing.T) {
 	e, p, st, proj := statusTreeEnv(t)
 	bs, err := st.TreeBooks(t.Context(), proj)
@@ -656,6 +659,17 @@ func TestStatusTreePlacesByCoverage(t *testing.T) {
 	}
 	if d := ticketOf(t, v, "COV-8").District; d != status.Unplaced {
 		t.Errorf("COV-8 district = %q, want %s", d, status.Unplaced)
+	}
+	if d := ticketOf(t, v, "COV-7").District; d != "help" {
+		t.Errorf("COV-7 district = %q, want help, by its second page", d)
+	}
+	start := bs[0].Nav[1].Page
+	want := []StatusPage{{ID: "p999zz", Title: "p999zz"}, {ID: start, Title: "Start", URL: jam.BookPageRoute("proj", "help", start, "Start")}}
+	if got := ticketOf(t, v, "COV-7").Pages; !reflect.DeepEqual(got, want) {
+		t.Errorf("COV-7 pages = %+v, want %+v", got, want)
+	}
+	if got := ticketOf(t, v, "COV-8").Pages; got == nil || len(got) != 0 {
+		t.Errorf("COV-8 pages = %#v, want [] (no page: labels)", got)
 	}
 }
 
@@ -687,7 +701,7 @@ func TestStatusTreeTicketChanges(t *testing.T) {
 	if err != nil || len(pages) != 1 {
 		t.Fatalf("pages = %v, %v", pages, err)
 	}
-	want := []StatusPage{{Label: "help/start", Title: "Start", URL: jam.BookPageRoute("proj", "help", pages[0].ID, "Start")}}
+	want := []StatusPage{{ID: pages[0].ID, Title: "Start", URL: jam.BookPageRoute("proj", "help", pages[0].ID, "Start")}}
 	if got := ticketOf(t, v, "COV-9").Pages; !reflect.DeepEqual(got, want) {
 		t.Errorf("COV-9 pages = %+v, want %+v", got, want)
 	}
@@ -715,9 +729,9 @@ func TestStatusMarksTicketChangesEmpty(t *testing.T) {
 	}
 }
 
-// A page's label is stored with it: after a move its label still resolves,
-// and its route, which names it by id, stays the same.
-func TestStatusPageLabelAfterMove(t *testing.T) {
+// A ticket names a page by its id: after a move it still resolves, and its
+// route, which names it by id, stays the same.
+func TestStatusPageAfterMove(t *testing.T) {
 	e, p, st, proj := statusTreeEnv(t)
 	pages, err := st.TreePages(t.Context(), proj, "help")
 	if err != nil || len(pages) != 1 {
@@ -734,7 +748,7 @@ func TestStatusPageLabelAfterMove(t *testing.T) {
 		t.Fatal(err)
 	}
 	v := decodeAs[StatusView](t, getStatus(Handler(e.Deps, slog.New(slog.DiscardHandler)), p, "proj"))
-	want := []StatusPage{{Label: "help/start", Title: "Start", URL: "/app/user/p/proj/books/help/" + moved.ID + "/start"}}
+	want := []StatusPage{{ID: moved.ID, Title: "Start", URL: "/app/user/p/proj/books/help/" + moved.ID + "/start"}}
 	if got := ticketOf(t, v, "COV-9").Pages; !reflect.DeepEqual(got, want) {
 		t.Errorf("COV-9 pages = %+v, want %+v", got, want)
 	}

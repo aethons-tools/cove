@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/aethons-tools/cove/internal/books"
@@ -90,7 +89,7 @@ func (h *handler) apiStatus(w http.ResponseWriter, r *http.Request) {
 		other, ok := h.d.Store.GetProject(project)
 		return ok && slices.Contains(p.Projects, other.Name)
 	}
-	v := statusView(proj, m, labelDistricts(m, snap), reqs, parents, held, pages, treeChanges(snap, issues, now), issues, ownTeam, member, now)
+	v := statusView(proj, m, pageDistricts(m, snap), reqs, parents, held, pages, treeChanges(snap, issues, now), issues, ownTeam, member, now)
 	agents := h.statusAgents(r, p, proj.Name)
 	v.Agents = make([]string, len(agents))
 	for i, inst := range agents {
@@ -126,7 +125,7 @@ func (h *handler) statusFailed(w http.ResponseWriter, project, source string, er
 
 // statusBooks is what the status view reads of proj from Jam's books store:
 // its map (nil when it has none), its requests by request id, and its pages
-// by label, each with its title and its route in the Books view. With no
+// by id, each with its title and its route in the Books view. With no
 // books store, it is all empty. A project on the block model reads its
 // requests and pages from its trees, and answers the one snapshot it read;
 // a project still on marks has none (nil snapshot).
@@ -158,8 +157,8 @@ func (h *handler) statusBooks(ctx context.Context, proj jam.Project) (*status.Ma
 }
 
 // statusTree fills reqs (every request, as the marks-shaped readers take it)
-// and pages (by each page's stored label, the first book, then path, having
-// it) from proj's trees, in one read, and answers the snapshot of that read.
+// and pages (by page id) from proj's trees, in one read, and answers the
+// snapshot of that read.
 func (h *handler) statusTree(ctx context.Context, proj jam.Project, reqs map[string]books.Request, pages map[string]StatusPage) (jam.TreeSnap, error) {
 	id := string(proj.ID)
 	var snap jam.TreeSnap
@@ -180,42 +179,20 @@ func (h *handler) statusTree(ctx context.Context, proj jam.Project, reqs map[str
 	if err != nil {
 		return jam.TreeSnap{}, err
 	}
-	rank := map[string]int{}
-	for i, b := range snap.Books {
-		rank[b.Folder] = i
-	}
-	ps := make([]*tree.Page, 0, len(snap.AsIs))
-	for _, pg := range snap.AsIs {
-		if pg != nil {
-			ps = append(ps, pg)
-		}
-	}
-	slices.SortFunc(ps, func(a, b *tree.Page) int {
-		if c := cmp.Compare(rank[a.Book], rank[b.Book]); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.Path, b.Path)
-	})
-	for _, pg := range ps {
-		if _, ok := pages[pg.Label]; ok || pg.Label == "" {
+	for pid, pg := range snap.AsIs {
+		if pg == nil {
 			continue
 		}
-		title := pg.Title
-		if title == "" {
-			title = pg.Label
-		}
-		pages[pg.Label] = StatusPage{Label: pg.Label, Title: title, URL: bookPageRoute(proj.Name, pg.Book, pg.ID, pg.Title)}
+		pages[pid] = StatusPage{ID: pid, Title: cmp.Or(pg.Title, pid), URL: bookPageRoute(proj.Name, pg.Book, pid, pg.Title)}
 	}
 	return snap, nil
 }
 
-// labelDistricts is, by page label, the district that covers the page
-// (books.Cover), for status.Place: tickets still name pages by their page:
-// labels. With no map or no snapshot it is empty.
-func labelDistricts(m *status.Map, snap *jam.TreeSnap) map[string]string {
-	out := map[string]string{}
+// pageDistricts is, by page id, the district that covers the page
+// (books.Cover), for status.Place. With no map or no snapshot it is empty.
+func pageDistricts(m *status.Map, snap *jam.TreeSnap) map[string]string {
 	if m == nil || snap == nil {
-		return out
+		return map[string]string{}
 	}
 	var ids []string
 	for id, pg := range snap.AsIs {
@@ -223,12 +200,7 @@ func labelDistricts(m *status.Map, snap *jam.TreeSnap) map[string]string {
 			ids = append(ids, id)
 		}
 	}
-	for id, d := range books.Cover(*m, snap.Navs(), ids) {
-		if l := snap.AsIs[id].Label; l != "" {
-			out[l] = d
-		}
-	}
-	return out
+	return books.Cover(*m, snap.Navs(), ids)
 }
 
 // treeChanges is, by ticket identifier, the change list of each shown
@@ -374,15 +346,15 @@ func bookPageRoute(project, folder, id, title string) string {
 	return jam.BookPageRoute(project, folder, id, title)
 }
 
-// statusView joins a project's board with its map (byLabel: a page's label
-// to its district, labelDistricts), its requests, its
+// statusView joins a project's board with its map (byPage: a page's id to
+// its district, pageDistricts), its requests, its
 // tickets' parent units' requests in other projects (parentRequests), whether
 // a spec holds each (heldBySpecs) and its pages (statusBooks); changes are the change lists of the tickets that are a tree request's unit. A nil map is a project with no map: every ticket is on the
 // Unplaced lot. A canceled ticket, or one done before the window, isn't
 // shown. member reports whether the viewer is a member of a project, by id:
 // a blocker in another project the viewer isn't a member of shows only its
 // key and its state (foreignBlocker).
-func statusView(proj jam.Project, m *status.Map, byLabel map[string]string, reqs, parents map[string]books.Request, held map[string]bool, pages map[string]StatusPage,
+func statusView(proj jam.Project, m *status.Map, byPage map[string]string, reqs, parents map[string]books.Request, held map[string]bool, pages map[string]StatusPage,
 	changes map[string][]tree.Change, issues []status.BoardIssue, ownTeam string, member func(project string) bool, now time.Time) StatusView {
 	v := StatusView{Project: proj.Name, MapMissing: m == nil,
 		Tickets: []StatusTicket{}, Outside: []StatusBlocker{}, Fetched: now}
@@ -402,17 +374,13 @@ func statusView(proj jam.Project, m *status.Map, byLabel map[string]string, reqs
 		}
 		req := ticketRequest(proj, i, reqs, parents, held, board)
 		t := StatusTicket{Identifier: i.Identifier, Title: i.Title, URL: i.URL, State: i.State,
-			Status: string(status.Classify(i, req)), District: status.Place(placing, ownTeam, i, byLabel),
+			Status: string(status.Classify(i, req)), District: status.Place(placing, ownTeam, i, byPage),
 			Pages: []StatusPage{}, SpecURL: specURL(proj, i, reqs), Changes: nonNil(changes[i.Identifier]), Labels: nonNil(i.Labels),
 			Owner: i.Owner, Lane: i.Lane, WaitsOn: nonNil(status.WaitsOn(i, req)), Blockers: []StatusBlocker{}}
-		for _, l := range i.Labels {
-			label, ok := strings.CutPrefix(l, "page:")
+		for _, id := range i.Pages {
+			pg, ok := pages[id]
 			if !ok {
-				continue
-			}
-			pg, ok := pages[label]
-			if !ok {
-				pg = StatusPage{Label: label, Title: label}
+				pg = StatusPage{ID: id, Title: id}
 			}
 			t.Pages = append(t.Pages, pg)
 		}

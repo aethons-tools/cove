@@ -4,16 +4,16 @@ import type { StatusDistrict, StatusPage, StatusTicket } from "../api/types";
 import { STATUS, statusOf, URGENT } from "./statuses";
 
 // PageLink is a book page: a link to its route in the Books view, or plain
-// text when no page in the project's books has its label.
+// text when no page in the project's books has its id.
 export function PageLink({ p }: { p: StatusPage }) {
-  const text = p.title || p.label;
-  return p.url ? <Link to={p.url} title={p.label}>{text}</Link> : <span title={p.label}>{text}</span>;
+  const text = p.title || p.id;
+  return p.url ? <Link to={p.url} title={p.id}>{text}</Link> : <span title={p.id}>{text}</span>;
 }
 
 // pagesOf is every page the tickets name, each once.
 export function pagesOf(tickets: StatusTicket[]): StatusPage[] {
   const seen = new Map<string, StatusPage>();
-  for (const t of tickets) for (const p of t.pages) if (!seen.has(p.label)) seen.set(p.label, p);
+  for (const t of tickets) for (const p of t.pages) if (!seen.has(p.id)) seen.set(p.id, p);
   return [...seen.values()];
 }
 
@@ -41,7 +41,7 @@ export function DrillWindow({ d, tickets, onTicket, onClose }: { d: StatusDistri
       })}
       <div className="kv">Book pages this work touches</div>
       {pages.length > 0
-        ? <ul className="pages">{pages.map((p) => <li key={p.label}><PageLink p={p} /></li>)}</ul>
+        ? <ul className="pages">{pages.map((p) => <li key={p.id}><PageLink p={p} /></li>)}</ul>
         : <i className="dim">none</i>}
     </FloatWindow>
   );

@@ -16,7 +16,6 @@ const at = () => ({ x: Math.max(320, window.innerWidth - 320 - 460), y: 120 });
 // blocker.
 export function TicketCard({ t, district, onAsk, onClose }: { t: StatusTicket; district: string; onAsk?: (t: StatusTicket) => void; onClose: () => void }) {
   const st = statusOf(t);
-  const labels = t.labels.filter((l) => !l.startsWith("page:"));
   // A done ticket waits on nothing, whatever its blockers' states.
   const open = st === "done" ? [] : t.blockers.filter((b) => !b.satisfied);
   // The other reasons: those that name no blocker drawn below.
@@ -44,7 +43,7 @@ export function TicketCard({ t, district, onAsk, onClose }: { t: StatusTicket; d
       )}
       <div className="kv">Book pages</div>
       {t.pages.length > 0
-        ? <ul className="pages">{t.pages.map((p) => <li key={p.label}><PageLink p={p} /></li>)}</ul>
+        ? <ul className="pages">{t.pages.map((p) => <li key={p.id}><PageLink p={p} /></li>)}</ul>
         : <i className="dim">none: this ticket isn't placed in a book</i>}
       {t.changes.length > 0 && (
         <>
@@ -53,7 +52,7 @@ export function TicketCard({ t, district, onAsk, onClose }: { t: StatusTicket; d
         </>
       )}
       <div className="kv">Labels</div>
-      {labels.length > 0 ? labels.map((l) => <span key={l} className="chip">{l}</span>) : "—"}
+      {t.labels.length > 0 ? t.labels.map((l) => <span key={l} className="chip">{l}</span>) : "—"}
       <div className="acts">
         {t.url && <OpenLink url={t.url} className="btn" />}
         {onAsk && <button type="button" onClick={() => onAsk(t)}>Ask the editor</button>}

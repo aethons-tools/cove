@@ -209,7 +209,7 @@ function Page({ project, view, book, entry, version, shown, request, edit, pages
       <TreeDoc page={version === NEXT ? page : overlay ?? page} context={context} pointAt={pointAt} actions={(at) => <Revert project={project} at={at} />} />
       {panel
         ? panel
-        : <PagePanel project={project} page={page.id} navs={view.books.map((b) => b.nav)} label={page.label} requests={view.requests.filter((r) => r.changes.some((c) => c.page === page.id))}
+        : <PagePanel project={project} page={page.id} navs={view.books.map((b) => b.nav)} requests={view.requests.filter((r) => r.changes.some((c) => c.page === page.id))}
           requestHref={(id) => pageTo(entry, id)} />}
     </div>
   );

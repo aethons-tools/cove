@@ -1220,14 +1220,15 @@ export interface StatusTicket {
   blockers: StatusBlocker[];
 }
 /**
- * StatusPage is a book page a ticket names with a page: label.
+ * StatusPage is a book page a ticket's unit names in its pages. An id that
+ * is no page in the project's books is its own title, with no URL.
  */
 export interface StatusPage {
-  label: string; // arch/<path> or <module>/<path>
+  id: string; // the page's id, p…
   title: string;
   /**
    * URL is the page's route in the Books view; "" when no page in the
-   * project's books has the label.
+   * project's books has the id.
    */
   url: string;
 }
