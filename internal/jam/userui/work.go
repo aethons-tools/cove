@@ -49,7 +49,7 @@ func (h *handler) apiWork(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusNotFound, "not_found", "no such unit of work")
 		return
 	}
-	h.writeJSON(w, r, http.StatusOK, h.unitAnswer(r, p, st))
+	h.writeJSON(w, r, http.StatusOK, h.unitAnswer(r, p, func(id ident.ID) bool { return h.inProjects(p, id) }, st))
 }
 
 // apiWorkEvents is GET api/work/{key}/events?after=&limit=: the unit's
@@ -173,12 +173,18 @@ func (h *handler) inProjects(p jam.Participant, id ident.ID) bool {
 
 // unitAnswer is unit st as viewer p sees it (a session's: the zero
 // Participant, who may open no session view). Its key is jam.UnitState.Key's.
-// The title falls back to the current worker's issue title.
-func (h *handler) unitAnswer(r *http.Request, p jam.Participant, st jam.UnitState) WorkUnit {
-	u := WorkUnit{ID: string(st.ID), Key: st.Key(), Title: st.Title, URL: st.URL, Log: string(st.Log),
-		Status: string(st.Status), Gone: string(st.Gone), Seq: st.Seq}
+// The title falls back to the current worker's issue title. A parent or
+// blocker in a project sees doesn't report is named by its key alone.
+func (h *handler) unitAnswer(r *http.Request, p jam.Participant, sees func(project ident.ID) bool, st jam.UnitState) WorkUnit {
+	u := WorkUnit{ID: string(st.ID), Key: st.Key(), Title: st.Title, Body: st.Body, URL: st.URL, Log: string(st.Log),
+		Status: string(st.Status), Gone: string(st.Gone), Seq: st.Seq,
+		Own: st.Own(), Priority: st.Priority, Labels: append([]string{}, st.Labels...), Owner: st.Owner, Lane: string(st.Lane),
+		Blockers: []WorkRef{}, Children: []WorkRef{}}
 	if st.Ref == nil {
 		u.URL = ""
+	}
+	if proj, ok := h.d.Store.GetProject(string(st.Project)); ok {
+		u.Project = proj.Name
 	}
 	if st.Reported != nil {
 		u.State = st.Reported.State
@@ -187,6 +193,21 @@ func (h *handler) unitAnswer(r *http.Request, p jam.Participant, st jam.UnitStat
 		if inst, ok := h.d.Store.GetInstance(string(wk.Session)); ok {
 			u.Title = inst.UnitTitle
 		}
+	}
+	if st.Parent != "" {
+		ref := h.unitRef(sees, st.Parent)
+		u.Parent = &ref
+	}
+	for _, id := range st.Blockers {
+		u.Blockers = append(u.Blockers, h.unitRef(sees, id))
+	}
+	if st.Project != "" {
+		for _, c := range h.d.Units.List(jam.UnitFilter{Project: st.Project, Parent: st.ID}) {
+			u.Children = append(u.Children, WorkRef{Key: c.Key(), Title: c.Title, Status: string(c.Status)})
+		}
+	}
+	if st.Imported != nil {
+		u.Imported = &WorkImported{Key: st.Imported.Key, URL: st.Imported.URL}
 	}
 	u.Workers, u.PullRequests = h.unitRows(r, p, st.Workers, st.PRs)
 	u.Pages = h.unitPages(r.Context(), st)
@@ -215,6 +236,20 @@ func (h *handler) unitPages(ctx context.Context, st jam.UnitState) []WorkPage {
 		out = append(out, wp)
 	}
 	return out
+}
+
+// unitRef is unit id as a unit's page names it: by its id alone when the
+// store doesn't hold it, by its key alone when its project isn't one sees
+// reports.
+func (h *handler) unitRef(sees func(project ident.ID) bool, id ident.ID) WorkRef {
+	u, ok := h.d.Units.Unit(id)
+	if !ok {
+		return WorkRef{Key: string(id)}
+	}
+	if u.Project == "" || !sees(u.Project) {
+		return WorkRef{Key: u.Key()}
+	}
+	return WorkRef{Key: u.Key(), Title: u.Title, Status: string(u.Status)}
 }
 
 // unitSpec is st's spec as its page shows it: nil when it has none, or

@@ -181,7 +181,7 @@ func (s sessionWork) ServeWork(w http.ResponseWriter, r *http.Request, inst jam.
 	}
 	switch {
 	case r.Method == http.MethodGet && !move:
-		h.writeJSON(w, r, http.StatusOK, h.unitAnswer(r, c.p, u))
+		h.writeJSON(w, r, http.StatusOK, h.unitAnswer(r, c.p, c.sees, u))
 	case r.Method == http.MethodPost && move:
 		var req WorkMove
 		if decodeJSON(w, r, &req) {
@@ -269,7 +269,7 @@ func (h *handler) createItem(w http.ResponseWriter, r *http.Request, c workCalle
 		h.workRefused(w, err)
 		return
 	}
-	h.writeJSON(w, r, http.StatusOK, h.unitAnswer(r, c.p, st))
+	h.writeJSON(w, r, http.StatusOK, h.unitAnswer(r, c.p, c.sees, st))
 }
 
 // editItem is item_edit: one unit.edited with the fields req gives that
@@ -286,7 +286,7 @@ func (h *handler) editItem(w http.ResponseWriter, r *http.Request, c workCaller,
 			return
 		}
 		if d == (jam.UnitEditedData{}) {
-			h.writeJSON(w, r, http.StatusOK, h.unitAnswer(r, c.p, u))
+			h.writeJSON(w, r, http.StatusOK, h.unitAnswer(r, c.p, c.sees, u))
 			return
 		}
 		ev := jam.NewUnitEvent(jam.UnitSourceJam, time.Now(), d)
@@ -310,7 +310,7 @@ func (h *handler) editItem(w http.ResponseWriter, r *http.Request, c workCaller,
 			h.workRefused(w, err)
 			return
 		}
-		h.writeJSON(w, r, http.StatusOK, h.unitAnswer(r, c.p, st))
+		h.writeJSON(w, r, http.StatusOK, h.unitAnswer(r, c.p, c.sees, st))
 		return
 	}
 }
@@ -434,7 +434,7 @@ func (h *handler) moveItem(w http.ResponseWriter, r *http.Request, c workCaller,
 			if note != "" {
 				u = h.postNote(u, c, ident.New(ident.WorkUnit).Body(), fmt.Sprintf("%s stays **%s**.\n\n%s", u.Key(), to, note))
 			}
-			h.writeJSON(w, r, http.StatusOK, h.unitAnswer(r, c.p, u))
+			h.writeJSON(w, r, http.StatusOK, h.unitAnswer(r, c.p, c.sees, u))
 			return
 		}
 		ev := jam.NewUnitEvent(jam.UnitSourceJam, time.Now(), jam.StatusMovedData{Status: to, From: u.Status, Note: req.Note})
@@ -452,7 +452,7 @@ func (h *handler) moveItem(w http.ResponseWriter, r *http.Request, c workCaller,
 		if note != "" {
 			st = h.postNote(st, c, ev.ID, fmt.Sprintf("Moved %s from %s to **%s**.\n\n%s", st.Key(), u.Status, to, note))
 		}
-		h.writeJSON(w, r, http.StatusOK, h.unitAnswer(r, c.p, st))
+		h.writeJSON(w, r, http.StatusOK, h.unitAnswer(r, c.p, c.sees, st))
 		return
 	}
 }

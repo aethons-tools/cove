@@ -4,7 +4,7 @@ export type SessionPaneName = "conversation" | "thinking" | "previews" | "status
 // session is a hub's session tab: the session view, without its pane.
 export type PaneName = SessionPaneName | "board" | "rail" | "session";
 export type ThinkingEventName = "open" | "stream" | "totals" | "ev" | "more" | "skipped" | "newstream";
-export type Method = "GET" | "POST" | "PUT" | "DELETE";
+export type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 export type BridgeRequest = {
   method: Method;
   path: string;
