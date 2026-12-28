@@ -18,20 +18,21 @@ LABEL org.opencontainers.image.description="jam studio base image: OS + git/gh/s
 # inert otherwise), and core utilities. No language toolchains.
 # Versions are pinned for reproducibility (Renovate keeps them current — see
 # renovate.json). They are identical across amd64/arm64. A pin that ages out of
-# the Ubuntu archive fails the build loudly; bump it via the Renovate PR.
+# the Ubuntu archive fails the build loudly; bump it via the Renovate PR
+# (group "ubuntu noble base", which runs at any time, not on a schedule).
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       openssh-server=1:9.6p1-3ubuntu13.20 \
       ca-certificates=20261130ubuntu0.24.04.1 \
-      curl=8.5.0-2ubuntu10.16 \
+      curl=8.5.0-2ubuntu10.17 \
       git=1:2.43.0-1ubuntu7.5 \
       gh=2.45.0-1ubuntu0.3 \
       nftables=1.0.9-1ubuntu0.2 \
       squid=6.14-0ubuntu0.24.04.5 \
-      sudo=1.9.15p5-3ubuntu5.24.04.4 \
+      sudo=1.9.15p5-3ubuntu5.24.04.5 \
       systemd=255.4-1ubuntu8.19 \
       systemd-sysv=255.4-1ubuntu8.19 \
-      jq=1.7.1-3ubuntu0.24.04.3 \
+      jq=1.7.1-3ubuntu0.24.04.4 \
       gnupg=2.4.4-2ubuntu17.7 \
       xz-utils=5.6.1+really5.4.5-1ubuntu0.4 \
       unzip=6.0-28ubuntu4.1 \
