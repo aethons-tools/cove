@@ -6,6 +6,8 @@ package jam
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/url"
 	"slices"
 	"sort"
@@ -257,29 +259,97 @@ func navKeys(nav []books.NavEntry, pages tree.Pages) []navKey {
 	return out
 }
 
-// FindPage finds a page by id ("p…") or by "<folder>/<path>.md".
-func (s TreeSnap) FindPage(pages tree.Pages, ref string) (*tree.Page, bool) {
-	if p, ok := pages[ref]; ok && p != nil {
-		return p, true
-	}
-	for _, p := range pages {
-		if p != nil && s.PagePath(p) == ref {
-			return p, true
-		}
-	}
-	return nil, false
+// FindPage finds a page by its id ("p…"), its only key.
+func (s TreeSnap) FindPage(pages tree.Pages, id string) (*tree.Page, bool) {
+	p, ok := pages[id]
+	return p, ok && p != nil
 }
 
-// PagePath is a page's "<folder>/<path>".
-func (s TreeSnap) PagePath(p *tree.Page) string { return p.Book + "/" + p.Path }
+// PageName is how a message names a page: its id, then its title in
+// quotes when it has one, such as p1w7 "Books in Jam".
+func PageName(p *tree.Page) string {
+	if p.Title == "" {
+		return p.ID
+	}
+	return fmt.Sprintf("%s %q", p.ID, p.Title)
+}
 
 // BookPageRoute is a page's route in the Jam app's Books view, as the app's
-// booksPath builds it: the page's path in its book, without .md
-// (the architecture book's books-view.md).
-func BookPageRoute(project, folder, path string) string {
-	segs := strings.Split(strings.TrimSuffix(path, ".md"), "/")
-	for i, s := range segs {
-		segs[i] = url.PathEscape(s)
+// booksPath builds it: the page's id, which finds it, then its title as a
+// slug, for people to read (the architecture book's books-view.md).
+func BookPageRoute(project, folder, id, title string) string {
+	r := "/app/user/p/" + url.PathEscape(project) + "/books/" + url.PathEscape(folder) + "/" + url.PathEscape(id)
+	if s := PageSlug(title); s != "" {
+		r += "/" + s
 	}
-	return "/app/user/p/" + url.PathEscape(project) + "/books/" + url.PathEscape(folder) + "/" + strings.Join(segs, "/")
+	return r
+}
+
+// PageSlug is a page title as its route's slug, as the app's pageSlug makes
+// it: lowercase, each run of other than a-z and 0-9 one "-", none at the ends.
+func PageSlug(title string) string {
+	var b strings.Builder
+	dash := false
+	for _, r := range strings.ToLower(title) {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+			if dash && b.Len() > 0 {
+				b.WriteByte('-')
+			}
+			dash = false
+			b.WriteRune(r)
+			continue
+		}
+		dash = true
+	}
+	return b.String()
+}
+
+// UnitPage is a book page a unit names (work-unit-stream.md#the-state):
+// its id, and its book's folder and its title when a page has the id.
+type UnitPage struct {
+	ID     string
+	Folder string // "" when no page has the id
+	Title  string // "" when no page has the id, or it has no title
+}
+
+// Named reports whether a page has p's id.
+func (p UnitPage) Named() bool { return p.Folder != "" }
+
+// UnitPages reads the pages ids name in project's books (by its id), in
+// ids' order, on one snapshot. An id that names no page stays, unnamed, as
+// does every id of a project with no books on the block model.
+func UnitPages(ctx context.Context, trees books.TreeStore, project string, ids []string) ([]UnitPage, error) {
+	out := make([]UnitPage, len(ids))
+	for i, id := range ids {
+		out[i].ID = id
+	}
+	if trees == nil || len(ids) == 0 {
+		return out, nil
+	}
+	err := trees.ViewTree(ctx, project, func(r books.TreeReader) error {
+		for i, id := range ids {
+			pg, err := r.TreePage(ctx, project, id)
+			switch {
+			case errors.Is(err, books.ErrNotFound):
+				continue
+			case err != nil:
+				return err
+			}
+			out[i].Folder, out[i].Title = pg.Book, pg.Title
+		}
+		return nil
+	})
+	if errors.Is(err, books.ErrNotFound) || errors.Is(err, books.ErrModel) {
+		err = nil
+	}
+	return out, err
+}
+
+// BookPages reads the pages units name from a block-model books store
+// (UnitPages).
+type BookPages struct{ Trees books.TreeStore }
+
+// UnitPages is UnitPages over b's store.
+func (b BookPages) UnitPages(ctx context.Context, project string, ids []string) ([]UnitPage, error) {
+	return UnitPages(ctx, b.Trees, project, ids)
 }

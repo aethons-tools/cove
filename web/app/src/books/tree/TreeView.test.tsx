@@ -6,6 +6,8 @@ import { server } from "../../test/server";
 import { boot, renderApp } from "../../test/render";
 import { treeRequest, treeView } from "./fixtures";
 import { serveTree } from "./serve";
+import type { StatusView } from "../../api/types";
+import { STATUS } from "../../status/statuses";
 
 const tabs = [...boot.tabs, { key: "books", label: "Books", href: "/app/user/p/jam/books", badge: 0, badgeRed: false, badgeTitle: "" }];
 const open = (path: string) => renderApp({ ...boot, tabs, projects: ["jam"] }, path);
@@ -19,16 +21,15 @@ describe("the Books view on a tree project", () => {
     expect(await screen.findByText("Old words.")).toBeInTheDocument();
     expect(doc().querySelector(".change-new, ins, del")).toBeNull();
     expect(within(tree()).getByRole("link", { name: "Start" })).toHaveAttribute("aria-current", "page");
-    expect(within(tree()).getByRole("link", { name: "Books" })).toHaveAttribute("href", "/app/user/p/jam/books/help/usage/books");
+    expect(within(tree()).getByRole("link", { name: "Books" })).toHaveAttribute("href", "/app/user/p/jam/books/help/p3/books");
     const panel = screen.getByRole("complementary", { name: "Page" });
-    expect(within(panel).getByText("start")).toBeInTheDocument();
-    expect(within(panel).getByRole("link", { name: "COV-1" })).toHaveAttribute("href", "/app/user/p/jam/books/help/start?v=COV-1");
+    expect(within(panel).getByRole("link", { name: "COV-1" })).toHaveAttribute("href", "/app/user/p/jam/books/help/p2/start?v=COV-1");
     expect(within(panel).queryByText("Revisions")).toBeNull();
   });
 
   it("shows a request's overlay with its marks", async () => {
     serveTree();
-    open("/app/user/p/jam/books/help/start?v=COV-1");
+    open("/app/user/p/jam/books/help/p2/start?v=COV-1");
     const ins = await waitFor(() => {
       const el = doc().querySelector("ins.change-chg");
       expect(el).not.toBeNull();
@@ -43,7 +44,7 @@ describe("the Books view on a tree project", () => {
   it("shows the overlay on Goal", async () => {
     serveTree();
     const user = userEvent.setup();
-    const { router } = open("/app/user/p/jam/books/help/start");
+    const { router } = open("/app/user/p/jam/books/help/p2/start");
     await screen.findByText("Old words.");
     await user.click(screen.getByText("Goal"));
     await waitFor(() => expect(doc().querySelector("ins.change-chg")).not.toBeNull());
@@ -53,7 +54,7 @@ describe("the Books view on a tree project", () => {
   it("reverts a change from its diff window", async () => {
     const { posted } = serveTree();
     const user = userEvent.setup();
-    open("/app/user/p/jam/books/help/start?v=COV-1");
+    open("/app/user/p/jam/books/help/p2/start?v=COV-1");
     await user.click(await screen.findByRole("button", { name: "Change: show the diff" }));
     const win = await screen.findByRole("dialog", { name: "Changed paragraph · Say more" });
     expect(win.querySelector("del.change-del")).toHaveTextContent("Old words.");
@@ -65,7 +66,7 @@ describe("the Books view on a tree project", () => {
   it("offers no Revert to a member who can't edit the request", async () => {
     serveTree({ request: { ...treeRequest(), moves: [] } });
     const user = userEvent.setup();
-    open("/app/user/p/jam/books/help/start?v=COV-1");
+    open("/app/user/p/jam/books/help/p2/start?v=COV-1");
     await user.click(await screen.findByRole("button", { name: "Change: show the diff" }));
     const win = await screen.findByRole("dialog", { name: "Changed paragraph · Say more" });
     await screen.findByText("Say more", { selector: ".book-panel h5" });
@@ -75,27 +76,95 @@ describe("the Books view on a tree project", () => {
   it("lists the page a request adds, marked new, and opens it", async () => {
     serveTree();
     const user = userEvent.setup();
-    const { router } = open("/app/user/p/jam/books/help/start?v=COV-1");
+    const { router } = open("/app/user/p/jam/books/help/p2/start?v=COV-1");
     await screen.findByText("New words.");
     const link = within(tree()).getByRole("link", { name: "New page" });
     expect(link.closest("li")).toHaveClass("mark-new");
     await user.click(link);
     expect(await screen.findByText("All new.")).toBeInTheDocument();
     expect(doc()).toHaveClass("change-new");
-    expect(router.state.location.pathname + router.state.location.search).toBe("/app/user/p/jam/books/help/new?v=COV-1");
+    expect(router.state.location.pathname + router.state.location.search).toBe("/app/user/p/jam/books/help/p9/new-page?v=COV-1");
   });
 
   it("is not found for a page the version doesn't have", async () => {
     serveTree();
-    open("/app/user/p/jam/books/help/new");
+    const { router } = open("/app/user/p/jam/books/help/p9/new-page");
+    expect(await screen.findByText("Nothing here.")).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/app/user/p/jam/books/help/p9/new-page");
+  });
+
+  it("is not found for a path or an id no page has", async () => {
+    serveTree();
+    const { unmount } = open("/app/user/p/jam/books/help/nothing/here");
+    expect(await screen.findByText("Nothing here.")).toBeInTheDocument();
+    unmount();
+    open("/app/user/p/jam/books/help/p99/gone");
     expect(await screen.findByText("Nothing here.")).toBeInTheDocument();
   });
 
-  it("opens a page by id and rewrites the URL to its path", async () => {
+  it("opens a page from the tree by its id route", async () => {
+    serveTree();
+    const user = userEvent.setup();
+    const { router } = open("/app/user/p/jam/books/help/p2/start");
+    await screen.findByText("Old words.");
+    await user.click(within(tree()).getByRole("link", { name: "Books" }));
+    expect(await screen.findByText("About books.")).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/app/user/p/jam/books/help/p3/books");
+  });
+
+  it("rewrites a route by path to the id route, keeping ?v= and #", async () => {
+    serveTree();
+    const { router, unmount } = open("/app/user/p/jam/books/help/start?v=COV-1#n9");
+    await screen.findByText("New words.");
+    expect(router.state.location.pathname).toBe("/app/user/p/jam/books/help/p2/start");
+    expect(router.state.location.search).toBe("?v=COV-1");
+    expect(router.state.location.hash).toBe("#n9");
+    unmount();
+    const nested = open("/app/user/p/jam/books/help/usage/books.md");
+    await screen.findByText("About books.");
+    expect(nested.router.state.location.pathname).toBe("/app/user/p/jam/books/help/p3/books");
+  });
+
+  it("opens an old path by the aliases, not by the pages' paths", async () => {
+    serveTree({ aliases: { "help/old/start": "p2" } });
+    const { router, unmount } = open("/app/user/p/jam/books/help/old/start");
+    await screen.findByText("Old words.");
+    expect(router.state.location.pathname).toBe("/app/user/p/jam/books/help/p2/start");
+    unmount();
+    // start.md is p2's path, but no alias holds it.
+    open("/app/user/p/jam/books/help/start");
+    expect(await screen.findByText("Nothing here.")).toBeInTheDocument();
+  });
+
+  it("rewrites a stale or missing slug, and a page in another book, to the page's route", async () => {
+    serveTree();
+    const { router, unmount } = open("/app/user/p/jam/books/help/p2/an-old-title?v=COV-1#n9");
+    await screen.findByText("New words.");
+    expect(router.state.location.pathname + router.state.location.search + router.state.location.hash).toBe("/app/user/p/jam/books/help/p2/start?v=COV-1#n9");
+    unmount();
+    const bare = open("/app/user/p/jam/books/help/p3");
+    await screen.findByText("About books.");
+    expect(bare.router.state.location.pathname).toBe("/app/user/p/jam/books/help/p3/books");
+    bare.unmount();
+    const other = open("/app/user/p/jam/books/help/p4/overview");
+    await screen.findByText("The start.");
+    expect(other.router.state.location.pathname).toBe("/app/user/p/jam/books/architecture/p4/overview");
+  });
+
+  it("follows a page's title: its old URL redirects to the new slug", async () => {
+    serveTree();
+    server.use(http.get("/app/user/api/projects/jam/books", () =>
+      HttpResponse.json({ ...treeView, pages: treeView.pages.map((p) => (p.id === "p3" ? { ...p, title: "Using books" } : p)) })));
+    const { router } = open("/app/user/p/jam/books/help/p3/books");
+    await screen.findByText("About books.");
+    expect(router.state.location.pathname).toBe("/app/user/p/jam/books/help/p3/using-books");
+  });
+
+  it("opens a page by id and rewrites the URL to its id route", async () => {
     serveTree();
     const { router } = open("/app/user/p/jam/books/-/p2?v=COV-1#n9");
     await screen.findByText("New words.");
-    expect(router.state.location.pathname).toBe("/app/user/p/jam/books/help/start");
+    expect(router.state.location.pathname).toBe("/app/user/p/jam/books/help/p2/start");
     expect(router.state.location.search).toBe("?v=COV-1");
     expect(router.state.location.hash).toBe("#n9");
   });
@@ -104,7 +173,7 @@ describe("the Books view on a tree project", () => {
     serveTree();
     const { router, unmount } = open("/app/user/p/jam/books/-/p9?v=COV-1");
     await screen.findByText("All new.");
-    expect(router.state.location.pathname).toBe("/app/user/p/jam/books/help/new");
+    expect(router.state.location.pathname).toBe("/app/user/p/jam/books/help/p9/new-page");
     unmount();
     open("/app/user/p/jam/books/-/nope");
     expect(await screen.findByText("Nothing here.")).toBeInTheDocument();
@@ -118,7 +187,7 @@ describe("the Books view on a tree project", () => {
   });
 
   describe("the spec's panel", () => {
-    const url = "/app/user/p/jam/books/help/start?v=COV-1";
+    const url = "/app/user/p/jam/books/help/p2/start?v=COV-1";
     const panel = async () => {
       await screen.findByLabelText("Spec state"); // the request in full has loaded
       return within(screen.getByRole("complementary", { name: "Spec" }));
@@ -164,7 +233,7 @@ describe("the Books view on a tree project", () => {
       const user = userEvent.setup();
       open(url);
       const p = await panel();
-      expect(await p.findByRole("link", { name: stale.message })).toHaveAttribute("href", "/app/user/p/jam/books/-/p2?v=COV-1#n7");
+      expect(await p.findByRole("link", { name: stale.message })).toHaveAttribute("href", "/app/user/p/jam/books/help/p2/start?v=COV-1#n7");
       expect(p.getByText("Changes that no longer apply")).toBeInTheDocument();
       await user.click(p.getByRole("button", { name: "Drop this change" }));
       await waitFor(() => expect(posted).toHaveLength(1));
@@ -183,5 +252,43 @@ describe("the Books view on a tree project", () => {
       expect(p.queryByRole("button", { name: "Keep the page as shown" })).toBeNull();
       expect(await p.findByText("building")).toBeInTheDocument();
     });
+  });
+
+  it("names the page's district by the nav entry nearest it", async () => {
+    const help = treeView.books[0]!;
+    const nav = [{ id: "n6", page: "p2" }, { id: "n7", title: "Usage", children: [{ id: "n8", page: "p3" }] }];
+    serveTree({ view: { ...treeView, books: [{ ...help, nav }, ...treeView.books.slice(1)] } });
+    const district = (id: string, name: string, pages: string[]) => ({ id, name, at: [0, 0], size: [1, 1], height: 1, outside: false, teams: [], pages });
+    const status = { project: "jam", mapMissing: false, fetched: "2026-12-21T10:00:00Z", outside: [], agents: [], tickets: [],
+      map: { title: "Jam", links: [], districts: [district("other", "Other", ["n99"]), district("usage", "Usage lot", ["n7"])] } } as unknown as StatusView;
+    server.use(http.get("/app/user/api/projects/jam/status", () => HttpResponse.json(status)));
+    const { unmount } = open("/app/user/p/jam/books/help/p3/books");
+    const panel = await screen.findByRole("complementary", { name: "Page" });
+    expect(await within(panel).findByRole("link", { name: "Usage lot" })).toHaveAttribute("href", "/app/user/p/jam/status?district=usage");
+    unmount();
+    open("/app/user/p/jam/books/help/p2/start");
+    expect(await within(await screen.findByRole("complementary", { name: "Page" })).findByText("On no district of the map.")).toBeInTheDocument();
+  });
+
+  it("lists the units whose pages name the page, with their statuses", async () => {
+    serveTree();
+    const unit = (identifier: string, status: string, pages: string[], labels: string[] = []) => ({
+      identifier, title: `Unit ${identifier}`, url: "", state: status, status, district: "_unplaced", specUrl: "", changes: [],
+      labels, owner: "", lane: "", waitsOn: [], blockers: [], pages: pages.map((id) => ({ id, title: id, url: "" })),
+    });
+    const status = { project: "jam", mapMissing: true, fetched: "2026-12-21T10:00:00Z", outside: [], agents: [],
+      tickets: [unit("COV-1", "progress", ["p9", "p3"]), unit("COV-2", "ready", ["p2"]), unit("COV-3", "blocked", [], ["page:p3"])] } as unknown as StatusView;
+    server.use(http.get("/app/user/api/projects/jam/status", () => HttpResponse.json(status)));
+    const { unmount } = open("/app/user/p/jam/books/help/p3/books");
+    const panel = await screen.findByRole("complementary", { name: "Page" });
+    const link = await within(panel).findByRole("link", { name: "COV-1" });
+    expect(link).toHaveAttribute("href", "/app/user/p/jam/status?ticket=COV-1");
+    expect(link.closest("li")!.querySelector(".dot")).toHaveStyle({ background: STATUS.progress.color });
+    expect(within(panel).queryByRole("link", { name: "COV-2" })).toBeNull();
+    expect(within(panel).queryByRole("link", { name: "COV-3" })).toBeNull();
+    expect(within(panel).queryByText("Label")).toBeNull();
+    unmount();
+    open("/app/user/p/jam/books/architecture/p4/overview");
+    expect(await within(await screen.findByRole("complementary", { name: "Page" })).findByText("No unit of work names this page.")).toBeInTheDocument();
   });
 });

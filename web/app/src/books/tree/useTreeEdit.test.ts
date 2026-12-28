@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { TreeNode, TreePage } from "../../api/tree";
-import { newTreeSession, saveBody, treeImagePath, type TreeDraft, type TreeSession } from "./useTreeEdit";
+import type { TreeBookRequest } from "../../api/types";
+import { addedPages, moveEdit, navEdit, newTreeSession, saveBody, treeImagePath, type TreeDraft, type TreeSession } from "./useTreeEdit";
 
 const para = (id: string, t: string): TreeNode => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text: t }] });
 const doc = (...content: TreeNode[]): TreeNode => ({ type: "doc", content });
@@ -48,5 +49,41 @@ describe("treeImagePath", () => {
     const taken = new Set(["help/images/a.png", "help/images/a-2.png"]);
     expect(treeImagePath("help", "a.png", (p) => taken.has(p)).src).toBe("images/a-3.png");
     expect(treeImagePath("help", "...", () => false).src).toBe("images/image.png");
+  });
+});
+
+describe("addedPages", () => {
+  it("is the ids of the pages a request's add-page edits add", () => {
+    const r = { edits: [{ op: "add-page", page: "p9", book: "help" }, { op: "text", page: "p1", node: "n2" }, { op: "add-page", page: "p10", book: "help" }] } as unknown as TreeBookRequest;
+    expect([...addedPages(r)]).toEqual(["p9", "p10"]);
+    expect(addedPages(undefined).size).toBe(0);
+  });
+});
+
+
+describe("moveEdit", () => {
+  const nav = [{ page: "p1" }, { page: "gone" }, { title: "Usage", children: [{ page: "p2" }] }];
+  const live = new Set(["p1", "p2", "p9"]);
+
+  it("is the book's whole nav with the move, without the pages not in the version", () => {
+    expect(moveEdit("help", { nav, live }, { at: [0] }, { parent: [2] })).toEqual({ op: "nav", book: "help", nav: [{ title: "Usage", children: [{ page: "p2" }, { page: "p1" }] }] });
+    expect(moveEdit("help", { nav, live, base: "abc" }, { entry: { page: "p9" } }, { parent: [], index: 0 })).toEqual({
+      op: "nav", book: "help", nav: [{ page: "p9" }, { page: "p1" }, { title: "Usage", children: [{ page: "p2" }] }], base: "abc",
+    });
+  });
+
+  it("keeps every entry's id", () => {
+    const withIDs = [{ id: "n1", page: "p1" }, { id: "n2", page: "gone" }, { id: "n3", title: "Usage", children: [{ id: "n4", page: "p2" }] }];
+    expect(moveEdit("help", { nav: withIDs, live }, { at: [2, 0] }, { parent: [], index: 0 })).toEqual({
+      op: "nav", book: "help", nav: [{ id: "n4", page: "p2" }, { id: "n1", page: "p1" }, { id: "n3", title: "Usage", children: [] }],
+    });
+    expect(navEdit("help", { nav: withIDs, at: [2], live }, { title: "Deep" })).toEqual({
+      op: "nav", book: "help", nav: [{ id: "n1", page: "p1" }, { id: "n3", title: "Usage", children: [{ id: "n4", page: "p2" }, { title: "Deep" }] }],
+    });
+  });
+
+  it("is undefined for a folder into itself, or a move that changes nothing", () => {
+    expect(moveEdit("help", { nav, live }, { at: [2] }, { parent: [2] })).toBeUndefined();
+    expect(moveEdit("help", { nav, live }, { at: [0] }, { parent: [], index: 0 })).toBeUndefined();
   });
 });

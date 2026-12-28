@@ -360,7 +360,7 @@ func RoundTrip(src string, p *Page, links LinkResolver, o MarkdownOptions) []Pro
 	tagged := o
 	tagged.IDs = true
 	rec := &recorder{}
-	q, _ := FromMarkdown(p.Book, p.Path, ToMarkdown(p, tagged), rec, nil)
+	q, _ := fromMarkdown(p.Book, p.Path, ToMarkdown(p, tagged), rec, nil, o.RelativeToFile)
 	q.ID = p.ID
 	ResolveLinks(q, links)
 	switch {
@@ -381,7 +381,7 @@ func RoundTrip(src string, p *Page, links LinkResolver, o MarkdownOptions) []Pro
 		preorderIDs(p.Doc, &rep.ids)
 	}
 	rep.fresh.N = 1 << 40
-	q, _ = FromMarkdown(p.Book, p.Path, untagged, rep, nil)
+	q, _ = fromMarkdown(p.Book, p.Path, untagged, rep, nil, o.RelativeToFile)
 	q.ID = p.ID
 	ResolveLinks(q, links)
 	if v := view(q); v != want {

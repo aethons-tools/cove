@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/logging"
-	"github.com/aethons-tools/cove/internal/tracker"
+	"github.com/aethons-tools/cove/internal/metafore/status"
 )
 
 // boardPageSize is how many issues ListBoard and ListReady ask for per page. With
@@ -76,7 +76,7 @@ type boardNode struct {
 // read it) has the state "unknown" and still blocks. An issue with more
 // relations than nestedFirst gets a moreRelations blocker, "unknown" too. At
 // most maxBoardPages pages are read, logging when that cap leaves issues out.
-func (c *Client) ListBoard(ctx context.Context, doneSince time.Time) ([]tracker.BoardIssue, error) {
+func (c *Client) ListBoard(ctx context.Context, doneSince time.Time) ([]status.BoardIssue, error) {
 	const q = `query($key:String!,$since:DateTimeOrDuration!,$first:Int!,$nested:Int!,$after:String){issues(first:$first,after:$after,filter:{team:{key:{eq:$key}},or:[{completedAt:{null:true},canceledAt:{null:true}},{completedAt:{gte:$since}}]}){nodes{id identifier title url state{name type} labels(first:$nested){nodes{name}} team{key} updatedAt completedAt inverseRelations(first:$nested){nodes{type issue{id} relatedIssue{id}} pageInfo{hasNextPage}}} pageInfo{hasNextPage endCursor}}}`
 	vars := map[string]any{"key": c.team, "since": doneSince.UTC().Format(time.RFC3339Nano), "first": boardPageSize, "nested": nestedFirst}
 	var nodes []boardNode
@@ -135,7 +135,7 @@ func (c *Client) ListBoard(ctx context.Context, doneSince time.Time) ([]tracker.
 		return nil, err
 	}
 
-	issues := make([]tracker.BoardIssue, 0, len(nodes))
+	issues := make([]status.BoardIssue, 0, len(nodes))
 	for _, n := range nodes {
 		role, ok := c.boardRole(n.State.Name, n.State.Type)
 		if !ok {
@@ -145,12 +145,12 @@ func (c *Client) ListBoard(ctx context.Context, doneSince time.Time) ([]tracker.
 		for i, l := range n.Labels.Nodes {
 			labels[i] = l.Name
 		}
-		issue := tracker.BoardIssue{
+		issue := status.BoardIssue{
 			Identifier: n.Identifier, Title: n.Title, URL: n.URL,
 			State: n.State.Name, Role: role, Team: n.Team.Key,
 			Labels: labels, Updated: n.UpdatedAt,
 		}
-		if role == tracker.RoleDone && n.CompletedAt != nil {
+		if role == status.RoleDone && n.CompletedAt != nil {
 			issue.DoneAt = *n.CompletedAt
 		}
 		for _, id := range blockersOf[n.ID] {
@@ -158,12 +158,12 @@ func (c *Client) ListBoard(ctx context.Context, doneSince time.Time) ([]tracker.
 			if !ok {
 				// Unreadable: the relation carries only the id, so it stands
 				// in for the identifier.
-				b = tracker.BoardBlocker{Identifier: id, State: "unknown"}
+				b = status.BoardBlocker{Identifier: id, State: "unknown"}
 			}
 			issue.Blockers = append(issue.Blockers, b)
 		}
 		if n.InverseRelations.PageInfo.HasNextPage {
-			issue.Blockers = append(issue.Blockers, tracker.BoardBlocker{Identifier: moreRelations, State: "unknown"})
+			issue.Blockers = append(issue.Blockers, status.BoardBlocker{Identifier: moreRelations, State: "unknown"})
 		}
 		issues = append(issues, issue)
 	}
@@ -173,35 +173,35 @@ func (c *Client) ListBoard(ctx context.Context, doneSince time.Time) ([]tracker.
 // boardRole maps a Linear state to a board role: a completed state type is
 // done and a canceled one is dropped (ok false); otherwise the configured
 // state names decide, and an unconfigured state is RoleUnmapped.
-func (c *Client) boardRole(name, typ string) (tracker.BoardRole, bool) {
+func (c *Client) boardRole(name, typ string) (status.BoardRole, bool) {
 	switch typ {
 	case "completed":
-		return tracker.RoleDone, true
+		return status.RoleDone, true
 	case "canceled":
-		return tracker.RoleCanceled, false
+		return status.RoleCanceled, false
 	}
 	switch name {
 	case c.states.Ready:
-		return tracker.RoleReady, true
+		return status.RoleReady, true
 	case c.states.InProgress:
-		return tracker.RoleInProgress, true
+		return status.RoleInProgress, true
 	case c.states.InReview:
-		return tracker.RoleInReview, true
+		return status.RoleInReview, true
 	case c.states.NeedsInput:
-		return tracker.RoleNeedsInput, true
+		return status.RoleNeedsInput, true
 	case c.states.Blocked:
-		return tracker.RoleBlocked, true
+		return status.RoleBlocked, true
 	case c.states.Done:
-		return tracker.RoleDone, true
+		return status.RoleDone, true
 	}
-	return tracker.RoleUnmapped, true
+	return status.RoleUnmapped, true
 }
 
 // boardBlockers looks the given issue ids up in chunks, archived ones
 // included, and returns the ones the token can read, by id.
-func (c *Client) boardBlockers(ctx context.Context, ids []string) (map[string]tracker.BoardBlocker, error) {
+func (c *Client) boardBlockers(ctx context.Context, ids []string) (map[string]status.BoardBlocker, error) {
 	const q = `query($ids:[ID!],$first:Int!){issues(first:$first,includeArchived:true,filter:{id:{in:$ids}}){nodes{id identifier title url team{key} state{name type}}}}`
-	got := make(map[string]tracker.BoardBlocker, len(ids))
+	got := make(map[string]status.BoardBlocker, len(ids))
 	for start := 0; start < len(ids); start += blockerChunk {
 		chunk := ids[start:min(start+blockerChunk, len(ids))]
 		var out struct {
@@ -225,7 +225,7 @@ func (c *Client) boardBlockers(ctx context.Context, ids []string) (map[string]tr
 			return nil, err
 		}
 		for _, n := range out.Issues.Nodes {
-			got[n.ID] = tracker.BoardBlocker{
+			got[n.ID] = status.BoardBlocker{
 				Identifier: n.Identifier, Title: n.Title, URL: n.URL,
 				State: n.State.Name, Team: n.Team.Key,
 				Satisfied: n.State.Type == "completed",
@@ -235,4 +235,4 @@ func (c *Client) boardBlockers(ctx context.Context, ids []string) (map[string]tr
 	return got, nil
 }
 
-var _ tracker.BoardLister = (*Client)(nil)
+var _ status.BoardLister = (*Client)(nil)

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/jam"
+	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/ticketkey"
 	"github.com/aethons-tools/cove/internal/tracker"
 	"github.com/aethons-tools/cove/internal/unitsync"
@@ -159,13 +160,13 @@ func TestChangesMapsStatusAndBlockers(t *testing.T) {
 	}
 	m := byKey(t, got)
 	for n, want := range map[int]struct {
-		status tracker.BoardRole
+		status status.BoardRole
 		state  string
 	}{
-		1: {tracker.RoleReady, "status:ready"}, 2: {tracker.RoleInProgress, "status:in-progress"},
-		3: {tracker.RoleInReview, "status:in-review"}, 4: {tracker.RoleNeedsInput, "status:needs-input"},
-		5: {tracker.RoleBlocked, "status:blocked"}, 6: {tracker.RoleUnmapped, "open"},
-		7: {tracker.RoleDone, "closed"}, 8: {tracker.RoleCanceled, "closed"},
+		1: {status.RoleReady, "status:ready"}, 2: {status.RoleInProgress, "status:in-progress"},
+		3: {status.RoleInReview, "status:in-review"}, 4: {status.RoleNeedsInput, "status:needs-input"},
+		5: {status.RoleBlocked, "status:blocked"}, 6: {status.RoleUnmapped, "open"},
+		7: {status.RoleDone, "closed"}, 8: {status.RoleCanceled, "closed"},
 	} {
 		i := m[ticketkey.GitHub("acme/board", n)]
 		if i.Status != want.status || i.State != want.state {
@@ -250,8 +251,8 @@ func TestSnapshotListsOpenAndRecentlyClosed(t *testing.T) {
 		t.Fatalf("Snapshot: %v", err)
 	}
 	m := byKey(t, got)
-	if len(m) != 3 || m["acme/board#1"].Status != tracker.RoleUnmapped || m["acme/board#3"].Status != tracker.RoleDone ||
-		m["acme/board#4"].Status != tracker.RoleCanceled {
+	if len(m) != 3 || m["acme/board#1"].Status != status.RoleUnmapped || m["acme/board#3"].Status != status.RoleDone ||
+		m["acme/board#4"].Status != status.RoleCanceled {
 		t.Errorf("Snapshot = %+v; want #1 open, #3 done, #4 canceled (no PR, nothing closed before doneSince)", got)
 	}
 }
@@ -305,11 +306,11 @@ func TestIssuesReadsMovedTrashedAndMissing(t *testing.T) {
 	if len(m) != 4 {
 		t.Errorf("Issues = %+v; want #1, the moved #5, the deleted #6 and other/repo#9 (404, 403, issues turned off, PR and a Linear key left out)", got)
 	}
-	if one := m["acme/board#1"]; one.Status != tracker.RoleBlocked || !slices.Equal(one.Blockers, []string{"acme/board#2"}) || one.Trashed {
+	if one := m["acme/board#1"]; one.Status != status.RoleBlocked || !slices.Equal(one.Blockers, []string{"acme/board#2"}) || one.Trashed {
 		t.Errorf("#1 = %+v", one)
 	}
 	moved := m["acme/elsewhere#17"]
-	if moved.ID != "I_kwDOB17" || moved.Team != "acme/elsewhere" || moved.Status != tracker.RoleDone ||
+	if moved.ID != "I_kwDOB17" || moved.Team != "acme/elsewhere" || moved.Status != status.RoleDone ||
 		!slices.Equal(moved.PreviousKeys, []string{"acme/board#5"}) || !slices.Equal(moved.Blockers, []string{"acme/elsewhere#3"}) {
 		t.Errorf("moved = %+v; want its key in acme/elsewhere, the old key in PreviousKeys, blockers in its repo", moved)
 	}
@@ -380,12 +381,12 @@ func pushRecorder(t *testing.T) (*Client, func() []string) {
 func TestPushMoves(t *testing.T) {
 	c, calls := pushRecorder(t)
 	for _, tc := range []struct {
-		status tracker.BoardRole
+		status status.BoardRole
 		label  string
 	}{
-		{tracker.RoleReady, "status:ready"}, {tracker.RoleInProgress, "status:in-progress"},
-		{tracker.RoleInReview, "status:in-review"}, {tracker.RoleNeedsInput, "status:needs-input"},
-		{tracker.RoleBlocked, "status:blocked"},
+		{status.RoleReady, "status:ready"}, {status.RoleInProgress, "status:in-progress"},
+		{status.RoleInReview, "status:in-review"}, {status.RoleNeedsInput, "status:needs-input"},
+		{status.RoleBlocked, "status:blocked"},
 	} {
 		if err := c.Push(context.Background(), tracker.Op{Key: "acme/board#4", Status: tc.status}); err != nil {
 			t.Fatalf("Push(%s): %v", tc.status, err)
@@ -400,7 +401,7 @@ func TestPushMoves(t *testing.T) {
 			}
 		}
 	}
-	if err := c.Push(context.Background(), tracker.Op{Key: "acme/board#9", Issue: "4", Status: tracker.RoleDone}); err != nil {
+	if err := c.Push(context.Background(), tracker.Op{Key: "acme/board#9", Issue: "4", Status: status.RoleDone}); err != nil {
 		t.Fatalf("Push(done): %v", err)
 	}
 	if got := calls(); !slices.Equal(got, []string{`PATCH /repos/acme/board/issues/9 {"state":"closed"}`}) {
@@ -422,9 +423,9 @@ func TestPushRefusesABadOp(t *testing.T) {
 	c, calls := pushRecorder(t)
 	for _, op := range []tracker.Op{
 		{Key: "acme/board#4"},
-		{Key: "acme/board#4", Status: tracker.RoleInProgress, Comment: "both"},
-		{Key: "acme/board#4", Status: tracker.RoleCanceled},
-		{Key: "acme/board#4", Status: tracker.RoleUnmapped},
+		{Key: "acme/board#4", Status: status.RoleInProgress, Comment: "both"},
+		{Key: "acme/board#4", Status: status.RoleCanceled},
+		{Key: "acme/board#4", Status: status.RoleUnmapped},
 		{Key: "other/repo#4", Comment: "elsewhere"},
 		{Key: "acme/elsewhere#17", Issue: "17", Comment: "transferred"},
 		{Key: "AET-4", Issue: "4", Comment: "not GitHub"},
@@ -486,7 +487,7 @@ func TestPushFailsOnARedirectedWrite(t *testing.T) {
 		io.WriteString(w, `{}`)
 	})
 	c := newJamClient(t, mux)
-	for _, op := range []tracker.Op{{Key: "acme/board#5", Comment: "x"}, {Key: "acme/board#5", Status: tracker.RoleInProgress}} {
+	for _, op := range []tracker.Op{{Key: "acme/board#5", Comment: "x"}, {Key: "acme/board#5", Status: status.RoleInProgress}} {
 		if err := c.Push(context.Background(), op); err == nil {
 			t.Errorf("Push(%+v) to a transferred issue = nil error", op)
 		}
@@ -561,7 +562,7 @@ func TestBlockerResolvesToItsRepositorysUnit(t *testing.T) {
 	if err != nil || len(got) != 1 {
 		t.Fatalf("Issues = %+v, %v", got, err)
 	}
-	other, err := units.Create(context.Background(), "", &jam.UnitRef{Connection: "github", Key: got[0].Key, Issue: got[0].ID}, true)
+	other, err := units.CreateRef(context.Background(), "", &jam.UnitRef{Connection: "github", Key: got[0].Key, Issue: got[0].ID}, true)
 	if err != nil {
 		t.Fatal(err)
 	}

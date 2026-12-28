@@ -150,8 +150,6 @@ func diffCases() []diffCase {
 			{Op: OpFront, Page: "p9", Field: "summary", Value: strp("S")}, {Op: OpFront, Page: "p9", Field: "read_when", Value: strp("w")}}},
 		{"remove page", two(), mutated(two(), func(g Pages) { delete(g, "p2") }),
 			[]Edit{{Op: OpRemovePage, Page: "p2", Base: PageHash(two()["p2"])}}},
-		{"rename page", two(), mutated(two(), func(g Pages) { g["p2"].Path = "three.md" }),
-			[]Edit{{Op: OpMovePage, Page: "p2", Book: "arch", Path: "three.md"}}},
 		{"front", two(), mutated(two(), func(g Pages) {
 			g["p3"].Front = []Field{{Key: "read_when", Value: "r2"}, {Key: "internal", Value: "true"}}
 		}), []Edit{{Op: OpFront, Page: "p3", Field: "read_when", Value: strp("r2"), Base: hashText("r")},
@@ -355,16 +353,10 @@ func TestDiffRoundTripOntoRemovedPagePath(t *testing.T) {
 		goal Pages
 	}{
 		{"delete and re-add at the same path", pagesOf(pg("p9", "a.md", doc(ps("n9", "new"), ps("n2", "two")), Field{Key: "summary", Value: "s"}), pg("p2", "b.md", doc(ps("n2", "two"))))},
-		{"rename onto a removed page's path", pagesOf(pg("p2", "a.md", doc(ps("n2", "two"), ps("n3", "more")), Field{Key: "summary", Value: "s"}))},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			b := base()
-			if g := c.goal["p2"]; g.Path == "a.md" {
-				g.Label = "arch/b" // a move keeps the page's label
-			}
-			if c.name != "rename onto a removed page's path" {
-				c.goal["p9"].Doc.Content = c.goal["p9"].Doc.Content[:1]
-			}
+			c.goal["p9"].Doc.Content = c.goal["p9"].Doc.Content[:1]
 			got, probs := Apply(b, Diff(b, c.goal))
 			if len(probs) > 0 {
 				t.Errorf("problems: %v", probs)
@@ -414,19 +406,13 @@ func TestAssignIDsReplacesMalformedIDs(t *testing.T) {
 	samePages(t, got, goal)
 }
 
-func TestDiffSwapsPagePaths(t *testing.T) {
+// A page goes by id, and its place is its book's nav: Diff makes no edit
+// for a stored path that differs.
+func TestDiffLeavesPagePathsAlone(t *testing.T) {
 	base := pagesOf(pg("p1", "a.md", doc(ps("n1", "one"))), pg("p2", "b.md", doc(ps("n2", "two"))))
 	goal := mutated(base, func(g Pages) { g["p1"].Path, g["p2"].Path = "b.md", "a.md" })
-	edits := Diff(base, goal)
-	got, probs := Apply(base, edits)
-	if len(probs) > 0 {
-		t.Errorf("problems: %v", probs)
-	}
-	samePages(t, got, goal)
-	for _, p := range []string{"p1", "p2", "p3"} {
-		if q := goal[p]; q != nil && got[p].Path != q.Path {
-			t.Errorf("%s at %s, want %s; edits %s", p, got[p].Path, q.Path, mustJSON(t, edits))
-		}
+	if edits := Diff(base, goal); len(edits) > 0 {
+		t.Errorf("edits = %s, want none", mustJSON(t, edits))
 	}
 }
 

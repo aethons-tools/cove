@@ -109,9 +109,6 @@ func TestRebase(t *testing.T) {
 		{"remove page, already gone", []Edit{{Op: OpRemovePage, Page: "p2", Base: PageHash(old["p2"])}},
 			func() Pages { w := rbOld(); delete(w, "p2"); return w }(),
 			func() []Edit { return nil }, nil},
-		{"move page, path taken", []Edit{{Op: OpMovePage, Page: "p2", Path: "new.md"}},
-			func() Pages { w := rbOld(); w["p3"].Path = "new.md"; return w }(),
-			func() []Edit { return []Edit{{Op: OpMovePage, Page: "p2", Path: "new.md"}} }, []string{""}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

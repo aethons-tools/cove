@@ -18,6 +18,7 @@ import (
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/kit"
+	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/relay"
 	"github.com/aethons-tools/cove/internal/runner"
 	"github.com/aethons-tools/cove/internal/secret"
@@ -77,13 +78,13 @@ func TestAdapterPushOnBothTrackers(t *testing.T) {
 			if !ok {
 				t.Fatalf("%T is no adapter", c.Tracker)
 			}
-			if err := a.Push(ctx, tracker.Op{Key: c.Key, Status: tracker.RoleInReview}); err != nil || c.State() != "in-review" || len(c.Posted()) != 0 {
+			if err := a.Push(ctx, tracker.Op{Key: c.Key, Status: status.RoleInReview}); err != nil || c.State() != "in-review" || len(c.Posted()) != 0 {
 				t.Fatalf("move: state %q, posted %q, %v", c.State(), c.Posted(), err)
 			}
 			if err := a.Push(ctx, tracker.Op{Key: c.Key, Comment: "Jam marked this issue blocked: wrapped up"}); err != nil || len(c.Posted()) != 1 {
 				t.Fatalf("comment: posted %q, %v", c.Posted(), err)
 			}
-			if err := a.Push(ctx, tracker.Op{Key: c.Key, Status: tracker.RoleBlocked}); err != nil || c.State() != "blocked" {
+			if err := a.Push(ctx, tracker.Op{Key: c.Key, Status: status.RoleBlocked}); err != nil || c.State() != "blocked" {
 				t.Fatalf("block: state %q, %v", c.State(), err)
 			}
 		})

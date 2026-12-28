@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
+	"github.com/aethons-tools/cove/internal/metafore/status"
 )
 
 // Adapter is a connection's tracker adapter: the one piece of Jam that reads
@@ -43,9 +44,9 @@ type Issue struct {
 	Title        string
 	Body         string
 	URL          string
-	State        string    // the tracker's state name
-	Status       BoardRole // State mapped as the status view's board roles map it
-	Priority     int       // Linear's 1 (urgent) to 4 (low), 0 for none; always 0 on GitHub and GitLab
+	State        string           // the tracker's state name
+	Status       status.BoardRole // State mapped as the status view's board roles map it
+	Priority     int              // Linear's 1 (urgent) to 4 (low), 0 for none; always 0 on GitHub and GitLab
 	Labels       []string
 	Blockers     []string // the blockers' keys
 	// Parent is the parent issue's key: Linear's parent, GitHub's sub-issue
@@ -73,11 +74,19 @@ type Cursor struct {
 // Op is one change an adapter pushes to an issue: a move to Status, or a
 // Comment. Exactly one of them is set.
 type Op struct {
-	Key     string    `json:"key"`             // the issue's key when the change was queued
-	Issue   string    `json:"issue,omitempty"` // the tracker's own id, when known
-	Status  BoardRole `json:"status,omitempty"`
-	Comment string    `json:"comment,omitempty"`
+	Key     string           `json:"key"`             // the issue's key when the change was queued
+	Issue   string           `json:"issue,omitempty"` // the tracker's own id, when known
+	Status  status.BoardRole `json:"status,omitempty"`
+	Comment string           `json:"comment,omitempty"`
 }
 
 // IsMove reports whether op is a transition rather than a comment.
 func (op Op) IsMove() bool { return op.Status != "" }
+
+// IssueCommentReader is an Adapter that reads one issue's comments as the
+// comment feed gives them, each with its id and its author's: the cutover's
+// copy of the comments the relay hasn't delivered (work-cutover.md). The
+// key must be in the adapter's scope.
+type IssueCommentReader interface {
+	IssueComments(ctx context.Context, key string) ([]FeedComment, error)
+}

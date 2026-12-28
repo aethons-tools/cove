@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/url"
 	"slices"
 
 	"github.com/aethons-tools/cove/internal/ident"
@@ -74,8 +75,9 @@ func (l *OutboundLinks) log() *slog.Logger {
 }
 
 // LinkMap is inst's link map: its project's tracker (the Requisitioner's
-// connection), repos:, docs-site: and live sessions, and inst's own open
-// pull request. A connection that isn't live gives nothing.
+// connection), or, with none, its units of Jam's own (a cut-over project's),
+// repos:, docs-site: and live sessions, and inst's own open pull request. A
+// connection that isn't live gives nothing.
 func (ic *Intercom) LinkMap(inst Instance) links.Map {
 	var m links.Map
 	p, ok := ic.store.GetProject(orDefaultProject(inst.Project))
@@ -98,15 +100,23 @@ func (ic *Intercom) LinkMap(inst Instance) links.Map {
 			m.Tracker = t
 		}
 	}
+	if m.Tracker == nil && ic.units != nil {
+		// A cut-over project's tickets are its units: checked against
+		// Jam's records, never a tracker's API.
+		m.Unit = func(key string) (string, bool) {
+			u, ok := ic.jamUnit(p.ID, key)
+			if !ok {
+				return "", false
+			}
+			return "/app/user/w/" + url.PathEscape(u.Key()), true
+		}
+	}
 	for _, r := range p.Repos {
 		if c, ok := live(r.Connection, "github"); ok {
 			m.Repos = append(m.Repos, links.Repo{Name: r.Repo, Cred: c.CredName})
 		}
 	}
 	m.DocsSite = p.DocsSite
-	if pages := ic.bookPageLinks(p); pages != nil {
-		m.Pages = pages
-	}
 	m.Session = func(label string) (string, bool) {
 		var found []string
 		for _, s := range ic.store.ListInstances() {

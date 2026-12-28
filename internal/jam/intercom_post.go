@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam/sessionctx"
@@ -74,7 +73,6 @@ type Intercom struct {
 	onAsks  func(session ident.ID) // SetOnAsksChanged
 	links   *OutboundLinks         // SetLinks; nil: the links duty is off
 	now     func() time.Time       // when unit events are recorded (unit_events.go)
-	trees   books.TreeReader       // SetBooks; nil: every project's pages are on the book site
 	units   UnitStore              // SetUnits; nil: no unit events (unit_events.go)
 }
 
@@ -667,6 +665,11 @@ func (ic *Intercom) replyTo(ids *sessionIDs, self Instance, chID ident.ID) strin
 	case SourceRoom:
 		return "channel:" + ch.Key
 	case SourceWork:
+		if ic.units != nil {
+			if u, ok := ic.units.UnitByLog(ch.ID); ok && u.Own() {
+				return "work:" + u.Key()
+			}
+		}
 		conn, unit, _ := strings.Cut(ch.Key, "/")
 		if tracker, ok := ic.tracker(ch.ProjectID); ok && conn == string(tracker) {
 			return "work:" + unit
@@ -762,10 +765,15 @@ func (ic *Intercom) lookupTicket(p Poster, project Project, ref string) (Channel
 	return ch, err == nil
 }
 
-// ownUnit reports whether ref names the poster's own unit's key on the
-// project's tracker (as written: a scoped or respelled ref is looked up
-// instead): with units, any key of its unit (isOwnKey).
+// ownUnit reports whether ref names the poster's own unit: a unit of Jam's
+// own in the project (ownUnitByKey), or its key on the project's tracker
+// (as written: a scoped or respelled ref is looked up instead): with units,
+// any key of its unit (isOwnKey).
 func (ic *Intercom) ownUnit(p Poster, project Project, ref string) bool {
+	if u, ok := ic.jamUnit(project.ID, ref); ok {
+		own, ok := ic.unitOf(*p.Session)
+		return ok && own.ID == u.ID
+	}
 	tracker, ok := ic.tracker(project.ID)
 	if !ok {
 		return false
@@ -854,8 +862,8 @@ func (ic *Intercom) planSessionDM(from ident.ID, inst Instance) (Planned, error)
 
 // PlanWorkerDM decides a person's post to a unit of work's current worker
 // from /me (worker:<key>): the dm between them (conversations.adoc#targets).
-// key is the issue key on the project's tracker, in a project the person is
-// a member of. ErrNoWorker when the unit has no live worker (or no log yet:
+// key is a unit of Jam's own's key (a cut-over project's), or the issue key
+// on the project's tracker, in a project the person is a member of. ErrNoWorker when the unit has no live worker (or no log yet:
 // nothing is held for a later session); ErrSendDenied when they may not
 // reach it.
 func (ic *Intercom) PlanWorkerDM(from ident.ID, key string) (Planned, error) {
@@ -869,19 +877,29 @@ func (ic *Intercom) PlanWorkerDM(from ident.ID, key string) (Planned, error) {
 			continue
 		}
 		member = true
-		tracker, ok := ic.tracker(p.ID)
-		if !ok {
-			continue
-		}
-		tracked = true
-		unit, ok := TicketUnit(ic.store, tracker, key)
-		if !ok {
-			continue
-		}
-		isKey = true
-		log, ok := ic.logByKey(p.ID, tracker, unit)
-		if !ok {
-			continue
+		var log Channel
+		if u, ok := ic.jamUnit(p.ID, key); ok {
+			tracked, isKey = true, true
+			if log, ok = ic.unitLog(u); !ok || log.ProjectID != p.ID {
+				continue
+			}
+		} else {
+			tracker, ok := ic.tracker(p.ID)
+			if !ok {
+				// With units, a project with no tracker keeps its keys in
+				// Jam (a cut-over project's): no unit has this one.
+				tracked = tracked || ic.units != nil
+				continue
+			}
+			tracked = true
+			unit, ok := TicketUnit(ic.store, tracker, key)
+			if !ok {
+				continue
+			}
+			isKey = true
+			if log, ok = ic.logByKey(p.ID, tracker, unit); !ok {
+				continue
+			}
 		}
 		inst, ok := ic.store.GetInstance(string(log.Worker))
 		if log.Worker == "" || !ok || inst.Phase == PhaseGone {
@@ -1227,6 +1245,9 @@ func (ic *Intercom) resolveRoom(project Project, name string, globs []string) (C
 // needs ticket:<glob> — checked before a malformed GitHub key is refused
 // (403 before 404), and the refusal never echoes the key.
 func (ic *Intercom) resolveTicket(p Poster, project Project, ref string, globs []string) (Channel, error) {
+	if u, ok := ic.jamUnit(project.ID, ref); ok {
+		return ic.resolveJamUnit(p, project, u, ref, globs)
+	}
 	tracker, hasTracker := ic.tracker(project.ID)
 	conn, key, scoped := strings.Cut(ref, "/")
 	if ticketkey.IsGitHub(ref) || scoped && ic.gitLabKeyFirst(p, project, tracker, hasTracker, ref, globs) {
@@ -1286,6 +1307,31 @@ func (ic *Intercom) resolveTicket(p Poster, project Project, ref string, globs [
 	}
 	ch, ok := ic.logByKey(project.ID, connID, canon)
 	if !ok {
+		return Channel{}, errNoLog
+	}
+	return ch, nil
+}
+
+// resolveJamUnit is resolveTicket for u, a unit of Jam's own in project that
+// ref names (a cut-over project's, work-unit-stream.md#identity): the
+// session's own unit needs no addressing; any other needs ticket:<glob>
+// for ref as written (a GitHub or GitLab key in its canonical spelling).
+func (ic *Intercom) resolveJamUnit(p Poster, project Project, u UnitState, ref string, globs []string) (Channel, error) {
+	form, canonical := "ticket:"+ref, ""
+	if c, err := ticketkey.Canonical(ref); err == nil {
+		form, canonical = "ticket:"+c, "ticket:"+c
+	}
+	own, isOwn := ic.unitOf(*p.Session)
+	isOwn = isOwn && own.ID == u.ID
+	if !isOwn && !anyAllowed([]string{form}, globs) && !allowsGitLabKey(canonical, globs) {
+		return Channel{}, ErrSendDenied
+	}
+	if isOwn {
+		ch, _, err := ic.ownTicketChannel(*p.Session)
+		return ch, err
+	}
+	ch, ok := ic.unitLog(u)
+	if !ok || ch.ProjectID != project.ID {
 		return Channel{}, errNoLog
 	}
 	return ch, nil

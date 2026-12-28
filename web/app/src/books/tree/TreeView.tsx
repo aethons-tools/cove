@@ -1,22 +1,22 @@
 import { Group, Loader } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useEffectEvent, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useMemo, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router";
 import type { TreeBook, TreeBookRequest, TreeBooksView, TreePageEntry, TreeRequestEntry } from "../../api/types";
 import { Problem } from "../../Problem";
-import { booksPagePath, booksPath } from "../../paths";
+import { booksPagePath, booksPath, pageSlug } from "../../paths";
 import { NotFound } from "../../routes/NotFound";
 import { fileUrl } from "../api";
 import { BookSwitcher } from "../BookSwitcher";
-import { FolderMenu, PageMenu } from "../edit/PageMenu";
+import { FolderMenu, PageMenu, type Moves } from "../edit/PageMenu";
 import { PagePanel } from "../PagePanel";
-import { PageTree } from "../PageTree";
+import { PageTree, type TreeFrom, type TreeMoves } from "../PageTree";
 import { VersionSwitch } from "../VersionSwitch";
 import { GOAL, NEXT, useEmbed, useGo, useWhere } from "../where";
-import { useTreePage, useTreeRequest } from "./api";
+import { useTreeAlias, useTreePage, useTreeRequest } from "./api";
 import { TreeEditPage } from "./TreeEditPage";
-import { useTreeEdit, type TreeEditing } from "./useTreeEdit";
-import { firstPath, liveNav, requestNav, treeNav } from "./nav";
+import { useTreeEdit, type NavPlace, type TreeEditing } from "./useTreeEdit";
+import { canMove, firstPage, liveNav, navFolders, requestNav, treeNav, type NavSource, type NavTarget } from "./nav";
 import { TreeDoc, type TreeContext, type TreePointAt } from "./TreeDoc";
 import { TreeRequestPanel } from "./TreeRequestPanel";
 import { Revert } from "./Revert";
@@ -24,9 +24,12 @@ import { Revert } from "./Revert";
 // TreeView is a project's Books view on the block model: the book switcher and
 // the page tree on the left, the version switch and the page drawn from its
 // tree in the middle, and the page's panel on the right. The route names the
-// book and the page's path (p/<project>/books/<book>/<path>), or the page's id
-// (books/-/<id>), which is rewritten to its path. ?v= names the version: Next
-// (none), goal, or a request's id.
+// book and the page by its id, then its title as a slug, which is only for
+// people to read (p/<project>/books/<book>/<id>/<slug>); a route by the path
+// the page had (books/<book>/<path>), which the server finds by
+// book_page_aliases, or by its id alone (books/-/<id>) is rewritten to it.
+// ?v= names the version: Next (none), goal, or a request's id. The page tree
+// names pages by id too.
 export function TreeView({ project, view }: { project: string; view: TreeBooksView }): ReactNode {
   const { book: bookParam, path: splat, version, hash } = useWhere();
   const navigate = useGo();
@@ -42,9 +45,6 @@ export function TreeView({ project, view }: { project: string; view: TreeBooksVi
   const full = useTreeRequest(project, shown?.id ?? "", !!shown);
   const edit = useTreeEdit(project, full.data);
   const editing = !!shown && edit.session?.id === shown.id;
-  // The folder names chosen in New folder, by book, request and place in the
-  // nav: a folder with no page yet goes by its name, not its title's slug.
-  const [names, setNames] = useState(new Map<string, string>());
   const marks = useMemo(() => {
     const m = new Map<string, "new" | "old">();
     for (const r of applied) {
@@ -54,67 +54,108 @@ export function TreeView({ project, view }: { project: string; view: TreeBooksVi
     return m;
   }, [applied]);
 
-  // A route by page id gives way to the page's own path, keeping ?v= and #.
-  const byID = bookParam === "-" ? known.find((p) => p.id === splat) : undefined;
-  const to = (b: string, path: string, v = version, h = "") =>
-    booksPath(project, b, path.replace(/\.md$/, "")) + (v !== NEXT ? `?v=${encodeURIComponent(v)}` : "") + h;
-  const canonical = byID && to(byID.book, byID.path, version, hash);
+  // The page a URL names: by id, the route's first segment, the slug after it
+  // ignored; else by the path it had in the book, which the server finds by
+  // book_page_aliases. Then a page the version shows goes before one only
+  // another version has.
+  const byID = (id: string) => inVersion.find((p) => p.id === id) ?? known.find((p) => p.id === id);
+  const segs = splat.split("/");
+  const byRoute = bookParam === "-" ? byID(splat) : bookParam && splat && segs.length <= 2 ? byID(segs[0]!) : undefined;
+  const oldPath = bookParam && bookParam !== "-" && splat && !byRoute ? splat : "";
+  const alias = useTreeAlias(project, bookParam ?? "", oldPath);
+  const routed = byRoute ?? (oldPath && alias.data ? byID(alias.data.page) : undefined);
+  const query = (v: string, h: string) => (v !== NEXT ? `?v=${encodeURIComponent(v)}` : "") + h;
+  // pageTo is a page's route: by its id and title.
+  const pageTo = (p: TreePageEntry, v = version, h = "") => booksPath(project, p.book, p.id, p.title) + query(v, h);
+  // to is the route of the page id, or of the book b's first page for none.
+  const to = (b: string, id: string, v = version) => {
+    const p = id ? byID(id) : undefined;
+    return p ? pageTo(p, v) : booksPath(project, b) + query(v, "");
+  };
+  // Any other route to the page, or one with a stale slug, gives way to its
+  // own, keeping ?v= and #.
+  const canonical = routed && (bookParam !== routed.book || splat !== [routed.id, pageSlug(routed.title)].filter(Boolean).join("/"))
+    ? pageTo(routed, version, hash) : undefined;
   const canonize = useEffectEvent((url: string) => (embed ? embed.go(url) : void redirect(url, { replace: true })));
   useEffect(() => {
     if (canonical) canonize(canonical);
   }, [canonical]);
-  if (bookParam === "-") return byID ? <Loader m="md" size="sm" /> : <NotFound />;
+  if (bookParam === "-" && !routed) return <NotFound />;
+  if (oldPath && alias.isPending) return <Loader m="md" size="sm" />;
+  if (oldPath && !routed) return <NotFound />;
+  if (canonical) return <Loader m="md" size="sm" />;
 
   const book = bookParam ? view.books.find((b) => b.folder === bookParam) : view.books[0];
   if (!book) return <NotFound />;
   // The nav shown is the request's, when it changes it, else the book's.
   const navEdit = shown && full.data?.id === shown.id ? requestNav(full.data.edits, book.folder) : undefined;
   const nav = navEdit ? navEdit.nav ?? [] : book.nav;
-  const named = (place: string) => `${book.folder}:${shown?.id ?? ""}:${place}`;
-  const { navs, other } = treeNav(book, inVersion, marks, nav, (place) => names.get(named(place)));
-  const path = splat ? `${splat.replace(/\.md$/, "")}.md` : navs.map(firstPath).find(Boolean) ?? other[0]?.path ?? "";
-  const entry = inVersion.find((p) => p.book === book.folder && p.path === path);
+  const { navs, other } = treeNav(book, inVersion, marks, nav);
+  const open = routed ? routed.id : navs.map(firstPage).find(Boolean) ?? other[0]?.page ?? "";
+  const entry = inVersion.find((p) => p.id === open);
   // The nav edits the tree sends list only the pages in the version: not those
   // the request removes.
   const live = new Set(inVersion.filter((p) => p.book === book.folder && marks.get(p.id) !== "old").map((p) => p.id));
+  // Add page adds a page to the book, which opens by its id; it goes last in
+  // the book's nav, or in the folder at (into) by a nav edit.
+  const addPage = async (t: string, into?: NavPlace) => {
+    const added = await edit.addPage(book.folder, t, into);
+    if (added?.page) navigate(booksPath(project, book.folder, added.page, t) + query(version, ""));
+  };
+  // A move changes only the nav: an entry of it moves, or a page from Other
+  // pages is listed in it.
+  const shownNav = { nav, live, ...(navEdit?.base && { base: navEdit.base }) };
+  const sourceOf = (f: TreeFrom): NavSource => ("at" in f ? f : { entry: { page: f.page } });
+  const fits = (f: TreeFrom, to: NavTarget) => {
+    const src = sourceOf(f);
+    return !!src && canMove(src, to);
+  };
+  const move = async (f: TreeFrom, to: NavTarget) => {
+    const src = sourceOf(f);
+    if (src) await edit.moveEntry(book.folder, shownNav, src, to);
+  };
+  const allFolders = navFolders(navs.flat());
+  const movesOf = (m: TreeMoves): Moves => ({
+    ...(m.up && { up: () => void move(m.from, m.up!) }),
+    ...(m.down && { down: () => void move(m.from, m.down!) }),
+    to: (at) => void move(m.from, { parent: at }),
+    folders: allFolders.filter((f) => fits(m.from, { parent: f.at })),
+  });
   const menu = editing
-    ? (p: string, title: string) => (
-      <PageMenu path={p} title={title}
-        onAdd={async (np, t) => { if (await edit.addPage(book.folder, np, t)) navigate(to(book.folder, np)); }}
-        onRemove={async (rp) => {
-          const e = inVersion.find((x) => x.book === book.folder && x.path === rp);
+    ? (id: string, title: string, m: TreeMoves) => (
+      <PageMenu page={id} title={title} moves={movesOf(m)}
+        onAdd={(t) => addPage(t)}
+        onRemove={async (rid) => {
           // A nav edit of the request's would name the page: it goes too.
-          const unlisted = navEdit && liveNav(nav, (id) => id !== e?.id && live.has(id));
-          if (e) await edit.removePage(e.id, unlisted ? [{ op: "nav", book: book.folder, nav: unlisted, ...(navEdit.base && { base: navEdit.base }) }] : []);
+          const unlisted = navEdit && liveNav(nav, (x) => x !== rid && live.has(x));
+          await edit.removePage(rid, unlisted ? [{ op: "nav", book: book.folder, nav: unlisted, ...(navEdit.base && { base: navEdit.base }) }] : []);
         }} />
     )
     : undefined;
-  // A folder's menu, or with at [] and folder "" the book's.
-  const folderMenu = (label: string, at: number[], folder: string, icon?: string) => {
-    const into = { nav, at, live, ...(navEdit?.base && { base: navEdit.base }) };
+  // A folder's menu, or with at [] the book's.
+  const folderMenu = (label: string, at: number[], icon?: string, moves?: Moves) => {
+    const into = { ...shownNav, at };
     return (
-      <FolderMenu label={label} icon={icon} folder={folder}
-        onFolder={async (t, f) => {
-          const added = await edit.addFolder(book.folder, t, into);
-          if (added) setNames((m) => new Map(m).set(named(added.at.join(".")), f));
-        }}
-        onAdd={async (np, t) => { if (await edit.addPage(book.folder, np, t, into)) navigate(to(book.folder, np)); }} />
+      <FolderMenu label={label} icon={icon} moves={moves}
+        onFolder={(t) => edit.addFolder(book.folder, t, into)}
+        onAdd={(t) => addPage(t, into)} />
     );
   };
   return (
     <div className="books-view">
       <div className="books-side">
         <BookSwitcher books={view.books} book={book.folder} onBook={(b) => navigate(to(b, ""))} />
-        <PageTree navs={navs} other={other} open={path} href={(p) => to(book.folder, p)} menu={menu}
-          folderMenu={editing ? (item) => folderMenu(`Folder menu: ${item.title}`, item.at ?? [], item.folder ?? "") : undefined}
-          top={editing && folderMenu(`Book menu: ${book.title}`, [], "", "+")} />
+        <PageTree navs={navs} other={other} open={open} href={(id) => to(book.folder, id)} menu={menu}
+          folderMenu={editing ? (item, m) => folderMenu(`Folder menu: ${item.title}`, item.at ?? [], undefined, movesOf(m)) : undefined}
+          top={editing && folderMenu(`Book menu: ${book.title}`, [], "+")}
+          onMove={editing ? (f, to) => void move(f, to) : undefined} canMove={fits} />
       </div>
       <div className="books-main">
         <Group gap="sm" className="book-bar">
-          <VersionSwitch version={version} requests={view.requests} disabled={editing} onVersion={(v) => navigate(to(book.folder, splat, v))} />
+          <VersionSwitch version={version} requests={view.requests} disabled={editing} onVersion={(v) => navigate(routed ? pageTo(routed, v) : to(book.folder, "", v))} />
         </Group>
         {entry
-          ? <Page key={entry.id} project={project} view={view} book={book} entry={entry} version={version} shown={shown} request={full.data} edit={edit} pages={inVersion} here={here.pathname + here.search} to={to} />
+          ? <Page key={entry.id} project={project} view={view} book={book} entry={entry} version={version} shown={shown} request={full.data} edit={edit} pages={inVersion} here={here.pathname + here.search} pageTo={pageTo} />
           : <NotFound />}
       </div>
     </div>
@@ -124,39 +165,39 @@ export function TreeView({ project, view }: { project: string; view: TreeBooksVi
 const dedupe = (pages: TreePageEntry[]) => [...new Map(pages.map((p) => [p.id, p])).values()];
 
 // Page is the open page in the version shown, with its panel.
-function Page({ project, view, book, entry, version, shown, request, edit, pages, here, to }: {
+function Page({ project, view, book, entry, version, shown, request, edit, pages, here, pageTo }: {
   project: string; view: TreeBooksView; book: TreeBook; entry: TreePageEntry; version: string; shown?: TreeRequestEntry;
   request?: TreeBookRequest; edit: TreeEditing;
-  pages: TreePageEntry[]; here: string; to: (b: string, path: string, v?: string, hash?: string) => string;
+  pages: TreePageEntry[]; here: string; pageTo: (p: TreePageEntry, v?: string, hash?: string) => string;
 }) {
   const q = useTreePage(project, entry.id, version);
   const qc = useQueryClient();
   const navigate = useGo();
   const onPoint = useEmbed()?.onPoint;
-  const key = `${book.folder}/${entry.path}`;
+  const key = entry.id;
   const pointPage = useEffectEvent(() => onPoint?.({ request: shown?.id, page: key }));
   useEffect(() => pointPage(), [shown?.id, key]);
   const pointAt = useMemo(() => onPoint && ((at: TreePointAt) => onPoint({ request: shown?.id, ...at, page: key })), [onPoint, shown?.id, key]);
   const context = useMemo((): TreeContext => ({
     pageHref: (id, node) => {
       const p = pages.find((e) => e.id === id);
-      return p && to(p.book, p.path, undefined, node ? `#${node}` : "");
+      return p && pageTo(p, undefined, node ? `#${node}` : "");
     },
     pageTitle: (id) => pages.find((e) => e.id === id)?.title,
     fileUrl: (src) => fileUrl(project, book.folder, src),
     titles: new Map(view.requests.map((r) => [r.id, r.title])),
-  }), [pages, to, project, book.folder, view.requests]);
+  }), [pages, pageTo, project, book.folder, view.requests]);
   if (q.isPending) return <Loader m="md" size="sm" />;
   if (!q.data) return q.error?.status === 404 ? <NotFound /> : <Problem error={q.error!} here={here} />;
   const { page, overlay } = q.data;
   const panel = shown && (
-    <SpecPanel project={project} entry={shown} request={request} edit={edit} onMoved={(r) => {
+    <SpecPanel project={project} entry={shown} request={request} edit={edit} pages={pages} pageTo={pageTo} onMoved={(r) => {
       qc.setQueryData(["books", project, "request", r.id], r);
       void qc.invalidateQueries({ queryKey: ["books", project] });
       edit.rebase(r);
       if (r.lifecycle === "applied" || r.lifecycle === "removed") {
         edit.cancel();
-        navigate(to(book.folder, entry.path, NEXT));
+        navigate(pageTo(entry, NEXT));
       }
     }} />
   );
@@ -168,20 +209,25 @@ function Page({ project, view, book, entry, version, shown, request, edit, pages
       <TreeDoc page={version === NEXT ? page : overlay ?? page} context={context} pointAt={pointAt} actions={(at) => <Revert project={project} at={at} />} />
       {panel
         ? panel
-        : <PagePanel project={project} label={page.label} requests={view.requests.filter((r) => r.changes.some((c) => c.page === page.id))}
-          requestHref={(id) => to(book.folder, entry.path, id)} />}
+        : <PagePanel project={project} page={page.id} navs={view.books.map((b) => b.nav)} requests={view.requests.filter((r) => r.changes.some((c) => c.page === page.id))}
+          requestHref={(id) => pageTo(entry, id)} />}
     </div>
   );
 }
 
 // SpecPanel is the panel of the request shown: its title at once, then the
-// request in full.
-function SpecPanel({ project, entry, request, edit, onMoved }: {
-  project: string; entry: TreeRequestEntry; request?: TreeBookRequest; edit: TreeEditing; onMoved: (r: TreeBookRequest) => void;
+// request in full. Its links go to a page in pages by its route, and to
+// another by its id alone.
+function SpecPanel({ project, entry, request, edit, pages, pageTo, onMoved }: {
+  project: string; entry: TreeRequestEntry; request?: TreeBookRequest; edit: TreeEditing;
+  pages: TreePageEntry[]; pageTo: (p: TreePageEntry, v?: string, hash?: string) => string; onMoved: (r: TreeBookRequest) => void;
 }) {
   if (!request) return <aside className="book-panel" aria-label="Spec">{entry.id}: {entry.title}<Loader size="xs" ml="xs" /></aside>;
   return (
     <TreeRequestPanel project={project} request={request} edit={edit} onMoved={onMoved}
-      href={(c) => (c.page ? booksPagePath(project, c.page, request.id, c.node) : undefined)} />
+      pageHref={(id, node) => {
+        const p = pages.find((e) => e.id === id);
+        return p ? pageTo(p, request.id, node ? `#${encodeURIComponent(node)}` : "") : booksPagePath(project, id, request.id, node);
+      }} />
   );
 }

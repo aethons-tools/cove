@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/aethons-tools/cove/internal/books"
@@ -15,21 +14,22 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/metafore/status"
-	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 // A project's status view: its tickets by status, placed on its map
 // (the architecture book's status-view.md).
 
 // StatusSource gives a project's board for the status view, and its own
-// tracker team key or repository (the requisitioner config's Team, Repo or
-// Project). It returns ErrNoBoard for a project with no requisitioner.
+// team: while it has a requisitioner block, its tracker team key or
+// repository (the block's Team, Repo or Project), else its key-prefix. It returns
+// ErrNoBoard for a project with no units and no work block.
 type StatusSource interface {
-	Board(ctx context.Context, projectID string) (tracker.BoardLister, string, error)
+	Board(ctx context.Context, projectID string) (status.BoardLister, string, error)
 }
 
-// ErrNoBoard is a project with no requisitioner: it has no status view.
-var ErrNoBoard = errors.New("userui: the project has no requisitioner")
+// ErrNoBoard is a project with no units and no work block: it has no
+// status view.
+var ErrNoBoard = errors.New("userui: the project has no board")
 
 // doneWindow is how long a done ticket stays on the view.
 const doneWindow = 48 * time.Hour
@@ -85,7 +85,11 @@ func (h *handler) apiStatus(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusInternalServerError, "internal", "books unavailable")
 		return
 	}
-	v := statusView(proj, m, reqs, parents, held, pages, treeChanges(snap, issues, now), issues, ownTeam, now)
+	member := func(project string) bool {
+		other, ok := h.d.Store.GetProject(project)
+		return ok && slices.Contains(p.Projects, other.Name)
+	}
+	v := statusView(proj, m, pageDistricts(m, snap), reqs, parents, held, pages, treeChanges(snap, issues, now), issues, ownTeam, member, now)
 	agents := h.statusAgents(r, p, proj.Name)
 	v.Agents = make([]string, len(agents))
 	for i, inst := range agents {
@@ -121,7 +125,7 @@ func (h *handler) statusFailed(w http.ResponseWriter, project, source string, er
 
 // statusBooks is what the status view reads of proj from Jam's books store:
 // its map (nil when it has none), its requests by request id, and its pages
-// by label, each with its title and its route in the Books view. With no
+// by id, each with its title and its route in the Books view. With no
 // books store, it is all empty. A project on the block model reads its
 // requests and pages from its trees, and answers the one snapshot it read;
 // a project still on marks has none (nil snapshot).
@@ -153,8 +157,8 @@ func (h *handler) statusBooks(ctx context.Context, proj jam.Project) (*status.Ma
 }
 
 // statusTree fills reqs (every request, as the marks-shaped readers take it)
-// and pages (by each page's stored label, the first book, then path, having
-// it) from proj's trees, in one read, and answers the snapshot of that read.
+// and pages (by page id) from proj's trees, in one read, and answers the
+// snapshot of that read.
 func (h *handler) statusTree(ctx context.Context, proj jam.Project, reqs map[string]books.Request, pages map[string]StatusPage) (jam.TreeSnap, error) {
 	id := string(proj.ID)
 	var snap jam.TreeSnap
@@ -175,38 +179,33 @@ func (h *handler) statusTree(ctx context.Context, proj jam.Project, reqs map[str
 	if err != nil {
 		return jam.TreeSnap{}, err
 	}
-	rank := map[string]int{}
-	for i, b := range snap.Books {
-		rank[b.Folder] = i
-	}
-	ps := make([]*tree.Page, 0, len(snap.AsIs))
-	for _, pg := range snap.AsIs {
-		if pg != nil {
-			ps = append(ps, pg)
-		}
-	}
-	slices.SortFunc(ps, func(a, b *tree.Page) int {
-		if c := cmp.Compare(rank[a.Book], rank[b.Book]); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.Path, b.Path)
-	})
-	for _, pg := range ps {
-		if _, ok := pages[pg.Label]; ok || pg.Label == "" {
+	for pid, pg := range snap.AsIs {
+		if pg == nil {
 			continue
 		}
-		title := pg.Title
-		if title == "" {
-			title = pg.Label
-		}
-		pages[pg.Label] = StatusPage{Label: pg.Label, Title: title, URL: bookPageRoute(proj.Name, pg.Book, pg.Path)}
+		pages[pid] = StatusPage{ID: pid, Title: cmp.Or(pg.Title, pid), URL: bookPageRoute(proj.Name, pg.Book, pid, pg.Title)}
 	}
 	return snap, nil
 }
 
+// pageDistricts is, by page id, the district that covers the page
+// (books.Cover), for status.Place. With no map or no snapshot it is empty.
+func pageDistricts(m *status.Map, snap *jam.TreeSnap) map[string]string {
+	if m == nil || snap == nil {
+		return map[string]string{}
+	}
+	var ids []string
+	for id, pg := range snap.AsIs {
+		if pg != nil {
+			ids = append(ids, id)
+		}
+	}
+	return books.Cover(*m, snap.Navs(), ids)
+}
+
 // treeChanges is, by ticket identifier, the change list of each shown
 // ticket that is the unit of an open request in snap (nil snap: none).
-func treeChanges(snap *jam.TreeSnap, issues []tracker.BoardIssue, now time.Time) map[string][]tree.Change {
+func treeChanges(snap *jam.TreeSnap, issues []status.BoardIssue, now time.Time) map[string][]tree.Change {
 	if snap == nil {
 		return nil
 	}
@@ -223,7 +222,7 @@ func treeChanges(snap *jam.TreeSnap, issues []tracker.BoardIssue, now time.Time)
 // another project than proj, by the parent's key, each read from its
 // parent's project, as jam.ParentRequest reads it. A parent with no request
 // is left out.
-func (h *handler) parentRequests(ctx context.Context, proj jam.Project, issues []tracker.BoardIssue) (map[string]books.Request, error) {
+func (h *handler) parentRequests(ctx context.Context, proj jam.Project, issues []status.BoardIssue) (map[string]books.Request, error) {
 	out := map[string]books.Request{}
 	if h.d.Books == nil {
 		return out, nil
@@ -254,7 +253,7 @@ func (h *handler) parentRequests(ctx context.Context, proj jam.Project, issues [
 // any unit over it, in any project. Each unit and spec it reads is read
 // once. It is nil with no units store or books store; statusView then walks
 // the board instead (holdingSpec).
-func (h *handler) heldBySpecs(ctx context.Context, proj jam.Project, issues []tracker.BoardIssue, now time.Time) (map[string]bool, error) {
+func (h *handler) heldBySpecs(ctx context.Context, proj jam.Project, issues []status.BoardIssue, now time.Time) (map[string]bool, error) {
 	if h.d.Units == nil || h.d.Books == nil {
 		return nil, nil
 	}
@@ -337,21 +336,26 @@ func (c *specCache) Request(ctx context.Context, project, id string) (books.Requ
 
 // foreignParent reports whether i's parent unit is in another project than
 // proj.
-func foreignParent(proj jam.Project, i tracker.BoardIssue) bool {
+func foreignParent(proj jam.Project, i status.BoardIssue) bool {
 	return i.ParentProject != "" && i.ParentProject != string(proj.ID)
 }
 
 // bookPageRoute is a page's route in the Jam app's Books view
 // (jam.BookPageRoute).
-func bookPageRoute(project, folder, p string) string { return jam.BookPageRoute(project, folder, p) }
+func bookPageRoute(project, folder, id, title string) string {
+	return jam.BookPageRoute(project, folder, id, title)
+}
 
-// statusView joins a project's board with its map, its requests, its
+// statusView joins a project's board with its map (byPage: a page's id to
+// its district, pageDistricts), its requests, its
 // tickets' parent units' requests in other projects (parentRequests), whether
 // a spec holds each (heldBySpecs) and its pages (statusBooks); changes are the change lists of the tickets that are a tree request's unit. A nil map is a project with no map: every ticket is on the
 // Unplaced lot. A canceled ticket, or one done before the window, isn't
-// shown.
-func statusView(proj jam.Project, m *status.Map, reqs, parents map[string]books.Request, held map[string]bool, pages map[string]StatusPage,
-	changes map[string][]tree.Change, issues []tracker.BoardIssue, ownTeam string, now time.Time) StatusView {
+// shown. member reports whether the viewer is a member of a project, by id:
+// a blocker in another project the viewer isn't a member of shows only its
+// key and its state (foreignBlocker).
+func statusView(proj jam.Project, m *status.Map, byPage map[string]string, reqs, parents map[string]books.Request, held map[string]bool, pages map[string]StatusPage,
+	changes map[string][]tree.Change, issues []status.BoardIssue, ownTeam string, member func(project string) bool, now time.Time) StatusView {
 	v := StatusView{Project: proj.Name, MapMissing: m == nil,
 		Tickets: []StatusTicket{}, Outside: []StatusBlocker{}, Fetched: now}
 	var placing status.Map
@@ -360,7 +364,7 @@ func statusView(proj jam.Project, m *status.Map, reqs, parents map[string]books.
 		v.Map = statusMap(*m)
 	}
 	outside := map[string]bool{}
-	board := make(map[string]tracker.BoardIssue, len(issues))
+	board := make(map[string]status.BoardIssue, len(issues))
 	for _, i := range issues {
 		board[i.Identifier] = i
 	}
@@ -370,20 +374,20 @@ func statusView(proj jam.Project, m *status.Map, reqs, parents map[string]books.
 		}
 		req := ticketRequest(proj, i, reqs, parents, held, board)
 		t := StatusTicket{Identifier: i.Identifier, Title: i.Title, URL: i.URL, State: i.State,
-			Status: string(status.Classify(i, req)), District: status.Place(placing, ownTeam, i),
-			Pages: []StatusPage{}, SpecURL: specURL(proj, i, reqs), Changes: nonNil(changes[i.Identifier]), Labels: nonNil(i.Labels), WaitsOn: nonNil(status.WaitsOn(i, req)), Blockers: []StatusBlocker{}}
-		for _, l := range i.Labels {
-			label, ok := strings.CutPrefix(l, "page:")
+			Status: string(status.Classify(i, req)), District: status.Place(placing, ownTeam, i, byPage),
+			Pages: []StatusPage{}, SpecURL: specURL(proj, i, reqs), Changes: nonNil(changes[i.Identifier]), Labels: nonNil(i.Labels),
+			Owner: i.Owner, Lane: i.Lane, WaitsOn: nonNil(status.WaitsOn(i, req)), Blockers: []StatusBlocker{}}
+		for _, id := range i.Pages {
+			pg, ok := pages[id]
 			if !ok {
-				continue
-			}
-			pg, ok := pages[label]
-			if !ok {
-				pg = StatusPage{Label: label, Title: label}
+				pg = StatusPage{ID: id, Title: id}
 			}
 			t.Pages = append(t.Pages, pg)
 		}
 		for _, b := range i.Blockers {
+			if foreignBlocker(proj, b, member) {
+				b.Title, b.URL = "", ""
+			}
 			sb := StatusBlocker{Identifier: b.Identifier, Title: b.Title, URL: b.URL, State: b.State, Team: b.Team,
 				Satisfied: b.Satisfied, District: status.PlaceBlocker(placing, ownTeam, b)}
 			t.Blockers = append(t.Blockers, sb)
@@ -397,8 +401,15 @@ func statusView(proj jam.Project, m *status.Map, reqs, parents map[string]books.
 	return v
 }
 
+// foreignBlocker reports whether b is in another project than proj that the
+// viewer isn't a member of (member): the view shows its key and its state,
+// and neither its title nor a link.
+func foreignBlocker(proj jam.Project, b status.BoardBlocker, member func(project string) bool) bool {
+	return b.Project != "" && b.Project != string(proj.ID) && (member == nil || !member(b.Project))
+}
+
 // specURL is i's own open spec in the Books view, "" when it has none.
-func specURL(proj jam.Project, i tracker.BoardIssue, reqs map[string]books.Request) string {
+func specURL(proj jam.Project, i status.BoardIssue, reqs map[string]books.Request) string {
 	if rq, ok := reqs[i.Identifier]; ok && rq.State.Open() {
 		return "/app/user/p/" + url.PathEscape(proj.Name) + "/books?v=" + url.QueryEscape(i.Identifier)
 	}
@@ -407,8 +418,8 @@ func specURL(proj jam.Project, i tracker.BoardIssue, reqs map[string]books.Reque
 
 // shown reports whether the view shows i: not canceled, nor done before the
 // window.
-func shown(i tracker.BoardIssue, now time.Time) bool {
-	return i.Role != tracker.RoleCanceled && (i.Role != tracker.RoleDone || !i.DoneAt.Before(now.Add(-doneWindow)))
+func shown(i status.BoardIssue, now time.Time) bool {
+	return i.Role != status.RoleCanceled && (i.Role != status.RoleDone || !i.DoneAt.Before(now.Add(-doneWindow)))
 }
 
 // ticketRequest is i's request as status.Classify takes it: its own Check
@@ -417,8 +428,8 @@ func shown(i tracker.BoardIssue, now time.Time) bool {
 // marked Unapproved while a spec holds it: as held says, for a unit it
 // has, else as holdingSpec walks the board; nil when it has none, or one
 // with no Check state that holds nothing up.
-func ticketRequest(proj jam.Project, i tracker.BoardIssue, reqs, parents map[string]books.Request, held map[string]bool,
-	board map[string]tracker.BoardIssue) *status.Request {
+func ticketRequest(proj jam.Project, i status.BoardIssue, reqs, parents map[string]books.Request, held map[string]bool,
+	board map[string]status.BoardIssue) *status.Request {
 	own, hasOwn := reqs[i.Identifier]
 	parent, hasParent := reqs[i.Parent]
 	if foreignParent(proj, i) {
@@ -456,7 +467,7 @@ const maxSpecDepth = 64
 // (specs.md, "The approval gate"). The walk goes up through the tickets on
 // the board (board, by identifier), and stops at a parent in another
 // project, whose spec is read from parents.
-func holdingSpec(proj jam.Project, i tracker.BoardIssue, reqs, parents map[string]books.Request, board map[string]tracker.BoardIssue) bool {
+func holdingSpec(proj jam.Project, i status.BoardIssue, reqs, parents map[string]books.Request, board map[string]status.BoardIssue) bool {
 	if rq, ok := reqs[i.Identifier]; ok && jam.Unapproved(rq.State) {
 		return true
 	}

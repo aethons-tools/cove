@@ -1,5 +1,5 @@
 // Package links is the session assistant's links duty without the model:
-// the link map a session's project gives (its tracker, its repos, its book
+// the link map a session's project gives (its tracker or its units, its repos, its book
 // site, its sessions), the instruction and input the model gets, the
 // reading of its answer (references, each a byte range, a kind and a key),
 // and Jam's part: checking each reference against the text, building its
@@ -60,14 +60,15 @@ type Map struct {
 	Tracker  *Tracker // nil: no tracker
 	Repos    []Repo   // the first is the default
 	DocsSite string   // the book site's base URL; "": no pages
-	// Pages resolves a book page's path to its URL (ok=false: none, or more
-	// than one); nil: DocsSite alone.
-	Pages func(path string) (url string, ok bool)
 	// Session is the session view path of the project's session labelled
 	// label (ok=false: none); nil: no sessions.
 	Session func(label string) (path string, ok bool)
 	// OwnPR is the URL of the session's own open pull request ("": none).
 	OwnPR string
+	// Unit is the Jam app page of the project's unit with key (ok=false:
+	// none), checked against Jam's own records: a cut-over project's
+	// tickets. nil: the project's tickets are its tracker's.
+	Unit func(key string) (path string, ok bool)
 }
 
 // Kinds are the kinds m can link, each with how it is written, for the
@@ -85,6 +86,9 @@ func (m Map) Kinds() map[string]string {
 			tickets = append(tickets, "a bare #12 or "+t.Repo+"#12")
 		}
 	}
+	if m.Unit != nil {
+		tickets = append(tickets, "a work item's key, ABC-123, or an issue key from before the project's cutover, owner/repo#12 or group/project#12")
+	}
 	if len(tickets) > 0 {
 		k[KindTicket] = strings.Join(tickets, "; ")
 	}
@@ -96,7 +100,7 @@ func (m Map) Kinds() map[string]string {
 		k[KindPR] = "a pull request, owner/name#813 for a repo in [" + strings.Join(names, ", ") + "], or a bare #813"
 		k[KindCode] = "a file path in " + m.Repos[0].Name + ": path, path:line, path:start-end, any with @<commit or branch>"
 	}
-	if m.DocsSite != "" || m.Pages != nil {
+	if m.DocsSite != "" {
 		k[KindPage] = "a book page's path, such as usage/jam/wake-on.md"
 	}
 	if m.Session != nil {

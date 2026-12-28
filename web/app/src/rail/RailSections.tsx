@@ -21,8 +21,10 @@ import { NothingInScope } from "../scope/NothingInScope";
 // grip's arrow keys, saving the section's order. active marks the open
 // conversation, activeSession the open session, activeWork the open unit.
 // scope hides the Me, Work, and Agents rows out of the viewer's scope
-// (app-scope.md); the History isn't filtered.
-export function RailSections({ rail, scope, active, activeSession, activeWork, rowProps, workProps, cardProps, onWorker, marker }: {
+// (app-scope.md); the History isn't filtered. newItem, when given, heads
+// the Work section (the Jam app's New item), which then shows even with no
+// rows.
+export function RailSections({ rail, scope, active, activeSession, activeWork, rowProps, workProps, cardProps, onWorker, marker, newItem }: {
   rail: RailResponse;
   scope?: ScopeResponse;
   active?: string;
@@ -33,6 +35,7 @@ export function RailSections({ rail, scope, active, activeSession, activeWork, r
   cardProps: (a: AgentItem) => Record<string, unknown>;
   onWorker: (w: WorkRow) => void;
   marker?: (session: string) => ReactNode;
+  newItem?: ReactNode;
 }) {
   const [filter, setFilter] = useState("all");
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -77,10 +80,13 @@ export function RailSections({ rail, scope, active, activeSession, activeWork, r
             ? <NothingInScope m={0} px="sm" />
             : <Text c="dimmed" size="sm" px="sm">{filter === "unread" ? "Nothing unread." : "No conversations."}</Text>)}
         </div>
-        {shown.work.length > 0 && (
+        {(shown.work.length > 0 || newItem) && (
           <div>
-            <Heading>Work</Heading>
-            <List label="Work">
+            <Group justify="space-between" wrap="nowrap" pr="sm">
+              <Heading>Work</Heading>
+              {newItem}
+            </Group>
+            {shown.work.length > 0 && <List label="Work">
               {shown.work.map((w) => (
                 <li key={w.log}>
                   <NavLink
@@ -95,7 +101,7 @@ export function RailSections({ rail, scope, active, activeSession, activeWork, r
                   </UnstyledButton>
                 </li>
               ))}
-            </List>
+            </List>}
           </div>
         )}
         {shown.agents.length > 0 && (

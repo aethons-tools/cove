@@ -205,7 +205,7 @@ func booksWriteEnv(t *testing.T) (e *env, alice, bob jam.Participant, h http.Han
 	}
 	proj, _ := e.st.GetProject("proj")
 	units := jam.NewMemUnitStore(nil, nil)
-	if _, err := units.Create(t.Context(), proj.ID, &jam.UnitRef{Connection: "con_lin", Key: "PROJ-1"}, false); err != nil {
+	if _, err := units.CreateRef(t.Context(), proj.ID, &jam.UnitRef{Connection: "con_lin", Key: "PROJ-1"}, false); err != nil {
 		t.Fatal(err)
 	}
 	e.Deps.BookRequests = &jam.BookRequests{Store: e.st, Books: e.Deps.Books, Trees: e.Deps.Trees, Units: units, Talk: e.Intercom}

@@ -78,7 +78,7 @@ func (rig *buildsRig) unit(key string, parent ident.ID, status UnitStatus) UnitS
 func (rig *buildsRig) unitIn(project ident.ID, key string, parent ident.ID, status UnitStatus) UnitState {
 	rig.t.Helper()
 	ctx := context.Background()
-	u, err := rig.units.Create(ctx, project, &UnitRef{Connection: "linear", Key: key}, false)
+	u, err := rig.units.CreateRef(ctx, project, &UnitRef{Connection: "linear", Key: key}, false)
 	if err != nil {
 		rig.t.Fatal(err)
 	}

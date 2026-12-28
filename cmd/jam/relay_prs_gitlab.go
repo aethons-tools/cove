@@ -11,11 +11,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/aethons-tools/cove/internal/dispatch/gitlabissues"
+	"github.com/aethons-tools/cove/internal/codehost"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/ticketkey"
-	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 // The PR watcher on a gitlab connection
@@ -27,10 +26,10 @@ import (
 // the instance at WebURL.
 type mrReader interface {
 	WebURL() string
-	MergeRequest(ctx context.Context, project string, iid int) (gitlabissues.MergeRequest, error)
-	MergeRequestApprovers(ctx context.Context, project string, iid int) ([]gitlabissues.User, error)
-	Pipeline(ctx context.Context, project string, id int64) (gitlabissues.Pipeline, error)
-	PipelineJobs(ctx context.Context, project string, id int64) ([]gitlabissues.Job, error)
+	MergeRequest(ctx context.Context, project string, iid int) (codehost.MergeRequest, error)
+	MergeRequestApprovers(ctx context.Context, project string, iid int) ([]codehost.GitLabUser, error)
+	Pipeline(ctx context.Context, project string, id int64) (codehost.Pipeline, error)
+	PipelineJobs(ctx context.Context, project string, id int64) ([]codehost.Job, error)
 }
 
 // mrApproval is one user's approvals of a merge request as the unit's
@@ -57,11 +56,11 @@ func (w *prWatcher) watchMR(ctx context.Context, u jam.UnitState, ch jam.Channel
 	if err != nil {
 		return err
 	}
-	var mr gitlabissues.MergeRequest
+	var mr codehost.MergeRequest
 	if err := w.call(ctx, func(ctx context.Context) (err error) { mr, err = w.gl.MergeRequest(ctx, project, iid); return err }); err != nil {
 		return err
 	}
-	var approvers []gitlabissues.User
+	var approvers []codehost.GitLabUser
 	if err := w.call(ctx, func(ctx context.Context) (err error) {
 		approvers, err = w.gl.MergeRequestApprovers(ctx, project, iid)
 		return err
@@ -73,7 +72,7 @@ func (w *prWatcher) watchMR(ctx context.Context, u jam.UnitState, ch jam.Channel
 	key := "mr:" + mrKey(project, iid) + ":"
 	pk := unitPRKey(u.ID, p.URL)
 	approvals := w.approvalsOf(u.ID, pk, key)
-	slices.SortFunc(approvers, func(a, b gitlabissues.User) int { return cmp.Compare(a.ID, b.ID) })
+	slices.SortFunc(approvers, func(a, b codehost.GitLabUser) int { return cmp.Compare(a.ID, b.ID) })
 	for _, a := range approvers {
 		st := approvals[a.ID]
 		if st == nil {
@@ -96,7 +95,7 @@ func (w *prWatcher) watchMR(ctx context.Context, u jam.UnitState, ch jam.Channel
 	}
 	for _, uid := range slices.Sorted(maps.Keys(approvals)) {
 		st := approvals[uid]
-		if !st.approved || slices.ContainsFunc(approvers, func(a gitlabissues.User) bool { return a.ID == uid }) {
+		if !st.approved || slices.ContainsFunc(approvers, func(a codehost.GitLabUser) bool { return a.ID == uid }) {
 			continue
 		}
 		id := fmt.Sprintf("%sapproval-removed:%d:%d", key, uid, st.k)
@@ -116,9 +115,9 @@ func (w *prWatcher) watchMR(ctx context.Context, u jam.UnitState, ch jam.Channel
 	obs := jam.PRObservedData{URL: p.URL, Number: iid, Title: mr.Title, State: jam.PROpen}
 	var body string
 	switch mr.State {
-	case gitlabissues.MergeRequestMerged:
+	case codehost.MergeRequestMerged:
 		obs.State, body = jam.PRMerged, "merged "+what
-	case gitlabissues.MergeRequestClosed:
+	case codehost.MergeRequestClosed:
 		obs.State, body = jam.PRClosed, "closed "+what+" without merging"
 	}
 	if body != "" {
@@ -186,12 +185,12 @@ func (w *prWatcher) approvalsOf(unit ident.ID, pk, key string) map[int64]*mrAppr
 // gitlabAuthor is who a GitLab account is in ch's log (directory.author):
 // the member linked to it, else the account; GitLab's ghost when it names
 // none.
-func (w *prWatcher) gitlabAuthor(ch jam.Channel, by gitlabissues.User) (ident.ID, error) {
+func (w *prWatcher) gitlabAuthor(ch jam.Channel, by codehost.GitLabUser) (ident.ID, error) {
 	uid, label := strconv.FormatInt(by.ID, 10), by.Username
 	if by.ID == 0 {
 		uid, label = "ghost", "ghost"
 	}
-	from, ok := w.dir.author(tracker.KindGitLab, ch, "", uid, label)
+	from, ok := w.dir.author(codehost.KindGitLab, ch, "", uid, label)
 	if !ok {
 		return "", fmt.Errorf("record the author %s", label)
 	}
@@ -217,7 +216,7 @@ func pipelineCount(status string) ciCount {
 // when it failed, its jobs, another: the CI of the pipeline's commit, its
 // failed the jobs that failed (one allowed to fail never fails it). A
 // merge request with no head pipeline has none, at its head commit.
-func (w *prWatcher) readPipeline(ctx context.Context, project string, mr gitlabissues.MergeRequest, url string) (jam.CIChangedData, error) {
+func (w *prWatcher) readPipeline(ctx context.Context, project string, mr codehost.MergeRequest, url string) (jam.CIChangedData, error) {
 	d := jam.CIChangedData{URL: url, SHA: mr.SHA, Result: jam.CINone, Link: strings.TrimSuffix(mr.WebURL, "/") + "/pipelines"}
 	if mr.Pipeline == nil {
 		return d, nil
@@ -226,14 +225,14 @@ func (w *prWatcher) readPipeline(ctx context.Context, project string, mr gitlabi
 	if mr.Pipeline.ProjectID > 0 {
 		in = strconv.FormatInt(mr.Pipeline.ProjectID, 10)
 	}
-	var pl gitlabissues.Pipeline
+	var pl codehost.Pipeline
 	if err := w.call(ctx, func(ctx context.Context) (err error) { pl, err = w.gl.Pipeline(ctx, in, mr.Pipeline.ID); return err }); err != nil {
 		return jam.CIChangedData{}, err
 	}
 	var failed []string
 	c := pipelineCount(pl.Status)
 	if c == ciFailed {
-		var jobs []gitlabissues.Job
+		var jobs []codehost.Job
 		if err := w.call(ctx, func(ctx context.Context) (err error) { jobs, err = w.gl.PipelineJobs(ctx, in, pl.ID); return err }); err != nil {
 			return jam.CIChangedData{}, err
 		}

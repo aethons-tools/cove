@@ -49,7 +49,7 @@ func TestPgUnitLogFollowsItsUnit(t *testing.T) {
 		t.Fatal(err)
 	}
 	units.KeepLogs(s)
-	u, err := units.Create(ctx, acme.ID, &UnitRef{Connection: string(conn.ID), Key: "ACME-7", Issue: "iss-7"}, false)
+	u, err := units.CreateRef(ctx, acme.ID, &UnitRef{Connection: string(conn.ID), Key: "ACME-7", Issue: "iss-7"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}

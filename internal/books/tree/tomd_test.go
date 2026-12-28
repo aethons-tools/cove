@@ -60,7 +60,7 @@ func TestToMarkdown(t *testing.T) {
 		{"hard break", "a\\\nb\n", "a\\\nb {#n2}\n"},
 		{"footnote", "a[^1]\n\n[^1]: x\n", "a[^1] {#n2}\n\n[^1]: {#n3} x {#n4}\n"},
 		{"inline html", "a <b>c</b>\n", "a <b>c</b> {#n2}\n"},
-		{"image", "![Alt](../images/x.png \"T\")\n\n![](https://x.com/y.png)\n", "![Alt](../images/x.png \"T\") {#n2}\n\n![](https://x.com/y.png) {#n3}\n"},
+		{"image", "![Alt](images/x.png \"T\")\n\n![](https://x.com/y.png)\n", "![Alt](images/x.png \"T\") {#n2}\n\n![](https://x.com/y.png) {#n3}\n"},
 		{"empty item", "*\n* a\n", "<!-- {#n2} -->\n* {#n3}\n* {#n4} a {#n5}\n"},
 		{"cell inline html pipe", "| a |\n| --- |\n| <span title=\"x\\|y\">z</span> |\n", "<!-- {#n2} -->\n| {#n3} a {#n4} |\n| --- |\n| {#n5} <span title=\"x\\|y\">z</span> {#n6} |\n"},
 		{"cell link pipe", "| a |\n| --- |\n| [l](http://x/a\\|b \"t\\|u\") |\n", "<!-- {#n2} -->\n| {#n3} a {#n4} |\n| --- |\n| {#n5} [l](http://x/a\\|b \"t\\|u\") {#n6} |\n"},

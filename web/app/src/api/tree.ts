@@ -41,6 +41,8 @@ export interface TreePage {
 
 /** An entry of a book's nav, by page id or outside URL. */
 export interface TreeNavItem {
+  /** "n…", which Jam gives an entry with none */
+  id?: string;
   page?: string;
   url?: string;
   title?: string;

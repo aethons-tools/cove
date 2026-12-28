@@ -20,13 +20,19 @@ type MarkdownOptions struct {
 	// IDs writes a {#id} tag on every block, in the place FromMarkdown reads it.
 	IDs bool
 	// Links returns the relative path, with #slug, that reaches a page or one
-	// of its nodes. A page: href it can't resolve, or any page: href when Links
-	// is nil, is written as it is. RelativeLinks is the standard one.
+	// of its nodes, for converting a project's old Markdown books
+	// (RelativeLinks). A page: href it can't resolve is written as it is. When
+	// Links is nil, a link to a heading on the page is #slug and any other
+	// page: href is written as it is.
 	Links func(pageID, nodeID string) (string, bool)
 	// Marks renders the page's changes as text, from the overlay's page of the
 	// same id (books-edits.md, "Marking a goal tree"). Nil renders the plain
 	// goal: old blocks and del runs left out, ins runs as plain text.
 	Marks *Overlay
+	// RelativeToFile writes an image's src relative to the page's path, as a
+	// file of a project's old Markdown books reads it (FromMarkdownFile);
+	// otherwise it is written from the book's root, as stored.
+	RelativeToFile bool
 }
 
 // ToMarkdown writes p as Markdown in cove's house style (books-tree.md,
@@ -72,8 +78,9 @@ func ToMarkdown(p *Page, o MarkdownOptions) string {
 }
 
 type writer struct {
-	p *Page
-	o MarkdownOptions
+	p     *Page
+	o     MarkdownOptions
+	slugs map[string]string // p's heading slugs by node id, once a link needs them
 }
 
 var mapLike = regexp.MustCompile(`^[^\s:]+:( |$)`)
@@ -561,7 +568,7 @@ func (w *writer) image(n *Node) string {
 	alt, _ := n.Attr("alt").(string)
 	title, _ := n.Attr("title").(string)
 	src := n.AttrString("src")
-	if src != "" && !scheme.MatchString(src) && !strings.HasPrefix(src, "/") && !strings.HasPrefix(src, "#") {
+	if w.o.RelativeToFile && src != "" && !scheme.MatchString(src) && !strings.HasPrefix(src, "/") && !strings.HasPrefix(src, "#") {
 		src = relPath(path.Dir(w.p.Path), src)
 	}
 	return "![" + escapeAlt(alt) + "](" + dest(src) + titleText(title) + ")"
@@ -1004,6 +1011,13 @@ func (w *writer) href(attrs map[string]any) string {
 				rel += "#" + frag
 			}
 			return rel
+		}
+	} else if id == w.p.ID && node != "" {
+		if w.slugs == nil {
+			w.slugs = HeadingSlugs(w.p)
+		}
+		if slug, ok := w.slugs[node]; ok {
+			return "#" + slug
 		}
 	}
 	if frag != "" && node == "" {

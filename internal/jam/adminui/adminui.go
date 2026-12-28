@@ -79,6 +79,7 @@ type options struct {
 	reqStatus       func(ctx context.Context, project string) (jam.RequisitionerStatus, bool) // nil: no status on Dispatch pages (WithRequisitioners)
 	jamWideMax      int
 	units           jam.UnitStore // nil: no ticket links on Dispatch pages (WithUnits)
+	liveProjects    jam.Store     // nil: the handler's own store (WithLiveProjects)
 }
 
 // WithKitDraftBuilds turns on kit draft test builds
@@ -184,6 +185,7 @@ func newMux(store jam.Store, log *slog.Logger, sup *jam.Supervisor, alloc jam.Se
 		specUI{store: store, credExists: credExists, credNames: credNames, pool: o.poolConfigured, poolCred: cfgEnv.PoolCredName, subdomains: cfgEnv.SubdomainsConfigured},
 		agentAPI{sup: sup, alloc: alloc, msgs: msgs, sess: o.sessStore, hub: o.sessHub, acc: accessDeps{o.live, o.exposures, o.previewURL}, setup: o.setup, credExists: credExists},
 		dashAPI{managers: o.managers, sup: sup, amURL: o.alertmanagerURL},
-		dispatchAPI{status: o.reqStatus, jamWideMax: o.jamWideMax, credExists: credExists, units: o.units}, o.trustedOrigins, fetchers{kits: o.kitFetcher, config: cfgFetcher}, cfgEnv, o.branches, o.draftBuilds, creds, log)
+		dispatchAPI{status: o.reqStatus, jamWideMax: o.jamWideMax, credExists: credExists, units: o.units},
+		workAPI{units: o.units, unitKeyProjects: cfgEnv.UnitKeyProjects, live: o.liveProjects}, o.trustedOrigins, fetchers{kits: o.kitFetcher, config: cfgFetcher}, cfgEnv, o.branches, o.draftBuilds, creds, log)
 	return mux, o
 }

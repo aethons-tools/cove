@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"testing"
 
@@ -96,13 +95,17 @@ func TestBooksSwitchCommand(t *testing.T) {
 func TestBooksPutBookCommand(t *testing.T) {
 	url, mem, id, seen := booksAdminFixture(t, false)
 	code, out, errs := runJam("books", "put-book", "--project", "acme", "--admin-url", url,
-		"--folder", "help", "--name", "help", "--title", "Help", "--label", "help/", "--internal-areas", "ops, hr,")
+		"--folder", "help", "--name", "help", "--title", "Help", "--label", "help/")
 	if code != 0 {
 		t.Fatalf("put-book: code=%d out=%q err=%q", code, out, errs)
 	}
 	got, err := mem.TreeBooks(context.Background(), id)
-	if err != nil || len(got) != 1 || got[0].Title != "Help" || got[0].Label != "help/" || !slices.Equal(got[0].InternalAreas, []string{"ops", "hr"}) {
+	if err != nil || len(got) != 1 || got[0].Title != "Help" || got[0].Label != "help/" {
 		t.Fatalf("stored %+v, %v", got, err)
+	}
+	// Team-only pages are marked on the page: the flag is gone.
+	if code, _, _ := runJam("books", "put-book", "--project", "acme", "--admin-url", url, "--folder", "help", "--internal-areas", "ops"); code != 2 {
+		t.Errorf("--internal-areas: code=%d, want 2", code)
 	}
 	code, _, errs = runJam("books", "put-book", "--project", "acme", "--admin-url", url, "--folder", "help", "--public")
 	if code != 0 {

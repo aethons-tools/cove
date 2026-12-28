@@ -139,10 +139,17 @@ var (
 	bareKey   = regexp.MustCompile(`^#([0-9]+)$`)
 )
 
-// number resolves a ticket or a pull request. A GitHub number (#N or
-// owner/name#N) is whichever GitHub says it is (number's issue); a Linear or
-// GitLab key is a ticket on the project's tracker.
+// number resolves a ticket or a pull request. In a cut-over project (the
+// map's Unit), a ticket is a unit of the project in Jam's own records, by
+// its key; else a GitHub number (#N or owner/name#N) is whichever GitHub
+// says it is (number's issue), and a Linear or GitLab key is a ticket on
+// the project's tracker.
 func (msg *message) number(ctx context.Context, ref Ref) (string, error) {
+	if ref.Kind == KindTicket && msg.m.Unit != nil {
+		if p, ok := msg.m.Unit(ref.Key); ok {
+			return p, nil
+		}
+	}
 	t := msg.m.Tracker
 	if repo, n, ok := msg.githubNumber(ref.Key); ok {
 		is, err := msg.issue(ctx, repo, n)
@@ -432,14 +439,6 @@ func (r *Resolver) commitOf(ctx context.Context, repo Repo, ref string) (string,
 // page resolves a book page's path on the project's book site: the page in
 // the one book whose index has it ("" in none or in two).
 func (msg *message) page(ctx context.Context, key string) (string, error) {
-	if msg.m.Pages != nil {
-		if u, ok := msg.m.Pages(key); ok {
-			return u, nil
-		}
-		if msg.m.DocsSite == "" {
-			return "", errNotFound
-		}
-	}
 	site := strings.TrimRight(msg.m.DocsSite, "/")
 	stem, ext := pageStem(key)
 	if site == "" || ext == "" || !cleanPath(key) {

@@ -24,6 +24,11 @@ import (
 // tracker adapter only for the comments of a unit it raises. A claim and a
 // raise failure are events on the unit, which the adapter pushes to the
 // tracker.
+//
+// A project whose block names no tracker (UnitsConfig.Tracker "") is one
+// cut over to work items of Jam's own (spec COV-1005): it raises the units
+// in todo and the autonomous lane, and builds the brief from the unit's
+// work log, not its issue's comments (requisitioner.md, "The brief").
 type Units struct {
 	units    jam.UnitStore
 	comments Commenter
@@ -33,14 +38,33 @@ type Units struct {
 	requests jam.RequestReader // the project's requests (nil: no request holds a unit)
 	signals  signal.Bus        // nil: the poll alone
 	briefs   SpecBriefer       // adds the unit's specs to its brief (nil: none)
+	logs     WorkLogs          // a unit's work log, for a native brief (nil: none)
+	pages    Pages             // the book pages a unit names, for a native brief (nil: each by its id)
 	log      *slog.Logger
 	now      func() time.Time // the clock (a test's fake)
 	settle   time.Duration    // how long a burst of unit signals gathers; 0: unitSignalSettle
+
+	passMu sync.Mutex // held by each pass
 
 	mu         sync.Mutex
 	cfg        UnitsConfig
 	lastPoll   time.Time // when the last pass started; zero before the first
 	lastResult string    // "ok", or why the last pass failed
+	held       bool      // its project's cutover holds it: a pass raises nothing
+}
+
+// Hold holds the Requisitioner (held) or releases it: while held, a pass
+// claims and raises nothing; sessions already raised go on. Holding waits
+// for a pass under way to end, so once it returns no new claim is made
+// (work-cutover.md, the apply's step 1).
+func (u *Units) Hold(held bool) {
+	u.mu.Lock()
+	u.held = held
+	u.mu.Unlock()
+	if held {
+		u.passMu.Lock()
+		u.passMu.Unlock() //nolint:staticcheck // waits out the pass under way
+	}
 }
 
 // SpecBriefer answers the part of a ticket session's brief that holds the
@@ -56,6 +80,43 @@ func (u *Units) SetBriefs(b SpecBriefer) {
 	u.briefs = b
 }
 
+// WorkLogs reads a unit's work log, for a native project's ticket session's
+// brief.
+type WorkLogs interface {
+	// Recent is the last n entries of u's work log, oldest first (none
+	// when it has no log).
+	Recent(u jam.UnitState, n int) []LogEntry
+}
+
+// LogEntry is one work log entry as a brief shows it.
+type LogEntry struct {
+	Author string // its author, as people name them
+	At     time.Time
+	Body   string
+}
+
+// SetLogs has the Requisitioner read a native unit's brief's work log
+// entries through l.
+func (u *Units) SetLogs(l WorkLogs) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.logs = l
+}
+
+// Pages reads the book pages a unit names, for a native project's ticket
+// session's brief (satisfied by jam.BookPages).
+type Pages interface {
+	UnitPages(ctx context.Context, project string, ids []string) ([]jam.UnitPage, error)
+}
+
+// SetPages has the Requisitioner name a native unit's brief's pages by
+// their titles, read through p.
+func (u *Units) SetPages(p Pages) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.pages = p
+}
+
 // Commenter reads an issue's comments, for a ticket session's brief
 // (satisfied by tracker.Adapter).
 type Commenter interface {
@@ -67,8 +128,9 @@ type UnitsConfig struct {
 	Role       string   // role raised coves get (must grant anthropic + git)
 	Project    string   // the project, as a raise and the Allocator name it
 	ProjectID  ident.ID // the project, as its units name it
-	Connection string   // the block's tracker connection, as the units' refs name it
-	// Tracker is the block's tracker kind: linear, github or gitlab.
+	Connection string   // the block's tracker connection, as the units' refs name it ("" for none)
+	// Tracker is the block's tracker kind: linear, github or gitlab; ""
+	// for a block that names none, a project whose units are Jam's own.
 	Tracker string
 	// Scope is the block's tracker scope: the Linear team, the GitHub repo,
 	// or the GitLab project's path.
@@ -78,6 +140,10 @@ type UnitsConfig struct {
 	// a result <= 0 falls back to PollInterval.
 	Interval func() time.Duration
 }
+
+// native reports whether the block names no tracker: the project's units
+// are Jam's own.
+func (c UnitsConfig) native() bool { return c.Tracker == "" }
 
 // claimLostAfter is how old a claim with no live or recovering session
 // must be before a pass releases it as lost (work-unit-stream.md#events).
@@ -195,7 +261,14 @@ type unitsPass struct {
 // Pass makes one pass now: sweep → list ready → gate → dedup → cap → claim
 // → raise.
 func (u *Units) Pass(ctx context.Context) {
+	u.passMu.Lock()
+	defer u.passMu.Unlock()
 	u.mu.Lock()
+	if u.held {
+		u.lastResult = "held: its project's cutover is under way"
+		u.mu.Unlock()
+		return
+	}
 	u.lastPoll = u.now()
 	p := unitsPass{Units: u, cfg: u.cfg}
 	if u.requests != nil {
@@ -217,7 +290,7 @@ func (p unitsPass) run(ctx context.Context) {
 	p.sweep(ctx, live)
 	busy := p.busyUnits(live)
 	for _, unit := range p.ready(ctx) {
-		if !unit.Dispatch {
+		if !p.cfg.native() && !unit.Dispatch {
 			continue // not tagged for dispatch — never claimed, counted, or raised
 		}
 		if unit.Claim != nil || busy[unit.ID] {
@@ -250,19 +323,25 @@ func (p unitsPass) run(ctx context.Context) {
 	}
 }
 
-// ready lists the project's ready units on the block's connection and in
-// its scope, whose blockers are all satisfied, that aren't held, and whose
-// parent unit's request, if it has one, isn't draft or proposed, in
-// priority order: urgent to low, then none, the oldest issue first within
-// a priority.
+// ready lists the project's ready units whose blockers are all satisfied,
+// that aren't held, and that no draft or proposed spec holds, in priority
+// order: urgent to low, then none, the oldest first within a priority. A
+// tracker project's ready units are those in ready on the block's
+// connection and in its scope; a native project's, those in todo and the
+// autonomous lane.
 func (p unitsPass) ready(ctx context.Context) []jam.UnitState {
 	no := false
-	units := p.units.List(jam.UnitFilter{
+	f := jam.UnitFilter{
 		Project: p.cfg.ProjectID, Connection: p.cfg.Connection, Statuses: []jam.UnitStatus{jam.UnitReady},
 		Reference: &no, Gone: &no,
-	})
+	}
+	if p.cfg.native() {
+		lane := jam.LaneAutonomous
+		f.Connection, f.Statuses, f.Lane = "", []jam.UnitStatus{jam.UnitTodo}, &lane
+	}
+	units := p.units.List(f)
 	units = slices.DeleteFunc(units, func(s jam.UnitState) bool {
-		return s.Held || !p.inScope(s.Ref.Key) || !p.unblocked(s) || !p.approved(ctx, s)
+		return s.Held || !p.cfg.native() && !p.inScope(s.Ref.Key) || !p.unblocked(s) || !p.approved(ctx, s)
 	})
 	slices.SortStableFunc(units, func(a, b jam.UnitState) int {
 		return cmp.Or(cmp.Compare(priorityRank(a.Priority), priorityRank(b.Priority)), a.Created.Compare(b.Created))
@@ -290,11 +369,12 @@ func (p unitsPass) inScope(key string) bool {
 }
 
 // unblocked reports whether every blocker of s is satisfied: done, or
-// canceled on GitHub and GitLab, where any closed issue satisfies.
+// canceled on GitHub and GitLab, where any closed issue satisfies; in a
+// native project, only done.
 func (p unitsPass) unblocked(s jam.UnitState) bool {
 	for _, id := range s.Blockers {
 		b, ok := p.units.Unit(id)
-		if !ok || !jam.BlockerSatisfied(b, p.cfg.Tracker != "linear") {
+		if !ok || !jam.BlockerSatisfied(b, !p.cfg.native() && p.cfg.Tracker != "linear") {
 			return false
 		}
 	}
@@ -310,7 +390,7 @@ func (p unitsPass) approved(ctx context.Context, s jam.UnitState) bool {
 	}
 	_, held, err := jam.HoldingSpec(ctx, p.units, p.specs, s)
 	if err != nil {
-		p.log.Warn("requisitioner: reading a unit's spec failed; holding it", "unit", s.Ref.Key, "err", err.Error())
+		p.log.Warn("requisitioner: reading a unit's spec failed; holding it", "unit", s.Key(), "err", err.Error())
 		return false
 	}
 	return !held
@@ -330,13 +410,18 @@ func (p unitsPass) liveSessions() map[ident.ID]jam.Instance {
 
 // busyUnits are the units a live or recovering session is on: by its
 // UnitID, or, for a session without one (raised before units, or by hand),
-// by the unit its key names on the block's connection.
+// by the unit its key names: on the block's connection, or, in a native
+// project, by the unit's key.
 func (p unitsPass) busyUnits(live map[ident.ID]jam.Instance) map[ident.ID]bool {
 	busy := map[ident.ID]bool{}
 	for _, inst := range live {
 		switch {
 		case inst.UnitID != "":
 			busy[inst.UnitID] = true
+		case inst.Unit != "" && p.cfg.native():
+			if s, ok := p.units.UnitByKey(inst.Unit); ok {
+				busy[s.ID] = true
+			}
 		case inst.Unit != "":
 			if s, ok := p.units.UnitByRef(p.cfg.Connection, inst.Unit); ok {
 				busy[s.ID] = true
@@ -377,7 +462,7 @@ func (p unitsPass) sweep(ctx context.Context, live map[ident.ID]jam.Instance) {
 // it, then raises the session. It reports whether the session was raised;
 // on a raise failure it appends raise.failed.
 func (p unitsPass) raise(ctx context.Context, unit jam.UnitState, session ident.ID) bool {
-	key := unit.Ref.Key
+	key := p.key(unit)
 	claim := jam.NewUnitEvent(jam.UnitSourceJam, p.now(), jam.UnitClaimedData{Session: session, Role: p.cfg.Role})
 	if _, err := p.units.AppendAt(ctx, unit.ID, unit.Seq, claim); err != nil {
 		if errors.Is(err, jam.ErrUnitMoved) {
@@ -400,18 +485,31 @@ func (p unitsPass) raise(ctx context.Context, unit jam.UnitState, session ident.
 	return false
 }
 
+// key is unit's ticket key: its issue's on a tracker project, else its own.
+func (p unitsPass) key(unit jam.UnitState) string {
+	if !p.cfg.native() && unit.Ref != nil {
+		return unit.Ref.Key
+	}
+	return unit.Key()
+}
+
 // raiseClaimed builds the brief for unit and raises session on it.
 func (p unitsPass) raiseClaimed(ctx context.Context, unit jam.UnitState, session ident.ID) error {
-	key := unit.Ref.Key
-	comments, err := p.comments.Comments(ctx, key)
-	if err != nil {
-		return fmt.Errorf("comments: %w", err)
-	}
-	iss := scheduler.Issue{ID: unit.Ref.Issue, Identifier: key, Title: unit.Title, URL: unit.URL, Description: unit.Body, Class: unit.Class, DispatchLabeled: true}
-	prompt := scheduler.AssembleBrief(iss, comments) + "\n\n"
+	key := p.key(unit)
 	p.mu.Lock()
-	briefs := p.briefs
+	briefs, logs := p.briefs, p.logs
 	p.mu.Unlock()
+	var prompt string
+	if p.cfg.native() {
+		prompt = p.nativeBrief(ctx, unit, logs) + "\n\n"
+	} else {
+		comments, err := p.comments.Comments(ctx, key)
+		if err != nil {
+			return fmt.Errorf("comments: %w", err)
+		}
+		iss := scheduler.Issue{ID: unit.Ref.Issue, Identifier: key, Title: unit.Title, URL: unit.URL, Description: unit.Body, Class: unit.Class, DispatchLabeled: true}
+		prompt = scheduler.AssembleBrief(iss, comments) + "\n\n"
+	}
 	if briefs != nil {
 		if sec, err := briefs.SpecBrief(ctx, unit); err != nil {
 			p.log.Warn("requisitioner: the spec brief failed; left out", "issue", key, "error", err.Error())
@@ -420,7 +518,7 @@ func (p unitsPass) raiseClaimed(ctx context.Context, unit jam.UnitState, session
 		}
 	}
 	prompt += fmt.Sprintf(logHistory, key) + "\n\n" + turnEndProtocol
-	_, _, _, err = p.raiser.Raise(ctx, jam.RaiseSpec{
+	_, _, _, err := p.raiser.Raise(ctx, jam.RaiseSpec{
 		ActorID: string(session), Role: p.cfg.Role, Project: p.cfg.Project, Unit: key, UnitID: unit.ID,
 		UnitTitle: unit.Title, UnitURL: unit.URL, Mission: unit.Title, Prompt: prompt,
 	})

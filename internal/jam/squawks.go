@@ -76,6 +76,8 @@ type SquawksHandler struct {
 	quiet QuietNotes   // nil: no triage notes
 	// books serves /squawks/books/ (SetBooks); nil: off.
 	books *BooksRoutes
+	// work serves /squawks/work (SetWork); nil: off.
+	work SessionWork
 	// events and totals serve the observe routes (SetObserve); nil: off.
 	events sessionevents.Store
 	totals *sessionevents.TotalsCache
@@ -103,6 +105,17 @@ type BooksRoutes struct {
 
 // SetBooks turns on the books' routes.
 func (h *SquawksHandler) SetBooks(b *BooksRoutes) { h.books = b }
+
+// SessionWork serves the unit tools' routes for a session
+// (the architecture book's work-units.md, "Writes"): /squawks/work{rest} for
+// inst, in its project p. userui.SessionWork implements it, answering a unit
+// as the Jam app's work API does.
+type SessionWork interface {
+	ServeWork(w http.ResponseWriter, r *http.Request, inst Instance, p Project, rest string)
+}
+
+// SetWork turns on the unit tools' routes.
+func (h *SquawksHandler) SetWork(wk SessionWork) { h.work = wk }
 
 // SetAttachments turns on uploads, attachment sends and downloads.
 func (h *SquawksHandler) SetAttachments(a *Attachments) { h.att = a }
@@ -160,6 +173,13 @@ func (h *SquawksHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// commit, or uploads still reaches the books.
 	if rest, ok := strings.CutPrefix(r.URL.Path, "/squawks/books/"); ok {
 		h.booksRoute(w, r, inst, "/"+rest)
+		return
+	}
+
+	// The unit tools (/squawks/work and /squawks/work/{key}...), ahead of
+	// the suffix routes below, so a key never reaches them.
+	if rest, ok := strings.CutPrefix(r.URL.Path, "/squawks/work"); ok && (rest == "" || strings.HasPrefix(rest, "/")) {
+		h.workRoute(w, r, inst, rest)
 		return
 	}
 
@@ -248,6 +268,20 @@ func (h *SquawksHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		h.handleGet(w, r, actor, inst)
 	}
+}
+
+// workRoute serves /squawks/work{rest} for inst's project.
+func (h *SquawksHandler) workRoute(w http.ResponseWriter, r *http.Request, inst Instance, rest string) {
+	if h.work == nil {
+		http.Error(w, "units of work aren't kept on this jam", http.StatusServiceUnavailable)
+		return
+	}
+	p, ok := h.store.GetProject(orDefaultProject(inst.Project))
+	if !ok {
+		http.Error(w, "no such project", http.StatusNotFound)
+		return
+	}
+	h.work.ServeWork(w, r, inst, p, rest)
 }
 
 // booksRoute serves /squawks/books{rest} for inst's project
@@ -452,6 +486,16 @@ func (h *SquawksHandler) sessionTracker(inst Instance) (ident.ID, bool) {
 	return c.ID, ok
 }
 
+// ownJamUnit is inst's unit when it is a unit of Jam's own (a cut-over
+// project's).
+func (h *SquawksHandler) ownJamUnit(inst Instance) (UnitState, bool) {
+	if h.ic == nil {
+		return UnitState{}, false
+	}
+	u, ok := h.ic.unitOf(inst)
+	return u, ok && u.Own()
+}
+
 func (h *SquawksHandler) handleTargets(w http.ResponseWriter, r *http.Request, actor Actor, inst Instance) {
 	targets := ListTargets(h.store, actor, h.now())
 	out := make([]targetOut, 0, len(targets)+2)
@@ -462,11 +506,14 @@ func (h *SquawksHandler) handleTargets(w http.ResponseWriter, r *http.Request, a
 			out = append(out, targetOut{Target: t, Kind: kind, Name: name})
 		}
 	}
-	// What a session may always message: its own unit's log, by its key on
-	// its project's tracker (canonical on github; a Unit that is no github
-	// key has no log there), and a personal session's starter.
+	// What a session may always message: its own unit's log, by its key (a
+	// unit of Jam's own's), else by its key on its project's tracker
+	// (canonical on github; a Unit that is no github key has no log there),
+	// and a personal session's starter.
 	unit, onTicket := inst.Unit, inst.Unit != ""
-	if id, ok := h.sessionTracker(inst); ok {
+	if u, ok := h.ownJamUnit(inst); ok {
+		unit = u.Key()
+	} else if id, ok := h.sessionTracker(inst); ok {
 		unit, onTicket = TicketUnit(h.store, id, inst.Unit)
 	}
 	if onTicket {
@@ -625,6 +672,9 @@ func (h *SquawksHandler) ownWorkLog(ctx context.Context, inst Instance, channel 
 	key, isWork := strings.CutPrefix(channel, "work:")
 	if !isWork {
 		return Channel{}, false
+	}
+	if u, ok := h.ic.jamUnit(log.ProjectID, key); ok {
+		return log, u.Log == log.ID
 	}
 	conn, ok := h.ic.tracker(log.ProjectID)
 	if !ok {

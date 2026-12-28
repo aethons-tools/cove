@@ -109,8 +109,14 @@ func (s *BooksSwitch) Switch(ctx context.Context, project string, apply bool) (T
 		return rep, err
 	}
 	rep.Switched = true
+	if _, err := giveNavIDs(ctx, s.Trees, id); err != nil {
+		s.log().Error("books switch: giving nav entries ids failed; the next start gives them", "project", project, "error", err.Error())
+	}
 	if err := s.Trees.SetTreeCheck(ctx, id, findings, states); err != nil {
 		s.log().Error("books switch: storing Check failed", "project", project, "error", err.Error())
+	}
+	if _, err := mapGlobsToIDs(ctx, s.Trees, s.Books, id); err != nil {
+		s.log().Error("books switch: turning the map's globs into ids failed; the next start does", "project", project, "error", err.Error())
 	}
 	if s.Bus != nil {
 		now := time.Now()

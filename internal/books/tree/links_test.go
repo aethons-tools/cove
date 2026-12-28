@@ -213,3 +213,95 @@ func TestPagesResolverPage(t *testing.T) {
 		}
 	}
 }
+
+// A book page's Markdown reads its links and images from its book, not its
+// path (books-tree.md, "Links"): Markdown to tree to Markdown keeps book-root
+// image paths and page: links, and a relative .md link is dead.
+func TestBookPageLinksRoundTrip(t *testing.T) {
+	ids := &Counter{}
+	other, _ := FromMarkdown("help", "other.md", "# Other\n\n## Part\n", ids, nil)
+	part := other.Doc.Content[1].ID()
+	tests := []struct {
+		name, md, href, src string
+		dead                bool
+	}{
+		{name: "book-root image", md: "![A](images/x.png)\n", src: "images/x.png"},
+		{name: "book-root image in a folder", md: "![A](concepts/pics/y.png \"T\")\n", src: "concepts/pics/y.png"},
+		{name: "dead .md link", md: "See [x](x.md).\n", href: "x.md", dead: true},
+		{name: "dead .md link to its own path", md: "See [me](page.md#top).\n", href: "page.md#top", dead: true},
+		{name: "page link", md: "See [o](page:" + other.ID + ").\n", href: "page:" + other.ID},
+		{name: "page and node link", md: "See [o](page:" + other.ID + "#" + part + ").\n", href: "page:" + other.ID + "#" + part},
+		{name: "file link", md: "Get [it](files/guide.pdf).\n", href: "files/guide.pdf"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p, probs := FromMarkdown("help", "concepts/deep/page.md", tt.md, ids, nil)
+			for _, pr := range probs {
+				t.Errorf("FromMarkdown: %+v", pr)
+			}
+			probs = ResolveLinks(p, IDLinks(Pages{p.ID: p, other.ID: other}))
+			if dead := len(probs) == 1 && probs[0].Code == "dead-link" && probs[0].Level == "info"; dead != tt.dead || (!tt.dead && len(probs) > 0) {
+				t.Errorf("ResolveLinks problems = %+v; want a dead-link info: %v", probs, tt.dead)
+			}
+			if tt.src != "" {
+				if got := p.Doc.Content[0].AttrString("src"); got != tt.src {
+					t.Errorf("src = %q; want %q", got, tt.src)
+				}
+			} else if got := lastLink(t, p)["href"]; got != tt.href {
+				t.Errorf("href = %v; want %q", got, tt.href)
+			}
+			if got := ToMarkdown(p, MarkdownOptions{}); got != tt.md {
+				t.Errorf("ToMarkdown = %q; want %q", got, tt.md)
+			}
+		})
+	}
+}
+
+// A same-page #slug resolves to the page's node, and is written back as #slug.
+func TestBookPageSlugLinkRoundTrip(t *testing.T) {
+	md := "# T\n\n## Part two\n\nSee [it](#part-two).\n"
+	p, _ := FromMarkdown("help", "a/b.md", md, &Counter{}, nil)
+	if probs := ResolveLinks(p, IDLinks(Pages{p.ID: p})); len(probs) > 0 {
+		t.Errorf("ResolveLinks: %+v", probs)
+	}
+	if got, want := lastLink(t, p)["href"], "page:"+p.ID+"#"+p.Doc.Content[1].ID(); got != want {
+		t.Errorf("href = %v; want %q", got, want)
+	}
+	if got := ToMarkdown(p, MarkdownOptions{}); got != md {
+		t.Errorf("ToMarkdown = %q; want %q", got, md)
+	}
+}
+
+// A file of a project's old Markdown books reads its images from its own
+// directory, and RelativeToFile writes them back there.
+func TestMarkdownFileImageRoundTrip(t *testing.T) {
+	md := "![A](../images/x.png)\n"
+	p, probs := FromMarkdownFile("help", "concepts/page.md", md, &Counter{})
+	if len(probs) > 0 {
+		t.Fatalf("FromMarkdownFile: %+v", probs)
+	}
+	if got := p.Doc.Content[0].AttrString("src"); got != "images/x.png" {
+		t.Errorf("src = %q; want images/x.png", got)
+	}
+	if got := ToMarkdown(p, MarkdownOptions{RelativeToFile: true}); got != md {
+		t.Errorf("ToMarkdown = %q; want %q", got, md)
+	}
+	if got := ToMarkdown(p, MarkdownOptions{}); got != "![A](images/x.png)\n" {
+		t.Errorf("ToMarkdown from the book's root = %q", got)
+	}
+	if probs := RoundTrip(md, p, nil, MarkdownOptions{RelativeToFile: true}); len(probs) > 0 {
+		t.Errorf("RoundTrip: %+v", probs)
+	}
+	if _, probs := FromMarkdown("help", "concepts/page.md", md, &Counter{}, nil); len(probs) != 1 || probs[0].Code != "unsupported-markdown" {
+		t.Errorf("a book page's ../ image: %+v; want it to leave its book", probs)
+	}
+}
+
+// On a book page, an image's relative src is read from the book's root, so a
+// leading .. leaves the book even when it climbs back in.
+func TestBookPageImageLeavingTheBook(t *testing.T) {
+	p, probs := FromMarkdown("help", "a.md", "![A](../help/img/a.png)\n", &Counter{}, nil)
+	if len(probs) != 1 || probs[0].Code != "unsupported-markdown" || p.Doc.Content[0].Type != TypeHTMLBlock {
+		t.Errorf("image: %+v; want unsupported-markdown", probs)
+	}
+}

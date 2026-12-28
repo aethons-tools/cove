@@ -21,7 +21,8 @@ func (ic *Intercom) SetUnits(units UnitStore) { ic.units = units }
 func (ic *Intercom) Units() UnitStore { return ic.units }
 
 // unitOf is the unit inst works on: by its UnitID, or, when it has none, by
-// its project's tracker connection and its ticket key. ok=false when the
+// its ticket key: a unit of Jam's own's in its project (ownUnitByKey), else
+// by its project's tracker connection. ok=false when the
 // intercom has no units, or inst no unit.
 func (ic *Intercom) unitOf(inst Instance) (UnitState, bool) {
 	if ic.units == nil {
@@ -36,6 +37,9 @@ func (ic *Intercom) unitOf(inst Instance) (UnitState, bool) {
 	p, ok := ic.store.GetProject(orDefaultProject(inst.Project))
 	if !ok {
 		return UnitState{}, false
+	}
+	if u, ok := ic.jamUnit(p.ID, inst.Unit); ok {
+		return u, true
 	}
 	conn, ok := ic.tracker(p.ID)
 	if !ok {
@@ -146,7 +150,7 @@ func (ic *Intercom) lastStatusEvent(u UnitState) (UnitEvent, bool) {
 // and its status isn't one of Jam's own moves coming back.
 func setsStatus(s UnitState, ev UnitEvent) bool {
 	switch d := ev.Data.(type) {
-	case UnitCreatedData, UnitClaimedData, RaiseFailedData, UnitReportedData, UnitBlockedData:
+	case UnitCreatedData, UnitCutoverData, StatusMovedData, UnitClaimedData, RaiseFailedData, UnitReportedData, UnitBlockedData:
 		return true
 	case IssueObservedData:
 		if d.Status == nil || d.Updated.Before(s.Updated) {

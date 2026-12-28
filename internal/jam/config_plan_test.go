@@ -1256,3 +1256,87 @@ func TestPlanProjectRepoPublish(t *testing.T) {
 		}
 	}
 }
+
+// A project's work.key-prefix: planned, exported back as written, minted
+// with, and cleared by a block with none.
+func TestPlanProjectWork(t *testing.T) {
+	files := map[string]string{"projects/app/project.yml": "kind: project\nversion: 1\nwork:\n  key-prefix: ' APP '\n"}
+	st := NewMemStore()
+	applyPlan(t, st, planOn(t, st, treeOf(t, files)))
+	p, _ := st.GetProject("app")
+	if p.Work.KeyPrefix != "APP" {
+		t.Fatalf("work = %+v", p.Work)
+	}
+	exp, err := ExportConfigTree(st.ExportConfig(), nil, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := exp.Files["projects/app/project.yml"]; !strings.Contains(got, "work:\n  key-prefix: APP\n") {
+		t.Fatalf("exported:\n%s", got)
+	}
+	if again := planOn(t, st, exportTree(t, exp)); len(again.Refusals) > 0 || again.Counts()[ConfigUnchanged] != len(again.Ops) {
+		t.Fatalf("re-plan of the export: %+v", again)
+	}
+	units := NewMemUnitStore(nil, nil)
+	units.KeyPrefixes(ProjectKeyPrefixes(st))
+	if u, err := units.Create(context.Background(), p.ID, UnitFields{Title: "First"}, "user:ann"); err != nil || u.UnitKey != "APP-1" {
+		t.Fatalf("Create = %+v, %v; want APP-1", u, err)
+	}
+	files["projects/app/project.yml"] = "kind: project\nversion: 1\nwork: {}\n"
+	applyPlan(t, st, planOn(t, st, treeOf(t, files)))
+	if p, _ := st.GetProject("app"); p.Work.KeyPrefix != "" {
+		t.Fatalf("cleared work = %+v", p.Work)
+	}
+}
+
+func TestPlanProjectWorkRefusals(t *testing.T) {
+	for _, tc := range []struct{ work, want string }{
+		{"work: {key-prefix: cov}", `projects/app/project.yml: work.key-prefix: "cov" isn't 1 to 10 capital letters or digits, starting with a letter`},
+		{"work: {key-prefix: 1COV}", `work.key-prefix: "1COV" isn't`},
+		{"work: {key-prefix: ABCDEFGHIJK}", `work.key-prefix: "ABCDEFGHIJK" isn't`},
+		{"work: {key-prefix: CO-V}", `work.key-prefix: "CO-V" isn't`},
+		{"work: {key-prefix: COV, next: 3}", `unknown field "next"`},
+		{"work: {key-prefix: WEB}", "projects/web/project.yml: work.key-prefix: project app has key prefix WEB"},
+	} {
+		files := map[string]string{
+			"projects/app/project.yml": "kind: project\nversion: 1\n" + tc.work + "\n",
+			"projects/web/project.yml": "kind: project\nversion: 1\nwork: {key-prefix: WEB}\n",
+		}
+		p := planOn(t, NewMemStore(), treeOf(t, files))
+		if !slices.ContainsFunc(p.Refusals, func(r string) bool { return strings.Contains(r, tc.want) }) {
+			t.Errorf("%s: refusals %v, want %q", tc.work, p.Refusals, tc.want)
+		}
+	}
+}
+
+// The plan refuses a key prefix another project's units' keys have, and
+// keeps one the project's own units have.
+func TestPlanProjectWorkUnitKeys(t *testing.T) {
+	st := NewMemStore()
+	applyPlan(t, st, planOn(t, st, treeOf(t, map[string]string{
+		"projects/app/project.yml": "kind: project\nversion: 1\n",
+		"projects/web/project.yml": "kind: project\nversion: 1\n",
+	})))
+	web, _ := st.GetProject("web")
+	units := NewMemUnitStore(nil, nil)
+	if _, err := units.CreateRef(context.Background(), web.ID, &UnitRef{Connection: "linear", Key: "COV-7", Issue: "uuid-7"}, false); err != nil {
+		t.Fatal(err)
+	}
+	plan := func(project string) ConfigPlan {
+		files := map[string]string{
+			"projects/app/project.yml": "kind: project\nversion: 1\n",
+			"projects/web/project.yml": "kind: project\nversion: 1\n",
+		}
+		files["projects/"+project+"/project.yml"] += "work: {key-prefix: COV}\n"
+		env := allCreds
+		env.UnitKeyProjects = UnitKeyProjects(st, units)
+		return PlanConfig(ConfigPlanInput{Tree: treeOf(t, files), Snapshot: st.ExportConfig(), Env: env, Source: gitsource.Source{Repo: ConfigDirRepo}, Commit: ConfigDirCommit, Now: planNow})
+	}
+	want := "projects/app/project.yml: work.key-prefix: project web's units have keys COV-<n>"
+	if p := plan("app"); !slices.Contains(p.Refusals, want) {
+		t.Fatalf("refusals %v, want %q", p.Refusals, want)
+	}
+	if p := plan("web"); len(p.Refusals) > 0 {
+		t.Fatalf("the project's own units' prefix: refusals %v", p.Refusals)
+	}
+}

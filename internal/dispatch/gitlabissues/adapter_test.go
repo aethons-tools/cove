@@ -18,6 +18,7 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/kit"
+	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/ticketkey"
 	"github.com/aethons-tools/cove/internal/tracker"
 	"github.com/aethons-tools/cove/internal/tracker/trackertest"
@@ -84,15 +85,15 @@ func TestAdapterChangesMapsIssues(t *testing.T) {
 	}
 	want := []tracker.Issue{
 		{Key: "acme/board#1", ID: "5001", Team: "acme/board", Title: "Fix it", Body: "Red.\nBlocked by #2", URL: gl.URL() + "/acme/board/-/issues/1",
-			State: "status:in-review", Status: tracker.RoleInReview, Labels: []string{"status:in-review", "class:impl"},
+			State: "status:in-review", Status: status.RoleInReview, Labels: []string{"status:in-review", "class:impl"},
 			Blockers: []string{"acme/board#2"}, Created: t0.Add(-time.Hour), Updated: t0},
 		{Key: "acme/board#2", ID: "5002", Team: "acme/board", Title: "Base", URL: gl.URL() + "/acme/board/-/issues/2",
-			State: "closed", Status: tracker.RoleDone, Labels: []string{}, Updated: t0.Add(time.Minute), DoneAt: t0.Add(time.Minute)},
+			State: "closed", Status: status.RoleDone, Labels: []string{}, Updated: t0.Add(time.Minute), DoneAt: t0.Add(time.Minute)},
 		{Key: "acme/board#3", ID: "5003", Team: "acme/board", Title: "Idea", URL: gl.URL() + "/acme/board/-/issues/3",
-			State: "opened", Status: tracker.RoleUnmapped, Labels: []string{"bug"}, Updated: t0.Add(2 * time.Minute)},
+			State: "opened", Status: status.RoleUnmapped, Labels: []string{"bug"}, Updated: t0.Add(2 * time.Minute)},
 		// The status labels are matched in the states' order, as the board does.
 		{Key: "acme/board#4", ID: "5004", Team: "acme/board", Title: "Two labels", URL: gl.URL() + "/acme/board/-/issues/4",
-			State: "status:ready", Status: tracker.RoleReady, Labels: []string{"status:blocked", "status:ready"}, Updated: t0.Add(3 * time.Minute)},
+			State: "status:ready", Status: status.RoleReady, Labels: []string{"status:blocked", "status:ready"}, Updated: t0.Add(3 * time.Minute)},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("Changes = %q; want %q", keys(got), keys(want))
@@ -435,7 +436,7 @@ func TestAdapterSnapshot(t *testing.T) {
 	if k := keys(got); !slices.Equal(k, want) {
 		t.Errorf("Snapshot = %q; want every open issue and those closed since doneSince, %q", k, want)
 	}
-	if got[2].Status != tracker.RoleDone || !got[2].DoneAt.Equal(t0) {
+	if got[2].Status != status.RoleDone || !got[2].DoneAt.Equal(t0) {
 		t.Errorf("closed issue = %+v; want done at %v", got[2], t0)
 	}
 }
@@ -454,7 +455,7 @@ func TestAdapterIssues(t *testing.T) {
 		if k := keys(got); !slices.Equal(k, []string{"acme/board#2", "acme/board#1"}) {
 			t.Errorf("Issues(archived %v) = %q; want the readable ones, each once, moved and missing left out", archived, k)
 		}
-		if len(got) == 2 && (got[0].Status != tracker.RoleDone || got[1].Status != tracker.RoleInProgress ||
+		if len(got) == 2 && (got[0].Status != status.RoleDone || got[1].Status != status.RoleInProgress ||
 			!slices.Equal(got[1].Blockers, []string{"acme/board#2"}) || got[1].Team != "acme/board") {
 			t.Errorf("Issues = %+v; want them mapped as Changes maps them", got)
 		}
@@ -498,15 +499,15 @@ func TestAdapterComments(t *testing.T) {
 // status labels.
 func TestAdapterPushMoves(t *testing.T) {
 	for _, tc := range []struct {
-		status tracker.BoardRole
+		status status.BoardRole
 		state  string
 	}{
-		{tracker.RoleReady, "ready"},
-		{tracker.RoleInProgress, "in-progress"},
-		{tracker.RoleInReview, "in-review"},
-		{tracker.RoleNeedsInput, "needs-input"},
-		{tracker.RoleBlocked, "blocked"},
-		{tracker.RoleDone, "done"},
+		{status.RoleReady, "ready"},
+		{status.RoleInProgress, "in-progress"},
+		{status.RoleInReview, "in-review"},
+		{status.RoleNeedsInput, "needs-input"},
+		{status.RoleBlocked, "blocked"},
+		{status.RoleDone, "done"},
 	} {
 		gl := trackertest.NewGitLab(t, "acme/board", "jam-bot")
 		gl.AddIssue(trackertest.GLIssue{IID: 7, Labels: []string{"status:ready", "class:impl"}})
@@ -550,10 +551,10 @@ func TestAdapterPushRefuses(t *testing.T) {
 	a, _ := adapter(t, gl, nil)
 	for name, op := range map[string]tracker.Op{
 		"neither":          {Key: "acme/board#7"},
-		"both":             {Key: "acme/board#7", Status: tracker.RoleBlocked, Comment: "why"},
-		"canceled":         {Key: "acme/board#7", Status: tracker.RoleCanceled},
-		"unmapped":         {Key: "acme/board#7", Status: tracker.RoleUnmapped},
-		"another project":  {Key: "other/repo#7", Status: tracker.RoleBlocked},
+		"both":             {Key: "acme/board#7", Status: status.RoleBlocked, Comment: "why"},
+		"canceled":         {Key: "acme/board#7", Status: status.RoleCanceled},
+		"unmapped":         {Key: "acme/board#7", Status: status.RoleUnmapped},
+		"another project":  {Key: "other/repo#7", Status: status.RoleBlocked},
 		"not a gitlab key": {Key: "ACME-7", Comment: "hi"},
 	} {
 		if err := a.Push(context.Background(), op); err == nil {
@@ -585,7 +586,7 @@ func TestAdapterRateLimitClosesGate(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	for name, call := range map[string]func() error{
-		"Push":     func() error { return other.Push(ctx, tracker.Op{Key: "acme/board#7", Status: tracker.RoleBlocked}) },
+		"Push":     func() error { return other.Push(ctx, tracker.Op{Key: "acme/board#7", Status: status.RoleBlocked}) },
 		"Issues":   func() error { _, err := a.Issues(ctx, []string{"acme/board#7"}, false); return err },
 		"Snapshot": func() error { _, err := a.Snapshot(ctx, boardSince); return err },
 		"Comments": func() error { _, err := a.Comments(ctx, "acme/board#7"); return err },

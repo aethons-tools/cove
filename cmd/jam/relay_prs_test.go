@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aethons-tools/cove/internal/dispatch/githubissues"
+	"github.com/aethons-tools/cove/internal/codehost"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam"
@@ -123,7 +123,7 @@ func newPRKit(t *testing.T) *prKit {
 func (k *prKit) addUnit(project ident.ID, key string, log ident.ID, pr string) ident.ID {
 	k.t.Helper()
 	ctx := context.Background()
-	u, err := k.units.Create(ctx, project, &jam.UnitRef{Connection: "linear", Key: key}, false)
+	u, err := k.units.CreateRef(ctx, project, &jam.UnitRef{Connection: "linear", Key: key}, false)
 	if err != nil {
 		k.t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func (k *prKit) addUnit(project ident.ID, key string, log ident.ID, pr string) i
 // a fresh one is a restart.
 func (k *prKit) watcher() *prWatcher {
 	k.t.Helper()
-	gh, err := githubissues.NewReader(trackertest.Token, k.gh.HTTPClient())
+	gh, err := codehost.NewGitHub(trackertest.Token, k.gh.HTTPClient())
 	if err != nil {
 		k.t.Fatal(err)
 	}
@@ -346,9 +346,9 @@ type rateLimited struct {
 	calls int
 }
 
-func (r *rateLimited) PullRequest(context.Context, string, int) (githubissues.PullRequest, error) {
+func (r *rateLimited) PullRequest(context.Context, string, int) (codehost.PullRequest, error) {
 	r.calls++
-	return githubissues.PullRequest{}, &tracker.RateLimitError{Service: tracker.KindGitHub, RetryAfter: time.Hour}
+	return codehost.PullRequest{}, &tracker.RateLimitError{Service: tracker.KindGitHub, RetryAfter: time.Hour}
 }
 
 // A rate limit closes the connection's gate, which every caller on it
@@ -457,7 +457,7 @@ type countingReader struct {
 	reads map[string]int
 }
 
-func (r *countingReader) PullRequest(ctx context.Context, repo string, n int) (githubissues.PullRequest, error) {
+func (r *countingReader) PullRequest(ctx context.Context, repo string, n int) (codehost.PullRequest, error) {
 	r.mu.Lock()
 	if r.reads == nil {
 		r.reads = map[string]int{}
@@ -519,7 +519,7 @@ type limitingReader struct {
 	read chan struct{}
 }
 
-func (r *limitingReader) PullRequest(ctx context.Context, repo string, n int) (githubissues.PullRequest, error) {
+func (r *limitingReader) PullRequest(ctx context.Context, repo string, n int) (codehost.PullRequest, error) {
 	first := false
 	r.once.Do(func() {
 		first = true

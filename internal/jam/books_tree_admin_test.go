@@ -101,7 +101,7 @@ func TestAdminPutBook(t *testing.T) {
 	}
 
 	var got books.TreeBook
-	full := BookPut{Name: s("help"), Title: s("Help"), Label: s("help/"), InternalAreas: &[]string{"ops"},
+	full := BookPut{Name: s("help"), Title: s("Help"), Label: s("help/"),
 		Nav: &[]books.NavEntry{{Title: "Start", URL: "https://example.com/"}}}
 	if code := adminCall(t, "PUT", url, full, &got); code != 200 || got.Title != "Help" {
 		t.Fatalf("create: %d %+v", code, got)
@@ -109,11 +109,27 @@ func TestAdminPutBook(t *testing.T) {
 	if m, _ := b.Model(t.Context(), mustProjectID(t, store)); m != books.ModelTree {
 		t.Fatalf("model %q, want tree", m)
 	}
+	if len(got.Nav) != 1 || got.Nav[0].ID == "" {
+		t.Fatalf("a new book's nav = %+v; want its entry given an id", got.Nav)
+	}
+	navID := got.Nav[0].ID
+	dup := BookPut{Nav: &[]books.NavEntry{{ID: navID, Title: "A"}, {ID: navID, Title: "B"}}}
+	if code := adminCall(t, "PUT", url, dup, nil); code != 422 {
+		t.Fatalf("two nav entries with one id: %d, want 422", code)
+	}
+	if code := adminCall(t, "PUT", url, BookPut{Nav: &[]books.NavEntry{{ID: "n500", Title: "A"}}}, nil); code != 422 {
+		t.Fatalf("an id Jam didn't give: %d, want 422", code)
+	}
 	if code := adminCall(t, "PUT", url, BookPut{Public: &yes}, &got); code != 200 {
 		t.Fatalf("public: %d", code)
 	}
-	if !got.Public || got.Name != "help" || got.Title != "Help" || got.Label != "help/" || len(got.Nav) != 1 || len(got.InternalAreas) != 1 {
+	if !got.Public || got.Name != "help" || got.Title != "Help" || got.Label != "help/" || len(got.Nav) != 1 || got.Nav[0].ID != navID {
 		t.Fatalf("a public-only put changed other settings: %+v", got)
+	}
+	for _, body := range []map[string]any{{"internalAreas": []string{"ops"}}, {"INTERNALAREAS": []string{}}} {
+		if code := adminCall(t, "PUT", url, body, nil); code != 400 {
+			t.Errorf("%v = %d, want 400: internalAreas is gone", body, code)
+		}
 	}
 	if code := adminCall(t, "PUT", ts.URL+"/admin/books/acme/books/new", BookPut{Name: s("new")}, nil); code != 422 {
 		t.Fatalf("new book with no title: %d, want 422", code)

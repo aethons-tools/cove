@@ -100,10 +100,12 @@ type WorkRow struct {
 // (the architecture book's work-units.md).
 type WorkUnit struct {
 	ID       string `json:"id"`                              // the unit's wrk_ id; "" = not in the units store yet
-	Key      string `json:"key"`                             // the issue key; a native unit's id
-	Title    string `json:"title"`                           // the issue title; "" = not known
-	URL      string `json:"url"`                             // the issue's page on the tracker; "" = not known
-	Log      string `json:"log"`                             // the work log's channel id
+	Key      string `json:"key"`                             // its key, else the issue key, else its id
+	Title    string `json:"title"`                           // its title; "" = not known
+	Body     string `json:"body"`                            // its body (Markdown); "" = none
+	URL      string `json:"url"`                             // the issue's page on the tracker backing it; "" = none, or not known
+	Log      string `json:"log"`                             // the work log's channel id; "" = none yet
+	Project  string `json:"project"`                         // its project's name; "" = not known
 	ShortLog string `json:"short_log,omitempty" short:"Log"` // the short id of log (absent = none)
 	// State is the unit's state as last reported: in-progress, in-review,
 	// needs-input, blocked or done; "" = none reported.
@@ -115,15 +117,56 @@ type WorkUnit struct {
 	// Gone is why its issue can't be read in scope: deleted, out-of-scope or
 	// unreadable; "" = it can.
 	Gone string `json:"gone"`
+	// Own is whether it is Jam's own, which Edit and the status menu change;
+	// false = its tracker backs it, before its project's cutover.
+	Own      bool     `json:"own"`
+	Priority int      `json:"priority"` // 1 (urgent) to 4 (low); 0 = none
+	Labels   []string `json:"labels"`
+	Owner    string   `json:"owner"` // user:<name> or session:<name>; "" = none
+	Lane     string   `json:"lane"`  // autonomous | attended; "" = none
+	// Parent is the unit it is under; absent = none.
+	Parent *WorkRef `json:"parent,omitempty"`
+	// Blockers are the units that block it, in its order.
+	Blockers []WorkRef `json:"blockers"`
+	// Children are the units whose parent it is, oldest first.
+	Children []WorkRef `json:"children"`
+	// Imported is the tracker issue it came from at its project's cutover;
+	// absent = created in Jam, or still backed by its tracker.
+	Imported *WorkImported `json:"imported,omitempty"`
 	// Workers is every session that has been its worker, in the order they
 	// started.
 	Workers []UnitWorker `json:"workers"`
 	// PullRequests is the pull requests reported for it, in the order first
 	// reported.
 	PullRequests []UnitPR `json:"pullRequests"`
+	// Pages is the book pages the unit names, in its order (never null).
+	Pages []WorkPage `json:"pages"`
 	// Spec is the unit's spec, its change to the project's books
 	// (the architecture book's specs.md); absent = none.
 	Spec *WorkSpec `json:"spec,omitempty"`
+	// Seq is the unit's last event's seq: an edit's seq (WorkEdit.Seq).
+	Seq int64 `json:"seq"`
+}
+
+// WorkPage is a book page a unit names
+// (the architecture book's work-unit-stream.md#the-state).
+type WorkPage struct {
+	ID    string `json:"id"`    // the page's id
+	Title string `json:"title"` // its title; "" = no page has the id, or it has none
+	URL   string `json:"url"`   // its route in the Books view; "" = no page has the id
+}
+
+// WorkRef is another unit, as a unit's page names it.
+type WorkRef struct {
+	Key    string `json:"key"`
+	Title  string `json:"title"`  // "" = not known
+	Status string `json:"status"` // "" = not known
+}
+
+// WorkImported is the tracker issue a unit came from.
+type WorkImported struct {
+	Key string `json:"key"`
+	URL string `json:"url"` // "" = not known
 }
 
 // WorkSpec is a unit's spec, as its page shows it.
@@ -173,6 +216,81 @@ type UnitCI struct {
 	Failed    []string  `json:"failed"` // the checks, statuses or jobs that failed
 	Link      string    `json:"link"`   // the checks page, or the pipeline; "" = none
 	ChangedAt time.Time `json:"changedAt"`
+}
+
+// WorkCreate is POST /app/user/api/projects/{project}/work (item_create):
+// a new unit in the project (the architecture book's work-units.md#writes).
+// A unit is named by its key or its wrk_ id.
+type WorkCreate struct {
+	Title    string   `json:"title"`
+	Body     string   `json:"body,omitempty"`
+	Parent   string   `json:"parent,omitempty"`
+	Blockers []string `json:"blockers,omitempty"`
+	Priority int      `json:"priority,omitempty"` // 1 (urgent) to 4 (low); 0 = none
+	Labels   []string `json:"labels,omitempty"`
+	Pages    []string `json:"pages,omitempty"`  // book pages, by page id
+	Owner    string   `json:"owner,omitempty"`  // user:<name> or session:<name>
+	Lane     string   `json:"lane,omitempty"`   // autonomous | attended; "" = none
+	Status   string   `json:"status,omitempty"` // "" = backlog
+}
+
+// WorkEdit is PATCH /app/user/api/work/{key} (item_edit): one unit.edited
+// with the fields given that differ from the unit's.
+type WorkEdit struct {
+	Fields WorkEditFields `json:"fields"`
+	// ID is the edit's own id: a retry with it appends nothing more; "" =
+	// a fresh one.
+	ID string `json:"id,omitempty"`
+	// Seq is the unit's seq the caller read: the edit appends only while the
+	// unit is still at it, else answers 409; absent = any.
+	Seq *int64 `json:"seq,omitempty"`
+}
+
+// WorkEditFields are the fields an edit sets; an absent one stays as it is.
+// Blockers, labels and pages are whole lists; the add_ and remove_ lists
+// change them in place. An empty parent, owner or lane is none.
+type WorkEditFields struct {
+	Title          *string   `json:"title,omitempty"`
+	Body           *string   `json:"body,omitempty"`
+	Parent         *string   `json:"parent,omitempty"`
+	Blockers       *[]string `json:"blockers,omitempty"`
+	AddBlockers    []string  `json:"add_blockers,omitempty"`
+	RemoveBlockers []string  `json:"remove_blockers,omitempty"`
+	Priority       *int      `json:"priority,omitempty"`
+	Labels         *[]string `json:"labels,omitempty"`
+	AddLabels      []string  `json:"add_labels,omitempty"`
+	RemoveLabels   []string  `json:"remove_labels,omitempty"`
+	Pages          *[]string `json:"pages,omitempty"` // book pages, by page id
+	AddPages       []string  `json:"add_pages,omitempty"`
+	RemovePages    []string  `json:"remove_pages,omitempty"`
+	Owner          *string   `json:"owner,omitempty"`
+	Lane           *string   `json:"lane,omitempty"`
+}
+
+// WorkMove is POST /app/user/api/work/{key}/status (item_move): a move to
+// status, its note posted to the unit's work log with it.
+type WorkMove struct {
+	Status string `json:"status"`
+	Note   string `json:"note,omitempty"`
+}
+
+// WorkList is GET /app/user/api/projects/{project}/work?status=&lane=&parent=&owner=&label=&page=&text=
+// (item_list): the project's units that match, newest first, at most 200.
+type WorkList struct {
+	Items []WorkItem `json:"items"`
+}
+
+// WorkItem is one unit in a WorkList.
+type WorkItem struct {
+	Key      string   `json:"key"`
+	Title    string   `json:"title"`
+	Status   string   `json:"status"`
+	Priority int      `json:"priority"`
+	Lane     string   `json:"lane"`   // "" = none
+	Owner    string   `json:"owner"`  // "" = none
+	Parent   string   `json:"parent"` // its parent's key; "" = none
+	Labels   []string `json:"labels"`
+	Pages    []string `json:"pages"` // book pages, by page id
 }
 
 // WorkEvents is GET /app/user/api/work/{key}/events?after=&limit=: the
@@ -902,15 +1020,15 @@ type StatusDistrict struct {
 	Height  float64   `json:"height"`
 	Outside bool      `json:"outside"` // a system the project talks to
 	Teams   []string  `json:"teams"`
-	Pages   []string  `json:"pages"` // page-label globs
+	Pages   []string  `json:"pages"` // the page (p…) and nav entry (n…) ids it covers
 }
 
 // StatusTicket is one ticket on the status view.
 type StatusTicket struct {
 	Identifier string `json:"identifier"`
 	Title      string `json:"title"`
-	URL        string `json:"url"`
-	State      string `json:"state"` // the tracker's state name
+	URL        string `json:"url"`   // its page in the Jam app, or a tracker-backed unit's issue
+	State      string `json:"state"` // its unit's status, or a tracker-backed unit's state name
 	// Status is done, review, progress, ready, waiting, blocked or plan.
 	Status string `json:"status"`
 	// District is the district id it stands on, or "_unplaced".
@@ -922,27 +1040,32 @@ type StatusTicket struct {
 	// model (never null).
 	Changes  []tree.Change   `json:"changes"`
 	Labels   []string        `json:"labels"`
+	Owner    string          `json:"owner"`   // user:<name> or session:<name>; "" for none
+	Lane     string          `json:"lane"`    // autonomous, attended, or "" for none
 	WaitsOn  []string        `json:"waitsOn"` // readable reasons; empty unless blocked or waiting
 	Blockers []StatusBlocker `json:"blockers"`
 }
 
-// StatusPage is a book page a ticket names with a page: label.
+// StatusPage is a book page a ticket's unit names in its pages. An id that
+// is no page in the project's books is its own title, with no URL.
 type StatusPage struct {
-	Label string `json:"label"` // arch/<path> or <module>/<path>
+	ID    string `json:"id"` // the page's id, p…
 	Title string `json:"title"`
 	// URL is the page's route in the Books view; "" when no page in the
-	// project's books has the label.
+	// project's books has the id.
 	URL string `json:"url"`
 }
 
 // StatusBlocker is one ticket a ticket waits on.
 type StatusBlocker struct {
 	Identifier string `json:"identifier"`
-	Title      string `json:"title"`
-	URL        string `json:"url"`
-	State      string `json:"state"` // "unknown" when the token can't read it
-	Team       string `json:"team"`  // "" when unreadable
-	Satisfied  bool   `json:"satisfied"`
+	// Title and URL are "" for a blocker in a project the viewer isn't a
+	// member of.
+	Title     string `json:"title"`
+	URL       string `json:"url"`
+	State     string `json:"state"` // "unknown" when the token can't read it
+	Team      string `json:"team"`  // "" when unreadable
+	Satisfied bool   `json:"satisfied"`
 	// District is the outside district it is drawn on; "" = not drawn on its own.
 	District string `json:"district"`
 }
@@ -960,18 +1083,19 @@ type TreeBooksView struct {
 
 // TreeBook is a book of a project on the block model.
 type TreeBook struct {
-	Folder        string         `json:"folder"`
-	Name          string         `json:"name"`
-	Title         string         `json:"title"`
-	Label         string         `json:"label"`
-	Nav           []TreeNavEntry `json:"nav"`
-	InternalAreas []string       `json:"internalAreas"`
-	Public        bool           `json:"public"`
+	Folder string         `json:"folder"`
+	Name   string         `json:"name"`
+	Title  string         `json:"title"`
+	Label  string         `json:"label"`
+	Nav    []TreeNavEntry `json:"nav"`
+	Public bool           `json:"public"`
 }
 
 // TreeNavEntry is an entry of a book's nav: a page by id, or a link outside
-// the books (URL), with its own title and children.
+// the books (URL), with its own title and children. ID ("n…") is the
+// entry's id, which Jam gives it.
 type TreeNavEntry struct {
+	ID       string         `json:"id,omitempty"`
 	Page     string         `json:"page,omitempty"`
 	URL      string         `json:"url,omitempty"`
 	Title    string         `json:"title,omitempty"`
@@ -1000,6 +1124,13 @@ type TreeRequestEntry struct {
 	Added []TreePageEntry `json:"added"`
 }
 
+// TreeBookAlias is GET …/books/{book}/aliases/{path}: the page that had
+// that path in the book, by book_page_aliases (books.md, "Pages without paths").
+type TreeBookAlias struct {
+	Page  string `json:"page"`  // its id
+	Route string `json:"route"` // its route in the Books view (jam.BookPageRoute)
+}
+
 // TreeBookPage is GET …/books/pages/{pageID}?v=next|goal|<request id>: a page on the block model.
 type TreeBookPage struct {
 	Page     tree.Page          `json:"page"`              // the as-is page; for a page only the version has, the version's
@@ -1018,9 +1149,27 @@ type TreeBookPage struct {
 // jam.PublicBookExport, which lives in package jam, so the app's types have it.
 // Nothing in userui serves it.
 type PublicBookExport struct {
-	Book  TreeBook          `json:"book"`
-	Pages []tree.Page       `json:"pages"`
+	Book  PublicBook        `json:"book"`
+	Pages []PublicPage      `json:"pages"`
 	Files map[string]string `json:"files"`
+}
+
+// PublicBook is a published book's settings: its nav names its pages by id.
+type PublicBook struct {
+	Folder string         `json:"folder"`
+	Name   string         `json:"name"`
+	Title  string         `json:"title"`
+	Nav    []TreeNavEntry `json:"nav"`
+	Public bool           `json:"public"`
+}
+
+// PublicPage is a published page: no path and no label, its id its only key
+// and its book's nav its place.
+type PublicPage struct {
+	ID    string       `json:"id"`
+	Title string       `json:"title"`
+	Front []tree.Field `json:"front,omitempty"`
+	Doc   *tree.Node   `json:"doc" tstype:"TreeNode,required"`
 }
 
 // TreeBookRequest is GET …/books/requests/{id} on a project on the block
@@ -1109,7 +1258,8 @@ type BookRequestApprove struct {
 type BookEditOp struct {
 	Op     string `json:"op"`
 	Page   string `json:"page,omitempty"`
-	Path   string `json:"path,omitempty"`  // add-page's, remove-page's, and add-file's
+	Book   string `json:"book,omitempty"`  // add-page's: the page's book folder; drop's: the book whose nav edit goes
+	Path   string `json:"path,omitempty"`  // add-file's
 	Field  string `json:"field,omitempty"` // front's
 	Node   string `json:"node,omitempty"`  // drop's: the node whose edits go; the block model only
 	Find   string `json:"find,omitempty"`

@@ -53,8 +53,8 @@ func TestTreeBookPages(t *testing.T) {
 	f := newTreeFixture(t)
 	start := f.treePage("start.md")
 	got := decodeOK[BookPagesView](t, treeGet(t, treeReader(f), string(f.project.ID), "/pages"))
-	want := BookPagesView{Books: []BookPagesBook{{Name: "help", Folder: "help", Label: "help/", Pages: []BookPageRef{
-		{ID: start.ID, Path: "help/start.md", Label: "help/start", Title: "Start"},
+	want := BookPagesView{Books: []BookPagesBook{{Name: "help", Folder: "help", Pages: []BookPageRef{
+		{ID: start.ID, Title: "Start"},
 	}}}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("book_pages = %+v; want %+v", got, want)
@@ -67,27 +67,58 @@ func TestTreeBookPages(t *testing.T) {
 	}
 }
 
+// book_pages lists a book's pages in its nav's order, headings' children
+// included, then the pages no nav entry lists, by title.
+func TestTreeBookPagesNavOrder(t *testing.T) {
+	store := books.NewMem(anchors.StripMarks)
+	set := books.Set{Commit: c1, Books: []books.BookFiles{{Book: books.Book{Name: "help", Folder: "help", Config: []byte("name: help\n")}, Files: []books.File{{Path: "x.md", Data: []byte("# X\n")}}}}}
+	if _, err := store.Replace(context.Background(), "prj_x", set); err != nil {
+		t.Fatal(err)
+	}
+	ctr := &tree.Counter{}
+	var pages []tree.Page
+	for _, title := range []string{"Zed", "Alpha", "Beta", "Aardvark"} {
+		pg, _ := tree.FromMarkdown("help", strings.ToLower(title)+".md", "# "+title+"\n", ctr, nil)
+		pages = append(pages, *pg)
+	}
+	zed, alpha, beta, aardvark := pages[0], pages[1], pages[2], pages[3]
+	nav := []books.NavEntry{{Title: "Guides", Children: []books.NavEntry{{Page: alpha.ID}}}, {Page: zed.ID}, {Page: alpha.ID}}
+	bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help", Nav: nav}}
+	if err := store.SwitchToTree(context.Background(), "prj_x", bk, pages, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	r := &BookReader{Store: store, Trees: store, Log: slog.New(slog.DiscardHandler)}
+	got := decodeOK[BookPagesView](t, treeGet(t, r, "prj_x", "/pages?book=help"))
+	want := BookPagesView{Books: []BookPagesBook{{Name: "help", Folder: "help", Pages: []BookPageRef{
+		{ID: alpha.ID, Title: "Alpha"}, {ID: zed.ID, Title: "Zed"}, {ID: aardvark.ID, Title: "Aardvark"}, {ID: beta.ID, Title: "Beta"},
+	}}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("book_pages = %+v; want %+v", got, want)
+	}
+}
+
 func TestTreeBookRead(t *testing.T) {
 	f := newTreeFixture(t)
 	r, project := treeReader(f), string(f.project.ID)
 	start := f.treePage("start.md")
 	h, hello, sign := f.nodeOf("start.md", "Start"), f.nodeOf("start.md", "Hello."), f.nodeOf("start.md", "Sign in first.")
 
-	got := decodeOK[TreePageText](t, treeGet(t, r, project, "/pages/help/start.md"))
-	if got.Text != "# Start\n\nHello.\n\nSign in first.\n" || got.ID != start.ID || got.Page != "help/start.md" || got.Label != "help/start" || got.Title != "Start" {
+	got := decodeOK[TreePageText](t, treeGet(t, r, project, "/pages/"+start.ID))
+	if got.Text != "# Start\n\nHello.\n\nSign in first.\n" || got.ID != start.ID || got.Title != "Start" {
 		t.Errorf("as is = %+v", got)
 	}
 	withIDs := "# Start {#" + h + "}\n\nHello. {#" + hello + "}\n\nSign in first. {#" + sign + "}\n"
-	if got := decodeOK[TreePageText](t, treeGet(t, r, project, "/pages/help/start.md?ids=1")); got.Text != withIDs {
+	if got := decodeOK[TreePageText](t, treeGet(t, r, project, "/pages/"+start.ID+"?ids=1")); got.Text != withIDs {
 		t.Errorf("ids = %q; want %q", got.Text, withIDs)
 	}
-	if got := decodeOK[TreePageText](t, treeGet(t, r, project, "/pages/"+start.ID+"?ids=1")); got.Text != withIDs || got.Page != "help/start.md" {
-		t.Errorf("by id = %+v", got)
+	// A page is named by its id only: its old path finds nothing.
+	if rec := treeGet(t, r, project, "/pages/help/start.md"); rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "give its page id") {
+		t.Errorf("by path = %d %s; want 404 asking for its id", rec.Code, rec.Body)
 	}
 
 	f.rewordRequest("A")
 	for _, req := range []string{"A", "ACME-7"} {
-		got := decodeOK[TreePageText](t, treeGet(t, r, project, "/pages/help/start.md?requests="+req))
+		got := decodeOK[TreePageText](t, treeGet(t, r, project, "/pages/"+start.ID+"?requests="+req))
 		if !reflect.DeepEqual(got.Applied, []string{"A"}) {
 			t.Errorf("requests=%s: applied %v; want [A]", req, got.Applied)
 		}
@@ -95,14 +126,14 @@ func TestTreeBookRead(t *testing.T) {
 			t.Errorf("requests=%s: text carries no change marks: %q", req, got.Text)
 		}
 	}
-	if got := decodeOK[TreePageText](t, treeGet(t, r, project, "/pages/help/start.md?requests=all")); !reflect.DeepEqual(got.Applied, []string{"A"}) {
+	if got := decodeOK[TreePageText](t, treeGet(t, r, project, "/pages/"+start.ID+"?requests=all")); !reflect.DeepEqual(got.Applied, []string{"A"}) {
 		t.Errorf("all: applied %v", got.Applied)
 	}
-	rec := treeGet(t, r, project, "/pages/help/start.md?requests=NOPE")
+	rec := treeGet(t, r, project, "/pages/"+start.ID+"?requests=NOPE")
 	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "unknown request NOPE") {
 		t.Errorf("unknown request = %d %s", rec.Code, rec.Body)
 	}
-	if rec := treeGet(t, r, project, "/pages/help/none.md"); rec.Code != http.StatusNotFound {
+	if rec := treeGet(t, r, project, "/pages/p999"); rec.Code != http.StatusNotFound {
 		t.Errorf("unknown page = %d", rec.Code)
 	}
 }
@@ -124,7 +155,7 @@ func TestTreeBookReadListAndTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := &BookReader{Store: store, Trees: store, Log: slog.New(slog.DiscardHandler)}
-	got := decodeOK[TreePageText](t, treeGet(t, r, "prj_x", "/pages/help/lists.md?ids=1"))
+	got := decodeOK[TreePageText](t, treeGet(t, r, "prj_x", "/pages/"+pg.ID+"?ids=1"))
 	tag := `\{#n[0-9a-z]+\}`
 	for name, re := range map[string]string{
 		"list item tag leads":   `(?m)^\* ` + tag + ` Item\. ` + tag + `$`,
@@ -149,7 +180,7 @@ func TestTreeRequestRead(t *testing.T) {
 	if len(got.Changes) != 1 || got.Changes[0].Kind != "changed" || got.Changes[0].Page != start.ID {
 		t.Errorf("changes = %+v; want one changed line on start", got.Changes)
 	}
-	if !reflect.DeepEqual(got.Pages, []string{"help/start.md"}) {
+	if !reflect.DeepEqual(got.Pages, []BookPageRef{{ID: start.ID, Title: "Start"}}) {
 		t.Errorf("pages = %v", got.Pages)
 	}
 	var sawFile bool

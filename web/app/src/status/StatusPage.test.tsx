@@ -16,7 +16,7 @@ import { serveTree } from "../books/tree/serve";
 
 const ticket = (identifier: string, status: string, over: Partial<StatusTicket> = {}): StatusTicket => ({
   identifier, title: `Title of ${identifier}`, url: `https://linear.app/acme/issue/${identifier}`, state: "Todo", status,
-  district: "intercom", pages: [], specUrl: "", changes: [], labels: [], waitsOn: [], blockers: [], ...over,
+  district: "intercom", pages: [], specUrl: "", changes: [], labels: [], owner: "", lane: "", waitsOn: [], blockers: [], ...over,
 });
 
 const aet66: StatusBlocker = {
@@ -42,8 +42,8 @@ const view = (over: Partial<StatusView> = {}): StatusView => ({
     }),
     ticket("COV-3", "ready", {
       pages: [
-        { label: "arch/usage/jam/session-card", title: "Session cards", url: "/app/user/p/jam/books/architecture/usage/jam/session-card" },
-        { label: "ROOT/inbox/compose", title: "", url: "" },
+        { id: "p3", title: "Session cards", url: "/app/user/p/jam/books/help/p3/session-cards" },
+        { id: "p9no", title: "p9no", url: "" },
       ],
     }),
     ticket("COV-4", "progress", { state: "In Progress" }),
@@ -190,6 +190,39 @@ describe("the status view", () => {
     expect(within(c).getByText("request: stale")).toBeInTheDocument();
   });
 
+  it("shows a unit's owner and lane, opens its page in the Jam app, and names a blocker of another project without a link", async () => {
+    const oth1: StatusBlocker = { identifier: "OTH-1", title: "", url: "", state: "in-progress", team: "OTH", satisfied: false, district: "" };
+    const min1: StatusBlocker = { identifier: "MIN-1", title: "Mine", url: "/app/user/w/MIN-1", state: "todo", team: "MIN", satisfied: false, district: "" };
+    serve(view({ tickets: [ticket("COV-1", "waiting", {
+      url: "/app/user/w/COV-1", state: "todo", owner: "user:ann", lane: "attended", blockers: [oth1, min1], waitsOn: ["OTH-1 (in-progress)", "MIN-1 (todo)"],
+    })] }));
+    const user = userEvent.setup();
+    renderStatus();
+    await screen.findByRole("group", { name: "Jam map" });
+    await user.click(marker("COV-1")!);
+    const c = screen.getByRole("dialog", { name: "COV-1" });
+    expect(within(c).getByText("user:ann")).toBeInTheDocument();
+    expect(within(c).getByText("attended")).toBeInTheDocument();
+    expect(within(c).getByRole("link", { name: "Open" })).toHaveAttribute("href", "/app/user/w/COV-1");
+    expect(within(c).getByText("OTH-1")).toBeInTheDocument();
+    expect(within(c).getByText("in-progress")).toBeInTheDocument();
+    expect(within(c).queryByRole("link", { name: /OTH-1/ })).toBeNull();
+    expect(within(c).getByRole("link", { name: /MIN-1/ })).toHaveAttribute("href", "/app/user/w/MIN-1");
+  });
+
+  it("says a unit with no lane is picked up by nobody, and shows no lane for a tracker-backed ticket", async () => {
+    serve(view({ tickets: [ticket("COV-1", "plan", { state: "todo", url: "/app/user/w/COV-1" }), ticket("COV-2", "ready")] }));
+    const user = userEvent.setup();
+    renderStatus();
+    await screen.findByRole("group", { name: "Jam map" });
+    await user.click(marker("COV-1")!);
+    expect(within(screen.getByRole("dialog", { name: "COV-1" })).getByText("none: nobody picks it up")).toBeInTheDocument();
+    await user.click(marker("COV-2")!);
+    const c = screen.getByRole("dialog", { name: "COV-2" });
+    expect(within(c).queryByText("Lane")).toBeNull();
+    expect(within(c).queryByText("none: nobody picks it up")).toBeNull();
+  });
+
   it("lists a ticket's spec changes on its card, each opening the Books view at its node", async () => {
     const line = 'added row "Blocked" to the table under Statuses';
     serve(view({ tickets: [ticket("COV-1", "ready", { specUrl: "/app/user/p/jam/books?v=COV-1", changes: [{ page: "p2", node: "n9", kind: "added", line }] })] }));
@@ -244,9 +277,9 @@ describe("the status view", () => {
     const w = screen.getByRole("dialog", { name: "Intercom & sessions" });
     for (const id of ["COV-3", "COV-4", "COV-5"]) expect(within(w).getByText(id)).toBeInTheDocument();
     expect(within(w).queryByText("COV-2")).toBeNull();
-    expect(within(w).getByRole("link", { name: "Session cards" })).toHaveAttribute("href", "/app/user/p/jam/books/architecture/usage/jam/session-card");
+    expect(within(w).getByRole("link", { name: "Session cards" })).toHaveAttribute("href", "/app/user/p/jam/books/help/p3/session-cards");
     // A page in none of the project's books is plain text.
-    expect(within(w).getByText("ROOT/inbox/compose").closest("a")).toBeNull();
+    expect(within(w).getByText("p9no").closest("a")).toBeNull();
     // A ticket in the window opens its card.
     await user.click(within(w).getByText("COV-4"));
     expect(screen.getByRole("dialog", { name: "COV-4" })).toBeInTheDocument();
@@ -477,21 +510,18 @@ describe("the status view", () => {
     await screen.findByRole("group", { name: "Jam map" });
     await user.click(marker("COV-3")!);
     const c = screen.getByRole("dialog", { name: "COV-3" });
-    expect(within(c).getByText("ROOT/inbox/compose").closest("a")).toBeNull();
+    expect(within(c).getByText("p9no").closest("a")).toBeNull();
     await user.click(within(c).getByRole("link", { name: "Session cards" }));
-    expect(await screen.findByText("Books view /app/user/p/jam/books/architecture/usage/jam/session-card")).toBeInTheDocument();
+    expect(await screen.findByText("Books view /app/user/p/jam/books/help/p3/session-cards")).toBeInTheDocument();
   });
 });
 
 describe("the status view's Board", () => {
-  // The tree project's books, with the Books page labeled as COV-3's page.
-  const cardLabel = "arch/usage/jam/session-card";
+  // The tree project's books, whose Books page (p3) COV-3 names.
   const serveBooks = () => {
-    const pages = Object.fromEntries(Object.entries(treePages).map(([k, v]) =>
-      [k, k.startsWith("p3?") ? { ...v, page: { ...v.page, label: cardLabel }, ...(v.overlay && { overlay: { ...v.overlay, label: cardLabel } }) } : v]));
-    const view = { ...treeView, pages: treeView.pages.map((p) => (p.id === "p3" ? { ...p, label: cardLabel } : p)) };
+    const view = treeView;
     const asked: string[] = [];
-    serveTree({ view, pages });
+    serveTree({ view, pages: treePages });
     server.use(http.get("/app/user/api/projects/jam/books", () => {
       asked.push("books");
       return HttpResponse.json(view);
@@ -570,10 +600,10 @@ describe("the status view's Board", () => {
     renderStatus();
     await toBoard(user);
     await within(chats()).findByText("Morning. Part B is close.");
-    expect(within(chats()).getByText("help/start.md")).toBeInTheDocument();
+    expect(within(chats()).getByText("p2")).toBeInTheDocument();
     await user.type(within(chats()).getByRole("textbox", { name: "Message j.editor" }), "Say when");
     await user.click(within(chats()).getByRole("button", { name: "Send" }));
-    await waitFor(() => expect(sent).toEqual([{ to: "session:j.editor", body: "Say when\n\nPointing at: help/start.md" }]));
+    await waitFor(() => expect(sent).toEqual([{ to: "session:j.editor", body: "Say when\n\nPointing at: p2" }]));
   });
 
   it("points the chats at a selection, by its nodes in the page", async () => {
@@ -589,7 +619,7 @@ describe("the status view's Board", () => {
     window.getSelection()!.removeAllRanges();
     window.getSelection()!.addRange(range);
     fireEvent.mouseUp(within(board()).getByText("Hello."));
-    expect(within(chats()).getByText('help/start.md#n2 "Hello"')).toBeInTheDocument();
+    expect(within(chats()).getByText('p2#n2 "Hello"')).toBeInTheDocument();
     window.getSelection()!.removeAllRanges();
   });
 
@@ -601,9 +631,9 @@ describe("the status view's Board", () => {
     await toBoard(user);
     await user.selectOptions(within(board()).getByRole("combobox", { name: "Spec" }), "COV-1");
     await within(board()).findByText("New words.");
-    expect(within(chats()).getByText("COV-1 help/start.md")).toBeInTheDocument();
+    expect(within(chats()).getByText("COV-1 p2")).toBeInTheDocument();
     fireEvent.mouseUp(within(board()).getByText("New words."));
-    expect(within(chats()).getByText("COV-1 help/start.md#n3")).toBeInTheDocument();
+    expect(within(chats()).getByText("COV-1 p2#n3")).toBeInTheDocument();
     expect(screen.queryByText(/^Books view/)).toBeNull();
   });
 
@@ -616,13 +646,13 @@ describe("the status view's Board", () => {
     await user.click(marker("COV-3")!);
     await within(chats()).findByText("COV-3");
     await user.click(screen.getByRole("button", { name: "Board" }));
-    await within(chats()).findByText("help/start.md");
+    await within(chats()).findByText("p2");
     expect(within(chats()).queryByText("COV-3")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Map" }));
     expect(within(chats()).getByText("COV-3")).toBeInTheDocument();
-    expect(within(chats()).queryByText("help/start.md")).toBeNull();
+    expect(within(chats()).queryByText("p2")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Board" }));
-    expect(within(chats()).getByText("help/start.md")).toBeInTheDocument();
+    expect(within(chats()).getByText("p2")).toBeInTheDocument();
   });
 
   it("sends a node point to the agent chats", async () => {
@@ -640,9 +670,9 @@ describe("the status view's Board", () => {
       return el!;
     });
     fireEvent.mouseUp(within(row).getByText("two"));
-    expect(within(chats()).getByText("COV-1 help/start.md#n7")).toBeInTheDocument();
+    expect(within(chats()).getByText("COV-1 p2#n7")).toBeInTheDocument();
     await user.type(within(chats()).getByRole("textbox", { name: "Message j.editor" }), "Is this close?");
     await user.click(within(chats()).getByRole("button", { name: "Send" }));
-    await waitFor(() => expect(sent).toEqual([{ to: "session:j.editor", body: "Is this close?\n\nPointing at: COV-1 help/start.md#n7" }]));
+    await waitFor(() => expect(sent).toEqual([{ to: "session:j.editor", body: "Is this close?\n\nPointing at: COV-1 p2#n7" }]));
   });
 });

@@ -100,12 +100,28 @@ func checkTreeIn(ctx context.Context, ts books.TreeStore, marks books.Reader, pr
 		yml = got.YAML
 		m = &got.Map
 	}
-	var pages []books.LabelledPage
-	for _, id := range slices.Sorted(mapKeys(snap.AsIs)) {
-		pages = append(pages, books.LabelledPage{Page: id, Label: snap.AsIs[id].Label})
-	}
-	findings = append(findings, books.MapFindings(yml, m, pages)...)
+	findings = append(findings, books.MapFindings(yml, m, snap.Navs(), snap.MapPages())...)
 	return ts.SetTreeCheck(ctx, project, findings, out)
+}
+
+// Navs is each of s's books' nav, in the books' order.
+func (s TreeSnap) Navs() [][]tree.NavEntry {
+	out := make([][]tree.NavEntry, len(s.Books))
+	for i, b := range s.Books {
+		out[i] = b.Nav
+	}
+	return out
+}
+
+// MapPages is s's as-is pages, by id, as the map's findings take them.
+func (s TreeSnap) MapPages() []books.MapPage {
+	var out []books.MapPage
+	for _, id := range slices.Sorted(mapKeys(s.AsIs)) {
+		if pg := s.AsIs[id]; pg != nil {
+			out = append(out, books.MapPage{ID: id, Title: pg.Title})
+		}
+	}
+	return out
 }
 
 func mapKeys[V any](m map[string]V) func(yield func(string) bool) {

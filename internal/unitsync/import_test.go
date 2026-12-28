@@ -9,6 +9,7 @@ import (
 
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
+	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/tracker"
 )
 
@@ -98,7 +99,7 @@ func TestImportBlockers(t *testing.T) {
 	// AET-10 was done long ago and Linear archived it; OPS-3 is in no scope;
 	// GONE-1 the token can't read.
 	done := issue("AET-10", "AET", 0)
-	done.Status, done.DoneAt = tracker.RoleDone, t0.Add(-90*24*time.Hour)
+	done.Status, done.DoneAt = status.RoleDone, t0.Add(-90*24*time.Hour)
 	r.fake.put(done)
 	r.fake.archived["AET-10"] = true
 	r.fake.put(issue("OPS-3", "OPS", 0))

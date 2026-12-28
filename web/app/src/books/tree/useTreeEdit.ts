@@ -7,7 +7,7 @@ import { RequestRefused } from "../api";
 import { editTreeRequest, treePageQuery } from "./api";
 import type { TreeEditorHandle } from "./editor/TreeEditor";
 import { sameTree, walkTree } from "./model";
-import { liveNav, placeOf, withEntry } from "./nav";
+import { liveNav, movedNav, placeOf, withEntry, type NavSource, type NavTarget } from "./nav";
 
 // The edit session of a request on a tree project (books-view.md, "Editing"):
 // the goal pages opened so far, each as the editor gives it back, the images
@@ -55,6 +55,10 @@ export function treeImagePath(book: string, name: string, taken: (path: string) 
   return { path: `${book}/images/${file}`, src: `images/${file}` };
 }
 
+// addedPages is the ids of the pages a request's add-page edits add.
+export const addedPages = (r?: TreeBookRequest): Set<string> =>
+  new Set((r?.edits ?? []).filter((e) => e.op === "add-page" && e.page).map((e) => e.page!));
+
 // saveBody is what Save sends: each page changed or kept, whole, and an
 // add-file for each image a draft still shows. undefined when there is
 // nothing to send.
@@ -95,6 +99,14 @@ export type NavPlace = { nav: TreeNavEntry[]; at: number[]; live: Set<string>; b
 export function navEdit(book: string, p: NavPlace, entry: TreeNavEntry, page?: string): TreeEdit {
   const nav = liveNav(withEntry(p.nav, p.at, entry), (id) => id === page || p.live.has(id));
   return { op: "nav", book, nav, ...(p.base && { base: p.base }) };
+}
+
+// moveEdit is the nav edit that moves from to to in the nav shown (p): the
+// book's whole nav, with the entries of pages not in the version taken out;
+// undefined when the move can't go there or changes nothing.
+export function moveEdit(book: string, p: Omit<NavPlace, "at">, from: NavSource, to: NavTarget): TreeEdit | undefined {
+  const moved = movedNav(p.nav, from, to);
+  return moved && { op: "nav", book, nav: liveNav(moved, (id) => p.live.has(id)), ...(p.base && { base: p.base }) };
 }
 
 // draftOf is the draft of a goal page.
@@ -199,25 +211,30 @@ export function useTreeEdit(project: string, request?: TreeBookRequest) {
     return r;
   }, [send, start]);
   const writeAfter = useCallback((id: string) => again([{ op: "fields", after: [...(session?.after ?? []), id] }]), [again, session]);
-  // addPage adds a page at path in the book folder; removePage removes the
-  // page by its id. Both go through the ops: the server gives the page its
-  // id, label and heading id. An added page goes in the folder at (in),
-  // by a nav edit sent once the page has its id; a refused one shows over
-  // the request with the page added.
-  const addPage = useCallback(async (book: string, path: string, title: string, into?: NavPlace) => {
-    const r = await send([{ op: "add-page", path: `${book}/${path}`, text: `# ${title}\n` }]);
+  // addPage adds a page titled title to the book (its folder); removePage
+  // removes a page by its id. Both go through the ops: the server gives the
+  // page its id and its heading's. The new page is the add-page whose page
+  // the request didn't add before. It goes in the folder at (into), by a nav
+  // edit sent once it has its id, or else last in the book's nav when the
+  // request lands; a refused nav edit shows over the request with the page
+  // added. addPage answers the request as it is then and the new page's id,
+  // which it leaves out when the nav edit was refused.
+  const addPage = useCallback(async (book: string, title: string, into?: NavPlace) => {
+    const before = addedPages(session ? qc.getQueryData<TreeBookRequest>(["books", project, "request", session.id]) ?? request : request);
+    const r = await send([{ op: "add-page", book, text: `# ${title}\n` }]);
     if (!r) return;
-    const page = r.edits.find((e) => e.op === "add-page" && e.book === book && e.path === path)?.page;
+    const page = [...addedPages(r)].find((id) => !before.has(id));
     if (!into || !page) {
       start(r);
-      return r;
+      return { request: r, page };
     }
     const s = newTreeSession(r);
     begin(s);
     const listed = await send([], [navEdit(book, into, { page }, page)], s);
-    if (listed) start(listed);
-    return listed;
-  }, [send, start, begin]);
+    if (!listed) return { request: r }; // the refusal shows where it is
+    start(listed);
+    return { request: listed, page };
+  }, [send, start, begin, session, qc, project, request]);
   // addFolder adds a heading titled title last in the folder at (in), by the
   // nav edit: the book's whole nav. It answers the request as it is then and
   // the heading's place in the nav sent, or undefined when Jam refused it.
@@ -226,6 +243,13 @@ export function useTreeEdit(project: string, request?: TreeBookRequest) {
     const e = navEdit(book, into, heading);
     const r = await again([], [e]);
     return r && { request: r, at: placeOf(e.nav ?? [], heading) ?? [] };
+  }, [again]);
+  // moveEntry moves an entry of the nav shown (in), or lists a page it
+  // doesn't, by the nav edit: the book's whole nav. A page's path stays. A
+  // move that can't go there or changes nothing sends nothing.
+  const moveEntry = useCallback(async (book: string, into: Omit<NavPlace, "at">, from: NavSource, to: NavTarget) => {
+    const e = moveEdit(book, into, from, to);
+    return e && again([], [e]);
   }, [again]);
   // removePage sends edits with the op: the nav edit, when the request has
   // one, without the page.
@@ -276,6 +300,6 @@ export function useTreeEdit(project: string, request?: TreeBookRequest) {
   const dirty = !!session && saveBody(session) !== undefined;
   return useMemo(() => ({
     session, gen, handle: handle as RefObject<TreeEditorHandle | null>, saving, refused, conflict, dirty,
-    start, cancel, draft, edited, save, addPage, addFolder, removePage, writeAfter, keepPage, rebase, reload,
-  }), [session, gen, saving, refused, conflict, dirty, start, cancel, draft, edited, save, addPage, addFolder, removePage, writeAfter, keepPage, rebase, reload]);
+    start, cancel, draft, edited, save, addPage, addFolder, moveEntry, removePage, writeAfter, keepPage, rebase, reload,
+  }), [session, gen, saving, refused, conflict, dirty, start, cancel, draft, edited, save, addPage, addFolder, moveEntry, removePage, writeAfter, keepPage, rebase, reload]);
 }

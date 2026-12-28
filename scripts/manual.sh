@@ -55,6 +55,12 @@ if ! jq -e '.pages | type == "array" and length > 0' "$tmp/book.json" >/dev/null
   skip "the help export is not a valid export (no pages)"
 fi
 
+# The manual opens a page by its id (/app/manual/<id>/<slug>): every page has
+# one, and a doc to show. A page needs no path or label.
+if ! jq -e 'all(.pages[]; (.id | type == "string" and length > 0) and (.doc | type == "object"))' "$tmp/book.json" >/dev/null 2>&1; then
+  skip "the help export is not a valid export (a page with no id or no doc)"
+fi
+
 # Every file is base64, as jam decodes it: one that isn't leaves jam with no
 # manual to serve.
 if ! jq -e '(.files // {}) | type == "object" and all(.[]; type == "string" and (length % 4 == 0) and test("^[A-Za-z0-9+/]*={0,2}$"))' "$tmp/book.json" >/dev/null 2>&1; then
@@ -63,8 +69,8 @@ fi
 
 # The export carries no team-only content: no internal pages (front field
 # internal: true, yes, on or y, any case, as YAML reads a bool), no internal
-# areas, no internal blocks or phrases. Refuse on every build, required or not.
-if ! jq -e '[.pages[] | (.front // [])[] | select(.key == "internal" and ((.value | tostring | ascii_downcase | gsub("^\\s+|\\s+$"; "")) as $v | ["true", "yes", "on", "y"] | index([$v]) != null))] + [(.book.internalAreas // [])[]] + [.. | objects | select(.type == "internal" or .type == "internal_phrase")] | length == 0' "$tmp/book.json" >/dev/null; then
+# blocks or phrases. Refuse on every build, required or not.
+if ! jq -e '[.pages[] | (.front // [])[] | select(.key == "internal" and ((.value | tostring | ascii_downcase | gsub("^\\s+|\\s+$"; "")) as $v | ["true", "yes", "on", "y"] | index([$v]) != null))] + [.. | objects | select(.type == "internal" or .type == "internal_phrase")] | length == 0' "$tmp/book.json" >/dev/null; then
   echo "manual: the help export holds team-only content; refusing to embed it" >&2
   exit 1
 fi

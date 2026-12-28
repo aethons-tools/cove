@@ -181,7 +181,7 @@ func TestTreeLandStaleBlocks(t *testing.T) {
 	if got := f.treeRequest("ACME-7").State; got != books.Approved || !strings.Contains(f.treeText("start.md"), "Sign in second.") {
 		t.Fatalf("state = %s, text %q; want A not applied", got, f.treeText("start.md"))
 	}
-	if !f.posted("Jam didn't apply request ACME-7 when ACME-7 was done: its edits are stale: help/start.md node " + sign) {
+	if !f.posted("Jam didn't apply request ACME-7 when ACME-7 was done: its edits are stale: p1 \"Start\" node " + sign) {
 		t.Fatalf("work log = %+v", f.log())
 	}
 
@@ -408,45 +408,20 @@ func TestTreeLandKeepsStandingOpen(t *testing.T) {
 	}
 }
 
-func TestTreeLandMovePageKeepsLinksLabelDistrict(t *testing.T) {
+// A request stored with a move-page beside a reword of the same page lands:
+// the move-page is skipped, as a page's place is its nav, and the reword
+// stands.
+func TestTreeLandStoredMovePage(t *testing.T) {
 	f := newTreeFixture(t)
-	ctx, project := context.Background(), string(f.project.ID)
-	start := f.treePage("start.md")
-	if _, err := f.books.SetMap(ctx, project, []byte("title: App\ndistricts:\n  - {id: h, name: H, at: [0, 0], size: [1, 1], pages: [\"help/*\"]}\n"), 0); err != nil {
-		t.Fatal(err)
-	}
-	// other.md links to start by id; it is put in the books through a request of its own.
-	other := newPage(t, "other.md", "# Other\n\nSee [the start](start.md).\n", 100)
-	other.Doc = &tree.Node{Type: tree.TypeDoc, Content: []*tree.Node{
-		{Type: tree.TypeHeading, Attrs: map[string]any{"id": "n101", "level": float64(1)}, Content: []*tree.Node{tree.Text("Other")}},
-		{Type: tree.TypeParagraph, Attrs: map[string]any{"id": "n102"}, Content: []*tree.Node{
-			tree.Text("See "), {Type: tree.TypeText, Text: "the start", Marks: []tree.Mark{{Type: tree.MarkLink, Attrs: map[string]any{"href": "page:" + start.ID}}}},
-		}},
-	}}
-	f.treeReq("SETUP", nil, []tree.Edit{addPageEdit(other)})
-	f.landTree("SETUP")
-
-	f.sevenReq(nil, tree.Edit{Op: tree.OpMovePage, Page: start.ID, Book: "help", Path: "guides/start.md"})
+	edits := append(f.reword(2, "Log in first."), tree.Edit{Op: tree.OpMovePage, Page: treeStartID, Book: "help", Path: "guides/start.md"})
+	f.sevenReq(nil, edits...)
 	f.landTree("ACME-7")
-
-	got := decodeOK[TreePageText](t, treeGet(t, treeReader(f), project, "/pages/help/other.md"))
-	if !strings.Contains(got.Text, "(guides/start.md)") {
-		t.Errorf("other.md = %q; want a link to guides/start.md", got.Text)
+	if got := f.treeRequest("ACME-7"); got.State != books.Applied {
+		t.Fatalf("request = %s, findings %+v; want applied", got.State, got.Findings)
 	}
-	moved := f.treePage("guides/start.md")
-	if moved.ID != start.ID || moved.Label != "help/start" {
-		t.Errorf("moved page = %+v; want the same id and label help/start", moved)
+	if !strings.Contains(f.treeText("start.md"), "Log in first.") {
+		t.Errorf("start.md = %q; want the reword, at its path", f.treeText("start.md"))
 	}
-	fs, err := f.books.TreeFindings(ctx, project)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, x := range fs {
-		if x.Code == "map-uncovered-page" {
-			t.Errorf("finding %+v: the district no longer covers a page", x)
-		}
-	}
-	// The status card's Pages and LinkMap's follow in Tasks 16 and 18, on this fixture.
 }
 
 func TestTreeApplyApproverOnly(t *testing.T) {
@@ -502,5 +477,62 @@ func TestTreeLandRebasesNavEdit(t *testing.T) {
 	}
 	if q.Check == nil || !q.Check.Ready {
 		t.Errorf("Q's Check = %+v; want ready", q.Check)
+	}
+}
+
+func TestTreeLandKeepsNavIDs(t *testing.T) {
+	f := newTreeFixture(t)
+	ctx, project := context.Background(), string(f.project.ID)
+	// The fixture's nav predates entry ids: the start pass gives them.
+	if n, err := giveNavIDs(ctx, f.books, project); err != nil || n != 1 {
+		t.Fatalf("giveNavIDs = %d, %v; want 1 book", n, err)
+	}
+	if n, err := giveNavIDs(ctx, f.books, project); err != nil || n != 0 {
+		t.Fatalf("giveNavIDs again = %d, %v; want nothing to do", n, err)
+	}
+	startID := f.treeBook().Nav[0].ID
+	if startID == "" {
+		t.Fatalf("nav = %+v; want an id", f.treeBook().Nav)
+	}
+	start := f.treePage("start.md")
+	nw, other := newPage(t, "new.md", "# New\n\nFresh.\n", 100), newPage(t, "other.md", "# Other\n\nMore.\n", 200)
+
+	// A nav edit keeps the ids it's given and gives the rest fresh ones.
+	f.sevenReq(nil, addPageEdit(nw))
+	nav := []books.NavEntry{{ID: startID, Page: start.ID, Title: "Start"}, {Title: "Guides", Children: []books.NavEntry{{Page: nw.ID}}}}
+	if _, err := f.rq.TreeEdit(ctx, f.project, f.alicePerson(), "ACME-7", f.treeRequest("ACME-7").Version,
+		TreeEditBody{Edits: []tree.Edit{{Op: tree.OpNav, Book: "help", Nav: nav}}}); err != nil {
+		t.Fatal(err)
+	}
+	_, navEdits := splitNav(f.treeRequest("ACME-7").Edits)
+	if len(navEdits) != 1 {
+		t.Fatalf("edits = %+v; want one nav edit", f.treeRequest("ACME-7").Edits)
+	}
+	edited := navEdits[0].Nav
+	guides, newID := edited[1].ID, edited[1].Children[0].ID
+	if edited[0].ID != startID || guides == "" || newID == "" || guides == newID || guides == startID {
+		t.Fatalf("the nav edit's ids = %+v; want %s kept and fresh ids for the rest", edited, startID)
+	}
+
+	// Landing it keeps them.
+	f.landTree("ACME-7")
+	got := f.treeBook().Nav
+	if !sameNav(got, edited) {
+		t.Fatalf("nav after landing = %+v; want the nav edit's %+v, ids and all", got, edited)
+	}
+
+	// A nav edit written with no ids (as converted ones are) takes the
+	// book's ids at landing, and a page the landing appends gets a fresh one.
+	f.treeReq("C", nil, []tree.Edit{addPageEdit(other), {Op: tree.OpNav, Book: "help", Base: books.NavHash(got),
+		Nav: []books.NavEntry{{Title: "Guides", Children: []books.NavEntry{{Page: nw.ID}, {Page: start.ID, Title: "Start"}}}}}})
+	if say := f.landTree("C"); !strings.Contains(say, "Jam applied request C") {
+		t.Fatalf("landing C said %q", say)
+	}
+	got = f.treeBook().Nav
+	if len(got) != 2 || got[0].ID != guides || got[0].Children[0].ID != newID || got[0].Children[1].ID != startID || got[1].Page != other.ID {
+		t.Fatalf("nav after C = %+v; want Guides %s holding New %s and Start %s, then Other", got, guides, newID, startID)
+	}
+	if id := got[1].ID; id == "" || id == guides || id == newID || id == startID {
+		t.Errorf("Other's entry id = %q; want a fresh one", id)
 	}
 }

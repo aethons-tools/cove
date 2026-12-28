@@ -339,7 +339,7 @@ func (s *BookRequests) staleRefusal(snap TreeSnap, w *treeWork, id string, probl
 		}
 		where := pr.Page
 		if p := w.Base[pr.Page]; p != nil {
-			where = snap.PagePath(p)
+			where = PageName(p)
 		}
 		part := where
 		if pr.Node != "" {
@@ -381,15 +381,9 @@ func applyPagesBody(w *treeWork, pages []tree.Page, ids tree.IDs) error {
 		if pg.Doc == nil {
 			return unprocessable("page %s has no doc", pg.ID)
 		}
-		if pg.Book == "" {
-			pg.Book = old.Book
-		}
-		if pg.Path == "" {
-			pg.Path = old.Path
-		}
-		if pg.Label == "" {
-			pg.Label = old.Label
-		}
+		// A page keeps its book (its place is its book's nav), and its
+		// stored path and label, which no caller sets.
+		pg.Book, pg.Path, pg.Label = old.Book, old.Path, old.Label
 		if pg.Title == "" {
 			pg.Title = old.Title
 		}
@@ -404,7 +398,7 @@ func applyPagesBody(w *treeWork, pages []tree.Page, ids tree.IDs) error {
 	for _, pid := range slices.Sorted(maps.Keys(sent)) {
 		pg := goal[pid]
 		if probs := tree.Validate(pg.Doc); len(probs) > 0 {
-			return unprocessable("%s isn't valid: %s", pg.Book+"/"+pg.Path, problemList(probs))
+			return unprocessable("%s isn't valid: %s", PageName(pg), problemList(probs))
 		}
 	}
 	w.Goal = goal

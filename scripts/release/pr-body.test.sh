@@ -48,38 +48,47 @@ LEGS='{"base":"false","studio_image":"false","binaries":"true"}'
 out="$(bash "$SCRIPT" origin/release HEAD "$LEGS")"
 assert_eq "no commits => empty output" "" "$out"
 
-# Export fixtures: PublicBookExport shape, pages an array keyed by id.
+# Export fixtures: PublicBookExport shape, pages an array keyed by id, with no
+# path or label.
 mkdir -p ex
 cat >ex/before.json <<'JSON'
-{"book":{"name":"help"},"pages":[
- {"id":"p1","path":"start.md","title":"Start","doc":{"t":"a","k":1}},
- {"id":"p2","path":"projects/old.md","title":"Old","doc":{"t":"b"}}],"files":{}}
+{"book":{"name":"help","nav":[{"page":"p1"},{"page":"p2"}]},"pages":[
+ {"id":"p1","title":"Start","doc":{"t":"a","k":1}},
+ {"id":"p2","title":"Old","doc":{"t":"b"}}],"files":{}}
 JSON
 cat >ex/after.json <<'JSON'
-{"book":{"name":"help"},"pages":[
- {"id":"p3","path":"projects/new.md","title":"New","doc":{"t":"c"}},
- {"id":"p1","path":"start.md","title":"Start","doc":{"t":"a2"}}],"files":{}}
+{"book":{"name":"help","nav":[{"page":"p3"},{"page":"p1"}]},"pages":[
+ {"id":"p3","title":"New","doc":{"t":"c"}},
+ {"id":"p1","title":"Start","doc":{"t":"a2"}}],"files":{}}
 JSON
-cat >ex/moved.json <<'JSON'
+cat >ex/retitled.json <<'JSON'
 {"book":{"name":"help"},"pages":[
- {"id":"p1","path":"begin.md","title":"Start","doc":{"t":"a","k":1}},
- {"id":"p2","path":"projects/old.md","title":"Old","doc":{"t":"b"}}],"files":{}}
+ {"id":"p1","title":"Begin","doc":{"t":"a","k":1}},
+ {"id":"p2","title":"Old","doc":{"t":"b"}}],"files":{}}
 JSON
 # Same content as before.json: object keys reordered, empty front spelled out.
 cat >ex/same.json <<'JSON'
 {"files":{},"pages":[
- {"doc":{"k":1,"t":"a"},"title":"Start","path":"start.md","id":"p1","front":[]},
- {"doc":{"t":"b"},"title":"Old","path":"projects/old.md","id":"p2"}],"book":{"name":"help"}}
+ {"doc":{"k":1,"t":"a"},"title":"Start","id":"p1","front":[]},
+ {"doc":{"t":"b"},"title":"Old","id":"p2"}],"book":{"name":"help"}}
+JSON
+# Same content as before.json, in an export from before pages lost their path
+# and label (the last release's, at the first release after the change).
+cat >ex/legacy.json <<'JSON'
+{"book":{"name":"help","label":"help/"},"pages":[
+ {"id":"p1","book":"help","path":"start.md","label":"help/start","title":"Start","doc":{"t":"a","k":1}},
+ {"id":"p2","book":"help","path":"projects/old.md","label":"help/projects/old","title":"Old","doc":{"t":"b"}}],"files":{}}
 JSON
 echo 'not json' >ex/bad.json
-echo '{"pages":[{"path":"a.md","title":"A"}]}' >ex/noid.json
-echo '{"pages":[{"id":"p1","title":"A"}]}' >ex/nopath.json
-echo '{"pages":[{"id":"p1","path":7,"title":"A"}]}' >ex/numpath.json
-# Titles and paths that need escaping.
+echo '{"pages":[{"title":"A"}]}' >ex/noid.json
+echo '{"pages":[{"id":"p1"}]}' >ex/notitle.json
+echo '{"pages":[{"id":"p1","title":7}]}' >ex/numtitle.json
+# Titles that need escaping, and one with no slug.
 cat >ex/odd.json <<'JSON'
 {"book":{"name":"help"},"pages":[
- {"id":"p1","path":"start.md","title":"Start","doc":{"t":"a","k":1}},
- {"id":"p4","path":"my guides/a#b.md","title":"See [x] @alice \\ here","doc":{"t":"d"}}],"files":{}}
+ {"id":"p1","title":"Start","doc":{"t":"a","k":1}},
+ {"id":"p4","title":"See [x] @alice \\ here","doc":{"t":"d"}},
+ {"id":"p5","title":"???","doc":{"t":"e"}}],"files":{}}
 JSON
 : >ex/empty.json
 users() { printf '%s\n' "$1" | sed -n '/## What changes for users/,/## What it rebuilds/p'; }
@@ -106,14 +115,14 @@ u="$(users "$out")"
 assert_contains "merge commit listed" "$out" "Merge side (#14)"
 assert_lacks "merged side commit hidden by first-parent" "$out" "side-branch commit"
 assert_contains "users heading" "$out" "## What changes for users"
-assert_contains "changed page linked" "$out" "- changed: [Start]($LINK/start)"
-assert_contains "new page linked" "$out" "- new: [New]($LINK/projects/new)"
+assert_contains "changed page linked by id" "$out" "- changed: [Start]($LINK/p1/start)"
+assert_contains "new page linked by id" "$out" "- new: [New]($LINK/p3/new)"
 assert_contains "removed page named" "$out" "- removed: Old"
-assert_lacks "removed page not linked" "$out" "$LINK/projects/old"
+assert_lacks "removed page not linked" "$out" "$LINK/p2"
 assert_lacks "users section not empty" "$out" "No user-visible changes."
-assert_eq "lines in path order" "- new: [New]($LINK/projects/new)
+assert_eq "lines in title order" "- new: [New]($LINK/p3/new)
 - removed: Old
-- changed: [Start]($LINK/start)" "$(printf '%s\n' "$u" | grep '^- ')"
+- changed: [Start]($LINK/p1/start)" "$(printf '%s\n' "$u" | grep '^- ')"
 assert_contains "rebuilds heading + binaries" "$(printf '%s\n' "$out" | sed -n '/## What it rebuilds/,/## Merged/p')" "binaries"
 assert_lacks "unselected leg absent" "$(printf '%s\n' "$out" | sed -n '/## What it rebuilds/,/## Merged/p')" "studio_image"
 assert_contains "merged heading" "$out" "## Merged"
@@ -122,10 +131,15 @@ assert_contains "merged lists #13" "$out" "#13"
 out="$(HELP_BEFORE=ex/before.json HELP_AFTER=ex/after.json bash "$SCRIPT" origin/release HEAD '{"base":"false","studio_image":"false","binaries":"false"}')"
 assert_contains "no legs => nothing rebuilt" "$out" "Nothing is rebuilt"
 
-# A move is a change, linked at the new path.
-out="$(body ex/before.json ex/moved.json "$LINK")"
-assert_contains "move => changed at the new path" "$out" "- changed: [Start]($LINK/begin)"
-assert_lacks "move => not linked at the old path" "$out" "$LINK/start"
+# A new title is a change, linked at the new slug.
+out="$(body ex/before.json ex/retitled.json "$LINK")"
+assert_contains "retitle => changed at the new slug" "$out" "- changed: [Begin]($LINK/p1/begin)"
+assert_lacks "retitle => not linked at the old slug" "$out" "$LINK/p1/start"
+
+# An old export with paths and labels against a new one without: no change.
+out="$(body ex/legacy.json ex/before.json "$LINK")"
+assert_contains "lost path and label => no changes" "$out" "No user-visible changes."
+assert_lacks "lost path and label => no changed line" "$out" "- changed:"
 
 # Identical apart from key order: nothing changed.
 out="$(body ex/before.json ex/same.json "$LINK")"
@@ -133,15 +147,15 @@ assert_contains "key order only => no changes" "$out" "No user-visible changes."
 assert_lacks "key order only => no changed line" "$out" "- changed:"
 
 # No export to compare against: never "No user-visible changes."
-for case in unset missing empty bad noid nopath numpath; do
+for case in unset missing empty bad noid notitle numtitle; do
   case "$case" in
     unset) out="$(body "" ex/after.json "$LINK")" ;;
     missing) out="$(body ex/nope.json ex/after.json "$LINK")" ;;
     empty) out="$(body ex/empty.json ex/after.json "$LINK")" ;;
     bad) out="$(body ex/bad.json ex/after.json "$LINK")" ;;
     noid) out="$(body ex/noid.json ex/after.json "$LINK")" ;;
-    nopath) out="$(body ex/nopath.json ex/after.json "$LINK")" ;;
-    numpath) out="$(body ex/numpath.json ex/after.json "$LINK")" ;;
+    notitle) out="$(body ex/notitle.json ex/after.json "$LINK")" ;;
+    numtitle) out="$(body ex/numtitle.json ex/after.json "$LINK")" ;;
   esac
   assert_contains "before $case => not known" "$out" "$NOBEFORE"
   assert_lacks "before $case => no 'no changes'" "$out" "No user-visible changes."
@@ -153,9 +167,9 @@ assert_lacks "after missing => no 'no changes'" "$out" "No user-visible changes.
 out="$(body ex/before.json ex/bad.json "$LINK")"
 assert_contains "after not json => not readable" "$out" "$NOAFTER"
 assert_contains "after not json => still has merged" "$out" "## Merged"
-out="$(body ex/before.json ex/nopath.json "$LINK")"
-assert_contains "after without a path => not readable" "$out" "$NOAFTER"
-assert_contains "after without a path => still has merged" "$out" "## Merged"
+out="$(body ex/before.json ex/notitle.json "$LINK")"
+assert_contains "after without a title => not readable" "$out" "$NOAFTER"
+assert_contains "after without a title => still has merged" "$out" "## Merged"
 out="$(body "" "" "$LINK")"
 assert_contains "both missing => no export line" "$out" "$NOBEFORE"
 assert_contains "both missing => unreadable line" "$out" "$NOAFTER"
@@ -166,11 +180,12 @@ assert_contains "no link => plain new" "$out" "- new: New"
 assert_contains "no link => plain changed" "$out" "- changed: Start"
 assert_lacks "no link => no URL" "$out" "]("
 
-# Titles are escaped and paths percent-encoded.
+# Titles are escaped, and slugged into the link.
 ZW=$'\xe2\x80\x8b' # U+200B, a zero-width space
 out="$(body ex/before.json ex/odd.json "$LINK")"
 assert_contains "odd title and path => escaped link" "$out" \
-  "- new: [See \\[x\\] @${ZW}alice \\\\ here]($LINK/my%20guides/a%23b)"
+  "- new: [See \\[x\\] @${ZW}alice \\\\ here]($LINK/p4/see-x-alice-here)"
+assert_contains "a title with no slug => linked at its id" "$out" "- new: [???]($LINK/p5)"
 assert_lacks "odd title => no bare @alice" "$out" "@alice"
 out="$(body ex/odd.json ex/before.json "$LINK")"
 assert_contains "removed odd title => escaped" "$out" "- removed: See \\[x\\] @${ZW}alice"

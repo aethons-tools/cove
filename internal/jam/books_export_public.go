@@ -21,29 +21,49 @@ import (
 )
 
 // PublicBookExport is a book as it is published: team-only content removed.
+// Its pages are named by id and placed by the book's nav: they carry no path
+// and no label (manual.md).
 type PublicBookExport struct {
-	Book  books.TreeBook    `json:"book"` // InternalAreas emptied
-	Pages []tree.Page       `json:"pages"`
+	Book  PublicBook        `json:"book"`
+	Pages []PublicPage      `json:"pages"`
 	Files map[string]string `json:"files"` // path in the book → base64
 }
 
+// PublicBook is a published book's settings: its nav names its pages by id.
+type PublicBook struct {
+	Folder string           `json:"folder"`
+	Name   string           `json:"name"`
+	Title  string           `json:"title"`
+	Nav    []books.NavEntry `json:"nav"`
+	Public bool             `json:"public"`
+}
+
+// PublicPage is a published page: its id, title, front matter, and doc.
+type PublicPage struct {
+	ID    string       `json:"id"`
+	Title string       `json:"title"`
+	Front []tree.Field `json:"front,omitempty"`
+	Doc   *tree.Node   `json:"doc"`
+}
+
 // stripTeamOnly is the export of book b with its pages and files, in this
-// order: it drops the internal pages (front internal: true, or under one of
-// b.InternalAreas); the internal nodes and internal_phrase text runs of the
-// rest; the links to dropped pages (a link keeps its text, a title link goes);
+// order: it drops the internal pages (front internal: true); the internal
+// nodes and internal_phrase text runs of the rest; the links to dropped pages
+// (a link keeps its text, a title link goes);
 // the containers that stripping left empty, up the tree; the nav entries of
-// dropped pages; and every file that no kept image or link names. Its input
-// isn't changed.
+// dropped pages; and every file that no kept image or link names. A kept
+// relative link to a file is rewritten to be relative to the book's root, as
+// an image's src is, since the export's pages have no path. Its input isn't
+// changed.
 func stripTeamOnly(b books.TreeBook, pages []tree.Page, files []books.File) PublicBookExport {
 	dropped := map[string]bool{}
 	for i := range pages {
-		if pages[i].Internal() || inInternalArea(pages[i].Path, b.InternalAreas) {
+		if pages[i].Internal() {
 			dropped[pages[i].ID] = true
 		}
 	}
-	out := PublicBookExport{Pages: []tree.Page{}, Files: map[string]string{}}
-	out.Book = b
-	out.Book.InternalAreas = nil
+	out := PublicBookExport{Pages: []PublicPage{}, Files: map[string]string{}}
+	out.Book = PublicBook{Folder: b.Folder, Name: b.Name, Title: b.Title, Public: b.Public}
 	out.Book.Nav = stripNav(b.Nav, dropped)
 	if out.Book.Nav == nil {
 		out.Book.Nav = []books.NavEntry{}
@@ -53,17 +73,11 @@ func stripTeamOnly(b books.TreeBook, pages []tree.Page, files []books.File) Publ
 		if dropped[p.ID] {
 			continue
 		}
-		s := &stripper{dropped: dropped}
-		kept := p
-		kept.Front = append([]tree.Field(nil), p.Front...)
-		kept.Doc = s.doc(p.Doc)
+		s := &stripper{dropped: dropped, from: p.Path}
+		kept := PublicPage{ID: p.ID, Title: p.Title, Front: append([]tree.Field(nil), p.Front...), Doc: s.doc(p.Doc)}
 		out.Pages = append(out.Pages, kept)
-		for _, ref := range fileRefs(kept.Doc, nil) {
-			from := p.Path
-			if ref.bookRelative {
-				from = ""
-			}
-			if name, ok := fileRef(from, ref.href); ok {
+		for _, href := range fileRefs(kept.Doc, nil) {
+			if name, ok := fileRef("", href); ok {
 				named[name] = true
 			}
 		}
@@ -74,17 +88,6 @@ func stripTeamOnly(b books.TreeBook, pages []tree.Page, files []books.File) Publ
 		}
 	}
 	return out
-}
-
-// inInternalArea reports whether page path p is under one of areas.
-func inInternalArea(p string, areas []string) bool {
-	for _, a := range areas {
-		a = strings.Trim(a, "/")
-		if a != "" && strings.HasPrefix(p, a+"/") {
-			return true
-		}
-	}
-	return false
 }
 
 // stripNav is nav without the dropped pages: an entry whose page is dropped
@@ -132,28 +135,39 @@ func fileRef(pagePath, href string) (string, bool) {
 	return p, true
 }
 
-// ref is a file reference in a page's doc. A stored image's src is relative
-// to the book (tree.FromMarkdown resolves it); a link's href is kept as the
-// page wrote it, relative to the page.
-type ref struct {
-	href         string
-	bookRelative bool
+// rootHref is href, a link on the page at pagePath, relative to the book's
+// root instead, with its query and fragment; ok is false when href names no
+// file of the book, or already names it from the root.
+func rootHref(pagePath, href string) (string, bool) {
+	name, ok := fileRef(pagePath, href)
+	if !ok {
+		return "", false
+	}
+	p, rest := href, ""
+	if i := strings.IndexAny(href, "#?"); i >= 0 {
+		p, rest = href[:i], href[i:]
+	}
+	if d, err := url.PathUnescape(p); err == nil && d == name {
+		return "", false
+	}
+	return (&url.URL{Path: name}).EscapedPath() + rest, true
 }
 
-// fileRefs appends to refs the src of each image and the href of each link under n.
-func fileRefs(n *tree.Node, refs []ref) []ref {
+// fileRefs appends to refs the src of each image and the href of each link
+// under n: in a stripped doc, each is relative to the book's root.
+func fileRefs(n *tree.Node, refs []string) []string {
 	if n == nil {
 		return refs
 	}
 	switch n.Type {
 	case tree.TypeImage:
-		refs = append(refs, ref{n.AttrString("src"), true})
+		refs = append(refs, n.AttrString("src"))
 	case tree.TypeTitleLink:
-		refs = append(refs, ref{href: n.AttrString("href")})
+		refs = append(refs, n.AttrString("href"))
 	}
 	for _, m := range n.Marks {
 		if m.Type == tree.MarkLink {
-			refs = append(refs, ref{href: attrString(m.Attrs, "href")})
+			refs = append(refs, attrString(m.Attrs, "href"))
 		}
 	}
 	for _, c := range n.Content {
@@ -162,8 +176,12 @@ func fileRefs(n *tree.Node, refs []ref) []ref {
 	return refs
 }
 
-// stripper strips one page's doc.
-type stripper struct{ dropped map[string]bool }
+// stripper strips one page's doc; from is the page's path in its book, which
+// its relative links to files are rewritten from.
+type stripper struct {
+	dropped map[string]bool
+	from    string
+}
 
 func (s *stripper) doc(d *tree.Node) *tree.Node {
 	if d == nil {
@@ -195,6 +213,9 @@ func (s *stripper) node(n *tree.Node) (out *tree.Node, changed bool) {
 	case tree.TypeTitleLink:
 		if s.droppedHref(n.AttrString("href")) {
 			return nil, true
+		}
+		if h, ok := rootHref(s.from, n.AttrString("href")); ok {
+			return &tree.Node{Type: n.Type, Attrs: withAttr(n.Attrs, "href", h)}, true
 		}
 		return n, false
 	case tree.TypeImage:
@@ -277,7 +298,8 @@ func definitions(n *tree.Node, res []*tree.Node) *tree.Node {
 }
 
 // text answers a text run: gone with an internal_phrase mark, else without
-// its links to dropped pages (it keeps its own text).
+// its links to dropped pages (it keeps its own text), and its links to files
+// relative to the book's root.
 func (s *stripper) text(n *tree.Node) (*tree.Node, bool) {
 	var marks []tree.Mark
 	changed := false
@@ -287,6 +309,12 @@ func (s *stripper) text(n *tree.Node) (*tree.Node, bool) {
 			return nil, true
 		case m.Type == tree.MarkLink && s.droppedHref(attrString(m.Attrs, "href")):
 			changed = true
+		case m.Type == tree.MarkLink:
+			if h, ok := rootHref(s.from, attrString(m.Attrs, "href")); ok {
+				m = tree.Mark{Type: m.Type, Attrs: withAttr(m.Attrs, "href", h)}
+				changed = true
+			}
+			marks = append(marks, m)
 		default:
 			marks = append(marks, m)
 		}
@@ -295,6 +323,16 @@ func (s *stripper) text(n *tree.Node) (*tree.Node, bool) {
 		return n, false
 	}
 	return &tree.Node{Type: n.Type, Text: n.Text, Marks: marks}, true
+}
+
+// withAttr is a copy of attrs with key set to v.
+func withAttr(attrs map[string]any, key string, v any) map[string]any {
+	out := make(map[string]any, len(attrs)+1)
+	for k, x := range attrs {
+		out[k] = x
+	}
+	out[key] = v
+	return out
 }
 
 func attrString(attrs map[string]any, key string) string {

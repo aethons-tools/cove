@@ -12,6 +12,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/aethons-tools/cove/internal/codehost"
 	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
 )
 
@@ -77,12 +78,6 @@ var ErrNoViewer = errors.New("tracker: the token has no viewer identity")
 var ErrNoTicket = errors.New("tracker: no such ticket")
 
 // RateLimitError is a tracker's refusal to answer until RetryAfter has
-// passed. Callers back off rather than retry at once.
-type RateLimitError struct {
-	Service    string
-	RetryAfter time.Duration
-}
-
-func (e *RateLimitError) Error() string {
-	return e.Service + ": rate limited; retry after " + e.RetryAfter.String()
-}
+// passed (codehost.RateLimitError). Callers back off rather than retry at
+// once.
+type RateLimitError = codehost.RateLimitError

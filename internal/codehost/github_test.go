@@ -1,4 +1,4 @@
-package trackertest
+package codehost_test
 
 import (
 	"context"
@@ -8,7 +8,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/aethons-tools/cove/internal/dispatch/githubissues"
+	"github.com/aethons-tools/cove/internal/codehost"
+	"github.com/aethons-tools/cove/internal/tracker/trackertest"
 )
 
 // TestPullRequestReads pins the PR watcher's reads against the fake: a merged
@@ -17,16 +18,16 @@ import (
 // ErrNoPullRequest.
 func TestPullRequestReads(t *testing.T) {
 	ctx := context.Background()
-	gh := NewGitHub(t, "acme/app", "jam-bot")
+	gh := trackertest.NewGitHub(t, "acme/app", "jam-bot")
 	gh.PerPage = 2
-	ann, bot := GHUser{Login: "ann", ID: 7}, GHUser{Login: "review-bot[bot]", ID: 9, Bot: true}
-	gh.AddPull(GHPull{Number: 5, Title: "Fix it", Merged: true, MergedBy: ann, ClosedBy: ann, MergeCommit: "c0ffee"})
-	gh.AddPull(GHPull{Number: 6, Title: "Drop it", Closed: true, ClosedBy: bot})
-	gh.AddPull(GHPull{Number: 8, Title: "Open", MergeCommit: "test-merge"})
+	ann, bot := trackertest.GHUser{Login: "ann", ID: 7}, trackertest.GHUser{Login: "review-bot[bot]", ID: 9, Bot: true}
+	gh.AddPull(trackertest.GHPull{Number: 5, Title: "Fix it", Merged: true, MergedBy: ann, ClosedBy: ann, MergeCommit: "c0ffee"})
+	gh.AddPull(trackertest.GHPull{Number: 6, Title: "Drop it", Closed: true, ClosedBy: bot})
+	gh.AddPull(trackertest.GHPull{Number: 8, Title: "Open", MergeCommit: "test-merge"})
 	for _, st := range []string{"COMMENTED", "CHANGES_REQUESTED", "APPROVED"} {
-		gh.AddReview(GHReview{Pull: 5, State: st, User: bot})
+		gh.AddReview(trackertest.GHReview{Pull: 5, State: st, User: bot})
 	}
-	c, err := githubissues.NewReader(Token, gh.HTTPClient())
+	c, err := codehost.NewGitHub(trackertest.Token, gh.HTTPClient())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,13 +36,13 @@ func TestPullRequestReads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Title != "Fix it" || p.State != githubissues.PullMerged || p.By != (githubissues.User{Login: "ann", ID: 7}) || p.HTMLURL != "https://github.com/acme/app/pull/5" || p.MergeCommit != "c0ffee" {
+	if p.Title != "Fix it" || p.State != codehost.PullMerged || p.By != (codehost.GitHubUser{Login: "ann", ID: 7}) || p.HTMLURL != "https://github.com/acme/app/pull/5" || p.MergeCommit != "c0ffee" {
 		t.Fatalf("merged PR = %+v", p)
 	}
-	if p, err = c.PullRequest(ctx, "acme/app", 6); err != nil || p.State != githubissues.PullClosed || p.By != (githubissues.User{Login: "review-bot[bot]", ID: 9, Bot: true}) {
+	if p, err = c.PullRequest(ctx, "acme/app", 6); err != nil || p.State != codehost.PullClosed || p.By != (codehost.GitHubUser{Login: "review-bot[bot]", ID: 9, Bot: true}) {
 		t.Fatalf("closed PR = %+v, %v", p, err)
 	}
-	if p, err = c.PullRequest(ctx, "acme/app", 8); err != nil || p.State != githubissues.PullOpen || p.By != (githubissues.User{}) || p.MergeCommit != "" {
+	if p, err = c.PullRequest(ctx, "acme/app", 8); err != nil || p.State != codehost.PullOpen || p.By != (codehost.GitHubUser{}) || p.MergeCommit != "" {
 		t.Fatalf("open PR = %+v, %v", p, err)
 	}
 
@@ -60,7 +61,7 @@ func TestPullRequestReads(t *testing.T) {
 		repo string
 		n    int
 	}{{"acme/app", 99}, {"other/repo", 5}} {
-		if _, err := c.PullRequest(ctx, at.repo, at.n); !errors.Is(err, githubissues.ErrNoPullRequest) {
+		if _, err := c.PullRequest(ctx, at.repo, at.n); !errors.Is(err, codehost.ErrNoPullRequest) {
 			t.Errorf("PullRequest(%s#%d) = %v, want ErrNoPullRequest", at.repo, at.n, err)
 		}
 	}
@@ -72,14 +73,14 @@ func TestPullRequestReads(t *testing.T) {
 // sha that isn't one refused before any call.
 func TestCommitCIReads(t *testing.T) {
 	ctx := context.Background()
-	gh := NewGitHub(t, "acme/app", "jam-bot")
+	gh := trackertest.NewGitHub(t, "acme/app", "jam-bot")
 	const sha = "abc1234abc1234abc1234abc1234abc1234abc12"
-	gh.AddPull(GHPull{Number: 8, Title: "Open", Head: sha})
-	gh.SetCheckRun(sha, GHCheckRun{Name: "gate", Status: "completed", Conclusion: "failure"})
-	gh.SetCheckRun(sha, GHCheckRun{Name: "lint", Status: "in_progress", Conclusion: "success"})
-	gh.SetCheckRun(sha, GHCheckRun{Name: "gate", Status: "completed", Conclusion: "success"})
-	gh.SetStatus(sha, GHStatus{Context: "deploy", State: "pending"})
-	c, err := githubissues.NewReader(Token, gh.HTTPClient())
+	gh.AddPull(trackertest.GHPull{Number: 8, Title: "Open", Head: sha})
+	gh.SetCheckRun(sha, trackertest.GHCheckRun{Name: "gate", Status: "completed", Conclusion: "failure"})
+	gh.SetCheckRun(sha, trackertest.GHCheckRun{Name: "lint", Status: "in_progress", Conclusion: "success"})
+	gh.SetCheckRun(sha, trackertest.GHCheckRun{Name: "gate", Status: "completed", Conclusion: "success"})
+	gh.SetStatus(sha, trackertest.GHStatus{Context: "deploy", State: "pending"})
+	c, err := codehost.NewGitHub(trackertest.Token, gh.HTTPClient())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,12 +88,12 @@ func TestCommitCIReads(t *testing.T) {
 		t.Fatalf("PR = %+v, %v: want its head sha", p, err)
 	}
 	runs, err := c.CheckRuns(ctx, "acme/app", sha)
-	want := []githubissues.CheckRun{{Name: "gate", Status: "completed", Conclusion: "success"}, {Name: "lint", Status: "in_progress"}}
+	want := []codehost.CheckRun{{Name: "gate", Status: "completed", Conclusion: "success"}, {Name: "lint", Status: "in_progress"}}
 	if err != nil || !slices.Equal(runs, want) {
 		t.Fatalf("check runs = %+v, %v: want %+v", runs, err, want)
 	}
 	sts, err := c.CommitStatuses(ctx, "acme/app", sha)
-	if err != nil || !slices.Equal(sts, []githubissues.CommitStatus{{Context: "deploy", State: "pending"}}) {
+	if err != nil || !slices.Equal(sts, []codehost.CommitStatus{{Context: "deploy", State: "pending"}}) {
 		t.Fatalf("statuses = %+v, %v", sts, err)
 	}
 	if runs, err := c.CheckRuns(ctx, "acme/app", "def5678"); err != nil || len(runs) != 0 {
@@ -111,14 +112,14 @@ func TestCommitCIReads(t *testing.T) {
 // didn't read never reads as passing.
 func TestCommitCIReadsPages(t *testing.T) {
 	ctx := context.Background()
-	gh := NewGitHub(t, "acme/app", "jam-bot")
+	gh := trackertest.NewGitHub(t, "acme/app", "jam-bot")
 	gh.PerPage = 1
 	const sha = "abc1234abc1234abc1234abc1234abc1234abc12"
 	for i := range 10 {
-		gh.SetCheckRun(sha, GHCheckRun{Name: fmt.Sprint("c", i), Status: "completed", Conclusion: "success"})
-		gh.SetStatus(sha, GHStatus{Context: fmt.Sprint("s", i), State: "success"})
+		gh.SetCheckRun(sha, trackertest.GHCheckRun{Name: fmt.Sprint("c", i), Status: "completed", Conclusion: "success"})
+		gh.SetStatus(sha, trackertest.GHStatus{Context: fmt.Sprint("s", i), State: "success"})
 	}
-	c, err := githubissues.NewReader(Token, gh.HTTPClient())
+	c, err := codehost.NewGitHub(trackertest.Token, gh.HTTPClient())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,21 +130,21 @@ func TestCommitCIReadsPages(t *testing.T) {
 		t.Fatalf("10 pages of statuses = %+v, %v: want all 10", sts, err)
 	}
 
-	gh.SetCheckRun(sha, GHCheckRun{Name: "c10", Status: "completed", Conclusion: "failure"})
-	gh.SetStatus(sha, GHStatus{Context: "s10", State: "failure"})
-	if runs, err := c.CheckRuns(ctx, "acme/app", sha); !errors.Is(err, githubissues.ErrCIUnreadable) {
+	gh.SetCheckRun(sha, trackertest.GHCheckRun{Name: "c10", Status: "completed", Conclusion: "failure"})
+	gh.SetStatus(sha, trackertest.GHStatus{Context: "s10", State: "failure"})
+	if runs, err := c.CheckRuns(ctx, "acme/app", sha); !errors.Is(err, codehost.ErrCIUnreadable) {
 		t.Errorf("11 pages of check runs = %+v, %v: want ErrCIUnreadable", runs, err)
 	}
-	if sts, err := c.CommitStatuses(ctx, "acme/app", sha); !errors.Is(err, githubissues.ErrCIUnreadable) {
+	if sts, err := c.CommitStatuses(ctx, "acme/app", sha); !errors.Is(err, codehost.ErrCIUnreadable) {
 		t.Errorf("11 pages of statuses = %+v, %v: want ErrCIUnreadable", sts, err)
 	}
 
 	for _, code := range []int{http.StatusForbidden, http.StatusNotFound} {
 		gh.CIStatus = code
-		if _, err := c.CheckRuns(ctx, "acme/app", sha); !errors.Is(err, githubissues.ErrCIUnreadable) || errors.Is(err, githubissues.ErrNoPullRequest) {
+		if _, err := c.CheckRuns(ctx, "acme/app", sha); !errors.Is(err, codehost.ErrCIUnreadable) || errors.Is(err, codehost.ErrNoPullRequest) {
 			t.Errorf("check runs on a %d = %v, want ErrCIUnreadable alone", code, err)
 		}
-		if _, err := c.CommitStatuses(ctx, "acme/app", sha); !errors.Is(err, githubissues.ErrCIUnreadable) || errors.Is(err, githubissues.ErrNoPullRequest) {
+		if _, err := c.CommitStatuses(ctx, "acme/app", sha); !errors.Is(err, codehost.ErrCIUnreadable) || errors.Is(err, codehost.ErrNoPullRequest) {
 			t.Errorf("statuses on a %d = %v, want ErrCIUnreadable alone", code, err)
 		}
 	}

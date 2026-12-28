@@ -80,7 +80,7 @@ func TestTreeCreateEditPropose(t *testing.T) {
 	if got.ID != "ACME-7" || got.Lifecycle != books.Draft || got.Version != 1 || len(got.Changes) != 0 || got.Changes == nil {
 		t.Fatalf("create = %+v", got)
 	}
-	got = f.okTree(f.ticket, "/requests/ACME-7/edit", `{"version":1,"ops":[{"op":"change","page":"help/start.md","find":"Sign in","text":"Log in"}]}`)
+	got = f.okTree(f.ticket, "/requests/ACME-7/edit", `{"version":1,"ops":[{"op":"change","page":"p1","find":"Sign in","text":"Log in"}]}`)
 	if got.Version != 2 || len(got.Changes) != 1 || got.Changes[0].Kind != "changed" || got.Base != 1 {
 		t.Fatalf("edit = %+v", got)
 	}
@@ -134,7 +134,7 @@ func TestTreeEditPageDroppedTag(t *testing.T) {
 	f.create()
 	h, hello := f.nodeOf("start.md", "Start"), f.nodeOf("start.md", "Hello.")
 	text := "# Start {#" + h + "}\n\nHello. {#" + hello + "}\n\nSign in first.\n"
-	body, _ := json.Marshal(map[string]any{"version": 1, "ops": []map[string]any{{"op": "page", "page": "help/start.md", "text": text}}})
+	body, _ := json.Marshal(map[string]any{"version": 1, "ops": []map[string]any{{"op": "page", "page": treeStartID, "text": text}}})
 	got := f.okTree(f.ticket, "/requests/ACME-7/edit", string(body))
 	if len(got.Changes) != 2 || !hasChange(got.Changes, "removed", "Sign in first.") || !hasChange(got.Changes, "added", "Sign in first.") {
 		t.Errorf("changes = %+v; want one removed and one added line for the text", got.Changes)
@@ -162,7 +162,7 @@ func TestTreeEditRefusedOnStale(t *testing.T) {
 	f.landDirect("B")
 	hello := f.nodeOf("start.md", "Hello again.")
 	version := f.treeRequest("A").Version
-	r := f.refused(f.ticket, "/requests/A/edit", `{"version":`+itoa(version)+`,"ops":[{"op":"insert","page":"help/start.md","find":"Sign in first.","text":"Extra.\n"}]}`, http.StatusConflict)
+	r := f.refused(f.ticket, "/requests/A/edit", `{"version":`+itoa(version)+`,"ops":[{"op":"insert","page":"p1","find":"Sign in first.","text":"Extra.\n"}]}`, http.StatusConflict)
 	if !strings.Contains(r.Error, hello) || !slices.ContainsFunc(r.Findings, func(x books.Finding) bool { return x.Code == "stale" }) {
 		t.Errorf("refusal = %+v; want it to name %s with a stale finding", r, hello)
 	}
@@ -186,7 +186,7 @@ func TestTreeEditApprovedGoesBackToProposed(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got := f.okTree(f.ticket, "/requests/ACME-7/edit", `{"version":1,"ops":[{"op":"change","page":"help/start.md","find":"Hello.","text":"Hi."}]}`)
+	got := f.okTree(f.ticket, "/requests/ACME-7/edit", `{"version":1,"ops":[{"op":"change","page":"p1","find":"Hello.","text":"Hi."}]}`)
 	if got.Lifecycle != books.Proposed || !f.posted("so it's proposed again") {
 		t.Errorf("edit = %+v; log %+v", got, f.log())
 	}
@@ -196,13 +196,13 @@ func TestTreeBuildingTakesOnlyDrop(t *testing.T) {
 	f := newTreeFixture(t)
 	ctx, project := context.Background(), string(f.project.ID)
 	f.create()
-	f.okTree(f.ticket, "/requests/ACME-7/edit", `{"version":1,"ops":[{"op":"change","page":"help/start.md","find":"Sign in","text":"Log in"}]}`)
+	f.okTree(f.ticket, "/requests/ACME-7/edit", `{"version":1,"ops":[{"op":"change","page":"p1","find":"Sign in","text":"Log in"}]}`)
 	for _, s := range []books.State{books.Proposed, books.Approved, books.Building} {
 		if _, err := f.books.SetTreeRequestState(ctx, project, "ACME-7", s); err != nil {
 			t.Fatal(err)
 		}
 	}
-	r := f.refused(f.ticket, "/requests/ACME-7/edit", `{"version":2,"ops":[{"op":"change","page":"help/start.md","find":"Hello.","text":"Hi."}]}`, http.StatusConflict)
+	r := f.refused(f.ticket, "/requests/ACME-7/edit", `{"version":2,"ops":[{"op":"change","page":"p1","find":"Hello.","text":"Hi."}]}`, http.StatusConflict)
 	if !strings.Contains(r.Error, "takes only drop") {
 		t.Errorf("refusal = %q", r.Error)
 	}
@@ -217,11 +217,11 @@ func TestTreeBuildingTakesOnlyDrop(t *testing.T) {
 func TestTreeSpecEditFirstEdit(t *testing.T) {
 	f := newTreeFixture(t)
 	// A refused first edit makes nothing.
-	f.refused(f.ticket, "/specs/ACME-7/edit", `{"version":0,"ops":[{"op":"fields","title":"Seven"},{"op":"change","page":"help/start.md","find":"l","text":"L"}]}`, http.StatusUnprocessableEntity)
+	f.refused(f.ticket, "/specs/ACME-7/edit", `{"version":0,"ops":[{"op":"fields","title":"Seven"},{"op":"change","page":"p1","find":"l","text":"L"}]}`, http.StatusUnprocessableEntity)
 	if _, err := f.books.TreeRequest(context.Background(), string(f.project.ID), "ACME-7"); !errors.Is(err, books.ErrNotFound) {
 		t.Fatalf("TreeRequest after a refused first edit = %v; want ErrNotFound", err)
 	}
-	got := f.okTree(f.ticket, "/specs/ACME-7/edit", `{"version":0,"ops":[{"op":"fields","title":"Seven"},{"op":"change","page":"help/start.md","find":"Hello.","text":"Hi."}]}`)
+	got := f.okTree(f.ticket, "/specs/ACME-7/edit", `{"version":0,"ops":[{"op":"fields","title":"Seven"},{"op":"change","page":"p1","find":"Hello.","text":"Hi."}]}`)
 	if got.ID != "ACME-7" || got.Version != 2 || got.Title != "Seven" || len(got.Changes) != 1 {
 		t.Fatalf("first edit = %+v", got)
 	}
@@ -270,7 +270,7 @@ func TestTreeEditRebasesDependents(t *testing.T) {
 	f.treeReq("B", []string{"A"}, tree.Diff(withA, goal))
 	before := f.treeRequest("B")
 
-	f.okTree(f.ticket, "/requests/A/edit", `{"version":1,"ops":[{"op":"change","page":"help/start.md","find":"Hello.","text":"Hi."}]}`)
+	f.okTree(f.ticket, "/requests/A/edit", `{"version":1,"ops":[{"op":"change","page":"p1","find":"Hello.","text":"Hi."}]}`)
 	after := f.treeRequest("B")
 	if after.Version != before.Version+1 || len(after.Edits) == 0 {
 		t.Fatalf("B = %+v, before %+v; want its version moved on", after, before)
@@ -292,7 +292,7 @@ func TestTreeEditKeepsNavEdit(t *testing.T) {
 	hasNav := func() bool {
 		return slices.ContainsFunc(f.treeRequest("A").Edits, func(e tree.Edit) bool { return e.Op == tree.OpNav && e.Book == "help" })
 	}
-	got := f.okTree(f.ticket, "/requests/A/edit", `{"version":1,"ops":[{"op":"change","page":"help/start.md","find":"Sign in","text":"Log in"}]}`)
+	got := f.okTree(f.ticket, "/requests/A/edit", `{"version":1,"ops":[{"op":"change","page":"p1","find":"Sign in","text":"Log in"}]}`)
 	if !hasNav() || got.Changes[len(got.Changes)-1].Kind != "nav" {
 		t.Fatalf("after a change op: edits %+v, changes %+v", f.treeRequest("A").Edits, got.Changes)
 	}
@@ -311,7 +311,7 @@ func TestTreeEditKeepsNavEdit(t *testing.T) {
 func TestTreeRoutesRefuseMarksOps(t *testing.T) {
 	f := newTreeFixture(t)
 	f.create()
-	r := f.refused(f.ticket, "/requests/ACME-7/edit", `{"version":1,"ops":[{"op":"change","in":"B","page":"help/start.md","find":"Hello.","text":"Hi."}]}`, http.StatusUnprocessableEntity)
+	r := f.refused(f.ticket, "/requests/ACME-7/edit", `{"version":1,"ops":[{"op":"change","in":"B","page":"p1","find":"Hello.","text":"Hi."}]}`, http.StatusUnprocessableEntity)
 	if !strings.Contains(r.Error, "in isn't used") {
 		t.Errorf("refusal = %q; want it to name in", r.Error)
 	}

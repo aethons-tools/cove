@@ -180,6 +180,7 @@ type PlanOpRow struct {
 	Lines    []DiffLine `json:"lines"`    // Jam → repo
 	TooLarge bool       `json:"tooLarge"` // too large to diff here
 	Diff     string     `json:"diff"`     // a kit update's version diff (text)
+	Summary  string     `json:"summary"`  // a cutover's tracker and units ("linear COV: 812 units, 64 open"); "" for none
 }
 
 // ServeDiff compares the repo's serve config with this serve's.
@@ -224,6 +225,18 @@ type FollowStatus struct {
 	Applied string `json:"applied"`
 	Error   string `json:"error"`
 	Checked string `json:"checked"` // when; "" = not yet
+	// Cutovers are the projects the follower's last cutting apply cut over
+	// (work-cutover.md).
+	Cutovers []CutoverRow `json:"cutovers"`
+}
+
+// CutoverRow is what one project's cutover did (jam.CutoverReport).
+type CutoverRow struct {
+	Project  string   `json:"project"`
+	Tracker  string   `json:"tracker"`
+	Units    int      `json:"units"`    // the units it converted
+	Comments int      `json:"comments"` // the comments it copied to work logs
+	Dropped  []string `json:"dropped"`  // the outbox rows it dropped
 }
 
 // TrackingResult answers a tracking write: the page after it and its message.
@@ -406,6 +419,30 @@ type ProjectDetail struct {
 	Reviewer  string   `json:"reviewer"`
 	Approvers []string `json:"approvers"`
 	RoleNames []string `json:"roleNames"`
+	// KeyPrefix is project.yml's work.key-prefix ("" = none); NextKey the
+	// key the project's next unit takes ("" without a prefix, or with no
+	// units store to count from).
+	KeyPrefix string `json:"keyPrefix"`
+	NextKey   string `json:"nextKey"`
+	// Tracker is the tracker the project's requisitioner block still
+	// names, which Cut over leaves (work-cutover.md); null once it names
+	// none.
+	Tracker *WorkTracker `json:"tracker"`
+}
+
+// WorkTracker is the tracker a project's block names, with the units Jam
+// holds for it.
+type WorkTracker struct {
+	Name  string `json:"name"`  // its kind and scope: "linear COV", "github acme/web"
+	Units int    `json:"units"` // the project's units an issue of it backs
+	Open  int    `json:"open"`  // of those, the ones neither done nor canceled
+}
+
+// ProjectWorkSave is PUT .../work's body: the key prefix ("" clears it);
+// and POST .../work/cutover's, the key prefix the cutover sets. A refusal
+// names the problem at keyPrefix.
+type ProjectWorkSave struct {
+	KeyPrefix string `json:"keyPrefix"`
 }
 
 // ProjectBooksSave is PUT .../books's body: every books setting, each

@@ -43,7 +43,7 @@ func unitsEnv(t *testing.T) (c *convEnv, cov1, cov2 jam.UnitState) {
 	ctx := t.Context()
 	units := jam.NewMemUnitStore(nil, nil)
 	proj, _ := c.st.GetProject("proj")
-	cov1, err := units.Create(ctx, proj.ID, &jam.UnitRef{Connection: "linear", Key: "COV-1", URL: "https://linear.app/acme/issue/COV-1"}, false)
+	cov1, err := units.CreateRef(ctx, proj.ID, &jam.UnitRef{Connection: "linear", Key: "COV-1", URL: "https://linear.app/acme/issue/COV-1"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func unitsEnv(t *testing.T) (c *convEnv, cov1, cov2 jam.UnitState) {
 		t.Fatal(err)
 	}
 	cov1, _ = units.Unit(cov1.ID)
-	cov2, err = units.Create(ctx, proj.ID, &jam.UnitRef{Connection: "linear", Key: "COV-2"}, false)
+	cov2, err = units.CreateRef(ctx, proj.ID, &jam.UnitRef{Connection: "linear", Key: "COV-2"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,8 +76,8 @@ func TestWorkUnitAPIFromUnits(t *testing.T) {
 	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 	started, reported := at.Add(time.Minute), at.Add(time.Hour)
 	want := WorkUnit{
-		ID: string(cov1.ID), Key: "COV-1", Title: "Fix the flaky login test", URL: "https://linear.app/acme/issue/COV-1", Log: string(c.work.ID), ShortLog: c.short(t, string(c.work.ID)),
-		State: "in-review", Status: "in-review",
+		ID: string(cov1.ID), Key: "COV-1", Title: "Fix the flaky login test", Body: "the secret plan", URL: "https://linear.app/acme/issue/COV-1", Log: string(c.work.ID), ShortLog: c.short(t, string(c.work.ID)), Project: "proj",
+		State: "in-review", Status: "in-review", Labels: []string{}, Blockers: []WorkRef{}, Children: []WorkRef{},
 		Workers: []UnitWorker{{Session: c.spider.ActorID, ShortSession: c.short(t, c.spider.ActorID), Label: "spider", Started: &started, Current: true}},
 		PullRequests: []UnitPR{
 			{URL: "https://github.com/acme/app/pull/9", Number: 9, State: "open", ReportedAt: reported},
@@ -85,6 +85,7 @@ func TestWorkUnitAPIFromUnits(t *testing.T) {
 				CI: &UnitCI{Result: "failing", SHA: "abc", Failed: []string{"gate"}, Link: "https://github.com/acme/app/pull/10/checks", ChangedAt: at.Add(3 * time.Hour)}},
 		},
 	}
+	want.Seq, want.Pages = cov1.Seq, []WorkPage{}
 	for _, key := range []string{"COV-1", string(cov1.ID)} {
 		if got := decodeAs[WorkUnit](t, workAs(c, c.p, false, key)); !reflect.DeepEqual(got, want) {
 			t.Errorf("work unit %s = %+v\nwant %+v", key, got, want)
@@ -104,7 +105,7 @@ func TestWorkUnitAPIFromUnits(t *testing.T) {
 func TestWorkUnitAPINoLog(t *testing.T) {
 	c, _, cov2 := unitsEnv(t)
 	got := decodeAs[WorkUnit](t, workAs(c, c.p, false, "COV-2"))
-	want := WorkUnit{ID: string(cov2.ID), Key: "COV-2", Status: "backlog", Workers: []UnitWorker{}, PullRequests: []UnitPR{}}
+	want := WorkUnit{ID: string(cov2.ID), Key: "COV-2", Project: "proj", Status: "backlog", Labels: []string{}, Blockers: []WorkRef{}, Children: []WorkRef{}, Workers: []UnitWorker{}, PullRequests: []UnitPR{}, Pages: []WorkPage{}, Seq: cov2.Seq}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("unit with no log = %+v\nwant %+v", got, want)
 	}
@@ -212,11 +213,11 @@ func TestWorkUnitAPIOtherProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	units := c.Deps.Units.(*jam.MemUnitStore)
-	noLog, err := units.Create(ctx, other.ID, &jam.UnitRef{Connection: "linear", Key: "OTH-1"}, false)
+	noLog, err := units.CreateRef(ctx, other.ID, &jam.UnitRef{Connection: "linear", Key: "OTH-1"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	logged, err := units.Create(ctx, other.ID, &jam.UnitRef{Connection: "linear", Key: "OTH-2"}, false)
+	logged, err := units.CreateRef(ctx, other.ID, &jam.UnitRef{Connection: "linear", Key: "OTH-2"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +256,7 @@ func TestWorkUnitAPINative(t *testing.T) {
 	ctx := t.Context()
 	proj, _ := c.st.GetProject("proj")
 	units := c.Deps.Units.(*jam.MemUnitStore)
-	native, err := units.Create(ctx, proj.ID, nil, false)
+	native, err := units.CreateRef(ctx, proj.ID, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +269,7 @@ func TestWorkUnitAPINative(t *testing.T) {
 	if st, _ := units.Unit(native.ID); st.URL != url {
 		t.Fatalf("native unit's URL in the store = %q, want %q", st.URL, url)
 	}
-	want := WorkUnit{ID: string(native.ID), Key: string(native.ID), Title: title, Status: "backlog", Workers: []UnitWorker{}, PullRequests: []UnitPR{}}
+	want := WorkUnit{ID: string(native.ID), Key: string(native.ID), Title: title, Project: "proj", Status: "backlog", Labels: []string{}, Blockers: []WorkRef{}, Children: []WorkRef{}, Workers: []UnitWorker{}, PullRequests: []UnitPR{}, Pages: []WorkPage{}, Seq: 2}
 	if got := decodeAs[WorkUnit](t, workAs(c, c.p, false, string(native.ID))); !reflect.DeepEqual(got, want) {
 		t.Errorf("native unit = %+v\nwant %+v", got, want)
 	}
@@ -315,13 +316,18 @@ func TestWorkUnitEventsLimit(t *testing.T) {
 	}
 }
 
-// noListUnits is a units store whose List fails the test.
+// noListUnits is a units store whose lookup by List fails the test.
 type noListUnits struct {
 	jam.UnitStore
 	t *testing.T
 }
 
-func (s noListUnits) List(jam.UnitFilter) []jam.UnitState {
+// List lists a unit's children (f.Parent set), the answer's; any other
+// list fails the test.
+func (s noListUnits) List(f jam.UnitFilter) []jam.UnitState {
+	if f.Parent != "" {
+		return s.UnitStore.List(f)
+	}
 	s.t.Error("units store listed: want the project's tracker tried first")
 	return nil
 }
@@ -338,12 +344,12 @@ func TestWorkUnitAPIByProjectTracker(t *testing.T) {
 	if got, ok := jam.ProjectTracker(c.st, proj.ID); !ok || got.ID != conn.ID {
 		t.Fatalf("project tracker = %+v, %v; want %s", got, ok, conn.ID)
 	}
-	cov9, err := c.Deps.Units.Create(t.Context(), proj.ID, &jam.UnitRef{Connection: string(conn.ID), Key: "COV-9"}, false)
+	cov9, err := c.Deps.Units.CreateRef(t.Context(), proj.ID, &jam.UnitRef{Connection: string(conn.ID), Key: "COV-9"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	c.Deps.Units = noListUnits{c.Deps.Units, t}
-	want := WorkUnit{ID: string(cov9.ID), Key: "COV-9", Status: "backlog", Workers: []UnitWorker{}, PullRequests: []UnitPR{}}
+	want := WorkUnit{ID: string(cov9.ID), Key: "COV-9", Project: "proj", Status: "backlog", Labels: []string{}, Blockers: []WorkRef{}, Children: []WorkRef{}, Workers: []UnitWorker{}, PullRequests: []UnitPR{}, Pages: []WorkPage{}, Seq: cov9.Seq}
 	if got := decodeAs[WorkUnit](t, workAs(c, c.p, false, "COV-9")); !reflect.DeepEqual(got, want) {
 		t.Errorf("COV-9 = %+v\nwant %+v", got, want)
 	}

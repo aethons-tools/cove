@@ -43,6 +43,10 @@ func TestCheckDeadLinks(t *testing.T) {
 		{"insert to gone node", dlBase(), func(Pages) []Edit { return []Edit{dlInsert(linkPara("n40", "page:p1#n404"))} }, "p1", "n40"},
 		{"insert to live node", dlBase(), func(Pages) []Edit { return []Edit{dlInsert(linkPara("n40", "page:p1#n2"))} }, "", ""},
 		{"insert to live page", dlBase(), func(Pages) []Edit { return []Edit{dlInsert(linkPara("n40", "page:p2"))} }, "", ""},
+		{"insert .md path", dlBase(), func(Pages) []Edit { return []Edit{dlInsert(linkPara("n40", "b.md#two"))} }, "p1", "n40"},
+		{"title_link .md path", dlBase(), func(Pages) []Edit { return []Edit{dlInsert(titlePara("n40", "b.md"))} }, "p1", "n40"},
+		{"as-is .md path not this request's", dlBase(linkPara("n31", "b.md")), func(Pages) []Edit { return []Edit{dlInsert(ps("n40", "x"))} }, "", ""},
+		{"insert file link", dlBase(), func(Pages) []Edit { return []Edit{dlInsert(linkPara("n40", "files/x.pdf"))} }, "", ""},
 		{"insert url", dlBase(), func(Pages) []Edit { return []Edit{dlInsert(linkPara("n40", "https://example.com/x"))} }, "", ""},
 		{"text edit adds dead link", dlBase(ps("n31", "old")), func(Pages) []Edit {
 			return []Edit{{Op: OpText, Page: "p3", Node: "n31", Was: []*Node{txt("old")}, Now: []*Node{txt("old"), txt("x", link("page:p404"))}, Base: hashRuns([]*Node{txt("old")})}}
@@ -100,6 +104,13 @@ func TestCheckDeadLinks(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("an .md path names no page", func(t *testing.T) {
+		probs, _ := Check(dlBase(), []RequestEdits{{ID: "A", Edits: []Edit{dlInsert(linkPara("n40", "b.md"))}}})
+		if len(probs) != 1 || !strings.Contains(probs[0].Message, "page:<id>") {
+			t.Errorf("problems %v", probs)
+		}
+	})
 
 	t.Run("message names the linking page", func(t *testing.T) {
 		base := dlBase(linkPara("n31", "page:p2"))

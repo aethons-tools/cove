@@ -21,6 +21,9 @@ func newTreeFixture(t *testing.T) *reqFixture {
 	return newTreeFixtureWith(t)
 }
 
+// treeStartID is the id of the tree fixture's start.md, the first its counter gives.
+const treeStartID = "p1"
+
 // newTreeFixtureWith is newTreeFixture with requests stored in the switch.
 func newTreeFixtureWith(t *testing.T, requests ...books.TreeRequest) *reqFixture {
 	t.Helper()
@@ -31,6 +34,9 @@ func newTreeFixtureWith(t *testing.T, requests ...books.TreeRequest) *reqFixture
 		t.Fatalf("FromMarkdown: %v", probs)
 	}
 	start := *pg
+	if start.ID != treeStartID {
+		t.Fatalf("start's id = %s; want %s", start.ID, treeStartID)
+	}
 	start.Label = "help/start"
 	bk := []books.TreeBook{{Folder: "help", Name: "help", Title: "Help", Label: "help/", Nav: []books.NavEntry{{Page: start.ID, Title: "Start"}}}}
 	if err := f.books.SwitchToTree(context.Background(), string(f.project.ID), bk, []tree.Page{start}, nil, requests); err != nil {

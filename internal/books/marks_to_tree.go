@@ -6,10 +6,9 @@ import (
 	"sort"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/aethons-tools/cove/internal/books/anchors"
 	"github.com/aethons-tools/cove/internal/books/tree"
+	"gopkg.in/yaml.v3"
 )
 
 // TreeSet is a project's books as MarksToTree gives them, what SwitchToTree stores.
@@ -42,9 +41,7 @@ func MarksToTree(set Set, ids tree.IDs) (TreeSet, []tree.Problem) {
 			problems = append(problems, tree.Problem{Level: "error", Code: "bad-book", Message: file + ": " + f.Message})
 		}
 		out.Books = append(out.Books, TreeBook{
-			Folder: b.Folder, Name: cfg.Name, Title: BookTitle(b.Book), Label: b.Label,
-			InternalAreas: internalAreas(b.Book),
-		})
+			Folder: b.Folder, Name: cfg.Name, Title: BookTitle(b.Book), Label: b.Label})
 	}
 
 	// 2. Pages, pass 1: each as-is page, its links as written.
@@ -117,7 +114,105 @@ func MarksToTree(set Set, ids tree.IDs) (TreeSet, []tree.Problem) {
 	reqs, found2 := requestsToTree(set, out, ids)
 	out.Requests = reqs
 	problems = append(problems, found2...)
+
+	// 8. Team-only areas: book.yml's internal_areas become internal: true on
+	// the pages (books.md, "Pages without paths"). Last, so the round trip
+	// and the requests' edits see the pages as written.
+	areas := map[string][]string{}
+	for _, b := range bookFiles {
+		areas[b.Folder] = internalAreas(b.Book)
+	}
+	markInternal(&out, areas)
 	return out, problems
+}
+
+// internalAreas is book.yml's internal_areas: the folders of the book's
+// team-only pages, which the block model marks on each page instead.
+func internalAreas(b Book) []string {
+	var y struct {
+		Areas []string `yaml:"internal_areas"`
+	}
+	_ = yaml.Unmarshal(b.Config, &y)
+	return y.Areas
+}
+
+// inArea reports whether page path p is under one of areas.
+func inArea(p string, areas []string) bool {
+	for _, a := range areas {
+		a = strings.Trim(a, "/")
+		if a != "" && strings.HasPrefix(p, a+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// markInternal sets internal: true in the front matter of each page of ts
+// under one of its book's areas (by folder), and gives each open request
+// that adds a page under one, or moves a page there (an as-is page not
+// internal already, or one it adds), a front edit setting internal: true on
+// it after its edits, unless it sets the page's internal field itself.
+func markInternal(ts *TreeSet, areas map[string][]string) {
+	byID := tree.Pages{}
+	for i := range ts.Pages {
+		p := &ts.Pages[i]
+		if inArea(p.Path, areas[p.Book]) {
+			p.Front = setInternal(p.Front)
+		}
+		byID[p.ID] = p
+	}
+	for i := range ts.Requests {
+		r := &ts.Requests[i]
+		if !r.State.Open() {
+			continue
+		}
+		// A page whose internal field the request sets already is left as it
+		// is; a page the request adds can be moved by it too.
+		done, added := map[string]bool{}, map[string]string{}
+		for _, e := range r.Edits {
+			if e.Op == tree.OpFront && e.Field == "internal" {
+				done[e.Page] = true
+			}
+		}
+		var extra []tree.Edit
+		for _, e := range r.Edits {
+			if e.Op == tree.OpAddPage {
+				added[e.Page] = e.Book
+			}
+			if e.Op != tree.OpAddPage && e.Op != tree.OpMovePage || done[e.Page] {
+				continue
+			}
+			p, book := byID[e.Page], e.Book
+			if book == "" && p != nil {
+				book = p.Book
+			} else if book == "" {
+				book = added[e.Page]
+			}
+			if !inArea(e.Path, areas[book]) {
+				continue
+			}
+			if e.Op == tree.OpMovePage && (p == nil && added[e.Page] == "" || p != nil && p.Internal()) {
+				continue
+			}
+			done[e.Page] = true
+			v := "true"
+			// FillBase leaves an added page's edit with no base, as its page
+			// has no front matter.
+			extra = append(extra, tree.FillBase(byID, tree.Edit{Op: tree.OpFront, Page: e.Page, Field: "internal", Value: &v}))
+		}
+		r.Edits = append(r.Edits, extra...)
+	}
+}
+
+// setInternal is front with internal: true: an internal field is set where
+// it is, else the field is added last.
+func setInternal(front []tree.Field) []tree.Field {
+	out := slices.Clone(front)
+	if i := slices.IndexFunc(out, func(f tree.Field) bool { return f.Key == "internal" }); i >= 0 {
+		out[i].Value = "true"
+		return out
+	}
+	return append(out, tree.Field{Key: "internal", Value: "true"})
 }
 
 // pageText is one as-is page's text: the source of a tree page.
@@ -127,13 +222,13 @@ type pageText struct {
 
 // parseTreePages converts each page's text, in order, with its links as
 // written, and gives the pages their frozen labels. It returns them in
-// order and by id, with FromMarkdown's problems.
+// order and by id, with FromMarkdownFile's problems.
 func parseTreePages(srcs []pageText, ids tree.IDs) ([]*tree.Page, tree.Pages, []tree.Problem) {
 	var list []*tree.Page
 	pages := tree.Pages{}
 	var problems []tree.Problem
 	for _, s := range srcs {
-		p, found := tree.FromMarkdown(s.book, s.path, s.text, ids, nil)
+		p, found := tree.FromMarkdownFile(s.book, s.path, s.text, ids)
 		p.Label = PageLabel(s.label, s.path, s.text)
 		list = append(list, p)
 		pages[p.ID] = p
@@ -148,7 +243,7 @@ func parseTreePages(srcs []pageText, ids tree.IDs) ([]*tree.Page, tree.Pages, []
 // <folder>/<path>: a reformat a person may accept elsewhere (round-trip-text)
 // blocks the switch here.
 func roundTripErrors(p *tree.Page, text string, resolver tree.LinkResolver, pages tree.Pages) []tree.Problem {
-	found := tree.RoundTrip(text, p, resolver, tree.MarkdownOptions{Links: tree.RelativeLinks(p, pages)})
+	found := tree.RoundTrip(text, p, resolver, tree.MarkdownOptions{Links: tree.RelativeLinks(p, pages), RelativeToFile: true})
 	for i := range found {
 		found[i].Level = "error"
 	}
@@ -170,15 +265,6 @@ func sortedFiles(files []File) []File {
 	return out
 }
 
-// internalAreas is book.yml's internal_areas.
-func internalAreas(b Book) []string {
-	var y struct {
-		Areas []string `yaml:"internal_areas"`
-	}
-	_ = yaml.Unmarshal(b.Config, &y)
-	return y.Areas
-}
-
 // navEntries reads a nav file as the book's entries: the first bullet list's
 // items, each with the page or URL of its link and its nested list as
 // children. An entry whose link names no page, or a page of another book
@@ -189,7 +275,7 @@ func internalAreas(b Book) []string {
 func navEntries(folder, navPath, text string, resolver tree.LinkResolver, pages tree.Pages) ([]NavEntry, []tree.Problem) {
 	// A scratch counter: the nav page's ids are thrown away, and so are its
 	// problems and dead-link infos (a dropped entry gives nav-entry).
-	p, _ := tree.FromMarkdown(folder, navPath, text, &tree.Counter{}, nil)
+	p, _ := tree.FromMarkdownFile(folder, navPath, text, &tree.Counter{})
 	tree.ResolveLinks(p, resolver)
 	var problems []tree.Problem
 	where := folder + "/" + navPath

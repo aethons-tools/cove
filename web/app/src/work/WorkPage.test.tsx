@@ -4,11 +4,12 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { server } from "../test/server";
 import { boot, renderApp } from "../test/render";
-import type { Conversation, MessageRow, RailResponse, WorkUnit } from "../api/types";
+import type { Conversation, MessageRow, RailResponse, TreeBooksView, WorkList, WorkUnit } from "../api/types";
 import { when } from "./WorkPanel";
 
 const unit = (over: Partial<WorkUnit> = {}): WorkUnit => ({
-  id: "wrk_acme42", key: "ACME-42", title: "Fix the flaky login test", url: "https://linear.app/acme/issue/ACME-42", log: "chn_acme42", state: "in-review", status: "in-review", gone: "",
+  id: "wrk_acme42", key: "ACME-42", title: "Fix the flaky login test", url: "https://linear.app/acme/issue/ACME-42", log: "chn_acme42", project: "acme", state: "in-review", status: "in-review", gone: "", seq: 9,
+  body: "", own: false, priority: 0, labels: [], owner: "", lane: "", blockers: [], children: [], pages: [],
   workers: [
     { session: "ses_old", label: "acme-42", started: "2026-11-15T10:00:00Z", stopped: "2026-11-15T18:30:00Z", current: false, view: "" },
     { session: "ses_new", label: "acme-42-b", started: "2026-11-16T09:12:00Z", current: true, view: "/app/user/s/ses_new" },
@@ -51,11 +52,67 @@ function serve(u: WorkUnit | null = unit()) {
   return sent;
 }
 
+// native is a unit of Jam's own, imported from Linear, with its item's
+// fields.
+const native = (over: Partial<WorkUnit> = {}): WorkUnit => unit({
+  url: "", own: true, status: "todo", body: "Make the login test **stop flaking**.", priority: 2, labels: ["flaky", "ci"], owner: "user:alice", lane: "attended",
+  parent: { key: "ACME-40", title: "Login epic", status: "in-progress" },
+  blockers: [{ key: "ACME-41", title: "Pin the browser", status: "in-progress" }],
+  children: [{ key: "ACME-43", title: "Retry once", status: "done" }],
+  imported: { key: "OLD-7", url: "https://linear.app/acme/issue/OLD-7" },
+  ...over,
+});
+
+// books is the project's books: two pages in the help book, one in the
+// architecture book.
+const books: TreeBooksView = {
+  model: "tree", project: "acme", requests: [],
+  books: [
+    { folder: "help", name: "help", title: "The manual", label: "", nav: [], public: true },
+    { folder: "architecture", name: "architecture", title: "Architecture", label: "", nav: [], public: false },
+  ],
+  pages: [
+    { id: "p1", book: "help", path: "", label: "", title: "Signing in" },
+    { id: "p2", book: "help", path: "", label: "", title: "Logging out" },
+    { id: "p3", book: "architecture", path: "", label: "", title: "The login route" },
+  ],
+};
+
+// serveWrites answers the unit's moves and edits as the unit moved or
+// edited (conflict: an edit answers 409), the project's units, and its
+// books; it returns the requests.
+function serveWrites(opts: { conflict?: boolean } = {}) {
+  const got = { moved: [] as unknown[], edited: [] as unknown[], conflict: !!opts.conflict };
+  const items: WorkList = { items: [
+    { key: "ACME-40", title: "Login epic", status: "in-progress", priority: 0, lane: "", owner: "", parent: "", labels: [], pages: [] },
+    { key: "ACME-41", title: "Pin the browser", status: "in-progress", priority: 0, lane: "", owner: "", parent: "", labels: [], pages: [] },
+  ] };
+  server.use(
+    http.get("/app/user/api/projects/:p/work", () => HttpResponse.json(items)),
+    http.get("/app/user/api/projects/:p/books", () => HttpResponse.json(books)),
+    http.post("/app/user/api/work/*", async ({ request }) => {
+      const body = await request.json() as { status: string };
+      got.moved.push(body);
+      return HttpResponse.json(native({ status: body.status, seq: 10 }));
+    }),
+    http.patch("/app/user/api/work/*", async ({ request }) => {
+      const body = await request.json() as { fields: Partial<WorkUnit> };
+      got.edited.push(body);
+      if (got.conflict) return HttpResponse.json({ error: "unit ACME-42 moved", code: "conflict" }, { status: 409 });
+      return HttpResponse.json(native({ ...body.fields, seq: 10 }));
+    }),
+  );
+  return got;
+}
+
 const mockNarrow = () =>
   vi.spyOn(window, "matchMedia").mockImplementation((query: string) => ({
     matches: query === "(max-width: 900px)", media: query, onchange: null,
     addListener: () => {}, removeListener: () => {}, addEventListener: () => {}, removeEventListener: () => {}, dispatchEvent: () => false,
   }) as unknown as MediaQueryList);
+
+// jsdom has no scrollIntoView, which a Select's dropdown calls.
+Element.prototype.scrollIntoView ??= () => {};
 
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -198,6 +255,166 @@ describe("a unit of work's page", () => {
     expect(within(head).getByRole("link", { name: "acme/web#12" })).toBeInTheDocument();
     expect(within(head).getByRole("link", { name: /GitHub/ })).toBeInTheDocument();
     expect(asked).toBe("/app/user/api/work/acme%2Fweb%2312");
+  });
+
+  it("on a narrow screen, makes the item a tab of its own", async () => {
+    mockNarrow();
+    serve(native());
+    const user = userEvent.setup();
+    renderApp(boot, "/app/user/w/ACME-42");
+    await user.click(await screen.findByRole("tab", { name: "Item" }));
+    expect(await screen.findByRole("list", { name: "Blockers" })).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Agents" })).toBeNull();
+  });
+
+  it("shows a tracker-backed unit's status as it is, with no menu and no Edit", async () => {
+    serve();
+    renderApp(boot, "/app/user/w/ACME-42");
+    const head = await screen.findByRole("banner", { name: "Unit of work" });
+    expect(within(head).queryByRole("button", { name: /^Status/ })).toBeNull();
+    expect(within(head).queryByRole("button", { name: "Edit" })).toBeNull();
+  });
+
+  it("shows a unit of Jam's own: its status as a menu, Edit, and the issue it came from", async () => {
+    serve(native());
+    renderApp(boot, "/app/user/w/ACME-42");
+    const head = await screen.findByRole("banner", { name: "Unit of work" });
+    // Its key and title aren't links: no tracker backs it.
+    expect(within(head).queryByRole("link", { name: "ACME-42" })).toBeNull();
+    expect(within(head).getByRole("button", { name: "Status: todo" })).toBeInTheDocument();
+    expect(within(head).getByRole("button", { name: "Edit" })).toBeInTheDocument();
+    expect(within(head).getByRole("link", { name: /Linear/ })).toHaveAttribute("href", "https://linear.app/acme/issue/OLD-7");
+  });
+
+  it("shows the item: its body, fields, blockers with their statuses, and children", async () => {
+    serve(native());
+    renderApp(boot, "/app/user/w/ACME-42");
+    // The body as Markdown.
+    expect((await screen.findByText("stop flaking")).tagName).toBe("STRONG");
+    const fields = screen.getByLabelText("Fields");
+    expect(fields).toHaveTextContent("PriorityHigh");
+    expect(fields).toHaveTextContent("Labelsflakyci");
+    expect(fields).toHaveTextContent("Owneruser:alice");
+    expect(fields).toHaveTextContent("Laneattended");
+    expect(within(fields).getByRole("link", { name: "ACME-40 Login epic" })).toHaveAttribute("href", "/app/user/w/ACME-40");
+    const blockers = within(screen.getByRole("list", { name: "Blockers" })).getAllByRole("listitem");
+    expect(within(blockers[0]!).getByRole("link", { name: "ACME-41 Pin the browser" })).toHaveAttribute("href", "/app/user/w/ACME-41");
+    expect(blockers[0]).toHaveTextContent("in progress");
+    const children = within(screen.getByRole("list", { name: "Children" })).getAllByRole("listitem");
+    expect(children[0]).toHaveTextContent("ACME-43 Retry once");
+    expect(children[0]).toHaveTextContent("done");
+  });
+
+  it("lists the pages it names, each linked to it in the Books view", async () => {
+    serve(native({ pages: [
+      { id: "p1", title: "Signing in", url: "/app/user/p/acme/books/help/p1/signing-in" },
+      { id: "p9", title: "", url: "" },
+    ] }));
+    renderApp(boot, "/app/user/w/ACME-42");
+    const pages = within(await screen.findByRole("list", { name: "Pages" })).getAllByRole("listitem");
+    expect(within(pages[0]!).getByRole("link", { name: "Signing in" })).toHaveAttribute("href", "/app/user/p/acme/books/help/p1/signing-in");
+    // A page no page has the id of is its id, not linked.
+    expect(pages[1]).toHaveTextContent("p9");
+    expect(within(pages[1]!).queryByRole("link")).toBeNull();
+  });
+
+  it("lists no pages for a unit that names none", async () => {
+    serve(native());
+    renderApp(boot, "/app/user/w/ACME-42");
+    expect(await screen.findByText("stop flaking")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Pages" })).toBeNull();
+  });
+
+  it("edits the pages, each picked by its title, as a whole list", async () => {
+    serve(native({ pages: [
+      { id: "p1", title: "Signing in", url: "/app/user/p/acme/books/help/p1/signing-in" },
+      { id: "p9", title: "Gone", url: "" },
+    ] }));
+    const writes = serveWrites();
+    const user = userEvent.setup();
+    renderApp(boot, "/app/user/w/ACME-42");
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    const form = await screen.findByRole("dialog", { name: "Edit ACME-42" });
+    // The pages it names show by their titles, one the books don't have by
+    // the title the unit has for it.
+    await waitFor(() => expect(form).toHaveTextContent("Signing in"));
+    expect(form).toHaveTextContent("Gone");
+    await user.click(within(form).getByRole("combobox", { name: "Pages" }));
+    await user.type(within(form).getByRole("combobox", { name: "Pages" }), "login");
+    await user.click(await screen.findByRole("option", { name: "The login route" }));
+    await user.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(writes.edited).toEqual([{ fields: { pages: ["p1", "p9", "p3"] }, seq: 9 }]));
+  });
+
+  it("moves the unit with its status menu", async () => {
+    serve(native());
+    const moves = serveWrites();
+    const user = userEvent.setup();
+    renderApp(boot, "/app/user/w/ACME-42");
+    await user.click(await screen.findByRole("button", { name: "Status: todo" }));
+    await user.click(await screen.findByRole("menuitem", { name: "in progress" }));
+    await waitFor(() => expect(moves.moved).toEqual([{ status: "in-progress" }]));
+    expect(await screen.findByRole("button", { name: "Status: in progress" })).toBeInTheDocument();
+  });
+
+  it("edits the unit with one item_edit at the seq it read", async () => {
+    serve(native());
+    const writes = serveWrites();
+    const user = userEvent.setup();
+    renderApp(boot, "/app/user/w/ACME-42");
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    const form = await screen.findByRole("dialog", { name: "Edit ACME-42" });
+    const title = within(form).getByRole("textbox", { name: "Title" });
+    expect(title).toHaveValue("Fix the flaky login test");
+    await user.clear(title);
+    await user.type(title, "Fix the login test");
+    await user.click(within(form).getByRole("combobox", { name: "Priority" }));
+    await user.click(await screen.findByRole("option", { name: "Low" }));
+    await user.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(writes.edited).toEqual([{ fields: { title: "Fix the login test", priority: 4 }, seq: 9 }]));
+    const head = await screen.findByRole("banner", { name: "Unit of work" });
+    expect(await within(head).findByText("Fix the login test")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit ACME-42" })).toBeNull());
+  });
+
+  it("shows a new unit with no work log yet: its header, status menu, Edit and item", async () => {
+    serve(native({ log: "", seq: 1 }));
+    server.use(http.get("/app/user/api/conversations/:c", () => HttpResponse.json({ error: "not found", code: "not_found" }, { status: 404 })));
+    const writes = serveWrites();
+    const user = userEvent.setup();
+    renderApp(boot, "/app/user/w/ACME-42");
+    const head = await screen.findByRole("banner", { name: "Unit of work" });
+    expect(within(head).getByRole("button", { name: "Status: todo" })).toBeInTheDocument();
+    expect(screen.getByText("No work log yet.")).toBeInTheDocument();
+    expect(screen.getByRole("complementary", { name: "Item, agents and pull requests" })).toHaveTextContent("Pin the browser");
+    await user.click(within(head).getByRole("button", { name: "Edit" }));
+    const form = await screen.findByRole("dialog", { name: "Edit ACME-42" });
+    await user.clear(within(form).getByRole("textbox", { name: "Title" }));
+    await user.type(within(form).getByRole("textbox", { name: "Title" }), "Retry once");
+    await user.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(writes.edited).toEqual([{ fields: { title: "Retry once" }, seq: 1 }]));
+  });
+
+  it("says when someone else changed the unit meanwhile, and Reload reads it again", async () => {
+    serve(native());
+    const writes = serveWrites({ conflict: true });
+    const user = userEvent.setup();
+    renderApp(boot, "/app/user/w/ACME-42");
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    const form = await screen.findByRole("dialog", { name: "Edit ACME-42" });
+    await user.type(within(form).getByRole("textbox", { name: "Title" }), "!");
+    await user.click(within(form).getByRole("button", { name: "Save" }));
+    expect(await within(form).findByText(/Someone changed ACME-42 since you opened it/)).toBeInTheDocument();
+    expect(within(form).getByRole("button", { name: "Save" })).toBeDisabled();
+    // Reload reads the unit as it is now: its fields, and its seq.
+    server.use(http.get("/app/user/api/work/*", () => HttpResponse.json(native({ title: "Their title", seq: 10 }))));
+    writes.conflict = false;
+    await user.click(within(form).getByRole("button", { name: "Reload" }));
+    const title = within(form).getByRole("textbox", { name: "Title" });
+    await waitFor(() => expect(title).toHaveValue("Their title"));
+    await user.type(title, " too");
+    await user.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(writes.edited.at(-1)).toEqual({ fields: { title: "Their title too" }, seq: 10 }));
   });
 
   it("says not found to one who may not read the log", async () => {

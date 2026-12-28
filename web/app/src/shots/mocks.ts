@@ -78,12 +78,12 @@ const tracking: Tracking = {
     managed("user", "alice", "config/users/usr_1"),
   ],
   lastCommit: "4f2a9c1", lastApplied: "Nov 13 09:12", canGit: true, plan: null,
-  follow: { state: "in-sync", head: "4f2a9c1", applied: "4f2a9c1", error: "", checked: "Nov 13 10:41" },
+  follow: { state: "in-sync", head: "4f2a9c1", applied: "4f2a9c1", error: "", checked: "Nov 13 10:41", cutovers: [] },
 };
 const trackingPlan: Plan = {
   source: "https://github.com/acme/jam-config@main", commit: "7c4e2d1", digest: "d1", changes: 1, unchanged: 4,
   ops: [{ action: "update", kind: "role", name: "acme/reviewer", path: acme + "/agents/reviewer", file: "projects/acme/roles/reviewer.yml",
-    lines: [{ op: "…", text: "scope:" }, { op: "-", text: "  ttl: 24h" }, { op: "+", text: "  ttl: 12h" }], tooLarge: false, diff: "" }],
+    lines: [{ op: "…", text: "scope:" }, { op: "-", text: "  ttl: 24h" }, { op: "+", text: "  ttl: 12h" }], tooLarge: false, diff: "", summary: "" }],
   forget: [], unmanaged: [{ kind: "kit", name: "default" }, { kind: "model-spec", name: "claude-default" }], kitSources: [], refusals: [], warnings: [],
   serve: { state: "same", keys: [] },
 };
@@ -556,7 +556,8 @@ const acme51Log: Conversation = {
   ],
 };
 const acme51: WorkUnit = {
-  id: "wrk_acme51", key: "ACME-51", title: "Add the release checklist", url: "https://linear.app/acme/issue/ACME-51", log: "chn_acme51", state: "in-review", status: "in-review", gone: "",
+  id: "wrk_acme51", key: "ACME-51", title: "Add the release checklist", url: "https://linear.app/acme/issue/ACME-51", log: "chn_acme51", project: "acme", state: "in-review", status: "in-review", gone: "", seq: 12,
+  body: "", own: false, priority: 0, labels: [], owner: "", lane: "", blockers: [], children: [], pages: [],
   workers: [
     { session: "ses_acme51a", label: "acme-51-a", started: "2026-11-10T10:00:00Z", stopped: "2026-11-10T18:30:00Z", current: false, view: "" },
     { session: "ses_acme51", label: "acme-51", started: "2026-11-11T09:12:00Z", current: true, view: "/app/user/s/ses_acme51" },
@@ -662,7 +663,7 @@ const channelLog: ChannelLog = { configured: true, legacy: false, filtered: fals
 // The status view on Jam's own map, a ticket or more of every status
 // (architecture/usage/jam/status-page.md's screenshot).
 const statusTicket = (identifier: string, status: string, district: string, title: string, state: string, waitsOn: string[] = []): StatusTicket =>
-  ({ identifier, title, url: "", state, status, district, pages: [], specUrl: "", changes: [], labels: [], waitsOn, blockers: [] });
+  ({ identifier, title, url: "", state, status, district, pages: [], specUrl: "", changes: [], labels: [], owner: "", lane: "", waitsOn, blockers: [] });
 const acmeStatus: StatusView = {
   project: "acme", map: jamMap, mapMissing: false, agents: [], fetched: "2026-12-23T21:00:00Z",
   tickets: [

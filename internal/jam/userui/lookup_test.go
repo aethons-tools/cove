@@ -60,7 +60,7 @@ func newLookupEnv(t *testing.T) *lookupEnv {
 	// done records the unit of key, logged in log, as reported done at at.
 	done := func(project ident.ID, key string, log ident.ID, title string, at time.Time) {
 		t.Helper()
-		u, err := units.Create(t.Context(), project, &jam.UnitRef{Connection: "linear", Key: key}, false)
+		u, err := units.CreateRef(t.Context(), project, &jam.UnitRef{Connection: "linear", Key: key}, false)
 		must(err)
 		must(units.SetUnitLog(t.Context(), u.ID, log))
 		_, err = units.Append(t.Context(), u.ID,

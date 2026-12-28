@@ -20,7 +20,7 @@ func TestSpecBrief(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"## The spec: ACME-7 (approved)", "This work item's spec", "- Start: ", "book_read(help/start.md, specs: [ACME-7], ids: true)", "spec_read(ACME-7)"} {
+	for _, want := range []string{"## The spec: ACME-7 (approved)", "This work item's spec", "- Start: ", "`book_read(p1, specs: [ACME-7], ids: true)` (Start)", "spec_read(ACME-7)"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("brief lacks %q:\n%s", want, got)
 		}

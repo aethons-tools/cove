@@ -9,11 +9,11 @@ import type { Plan, Tracking } from "../api/types";
 
 const page = (t: Partial<Tracking> = {}): Tracking =>
   ({ source: null, rows: [], lastCommit: "", lastApplied: "", canGit: true, plan: null, follow: follow(), ...t });
-const follow = (f: Partial<Tracking["follow"]> = {}): Tracking["follow"] => ({ state: "in-sync", head: "abc1234", applied: "abc1234", error: "", checked: "2026-10-31 10:00 UTC", ...f });
+const follow = (f: Partial<Tracking["follow"]> = {}): Tracking["follow"] => ({ state: "in-sync", head: "abc1234", applied: "abc1234", error: "", checked: "2026-10-31 10:00 UTC", cutovers: [], ...f });
 const source = { label: "https://github.com/acme/jam@main", repo: "https://github.com/acme/jam", repoLink: "https://github.com/acme/jam", dir: "", ref: "main", commit: "abc1234", commitLink: "", applied: "2026-10-28 10:00 UTC" };
 const plan = (p: Partial<Plan> = {}): Plan => ({
   source: "https://github.com/acme/jam@main", commit: "abc1234", digest: "d1", changes: 1, unchanged: 0,
-  ops: [{ action: "create", kind: "user", name: "bob", path: "", file: "users/bob.yml", lines: [{ op: "+", text: "kind: user" }], tooLarge: false, diff: "" }],
+  ops: [{ action: "create", kind: "user", name: "bob", path: "", file: "users/bob.yml", lines: [{ op: "+", text: "kind: user" }], tooLarge: false, diff: "", summary: "" }],
   forget: [], unmanaged: [], kitSources: [], refusals: [], warnings: [], serve: { state: "", keys: [] }, ...p,
 });
 const rows = [{ kind: "role", name: "app/ic", path: "config/projects/app/agents/ic", commit: "abc1234", applied: "x" }];

@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -92,7 +93,7 @@ func editJam(t *testing.T) (func(string) string, treeFacts) {
 		}
 	}
 	units := jam.NewMemUnitStore(nil, nil)
-	if _, err := units.Create(ctx, p.ID, &jam.UnitRef{Connection: "con_lin", Key: "ACME-7"}, false); err != nil {
+	if _, err := units.CreateRef(ctx, p.ID, &jam.UnitRef{Connection: "con_lin", Key: "ACME-7"}, false); err != nil {
 		t.Fatal(err)
 	}
 	log := slog.New(slog.DiscardHandler)
@@ -143,9 +144,9 @@ func TestBookRequestTools(t *testing.T) {
 		{"request_create", map[string]any{"unit": "ACME-7", "title": "Seven", "changelog": "Says hi"},
 			[]string{`"id":"ACME-7"`, `"lifecycle":"draft"`, `"version":1`}},
 		{"request_edit", map[string]any{"id": "ACME-7", "version": 1, "ops": []map[string]any{
-			{"op": "change", "page": "help/start.md", "find": "Hello.", "text": "Hi."},
-			{"op": "add-page", "path": "help/new.md", "text": "# New\n"},
-		}}, []string{`"version":2`, `"pages":["help/new.md","help/start.md"]`}},
+			{"op": "change", "page": "p1", "find": "Hello.", "text": "Hi."},
+			{"op": "add-page", "book": "help", "text": "# New\n"},
+		}}, []string{`"version":2`, `{"id":"p1","title":"Start"}`, `"title":"New"}`}},
 		{"request_propose", map[string]any{"id": "ACME-7"}, []string{`"lifecycle":"proposed"`}},
 	} {
 		text, isErr := toolText(t, sess, c.tool, c.args)
@@ -184,7 +185,7 @@ func TestBookRequestToolsRefuse(t *testing.T) {
 	}{
 		{"request_create", map[string]any{"unit": "ACME-7", "title": "Again", "changelog": "x"}, "request_create refused (409): unit ACME-7 has a request"},
 		{"request_edit", map[string]any{"id": "ACME-7", "version": 3, "ops": []map[string]any{{"op": "fields", "title": "x"}}}, "(409): request ACME-7 is at version 1"},
-		{"request_edit", map[string]any{"id": "ACME-7", "version": 1, "ops": []map[string]any{{"op": "change", "page": "help/start.md", "find": "Nowhere", "text": "x"}}}, "(422): op 1 (change)"},
+		{"request_edit", map[string]any{"id": "ACME-7", "version": 1, "ops": []map[string]any{{"op": "change", "page": "p1", "find": "Nowhere", "text": "x"}}}, "(422): op 1 (change)"},
 		{"request_edit", map[string]any{"id": "ACME-7", "version": 1, "ops": []map[string]any{}}, "needs ops"},
 		{"request_edit", map[string]any{"id": "../x", "version": 1, "ops": []map[string]any{{"op": "fields"}}}, "not a request id"},
 		{"request_propose", map[string]any{"id": "ACME-9"}, "(404)"},
@@ -209,7 +210,7 @@ func TestSpecTools(t *testing.T) {
 	}{
 		{"spec_edit", map[string]any{"item": "ACME-7", "version": 0, "ops": []map[string]any{
 			{"op": "fields", "title": "Seven", "changelog": "Says hi"},
-			{"op": "change", "page": "help/start.md", "find": "Hello.", "text": "Hi."},
+			{"op": "change", "page": "p1", "find": "Hello.", "text": "Hi."},
 		}}, []string{`"id":"ACME-7"`, `"lifecycle":"draft"`, `"version":2`}},
 		{"spec_read", map[string]any{"item": "ACME-7"}, []string{`"id":"ACME-7"`, `"version":2`}},
 		{"spec_propose", map[string]any{"item": "ACME-7"}, []string{`"lifecycle":"proposed"`}},
@@ -256,7 +257,7 @@ func TestSpecToolsOnTrees(t *testing.T) {
 	}{
 		{"spec_edit", map[string]any{"item": "ACME-7", "version": 0, "ops": []map[string]any{
 			{"op": "fields", "title": "Seven", "changelog": "Says hi"},
-			{"op": "change", "page": "help/start.md", "find": "Sign in", "text": "Log in"},
+			{"op": "change", "page": "p1", "find": "Sign in", "text": "Log in"},
 		}}, []string{`"changes"`, `"version":2`}},
 		{"spec_edit", map[string]any{"item": "ACME-7", "version": 2, "edits": []json.RawMessage{del}}, []string{`"version":3`}},
 		// No ops key at all: the input schema doesn't require it.
@@ -284,9 +285,9 @@ func TestSpecToolsOnTrees(t *testing.T) {
 	}
 }
 
-// request_edit and spec_edit name move-page in their op list and their
-// description.
-func TestBookRequestToolsDescribeMovePage(t *testing.T) {
+// request_edit and spec_edit name pages by id: add-page takes a book, and
+// move-page is gone, a move being a nav edit.
+func TestBookRequestToolsDescribePagesByID(t *testing.T) {
 	sess := connectRequestTools(t, requestsJam(t))
 	res, err := sess.ListTools(context.Background(), nil)
 	if err != nil {
@@ -298,15 +299,22 @@ func TestBookRequestToolsDescribeMovePage(t *testing.T) {
 			continue
 		}
 		seen++
-		if !strings.Contains(tool.Description, "{op: move-page, page, path}") {
-			t.Errorf("%s's description doesn't name move-page: %s", tool.Name, tool.Description)
+		for _, want := range []string{"A page is named by its id", "{op: add-page, book, text}", "{op: remove-page, page}", "add-page {book, content}", "a page moves by a nav edit"} {
+			if !strings.Contains(tool.Description, want) {
+				t.Errorf("%s's description lacks %q: %s", tool.Name, want, tool.Description)
+			}
 		}
 		schema, err := json.Marshal(tool.InputSchema)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(string(schema), "remove-page, move-page (block model), add-file") {
-			t.Errorf("%s's op list doesn't name move-page: %s", tool.Name, schema)
+		if !strings.Contains(string(schema), "add-page, remove-page, add-file, or fields") || !strings.Contains(string(schema), "the page's id, as book_pages lists it") {
+			t.Errorf("%s's op schema doesn't name pages by id: %s", tool.Name, schema)
+		}
+		for _, text := range []string{tool.Description, string(schema)} {
+			if regexp.MustCompile(`\bmove-page`).MatchString(text) || strings.Contains(text, "the page's path") {
+				t.Errorf("%s still describes move-page or page paths: %s", tool.Name, text)
+			}
 		}
 	}
 	if seen != 2 {

@@ -38,9 +38,8 @@ import (
 	"github.com/aethons-tools/cove/internal/blobstore"
 	"github.com/aethons-tools/cove/internal/books/anchors"
 	"github.com/aethons-tools/cove/internal/cli"
+	"github.com/aethons-tools/cove/internal/codehost"
 	"github.com/aethons-tools/cove/internal/discord"
-	"github.com/aethons-tools/cove/internal/dispatch/githubissues"
-	"github.com/aethons-tools/cove/internal/dispatch/gitlabissues"
 	"github.com/aethons-tools/cove/internal/escalate"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
@@ -2292,6 +2291,8 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		return 1
 	}
 	units.KeepLogs(pgStore)
+	units.KeyPrefixes(jam.ProjectKeyPrefixes(st)) // each project's work.key-prefix
+	units.CheckOwners(jam.ProjectUnitOwners(st))  // an owner is a member or a standing session
 	ic.SetUnits(units)
 	// Each project's books, requests, and map (usage/jam/books.md): sessions
 	// read and write them over /squawks/books/, and the app's Books
@@ -2302,7 +2303,6 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// (tracker-adapters.md#rate-limits).
 	trackerGates := &tracker.Gates{}
 	bookStore := jam.NewPgBookStore(pgPool, anchors.StripMarks)
-	ic.SetBooks(bookStore)
 	// One lock per project over its books' writes, which
 	// map_edit, the requests' moves, and the request builds share.
 	booksLocks := &jam.BooksLocks{}
@@ -2467,7 +2467,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// max-concurrent is the Allocator's fallback for its (project, role).
 	reqs := newRequisitionerSet(st, trackers, units, sup, nil, serveTrackerOpener(st, trackers, cfg.demandSet(st), storeCreds, trackerGates), log)
 	reqs.signals, reqs.labels, reqs.requests = signalBus, labels, jam.ModelRequests{Trees: bookStore}
-	reqs.briefs = bookRequests
+	reqs.briefs, reqs.logs, reqs.pages = bookRequests, unitLogs{log: chlog, names: st}, jam.BookPages{Trees: bookStore}
 	// A request's build: its first unit to start moves it to building
 	// (usage/jam/books-lifecycle.md, "The states").
 	(&jam.RequestBuilds{Units: units, Books: jam.ModelRequests{Trees: bookStore}, Locks: booksLocks, Log: log}).Follow(context.Background(), signalBus)
@@ -2540,7 +2540,10 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// Built here so reads mark what its triage kept quiet; set up below.
 	wcfg := cfg.wakeSettings()
 	eng := wakeon.New(st, rsrv /*ControlSink Waker*/, sup /*Reaper*/, sup /*Idler*/, jam.SessionInbox{Log: chlog, Legacy: ml} /*Inbox*/, wcfg, log)
-	httpHandler := coveHTTPHandler(broker, st, sup, &messaging{ic: ic, log: chlog, legacy: ml, att: att, boards: boards, events: sessStore, quiet: eng, books: booksRoutes}, dc != nil, tickets, previewURL, log)
+	// The unit tools (work-units.md, "Writes"): a session's item_* over
+	// /squawks/work, answering a unit as the Jam app's work API does.
+	sessionWork := userui.SessionWork(userui.Deps{Store: st, Intercom: ic, Units: units, Books: bookStore, Trees: bookStore}, log)
+	httpHandler := coveHTTPHandler(broker, st, sup, &messaging{ic: ic, log: chlog, legacy: ml, att: att, boards: boards, events: sessStore, quiet: eng, books: booksRoutes, work: sessionWork}, dc != nil, tickets, previewURL, log)
 	if cfg.Metrics != nil {
 		tok, err := storeCreds.Resolve(cfg.Metrics.TokenCred)
 		if err != nil {
@@ -2742,27 +2745,24 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		trackers.set(*reqs.legacy)
 	}
 	// The tracker adapters, one per connection the running blocks name
-	// (tracker-adapters.md): each imports its tracker into units, pushes
-	// the outbox, and, on a github or gitlab connection, runs the PR watcher.
+	// (tracker-adapters.md): each imports its tracker into units and pushes
+	// the outbox.
 	adapters := newAdapterSet(units, units, jam.NewPgAdapterCursors(pgPool), trackerGates, log)
 	adapters.health, adapters.backstop, adapters.resync = trackers.health, backstop, cfg.resyncInterval()
-	adapters.getConn = st.GetConnection
 	adapters.workLog = unitWorkLog(st, ic)
-	adapters.openPRs = func(c jam.Connection, gitlabURL string) (prReader, error) {
+	adapters.follow(context.Background(), signalBus)
+	reqs.adapters = adapters
+	// The PR watchers, one per github or gitlab connection the blocks read
+	// pull requests with (pr-watcher.md), whether or not a tracker adapter
+	// runs on it.
+	watchers := newPRWatcherSet(trackerGates, log)
+	watchers.getConn = st.GetConnection
+	watchers.hook = prWebhook(storeCreds.Resolve, trackers, log)
+	watchers.open = func(c jam.Connection, gitlabURL string) (prReader, error) {
 		field := "pull-requests connection " + c.Name
 		kind := tracker.KindGitHub
 		if c.Kind == tracker.KindGitLab {
 			kind = tracker.KindGitLab
-		}
-		if c.WebhookCred != "" { // its webhooks reach Jam's own route (requisitioner-config.md#a-connections-webhook-cred)
-			hook, err := storeCreds.Resolve(c.WebhookCred)
-			if err != nil {
-				return nil, fmt.Errorf("%s webhook-cred: %w", field, err)
-			}
-			if err := trackers.setWebhook(c.ID, kind, []byte(hook)); err != nil {
-				return nil, fmt.Errorf("%s webhook-cred: %w", field, err)
-			}
-			log.Info("Jam relay (pull requests): webhooks on", "connection", c.Name, "route", trackerHooksPrefix+c.Name)
 		}
 		_, cred, err := resolveServeConnection(st, field, kind, c.Name, "", cfg.demandSet(st))
 		if err != nil {
@@ -2774,13 +2774,12 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		}
 		if kind == tracker.KindGitLab {
 			// On its tracker blocks' gitlab.url, else gitlab.com (pr-watcher.md#what-it-reads).
-			return gitlabissues.NewReader(kit.GitLabTracker{URL: gitlabURL}.BaseURL(), tok, nil)
+			return codehost.NewGitLab(kit.GitLabTracker{URL: gitlabURL}.BaseURL(), tok, nil)
 		}
-		return githubissues.NewReader(tok, nil)
+		return codehost.NewGitHub(tok, nil)
 	}
-	adapters.prWatcher = prWatchers(units, st, dir, ic, signalBus, trackers.health, backstop, log)
-	adapters.follow(context.Background(), signalBus)
-	reqs.adapters = adapters
+	watchers.watcher = prWatchers(units, st, dir, ic, signalBus, trackers.health, backstop, log)
+	reqs.watchers = watchers
 	// Each project's tracker relay, on each tracker its Requisitioner opens
 	// (requisitioner.md#what-each-projects-requisitioner-owns).
 	reqs.relays = func(ctx context.Context, pt projectTracker) (func(), error) {
@@ -2990,7 +2989,13 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		// One planner view of the serve for the config admin API and the UI's
 		// Config page.
 		cfgEnv := jam.ConfigEnv{CredExists: credExists, CredLookup: cfg.credLookup(storeLookup(stores)), PoolConfigured: cfg.Pool != nil, PoolCredName: cfg.poolCredName(), SubdomainsConfigured: destDomain != "", Serve: portable, ServeHostKeys: hostKeys, Conditions: conds,
-			Followed: cfg.followedSource()}
+			Followed: cfg.followedSource(), UnitKeyProjects: jam.UnitKeyProjects(st, units),
+			// A project's cutover (work-cutover.md): its plan line's counts,
+			// its refusal while the last resync would fail, and its steps.
+			ProjectUnits: func(p ident.ID) jam.ProjectUnitCounts { return jam.CountProjectUnits(units, p) }, CutoverReady: adapters.cutoverReady,
+			Cutover: &cutoverRunner{reqs: reqs, adapters: adapters, units: units, outbox: units, dir: dir,
+				workLog: func(u jam.UnitState) error { _, err := ic.UnitWorkLog(u); return err },
+				owners:  jam.ProjectUnitOwners(st), pageAlias: bookStore.PageAliasByLabel, log: log}}
 		if src := cfgEnv.Followed; src.Repo != "" {
 			// Named as configured: a config.git url (a local path or ssh)
 			// does not re-parse as a kit source, and carries no password.
@@ -3118,7 +3123,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		setupDeps := jam.SetupDeps{Store: st, Sup: sup, Images: images, SealedEgress: sealed}
 		jamWideMax, _ := cfg.dispatch()
 		uiOpts := []adminui.Option{adminui.WithTrustedOrigins(cfg.UIOrigins...), adminui.WithSessions(sessStore, sessHub), adminui.WithCredentials(newServeCredentials(cfg, st, stores)), adminui.WithPoolConfigured(cfg.Pool != nil), adminui.WithConditions(conds, alertmanagerURL(cfg)), adminui.WithKitFetcher(kitFetcher), adminui.WithConfigFetcher(configFetcher), adminui.WithConfigEnv(cfgEnv), adminui.WithSetupDeps(setupDeps),
-			adminui.WithAppTokenRevoke(appTokenLive.Revoke), adminui.WithRequisitioners(trackers.status, jamWideMax), adminui.WithUnits(units)}
+			adminui.WithAppTokenRevoke(appTokenLive.Revoke), adminui.WithRequisitioners(trackers.status, jamWideMax), adminui.WithUnits(units), adminui.WithLiveProjects(st)}
 		if built.router != nil {
 			uiOpts = append(uiOpts, adminui.WithSetupManagers(built.router.AvailableNames), adminui.WithRegisteredManagers(built.router.Names))
 		}

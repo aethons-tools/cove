@@ -23,16 +23,17 @@ type Stores interface {
 // TreeFixture is a small project on the block model: two books (help, and
 // architecture with the label arch/), three pages, one file, and two
 // requests (COV-1 approved with a text and an insert edit, COV-2 applied).
-// Node ids run up to n1z, base 36 for 71. Each call gives a fresh copy.
+// Node ids run up to n1z, base 36 for 71; two nav entries have ids n30 and
+// n31. Each call gives a fresh copy.
 func TreeFixture() ([]books.TreeBook, []tree.Page, []books.File, []books.TreeRequest) {
 	bs := []books.TreeBook{
 		{Folder: "help", Name: "help", Title: "Help", Nav: []books.NavEntry{
 			{Page: "p1", Title: "Start"},
-			{Title: "Usage", Children: []books.NavEntry{{Page: "p2"}}},
+			{ID: "n30", Title: "Usage", Children: []books.NavEntry{{ID: "n31", Page: "p2"}}},
 			{URL: "https://example.com", Title: "Elsewhere"},
 		}},
 		{Folder: "architecture", Name: "architecture", Title: "Architecture", Label: "arch/", Public: true,
-			InternalAreas: []string{"secret"}, Nav: []books.NavEntry{{Page: "p3"}}},
+			Nav: []books.NavEntry{{Page: "p3"}}},
 	}
 	ps := []tree.Page{
 		{ID: "p1", Book: "help", Path: "start.md", Label: "help/start.md", Title: "Start",
@@ -597,4 +598,47 @@ func pagesAt(t *testing.T, s books.TreeReader, revision int, want []tree.Page) {
 	slices.SortFunc(got, byID)
 	slices.SortFunc(want, byID)
 	same(t, "TreePagesAt", got, want)
+}
+
+// RunPageAliases checks a store's page aliases (books.md, "Pages without
+// paths") on TreeFixture: fill fills the project's aliases from its pages as
+// they are, as the migration that makes book_page_aliases does, and the
+// lookups find each page by its old path, without ".md", and its old label.
+func RunPageAliases(t *testing.T, newStore func(t *testing.T) Stores, fill func(t *testing.T, s Stores, project string)) {
+	ctx := context.Background()
+	const prj = "prj_a"
+	s := newStore(t)
+	replace(t, s, prj, fixture("c1"), true)
+	bs, ps, fs, rs := TreeFixture()
+	if err := s.SwitchToTree(ctx, prj, bs, ps, fs, rs); err != nil {
+		t.Fatalf("SwitchToTree: %v", err)
+	}
+	if _, err := s.PageAlias(ctx, prj, "help", "start"); !errors.Is(err, books.ErrNotFound) {
+		t.Errorf("PageAlias before the fill: %v; want ErrNotFound", err)
+	}
+	fill(t, s, prj)
+	for _, c := range []struct{ folder, path, want string }{
+		{"help", "start", "p1"}, {"help", "usage/run", "p2"}, {"architecture", "index", "p3"},
+	} {
+		id, err := s.PageAlias(ctx, prj, c.folder, c.path)
+		if err != nil || id != c.want {
+			t.Errorf("PageAlias(%s, %s) = %q, %v; want %s", c.folder, c.path, id, err, c.want)
+		}
+	}
+	for _, c := range []struct{ folder, path string }{
+		{"help", "start.md"}, {"help", "nope"}, {"architecture", "start"}, {"nope", "start"},
+	} {
+		if id, err := s.PageAlias(ctx, prj, c.folder, c.path); !errors.Is(err, books.ErrNotFound) {
+			t.Errorf("PageAlias(%s, %s) = %q, %v; want ErrNotFound", c.folder, c.path, id, err)
+		}
+	}
+	if id, err := s.PageAliasByLabel(ctx, prj, "arch/index.md"); err != nil || id != "p3" {
+		t.Errorf("PageAliasByLabel(arch/index.md) = %q, %v; want p3", id, err)
+	}
+	if id, err := s.PageAliasByLabel(ctx, prj, "arch/nope.md"); !errors.Is(err, books.ErrNotFound) {
+		t.Errorf("PageAliasByLabel(arch/nope.md) = %q, %v; want ErrNotFound", id, err)
+	}
+	if id, err := s.PageAlias(ctx, "prj_b", "help", "start"); !errors.Is(err, books.ErrNotFound) {
+		t.Errorf("PageAlias in another project = %q, %v; want ErrNotFound", id, err)
+	}
 }

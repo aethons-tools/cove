@@ -1,9 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, type ReactNode } from "react";
-import { createBrowserRouter, RouterProvider, useParams, type RouteObject } from "react-router";
+import { createBrowserRouter, Navigate, RouterProvider, useLocation, useParams, type RouteObject } from "react-router";
+import type { TreePage } from "../api/tree";
 import type { PublicBookExport } from "../api/types";
+import { pageSlug } from "../paths";
 import { PageTree } from "../books/PageTree";
-import { firstPath, treeNav } from "../books/tree/nav";
+import { firstPage, treeNav } from "../books/tree/nav";
 import { TreeDoc, type TreeContext } from "../books/tree/TreeDoc";
 import { Problem } from "../Problem";
 import { ApiError } from "../api/client";
@@ -28,41 +30,53 @@ function useManual() {
   });
 }
 
-const routePath = (path: string) => path.replace(/\.md$/, "");
+// pageRoute is a page's route under the manual: its id, then its title's
+// slug, only for people to read (books-view.md's routes).
+const pageRoute = (p: { id: string; title: string }) => {
+  const slug = pageSlug(p.title);
+  return slug ? `/${p.id}/${slug}` : `/${p.id}`;
+};
 
-// Manual is the book's page at the route's path, with its nav beside it.
+// Manual is the book's page with the route's id, or its start page, with its
+// nav beside it. The export's pages have no path: PageTree names pages by
+// id, and TreeDoc gets "" as a page's path for relative links to files,
+// which name them from the book's root.
 function Manual({ brand }: { brand?: string }): ReactNode {
-  const { "*": path = "" } = useParams();
+  const { pageID = "", slug = "", "*": rest = "" } = useParams();
+  const { hash } = useLocation();
   const { data, error } = useManual();
   const model = useMemo(() => {
     if (!data) return undefined;
-    const entries = data.pages.map((p) => ({ id: p.id, book: p.book, path: p.path, label: p.label, title: p.title }));
-    const { navs, other } = treeNav(data.book, entries, new Map());
-    const start = firstPath(navs.flat()) ?? entries[0]?.path;
-    const byID = new Map(data.pages.map((p) => [p.id, p]));
-    const hrefOf = (p: string) => (p === start ? "/" : `/${routePath(p)}`);
+    const book = data.book.folder;
+    const pages = data.pages.map((p): TreePage => ({ ...p, book, path: "", label: "" }));
+    const entries = pages.map((p) => ({ id: p.id, book, path: p.id, label: "", title: p.title }));
+    const { navs, other } = treeNav({ ...data.book, label: "" }, entries, new Map());
+    const start = firstPage(navs.flat()) ?? entries[0]?.id;
+    const byID = new Map(pages.map((p) => [p.id, p]));
+    const hrefOf = (id: string) => {
+      const p = byID.get(id);
+      return !p || id === start ? "/" : pageRoute(p);
+    };
     const context: TreeContext = {
-      pageHref: (id, node) => {
-        const p = byID.get(id);
-        return p ? hrefOf(p.path) + (node ? `#${node}` : "") : undefined;
-      },
+      pageHref: (id, node) => (byID.has(id) ? hrefOf(id) + (node ? `#${node}` : "") : undefined),
       pageTitle: (id) => byID.get(id)?.title,
       fileUrl: (src) => `${BASE}/files/${src.split("/").map(encodeURIComponent).join("/")}`,
       titles: new Map(),
     };
-    return { navs, other, start, hrefOf, context, pages: data.pages };
+    return { navs, other, start, hrefOf, context, byID };
   }, [data]);
-  const page = model && (path === "" ? model.pages.find((p) => p.path === model.start) : model.pages.find((p) => routePath(p.path) === path));
+  const page = rest ? undefined : model?.byID.get(pageID || (model.start ?? ""));
   useEffect(() => {
     if (data && page) document.title = `${page.title} · ${data.book.title}`;
   }, [data, page]);
   if (error) return <Problem error={error instanceof ApiError ? error : new ApiError(0, "unavailable", String(error))} here={location.pathname} />;
   if (!data || !model) return null;
+  if (page && pageID && slug !== pageSlug(page.title)) return <Navigate replace to={pageRoute(page) + hash} />;
   return (
     <div className="manual">
       <div>
         {brand && <div className="manual-brand">{brand}</div>}
-        <PageTree navs={model.navs} other={model.other} open={page?.path ?? ""} href={model.hrefOf} />
+        <PageTree navs={model.navs} other={model.other} open={page?.id ?? ""} href={model.hrefOf} />
       </div>
       {page ? <TreeDoc page={page} context={model.context} /> : <p>No such page in the manual.</p>}
     </div>
@@ -70,17 +84,20 @@ function Manual({ brand }: { brand?: string }): ReactNode {
 }
 
 // manualRoutes are the manual's routes, under the basename /app/manual: the
-// start page at /, any other page by its path in the book.
-export const manualRoutes: RouteObject[] = [
-  { path: "/", element: <Manual /> },
-  { path: "/*", element: <Manual /> },
+// start page at /, any page at its id and its title's slug, which a wrong or
+// missing slug is replaced with.
+const routes = (brand?: string): RouteObject[] => [
+  { path: "/", element: <Manual brand={brand} /> },
+  { path: "/:pageID/:slug?", element: <Manual brand={brand} /> },
+  { path: "/*", element: <Manual brand={brand} /> },
 ];
+export const manualRoutes = routes();
 
 // ManualApp is the manual: the help book's pages, read-only. router is the
 // test's (a memory router); the app's is the browser's.
 export function ManualApp({ router, brand }: { router?: ReturnType<typeof createBrowserRouter>; brand?: string }): ReactNode {
   const r = useMemo(
-    () => router ?? createBrowserRouter([{ path: "/", element: <Manual brand={brand} /> }, { path: "/*", element: <Manual brand={brand} /> }], { basename: ROUTER_BASE }),
+    () => router ?? createBrowserRouter(routes(brand), { basename: ROUTER_BASE }),
     [router, brand],
   );
   return <RouterProvider router={r} />;

@@ -198,6 +198,7 @@ export interface PlanOpRow {
   lines: DiffLine[]; // Jam → repo
   tooLarge: boolean; // too large to diff here
   diff: string; // a kit update's version diff (text)
+  summary: string; // a cutover's tracker and units ("linear COV: 812 units, 64 open"); "" for none
 }
 /**
  * ServeDiff compares the repo's serve config with this serve's.
@@ -246,6 +247,21 @@ export interface FollowStatus {
   applied: string;
   error: string;
   checked: string; // when; "" = not yet
+  /**
+   * Cutovers are the projects the follower's last cutting apply cut over
+   * (work-cutover.md).
+   */
+  cutovers: CutoverRow[];
+}
+/**
+ * CutoverRow is what one project's cutover did (jam.CutoverReport).
+ */
+export interface CutoverRow {
+  project: string;
+  tracker: string;
+  units: number /* int */; // the units it converted
+  comments: number /* int */; // the comments it copied to work logs
+  dropped: string[]; // the outbox rows it dropped
 }
 /**
  * TrackingResult answers a tracking write: the page after it and its message.
@@ -452,6 +468,36 @@ export interface ProjectDetail {
   reviewer: string;
   approvers: string[];
   roleNames: string[];
+  /**
+   * KeyPrefix is project.yml's work.key-prefix ("" = none); NextKey the
+   * key the project's next unit takes ("" without a prefix, or with no
+   * units store to count from).
+   */
+  keyPrefix: string;
+  nextKey: string;
+  /**
+   * Tracker is the tracker the project's requisitioner block still
+   * names, which Cut over leaves (work-cutover.md); null once it names
+   * none.
+   */
+  tracker?: WorkTracker;
+}
+/**
+ * WorkTracker is the tracker a project's block names, with the units Jam
+ * holds for it.
+ */
+export interface WorkTracker {
+  name: string; // its kind and scope: "linear COV", "github acme/web"
+  units: number /* int */; // the project's units an issue of it backs
+  open: number /* int */; // of those, the ones neither done nor canceled
+}
+/**
+ * ProjectWorkSave is PUT .../work's body: the key prefix ("" clears it);
+ * and POST .../work/cutover's, the key prefix the cutover sets. A refusal
+ * names the problem at keyPrefix.
+ */
+export interface ProjectWorkSave {
+  keyPrefix: string;
 }
 /**
  * ProjectBooksSave is PUT .../books's body: every books setting, each

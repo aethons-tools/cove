@@ -25,12 +25,15 @@ const maxBooksBytes = 8 << 20
 
 var bookRequestRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 
+// bookPageIDRe is a page id, such as p1a: no path, so no / or dot.
+var bookPageIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
+
 type bookPagesIn struct {
 	Book string `json:"book,omitempty" jsonschema:"optional book, by its folder (such as help) or its name; default every book"`
 }
 
 type bookReadIn struct {
-	Page     string   `json:"page" jsonschema:"the page's path, folder first, as book_pages gives it, such as help/start/signing-in.md; on the block model, a page id (such as p1a) also names it"`
+	Page     string   `json:"page" jsonschema:"the page's id, as book_pages lists it, such as p1a"`
 	Specs    []string `json:"specs,omitempty" jsonschema:"optional work items whose specs to apply, by tracker key or wrk_ id, such as [COV-1000], or [all] for every open spec (all anywhere in the list means all); default none: the page as-is"`
 	Requests []string `json:"requests,omitempty" jsonschema:"optional: another name for specs, kept until the next release: request ids, such as [COV-1000], or [all]"`
 	IDs      bool     `json:"ids,omitempty" jsonschema:"optional, on the block model: tag each block with its id as {#n...}; keep the tags in a whole page you send to spec_edit"`
@@ -40,20 +43,15 @@ type requestReadIn struct {
 	ID string `json:"id" jsonschema:"the request's id, such as COV-1000"`
 }
 
-// bookPagePath is /squawks/books/pages/{page}, each segment escaped, or an
-// error the agent reads.
+// bookPagePath is /squawks/books/pages/{id}, or an error the agent reads.
 func bookPagePath(page string) (string, error) {
 	if page == "" {
-		return "", fmt.Errorf("page is required (its path, folder first, from book_pages)")
+		return "", fmt.Errorf("page is required (its id, from book_pages)")
 	}
-	segs := strings.Split(page, "/")
-	for i, s := range segs {
-		if s == "" || s == "." || s == ".." {
-			return "", fmt.Errorf("%q is not a page path (its path, folder first, from book_pages)", page)
-		}
-		segs[i] = url.PathEscape(s)
+	if !bookPageIDRe.MatchString(page) {
+		return "", fmt.Errorf("%q is not a page id: give its id, such as p1a, from book_pages", page)
 	}
-	return "/squawks/books/pages/" + strings.Join(segs, "/"), nil
+	return "/squawks/books/pages/" + page, nil
 }
 
 // booksGet GETs path with q and answers Jam's JSON as text; a refusal (400,
@@ -80,7 +78,7 @@ func (c *messagingClient) booksGet(ctx context.Context, path string, q url.Value
 func addBookReadTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "book_pages",
-		Description: "List your project's books (name, folder, label) and each book's pages: path (folder first, what book_read takes), label (as a ticket's page: label names it), and title. book narrows it to one book.",
+		Description: "List your project's books (name and folder) and each book's pages, by id (what book_read and spec_edit take) and title: in the book's nav order, then the pages no nav entry lists. book narrows it to one book.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in bookPagesIn) (*mcp.CallToolResult, any, error) {
 		if cfgErr != nil {
 			return nil, nil, cfgErr
@@ -91,7 +89,7 @@ func addBookReadTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "book_read",
-		Description: "Read one of your project's book pages as Markdown, by its path, folder first, as book_pages gives it. Without specs: its as-is text, every spec's mark taken out (each mf-ins with its text; each mf-del keeping its text). With specs (work items, by tracker key or wrk_ id, or [all] for every open spec; all anywhere in the list means all): its text with their specs applied (their mf-ins kept, their mf-del dropped); the specs in their after are applied first, in after order. The answer lists the specs applied, by request id, and those left out and why (conflict, after, errors, cycle); other open specs' marks stay in the text. requests is another name for specs. On the block model a page can be named by its id, ids: true tags each block with its id as {#n...} (at the end of a text block, at the start of a list item, quote or table row, and as a <!-- {#n...} --> line before a list or table; keep the tags in a whole page you send to spec_edit), and specs shows their changes as marks.",
+		Description: "Read one of your project's book pages as Markdown, by its id, as book_pages lists it. Without specs: the page as-is. With specs (work items, by tracker key or wrk_ id, or [all] for every open spec; all anywhere in the list means all): the page with their specs applied, in after order, and their changes marked (:mf-ins[...]{req=...}, :mf-del[...]{req=...}, and block containers and comments); the answer lists the specs applied, by request id. requests is another name for specs. ids: true tags each block with its id as {#n...} (at the end of a text block, at the start of a list item, quote or table row, and as a <!-- {#n...} --> line before a list or table; keep the tags in a whole page you send to spec_edit).",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in bookReadIn) (*mcp.CallToolResult, any, error) {
 		if cfgErr != nil {
 			return nil, nil, cfgErr
@@ -130,7 +128,7 @@ func addBookReadTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "map_read",
-		Description: "Read your project's map as JSON: map, parsed (its title, its districts (id, name, position, size, teams, page-label globs), and its links); yaml, map.yml as written; and version, which map_edit takes. With no map, its refusal (404) names the version map_edit writes against.",
+		Description: "Read your project's map as JSON: map, parsed (its title, its districts (id, name, position, size, teams, and pages: the page (p…) and nav entry (n…) ids each covers), and its links); yaml, map.yml as written; and version, which map_edit takes. With no map, its refusal (404) names the version map_edit writes against.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 		if cfgErr != nil {
 			return nil, nil, cfgErr

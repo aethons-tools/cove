@@ -15,6 +15,7 @@ import (
 
 	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
 	"github.com/aethons-tools/cove/internal/logging"
+	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/ticketkey"
 	"github.com/aethons-tools/cove/internal/tracker"
 )
@@ -71,9 +72,9 @@ func apiBase(n adapterIssue) string {
 
 // adapterStatus is n's status and state name: as boardState maps them,
 // except that an issue closed as not planned is canceled.
-func (c *Client) adapterStatus(n adapterIssue) (tracker.BoardRole, string) {
+func (c *Client) adapterStatus(n adapterIssue) (status.BoardRole, string) {
 	if n.State == "closed" && n.StateReason == "not_planned" {
-		return tracker.RoleCanceled, "closed"
+		return status.RoleCanceled, "closed"
 	}
 	return c.boardState(n.ghIssue)
 }
@@ -84,16 +85,16 @@ func (c *Client) adapterStatus(n adapterIssue) (tracker.BoardRole, string) {
 // sub-issue parent's key, in whichever repo holds that.
 func (c *Client) trackerIssue(ctx context.Context, n adapterIssue) tracker.Issue {
 	repo := c.repoOf(n)
-	status, state := c.adapterStatus(n)
+	role, state := c.adapterStatus(n)
 	is := tracker.Issue{
 		Key: ticketkey.GitHub(repo, n.Number), ID: n.NodeID, Team: repo,
-		Title: n.Title, Body: n.Body, URL: n.HTMLURL, State: state, Status: status,
+		Title: n.Title, Body: n.Body, URL: n.HTMLURL, State: state, Status: role,
 		Labels: labelNames(n.ghIssue), Created: n.CreatedAt, Updated: n.UpdatedAt,
 	}
 	for _, b := range parseBlockersIn(ctx, repo, n.Body, n.Number) {
 		is.Blockers = append(is.Blockers, ticketkey.GitHub(repo, b))
 	}
-	if status == tracker.RoleDone {
+	if role == status.RoleDone {
 		is.DoneAt = n.ClosedAt
 	}
 	is.Parent = parentKey(apiBase(n), n.ParentIssueURL)
@@ -302,6 +303,41 @@ func (c *Client) adapterComments(ctx context.Context, key string) ([]scheduler.C
 	return out, err
 }
 
+// IssueComments implements tracker.IssueCommentReader: the comments of the
+// issue key names (in c's repo), oldest first, as CommentFeed gives them,
+// every page, through the gate as an import call.
+func (c *Client) IssueComments(ctx context.Context, key string) ([]tracker.FeedComment, error) {
+	num, err := c.keyNumber(key)
+	if err != nil {
+		return nil, err
+	}
+	n, _ := strconv.Atoi(num)
+	var out []tracker.FeedComment
+	u := api + "/repos/" + c.repo + "/issues/" + num + "/comments?per_page=100"
+	for u != "" {
+		var page []ghComment
+		var link string
+		err := c.gate.Do(ctx, tracker.PriorityImport, func(ctx context.Context) error {
+			var err error
+			link, err = c.getJSONLink(ctx, u, &page)
+			return err
+		})
+		if err != nil {
+			return nil, err
+		}
+		for _, cm := range page {
+			at, _ := time.Parse(time.RFC3339, cm.CreatedAt)
+			out = append(out, tracker.FeedComment{
+				ID: strconv.FormatInt(cm.ID, 10), Body: cm.Body, CreatedAt: at,
+				Author: cm.User.Login, AuthorID: strconv.FormatInt(cm.User.ID, 10), AuthorBot: cm.User.Type == "Bot",
+				IssueIdentifier: c.key(n),
+			})
+		}
+		u = nextPage(link)
+	}
+	return out, nil
+}
+
 // Push makes op's one change to the issue op.Key names, which must be in c's
 // repo: a move to op.Status, as Transition makes it, or op.Comment.
 // op.Issue is not used: a GitHub issue number names an issue only with its
@@ -355,11 +391,11 @@ func (c *Client) writer() *Client {
 }
 
 // pushRoles maps the statuses Push can move an issue to.
-var pushRoles = map[tracker.BoardRole]scheduler.Role{
-	tracker.RoleReady:      scheduler.RoleReady,
-	tracker.RoleInProgress: scheduler.RoleInProgress,
-	tracker.RoleInReview:   scheduler.RoleInReview,
-	tracker.RoleNeedsInput: scheduler.RoleNeedsInput,
-	tracker.RoleBlocked:    scheduler.RoleBlocked,
-	tracker.RoleDone:       scheduler.RoleDone,
+var pushRoles = map[status.BoardRole]scheduler.Role{
+	status.RoleReady:      scheduler.RoleReady,
+	status.RoleInProgress: scheduler.RoleInProgress,
+	status.RoleInReview:   scheduler.RoleInReview,
+	status.RoleNeedsInput: scheduler.RoleNeedsInput,
+	status.RoleBlocked:    scheduler.RoleBlocked,
+	status.RoleDone:       scheduler.RoleDone,
 }

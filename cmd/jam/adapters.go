@@ -23,13 +23,11 @@ import (
 )
 
 // adapterSet runs one tracker adapter per connection that some project's
-// requisitioner block names, as its tracker or as its pull-requests
-// (the architecture book's tracker-adapters.md, as request
-// COV-719 states it). A tracker connection's adapter imports its scopes
-// into units (unitsync.Engine) and pushes the outbox (unitsync.Outbox); a
-// github or gitlab connection's also runs the PR watcher, its pull request
-// side.
-// Every call on a connection goes through the connection's rate-limit gate.
+// requisitioner block names as its tracker (the architecture book's
+// tracker-adapters.md): it imports its scopes into units (unitsync.Engine)
+// and pushes the outbox (unitsync.Outbox). The PR watchers run on their own
+// (prWatcherSet). Every call on a connection goes through the connection's
+// rate-limit gate.
 //
 // reconcile keeps it in step with the running blocks: it starts a
 // connection's adapter when a block first names it, resyncs a connection
@@ -44,17 +42,11 @@ type adapterSet struct {
 	// backstop is runtime.dispatch.backstop-interval: the poll interval
 	// while a connection's signals are healthy.
 	backstop time.Duration
-	resync   time.Duration                         // runtime.dispatch.resync-interval; 0: the default
-	workLog  unitsync.WorkLogPoster                // the outbox's failure entries; nil: none
-	getConn  func(ident.ID) (jam.Connection, bool) // a pull-requests connection, by id
-	// openPRs opens a pull-requests connection's GitHub or GitLab client,
-	// a gitlab one on the instance at gitlabURL ("": gitlab.com).
-	openPRs func(conn jam.Connection, gitlabURL string) (prReader, error)
-	// prWatcher makes a github or gitlab connection's PR watcher; nil: none runs.
-	prWatcher func(conn jam.Connection, gate *tracker.Gate, prs prReader, projects func() []ident.ID, poll func() time.Duration) loopRunner
-	log       *slog.Logger
-	// runLoop runs an import, an outbox or a PR watcher until ctx ends
-	// (r.Run; a test's no-op, driving their passes by hand).
+	resync   time.Duration          // runtime.dispatch.resync-interval; 0: the default
+	workLog  unitsync.WorkLogPoster // the outbox's failure entries; nil: none
+	log      *slog.Logger
+	// runLoop runs an import or an outbox until ctx ends (r.Run; a test's
+	// no-op, driving their passes by hand).
 	runLoop func(ctx context.Context, r loopRunner)
 
 	mu      sync.Mutex
@@ -81,20 +73,15 @@ type connAdapter struct {
 	adapter *scopedAdapter
 	engine  *unitsync.Engine // nil: no block reads issues from the connection
 	outbox  *unitsync.Outbox // with engine
-	prs     prReader         // the PR watcher's client; nil: none runs
 
-	mu         sync.Mutex
-	projects   []unitsync.Project // the projects whose blocks read issues from it, with their scopes
-	polls      []time.Duration    // those blocks' poll-intervals
-	prProjects []ident.ID         // the projects that read pull requests with it
-	prPolls    []time.Duration    // their blocks' poll-intervals
+	mu       sync.Mutex
+	projects []unitsync.Project // the projects whose blocks read issues from it, with their scopes
+	polls    []time.Duration    // those blocks' poll-intervals
 
 	runCtx       context.Context    // ends when the adapter stops
 	cancel       context.CancelFunc // ends runCtx
 	importCancel context.CancelFunc // ends engine and outbox
 	importDone   *sync.WaitGroup
-	prCancel     context.CancelFunc // ends the PR watcher
-	prDone       *sync.WaitGroup
 }
 
 // newAdapterSet returns the adapters over units, its outbox, and the
@@ -118,24 +105,16 @@ type connWant struct {
 	blocks     map[string]projectTracker  // the block whose client reads the scope, by lower-cased scope
 	projects   []unitsync.Project
 	polls      []time.Duration
-	prs        prReader
-	gitlabURL  string // the gitlab.url of the blocks whose GitLab tracker it is
-	prProjects []ident.ID
-	prPolls    []time.Duration
-	err        error // its PR client didn't open
 }
 
 // reconcile brings the running adapters in step with pts, the trackers of
 // the running requisitioner blocks, and of the removed ones whose ticket
-// sessions still run (draining): their reports and blocks are still pushed,
-// and their pull requests watched, until the last of them ends. It returns the errors of
-// the connections it couldn't start the PR watcher of; their adapters run
-// without it.
-func (s *adapterSet) reconcile(ctx context.Context, pts []projectTracker) error {
+// sessions still run (draining): their reports and blocks are still pushed
+// until the last of them ends.
+func (s *adapterSet) reconcile(ctx context.Context, pts []projectTracker) {
 	want := s.wants(pts)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var errs []error
 	for id, a := range s.running {
 		if _, ok := want[id]; ok {
 			continue
@@ -145,9 +124,6 @@ func (s *adapterSet) reconcile(ctx context.Context, pts []projectTracker) error 
 	}
 	for _, id := range slices.Sorted(maps.Keys(want)) {
 		w := want[id]
-		if w.err != nil {
-			errs = append(errs, w.err)
-		}
 		a := s.running[id]
 		if a == nil {
 			s.running[id] = s.start(ctx, w)
@@ -155,7 +131,6 @@ func (s *adapterSet) reconcile(ctx context.Context, pts []projectTracker) error 
 		}
 		s.update(a, w)
 	}
-	return errors.Join(errs...)
 }
 
 // wants is what pts ask of each connection, by connection id.
@@ -179,9 +154,6 @@ func (s *adapterSet) wants(pts []projectTracker) map[ident.ID]*connWant {
 			continue
 		}
 		w := of(pt.conn)
-		if g := pt.config.GitLab; g != nil && w.gitlabURL == "" {
-			w.gitlabURL = g.BaseURL() // the blocks on a connection agree on it
-		}
 		scope := ownTeam(pt.config)
 		first, held := w.blocks[strings.ToLower(scope)]
 		if held {
@@ -207,49 +179,6 @@ func (s *adapterSet) wants(pts []projectTracker) map[ident.ID]*connWant {
 			w.projects = append(w.projects, unitsync.Project{ID: ident.ID(pt.project), Scope: scope, Keeps: pt.draining})
 			w.polls = append(w.polls, pt.config.Poll())
 		}
-		// The PR watcher: on the block's pull-requests connection, else on a
-		// github or gitlab tracker's own.
-		switch {
-		case pt.config.PullRequests != "":
-			c, ok := s.connection(pt.config.PullRequests)
-			if !ok {
-				s.warnOnce("tracker adapter: the block's pull-requests connection is not in Jam; its pull requests aren't read", "project", pt.project, "connection", pt.config.PullRequests)
-				continue
-			}
-			if c.Kind != tracker.KindGitHub && c.Kind != tracker.KindGitLab {
-				s.warnOnce("tracker adapter: no PR watcher for the block's pull-requests connection's kind; its pull requests aren't read", "project", pt.project, "connection", c.Name, "kind", c.Kind)
-				continue
-			}
-			pw := of(c)
-			pw.prProjects, pw.prPolls = append(pw.prProjects, ident.ID(pt.project)), append(pw.prPolls, pt.config.Poll())
-		case pt.config.TrackerKind() == tracker.KindGitHub || pt.config.TrackerKind() == tracker.KindGitLab:
-			if r, ok := ownPRReader(pt.tracker); ok && w.prs == nil {
-				w.prs = r
-			}
-			w.prProjects, w.prPolls = append(w.prProjects, ident.ID(pt.project)), append(w.prPolls, pt.config.Poll())
-		}
-	}
-	for _, w := range want {
-		if len(w.prProjects) == 0 || w.prs != nil {
-			continue
-		}
-		if s.openPRs == nil {
-			w.err = fmt.Errorf("connection %s: no pull request client", w.conn.Name)
-			continue
-		}
-		if a := s.runningAdapter(w.conn.ID); a != nil && a.prs != nil {
-			w.prs = a.prs // already open
-			continue
-		}
-		gh, err := s.openPRs(w.conn, w.gitlabURL)
-		if err != nil {
-			w.err = fmt.Errorf("connection %s: pull requests: %w", w.conn.Name, err)
-			continue
-		}
-		if g, ok := gh.(interface{ SetGate(*tracker.Gate) }); ok {
-			g.SetGate(s.gates.For(string(w.conn.ID)))
-		}
-		w.prs = gh
 	}
 	return want
 }
@@ -272,16 +201,7 @@ func (s *adapterSet) runningAdapter(id ident.ID) *connAdapter {
 	return s.running[id]
 }
 
-func (s *adapterSet) connection(id ident.ID) (jam.Connection, bool) {
-	if s.getConn == nil {
-		return jam.Connection{}, false
-	}
-	c, ok := s.getConn(id)
-	return c, ok && c.Status == jam.StatusLive
-}
-
-// start starts w's connection's adapter: its import, outbox and PR
-// watcher, as w asks for them.
+// start starts w's connection's adapter: its import and outbox.
 func (s *adapterSet) start(ctx context.Context, w *connWant) *connAdapter {
 	a := &connAdapter{conn: w.conn, gate: s.gates.For(string(w.conn.ID)), adapter: &scopedAdapter{}}
 	a.set(w)
@@ -289,8 +209,7 @@ func (s *adapterSet) start(ctx context.Context, w *connWant) *connAdapter {
 	if len(w.scopes) > 0 {
 		s.startImport(a)
 	}
-	s.startPRs(a, w.prs)
-	s.log.Info("tracker adapter: started", "connection", w.conn.Name, "scopes", len(w.scopes), "pull-requests", a.prs != nil)
+	s.log.Info("tracker adapter: started", "connection", w.conn.Name, "scopes", len(w.scopes))
 	return a
 }
 
@@ -358,50 +277,13 @@ func (s *adapterSet) stopImport(a *connAdapter) {
 	})
 }
 
-// stopPRs stops a's PR watcher and waits until it has.
-func (a *connAdapter) stopPRs() {
-	if a.prCancel == nil {
-		return
-	}
-	a.prCancel()
-	a.prDone.Wait()
-	a.prCancel, a.prDone = nil, nil
-}
-
-// ownPRReader is a tracker's client as its PR watcher's: a GitHub client
-// reads pull requests, a GitLab one merge requests on its instance.
-func ownPRReader(trk tracker.Tracker) (prReader, bool) {
-	switch r := trk.(type) {
-	case pullReader:
-		return r, true
-	case mrReader:
-		return r, true
-	}
-	return nil, false
-}
-
-// startPRs starts a's PR watcher on gh, when there is one to run.
-func (s *adapterSet) startPRs(a *connAdapter, gh prReader) {
-	a.prs = gh
-	if gh == nil || s.prWatcher == nil || len(a.prProjectIDs()) == 0 {
-		a.prs = nil
-		return
-	}
-	w := s.prWatcher(a.conn, a.gate, gh, a.prProjectIDs, func() time.Duration { return shortest(a.prPollIntervals()) })
-	prCtx, cancel := context.WithCancel(a.runCtx)
-	wg := &sync.WaitGroup{}
-	wg.Go(func() { s.runLoop(prCtx, w) })
-	a.prCancel, a.prDone = cancel, wg
-}
-
 // update brings a running adapter in step with w: its scopes' clients and
-// projects, a resync when a block's scope changed, and its PR watcher.
+// projects, and a resync when a block's scope changed.
 func (s *adapterSet) update(a *connAdapter, w *connWant) {
 	before := a.importProjects()
 	if a.engine != nil && len(w.scopes) == 0 {
 		// No block reads issues from the connection any longer: the import
-		// stops after one last resync, through the clients it read with;
-		// the PR watcher runs on.
+		// stops after one last resync, through the clients it read with.
 		s.stopImport(a)
 	}
 	a.set(w)
@@ -411,16 +293,11 @@ func (s *adapterSet) update(a *connAdapter, w *connWant) {
 	case a.engine != nil && !sameProjects(before, a.importProjects()):
 		a.engine.ScopeChanged()
 	}
-	if a.prs != w.prs || a.prs == nil && len(w.prProjects) > 0 {
-		a.stopPRs()
-		s.startPRs(a, w.prs)
-	}
 }
 
-// stop stops a (no block names its connection any longer): its PR watcher
-// at once, its import after one last resync of its units.
+// stop stops a (no block names its connection any longer): its import
+// after one last resync of its units.
 func (s *adapterSet) stop(a *connAdapter) {
-	a.stopPRs()
 	s.stopImport(a)
 	a.cancel()
 	s.log.Info("tracker adapter: stopped (no block names its connection)", "connection", a.conn.Name)
@@ -513,6 +390,58 @@ func pushes(kind jam.UnitEventKind) bool {
 	return false
 }
 
+// lastResync runs a resync of every unit on connection conn now, through
+// its running adapter's import: a cutover's last read of its project's
+// units (work-cutover.md, step 3). It waits for a pass under way.
+func (s *adapterSet) lastResync(ctx context.Context, conn ident.ID) error {
+	s.mu.Lock()
+	var engine *unitsync.Engine
+	if a := s.running[conn]; a != nil {
+		engine = a.engine
+	}
+	s.mu.Unlock()
+	if engine == nil {
+		return fmt.Errorf("connection %s has no tracker adapter reading it", conn)
+	}
+	return engine.Resync(ctx, true)
+}
+
+// issueComments reads the comments of the issue key names through
+// connection conn's running adapter, each with its id (a cutover's copy).
+func (s *adapterSet) issueComments(ctx context.Context, conn ident.ID, key string) ([]tracker.FeedComment, error) {
+	a := s.runningAdapter(conn)
+	if a == nil {
+		return nil, fmt.Errorf("connection %s has no tracker adapter running", conn)
+	}
+	r, ok := a.adapter.forKey(key).(tracker.IssueCommentReader)
+	if !ok {
+		return nil, fmt.Errorf("connection %s's tracker client can't read an issue's comments", a.conn.Name)
+	}
+	return r.IssueComments(ctx, key)
+}
+
+// cutoverReady says why a cutover's last resync on connection conn would
+// fail now (nil: it wouldn't): a rate limit in force on the connection, no
+// adapter reading it, or its last read failed (jam.ConfigEnv.CutoverReady).
+func (s *adapterSet) cutoverReady(conn ident.ID) error {
+	if until := s.gates.For(string(conn)).Until(); time.Now().Before(until) {
+		return fmt.Errorf("a rate limit is in force until %s", until.UTC().Format(time.RFC3339))
+	}
+	s.mu.Lock()
+	var engine *unitsync.Engine
+	if a := s.running[conn]; a != nil {
+		engine = a.engine
+	}
+	s.mu.Unlock()
+	if engine == nil {
+		return errors.New("no tracker adapter reads its connection")
+	}
+	if err := engine.LastErr(); err != nil {
+		return fmt.Errorf("its last read failed: %w", err)
+	}
+	return nil
+}
+
 // commenter is the adapter that reads the issue comments of project's
 // units for a raise's brief (dispatcher.Commenter): its block's tracker
 // connection's.
@@ -542,7 +471,6 @@ func (a *connAdapter) set(w *connWant) {
 	a.adapter.set(clients)
 	a.mu.Lock()
 	a.projects, a.polls = slices.Clone(w.projects), slices.Clone(w.polls)
-	a.prProjects, a.prPolls = slices.Clone(w.prProjects), slices.Clone(w.prPolls)
 	a.mu.Unlock()
 }
 
@@ -556,18 +484,6 @@ func (a *connAdapter) importPolls() []time.Duration {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return slices.Clone(a.polls)
-}
-
-func (a *connAdapter) prProjectIDs() []ident.ID {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return slices.Clone(a.prProjects)
-}
-
-func (a *connAdapter) prPollIntervals() []time.Duration {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return slices.Clone(a.prPolls)
 }
 
 // sameProjects reports whether a and b hold the same projects with the

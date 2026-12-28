@@ -30,7 +30,7 @@ func (u *failingUnits) Append(ctx context.Context, unit ident.ID, evs ...UnitEve
 func (f *icFixture) withUnits() (*failingUnits, UnitState) {
 	f.t.Helper()
 	units := &failingUnits{MemUnitStore: NewMemUnitStore(nil, nil)}
-	u, err := units.Create(context.Background(), f.project.ID, &UnitRef{Connection: string(f.tracker.ID), Key: "ACME-7"}, false)
+	u, err := units.CreateRef(context.Background(), f.project.ID, &UnitRef{Connection: string(f.tracker.ID), Key: "ACME-7"}, false)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -379,5 +379,15 @@ func TestUnitBlockerAppendsUnitBlocked(t *testing.T) {
 	// With nothing to move the ticket, the failed append is the answer.
 	if err := f.ic.UnitBlocker(nil).BlockUnfinished(ctx, other, "end"); err == nil {
 		t.Fatal("want the append's error")
+	}
+}
+
+// A member's or a session's move, and a cutover, set the status: a report
+// before one isn't the last status change a retry compares with.
+func TestSetsStatusMovesAndCutover(t *testing.T) {
+	for _, d := range []any{StatusMovedData{Status: UnitInReview, From: UnitTodo}, UnitCutoverData{Key: "APP-1", Status: UnitTodo}} {
+		if !setsStatus(UnitState{}, NewUnitEvent(UnitSourceJam, time.Time{}, d)) {
+			t.Errorf("%T sets no status", d)
+		}
 	}
 }

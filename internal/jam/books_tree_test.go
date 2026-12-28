@@ -120,19 +120,32 @@ func TestTreeSnapFindPage(t *testing.T) {
 	ctr := &tree.Counter{}
 	start := snapPage(t, ctr, "start.md", "# Start\n\nHello.\n")
 	s := snapOf(nil, []*tree.Page{start})
-	for _, ref := range []string{start.ID, "help/start.md"} {
-		p, ok := s.FindPage(s.AsIs, ref)
-		if !ok || p.ID != start.ID {
-			t.Errorf("FindPage(%q) = %v, %v", ref, p, ok)
-		}
+	if p, ok := s.FindPage(s.AsIs, start.ID); !ok || p.ID != start.ID {
+		t.Errorf("FindPage(%q) = %v, %v", start.ID, p, ok)
 	}
-	for _, ref := range []string{"help/missing.md", "nothing"} {
+	// A page's id is its only key: its stored path finds nothing.
+	for _, ref := range []string{"help/start.md", "help/missing.md", "nothing"} {
 		if p, ok := s.FindPage(s.AsIs, ref); ok {
 			t.Errorf("FindPage(%q) found %v", ref, p)
 		}
 	}
-	if got := s.PagePath(start); got != "help/start.md" {
-		t.Errorf("PagePath = %q", got)
+	if got := PageName(start); got != start.ID+` "Start"` {
+		t.Errorf("PageName = %q", got)
+	}
+}
+
+// A page's route names it by id, then its title as a slug.
+func TestBookPageRoute(t *testing.T) {
+	for _, c := range []struct{ project, folder, id, title, want string }{
+		{"jam", "help", "p7", "Signing in", "/app/user/p/jam/books/help/p7/signing-in"},
+		{"my app", "a b", "p1a", "  Books: the view (v2)!  ", "/app/user/p/my%20app/books/a%20b/p1a/books-the-view-v2"},
+		{"jam", "help", "p7", "Café — Ünïcode", "/app/user/p/jam/books/help/p7/caf-n-code"},
+		{"jam", "help", "p7", "", "/app/user/p/jam/books/help/p7"},
+		{"jam", "help", "p7", "?!", "/app/user/p/jam/books/help/p7"},
+	} {
+		if got := BookPageRoute(c.project, c.folder, c.id, c.title); got != c.want {
+			t.Errorf("BookPageRoute(%q, %q, %q, %q) = %q, want %q", c.project, c.folder, c.id, c.title, got, c.want)
+		}
 	}
 }
 
@@ -208,7 +221,33 @@ func TestReadTree(t *testing.T) {
 	if _, ok := s.Requests["COV-2"]; !ok {
 		t.Errorf("open request missing: %v", s.Requests)
 	}
-	if _, ok := s.FindPage(s.AsIs, "help/start.md"); !ok {
+	if len(s.AsIs) != 1 {
 		t.Error("start.md not found")
+	}
+}
+
+// UnitPages names each id a page has by its book and title, in the ids'
+// order, and keeps an id that names no page, as it does every id of a
+// project with no books on the block model.
+func TestUnitPages(t *testing.T) {
+	f := newTreeFixture(t)
+	ctx := context.Background()
+	got, err := BookPages{Trees: f.books}.UnitPages(ctx, string(f.project.ID), []string{"pgone", treeStartID})
+	want := []UnitPage{{ID: "pgone"}, {ID: treeStartID, Folder: "help", Title: "Start"}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("pages = %+v (%v), want %+v", got, err, want)
+	}
+	if got[0].Named() || !got[1].Named() {
+		t.Errorf("Named = %v, %v; want false, true", got[0].Named(), got[1].Named())
+	}
+	for name, trees := range map[string]books.TreeStore{"no book set": f.books, "no store": nil} {
+		got, err := UnitPages(ctx, trees, "prj_none", []string{treeStartID})
+		if err != nil || !reflect.DeepEqual(got, []UnitPage{{ID: treeStartID}}) {
+			t.Errorf("%s: pages = %+v (%v), want %s by its id", name, got, err, treeStartID)
+		}
+	}
+	marks := newReqFixture(t) // its books are on the marks model
+	if got, err := UnitPages(ctx, marks.books, string(marks.project.ID), []string{"p1"}); err != nil || !reflect.DeepEqual(got, []UnitPage{{ID: "p1"}}) {
+		t.Errorf("marks: pages = %+v (%v), want p1 by its id", got, err)
 	}
 }

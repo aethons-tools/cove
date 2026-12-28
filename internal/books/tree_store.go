@@ -31,13 +31,12 @@ type NavEntry = tree.NavEntry
 
 // TreeBook is a book of a project on the block model: its settings and nav.
 type TreeBook struct {
-	Folder        string     `json:"folder"`
-	Name          string     `json:"name"`
-	Title         string     `json:"title"`
-	Label         string     `json:"label"`
-	Nav           []NavEntry `json:"nav"` // the book's tree of nav entries, by page id
-	InternalAreas []string   `json:"internalAreas,omitempty"`
-	Public        bool       `json:"public"`
+	Folder string     `json:"folder"`
+	Name   string     `json:"name"`
+	Title  string     `json:"title"`
+	Label  string     `json:"label"`
+	Nav    []NavEntry `json:"nav"` // the book's tree of nav entries, by page id
+	Public bool       `json:"public"`
 }
 
 // TreeRequest is a request on the block model: a list of edits written
@@ -111,6 +110,20 @@ type TreeStore interface {
 	// SwitchToTree turns a marks project into a tree project in one write
 	// (files' paths are <folder>/<path>); ErrModel when it is already one.
 	SwitchToTree(ctx context.Context, project string, books []TreeBook, pages []tree.Page, files []File, requests []TreeRequest) error
+	// PageAlias answers the id of the page that had path (without ".md") in
+	// the book folder, by the aliases (books.md, "Pages without paths");
+	// ErrNotFound when none had it.
+	PageAlias(ctx context.Context, project, folder, path string) (string, error)
+	// PageAliasByLabel answers the id of the page that had label, the
+	// first id by byte when several had it; ErrNotFound when none had it.
+	PageAliasByLabel(ctx context.Context, project, label string) (string, error)
+}
+
+// PageAlias is a page's old path in its book, without ".md", and its old
+// label (book_page_aliases). Only the migration that fills the table makes
+// them, from the pages as they were then; nothing adds to them.
+type PageAlias struct {
+	Folder, Path, Label, Page string
 }
 
 // ParseTreeID reads a node or page id: "n" or "p" and a base 36 number in lowercase digits.
@@ -250,6 +263,9 @@ func ValidateTree(books []TreeBook, pages []tree.Page, files []File, requests []
 		if err := check(b.Nav); err != nil {
 			return err
 		}
+		if err := tree.CheckNavIDs(b.Nav); err != nil {
+			return bad("book %s: %v", b.Folder, err)
+		}
 	}
 	seenFile := map[string]bool{}
 	for _, f := range files {
@@ -349,15 +365,27 @@ func orEmpty(l []string) []string {
 }
 
 // NavHash is a nav edit's Base: the first 16 hex digits of the SHA-256 of
-// the nav's JSON, a nil nav as [] (books-edits.md, "The edit ops").
+// the nav's JSON, a nil nav as [] (books-edits.md, "The edit ops"). Entry
+// ids are left out: Jam gives them, so giving one changes no nav, and a
+// nav edit written before its book's entries had ids stays good.
 func NavHash(nav []NavEntry) string {
-	if nav == nil {
-		nav = []NavEntry{}
-	}
-	b, _ := json.Marshal(nav) // plain strings and slices: can't fail
+	b, _ := json.Marshal(navWithoutIDs(nav)) // plain strings and slices: can't fail
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:8])
 }
 
 // MaxNextIDs is the most ids one NextIDs call gives.
 const MaxNextIDs = 10000
+
+// navWithoutIDs is a copy of nav with no entry ids, a nil nav as [].
+func navWithoutIDs(nav []NavEntry) []NavEntry {
+	out := make([]NavEntry, len(nav))
+	for i, e := range nav {
+		e.ID = ""
+		if e.Children != nil {
+			e.Children = navWithoutIDs(e.Children)
+		}
+		out[i] = e
+	}
+	return out
+}

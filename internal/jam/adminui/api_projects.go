@@ -63,7 +63,7 @@ func squawkRowsOf(t squawkTable) []SquawkRow {
 	return out
 }
 
-func projectDetailOf(ctx context.Context, store jam.Store, img jam.ImageResolver, msgs SquawkReader, name string, withLog bool) (ProjectDetail, bool) {
+func projectDetailOf(ctx context.Context, store jam.Store, img jam.ImageResolver, msgs SquawkReader, wk workAPI, name string, withLog bool) (ProjectDetail, bool) {
 	section := sectionOverview
 	if withLog {
 		section = sectionIntercom
@@ -81,6 +81,7 @@ func projectDetailOf(ctx context.Context, store jam.Store, img jam.ImageResolver
 	if p, ok := store.GetProject(name); ok {
 		out.Notes = operatorNotesOf(p.OperatorNotes)
 		booksOf(store, p, &out)
+		wk.workOf(p, &out)
 		out.AcceptSessionsFrom = acceptSessionsFromNames(store, p.AcceptSessionsFrom)
 		for _, o := range slices.Sorted(slices.Values(store.ListProjects())) {
 			if q, ok := store.GetProject(o); ok && q.ID != p.ID {
@@ -112,7 +113,7 @@ func projectCreated(name string) Created {
 	return Created{ID: name, Path: "config/projects/" + url.PathEscape(name)}
 }
 
-func apiProjects(api *http.ServeMux, src frameSource, msgs SquawkReader, log *slog.Logger) {
+func apiProjects(api *http.ServeMux, src frameSource, msgs SquawkReader, wk workAPI, log *slog.Logger) {
 	store := src.store
 	api.HandleFunc("GET "+apiPrefix+"projects", func(w http.ResponseWriter, r *http.Request) {
 		out := ProjectsResponse{Projects: []ProjectRow{}}
@@ -141,7 +142,7 @@ func apiProjects(api *http.ServeMux, src frameSource, msgs SquawkReader, log *sl
 		writeJSON(w, http.StatusCreated, projectCreated(name))
 	})
 	api.HandleFunc("GET "+apiPrefix+"projects/{project}", func(w http.ResponseWriter, r *http.Request) {
-		d, ok := projectDetailOf(r.Context(), store, src.img, msgs, r.PathValue("project"), r.URL.Query().Get("section") == string(sectionIntercom))
+		d, ok := projectDetailOf(r.Context(), store, src.img, msgs, wk, r.PathValue("project"), r.URL.Query().Get("section") == string(sectionIntercom))
 		if !ok {
 			writeAPIError(w, http.StatusNotFound, "not_found", "no such project")
 			return
@@ -179,6 +180,7 @@ func apiProjects(api *http.ServeMux, src frameSource, msgs SquawkReader, log *sl
 		Add                                                             bool
 		Projects                                                        []string // accept-sessions-from's
 		ProjectBooksSave                                                         // books's
+		ProjectWorkSave                                                          // work's
 	}
 	edit := func(what string, apply func(r *http.Request, project string, f fields) error) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -196,7 +198,7 @@ func apiProjects(api *http.ServeMux, src frameSource, msgs SquawkReader, log *sl
 				return
 			}
 			log.Info("ui project "+what, "operator", jam.OperatorID(r), "project", project)
-			d, ok := projectDetailOf(r.Context(), store, src.img, msgs, project, r.URL.Query().Get("section") == string(sectionIntercom))
+			d, ok := projectDetailOf(r.Context(), store, src.img, msgs, wk, project, r.URL.Query().Get("section") == string(sectionIntercom))
 			if !ok {
 				writeAPIError(w, http.StatusNotFound, "not_found", "project no longer exists")
 				return
@@ -240,6 +242,12 @@ func apiProjects(api *http.ServeMux, src frameSource, msgs SquawkReader, log *sl
 	}))
 	api.HandleFunc("PUT "+apiPrefix+"projects/{project}/books", edit("books set", func(_ *http.Request, project string, f fields) error {
 		return setProjectBooks(store, project, f.ProjectBooksSave)
+	}))
+	api.HandleFunc("PUT "+apiPrefix+"projects/{project}/work", edit("work set", func(_ *http.Request, project string, f fields) error {
+		return wk.set(store, project, f.ProjectWorkSave)
+	}))
+	api.HandleFunc("POST "+apiPrefix+"projects/{project}/work/cutover", edit("work cut over", func(_ *http.Request, project string, f fields) error {
+		return wk.cutover(store, project, f.ProjectWorkSave)
 	}))
 }
 

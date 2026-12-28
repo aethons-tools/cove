@@ -19,7 +19,7 @@ func (k *relayKit) withUnits() (*jam.MemUnitStore, jam.UnitState, jam.Channel) {
 	units := jam.NewMemUnitStore(nil, nil)
 	units.KeepLogs(k.st, nil)
 	acme, _ := jam.ProjectIDOf(k.st, "acme")
-	u, err := units.Create(context.Background(), acme, &jam.UnitRef{Connection: string(k.linear.ID), Key: "ACME-7", Issue: "iss-7"}, false)
+	u, err := units.CreateRef(context.Background(), acme, &jam.UnitRef{Connection: string(k.linear.ID), Key: "ACME-7", Issue: "iss-7"}, false)
 	if err != nil {
 		k.t.Fatal(err)
 	}

@@ -48,14 +48,20 @@ func (s *PgUnitStore) OutboxOpen(connection string) []OutboxRow {
 	return out
 }
 
-// UpdateOutboxRow implements UnitOutbox.
+// UpdateOutboxRow implements UnitOutbox. A row already done or failed,
+// such as one its unit's cutover dropped while an adapter held a copy,
+// stays as it is.
 func (s *PgUnitStore) UpdateOutboxRow(ctx context.Context, row OutboxRow) error {
-	tag, err := s.pool.Exec(ctx, `UPDATE unit_outbox SET attempts = $2, clock_from = $3, held = $4, next_at = $5, done_at = $6, failed_at = $7, error = $8 WHERE id = $1`,
-		row.ID, row.Attempts, row.ClockFrom, row.Held, row.NextAt, nullTime(row.DoneAt), nullTime(row.FailedAt), row.Error)
+	var found bool
+	err := s.pool.QueryRow(ctx, `WITH u AS (
+			UPDATE unit_outbox SET attempts = $2, clock_from = $3, held = $4, next_at = $5, done_at = $6, failed_at = $7, error = $8
+			WHERE id = $1 AND done_at IS NULL AND failed_at IS NULL)
+		SELECT EXISTS (SELECT 1 FROM unit_outbox WHERE id = $1)`,
+		row.ID, row.Attempts, row.ClockFrom, row.Held, row.NextAt, nullTime(row.DoneAt), nullTime(row.FailedAt), row.Error).Scan(&found)
 	if err != nil {
 		return fmt.Errorf("pgstore: outbox row %d: %w", row.ID, err)
 	}
-	if tag.RowsAffected() == 0 {
+	if !found {
 		return fmt.Errorf("outbox row %d: %w", row.ID, ErrNotFound)
 	}
 	return nil

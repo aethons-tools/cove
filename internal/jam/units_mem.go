@@ -29,11 +29,17 @@ type MemUnitStore struct {
 	logs   *memState    // KeepLogs; nil: the units' work logs aren't kept
 	log    *slog.Logger // KeepLogs; nil: no warnings
 
+	// CheckOwners; nil: no owner is allowed.
+	owners func(project ident.ID, owner string) bool
+	// KeyPrefixes; nil: Create refuses every project.
+	prefixes UnitKeyPrefixes
+
 	mu      sync.Mutex
 	units   map[ident.ID]*memUnit
 	byRef   map[unitKey]ident.ID // the refs' current keys
 	byIssue map[unitKey]ident.ID // the refs' tracker ids
 	aliases map[unitKey]ident.ID // keys a ref held before (unit_aliases)
+	byKey   map[string]ident.ID  // the keys of the units that are Jam's own
 	outbox  []OutboxRow
 	lastRow int64
 }
@@ -53,7 +59,7 @@ type unitKey struct{ connection, key string }
 func NewMemUnitStore(pub UnitPublisher, labels UnitLabels) *MemUnitStore {
 	return &MemUnitStore{
 		pub: pub, labels: labels, now: time.Now,
-		units: map[ident.ID]*memUnit{}, byRef: map[unitKey]ident.ID{}, byIssue: map[unitKey]ident.ID{}, aliases: map[unitKey]ident.ID{},
+		units: map[ident.ID]*memUnit{}, byRef: map[unitKey]ident.ID{}, byIssue: map[unitKey]ident.ID{}, aliases: map[unitKey]ident.ID{}, byKey: map[string]ident.ID{},
 	}
 }
 
@@ -79,6 +85,33 @@ func (m *MemUnitStore) KeepLogs(store *MemStore, log *slog.Logger) {
 	m.logs, m.log = store.memState, log
 }
 
+// CheckOwners has the store allow an owner of a unit of a project only when
+// isOwner says it is a member or a standing session of the project. Call
+// before using the store; without it, no owner is allowed.
+func (m *MemUnitStore) CheckOwners(isOwner func(project ident.ID, owner string) bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.owners = isOwner
+}
+
+// checksLocked are the UnitChecks of an append to unit, whose state is st
+// so far. The caller holds m.mu.
+func (m *MemUnitStore) checksLocked(unit ident.ID, st UnitState) UnitChecks {
+	return UnitChecks{
+		Unit: func(id ident.ID) (UnitState, bool) {
+			if id == unit {
+				return st, true
+			}
+			u, ok := m.units[id]
+			if !ok {
+				return UnitState{}, false
+			}
+			return u.state, true
+		},
+		Owner: m.owners,
+	}
+}
+
 var _ UnitLogs = (*MemUnitStore)(nil)
 
 // SetUnitLog implements UnitLogs. With KeepLogs, it brings the log in step
@@ -99,7 +132,7 @@ func (m *MemUnitStore) SetUnitLog(_ context.Context, unit, log ident.ID) error {
 	var warns []logWarning
 	if m.logs != nil {
 		var chans []Channel
-		chans, warns = m.logs.unitLogChanges(UnitState{}, u.state, m.heldKeys(unit, u.state.Ref, nil))
+		chans, warns = m.logs.unitLogChanges(UnitState{}, u.state, m.heldKeys(unit, u.state.issueRef(), nil))
 		for _, c := range chans {
 			m.logs.applyPutChannel(c)
 		}
@@ -175,33 +208,47 @@ func (m *MemUnitStore) append(unit ident.ID, seq int64, evs []UnitEvent) (UnitSt
 		if ev.At.IsZero() {
 			ev.At = now
 		}
+		if err := CheckUnitEvent(st, *ev, m.checksLocked(unit, st)); err != nil {
+			m.mu.Unlock()
+			return UnitState{}, err
+		}
 		prev := st
 		st = ApplyUnitEvent(st, *ev, m.labels)
-		if prev.Ref != nil && prev.Ref.Key != st.Ref.Key {
+		if prev.Ref != nil && st.Ref != nil && prev.Ref.Key != st.Ref.Key {
 			oldKeys = append(oldKeys, prev.Ref.Key)
 		}
 		for _, op := range outboxOps(st, *ev) {
 			rows = append(rows, OutboxRow{Unit: unit, Seq: ev.Seq, Connection: st.Ref.Connection, Op: op, ClockFrom: now, NextAt: now})
 		}
 	}
-	if err := m.checkRef(unit, u.state.Ref, st.Ref); err != nil {
+	if err := m.checkRef(unit, u.state.issueRef(), st.issueRef()); err != nil {
+		m.mu.Unlock()
+		return UnitState{}, err
+	}
+	if err := m.checkKey(unit, st.UnitKey); err != nil {
 		m.mu.Unlock()
 		return UnitState{}, err
 	}
 	var warns []logWarning
 	if logs != nil {
 		var chans []Channel
-		chans, warns = logs.unitLogChanges(u.state, st, m.heldKeys(unit, st.Ref, oldKeys))
+		chans, warns = logs.unitLogChanges(u.state, st, m.heldKeys(unit, st.issueRef(), oldKeys))
 		for _, c := range chans {
 			logs.applyPutChannel(c)
 		}
 	}
-	m.indexRef(unit, u.state.Ref, st.Ref, oldKeys)
+	m.indexRef(unit, u.state.issueRef(), st.issueRef(), oldKeys)
+	if st.UnitKey != "" {
+		m.byKey[st.UnitKey] = unit
+	}
 	for i := range rows {
 		m.lastRow++
 		rows[i].ID = m.lastRow
 	}
 	m.outbox = append(m.outbox, rows...)
+	if !u.state.Own() && st.Own() {
+		m.dropOutboxLocked(unit, now)
+	}
 	for _, ev := range fresh {
 		u.ids[ev.ID] = ev.Seq
 	}
@@ -226,6 +273,40 @@ func (m *MemUnitStore) checkRef(unit ident.ID, old, next *UnitRef) error {
 	if next.Issue != "" {
 		if holder, ok := m.byIssue[unitKey{next.Connection, next.Issue}]; ok && holder != unit {
 			return fmt.Errorf("%s issue %s: %w", next.Connection, next.Issue, ErrUnitRefTaken)
+		}
+	}
+	return nil
+}
+
+// dropOutboxLocked marks unit's open outbox rows failed at now: its
+// cutover drops the moves and comments still on their way to its tracker,
+// which no longer backs it (work-cutover.md, the apply's step 2). The
+// caller holds m.mu.
+func (m *MemUnitStore) dropOutboxLocked(unit ident.ID, now time.Time) {
+	for i := range m.outbox {
+		if r := &m.outbox[i]; r.Unit == unit && r.DoneAt.IsZero() && r.FailedAt.IsZero() {
+			r.FailedAt, r.Error = now, "dropped at the unit's cutover"
+		}
+	}
+}
+
+// checkKey reports whether unit may hold key as Jam's own: no other unit
+// holds it, as its key or its issue's ("" = no key). The caller holds m.mu.
+func (m *MemUnitStore) checkKey(unit ident.ID, key string) error {
+	if key == "" {
+		return nil
+	}
+	if holder, ok := m.byKey[key]; ok && holder != unit {
+		return fmt.Errorf("key %s: %w", key, ErrUnitRefTaken)
+	}
+	for _, u := range m.units {
+		if r := u.state.issueRef(); u.state.ID != unit && u.state.UnitKey == "" && r != nil && r.Key == key {
+			return fmt.Errorf("key %s: %w", key, ErrUnitRefTaken)
+		}
+	}
+	for k, holder := range m.aliases {
+		if k.key == key && holder != unit {
+			return fmt.Errorf("key %s, an alias: %w", key, ErrUnitRefTaken)
 		}
 	}
 	return nil
@@ -260,19 +341,18 @@ func (m *MemUnitStore) indexRef(unit ident.ID, old, next *UnitRef, oldKeys []str
 	}
 }
 
-// Create implements UnitStore.
-func (m *MemUnitStore) Create(_ context.Context, project ident.ID, ref *UnitRef, reference bool) (UnitState, error) {
+// CreateRef implements UnitStore.
+func (m *MemUnitStore) CreateRef(_ context.Context, project ident.ID, ref *UnitRef, reference bool) (UnitState, error) {
 	if ref != nil && (ref.Connection == "" || ref.Key == "") {
 		return UnitState{}, fmt.Errorf("unit ref needs a connection and a key: %+v", *ref)
 	}
 	m.mu.Lock()
 	if ref != nil {
-		if id, ok := m.byRef[unitKey{ref.Connection, ref.Key}]; ok {
-			st := m.units[id].state.Clone()
-			m.mu.Unlock()
-			return st, nil
+		id, ok := m.byRef[unitKey{ref.Connection, ref.Key}]
+		if !ok && ref.Issue != "" {
+			id, ok = m.byIssue[unitKey{ref.Connection, ref.Issue}]
 		}
-		if id, ok := m.byIssue[unitKey{ref.Connection, ref.Issue}]; ok && ref.Issue != "" {
+		if ok {
 			st := m.units[id].state.Clone()
 			m.mu.Unlock()
 			return st, nil
@@ -295,6 +375,124 @@ func (m *MemUnitStore) Create(_ context.Context, project ident.ID, ref *UnitRef,
 	return st.Clone(), nil
 }
 
+// KeyPrefixes has the store mint a project's keys with the key-prefix
+// prefixes gives it. Call before using the store; without it, Create
+// refuses every project.
+func (m *MemUnitStore) KeyPrefixes(prefixes UnitKeyPrefixes) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.prefixes = prefixes
+}
+
+// Create implements UnitStore (work-unit-stream.md#identity): it mints the
+// key <prefix>-<n>, n one more than the highest number of any unit's key or
+// alias with the project's prefix, and appends its unit.created, by actor,
+// after CheckUnitEvent.
+func (m *MemUnitStore) Create(_ context.Context, project ident.ID, f UnitFields, actor string) (UnitState, error) {
+	m.mu.Lock()
+	prefix, err := projectKeyPrefix(m.prefixes, project)
+	if err != nil {
+		m.mu.Unlock()
+		return UnitState{}, err
+	}
+	n := m.keyPrefixUseLocked(prefix).Last
+	now := m.now()
+	id := ident.New(ident.WorkUnit)
+	d := UnitCreatedData{Project: project, Key: fmt.Sprintf("%s-%d", prefix, n+1), UnitFields: f}
+	ev := UnitEvent{Unit: id, Seq: 1, ID: ident.New(ident.WorkUnit).Body(), Kind: KindUnitCreated, Source: UnitSourceJam, Actor: actor, At: now, Recorded: now, Data: cloneUnitData(d)}
+	if err := CheckUnitEvent(UnitState{ID: id, Project: project}, ev, m.checksLocked(id, UnitState{ID: id, Project: project})); err != nil {
+		m.mu.Unlock()
+		return UnitState{}, err
+	}
+	if err := m.checkKey(id, d.Key); err != nil {
+		m.mu.Unlock()
+		return UnitState{}, err
+	}
+	st := ApplyUnitEvent(UnitState{}, ev, m.labels)
+	m.units[id] = &memUnit{n: len(m.units), state: st, events: []UnitEvent{ev}, ids: map[string]int64{ev.ID: 1}}
+	m.byKey[st.UnitKey] = id
+	sig := m.signalLocked(st, ev, now)
+	m.mu.Unlock()
+	m.publish(sig)
+	return st.Clone(), nil
+}
+
+// KeyPrefixUse implements UnitStore.
+func (m *MemUnitStore) KeyPrefixUse(prefix string) KeyPrefixUse {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.keyPrefixUseLocked(prefix)
+}
+
+// keyPrefixUseLocked is KeyPrefixUse for a caller holding m.mu.
+func (m *MemUnitStore) keyPrefixUseLocked(prefix string) KeyPrefixUse {
+	var use KeyPrefixUse
+	add := func(u *memUnit, key string) {
+		if n := unitKeyNumber(key, prefix); n > 0 {
+			use.Last = max(use.Last, n)
+			if !slices.Contains(use.Projects, u.state.Project) {
+				use.Projects = append(use.Projects, u.state.Project)
+			}
+		}
+	}
+	for _, u := range m.units {
+		add(u, u.state.Key())
+		if r := u.state.issueRef(); r != nil {
+			add(u, r.Key)
+		}
+	}
+	for k, id := range m.aliases {
+		if u, ok := m.units[id]; ok {
+			add(u, k.key)
+		}
+	}
+	slices.Sort(use.Projects)
+	return use
+}
+
+// projectKeyPrefix is project's key-prefix by prefixes.
+func projectKeyPrefix(prefixes UnitKeyPrefixes, project ident.ID) (string, error) {
+	if prefixes == nil {
+		return "", fmt.Errorf("project %s: no key prefix: %w", project, ErrUnitRefused)
+	}
+	prefix, ok := prefixes(project)
+	if !ok {
+		return "", fmt.Errorf("project %s: no key prefix: %w", project, ErrUnitRefused)
+	}
+	if !unitKeyPrefix.MatchString(prefix) {
+		return "", fmt.Errorf("project %s: key prefix %q isn't 1 to 10 capital letters or digits, starting with a letter", project, prefix)
+	}
+	return prefix, nil
+}
+
+// UnitByKey implements UnitStore: by a unit of Jam's own's key, then by a
+// tracker-backed unit's issue key (the earliest unit's, should two
+// connections hold it), then by an alias (the newest unit's).
+func (m *MemUnitStore) UnitByKey(key string) (UnitState, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if id, ok := m.byKey[key]; ok {
+		return m.units[id].state.Clone(), true
+	}
+	var found *memUnit
+	for k, id := range m.byRef {
+		if u := m.units[id]; k.key == key && !u.state.Own() && (found == nil || u.n < found.n) {
+			found = u
+		}
+	}
+	if found == nil {
+		for k, id := range m.aliases {
+			if u := m.units[id]; k.key == key && (found == nil || u.n > found.n) {
+				found = u
+			}
+		}
+	}
+	if found == nil {
+		return UnitState{}, false
+	}
+	return found.state.Clone(), true
+}
+
 // Unit implements UnitStore.
 func (m *MemUnitStore) Unit(id ident.ID) (UnitState, bool) {
 	m.mu.Lock()
@@ -307,7 +505,9 @@ func (m *MemUnitStore) Unit(id ident.ID) (UnitState, bool) {
 }
 
 // UnitByRef implements UnitStore: by a unit's current key first, then by a
-// key a unit's ref held before.
+// key a unit's ref held before. A unit cut over from its tracker is found
+// by its imported issue, as the units still on the tracker name it (its
+// Ref is nil: see UnitState.Own).
 func (m *MemUnitStore) UnitByRef(connection, key string) (UnitState, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -322,7 +522,8 @@ func (m *MemUnitStore) UnitByRef(connection, key string) (UnitState, bool) {
 	return m.units[id].state.Clone(), true
 }
 
-// UnitByIssue implements UnitStore.
+// UnitByIssue implements UnitStore; as UnitByRef, it finds a cut-over unit
+// by its imported issue.
 func (m *MemUnitStore) UnitByIssue(connection, issueID string) (UnitState, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -415,7 +616,9 @@ func (m *MemUnitStore) OutboxOpen(connection string) []OutboxRow {
 	return out
 }
 
-// UpdateOutboxRow implements UnitOutbox.
+// UpdateOutboxRow implements UnitOutbox. A row already done or failed,
+// such as one its unit's cutover dropped while an adapter held a copy,
+// stays as it is.
 func (m *MemUnitStore) UpdateOutboxRow(_ context.Context, row OutboxRow) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -424,6 +627,9 @@ func (m *MemUnitStore) UpdateOutboxRow(_ context.Context, row OutboxRow) error {
 		return fmt.Errorf("outbox row %d: %w", row.ID, ErrNotFound)
 	}
 	r := &m.outbox[i]
+	if !r.DoneAt.IsZero() || !r.FailedAt.IsZero() {
+		return nil
+	}
 	r.Attempts, r.ClockFrom, r.Held, r.NextAt = row.Attempts, row.ClockFrom, row.Held, row.NextAt
 	r.DoneAt, r.FailedAt, r.Error = row.DoneAt, row.FailedAt, row.Error
 	return nil
@@ -466,8 +672,8 @@ func (m *MemUnitStore) signalLocked(st UnitState, ev UnitEvent, now time.Time) s
 		projects = slices.Compact(projects)
 	}
 	b := &signal.Unit{Unit: string(st.ID), Projects: projects, Kind: string(ev.Kind), Seq: ev.Seq}
-	if st.Ref != nil {
-		b.Key = st.Ref.Key
+	if st.UnitKey != "" || st.Ref != nil {
+		b.Key = st.Key()
 	}
 	return signal.Signal{V: signal.Version, ID: signal.UnitID(string(st.ID), ev.Seq), At: now, Source: signal.SourceUnit, Unit: b}
 }

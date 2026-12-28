@@ -39,16 +39,16 @@ type requestEditIn struct {
 // requestEditOp is one op, as books-lifecycle.md's ops table has it; Jam
 // writes the request's marks.
 type requestEditOp struct {
-	Op        string    `json:"op" jsonschema:"page, change, insert, delete, drop, front, add-page, remove-page, move-page (block model), add-file, or fields"`
-	Page      string    `json:"page,omitempty" jsonschema:"page, change, insert, delete, drop, front, move-page: the page's path, folder first"`
-	Node      string    `json:"node,omitempty" jsonschema:"block model, drop: the node whose edits to take out"`
-	Book      string    `json:"book,omitempty" jsonschema:"block model, drop: the book whose nav edit to take out"`
+	Op        string    `json:"op" jsonschema:"page, change, insert, delete, drop, front, add-page, remove-page, add-file, or fields"`
+	Page      string    `json:"page,omitempty" jsonschema:"page, change, insert, delete, front, remove-page: the page's id, as book_pages lists it"`
+	Node      string    `json:"node,omitempty" jsonschema:"drop: the node whose edits to take out"`
+	Book      string    `json:"book,omitempty" jsonschema:"add-page: the folder of the page's book; drop: the book whose nav edit to take out"`
 	Field     string    `json:"field,omitempty" jsonschema:"front: the front-matter field to set or delete"`
-	Path      string    `json:"path,omitempty" jsonschema:"add-page, remove-page, add-file: the path, folder first; move-page: the page's new path"`
-	Find      string    `json:"find,omitempty" jsonschema:"change, insert, delete, drop: text that occurs once in the page's text (with in: once in the text that request adds)"`
+	Path      string    `json:"path,omitempty" jsonschema:"add-file: the file's path, folder first"`
+	Find      string    `json:"find,omitempty" jsonschema:"change, insert, delete: text that occurs once in the page's text, without its id tags"`
 	Before    bool      `json:"before,omitempty" jsonschema:"insert: put text before find, not after it"`
-	In        string    `json:"in,omitempty" jsonschema:"change, insert, delete: a request in this one's after: find the text in the text it adds, and write the marks there; page is then optional"`
-	Text      *string   `json:"text,omitempty" jsonschema:"page: the whole page with the request applied; change, insert, add-page: the new text (an insert ending in a line break is blocks); front: the field's value as YAML, or null or left out to delete the field"`
+	In        string    `json:"in,omitempty" jsonschema:"not used on the block model: edit the goal pages, which hold the changes of the requests in after"`
+	Text      *string   `json:"text,omitempty" jsonschema:"page: the whole page with the request applied; change, insert: the new text (an insert ending in a line break is blocks); add-page: the page's Markdown, its title the first heading; front: the field's value as YAML, or null or left out to delete the field"`
 	Data      string    `json:"data,omitempty" jsonschema:"add-file: the file's bytes in base64, up to 10 MiB; or localPath"`
 	LocalPath string    `json:"localPath,omitempty" jsonschema:"add-file: the path of a file in your studio, up to 10 MiB, which the tool reads and sends as data; or data"`
 	Title     *string   `json:"title,omitempty" jsonschema:"fields: the new title"`
@@ -201,18 +201,18 @@ func specPath(item, verb string) (string, error) {
 	return path, nil
 }
 
-// editOps is request_edit's and spec_edit's description of the ops.
-const editOps = "Ops: {op: page, page, text} the whole page with the spec applied; {op: change, page, find, text}; {op: insert, page, find, before?, text}; {op: delete, page, find}; " +
-	"change, insert, and delete take in: <request> for a request in after, to edit the text it adds; " +
-	"{op: drop, page, find} drops the spec's mark that find is in (an mf-del's text stays, an mf-ins goes with its text); " +
-	"{op: front, page, field, text} sets a front-matter field to text, a YAML value, or deletes it when text is null or left out (change, insert, and delete refuse front matter); " +
-	"{op: add-page, path, text}; {op: remove-page, path}; {op: add-file, path, data (base64)} or {op: add-file, path, localPath}, a file in your studio the tool reads and sends as data; {op: fields, title?, changelog?, after?}. " +
-	"On the block model, edits go by node id: insert {page, parent, after, content}, delete {page, node}, move {page, node, parent, after}, text {page, node, now}, attrs {page, node, attrs}, " +
+// editOps is request_edit's and spec_edit's description of the ops
+// (books-lifecycle.md, "Editing a request").
+const editOps = "A page is named by its id, as book_pages lists it. " +
+	"Ops: {op: page, page, text} the whole page with the spec applied, as Markdown with the {#n...} tags book_read gives with ids: true (an untagged block is new, a missing tag is a delete); " +
+	"{op: change, page, find, text}; {op: insert, page, find, before?, text} (text ending in a line break is whole blocks); {op: delete, page, find}; find must occur once in the page's text without its tags, and can't reach into the front matter; " +
+	"{op: front, page, field, text} sets a front-matter field to text, a YAML value, or deletes it when text is null or left out; " +
+	"{op: drop, node} takes the spec's edits on a node out, and {op: drop, book} its nav edit for the book; " +
+	"{op: add-page, book, text} adds a page to book (its folder), its title the first heading of text; {op: remove-page, page}; " +
+	"{op: add-file, path, data (base64)} or {op: add-file, path, localPath}, a file in your studio the tool reads and sends as data, path folder first; {op: fields, title?, changelog?, after?}. " +
+	"Edits go by node id: insert {page, parent, after, content}, delete {page, node}, move {page, node, parent, after}, text {page, node, now}, attrs {page, node, attrs}, add-page {book, content}, " +
 	"and nav {book, nav}, which sets a book's whole nav when the request lands (base may be left out: Jam fills it). " +
-	"{op: page} takes Markdown with ids: true tags, where an untagged block is new and a missing tag is a delete. " +
-	"{op: drop, node} takes a node's edits out and {op: drop, book} the book's nav edit; in isn't used. " +
-	"On the block model, {op: move-page, page, path} moves a page to path, folder first, keeping its id. " +
-	"A page the request adds joins the end of its book's nav at landing without a nav edit."
+	"A page has no path: its place is its book's nav, so a page moves by a nav edit. A page the request adds goes last in its book's nav at landing unless a nav edit places it."
 
 func addBookRequestTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 	mcp.AddTool(s, &mcp.Tool{
