@@ -381,3 +381,13 @@ func TestUnitBlockerAppendsUnitBlocked(t *testing.T) {
 		t.Fatal("want the append's error")
 	}
 }
+
+// A member's or a session's move, and a cutover, set the status: a report
+// before one isn't the last status change a retry compares with.
+func TestSetsStatusMovesAndCutover(t *testing.T) {
+	for _, d := range []any{StatusMovedData{Status: UnitInReview, From: UnitTodo}, UnitCutoverData{Key: "APP-1", Status: UnitTodo}} {
+		if !setsStatus(UnitState{}, NewUnitEvent(UnitSourceJam, time.Time{}, d)) {
+			t.Errorf("%T sets no status", d)
+		}
+	}
+}

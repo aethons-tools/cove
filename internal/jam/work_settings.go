@@ -103,3 +103,27 @@ func UnitKeyProjects(store Store, units UnitStore) func(prefix string) []string 
 		return out
 	}
 }
+
+// ProjectUnitOwners is UnitStore.CheckOwners's check over store
+// (work-unit-stream.md#the-state, "Owner"): user:<name> is a member of the
+// project, and session:<name> one of its standing sessions, by name.
+func ProjectUnitOwners(store Store) func(project ident.ID, owner string) bool {
+	return func(project ident.ID, owner string) bool {
+		kind, name, ok := strings.Cut(owner, ":")
+		if !ok || name == "" {
+			return false
+		}
+		switch kind {
+		case "user":
+			uid, ok := store.LookupName(ident.User, name)
+			return ok && store.IsMember(project, uid)
+		case "session":
+			for _, s := range store.ListStandingSessions() {
+				if s.ProjectID == project && s.Name == name {
+					return true
+				}
+			}
+		}
+		return false
+	}
+}

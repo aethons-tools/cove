@@ -2292,6 +2292,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	}
 	units.KeepLogs(pgStore)
 	units.KeyPrefixes(jam.ProjectKeyPrefixes(st)) // each project's work.key-prefix
+	units.CheckOwners(jam.ProjectUnitOwners(st))  // an owner is a member or a standing session
 	ic.SetUnits(units)
 	// Each project's books, requests, and map (usage/jam/books.md): sessions
 	// read and write them over /squawks/books/, and the app's Books
@@ -2539,7 +2540,10 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// Built here so reads mark what its triage kept quiet; set up below.
 	wcfg := cfg.wakeSettings()
 	eng := wakeon.New(st, rsrv /*ControlSink Waker*/, sup /*Reaper*/, sup /*Idler*/, jam.SessionInbox{Log: chlog, Legacy: ml} /*Inbox*/, wcfg, log)
-	httpHandler := coveHTTPHandler(broker, st, sup, &messaging{ic: ic, log: chlog, legacy: ml, att: att, boards: boards, events: sessStore, quiet: eng, books: booksRoutes}, dc != nil, tickets, previewURL, log)
+	// The unit tools (work-units.md, "Writes"): a session's item_* over
+	// /squawks/work, answering a unit as the Jam app's work API does.
+	sessionWork := userui.SessionWork(userui.Deps{Store: st, Intercom: ic, Units: units, Books: bookStore, Trees: bookStore}, log)
+	httpHandler := coveHTTPHandler(broker, st, sup, &messaging{ic: ic, log: chlog, legacy: ml, att: att, boards: boards, events: sessStore, quiet: eng, books: booksRoutes, work: sessionWork}, dc != nil, tickets, previewURL, log)
 	if cfg.Metrics != nil {
 		tok, err := storeCreds.Resolve(cfg.Metrics.TokenCred)
 		if err != nil {

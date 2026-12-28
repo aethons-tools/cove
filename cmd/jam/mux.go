@@ -82,6 +82,8 @@ type messaging struct {
 	quiet jam.QuietNotes
 	// books serves /squawks/books/; nil: books off.
 	books *jam.BooksRoutes
+	// work serves /squawks/work, the unit tools; nil: off.
+	work jam.SessionWork
 }
 
 func coveHTTPHandler(broker http.Handler, st jam.Store, sup *jam.Supervisor, msg *messaging, requisitioner bool, tickets jam.TicketReporter, previewURL func(actorID, name string) (string, error), log *slog.Logger) http.Handler {
@@ -119,6 +121,9 @@ func coveHTTPHandler(broker http.Handler, st jam.Store, sup *jam.Supervisor, msg
 		}
 		if msg.books != nil {
 			squawksH.SetBooks(msg.books)
+		}
+		if msg.work != nil {
+			squawksH.SetWork(msg.work)
 		}
 	}
 	escH := jam.NewEscalateHandler(st, sup, log)
