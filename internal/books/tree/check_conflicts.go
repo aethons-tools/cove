@@ -57,7 +57,7 @@ func touches(r RequestEdits, base Pages) touch {
 		}
 	}
 	for _, e := range r.Edits {
-		if e.Page != "" && e.Op != OpAddPage && e.Op != OpRemovePage {
+		if e.Page != "" && e.Op != OpAddPage && e.Op != OpRemovePage && e.Op != OpMovePage { // a stored move-page changes nothing
 			t.onPage[e.Page] = true
 		}
 		switch e.Op {
