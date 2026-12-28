@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -14,49 +13,26 @@ import (
 	"github.com/aethons-tools/cove/internal/ticketkey"
 )
 
-// glPayload is the part of a GitLab Issue, Note, Merge Request or Pipeline
-// Hook a signal can hold; the rest is never decoded.
+// glPayload is the part of a GitLab Merge Request or Pipeline Hook a signal
+// can hold; the rest is never decoded.
 type glPayload struct {
 	Project *struct {
 		PathWithNamespace string `json:"path_with_namespace"`
 	} `json:"project"`
 	ObjectAttributes struct {
-		IID          int    `json:"iid"`
-		State        string `json:"state"`
-		Action       string `json:"action"`
-		NoteableType string `json:"noteable_type"`
-		UpdatedAt    string `json:"updated_at"`
-		Ref          string `json:"ref"`
-		SHA          string `json:"sha"`
-		Status       string `json:"status"`
-		CreatedAt    string `json:"created_at"`
-		FinishedAt   string `json:"finished_at"`
+		IID        int    `json:"iid"`
+		Action     string `json:"action"`
+		UpdatedAt  string `json:"updated_at"`
+		Ref        string `json:"ref"`
+		SHA        string `json:"sha"`
+		Status     string `json:"status"`
+		CreatedAt  string `json:"created_at"`
+		FinishedAt string `json:"finished_at"`
 	} `json:"object_attributes"`
-	Issue *struct {
-		IID   int    `json:"iid"`
-		State string `json:"state"`
-	} `json:"issue"`
 	MergeRequest *struct {
 		IID int `json:"iid"`
 	} `json:"merge_request"`
-	Changes struct {
-		Labels *struct {
-			Previous []glLabel `json:"previous"`
-			Current  []glLabel `json:"current"`
-		} `json:"labels"`
-	} `json:"changes"`
 }
-
-type glLabel struct {
-	ID int `json:"id"`
-}
-
-// glIssueActions are an Issue Hook's actions as the github block spells
-// them; update is edited unless the labels changed.
-var glIssueActions = map[string]string{"open": "opened", "close": "closed", "reopen": "reopened", "update": "edited"}
-
-// glNoteActions are a Note Hook's actions as the github block spells them.
-var glNoteActions = map[string]string{"create": "created", "update": "edited"}
 
 // glMergeRequestActions are a Merge Request Hook's actions as the gitlab
 // block spells them; GitLab sends approval and approved (and unapproval and
@@ -66,13 +42,10 @@ var glMergeRequestActions = map[string]string{
 	"unapproval": "unapproved", "unapproved": "unapproved", "merge": "merged", "close": "closed", "reopen": "reopened",
 }
 
-// reduceGitLab reduces a GitLab Issue Hook, a Note Hook on an issue, a
-// Merge Request Hook or a Pipeline Hook to its gitlab block
-// (signal-format.md#the-blocks). An issue or a note on one is in the shape
-// reduceGitHub gives an issues or issue_comment event; a merge request or a
-// pipeline names its merge request by mr, and has no issue and no number.
-// Any other hook, and a note on a merge request, commit or snippet,
-// publishes nothing.
+// reduceGitLab reduces a GitLab Merge Request Hook or Pipeline Hook to its
+// gitlab block (signal-format.md#the-blocks), which names its merge request
+// by mr. Any other hook, an Issue Hook and a Note Hook among them, publishes
+// nothing: Jam reads no tracker.
 func reduceGitLab(h http.Header, body []byte) (signal.Signal, bool, error) {
 	hook := strings.TrimSpace(h.Get("X-Gitlab-Event"))
 	if hook == "" {
@@ -80,7 +53,7 @@ func reduceGitLab(h http.Header, body []byte) (signal.Signal, bool, error) {
 	}
 	hook = strings.TrimPrefix(hook, "Confidential ")
 	switch hook {
-	case "Issue Hook", "Note Hook", "Merge Request Hook", "Pipeline Hook":
+	case "Merge Request Hook", "Pipeline Hook":
 	default:
 		return signal.Signal{}, false, nil
 	}
@@ -95,18 +68,6 @@ func reduceGitLab(h http.Header, body []byte) (signal.Signal, bool, error) {
 	g := &signal.GitLab{Project: strings.ToLower(p.Project.PathWithNamespace)}
 	at := a.UpdatedAt
 	switch hook {
-	case "Issue Hook":
-		g.Event, g.Number, g.State = "issues", a.IID, glState(a.State)
-		g.Action = cmp.Or(glIssueActions[a.Action], a.Action)
-		if l := p.Changes.Labels; a.Action == "update" && l != nil {
-			g.Action = labelAction(l.Previous, l.Current)
-		}
-	case "Note Hook":
-		if a.NoteableType != "Issue" || p.Issue == nil {
-			return signal.Signal{}, false, nil
-		}
-		g.Event, g.Number = "issue_comment", p.Issue.IID
-		g.Action = cmp.Or(glNoteActions[a.Action], "created")
 	case "Merge Request Hook":
 		if a.IID < 1 {
 			return signal.Signal{}, false, fmt.Errorf("%w: no merge request", ErrPayload)
@@ -124,12 +85,6 @@ func reduceGitLab(h http.Header, body []byte) (signal.Signal, bool, error) {
 		}
 		at = cmp.Or(a.FinishedAt, a.CreatedAt)
 	}
-	if g.Event == "issues" || g.Event == "issue_comment" {
-		if g.Number < 1 {
-			return signal.Signal{}, false, fmt.Errorf("%w: no issue", ErrPayload)
-		}
-		g.Issue = ticketkey.GitLab(g.Project, g.Number)
-	}
 	id, err := glDelivery(h)
 	if err != nil {
 		return signal.Signal{}, false, err
@@ -141,26 +96,6 @@ func reduceGitLab(h http.Header, body []byte) (signal.Signal, bool, error) {
 // acme/ops/app!7.
 func glMR(project string, iid int) string {
 	return project + "!" + strconv.Itoa(iid)
-}
-
-// labelAction is labeled when current adds a label to previous, else
-// unlabeled.
-func labelAction(previous, current []glLabel) string {
-	for _, c := range current {
-		if !slices.Contains(previous, c) {
-			return "labeled"
-		}
-	}
-	return "unlabeled"
-}
-
-// glState is a GitLab issue state as the github block spells it: opened is
-// open.
-func glState(s string) string {
-	if s == "opened" {
-		return "open"
-	}
-	return s
 }
 
 // glDelivery is the signal id for a GitLab webhook: its Idempotency-Key,

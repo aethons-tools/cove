@@ -215,6 +215,9 @@ func TestSurfacesRooms(t *testing.T) {
 	if err := putRoom(k.st, "acme", "eng", "discord", "chan-C"); err != nil {
 		t.Fatal(err)
 	}
+	if err := putRoom(k.st, "acme", "ops", "linear", "ACME-1"); err == nil {
+		t.Fatal("a room on a linear issue was bound: a room binds only a discord channel")
+	}
 	label := k.ic.PartyOf(ident.ID(k.std.ActorID)).Label
 	wantSurfaces(t, "discord room", k.dir.Surfaces("discord", k.send(k.std, "channel:eng", "x")), map[string]string{"discord:chan-C": label + ": "})
 }

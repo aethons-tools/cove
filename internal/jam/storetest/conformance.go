@@ -784,7 +784,7 @@ func RunConformance(t *testing.T, newStore func(t *testing.T) jam.Store) {
 		if ms := jam.MembersOf(s, acme.ID); len(ms) != 1 || ms[0].User.Name != "alice" || ms[0].Handle != "@alice" {
 			t.Fatalf("members = %+v", ms)
 		}
-		if got := roomSummary(s, "acme"); len(got) != 1 || got[0] != "eng linear ACME-1" {
+		if got := roomSummary(s, "acme"); len(got) != 1 || got[0] != "eng discord ACME-1" {
 			t.Fatalf("rooms = %v", got)
 		}
 		tiers := []jam.EscalationTier{{Targets: []string{"human:alice"}, Timeout: time.Minute}}

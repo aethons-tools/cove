@@ -246,12 +246,23 @@ func TestTrackerHooksRefused(t *testing.T) {
 func TestTrackerHooksNothingToPublish(t *testing.T) {
 	bus := &pubRecorder{}
 	f := newHookFixture(bus)
-	body := `{"zen":"Keep it logically awesome."}`
-	if c := f.post("/hooks/tracker/gh", body, ghHeaders("gh-secret", "ping", body)); c != http.StatusOK {
-		t.Fatalf("ping: %d, want 200", c)
+	ping := `{"zen":"Keep it logically awesome."}`
+	issue := `{"action":"opened","issue":{"number":7},"repository":{"full_name":"acme/x"}}`
+	glIssue := `{"object_kind":"issue","project":{"path_with_namespace":"acme/board"},"object_attributes":{"iid":12,"action":"open"}}`
+	for name, c := range map[string]struct {
+		path, body string
+		h          map[string]string
+	}{
+		"ping":         {"/hooks/tracker/gh", ping, ghHeaders("gh-secret", "ping", ping)},
+		"github issue": {"/hooks/tracker/gh", issue, ghHeaders("gh-secret", "issues", issue)},
+		"gitlab issue": {"/hooks/tracker/gl", glIssue, map[string]string{"X-Gitlab-Event": "Issue Hook", "X-Gitlab-Event-UUID": "ge-1", "X-Gitlab-Token": "gl-secret"}},
+	} {
+		if code := f.post(c.path, c.body, c.h); code != http.StatusOK {
+			t.Fatalf("%s: %d, want 200", name, code)
+		}
 	}
 	if got := bus.published(); len(got) != 0 {
-		t.Errorf("a ping published %+v", got)
+		t.Errorf("published %+v", got)
 	}
 }
 

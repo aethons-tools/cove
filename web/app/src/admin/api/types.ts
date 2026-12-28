@@ -370,7 +370,7 @@ export interface DeliveryRow {
 export interface MemberRow {
   userId: string;
   name: string;
-  handle: string; // tracker @-handle; "" = none
+  handle: string; // code host login; "" = none
   delivery: DeliveryRow[];
   deliverySpec: string; // the edit form's lines
 }

@@ -1,5 +1,5 @@
 // Command jam-hub is the signal hub's webhook receiver
-// (usage/jam-hub/receiver.md): it checks a GitHub, Linear or GitLab webhook,
+// (usage/jam-hub/receiver.md): it checks a GitHub or GitLab webhook,
 // reduces it to one signal, and publishes it to the hub's topic. It has no
 // store and no state, and runs on Cloud Run (usage/jam-hub/gcp.md). Its
 // config is the environment: JAM_HUB_TOPIC, JAM_HUB_SOURCES, one
@@ -50,6 +50,9 @@ func run(ctx context.Context, getenv func(string) string, stderr io.Writer) int 
 	if err != nil {
 		log.Error("jam-hub: not started", "err", err)
 		return 1
+	}
+	for _, name := range cfg.Skipped {
+		log.Warn("jam-hub: skipping a linear source: Jam reads no tracker", "source", name)
 	}
 	port := getenv("PORT")
 	if port == "" {

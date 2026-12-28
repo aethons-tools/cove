@@ -431,7 +431,7 @@ func runChannelConformance(t *testing.T, newStore func(t *testing.T) jam.Store) 
 		if err := putRoom(s, "acme", jam.RoomBody{Name: "chat", Connection: "discord", Ref: "123"}); err != nil {
 			t.Fatalf("PutRoom discord: %v", err)
 		}
-		want := []string{"chat discord 123", "eng linear ACME-1"}
+		want := []string{"chat discord 123", "eng discord ACME-1"}
 		if got := roomSummary(s, "acme"); !reflect.DeepEqual(got, want) {
 			t.Fatalf("rooms = %v, want %v", got, want)
 		}
@@ -443,12 +443,12 @@ func runChannelConformance(t *testing.T, newStore func(t *testing.T) jam.Store) 
 		if len(rooms) != 2 || rooms[1].Key != "eng" || len(rooms[1].Bindings) != 1 || rooms[1].Bindings[0].Mode != jam.BindBoth {
 			t.Fatalf("rooms = %+v", rooms)
 		}
-		lin, ok := s.ConnectionOfKind("linear")
-		if !ok || rooms[1].Bindings[0].ConnectionID != lin.ID {
-			t.Fatalf("the room binds the linear connection (created on demand): %+v, %+v", lin, rooms[1].Bindings)
+		d, ok := s.ConnectionOfKind("discord")
+		if !ok || rooms[1].Bindings[0].ConnectionID != d.ID {
+			t.Fatalf("the room binds the discord connection (created on demand): %+v, %+v", d, rooms[1].Bindings)
 		}
 		// An upsert by name rebinds the same room.
-		if err := putRoom(s, "acme", jam.RoomBody{Name: "eng", Connection: "linear", Ref: "ACME-2"}); err != nil {
+		if err := putRoom(s, "acme", jam.RoomBody{Name: "eng", Connection: "discord", Ref: "ACME-2"}); err != nil {
 			t.Fatal(err)
 		}
 		if got, _ := s.ChannelByKey(p.ID, jam.SourceRoom, "eng"); got.ID != rooms[1].ID || got.Bindings[0].Ref != "ACME-2" {
@@ -457,8 +457,14 @@ func runChannelConformance(t *testing.T, newStore func(t *testing.T) jam.Store) 
 		if err := putRoom(s, "acme", jam.RoomBody{Name: "x", Connection: "carrier-pigeon", Ref: "1"}); err == nil {
 			t.Fatal("a service with no connection kind must be refused")
 		}
-		if err := putRoom(s, "acme", jam.RoomBody{Name: "x", Connection: "linear"}); err == nil {
+		if err := putRoom(s, "acme", jam.RoomBody{Name: "x", Connection: "discord"}); err == nil {
 			t.Fatal("a channel needs a ref")
+		}
+		// A room binds only a discord channel: never a tracker's issue.
+		for _, conn := range []string{"linear", "github", "gitlab"} {
+			if err := putRoom(s, "acme", jam.RoomBody{Name: "x", Connection: conn, Ref: "ACME-3"}); err == nil {
+				t.Fatalf("a room on %s must be refused", conn)
+			}
 		}
 		if err := jam.RemoveRoom(s, "acme", "eng"); err != nil {
 			t.Fatalf("RemoveRoom: %v", err)
@@ -472,13 +478,17 @@ func runChannelConformance(t *testing.T, newStore func(t *testing.T) jam.Store) 
 	})
 
 	t.Run("demoted_rooms", func(t *testing.T) {
-		s, p, c := setup(t)
+		s, p, _ := setup(t)
+		c, err := s.CreateConnection(jam.Connection{Kind: "discord", Name: "discord"})
+		if err != nil {
+			t.Fatal(err)
+		}
 		// As the migration leaves two channels that shared a ref: the first
 		// keeps ingress, the other only posts there.
 		mustChannel(t, s, room(p, "zeta", jam.Binding{ConnectionID: c.ID, Ref: "ACME-1", Mode: jam.BindBoth}))
 		alpha := mustChannel(t, s, room(p, "alpha", jam.Binding{ConnectionID: c.ID, Ref: "ACME-1", Mode: jam.BindEgress}))
 		// Re-saving the demoted channel unchanged keeps it as it is.
-		if err := putRoom(s, "acme", jam.RoomBody{Name: "alpha", Connection: "linear", Ref: "ACME-1"}); err != nil {
+		if err := putRoom(s, "acme", jam.RoomBody{Name: "alpha", Connection: "discord", Ref: "ACME-1"}); err != nil {
 			t.Fatalf("re-save demoted: %v", err)
 		}
 		if got, _ := s.GetChannel(alpha.ID); got.Bindings[0].Mode != jam.BindEgress {

@@ -171,8 +171,11 @@ func TestMemberHandleOnTrackerKind(t *testing.T) {
 	if got := m.HandleOn("github"); got != "alice-gh" {
 		t.Errorf("HandleOn(github) = %q; want alice-gh", got)
 	}
-	if got := m.HandleOn("linear"); got != "alice.lin" {
-		t.Errorf("HandleOn(linear) = %q; want alice.lin", got)
+	if got := m.HandleOn("linear"); got != "" {
+		t.Errorf("HandleOn(linear) = %q; want none: a handle is a code host login", got)
+	}
+	if m.Handle != "alice-gh" {
+		t.Errorf("Handle = %q; want alice-gh", m.Handle)
 	}
 	if got := m.HandleOn("discord"); got != "" {
 		t.Errorf("HandleOn(discord) = %q; want none", got)

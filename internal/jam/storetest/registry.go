@@ -672,8 +672,15 @@ func runRegistryConformance(t *testing.T, newStore func(t *testing.T) jam.Store)
 			}
 		}
 		m := memberNamed(t, s, "acme", "alice")
-		if !slices.Equal(m.User.Logins, []string{"auth0|a"}) || m.Handle != "@a" || m.DiscordUID != "111" {
+		// A roster handle was a Linear @-handle: it moves to the linear
+		// connection, and is no member's handle (a code host login).
+		if !slices.Equal(m.User.Logins, []string{"auth0|a"}) || m.Handle != "" || m.DiscordUID != "111" {
 			t.Fatalf("acme alice = %+v", m)
+		}
+		if lin, ok := s.ConnectionOfKind("linear"); !ok {
+			t.Fatal("no linear connection for alice's roster handle")
+		} else if a, ok := s.AccountByHandle(lin.ID, "@a"); !ok || a.UserID != id {
+			t.Fatalf("alice's roster handle = %+v, %v; want her linear account", a, ok)
 		}
 		if d, ok := m.Inbox("discord"); !ok || d != "inbox-a" {
 			t.Fatalf("acme inbox = %q, %v", d, ok)
@@ -758,22 +765,22 @@ func runRegistryConformance(t *testing.T, newStore func(t *testing.T) jam.Store)
 		if err := jam.AddPerson(s, "acme", jam.Human{Name: "alice", Handle: "@alice"}); err != nil {
 			t.Fatal(err)
 		}
-		lin, ok := s.LookupName(ident.Connection, "linear")
+		gh, ok := s.LookupName(ident.Connection, "github")
 		if !ok {
-			t.Fatal("AddPerson with a handle must create the implicit linear connection")
+			t.Fatal("AddPerson with a handle (a code host login) must create the implicit github connection")
 		}
-		if err := s.RenameConnection(lin, "linear-acme"); err != nil {
+		if err := s.RenameConnection(gh, "github-acme"); err != nil {
 			t.Fatal(err)
 		}
 		if m := memberNamed(t, s, "acme", "alice"); m.Handle != "@alice" {
-			t.Fatalf("after renaming the linear connection, alice = %+v", m)
+			t.Fatalf("after renaming the github connection, alice = %+v", m)
 		}
 		// A new handle binds on the same (renamed) connection, not a new implicit one.
 		if err := jam.AddPerson(s, "acme", jam.Human{Name: "bob", Handle: "@bob"}); err != nil {
 			t.Fatal(err)
 		}
 		if n := len(s.ListConnections()); n != 1 {
-			t.Fatalf("connections = %+v, want only linear-acme", s.ListConnections())
+			t.Fatalf("connections = %+v, want only github-acme", s.ListConnections())
 		}
 	})
 
@@ -975,7 +982,7 @@ func runRegistryConformance(t *testing.T, newStore func(t *testing.T) jam.Store)
 			t.Fatalf("legacy alias = %q, %v", a, ok)
 		}
 		m := memberNamed(t, s2, "acme", "alice")
-		if m.Handle != "@alice" || !slices.Equal(m.User.Logins, []string{"auth0|a"}) || m.DiscordUID != "111" {
+		if !slices.Equal(m.User.Logins, []string{"auth0|a"}) || m.DiscordUID != "111" {
 			t.Fatalf("restored alice = %+v", m)
 		}
 		if d, ok := m.Inbox("discord"); !ok || d != "inbox-a" {

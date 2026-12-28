@@ -32,6 +32,9 @@ type source struct {
 type config struct {
 	Topic   string
 	Sources map[string]source
+	// Skipped names each linear source, which is skipped: Jam reads no
+	// tracker. The receiver warns of each at start.
+	Skipped []string
 }
 
 // sourceName is a source's name: a Jam connection name.
@@ -43,9 +46,9 @@ func secretVar(name string) string {
 	return "JAM_HUB_SECRET_" + strings.ToUpper(strings.ReplaceAll(name, "-", "_"))
 }
 
-// loadConfig reads the config from the environment, and refuses a source
-// with no secret or a kind other than github, linear or gitlab. Its errors
-// never hold a secret.
+// loadConfig reads the config from the environment, skips a linear source
+// (Skipped), and refuses a source with no secret or a kind other than
+// github or gitlab. Its errors never hold a secret.
 func loadConfig(getenv func(string) string) (config, error) {
 	cfg := config{Topic: strings.TrimSpace(getenv("JAM_HUB_TOPIC")), Sources: map[string]source{}}
 	if cfg.Topic == "" {
@@ -65,8 +68,12 @@ func loadConfig(getenv func(string) string) (config, error) {
 			return config{}, fmt.Errorf("JAM_HUB_SOURCES: source name %q: use letters, digits, - and _", name)
 		}
 		k := signal.Source(kind)
-		if k != signal.SourceGitHub && k != signal.SourceLinear && k != signal.SourceGitLab {
-			return config{}, fmt.Errorf("JAM_HUB_SOURCES: source %q has unknown kind %q (want github, linear or gitlab)", name, kind)
+		if kind == "linear" {
+			cfg.Skipped = append(cfg.Skipped, name)
+			continue
+		}
+		if k != signal.SourceGitHub && k != signal.SourceGitLab {
+			return config{}, fmt.Errorf("JAM_HUB_SOURCES: source %q has unknown kind %q (want github or gitlab)", name, kind)
 		}
 		if _, dup := cfg.Sources[name]; dup {
 			return config{}, fmt.Errorf("JAM_HUB_SOURCES: source %q is named twice", name)

@@ -332,7 +332,7 @@ type DeliveryRow struct {
 type MemberRow struct {
 	UserID       string        `json:"userId"`
 	Name         string        `json:"name"`
-	Handle       string        `json:"handle"` // tracker @-handle; "" = none
+	Handle       string        `json:"handle"` // code host login; "" = none
 	Delivery     []DeliveryRow `json:"delivery"`
 	DeliverySpec string        `json:"deliverySpec"` // the edit form's lines
 }
