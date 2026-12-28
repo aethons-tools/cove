@@ -16,7 +16,7 @@ func roomsFixture(t *testing.T) (*MemStore, Project, Connection) {
 		t.Fatal(err)
 	}
 	p, _ := s.GetProject("acme")
-	c, err := s.CreateConnection(Connection{Kind: "linear", Name: "linear-acme"})
+	c, err := s.CreateConnection(Connection{Kind: "discord", Name: "discord-acme"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,8 +29,8 @@ func TestPutRoom(t *testing.T) {
 	if err != nil || !created {
 		t.Fatalf("PutRoom = %+v, %v, %v", v, created, err)
 	}
-	if v.ID.Kind() != ident.Channel || v.Name != "eng" || v.Connection != "linear-acme" || v.Kind != "linear" || v.Ref != "ACME-1" || v.PostOnly {
-		t.Fatalf("view = %+v (the default connection is the linear one)", v)
+	if v.ID.Kind() != ident.Channel || v.Name != "eng" || v.Connection != "discord-acme" || v.Kind != "discord" || v.Ref != "ACME-1" || v.PostOnly {
+		t.Fatalf("view = %+v (the default connection is the discord one)", v)
 	}
 	// By connection name or id, and an upsert by name rebinds the same room.
 	d, err := s.CreateConnection(Connection{Kind: "discord", Name: "discord-main"})
@@ -51,7 +51,7 @@ func TestPutRoom(t *testing.T) {
 		"no ref":          {Name: "x"},
 		"bad name":        {Name: "a b", Ref: "R"},
 		"no such conn":    {Name: "x", Connection: "nope", Ref: "R"},
-		"taken binding":   {Name: "x", Connection: "linear-acme", Ref: "ACME-1"},
+		"taken binding":   {Name: "x", Connection: "discord-acme", Ref: "ACME-1"},
 		"unknown project": {Name: "x", Ref: "R"},
 	} {
 		project := "acme"
@@ -62,7 +62,7 @@ func TestPutRoom(t *testing.T) {
 			t.Errorf("%s: PutRoom must fail", name)
 		}
 	}
-	if _, _, err := PutRoom(s, "acme", RoomBody{Name: "x", Connection: "linear-acme", Ref: "ACME-1"}); !errors.Is(err, ErrBindingTaken) {
+	if _, _, err := PutRoom(s, "acme", RoomBody{Name: "x", Connection: "discord-acme", Ref: "ACME-1"}); !errors.Is(err, ErrBindingTaken) {
 		t.Fatalf("taken binding: %v, want ErrBindingTaken", err)
 	}
 }
@@ -111,7 +111,7 @@ func TestRenameAndRemoveRoom(t *testing.T) {
 func TestAdminRoomRoutes(t *testing.T) {
 	h, store := newTestAdmin(t)
 	mustCreateProject(t, store, "acme")
-	if _, err := store.CreateConnection(Connection{Kind: "linear", Name: "linear"}); err != nil {
+	if _, err := store.CreateConnection(Connection{Kind: "discord", Name: "discord"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := PutRoom(store, "acme", RoomBody{Name: "eng", Ref: "ACME-1"}); err != nil {
@@ -141,12 +141,12 @@ func TestRoomConnectionByKind(t *testing.T) {
 	if err := s.CreateProject("acme"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateConnection(Connection{Kind: "discord", Name: "linear"}); err != nil {
+	if _, err := s.CreateConnection(Connection{Kind: "linear", Name: "discord"}); err != nil {
 		t.Fatal(err)
 	}
 	v, _, err := PutRoom(s, "acme", RoomBody{Name: "eng", Ref: "ACME-1"})
-	if err != nil || v.Kind != "linear" {
-		t.Fatalf("default = %+v, %v; want a linear connection", v, err)
+	if err != nil || v.Kind != "discord" {
+		t.Fatalf("default = %+v, %v; want a discord connection", v, err)
 	}
 	w, _, err := PutRoom(s, "acme", RoomBody{Name: "chat", Connection: " Discord ", Ref: "42"})
 	if err != nil || w.Kind != "discord" {
@@ -189,5 +189,24 @@ func TestPutRoomPromotesPostOnly(t *testing.T) {
 	}
 	if v, _, err := PutRoom(s, "acme", RoomBody{Name: "b", Ref: "ACME-1"}); err != nil || v.PostOnly {
 		t.Fatalf("after a is gone: %+v, %v", v, err)
+	}
+}
+
+// A room binding stored on a tracker's connection (before its project's
+// cutover) is listed as ignored; a discord one is not.
+func TestRoomBindingsIgnored(t *testing.T) {
+	s, p, d := roomsFixture(t)
+	lin, err := s.CreateConnection(Connection{Kind: "linear", Name: "linear"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateChannel(Channel{ProjectID: p.ID, Kind: SourceRoom, Key: "ops", Label: "ops", Bindings: []Binding{{ConnectionID: lin.ID, Ref: "ACME-1", Mode: BindBoth}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateChannel(Channel{ProjectID: p.ID, Kind: SourceRoom, Key: "eng", Label: "eng", Bindings: []Binding{{ConnectionID: d.ID, Ref: "42", Mode: BindBoth}}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := RoomBindingsIgnored(s); !slices.Equal(got, []string{"acme/ops: linear ACME-1"}) {
+		t.Fatalf("ignored = %q", got)
 	}
 }

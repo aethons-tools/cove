@@ -1071,6 +1071,12 @@ func sameBindings(a, b []Binding) bool {
 	return slices.Equal(slices.SortedFunc(slices.Values(a), key), slices.SortedFunc(slices.Values(b), key))
 }
 
+// roomHolds reports whether pid's live room key already binds ref on conn.
+func (p *planner) roomHolds(pid ident.ID, key string, conn ident.ID, ref string) bool {
+	ch, ok := p.m.liveChannelByKey(pid, SourceRoom, key)
+	return ok && slices.ContainsFunc(ch.Bindings, func(b Binding) bool { return b.ConnectionID == conn && b.Ref == ref })
+}
+
 // writeRooms makes pid's live rooms the file's. Bindings are released before
 // they are taken, so a room renamed with its binding or a binding moved
 // between rooms never holds an ingress binding twice — in the planned state
@@ -1089,6 +1095,10 @@ func (p *planner) writeRooms(pid ident.ID, rooms []RoomFile) error {
 			c, ok := p.m.liveConnectionNamed(b.Connection)
 			if !ok {
 				return fmt.Errorf("room %s: connection %s is not in the repo or Jam", rf.Key, b.Connection)
+			}
+			if !slices.Contains(RoomKinds, c.Kind) && !p.roomHolds(pid, rf.Key, c.ID, b.Ref) {
+				// One already stored stays, ignored (RoomBindingsIgnored).
+				return fmt.Errorf("room %s: connection %s is a %s connection; a room binds one of %v", rf.Key, b.Connection, c.Kind, RoomKinds)
 			}
 			bs = append(bs, Binding{ConnectionID: c.ID, Ref: b.Ref, Mode: cmp.Or(BindingMode(b.Mode), BindBoth)})
 		}

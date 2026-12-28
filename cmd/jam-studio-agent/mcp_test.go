@@ -593,7 +593,7 @@ func TestMCPAlarmClearForwards(t *testing.T) {
 
 func TestMCPAlarmListDecodes(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.WriteString(w, `{"alarms":[{"name":"nightly","schedule":"0 2 * * *","note":"backup","next_at":"2026-10-06T02:00:00Z","gate":"true","last_gate":{"at":"2026-10-05T02:00:00Z","verdict":"pass","exit":0},"on":["linear:COV"],"last_signal":"linear:COV-1 Comment.create"}]}`)
+		_, _ = io.WriteString(w, `{"alarms":[{"name":"nightly","schedule":"0 2 * * *","note":"backup","next_at":"2026-10-06T02:00:00Z","gate":"true","last_gate":{"at":"2026-10-05T02:00:00Z","verdict":"pass","exit":0},"on":["unit:COV-1"],"last_signal":"unit:COV-1 ci.changed"}]}`)
 	}))
 	defer srv.Close()
 	c, err := newMessagingClient(func(k string) string {
@@ -605,7 +605,7 @@ func TestMCPAlarmListDecodes(t *testing.T) {
 	out, err := c.listAlarms(context.Background())
 	if err != nil || len(out.Alarms) != 1 || out.Alarms[0].Name != "nightly" || out.Alarms[0].NextAt != "2026-10-06T02:00:00Z" ||
 		out.Alarms[0].Gate != "true" || out.Alarms[0].LastGate == nil || out.Alarms[0].LastGate.Verdict != "pass" ||
-		!slices.Equal(out.Alarms[0].On, []string{"linear:COV"}) || out.Alarms[0].LastSignal != "linear:COV-1 Comment.create" {
+		!slices.Equal(out.Alarms[0].On, []string{"unit:COV-1"}) || out.Alarms[0].LastSignal != "unit:COV-1 ci.changed" {
 		t.Fatalf("out=%+v err=%v", out, err)
 	}
 }

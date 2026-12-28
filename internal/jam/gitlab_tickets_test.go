@@ -91,20 +91,6 @@ func TestPlanGitLabWorkTargets(t *testing.T) {
 	}
 }
 
-func TestGitLabRoomBindingIsCanonical(t *testing.T) {
-	f := newGitLabICFixture(t)
-	v, _, err := PutRoom(f.store, "acme", RoomBody{Name: "eng", Connection: "gl-acme", Ref: "Group/Sub/Board#03"})
-	if err != nil {
-		t.Fatalf("PutRoom: %v", err)
-	}
-	if _, ok := f.store.ChannelByBinding(f.tracker.ID, "group/sub/board#3"); !ok {
-		t.Fatalf("room %+v not bound to group/sub/board#3", v)
-	}
-	if _, _, err := PutRoom(f.store, "acme", RoomBody{Name: "bad", Connection: "gl-acme", Ref: "board#3"}); !errors.Is(err, ticketkey.ErrGitLab) {
-		t.Fatalf("PutRoom(board#3) = %v; want ErrGitLab", err)
-	}
-}
-
 // A connection named after the GitLab group (connection group, project
 // group/sub/board) doesn't capture the key: the whole ref is tried as a
 // key on the tracker first, and the scoped form still works.
@@ -157,19 +143,9 @@ func TestTrackerProjectScopesGitLabBindingsAndTickets(t *testing.T) {
 	if unit, ok := TicketUnit(f.store, f.tracker.ID, "GROUP/sub/board#07"); !ok || unit != "group/sub/board#7" {
 		t.Fatalf("TicketUnit(GROUP/sub/board#07) = %q, %v; want group/sub/board#7", unit, ok)
 	}
-	_, _, err := PutRoom(f.store, "acme", RoomBody{Name: "eng", Connection: "gl-acme", Ref: "group/other#3"})
-	if !errors.Is(err, ticketkey.ErrOtherRepo) || strings.Contains(err.Error(), "group/other") {
-		t.Fatalf("room on another project = %v; want the fixed ErrOtherRepo", err)
-	}
-	if _, _, err := PutRoom(f.store, "acme", RoomBody{Name: "eng", Connection: "gl-acme", Ref: "Group/Sub/Board#3"}); err != nil {
-		t.Fatalf("room on the tracker's project: %v", err)
-	}
 	// Another project's key is unresolved, not malformed.
 	if _, err := f.plan(f.standing, "work:group/other/board#7"); !errors.Is(err, ErrSendUnresolved) || errors.Is(err, ticketkey.ErrGitLab) {
 		t.Fatalf("work:group/other/board#7 = %v; want unresolved, not malformed", err)
-	}
-	if c, ok := TrackerConnection(f.store); !ok || c.ID != f.tracker.ID {
-		t.Fatalf("TrackerConnection = %+v, %v; want serve's gitlab tracker", c, ok)
 	}
 }
 

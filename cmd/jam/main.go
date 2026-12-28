@@ -144,7 +144,7 @@ func runWith(argv []string, getenv func(string) string, stdout, stderr io.Writer
 			{Name: "project", Brief: "list projects (list), or show a project's members (member list), escalation policy (escalation list), or chat service (chat-service show) via the admin API", Run: cmdProject},
 			{Name: "user", Brief: "manage users — the people agents talk to (list|show|oidc) via the admin API", Run: cmdUser},
 			{Name: "account", Brief: "manage users' accounts on connected services (list|add|link|unlink) via the admin API", Run: cmdAccount},
-			{Name: "room", Brief: "list a project's rooms — named channels on a Linear issue or a Discord channel (list) via the admin API", Run: cmdRoom},
+			{Name: "room", Brief: "list a project's rooms — named channels on a Discord channel (list) via the admin API", Run: cmdRoom},
 			{Name: "connection", Brief: "list connections to external services — a Linear workspace, a Discord bot (list) via the admin API", Run: cmdConnection},
 			{Name: "kit", Brief: "manage the kit registry (list|show|versions|diff|import|track|untrack|sync)", Run: cmdKit},
 			{Name: "config", Brief: "keep the Jam's configuration in git: write it out (write <dir> [--all]); plan a checkout or a git source, never applying it (diff [--dir <path> | --git <src>]); apply the followed repo (sync [--yes]); show the follower (status) via the admin API", Run: cmdConfig},
@@ -2276,6 +2276,9 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// Sessions follow their tickets' channels (intercom slice 2a).
 	ic := jam.NewIntercom(st, nil, chlog, nil, log)
 	sup.SetSessionChannels(ic)
+	for _, b := range jam.RoomBindingsIgnored(st) {
+		log.Warn("room binding ignored: a room binds only a discord channel", "binding", b)
+	}
 	// The units of work (work-unit-stream.md): each append publishes a unit
 	// signal, which the Requisitioners and the app's live refresh take;
 	// their work logs are kept in step with them. Jam's own operations

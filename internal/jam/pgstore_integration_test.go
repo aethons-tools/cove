@@ -91,9 +91,16 @@ func TestPostgresHumansMigration(t *testing.T) {
 	if !ok || len(m.ListUsers()) != 1 {
 		t.Fatalf("users = %+v", m.ListUsers())
 	}
+	// A roster handle was a Linear @-handle: it moves to the linear
+	// connection, and is no member's handle (a code host login).
 	alice, ok := jam.MemberByLogin(m, "acme", "auth0|a")
-	if !ok || alice.User.ID != id || alice.Handle != "@alice" || alice.DiscordUID != "111" {
+	if !ok || alice.User.ID != id || alice.Handle != "" || alice.DiscordUID != "111" {
 		t.Fatalf("acme alice = %+v, %v", alice, ok)
+	}
+	if lin, ok := m.ConnectionOfKind("linear"); !ok {
+		t.Fatal("no linear connection for alice's roster handle")
+	} else if a, ok := m.AccountByHandle(lin.ID, "@alice"); !ok || a.UserID != id {
+		t.Fatalf("alice's roster handle = %+v, %v; want her linear account", a, ok)
 	}
 	if d, ok := alice.Inbox("discord"); !ok || d != "inbox-a" {
 		t.Fatalf("acme inbox = %q, %v", d, ok)

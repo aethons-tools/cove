@@ -10,17 +10,15 @@ import (
 	"strings"
 
 	"github.com/aethons-tools/cove/internal/ident"
-	"github.com/aethons-tools/cove/internal/ticketkey"
 )
 
 // Rooms in the admin plane (intercom slice 2a-3): `jam room` and
 // /admin/projects/{project}/rooms, replacing the roster-channel verbs. A
-// room's ref binds it on a connection (by name, id or kind; default: the
-// tracker's, TrackerConnection) — the surface it posts to and receives
-// replies from.
+// room's ref binds it on a discord connection (by name, id or kind; default:
+// the discord one) — the surface it posts to and receives replies from.
 
 // RoomBody adds or updates a room: its name, the connection its ref is on (a
-// name, an id or a kind; "" = the tracker connection), and the ref.
+// name, an id or a kind; "" = the discord connection), and the ref.
 type RoomBody struct {
 	Name       string `json:"name"`
 	Connection string `json:"connection,omitempty"`
@@ -71,15 +69,9 @@ func PutRoom(store Store, project string, b RoomBody) (RoomView, bool, error) {
 	if b.Ref == "" {
 		return RoomView{}, false, fmt.Errorf("room %q: ref required", b.Name)
 	}
-	conn, err := roomConnection(store, p.ID, b.Connection)
+	conn, err := roomConnection(store, b.Connection)
 	if err != nil {
 		return RoomView{}, false, err
-	}
-	if b.Ref, err = bindingRef(conn.Kind, b.Ref); err != nil {
-		return RoomView{}, false, fmt.Errorf("room %q: %w", b.Name, err)
-	}
-	if keyedKind(conn.Kind) && !onTrackerRepo(conn.ID, b.Ref) {
-		return RoomView{}, false, fmt.Errorf("room %q: %w", b.Name, ticketkey.ErrOtherRepo) // never delivered: refused
 	}
 	bind := Binding{ConnectionID: conn.ID, Ref: b.Ref, Mode: BindBoth}
 	if ch, ok := store.ChannelByKey(p.ID, SourceRoom, b.Name); ok {
@@ -103,28 +95,13 @@ func PutRoom(store Store, project string, b RoomBody) (RoomView, bool, error) {
 	return NewRoomView(store, ch), true, nil
 }
 
-// bindingRef is ref as a binding on a connection of kind: on github a ticket
-// key (owner/repo#<n>), on gitlab one (group/project#<iid>), in its
-// canonical spelling; refused when it is none. Other services' refs are
-// kept as given.
-func bindingRef(kind, ref string) (string, error) {
-	if !keyedKind(kind) {
-		return ref, nil
-	}
-	return canonicalKey(kind, ref)
-}
-
 // roomConnection resolves a room's connection: a kind (in any case; its
 // connection of that kind, created when there is none, as roster channels
-// always were), "" (project's tracker connection; with none, the linear
-// kind), or a connection name or id.
-func roomConnection(store Store, project ident.ID, ref string) (Connection, error) {
-	if strings.TrimSpace(ref) == "" {
-		if c, ok := ProjectTracker(store, project); ok {
-			return c, nil
-		}
-	}
-	if kind := strings.ToLower(strings.TrimSpace(cmp.Or(ref, "linear"))); slices.Contains(RoomKinds, kind) {
+// always were), "" (the discord kind), or a connection name or id. A
+// connection of a kind a room can't bind, a tracker's among them, is
+// refused.
+func roomConnection(store Store, ref string) (Connection, error) {
+	if kind := strings.ToLower(strings.TrimSpace(cmp.Or(ref, "discord"))); slices.Contains(RoomKinds, kind) {
 		if c, ok := store.ConnectionOfKind(kind); ok {
 			return c, nil
 		}
@@ -137,7 +114,32 @@ func roomConnection(store Store, project ident.ID, ref string) (Connection, erro
 		}
 		return c, nil
 	}
+	if slices.Contains(ConnectionKinds, strings.ToLower(strings.TrimSpace(ref))) {
+		return Connection{}, fmt.Errorf("a room binds one of %v, not %s", RoomKinds, ref)
+	}
 	return Connection{}, fmt.Errorf("%w: %q", ErrConnectionNotFound, ref)
+}
+
+// RoomBindingsIgnored lists each live room binding on a connection a room
+// can't bind (a tracker issue's, stored before its project's cutover), as
+// "<project>/<room>: <kind> <ref>". Jam ignores such a binding; serve warns
+// of each at start.
+func RoomBindingsIgnored(store Store) []string {
+	var out []string
+	for _, name := range store.ListProjects() {
+		p, ok := store.GetProject(name)
+		if !ok {
+			continue
+		}
+		for _, ch := range store.ListChannels(p.ID, SourceRoom) {
+			for _, b := range ch.Bindings {
+				if c, ok := store.GetConnection(b.ConnectionID); ok && !slices.Contains(RoomKinds, c.Kind) {
+					out = append(out, fmt.Sprintf("%s/%s: %s %s", p.Name, ch.Key, c.Kind, b.Ref))
+				}
+			}
+		}
+	}
+	return out
 }
 
 // createConnectionOfKind creates a connection of kind k named k (or k-2, k-3…

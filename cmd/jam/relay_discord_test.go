@@ -309,10 +309,8 @@ func TestDiscordPolledChannels(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, r := range [][3]string{{"eng-help", "discord", "chan-C"}, {"linear-only", "linear", "ACME-1"}} {
-		if err := putRoom(st, "acme", r[0], r[1], r[2]); err != nil {
-			t.Fatal(err)
-		}
+	if err := putRoom(st, "acme", "eng-help", "discord", "chan-C"); err != nil {
+		t.Fatal(err)
 	}
 	got := discordPolledChannels(st, "acme")
 	sort.Strings(got)

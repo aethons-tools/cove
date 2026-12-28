@@ -209,42 +209,31 @@ func TestListTargetsGitHubTicketSessions(t *testing.T) {
 	}
 }
 
-func TestGitHubConnectionKindAndRooms(t *testing.T) {
+// A room binds only a discord channel: a binding on a tracker's connection
+// (github, gitlab, or linear) is refused, and a room's default connection
+// is the discord one.
+func TestRoomsBindOnlyDiscord(t *testing.T) {
 	s := NewMemStore()
 	if err := s.CreateProject("acme"); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := TrackerConnection(s); ok {
-		t.Fatal("no tracker connection yet")
+	for _, k := range []string{"github", "gitlab", "linear"} {
+		if _, err := s.CreateConnection(Connection{Kind: k, Name: k + "-acme"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := PutRoom(s, "acme", RoomBody{Name: "eng", Connection: k + "-acme", Ref: "acme/board#3"}); err == nil {
+			t.Errorf("a room on the %s connection was bound", k)
+		}
+		if _, _, err := PutRoom(s, "acme", RoomBody{Name: "eng", Connection: k, Ref: "ACME-1"}); err == nil {
+			t.Errorf("a room on the %s kind was bound", k)
+		}
 	}
-	gh, err := s.CreateConnection(Connection{Kind: "github", Name: "gh-acme"})
-	if err != nil {
-		t.Fatalf("a github connection: %v", err)
+	v, _, err := PutRoom(s, "acme", RoomBody{Name: "eng", Ref: "1234"})
+	if err != nil || v.Kind != "discord" || v.Ref != "1234" {
+		t.Fatalf("default-connection room = %+v, %v; want on the discord connection", v, err)
 	}
-	if c, ok := TrackerConnection(s); !ok || c.ID != gh.ID {
-		t.Fatalf("TrackerConnection = %+v, %v", c, ok)
-	}
-	if _, _, err := PutRoom(s, "acme", RoomBody{Name: "eng", Connection: "gh-acme", Ref: "ACME-1"}); !errors.Is(err, ticketkey.ErrGitHub) {
-		t.Fatalf("github room with a Linear ref = %v; want ErrGitHub", err)
-	}
-	if _, _, err := PutRoom(s, "acme", RoomBody{Name: "eng", Connection: "gh-acme", Ref: "acme/board#3"}); err != nil {
-		t.Fatalf("github room: %v", err)
-	}
-	if _, _, err := PutRoom(s, "acme", RoomBody{Name: "eng2", Connection: "gh-acme", Ref: "Acme/Board#004"}); err != nil {
-		t.Fatalf("github room, variant spelling: %v", err)
-	}
-	if ch, ok := s.ChannelByBinding(gh.ID, "acme/board#4"); !ok || ch.Key != "eng2" {
-		t.Fatalf("room bound to the canonical key: %+v, %v", ch, ok)
-	}
-	lin, err := s.CreateConnection(Connection{Kind: "linear", Name: "linear"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c, ok := TrackerConnection(s); !ok || c.ID != lin.ID {
-		t.Fatalf("TrackerConnection with both = %+v, %v; want the linear one", c, ok)
-	}
-	if _, _, err := PutRoom(s, "acme", RoomBody{Name: "ops", Connection: "linear", Ref: "ACME-1"}); err != nil {
-		t.Fatalf("linear room: %v", err)
+	if _, ok := s.ConnectionOfKind("linear"); !ok {
+		t.Fatal("the linear connection went")
 	}
 }
 
@@ -272,8 +261,8 @@ func TestMemberHandleFromGitHubAccount(t *testing.T) {
 	if _, err := s.UpsertAccount(Account{ConnectionID: lin.ID, Handle: "alice-lin", UserID: u.ID, Status: StatusLive}); err != nil {
 		t.Fatal(err)
 	}
-	if m, _ := MemberOf(s, p.ID, u.ID); m.Handle != "alice-lin" {
-		t.Fatalf("handle = %q; the linear account's comes first", m.Handle)
+	if m, _ := MemberOf(s, p.ID, u.ID); m.Handle != "alice-gh" || m.HandleOn("linear") != "" {
+		t.Fatalf("member = %+v; a handle is a code host login, never a linear account's", m)
 	}
 }
 
@@ -347,21 +336,12 @@ func TestSquawksTargetsGitHubTicketCanonical(t *testing.T) {
 	}
 }
 
-// Final fix 3: with the tracker's repo known (serve's SetTrackerRepo), a
-// room can't be bound to another repo's issue on the tracker connection —
-// nothing could ever be delivered there — and another repo's key is no
-// ticket on the tracker.
+// Final fix 3: with the tracker's repo known (serve's SetTrackerRepo),
+// another repo's key is no ticket on the tracker.
 func TestTrackerRepoScopesBindingsAndTickets(t *testing.T) {
 	f := newGitHubICFixture(t)
 	SetTrackerRepo(f.tracker.ID, "Acme/Board")
 	t.Cleanup(func() { SetTrackerRepo(f.tracker.ID, "") })
-	_, _, err := PutRoom(f.store, "acme", RoomBody{Name: "eng", Connection: "gh-acme", Ref: "other/repo#3"})
-	if !errors.Is(err, ticketkey.ErrOtherRepo) || strings.Contains(err.Error(), "other/repo") {
-		t.Fatalf("room on another repo = %v; want the fixed ErrOtherRepo", err)
-	}
-	if _, _, err := PutRoom(f.store, "acme", RoomBody{Name: "eng", Connection: "gh-acme", Ref: "ACME/board#3"}); err != nil {
-		t.Fatalf("room on the tracker's repo (any case): %v", err)
-	}
 	if unit, ok := TicketUnit(f.store, f.tracker.ID, "other/repo#7"); ok {
 		t.Fatalf("TicketUnit(other/repo#7) = %q; want none on the acme/board tracker", unit)
 	}
@@ -414,39 +394,8 @@ func TestMalformedGitHubKeyWithoutHash(t *testing.T) {
 	}
 }
 
-// Final fix 6: a room's default connection is the tracker's — on a
-// GitHub-tracked Jam the github connection (serve's, when it recorded one),
-// not a linear one created for it.
-func TestRoomDefaultConnectionIsTheTrackers(t *testing.T) {
-	s := NewMemStore()
-	if err := s.CreateProject("acme"); err != nil {
-		t.Fatal(err)
-	}
-	gh, err := s.CreateConnection(Connection{Kind: "github", Name: "gh-acme"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	v, _, err := PutRoom(s, "acme", RoomBody{Name: "eng", Ref: "acme/board#3"})
-	if err != nil || v.ConnectionID != gh.ID {
-		t.Fatalf("default-connection room = %+v, %v; want on %s", v, err, gh.ID)
-	}
-	if _, ok := s.ConnectionOfKind("linear"); ok {
-		t.Fatal("a default room created a linear connection on a github-tracked Jam")
-	}
-	// With a linear connection too, serve's github tracker still wins.
-	if _, err := s.CreateConnection(Connection{Kind: "linear", Name: "linear"}); err != nil {
-		t.Fatal(err)
-	}
-	SetTrackerRepo(gh.ID, "acme/board")
-	t.Cleanup(func() { SetTrackerRepo(gh.ID, "") })
-	if v, _, err := PutRoom(s, "acme", RoomBody{Name: "ops", Ref: "acme/board#4"}); err != nil || v.ConnectionID != gh.ID {
-		t.Fatalf("default-connection room beside linear = %+v, %v; want on serve's tracker %s", v, err, gh.ID)
-	}
-}
-
-// ProjectTracker: with no project's tracker set (no Requisitioner), every
-// project's is TrackerConnection; once serve sets one, each project has its
-// own (set by id, or by name for a project that didn't exist yet), and a
+// ProjectTracker: with no project's tracker set (no Requisitioner), no
+// project has one; once serve sets one, each project has its own (set by id, or by name for a project that didn't exist yet), and a
 // project without one has none.
 func TestProjectTracker(t *testing.T) {
 	s := NewMemStore()
@@ -466,8 +415,8 @@ func TestProjectTracker(t *testing.T) {
 	alpha, _ := ProjectIDOf(s, "alpha")
 	beta, _ := ProjectIDOf(s, "beta")
 	gamma, _ := ProjectIDOf(s, "gamma")
-	if c, ok := ProjectTracker(s, gamma); !ok || c.ID != lin.ID {
-		t.Fatalf("no tracker set: %+v %v, want TrackerConnection (linear)", c, ok)
+	if c, ok := ProjectTracker(s, gamma); ok {
+		t.Fatalf("no tracker set: %+v %v, want none", c, ok)
 	}
 	SetProjectTracker(alpha, lin.ID)
 	SetProjectTracker("beta", gh.ID) // by name

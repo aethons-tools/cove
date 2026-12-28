@@ -27,10 +27,8 @@ func prSignal() Signal {
 func TestEncodeDecodeRoundTrip(t *testing.T) {
 	for _, s := range []Signal{
 		prSignal(),
-		{V: 1, ID: "linear:d1", At: time.Unix(1, 0).UTC(), Source: SourceLinear, Connection: "linear-acme",
-			Linear: &Linear{Team: "COV", Issue: "COV-470", Type: "Issue", Action: "update", State: "In Progress"}},
 		{V: 1, ID: "gitlab:e1", At: time.Unix(5, 0).UTC(), Source: SourceGitLab, Connection: "gl-acme",
-			GitLab: &GitLab{Project: "acme/ops/board", Issue: "acme/ops/board#12", Number: 12, Event: "issues", Action: "closed", State: "closed"}},
+			GitLab: &GitLab{Project: "acme/ops/app", MR: "acme/ops/app!7", Event: "merge_request", Action: "approved"}},
 		{V: 1, ID: "sqk_1", At: time.Unix(2, 0).UTC(), Source: SourceIntercom, Origin: "jam-main",
 			Intercom: &Intercom{Channel: "chn_1", Message: "sqk_1", Kind: "work", Sessions: []string{"a", "b"}, Unit: "COV-1"}},
 		{V: 1, ID: "ses_1:4", At: time.Unix(3, 0).UTC(), Source: SourceStudio,
@@ -185,15 +183,21 @@ func TestDecodeNotJSON(t *testing.T) {
 	}
 }
 
+// TestDecodeLinear: there is no linear source any longer, so a linear signal
+// (a Jam or receiver from before the trackers went) is invalid and dropped.
+func TestDecodeLinear(t *testing.T) {
+	b := []byte(`{"v":1,"id":"linear:d1","at":"2026-12-03T00:00:00Z","source":"linear","connection":"linear-acme","linear":{"team":"COV","type":"Issue"}}`)
+	if _, err := Decode(b); !errors.Is(err, ErrInvalid) {
+		t.Errorf("Decode = %v, want ErrInvalid", err)
+	}
+}
+
 func TestAttributes(t *testing.T) {
 	cases := []struct {
 		s    Signal
 		want map[string]string
 	}{
 		{prSignal(), map[string]string{"source": "github", "v": "1", "repo": "aethons-tools/cove"}},
-		{Signal{V: 1, Source: SourceLinear, Linear: &Linear{Team: "COV", Type: "Issue"}}, map[string]string{"source": "linear", "v": "1", "team": "COV"}},
-		{Signal{V: 1, Source: SourceLinear, Linear: &Linear{Type: "IssueLabel"}}, map[string]string{"source": "linear", "v": "1"}},
-		{Signal{V: 1, Source: SourceGitLab, GitLab: &GitLab{Project: "acme/ops/board", Issue: "acme/ops/board#12", Number: 12, Event: "issues"}}, map[string]string{"source": "gitlab", "v": "1", "issue": "acme/ops/board#12"}},
 		{Signal{V: 1, Source: SourceGitLab, GitLab: &GitLab{Project: "acme/ops/app", MR: "acme/ops/app!7", Event: "merge_request"}}, map[string]string{"source": "gitlab", "v": "1", "mr": "acme/ops/app!7"}},
 		{Signal{V: 1, Source: SourceGitLab, GitLab: &GitLab{Project: "acme/ops/app", Event: "pipeline", SHA: "def456"}}, map[string]string{"source": "gitlab", "v": "1", "project": "acme/ops/app"}},
 		{Signal{V: 1, Source: SourceIntercom, Intercom: &Intercom{Channel: "chn_1"}}, map[string]string{"source": "intercom", "v": "1", "channel": "chn_1"}},

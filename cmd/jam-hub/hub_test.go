@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -39,8 +40,8 @@ func env(m map[string]string) func(string) string {
 	return func(k string) string { return m[k] }
 }
 
-// goodEnv is a config with one GitHub, one Linear and one GitLab source on
-// a fresh mem:// topic.
+// goodEnv is a config with one GitHub and one GitLab source, and one Linear
+// source it skips, on a fresh mem:// topic.
 func goodEnv() map[string]string {
 	return map[string]string{
 		"JAM_HUB_TOPIC":              fmt.Sprintf("mem://jam-hub-test-%d", topicN.Add(1)),
@@ -60,18 +61,19 @@ func TestLoadConfig(t *testing.T) {
 	if cfg.Topic != m["JAM_HUB_TOPIC"] {
 		t.Errorf("topic = %q", cfg.Topic)
 	}
-	gh, lin := cfg.Sources["gh-acme"], cfg.Sources["linear-acme"]
-	if gh.Kind != signal.SourceGitHub || string(gh.Secret) != ghSecret {
+	if gh := cfg.Sources["gh-acme"]; gh.Kind != signal.SourceGitHub || string(gh.Secret) != ghSecret {
 		t.Errorf("gh-acme = %v, %q", gh.Kind, gh.Secret)
-	}
-	if lin.Kind != signal.SourceLinear || string(lin.Secret) != linSecret {
-		t.Errorf("linear-acme = %v, %q", lin.Kind, lin.Secret)
 	}
 	if gl := cfg.Sources["gl-acme"]; gl.Kind != signal.SourceGitLab || string(gl.Secret) != glSecret {
 		t.Errorf("gl-acme = %v, %q", gl.Kind, gl.Secret)
 	}
-	if len(cfg.Sources) != 3 {
-		t.Errorf("sources = %d, want 3", len(cfg.Sources))
+	if len(cfg.Sources) != 2 || !slices.Equal(cfg.Skipped, []string{"linear-acme"}) {
+		t.Errorf("sources = %d, skipped %v; want 2, and the linear source skipped", len(cfg.Sources), cfg.Skipped)
+	}
+	// A skipped linear source needs no secret.
+	delete(m, "JAM_HUB_SECRET_LINEAR_ACME")
+	if _, err := loadConfig(env(m)); err != nil {
+		t.Errorf("a linear source without a secret: %v", err)
 	}
 }
 
@@ -83,13 +85,13 @@ func TestLoadConfigRefuses(t *testing.T) {
 	}{
 		{"no topic", func(m map[string]string) { delete(m, "JAM_HUB_TOPIC") }, "JAM_HUB_TOPIC"},
 		{"no sources", func(m map[string]string) { m["JAM_HUB_SOURCES"] = " " }, "JAM_HUB_SOURCES"},
-		{"no secret", func(m map[string]string) { delete(m, "JAM_HUB_SECRET_LINEAR_ACME") }, "JAM_HUB_SECRET_LINEAR_ACME"},
+		{"no secret", func(m map[string]string) { delete(m, "JAM_HUB_SECRET_GL_ACME") }, "JAM_HUB_SECRET_GL_ACME"},
 		{"unknown kind", func(m map[string]string) { m["JAM_HUB_SOURCES"] = "gh-acme=bitbucket" }, `unknown kind "bitbucket"`},
 		{"intercom is not a webhook kind", func(m map[string]string) { m["JAM_HUB_SOURCES"] = "gh-acme=intercom" }, `unknown kind "intercom"`},
 		{"no kind", func(m map[string]string) { m["JAM_HUB_SOURCES"] = "gh-acme" }, "<name>=<kind>"},
 		{"no name", func(m map[string]string) { m["JAM_HUB_SOURCES"] = "=github" }, "<name>=<kind>"},
 		{"bad name", func(m map[string]string) { m["JAM_HUB_SOURCES"] = "gh/acme=github" }, "name"},
-		{"twice", func(m map[string]string) { m["JAM_HUB_SOURCES"] = "gh-acme=github gh-acme=linear" }, "twice"},
+		{"twice", func(m map[string]string) { m["JAM_HUB_SOURCES"] = "gh-acme=github gh-acme=gitlab" }, "twice"},
 		{"two names, one secret", func(m map[string]string) {
 			m["JAM_HUB_SOURCES"] = "gh-acme=github gh_acme=github"
 		}, "JAM_HUB_SECRET_GH_ACME"},
@@ -270,25 +272,15 @@ func TestGitHubWebhookPublishesOneSignal(t *testing.T) {
 	h.logHasNo(t, ghSecret, s.GitHub.Repo)
 }
 
-func TestLinearWebhookPublishesOneSignal(t *testing.T) {
+// TestLinearSourceIsSkipped: the receiver skips a linear source, so its
+// webhook is an unknown source's, and warns of it at start.
+func TestLinearSourceIsSkipped(t *testing.T) {
 	h := newHarness(t)
-	body := fixture(t, "linear", "Issue")
-	resp := h.post(t, "linear-acme", linHeader(body), body)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status = %d, want 200", resp.StatusCode)
-	}
-	s, attrs := h.received(t)
-	if s.Source != signal.SourceLinear || s.Connection != "linear-acme" || s.ID != "linear:ld-1" || s.Linear == nil {
-		t.Fatalf("signal = %+v", s)
-	}
-	if s.Origin != "" {
-		t.Errorf("origin = %q, want none", s.Origin)
-	}
-	if attrs["team"] != s.Linear.Team {
-		t.Errorf("attributes = %v", attrs)
+	body := []byte(`{"type":"Issue","action":"update"}`)
+	if resp := h.post(t, "linear-acme", linHeader(body), body); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", resp.StatusCode)
 	}
 	h.nothingPublished(t)
-	h.logHasNo(t, linSecret, s.Linear.Issue)
 }
 
 func glHeader(hook, token string) http.Header {
@@ -301,24 +293,24 @@ func glHeader(hook, token string) http.Header {
 
 func TestGitLabWebhookPublishesOneSignal(t *testing.T) {
 	h := newHarness(t)
-	body := fixture(t, "gitlab", "issue_labeled")
-	resp := h.post(t, "gl-acme", glHeader("Issue Hook", glSecret), body)
+	body := fixture(t, "gitlab", "merge_request_open")
+	resp := h.post(t, "gl-acme", glHeader("Merge Request Hook", glSecret), body)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d, want 200", resp.StatusCode)
 	}
 	s, attrs := h.received(t)
-	if s.Source != signal.SourceGitLab || s.Connection != "gl-acme" || s.ID != "gitlab:e-1" || s.GitLab == nil || s.GitLab.Issue != "acme/ops/board#12" {
+	if s.Source != signal.SourceGitLab || s.Connection != "gl-acme" || s.ID != "gitlab:e-1" || s.GitLab == nil || s.GitLab.MR != "acme/ops/app!7" {
 		t.Fatalf("signal = %+v", s)
 	}
-	if attrs["source"] != "gitlab" || attrs["issue"] != "acme/ops/board#12" {
+	if attrs["source"] != "gitlab" || attrs["mr"] != "acme/ops/app!7" {
 		t.Errorf("attributes = %v", attrs)
 	}
 	h.nothingPublished(t)
-	h.logHasNo(t, glSecret, s.GitLab.Issue)
+	h.logHasNo(t, glSecret, s.GitLab.MR)
 	// A wrong or missing token is a 401; another source's secret is a
 	// wrong token.
 	for _, token := range []string{"", ghSecret} {
-		if resp := h.post(t, "gl-acme", glHeader("Issue Hook", token), body); resp.StatusCode != http.StatusUnauthorized {
+		if resp := h.post(t, "gl-acme", glHeader("Merge Request Hook", token), body); resp.StatusCode != http.StatusUnauthorized {
 			t.Fatalf("token %q: status = %d, want 401", token, resp.StatusCode)
 		}
 	}
@@ -491,5 +483,8 @@ func TestRunServesOnPort(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("run did not stop")
+	}
+	if !strings.Contains(stderr.String(), "skipping a linear source") || !strings.Contains(stderr.String(), "linear-acme") {
+		t.Errorf("no warning of the skipped linear source; stderr: %s", stderr.String())
 	}
 }
