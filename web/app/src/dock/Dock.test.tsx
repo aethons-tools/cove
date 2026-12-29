@@ -5,11 +5,13 @@ import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { MemoryRouter } from "react-router";
+import { http, HttpResponse } from "msw";
 import { BootContext } from "../BootContext";
 import { boot } from "../test/render";
 import { Dock, DockProvider, useDock, type DockValue } from "./Dock";
 import { LAYOUT_KEY } from "./layout";
 import { theme } from "../theme";
+import { server } from "../test/server";
 
 let dock: DockValue;
 function Grab({ on }: { on: (d: DockValue) => void }) {
@@ -18,13 +20,13 @@ function Grab({ on }: { on: (d: DockValue) => void }) {
   return null;
 }
 
-// mount draws the dock with what its panels need: the Work kinds' panels
-// fetch their unit, and read the route.
+// mount draws the dock with what its panels need: the rail's and the Work
+// kinds' panels fetch their data, and read the route.
 const mount = () => render(
   <MantineProvider theme={theme} env="test">
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <BootContext.Provider value={boot}>
-        <MemoryRouter>
+        <MemoryRouter initialEntries={["/app/user/"]}>
           <DockProvider>
             <Grab on={(d) => { dock = d; }} />
             <div style={{ width: 1200, height: 800 }}><Dock /></div>
@@ -36,17 +38,22 @@ const mount = () => render(
 );
 
 const ids = () => dock.api!.panels.map((p) => p.id).sort();
-const stub = (kind: string) => document.querySelector(`.dock-stub[data-kind="${kind}"]`);
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  server.use(
+    http.get("/app/user/api/rail", () => HttpResponse.json({ unreadTotal: 0, history: [], me: [], work: [], agents: [] })),
+    http.get("/app/user/api/conversations/:c", () => new HttpResponse(null, { status: 404 })),
+  );
+});
 
 describe("Dock", () => {
-  it("lays out the default with the stubs", async () => {
+  it("lays out the default", async () => {
     mount();
     await waitFor(() => expect(dock.api).not.toBeNull());
     expect(ids()).toEqual(["rail", "session-info"]);
-    expect(stub("rail")).toHaveTextContent("rail");
-    expect(stub("session-info")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "New message" })).toBeInTheDocument();
+    expect(screen.getByText("Open a conversation to see its sessions.")).toBeInTheDocument();
     expect(document.querySelector(".dockview-theme-jam")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Open a panel" }).length).toBeGreaterThan(0);
     expect(screen.getAllByRole("button", { name: "Float" }).length).toBeGreaterThan(0);
@@ -59,7 +66,6 @@ describe("Dock", () => {
     act(() => dock.open("conversation", "chn_a"));
     expect(ids()).toEqual(["conversation:chn_a", "rail", "session-info"]);
     expect(dock.api!.activePanel?.id).toBe("conversation:chn_a");
-    expect(await screen.findByText("conversation: chn_a")).toBeInTheDocument();
     const rail = dock.api!.getPanel("rail")!.group;
     expect(dock.api!.getPanel("conversation:chn_a")!.group).not.toBe(rail);
 
@@ -79,6 +85,17 @@ describe("Dock", () => {
     expect(dock.api!.activePanel?.id).toBe("rail");
     act(() => dock.open("conversation"));
     expect(ids()).not.toContain("conversation");
+  });
+
+  it("keeps open's identity while the active panel changes", async () => {
+    mount();
+    await waitFor(() => expect(dock.api).not.toBeNull());
+    const { open, resetLayout } = dock;
+    act(() => dock.open("conversation", "chn_a"));
+    act(() => dock.open("rail"));
+    expect(dock.follow.recent[0]).toBe("rail");
+    expect(dock.open).toBe(open);
+    expect(dock.resetLayout).toBe(resetLayout);
   });
 
   it("puts the session's tabs in one group beside the session", async () => {

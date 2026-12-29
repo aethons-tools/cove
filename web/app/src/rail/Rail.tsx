@@ -15,11 +15,17 @@ import { conversationPath, sessionPath } from "../paths";
 import { useScope } from "../scope/useScope";
 import { scoped } from "../scope/scope";
 import { allOutOfScope, NothingInScope } from "../scope/NothingInScope";
+import { linkProps, type RailOpen } from "./open";
 
 // Rail is the Jam app's rail in Comms: without work logs, which the Work tab
-// shows (the architecture book's The member tabs, pl5s).
-export function Rail() {
-  const { channel, session } = useParams();
+// shows (the architecture book's The member tabs, pl5s). On its own it
+// marks the route's conversation or session and its rows link there; as the
+// dock's rail panel, open opens them in panels, and active and activeSession
+// mark the dock's.
+export function Rail({ open, active, activeSession }: { open?: RailOpen; active?: string; activeSession?: string } = {}) {
+  const params = useParams();
+  const channel = open ? active : params.channel;
+  const session = open ? activeSession : params.session;
   const { data, error, isPending, dataUpdatedAt } = useRail(channel);
   const { data: scope, isLoading: scopeLoading } = useScope();
   useAppBadge(data?.unreadTotal);
@@ -41,7 +47,7 @@ export function Rail() {
       </Group>
       <RecipientPicker opened={picking} onClose={picker.close} />
       {boot.newSession && <NewSession opened={starting} onClose={starter.close} />}
-      {q.trim() ? <LookupResults q={q} active={channel} activeSession={session} /> : body}
+      {q.trim() ? <LookupResults q={q} active={channel} activeSession={session} open={open} /> : body}
     </>
   );
   // The rows wait for the scope too, so rows out of it don't flash first.
@@ -55,7 +61,7 @@ export function Rail() {
   if (allOutOfScope(rail, scoped(rail, scope))) return frame(<NothingInScope />);
   return frame(
     <RailSections withWork={false} rail={data} scope={scope} active={channel} activeSession={session}
-      rowProps={(r) => ({ component: RouterLink, to: conversationPath(r.id, r.short_id) })}
-      cardProps={(a) => ({ component: RouterLink, to: sessionPath(a.session, a.short_session) })} />,
+      rowProps={(r) => linkProps(RouterLink, conversationPath(r.id, r.short_id), open && (() => open.conversation(r.id)))}
+      cardProps={(a) => linkProps(RouterLink, sessionPath(a.session, a.short_session), open && (() => open.session(a.session)))} />,
   );
 }
