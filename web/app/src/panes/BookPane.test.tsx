@@ -69,6 +69,22 @@ describe("the book pane", () => {
     expect(screen.queryByText("Nothing here.")).toBeNull();
   });
 
+  it("opens the book of the first page affectedOnly lists, given no book", async () => {
+    const view = structuredClone(treeView);
+    view.requests[0]!.changes = [{ page: "p4", node: "n1", kind: "changed", line: "architecture/index.md: reworded a paragraph" }];
+    view.requests[0]!.added = [];
+    serveTree({ view });
+    draw({ project: "jam", spec: "COV-1", affectedOnly: true });
+    await waitFor(() => expect(within(tree()).getAllByRole("link").map((a) => a.textContent)).toEqual(["Overview"]));
+    expect(screen.queryByText("This spec changes no pages yet.")).toBeNull();
+  });
+
+  it("says so with an empty list given to affectedOnly", async () => {
+    serveTree();
+    draw({ project: "jam", book: "", affectedOnly: [] });
+    expect(await screen.findByText("No pages to show.")).toBeInTheDocument();
+  });
+
   it("lists the pages given to affectedOnly, for a unit with no open spec", async () => {
     serveTree();
     draw({ project: "jam", page: "p3", affectedOnly: ["p3"] });

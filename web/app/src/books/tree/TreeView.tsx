@@ -106,15 +106,18 @@ export function TreeView({ project, view, details, affectedOnly, onItem, bar, sp
   if (oldPath && !routed) return alias.error && alias.error.status !== 404 ? <Problem error={alias.error} here={here.pathname + here.search} /> : <NotFound />;
   if (canonical) return <Loader m="md" size="sm" />;
 
-  const book = bookParam ? view.books.find((b) => b.folder === bookParam) : view.books[0];
+  const only = affectedOnly === true
+    ? shown && new Set([...shown.changes.map((c) => c.page), ...shown.added.map((p) => p.id)])
+    : affectedOnly ? new Set(affectedOnly) : undefined;
+  // With no book named, the view opens the first book, or with affectedOnly
+  // the first book that has a page listed.
+  const book = bookParam ? view.books.find((b) => b.folder === bookParam)
+    : (only && view.books.find((b) => inVersion.some((p) => p.book === b.folder && only.has(p.id)))) || view.books[0];
   if (!book) return <NotFound />;
   // The nav shown is the request's, when it changes it, else the book's.
   const navEdit = shown && full.data?.id === shown.id ? requestNav(full.data.edits, book.folder) : undefined;
   const nav = navEdit ? navEdit.nav ?? [] : book.nav;
   const all = treeNav(book, inVersion, marks, nav);
-  const only = affectedOnly === true
-    ? shown && new Set([...shown.changes.map((c) => c.page), ...shown.added.map((p) => p.id)])
-    : affectedOnly ? new Set(affectedOnly) : undefined;
   const navs = only ? all.navs.map((items) => onlyPages(items, only)) : all.navs;
   const other = only ? onlyPages(all.other, only) : all.other;
   const open = routed ? routed.id : navs.map(firstPage).find(Boolean) ?? other[0]?.page ?? "";
@@ -193,8 +196,9 @@ export function TreeView({ project, view, details, affectedOnly, onItem, bar, sp
           ? <Page key={entry.id} project={project} view={view} book={book} entry={entry} version={version} shown={shown} request={full.data} edit={edit} pages={inVersion} here={here.pathname + here.search} pageTo={pageTo}
             details={details} onItem={onItem} split={split} />
           : only && !open
-            // With affectedOnly, a spec that changes no page, or no page given, lists none.
-            ? <Text c="dimmed" m="md">{affectedOnly === true ? "This spec changes no pages yet." : "No pages to show."}</Text>
+            // With affectedOnly, a spec that changes no page, or no page given,
+            // lists none; nor does a book that has none of them.
+            ? <Text c="dimmed" m="md">{only.size > 0 ? "None of these pages are in this book." : affectedOnly === true ? "This spec changes no pages yet." : "No pages to show."}</Text>
             : <NotFound />}
       </div>
     </div>

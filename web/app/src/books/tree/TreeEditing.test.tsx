@@ -681,8 +681,13 @@ describe("editing a spec on a tree project", () => {
     const user = userEvent.setup();
     open(url);
     await startEditing(user);
+    // A New folder dialog opened before the save sends nothing during it.
+    await user.click(screen.getByRole("button", { name: "Folder menu: Usage" }));
+    await user.click(await screen.findByRole("menuitem", { name: "New folder" }));
+    await user.type(await screen.findByLabelText("Title"), "Late");
     drag(link("Start"), heading("Usage"), "into");
     await waitFor(() => expect(posted).toHaveLength(1));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "New folder" }));
     drag(link("Books"), link("Start"), "before");
     await user.click(screen.getByRole("button", { name: "Page menu: Books" }));
     expect(await screen.findByRole("menuitem", { name: "Remove page" })).toBeDisabled();
