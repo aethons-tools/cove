@@ -26,6 +26,7 @@ type Finding struct {
 	Line    int    `json:"line"`
 	Page    string `json:"page,omitempty"` // a page id (the block model)
 	Node    string `json:"node,omitempty"` // a node id (the block model)
+	Book    string `json:"book,omitempty"` // a nav edit's book, by its folder (the block model)
 	Message string `json:"message"`
 }
 

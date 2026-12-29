@@ -14,13 +14,15 @@ export type Moves = {
 // PageMenu is a page's menu in the tree in edit mode (books-view.md,
 // "Editing"): Add page, a new page last in the book's nav, and Remove page.
 // Each saves the edit with its op, and the edit goes on. Add page asks only
-// for the page's title. moves moves the page in the nav.
-export function PageMenu({ page, title, onAdd, onRemove, moves }: {
+// for the page's title. moves moves the page in the nav. While busy (an edit
+// saves) Add page and Remove page are off.
+export function PageMenu({ page, title, onAdd, onRemove, moves, busy }: {
   page: string; // the page's id
   title: string;
   onAdd: (title: string) => Promise<unknown>;
   onRemove: (page: string) => Promise<unknown>;
   moves?: Moves;
+  busy?: boolean;
 }) {
   const [open, setOpen] = useState<"add" | "remove" | "move">();
   return (
@@ -30,9 +32,9 @@ export function PageMenu({ page, title, onAdd, onRemove, moves }: {
           <ActionIcon size="xs" variant="subtle" color="gray" className="book-tree-menu" aria-label={`Page menu: ${title}`}>⋯</ActionIcon>
         </Menu.Target>
         <Menu.Dropdown>
-          <Menu.Item onClick={() => setOpen("add")}>Add page</Menu.Item>
+          <Menu.Item disabled={busy} onClick={() => setOpen("add")}>Add page</Menu.Item>
           {moves && <MoveItems moves={moves} onMoveTo={() => setOpen("move")} />}
-          <Menu.Item color="red" onClick={() => setOpen("remove")}>Remove page</Menu.Item>
+          <Menu.Item color="red" disabled={busy} onClick={() => setOpen("remove")}>Remove page</Menu.Item>
         </Menu.Dropdown>
       </Menu>
       {open === "add" && <TitleForm action="Add page" onClose={() => setOpen(undefined)} onTitle={onAdd} />}
@@ -53,13 +55,15 @@ export function PageMenu({ page, title, onAdd, onRemove, moves }: {
 // FolderMenu is a folder's menu in the tree in edit mode, or the book's: New
 // folder, a folder in it, and Add page, a page in it. Each asks only for a
 // title. label names the menu, and icon is its button's. moves moves a
-// folder in the nav, with everything under it.
-export function FolderMenu({ label, icon = "⋯", onFolder, onAdd, moves }: {
+// folder in the nav, with everything under it. While busy (an edit saves)
+// New folder and Add page are off.
+export function FolderMenu({ label, icon = "⋯", onFolder, onAdd, moves, busy }: {
   label: string;
   icon?: string;
   onFolder: (title: string) => Promise<unknown>;
   onAdd: (title: string) => Promise<unknown>;
   moves?: Moves;
+  busy?: boolean;
 }) {
   const [open, setOpen] = useState<"folder" | "add" | "move">();
   return (
@@ -69,8 +73,8 @@ export function FolderMenu({ label, icon = "⋯", onFolder, onAdd, moves }: {
           <ActionIcon size="xs" variant="subtle" color="gray" className="book-tree-menu" aria-label={label}>{icon}</ActionIcon>
         </Menu.Target>
         <Menu.Dropdown>
-          <Menu.Item onClick={() => setOpen("folder")}>New folder</Menu.Item>
-          <Menu.Item onClick={() => setOpen("add")}>Add page</Menu.Item>
+          <Menu.Item disabled={busy} onClick={() => setOpen("folder")}>New folder</Menu.Item>
+          <Menu.Item disabled={busy} onClick={() => setOpen("add")}>Add page</Menu.Item>
           {moves && <MoveItems moves={moves} onMoveTo={() => setOpen("move")} />}
         </Menu.Dropdown>
       </Menu>

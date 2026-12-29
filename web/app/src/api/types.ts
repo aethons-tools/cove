@@ -1484,6 +1484,7 @@ export interface BookFinding {
   line: number /* int */;
   page?: string; // a page id; the block model only
   node?: string; // a node id; the block model only
+  book?: string; // a stale nav edit's book, by its folder; the block model only
   message: string;
 }
 /**

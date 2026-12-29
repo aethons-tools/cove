@@ -8,6 +8,7 @@ import (
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/books/anchors"
+	"github.com/aethons-tools/cove/internal/books/tree"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/metafore/status"
 )
@@ -82,7 +83,8 @@ func (h *handler) apiBooks(w http.ResponseWriter, r *http.Request) {
 }
 
 // apiBookPageHistory is GET api/projects/{project}/books/pages/{pageID}/history:
-// the applied specs whose changes touched the page (jam.PageHistory).
+// the applied specs whose changes touched the page (jam.PageHistory). A page
+// only an open spec adds is in no base tree yet: its history is empty.
 func (h *handler) apiBookPageHistory(w http.ResponseWriter, r *http.Request) {
 	if r.PathValue("pages") != "pages" || r.PathValue("history") != "history" {
 		// The pattern also catches GETs of the POST-only requests/{id}/{move}: still 405 there.
@@ -109,12 +111,14 @@ func (h *handler) apiBookPageHistory(w http.ResponseWriter, r *http.Request) {
 	page := r.PathValue("pageID")
 	var reqs []books.TreeRequest
 	err := h.d.Trees.ViewTree(r.Context(), string(proj.ID), func(t books.TreeReader) error {
-		if _, err := t.TreePage(r.Context(), string(proj.ID), page); err != nil {
+		var err error
+		if reqs, err = t.TreeRequests(r.Context(), string(proj.ID)); err != nil {
 			return err
 		}
-		var err error
-		reqs, err = t.TreeRequests(r.Context(), string(proj.ID))
-		return err
+		if _, err := t.TreePage(r.Context(), string(proj.ID), page); err != nil && !(errors.Is(err, books.ErrNotFound) && addedByOpen(reqs, page)) {
+			return err
+		}
+		return nil
 	})
 	if err != nil {
 		h.booksFailed(w, proj.Name, "page", err)
@@ -129,6 +133,13 @@ func (h *handler) apiBookPageHistory(w http.ResponseWriter, r *http.Request) {
 		v.Specs = append(v.Specs, s)
 	}
 	h.writeJSON(w, r, http.StatusOK, v)
+}
+
+// addedByOpen says whether an open request adds the page.
+func addedByOpen(reqs []books.TreeRequest, page string) bool {
+	return slices.ContainsFunc(reqs, func(q books.TreeRequest) bool {
+		return q.State.Open() && slices.ContainsFunc(q.Edits, func(e tree.Edit) bool { return e.Op == tree.OpAddPage && e.Page == page })
+	})
 }
 
 // requestTitle is rq's title, read from its request.yml ("" when it doesn't parse).
@@ -319,7 +330,7 @@ func refusalCode(status int) string {
 func bookFindings(fs []books.Finding) []BookFinding {
 	out := []BookFinding{}
 	for _, f := range fs {
-		out = append(out, BookFinding{Level: f.Level, Code: f.Code, File: f.File, Line: f.Line, Page: f.Page, Node: f.Node, Message: f.Message})
+		out = append(out, BookFinding{Level: f.Level, Code: f.Code, File: f.File, Line: f.Line, Page: f.Page, Node: f.Node, Book: f.Book, Message: f.Message})
 	}
 	return out
 }

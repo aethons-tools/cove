@@ -177,7 +177,7 @@ func navProblems(s TreeSnap, order []string, goals map[string]tree.Pages) []tree
 		for _, e := range navEdits {
 			title := s.bookTitle(e.Book)
 			if want := books.NavHash(s.BaseNav(id, e.Book)); e.Base != want {
-				out = append(out, tree.Problem{Level: "decision", Code: "stale", Request: id, Message: "the nav of " + title + " has changed"})
+				out = append(out, tree.Problem{Level: "decision", Code: "stale", Request: id, Book: e.Book, Message: "the nav of " + title + " has changed"})
 			}
 			for _, pid := range navPages(e.Nav) {
 				if pg := goals[id][pid]; pg == nil || pg.Book != e.Book {

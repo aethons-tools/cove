@@ -314,7 +314,7 @@ func splitFolder(p string) (folder, rest string) {
 func FindingsFromProblems(ps []tree.Problem) []Finding {
 	var fs []Finding
 	for _, p := range ps {
-		fs = append(fs, Finding{Level: p.Level, Code: p.Code, Request: p.Request, Page: p.Page, Node: p.Node, Message: p.Message})
+		fs = append(fs, Finding{Level: p.Level, Code: p.Code, Request: p.Request, Page: p.Page, Node: p.Node, Book: p.Book, Message: p.Message})
 	}
 	return fs
 }

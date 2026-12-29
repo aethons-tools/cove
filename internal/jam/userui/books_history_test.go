@@ -70,6 +70,25 @@ func TestBookPageHistoryEmpty(t *testing.T) {
 	}
 }
 
+// A page only an open spec adds has an empty history, not 404; one only an
+// applied or removed spec added, and no tree has, is still 404.
+func TestBookPageHistoryOfAddedPage(t *testing.T) {
+	_, p, h, _ := treeEnvWith(t, func(tree.Page) []books.TreeRequest {
+		add := func(id string, s books.State, page string) books.TreeRequest {
+			return books.TreeRequest{ID: id, Unit: id, Title: "Spec " + id, Base: 1, State: s, Version: 1,
+				Edits: []tree.Edit{{Op: tree.OpAddPage, Page: page, Book: "help"}}}
+		}
+		return []books.TreeRequest{add("COV-1", books.Draft, "p8zz"), add("COV-2", books.Removed, "p7zz")}
+	})
+	rec := booksGet(h, p, "proj/books/pages/p8zz/history")
+	if rec.Code != http.StatusOK || rec.Body.String() != "{\"specs\":[]}\n" {
+		t.Errorf("history of a page an open spec adds = %d %s; want an empty list", rec.Code, rec.Body)
+	}
+	if rec := booksGet(h, p, "proj/books/pages/p7zz/history"); rec.Code != http.StatusNotFound {
+		t.Errorf("history of a page a removed spec added = %d %s; want 404", rec.Code, rec.Body)
+	}
+}
+
 // Only the project's members read a page's history.
 func TestBookPageHistoryNonMember(t *testing.T) {
 	_, p, h, start := treeBooksEnv(t)

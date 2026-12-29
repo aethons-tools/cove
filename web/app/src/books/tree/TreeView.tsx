@@ -1,7 +1,7 @@
-import { Group, Loader } from "@mantine/core";
+import { Group, Loader, Text } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useMemo, type ReactNode } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
 import type { TreeBook, TreeBookRequest, TreeBooksView, TreePageEntry, TreeRequestEntry } from "../../api/types";
 import { Problem } from "../../Problem";
 import { booksPagePath, booksPath, pageSlug } from "../../paths";
@@ -33,8 +33,8 @@ import { Revert } from "./Revert";
 // people to read (p/<project>/books/<book>/<id>/<slug>); a route by the path
 // the page had (books/<book>/<path>), which the server finds by
 // book_page_aliases, or by its id alone (books/-/<id>) is rewritten to it.
-// ?v= names the version: Next (none), goal, or a request's id. The page tree
-// names pages by id too.
+// ?v= names the version: Next (none), goal, or a request's id; the view's
+// routes keep ?item= (BookPane). The page tree names pages by id too.
 export function TreeView({ project, view, details, affectedOnly, onItem, bar, split }: {
   project: string; view: TreeBooksView; details?: boolean; affectedOnly?: boolean | string[]; onItem?: (key: string) => void; bar?: ReactNode; split: string;
 }): ReactNode {
@@ -43,6 +43,10 @@ export function TreeView({ project, view, details, affectedOnly, onItem, bar, sp
   const here = useLocation();
   const redirect = useNavigate();
   const embed = useEmbed();
+  // ?item= is the unit open in the floating work item dialog, on the Books
+  // view's routes: the view's own routes keep it, so the dialog stays open.
+  const [search] = useSearchParams();
+  const item = embed ? "" : search.get("item") ?? "";
   const shown = view.requests.find((r) => r.id === version);
   // The requests the version applies: all for Goal, the one for a request.
   const applied = useMemo(() => (version === GOAL ? view.requests : version === NEXT ? [] : shown ? [shown] : []), [version, view.requests, shown]);
@@ -76,7 +80,12 @@ export function TreeView({ project, view, details, affectedOnly, onItem, bar, sp
   const alias = useTreeAlias(project, bookParam ?? "", oldPath);
   const routed = byRoute ?? (oldPath && alias.data ? byID(alias.data.page) : undefined)
     ?? (idSeg && alias.error?.status === 404 ? byID(idSeg) : undefined);
-  const query = (v: string, h: string) => (v !== NEXT ? `?v=${encodeURIComponent(v)}` : "") + h;
+  const query = (v: string, h: string) => {
+    const params = new URLSearchParams();
+    if (v !== NEXT) params.set("v", v);
+    if (item) params.set("item", item);
+    return (params.size ? `?${params}` : "") + h;
+  };
   // pageTo is a page's route: by its id and title.
   const pageTo = (p: TreePageEntry, v = version, h = "") => booksPath(project, p.book, p.id, p.title) + query(v, h);
   // to is the route of the page id, or of the book b's first page for none.
@@ -85,7 +94,7 @@ export function TreeView({ project, view, details, affectedOnly, onItem, bar, sp
     return p ? pageTo(p, v) : booksPath(project, b) + query(v, "");
   };
   // Any other route to the page, or one with a stale slug, gives way to its
-  // own, keeping ?v= and #.
+  // own, keeping ?v=, ?item= and #.
   const canonical = routed && (bookParam !== routed.book || splat !== [routed.id, pageSlug(routed.title)].filter(Boolean).join("/"))
     ? pageTo(routed, version, hash) : undefined;
   const canonize = useEffectEvent((url: string) => (embed ? embed.go(url) : void redirect(url, { replace: true })));
@@ -97,15 +106,18 @@ export function TreeView({ project, view, details, affectedOnly, onItem, bar, sp
   if (oldPath && !routed) return alias.error && alias.error.status !== 404 ? <Problem error={alias.error} here={here.pathname + here.search} /> : <NotFound />;
   if (canonical) return <Loader m="md" size="sm" />;
 
-  const book = bookParam ? view.books.find((b) => b.folder === bookParam) : view.books[0];
+  const only = affectedOnly === true
+    ? shown && new Set([...shown.changes.map((c) => c.page), ...shown.added.map((p) => p.id)])
+    : affectedOnly ? new Set(affectedOnly) : undefined;
+  // With no book named, the view opens the first book, or with affectedOnly
+  // the first book that has a page listed.
+  const book = bookParam ? view.books.find((b) => b.folder === bookParam)
+    : (only && view.books.find((b) => inVersion.some((p) => p.book === b.folder && only.has(p.id)))) || view.books[0];
   if (!book) return <NotFound />;
   // The nav shown is the request's, when it changes it, else the book's.
   const navEdit = shown && full.data?.id === shown.id ? requestNav(full.data.edits, book.folder) : undefined;
   const nav = navEdit ? navEdit.nav ?? [] : book.nav;
   const all = treeNav(book, inVersion, marks, nav);
-  const only = affectedOnly === true
-    ? shown && new Set([...shown.changes.map((c) => c.page), ...shown.added.map((p) => p.id)])
-    : affectedOnly ? new Set(affectedOnly) : undefined;
   const navs = only ? all.navs.map((items) => onlyPages(items, only)) : all.navs;
   const other = only ? onlyPages(all.other, only) : all.other;
   const open = routed ? routed.id : navs.map(firstPage).find(Boolean) ?? other[0]?.page ?? "";
@@ -116,6 +128,7 @@ export function TreeView({ project, view, details, affectedOnly, onItem, bar, sp
   // Add page adds a page to the book, which opens by its id; it goes last in
   // the book's nav, or in the folder at (into) by a nav edit.
   const addPage = async (t: string, into?: NavPlace) => {
+    if (edit.saving) return;
     const added = await edit.addPage(book.folder, t, into);
     if (added?.page) navigate(booksPath(project, book.folder, added.page, t) + query(version, ""));
   };
@@ -127,8 +140,9 @@ export function TreeView({ project, view, details, affectedOnly, onItem, bar, sp
     const src = sourceOf(f);
     return !!src && canMove(src, to);
   };
-  // A move while one saves would be written against the version before it:
-  // it is ignored, and the menus offer none.
+  // A tree edit while an edit saves (a move, Save, Add page, Remove page or
+  // New folder) would be written against the version before it: it is
+  // ignored, and the menus offer none.
   const move = async (f: TreeFrom, to: NavTarget) => {
     const src = sourceOf(f);
     if (src && !edit.saving) await edit.moveEntry(book.folder, shownNav, src, to);
@@ -142,13 +156,15 @@ export function TreeView({ project, view, details, affectedOnly, onItem, bar, sp
   });
   const menu = editing
     ? (id: string, title: string, m: TreeMoves) => (
-      <PageMenu page={id} title={title} moves={movesOf(m)}
+      <PageMenu page={id} title={title} moves={movesOf(m)} busy={edit.saving}
         onAdd={(t) => addPage(t)}
         onRemove={async (rid) => {
+          if (edit.saving) return;
           // A nav edit of the request's would name the page: it goes too,
-          // when the nav lists it.
+          // when the nav lists it. Pages the nav lists that aren't live go
+          // whenever a nav edit is sent, so they don't count as a change.
           const unlisted = navEdit && liveNav(nav, (x) => x !== rid && live.has(x));
-          const changed = unlisted && JSON.stringify(unlisted) !== JSON.stringify(nav);
+          const changed = unlisted && JSON.stringify(unlisted) !== JSON.stringify(liveNav(nav, (x) => live.has(x)));
           await edit.removePage(rid, changed ? [{ op: "nav", book: book.folder, nav: unlisted, ...(navEdit.base && { base: navEdit.base }) }] : []);
         }} />
     )
@@ -157,8 +173,8 @@ export function TreeView({ project, view, details, affectedOnly, onItem, bar, sp
   const folderMenu = (label: string, at: number[], icon?: string, moves?: Moves) => {
     const into = { ...shownNav, at };
     return (
-      <FolderMenu label={label} icon={icon} moves={moves}
-        onFolder={(t) => edit.addFolder(book.folder, t, into)}
+      <FolderMenu label={label} icon={icon} moves={moves} busy={edit.saving}
+        onFolder={async (t) => edit.saving ? undefined : edit.addFolder(book.folder, t, into)}
         onAdd={(t) => addPage(t, into)} />
     );
   };
@@ -179,7 +195,11 @@ export function TreeView({ project, view, details, affectedOnly, onItem, bar, sp
         {entry
           ? <Page key={entry.id} project={project} view={view} book={book} entry={entry} version={version} shown={shown} request={full.data} edit={edit} pages={inVersion} here={here.pathname + here.search} pageTo={pageTo}
             details={details} onItem={onItem} split={split} />
-          : <NotFound />}
+          : only && !open
+            // With affectedOnly, a spec that changes no page, or no page given,
+            // lists none; nor does a book that has none of them.
+            ? <Text c="dimmed" m="md">{only.size > 0 ? "None of these pages are in this book." : affectedOnly === true ? "This spec changes no pages yet." : "No pages to show."}</Text>
+            : <NotFound />}
       </div>
     </div>
   );
@@ -224,7 +244,7 @@ function Page({ project, view, book, entry, version, shown, request, edit, pages
   if (!q.data) return q.error?.status === 404 ? <NotFound /> : <Problem error={q.error!} here={here} />;
   const { page, overlay } = q.data;
   const panel = shown && (
-    <SpecPanel project={project} entry={shown} request={request} books={view.books} edit={edit} pages={pages} pageTo={pageTo} onMoved={(r) => {
+    <SpecPanel project={project} entry={shown} request={request} edit={edit} pages={pages} pageTo={pageTo} onMoved={(r) => {
       qc.setQueryData(["books", project, "request", r.id], r);
       void qc.invalidateQueries({ queryKey: ["books", project] });
       edit.rebase(r);
@@ -251,13 +271,13 @@ function Page({ project, view, book, entry, version, shown, request, edit, pages
 // SpecPanel is the panel of the request shown: its title at once, then the
 // request in full. Its links go to a page in pages by its route, and to
 // another by its id alone.
-function SpecPanel({ project, entry, request, books, edit, pages, pageTo, onMoved }: {
-  project: string; entry: TreeRequestEntry; request?: TreeBookRequest; books: TreeBook[]; edit: TreeEditing;
+function SpecPanel({ project, entry, request, edit, pages, pageTo, onMoved }: {
+  project: string; entry: TreeRequestEntry; request?: TreeBookRequest; edit: TreeEditing;
   pages: TreePageEntry[]; pageTo: (p: TreePageEntry, v?: string, hash?: string) => string; onMoved: (r: TreeBookRequest) => void;
 }) {
   if (!request) return <aside className="book-panel" aria-label="Spec">{entry.id}: {entry.title}<Loader size="xs" ml="xs" /></aside>;
   return (
-    <TreeRequestPanel project={project} request={request} books={books} edit={edit} onMoved={onMoved}
+    <TreeRequestPanel project={project} request={request} edit={edit} onMoved={onMoved}
       pageHref={(id, node) => {
         const p = pages.find((e) => e.id === id);
         return p ? pageTo(p, request.id, node ? `#${encodeURIComponent(node)}` : "") : booksPagePath(project, id, request.id, node);

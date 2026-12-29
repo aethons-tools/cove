@@ -115,5 +115,6 @@ type Problem struct {
 	Node    string `json:"node,omitempty"` // node id
 	Request string `json:"request,omitempty"`
 	Field   string `json:"field,omitempty"` // a front edit's field (phase 2)
+	Book    string `json:"book,omitempty"`  // a nav edit's book (its folder)
 	Message string `json:"message"`
 }
