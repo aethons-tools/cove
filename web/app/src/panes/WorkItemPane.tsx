@@ -1,0 +1,175 @@
+import { Loader, Menu, Text } from "@mantine/core";
+import { useDisclosure } from "@mantine/hooks";
+import { notifications } from "@mantine/notifications";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState, type ReactNode } from "react";
+import { Link, useLocation } from "react-router";
+import { apiGet, apiPost, POLL_MS, type ApiError } from "../api/client";
+import type { Conversation, WorkMove, WorkUnit } from "../api/types";
+import { ConversationActions } from "../conversation/ConversationHeader";
+import { FloatWindow } from "../FloatWindow";
+import { workPath } from "../paths";
+import { Problem } from "../Problem";
+import { useRail } from "../rail/useRail";
+import { NotFound } from "../routes/NotFound";
+import { EditItem } from "../work/EditItem";
+import { ItemPanel, StatusChip, WorkPanel } from "../work/WorkPanel";
+import { ConversationPane } from "./ConversationPane";
+import { statusColor } from "./look";
+import { trackerName } from "./tracker";
+import { Split } from "./Split";
+import "./look.css";
+
+// useWork is GET api/work/{key}: the unit of work's record.
+export const useWork = (key: string) => useQuery<WorkUnit, ApiError>({
+  queryKey: ["work", key],
+  queryFn: () => apiGet<WorkUnit>(`work/${encodeURIComponent(key)}`),
+  refetchInterval: POLL_MS,
+});
+
+// WorkItemPane is a unit of work (member-tabs.md, "The shared panes";
+// work-units.md, "The work item pane"): its header, then the item, with its
+// spec's list of changes calling onPage, its agents and its pull requests,
+// over a ConversationPane of its work log (with no log yet, a note saying
+// so), with a bar between them the person drags. In mode "dialog" it is the
+// status view's floating window, with Open in Work and Close (onClose; so
+// does Escape). A unit the viewer may not read is not found.
+//
+// unitKey is the pane's key: React keeps the prop name key for itself.
+export function WorkItemPane({ unitKey, mode, onPage, onClose }: {
+  unitKey: string; mode: "pane" | "dialog"; onPage?: (pageID: string) => void; onClose?: () => void;
+}) {
+  const q = useWork(unitKey);
+  const rail = useRail();
+  const here = useLocation();
+  const client = useQueryClient();
+  const [editing, edit] = useDisclosure(false);
+  const dialog = mode === "dialog";
+  // Escape closes the dialog, but not while the Edit form, its own
+  // dialog, is open.
+  useEffect(() => {
+    if (!dialog || !onClose) return;
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !editing) onClose();
+    };
+    document.addEventListener("keydown", esc);
+    return () => document.removeEventListener("keydown", esc);
+  }, [dialog, onClose, editing]);
+  // took is a write's answer: the unit as it left it.
+  const took = (u: WorkUnit) => client.setQueryData(["work", unitKey], u);
+
+  let body: ReactNode;
+  if (q.isPending) body = <Loader m="md" size="sm" />;
+  else if (!q.data) body = q.error?.status === 404 ? <NotFound /> : <Problem error={q.error!} here={here.pathname + here.search} />;
+  else {
+    const u = q.data;
+    // The current worker's status is the rail's (a unit's record has none).
+    const row = rail.data?.work.find((w) => w.key === u.key);
+    const item = (
+      <section className="item" aria-label="Item">
+        <ItemPanel unit={u} onPage={onPage} />
+        <WorkPanel unit={u} status={row?.worker} />
+      </section>
+    );
+    // layout is the pane around the log, under a header with c's actions.
+    const layout = (log: ReactNode, c?: Conversation) => (
+      <>
+        <WorkHeader u={u} c={c} took={took} edit={edit.open} />
+        <Split name={dialog ? "work-item-dialog" : "work-item"} label="the item" first={item}
+          second={<section aria-label="Work log" style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>{log}</section>} />
+        {u.own && <EditItem unit={u} project={u.project} opened={editing} onClose={edit.close} onSaved={took} />}
+      </>
+    );
+    // A unit has no work log until something posts to it (a new item has none).
+    body = u.log
+      ? <ConversationPane channel={u.log} frame={(c, log) => layout(log, c)} />
+      : layout(<Text c="dimmed" size="sm" p="md">No work log yet.</Text>);
+  }
+
+  if (!dialog) return <div className="jam-look jam-pane work-pane" data-mantine-color-scheme="dark">{body}</div>;
+  // The dialog's root takes the look without a box of its own, so its
+  // window floats over the view as the status view's do.
+  return (
+    <div className="jam-look jam-pane" data-mantine-color-scheme="dark" style={{ display: "contents" }}>
+      <FloatWindow className="item-win" at={dialogAt()} onClose={() => onClose?.()}
+        title={<><span>{unitKey}</span><Link to={workPath(unitKey)} title="Open it in the Work tab">Open in Work</Link></>}>
+        {body}
+      </FloatWindow>
+    </div>
+  );
+}
+
+// dialogAt is where the dialog opens: near the view's right edge.
+const dialogAt = () => ({ x: Math.max(16, window.innerWidth - 560 - 48), y: 96 });
+
+// UNIT_STATUSES are the statuses a unit of Jam's own moves to: keep them
+// in step with jam.UnitStatuses (internal/jam/units.go).
+const UNIT_STATUSES = ["backlog", "todo", "in-progress", "in-review", "needs-input", "blocked", "done", "canceled"];
+
+// waits is whether a blocker of u is still open.
+const waits = (u: WorkUnit) => u.blockers.some((b) => b.status !== "done" && b.status !== "canceled");
+
+// WorkHeader is the pane's header, a top bar as the status view's: the
+// unit's key and title (linked to its issue, for a unit its tracker backs);
+// its status in its status's color, for a unit of Jam's own as a menu that
+// moves it (item_move); its state; the tracker's issue, for a unit its
+// tracker backs or one imported from it; Edit, for a unit of Jam's own; and
+// the actions of its log c, when it has one (Join, Leave, Call in). took has
+// a write's answer.
+function WorkHeader({ u, c, took, edit }: { u: WorkUnit; c?: Conversation; took: (u: WorkUnit) => void; edit: () => void }) {
+  const issue = (text: string) => (u.url
+    ? <a href={u.url} target="_blank" rel="noreferrer" title="Open the issue on the tracker">{text}</a>
+    : text);
+  const tracker = u.url || u.imported?.url || "";
+  const color = statusColor(u.status, u.lane, waits(u));
+  return (
+    <header className="topbar" aria-label="Unit of work" style={{ height: "auto", minHeight: 52, flexWrap: "wrap", paddingBlock: 6 }}>
+      <h2 className="title" style={{ margin: 0, fontSize: 15, fontWeight: 400 }}>
+        <b>{issue(u.key)}</b>{u.title && <> {issue(u.title)}</>}
+      </h2>
+      {u.own
+        ? <StatusMenu u={u} color={color} took={took} />
+        : <StatusChip status={u.status} lane={u.lane} waits={waits(u)} />}
+      {u.state && <span className="chip" title="Its reported state">{u.state.replace("-", " ")}</span>}
+      {tracker && (
+        <a href={tracker} target="_blank" rel="noreferrer" className="dim" style={{ fontSize: 12 }}
+          title={u.url ? "Open the issue on the tracker" : "Open the issue it came from, for its history"}>{trackerName(tracker)} ↗</a>
+      )}
+      {u.own && <button type="button" className="btn" onClick={edit}>Edit</button>}
+      {c && <ConversationActions c={c} />}
+    </header>
+  );
+}
+
+// StatusMenu is a unit's status as a menu: picking another moves it there.
+function StatusMenu({ u, color, took }: { u: WorkUnit; color: string; took: (u: WorkUnit) => void }) {
+  const [busy, setBusy] = useState(false);
+  const move = async (status: string) => {
+    if (status === u.status) return;
+    setBusy(true);
+    try {
+      const req: WorkMove = { status };
+      took(await apiPost<WorkUnit>(`work/${encodeURIComponent(u.key)}/status`, req));
+    } catch (e) {
+      notifications.show({ color: "red", message: (e as ApiError).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Menu position="bottom-end" withinPortal>
+      <Menu.Target>
+        <button type="button" className="btn" disabled={busy} aria-busy={busy} aria-label={`Status: ${u.status.replace("-", " ")}`}
+          style={{ display: "inline-flex", alignItems: "center", gap: 6, boxShadow: `inset 0 0 0 1px ${color}` }}>
+          <span className="dot" style={{ background: color }} aria-hidden />{u.status.replace("-", " ")} <span aria-hidden>▾</span>
+        </button>
+      </Menu.Target>
+      <Menu.Dropdown aria-label="Move to">
+        {UNIT_STATUSES.map((st) => (
+          <Menu.Item key={st} onClick={() => void move(st)} disabled={st === u.status}
+            leftSection={<span style={{ width: 10, height: 10, borderRadius: "50%", display: "inline-block", background: statusColor(st, u.lane) }} aria-hidden />}>{st.replace("-", " ")}</Menu.Item>
+        ))}
+      </Menu.Dropdown>
+    </Menu>
+  );
+}

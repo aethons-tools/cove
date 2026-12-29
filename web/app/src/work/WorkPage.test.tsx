@@ -114,7 +114,7 @@ const mockNarrow = () =>
 // jsdom has no scrollIntoView, which a Select's dropdown calls.
 Element.prototype.scrollIntoView ??= () => {};
 
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); localStorage.clear(); });
 
 describe("a unit of work's page", () => {
   it("heads the page with the ticket, linked to the tracker, and its state", async () => {
@@ -124,7 +124,10 @@ describe("a unit of work's page", () => {
     expect(within(head).getByRole("link", { name: "ACME-42" })).toHaveAttribute("href", "https://linear.app/acme/issue/ACME-42");
     expect(within(head).getByRole("link", { name: "Fix the flaky login test" })).toHaveAttribute("href", "https://linear.app/acme/issue/ACME-42");
     expect(within(head).getByRole("link", { name: /Linear/ })).toHaveAttribute("href", "https://linear.app/acme/issue/ACME-42");
-    expect(within(head).getByText("in review")).toBeInTheDocument();
+    // Its status, in its status's color on the status view, and its state.
+    expect(within(head).getAllByText("in review")).toHaveLength(2);
+    expect(within(head).getByTitle("Its reported state")).toHaveTextContent("in review");
+    expect(within(head).getAllByText("in review")[0]!.querySelector(".dot")).toHaveStyle({ background: "#3fd1c7" });
     // The log's membership controls stay on the page.
     expect(within(head).getByRole("button", { name: "Join" })).toBeInTheDocument();
   });
@@ -178,12 +181,28 @@ describe("a unit of work's page", () => {
     expect(screen.queryByRole("list", { name: "Spec" })).toBeNull();
   });
 
-  it("lists the spec's changes under it", async () => {
-    const line = 'added row "Blocked" to the table under Statuses';
-    serve(unit({ spec: { id: "ACME-42", title: "Say more", state: "proposed", version: 3, url: "/app/user/p/acme/books?v=ACME-42", changes: [{ page: "p2", node: "n9", kind: "added", line }] } }));
+  it("lists the spec's changes by page, each linked to the page at the spec's version", async () => {
+    serve(native({
+      pages: [{ id: "p1", title: "Signing in (the unit's)", url: "/app/user/p/acme/books/help/p1/signing-in" }],
+      spec: { id: "ACME-42", title: "Say more", state: "proposed", version: 3, url: "/app/user/p/acme/books?v=ACME-42", changes: [
+        { page: "p2", node: "n9", kind: "added", line: 'added row "Blocked" to the table under Statuses' },
+        { page: "p1", node: "n3", kind: "changed", line: "reworded a paragraph" },
+        { page: "p2", node: "n4", kind: "removed", line: "removed a paragraph" },
+        { page: "p2", node: "n5", kind: "added", line: "added a paragraph" },
+        { page: "", kind: "nav", line: "changed the nav" },
+      ] },
+    }));
+    server.use(http.get("/app/user/api/projects/:p/books", () => HttpResponse.json(books)));
     renderApp(boot, "/app/user/w/ACME-42");
     const list = await screen.findByRole("list", { name: "Spec changes" });
-    expect(within(list).getByRole("link", { name: line })).toHaveAttribute("href", "/app/user/p/acme/books/-/p2?v=ACME-42#n9");
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    // By the books' title, in the order of each page's first change.
+    expect(await within(rows[0]!).findByRole("link", { name: "Logging out" })).toHaveAttribute("href", "/app/user/p/acme/books/-/p2?v=ACME-42");
+    expect(rows[0]).toHaveTextContent("2 added · 1 deleted");
+    // The unit's title for a page wins.
+    expect(within(rows[1]!).getByRole("link", { name: "Signing in (the unit's)" })).toHaveAttribute("href", "/app/user/p/acme/books/-/p1?v=ACME-42");
+    expect(rows[1]).toHaveTextContent("1 changed");
   });
 
   it("shows each pull request's CI as a chip linked to its checks, with a failing one's failed checks", async () => {
@@ -219,28 +238,43 @@ describe("a unit of work's page", () => {
     expect(within(items[0]!).getByTitle("Open its checks")).toBeInTheDocument();
   });
 
-  it("folds the panel away with Hide, and back with Show", async () => {
+  it("folds the item away with Hide, and back with Show, which the browser keeps", async () => {
     serve();
     const user = userEvent.setup();
-    renderApp(boot, "/app/user/w/ACME-42");
+    const { unmount } = renderApp(boot, "/app/user/w/ACME-42");
     await screen.findByRole("list", { name: "Agents" });
     await user.click(screen.getByRole("button", { name: "Hide" }));
     expect(screen.queryByRole("list", { name: "Agents" })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Show the panel" }));
+    // The log stays.
+    expect(screen.getByText("Starting with the route.")).toBeInTheDocument();
+    unmount();
+    renderApp(boot, "/app/user/w/ACME-42");
+    await user.click(await screen.findByRole("button", { name: "Show the item" }));
     expect(screen.getByRole("list", { name: "Agents" })).toBeInTheDocument();
   });
 
-  it("on a narrow screen, makes the log and the panel two tabs", async () => {
-    mockNarrow();
+  it("splits the item over the log with a bar the person moves, which the browser keeps", async () => {
     serve();
     const user = userEvent.setup();
+    const { unmount } = renderApp(boot, "/app/user/w/ACME-42");
+    const bar = await screen.findByRole("separator", { name: "Resize the item" });
+    expect(bar).toHaveAttribute("aria-valuenow", "45");
+    bar.focus();
+    await user.keyboard("{ArrowDown}{ArrowDown}");
+    expect(bar).toHaveAttribute("aria-valuenow", "55");
+    expect(screen.getByRole("region", { name: "Item" }).parentElement).toHaveStyle({ flexBasis: "55%" });
+    unmount();
+    renderApp(boot, "/app/user/w/ACME-42");
+    expect(await screen.findByRole("separator", { name: "Resize the item" })).toHaveAttribute("aria-valuenow", "55");
+  });
+
+  it("on a narrow screen, keeps the item over the log", async () => {
+    mockNarrow();
+    serve();
     renderApp(boot, "/app/user/w/ACME-42");
     expect(await screen.findByText("Starting with the route.")).toBeVisible();
-    expect(screen.getByRole("tab", { name: "Log" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.queryByRole("list", { name: "Agents" })).toBeNull();
-    await user.click(screen.getByRole("tab", { name: "Agents & pull requests" }));
-    expect(await screen.findByRole("list", { name: "Agents" })).toBeInTheDocument();
-    expect(screen.queryByText("Starting with the route.")).toBeNull();
+    expect(screen.getByRole("list", { name: "Agents" })).toBeInTheDocument();
+    expect(screen.queryByRole("tab")).toBeNull();
   });
 
   it("reads a GitHub key with its slash and hash", async () => {
@@ -255,16 +289,6 @@ describe("a unit of work's page", () => {
     expect(within(head).getByRole("link", { name: "acme/web#12" })).toBeInTheDocument();
     expect(within(head).getByRole("link", { name: /GitHub/ })).toBeInTheDocument();
     expect(asked).toBe("/app/user/api/work/acme%2Fweb%2312");
-  });
-
-  it("on a narrow screen, makes the item a tab of its own", async () => {
-    mockNarrow();
-    serve(native());
-    const user = userEvent.setup();
-    renderApp(boot, "/app/user/w/ACME-42");
-    await user.click(await screen.findByRole("tab", { name: "Item" }));
-    expect(await screen.findByRole("list", { name: "Blockers" })).toBeInTheDocument();
-    expect(screen.queryByRole("list", { name: "Agents" })).toBeNull();
   });
 
   it("shows a tracker-backed unit's status as it is, with no menu and no Edit", async () => {
@@ -386,7 +410,7 @@ describe("a unit of work's page", () => {
     const head = await screen.findByRole("banner", { name: "Unit of work" });
     expect(within(head).getByRole("button", { name: "Status: todo" })).toBeInTheDocument();
     expect(screen.getByText("No work log yet.")).toBeInTheDocument();
-    expect(screen.getByRole("complementary", { name: "Item, agents and pull requests" })).toHaveTextContent("Pin the browser");
+    expect(screen.getByRole("region", { name: "Item" })).toHaveTextContent("Pin the browser");
     await user.click(within(head).getByRole("button", { name: "Edit" }));
     const form = await screen.findByRole("dialog", { name: "Edit ACME-42" });
     await user.clear(within(form).getByRole("textbox", { name: "Title" }));

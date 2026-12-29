@@ -2,8 +2,9 @@ import { Anchor, Badge, Group, Text } from "@mantine/core";
 import { Fragment, type ReactNode } from "react";
 import { Link } from "react-router";
 import { MarkdownView } from "../admin/ui/MarkdownView";
-import { ChangeList, changeHref } from "../books/ChangeList";
 import type { CardState, UnitCI, UnitWorker, WorkPage, WorkRef, WorkUnit, WorkWorker } from "../api/types";
+import { statusColor } from "../panes/look";
+import { SpecChanges } from "../panes/SpecChanges";
 import { workPath } from "../paths";
 import { PRIORITIES } from "./ItemFields";
 
@@ -17,10 +18,6 @@ const STATUS_COLOR: Record<CardState, string> = { thinking: "blue", working: "gr
 const PR_COLOR: Record<string, string> = { open: "green", merged: "violet", closed: "red" };
 // SPEC_COLOR is a spec state's chip colour.
 const SPEC_COLOR: Record<string, string> = { draft: "gray", proposed: "yellow", approved: "green", building: "blue", applied: "violet", removed: "red" };
-// UNIT_STATUS_COLOR is a unit status's chip colour.
-export const UNIT_STATUS_COLOR: Record<string, string> = {
-  backlog: "gray", todo: "gray", ready: "cyan", "in-progress": "green", "in-review": "blue", "needs-input": "orange", blocked: "red", done: "violet", canceled: "dark",
-};
 // CI_CHIP is a CI result's chip: its label and colour; none has no chip.
 const CI_CHIP: Record<string, { label: string; color: string }> = {
   passing: { label: "passing", color: "green" },
@@ -29,12 +26,13 @@ const CI_CHIP: Record<string, { label: string; color: string }> = {
   waiting: { label: "waiting", color: "yellow" },
 };
 
-// ItemPanel is a unit of work's Item (work-units.md#the-page): its body,
-// priority, labels, owner, lane, parent, the pages it names, each linked to
-// it in the Books view, blockers with their statuses, and children, each
-// unit linked to its page; then its spec, linked to it in the
-// Books view, with the spec's state (specs.md).
-export function ItemPanel({ unit: u }: { unit: WorkUnit }) {
+// ItemPanel is a unit of work's Item (work-units.md, "The work item pane"):
+// its body, priority, labels, owner, lane, parent, the pages it names, each
+// linked to it in the Books view, blockers with their statuses, and
+// children, each unit linked to its page; then its spec, linked to it in the
+// Books view, with the spec's state (specs.md) and its list of changes, each
+// page calling onPage.
+export function ItemPanel({ unit: u, onPage }: { unit: WorkUnit; onPage?: (pageID: string) => void }) {
   const fields: [string, ReactNode][] = [];
   if (u.priority) fields.push(["Priority", PRIORITIES[u.priority] ?? String(u.priority)]);
   if (u.labels.length) fields.push(["Labels", <Group gap={4} component="span">{u.labels.map((l) => <Badge key={l} size="xs" variant="default" tt="none">{l}</Badge>)}</Group>]);
@@ -69,7 +67,7 @@ export function ItemPanel({ unit: u }: { unit: WorkUnit }) {
                   : <Text span size="sm">{u.spec.title || u.spec.id}</Text>}
               </Item>
             </List>
-            {u.spec.changes.length > 0 && <ChangeList changes={u.spec.changes} href={(c) => changeHref(u.spec!.url, c)} label="Spec changes" />}
+            {u.spec.changes.length > 0 && <SpecChanges project={u.project} spec={u.spec.id} changes={u.spec.changes} pages={u.pages} onPage={onPage} />}
           </>
         )
         : <Text size="sm" c="dimmed">No spec: it changes no books.</Text>}
@@ -89,12 +87,23 @@ function Units({ label, units }: { label: string; units: WorkRef[] }) {
       <Text size="xs" c="dimmed" mt="xs">{label}</Text>
       <List label={label}>
         {units.map((r) => (
-          <Item key={r.key} side={r.status && <Badge size="xs" variant="light" tt="none" color={UNIT_STATUS_COLOR[r.status] ?? "gray"}>{r.status.replace("-", " ")}</Badge>}>
+          <Item key={r.key} side={r.status && <StatusChip status={r.status} />}>
             <UnitLink r={r} />
           </Item>
         ))}
       </List>
     </>
+  );
+}
+
+// StatusChip is a unit's status as a chip, in its status's color on the
+// status view (member-tabs.md, "The look"); lane and waits are the unit's,
+// when known.
+export function StatusChip({ status, lane, waits }: { status: string; lane?: string; waits?: boolean }) {
+  return (
+    <span className="chip" style={{ borderColor: statusColor(status, lane, waits) }}>
+      <span className="dot" style={{ background: statusColor(status, lane, waits) }} aria-hidden />{status.replace("-", " ")}
+    </span>
   );
 }
 

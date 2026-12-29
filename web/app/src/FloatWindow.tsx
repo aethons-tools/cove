@@ -1,8 +1,9 @@
 import { useRef, useState, type PointerEvent, type ReactNode } from "react";
 
 // FloatWindow is a window floating over a view (the status view's map, the
-// Books view's page), dragged by its title bar, as the donuts workbench's
-// are; the last one touched is on top.
+// Books view's page, the floating work item dialog), dragged by its title
+// bar, as the donuts workbench's are; a button or link in the bar is
+// clicked, not dragged. The last one touched is on top.
 export function FloatWindow({ title, at, className, onClose, children }: {
   title: ReactNode; at: { x: number; y: number }; className?: string; onClose: () => void; children: ReactNode;
 }) {
@@ -10,7 +11,7 @@ export function FloatWindow({ title, at, className, onClose, children }: {
   const [z, setZ] = useState(() => ++top);
   const drag = useRef<{ dx: number; dy: number } | null>(null);
   const down = (e: PointerEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement).closest("button")) return;
+    if ((e.target as HTMLElement).closest("button, a")) return;
     drag.current = { dx: e.clientX - pos.x, dy: e.clientY - pos.y };
     e.currentTarget.setPointerCapture?.(e.pointerId);
   };

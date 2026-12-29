@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 import type { StatusBlocker, StatusTicket } from "../api/types";
 import { ChangeList, changeHref } from "../books/ChangeList";
-import { trackerName } from "../work/WorkPage";
+import { trackerName } from "../panes/tracker";
 import { FloatWindow } from "../FloatWindow";
 import { PageLink } from "./DrillWindow";
 import { BLOCKER_COLOR, STATUS, statusOf } from "./statuses";
