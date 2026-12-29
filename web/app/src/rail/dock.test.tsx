@@ -60,11 +60,13 @@ function Grab() {
   return null;
 }
 
-const mount = () => render(
+let reads: string[] = [];
+
+const mount = (path = "/app/user/") => render(
   <MantineProvider theme={theme} env="test">
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <BootContext.Provider value={boot}>
-        <MemoryRouter initialEntries={["/app/user/"]}>
+        <MemoryRouter initialEntries={[path]}>
           <DockProvider>
             <Grab />
             <div style={{ width: 1200, height: 800 }}><Dock /></div>
@@ -81,11 +83,15 @@ const info = () => panel("session-info")!.view.content.element;
 
 beforeEach(() => {
   localStorage.clear();
+  reads = [];
   server.use(
     http.get("/app/user/api/rail", () => HttpResponse.json(rail)),
     http.get("/app/user/api/conversations/:c", ({ params }) => HttpResponse.json(convs[params.c as string])),
     http.get("/app/user/api/conversations/:c/presence", () => HttpResponse.json({ sessions: [] })),
-    http.post("/app/user/api/conversations/:c/read", () => new HttpResponse(null, { status: 204 })),
+    http.post("/app/user/api/conversations/:c/read", ({ params }) => {
+      reads.push(params.c as string);
+      return new HttpResponse(null, { status: 204 });
+    }),
     http.get("/app/user/api/lookup", () => HttpResponse.json(found)),
   );
 });
@@ -208,6 +214,31 @@ describe("the rail's dock panels", () => {
     await waitFor(() => expect(panel("status")).toBeDefined());
     expect(panel("status")!.group).not.toBe(panel("conversation:chn_home")!.group);
     expect(within(pane).queryByRole("complementary", { name: "Session pane" })).toBeNull();
+  });
+
+  it("marks read only the conversation in front of its group, with the dock drawn", async () => {
+    const withMessage = (c: Conversation) => ({ ...c, lastSeq: 5 });
+    server.use(http.get("/app/user/api/conversations/:c", ({ params }) => HttpResponse.json(withMessage(convs[params.c as string]!))));
+    mount();
+    await waitFor(() => expect(dock.api).not.toBeNull());
+    act(() => dock.open("conversation", "chn_ops"));
+    await waitFor(() => expect(reads).toContain("chn_ops"));
+    act(() => dock.open("conversation", "chn_dm"));
+    await waitFor(() => expect(reads).toContain("chn_dm"));
+    reads = [];
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    await waitFor(() => expect(reads).toEqual(["chn_dm"]));
+  });
+
+  it("marks nothing read under a page that hides the dock", async () => {
+    server.use(http.get("/app/user/api/conversations/:c", ({ params }) => HttpResponse.json({ ...convs[params.c as string]!, lastSeq: 5 })));
+    mount("/app/user/new");
+    await waitFor(() => expect(dock.api).not.toBeNull());
+    act(() => dock.open("conversation", "chn_ops"));
+    expect(await within(panel("conversation:chn_ops")!.view.content.element).findByRole("textbox")).toBeInTheDocument();
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(reads).toEqual([]);
   });
 
   it("opens a work log with its unit", async () => {

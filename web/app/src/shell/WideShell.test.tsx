@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { server } from "../test/server";
@@ -59,6 +59,20 @@ describe("the wide shell", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/app/user/c/chn_a"));
     expect(current()).toBe("Comms");
     expect(tabs().filter((t) => t.startsWith("Conversation"))).toHaveLength(1);
+  });
+
+  it("brings back a tab whose last active panel is a follower, at its leader's address", async () => {
+    screenIs(true);
+    const user = userEvent.setup();
+    const { router } = renderApp(boot, "/app/user/c/chn_a");
+    await waitFor(() => expect(tab("Session info")).toBeDefined());
+    await user.click(tab("Session info")!);
+    await waitFor(() => expect(tab("Session info")).toHaveClass("dv-active-tab"));
+    await act(() => router.navigate("/app/user/new"));
+    expect(await screen.findByRole("heading", { name: "New message" })).toBeInTheDocument();
+    await user.click(screen.getByRole("link", { name: "Comms" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/app/user/c/chn_a"));
+    expect(document.querySelector(".jam-dock-main")).not.toHaveAttribute("hidden");
   });
 
   it("resets the layout from the account menu", async () => {

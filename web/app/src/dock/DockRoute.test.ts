@@ -1,13 +1,13 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { DockviewApi } from "dockview-react";
-import { panelsAt, pathOf, routeOf, tabOf, tabPanel, type PanelRef } from "./DockRoute";
+import { addressOf, panelsAt, pathOf, routeOf, tabOf, tabPanel, type PanelRef } from "./DockRoute";
 import type { Follow } from "./follow";
 import { KINDS, PANELS } from "./panels";
 
 const at = (path: string) => {
   const u = new URL(path, "http://x");
-  return panelsAt({ pathname: u.pathname, search: u.search });
+  return panelsAt({ pathname: u.pathname, search: u.search, hash: u.hash });
 };
 
 describe("panelsAt", () => {
@@ -31,6 +31,8 @@ describe("panelsAt", () => {
       { kind: "ticket", param: "jam/COV-2" },
     ]],
     ["/app/user/p/jam/books", [{ kind: "books", param: "jam", at: "/app/user/p/jam/books" }]],
+    ["/app/user/p/jam/books/help/p1a/start?v=COV-3#n2b", [{ kind: "books", param: "jam", at: "/app/user/p/jam/books/help/p1a/start?v=COV-3#n2b" }]],
+    ["/app/user/c/chn_aa01#m12", [{ kind: "conversation", param: "chn_aa01" }]],
     ["/app/user/p/jam/books/help/p1a/start?v=COV-3&item=COV-4", [
       { kind: "books", param: "jam", at: "/app/user/p/jam/books/help/p1a/start?v=COV-3" },
       { kind: "item", param: "COV-4" },
@@ -102,8 +104,10 @@ describe("routeOf", () => {
     expect(routeOf(api, follow(), "books:jam")).toBe("/app/user/p/jam/books/help/p1a?v=COV-3");
   });
 
-  it("is null for a follower", () => {
+  it("is null for a follower, whose address is its leader's", () => {
     expect(routeOf(api, follow("conversation:chn_a"), "session-info")).toBeNull();
+    expect(addressOf(api, follow("conversation:chn_a"), "session-info")).toBe("/app/user/c/chn_a");
+    expect(addressOf(api, follow(), "session-info")).toBeNull();
   });
 
   it("puts a floating panel on its leader's route", () => {

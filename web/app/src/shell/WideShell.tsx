@@ -3,7 +3,7 @@ import { Outlet, useLocation, useNavigate } from "react-router";
 import type { Bootstrap } from "../api/types";
 import { UserTitleBar, type DockBar } from "./TitleBar";
 import { Dock, DockProvider, useDock } from "../dock/Dock";
-import { DockRoute, openAt, panelsAt, routeOf, tabOf, tabPanel } from "../dock/DockRoute";
+import { addressOf, DockRoute, openAt, panelsAt, tabOf, tabPanel } from "../dock/DockRoute";
 
 // WideShell is the user area's frame on a wide screen (member-tabs.md, The
 // dock): the title bar over the dock, with no navbar, the rail being one of
@@ -23,10 +23,11 @@ function Frame({ boot }: { boot: Bootstrap }) {
     current: docked ? tabOf(follow.recent[0]) : undefined,
     bring: (tab) => {
       const id = tabPanel(api, follow, tab);
-      if (!id) return false;
+      // Under another page, the dock shows again at the panel's address;
+      // with none, the tab's link opens its route.
+      const to = id && !docked ? addressOf(api, follow, id) : null;
+      if (!id || (!docked && !to)) return false;
       api.getPanel(id)?.api.setActive();
-      // Under another page, the dock shows again at the panel's route.
-      const to = docked ? null : routeOf(api, follow, id);
       if (to) void navigate(to);
       return true;
     },

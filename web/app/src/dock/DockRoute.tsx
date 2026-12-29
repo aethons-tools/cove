@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { useLocation, useNavigate } from "react-router";
 import type { DockviewApi } from "dockview-react";
 import { APP, booksPath, conversationPath, sessionPath, statusPath, workPath } from "../paths";
@@ -17,7 +17,7 @@ import { isKind, PANELS, panelId, parsePanelId, SESSION_TABS, type Kind, type Ta
 // keeps its book and page or its search.
 export interface PanelRef { kind: Kind; param?: string; at?: string }
 
-export interface Where { pathname: string; search?: string }
+export interface Where { pathname: string; search?: string; hash?: string }
 
 const seg = (s: string | undefined) => {
   if (s === undefined || s === "") return undefined;
@@ -33,7 +33,7 @@ const seg = (s: string | undefined) => {
 // on a Books route, ?district= and ?ticket= on a map route). It's empty for
 // a route the dock doesn't hold (new, boards/…, an unknown path, an old
 // Inbox link).
-export function panelsAt({ pathname, search = "" }: Where): PanelRef[] {
+export function panelsAt({ pathname, search = "", hash = "" }: Where): PanelRef[] {
   if (!pathname.startsWith(APP)) return [];
   const parts = pathname.slice(APP.length).split("/");
   if (parts[parts.length - 1] === "") parts.pop();
@@ -63,7 +63,8 @@ export function panelsAt({ pathname, search = "" }: Where): PanelRef[] {
       const item = q.get("item");
       const rest = new URLSearchParams(q);
       rest.delete("item");
-      const books: PanelRef = { kind: "books", param: project, at: pathname + (rest.size ? `?${rest}` : "") };
+      // A books panel keeps the hash, the node its page scrolls to.
+      const books: PanelRef = { kind: "books", param: project, at: pathname + (rest.size ? `?${rest}` : "") + hash };
       return item ? [books, { kind: "item", param: item }] : [books];
     }
   }
@@ -129,6 +130,19 @@ export function routeOf(api: DockviewApi, f: Follow, id: string): string | null 
   return pathOf({ ...ref, ...(at ? { at } : {}) }, leader);
 }
 
+// addressOf is the address the dock shows while the panel with id is
+// active: its route, or a follower's leader's (a follower leaves the
+// address as its leader's); null when neither has one.
+export function addressOf(api: DockviewApi, f: Follow, id: string): string | null {
+  const route = routeOf(api, f, id);
+  if (route) return route;
+  const kind = parsePanelId(id)?.kind;
+  const leader = kind && PANELS[kind].leaders ? leaderOf(f, kind) : undefined;
+  return leader ? routeOf(api, f, leader) : null;
+}
+
+const noHash = (path: string) => path.split("#")[0];
+
 // tabOf is the member tab that holds the panel with id.
 export const tabOf = (id: string | undefined): Tab | undefined => {
   const ref = id ? parsePanelId(id) : null;
@@ -147,17 +161,17 @@ export function tabPanel(api: DockviewApi, f: Follow, tab: string): string | und
 // focus back from the one the person picked.
 export function DockRoute() {
   const { api, open, follow } = useDock();
-  const { pathname, search } = useLocation();
+  const { pathname, search, hash } = useLocation();
   const navigate = useNavigate();
-  const here = pathname + search;
+  const here = pathname + search + hash;
   const ours = useRef<string | null>(null);
   const now = useRef({ here, follow });
   useEffect(() => { now.current = { here, follow }; }, [here, follow]);
   useEffect(() => {
     if (ours.current === here) return;
     ours.current = null;
-    openAt(open, { pathname, search });
-  }, [here, pathname, search, open]);
+    openAt(open, { pathname, search, hash });
+  }, [here, pathname, search, hash, open]);
   useEffect(() => {
     if (!api) return;
     const sub = api.onDidActivePanelChange(({ panel: p }) => {
@@ -165,8 +179,9 @@ export function DockRoute() {
       // Once the dock has settled: a move removes a panel and adds it back.
       queueMicrotask(() => {
         if (api.activePanel?.id !== p.id) return;
-        const to = routeOf(api, now.current.follow, p.id);
-        if (!to || to === now.current.here) return;
+        // The location's hash (a message, a page's node) isn't a panel's.
+        const to = addressOf(api, now.current.follow, p.id);
+        if (!to || noHash(to) === noHash(now.current.here)) return;
         ours.current = to;
         void navigate(to, { replace: true });
       });
@@ -174,4 +189,20 @@ export function DockRoute() {
     return () => sub.dispose();
   }, [api, navigate]);
   return null;
+}
+
+// usePanelSeen says whether the panel with id is on screen: in front of its
+// group, with the dock drawn (the location is one the dock holds).
+export function usePanelSeen(id: string): boolean {
+  const { api } = useDock();
+  const { pathname, search } = useLocation();
+  const shown = panelsAt({ pathname, search }).length > 0;
+  const subscribe = useCallback((f: () => void) => {
+    if (!api) return () => {};
+    // A move removes the panel and adds it back: each change asks again.
+    const subs = [api.onDidLayoutChange(f), api.onDidActivePanelChange(f), api.onDidAddPanel(f), api.onDidRemovePanel(f)];
+    return () => { for (const s of subs) s.dispose(); };
+  }, [api]);
+  const visible = useSyncExternalStore(subscribe, () => api?.getPanel(id)?.api.isVisible ?? false);
+  return shown && visible;
 }
