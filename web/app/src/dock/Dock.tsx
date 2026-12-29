@@ -154,9 +154,12 @@ export function DockProvider({ children }: { children: ReactNode }) {
 
   const attach = useCallback((api: DockviewApi) => {
     quiet.current = true;
-    if (restoreLayout(api, defaultLayout)) keep({ ...emptyFollow, closed: closedIn(api.panels.map((p) => p.id)) });
-    else keep(emptyFollow);
-    if (api.activePanel) keep(activated(follow.current, api.activePanel.id));
+    let f: Follow = restoreLayout(api, defaultLayout) ? { ...emptyFollow, closed: closedIn(api.panels.map((p) => p.id)) } : emptyFollow;
+    // A restored layout keeps no order: each group's front panel counts as
+    // active, then the active panel last.
+    for (const g of api.groups) if (g.activePanel) f = activated(f, g.activePanel.id);
+    if (api.activePanel) f = activated(f, api.activePanel.id);
+    keep(f);
     quiet.current = false;
     const save: Saver = saver(() => api.toJSON());
     const subs = [

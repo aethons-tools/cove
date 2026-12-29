@@ -161,6 +161,22 @@ describe("the session's four panels", () => {
     expect(within(panel("previews")).getByText("web-ses_2")).toBeInTheDocument();
   });
 
+  it("follow the visible session after a reload with the rail active", async () => {
+    const first = mount();
+    await waitFor(() => expect(dock.api).not.toBeNull());
+    act(() => dock.open("session", "ses_1"));
+    act(() => dock.open("status"));
+    expect(await statusOf("ses_1")).toBeInTheDocument();
+    act(() => dock.open("rail"));
+    first.unmount();
+    mount();
+    await waitFor(() => expect(dock.api?.getPanel("status")).toBeDefined());
+    expect(dock.api!.activePanel?.id).toBe("rail");
+    expect(await statusOf("ses_1")).toBeInTheDocument();
+    const hd = await within(panel("session:ses_1")).findByRole("region", { name: "Session" });
+    expect(within(hd).getByRole("tab", { name: "Status" })).toHaveAttribute("aria-selected", "true");
+  });
+
   it("say why when the session's header fails to load", async () => {
     server.use(http.get("/app/user/api/sessions/:id", () => HttpResponse.json({ error: "the server broke", code: "internal" }, { status: 500 })));
     await ready();
