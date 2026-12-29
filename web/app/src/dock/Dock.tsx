@@ -189,13 +189,15 @@ export function DockProvider({ children }: { children: ReactNode }) {
 }
 
 // components are dockview's components, one per kind: the kind's component
-// with the panel's param.
-const components: Record<string, FunctionComponent<IDockviewPanelProps<Params>>> = Object.fromEntries(KINDS.map((k) => {
+// with the panel's param. They're made on first use: a kind's module that
+// uses useDock imports this one while panels.tsx is still loading.
+let components: Record<string, FunctionComponent<IDockviewPanelProps<Params>>> | undefined;
+const dockComponents = () => (components ??= Object.fromEntries(KINDS.map((k) => {
   const C = PANELS[k].component;
   const Panel = ({ params }: IDockviewPanelProps<Params>) => <C param={params?.param} />;
   Panel.displayName = `DockPanel(${k})`;
   return [k, Panel];
-}));
+})));
 
 const theme = { name: "jam", className: "dockview-theme-jam" };
 
@@ -214,7 +216,7 @@ export function Dock() {
     <DockviewReact
       className="jam-dock"
       theme={theme}
-      components={components}
+      components={dockComponents()}
       onReady={onReady}
       rightHeaderActionsComponent={GroupActions}
     />

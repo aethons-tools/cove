@@ -1,0 +1,4 @@
+/* The Work tab's panels in the dock (dock.tsx): each fills its panel, with
+   none of the tab's own columns' widths and borders. */
+.work-tab.work-dock { height: 100%; }
+.work-tab.work-dock > .wt-col { flex: 1; width: auto; border: 0; }

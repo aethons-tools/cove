@@ -11,7 +11,7 @@ import { BootContext } from "../BootContext";
 import { theme } from "../theme";
 import type { Conversation, RailResponse, WorkUnit } from "../api/types";
 import { byPage, counts } from "./SpecChanges";
-import { WorkItemPane } from "./WorkItemPane";
+import { InDock, WorkItemPane } from "./WorkItemPane";
 import { statusColor, unitStatus } from "./look";
 
 const unit = (over: Partial<WorkUnit> = {}): WorkUnit => ({
@@ -80,6 +80,33 @@ describe("the work item pane", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByRole("link", { name: "Open in Work" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+  });
+
+  it("leaves its work log out with log false", async () => {
+    serve();
+    draw(<WorkItemPane unitKey="ACME-42" mode="pane" log={false} />);
+    expect(await screen.findByRole("banner", { name: "Unit of work" })).toHaveTextContent("Fix the flaky login test");
+    expect(screen.getByRole("region", { name: "Item" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Work log" })).toBeNull();
+    expect(screen.queryByRole("separator")).toBeNull();
+  });
+
+  it("in the dock, is the panel's, with Open in Work and Close, and Escape closes it only from inside", async () => {
+    serve();
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    draw(<><button type="button">Outside</button><InDock.Provider value><WorkItemPane unitKey="ACME-42" mode="dialog" onClose={onClose} /></InDock.Provider></>);
+    const win = await screen.findByRole("dialog", { name: "ACME-42" });
+    expect(win).not.toHaveClass("win");
+    expect(within(win).getByRole("link", { name: "Open in Work" })).toHaveAttribute("href", "/app/user/work/ACME-42");
+    expect(await within(win).findByRole("separator", { name: "Resize the item" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Outside" }));
+    await user.keyboard("{Escape}");
+    expect(onClose).not.toHaveBeenCalled();
+    await user.click(within(win).getByRole("button", { name: "Close" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await user.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledTimes(2);
   });
 
   it("in mode dialog, floats in a window with Open in Work and Close, and Escape closes it", async () => {

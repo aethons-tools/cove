@@ -18,7 +18,7 @@ import "./tree.css";
 const BookPane = lazy(() => import("../../panes/BookPane").then((m) => ({ default: m.BookPane })));
 
 // OPEN_SPEC are a spec's states while the books pane draws its version.
-const OPEN_SPEC = new Set(["draft", "proposed", "approved", "building"]);
+export const OPEN_SPEC = new Set(["draft", "proposed", "approved", "building"]);
 
 // HIDE_BOOKS is where the browser keeps the books pane's Hide.
 const HIDE_BOOKS = "jam-hide:work-books";
@@ -33,6 +33,16 @@ const storedHide = () => {
 
 type Narrow = "list" | "item" | "books";
 
+// useTreeProjects is the projects the work tree holds: the member's in
+// scope, undefined until the scope has loaded, as the title bar's dot has
+// it, so the two share the tree. A scope that fails gives every project,
+// where the dot shows none.
+export function useTreeProjects(): string[] | undefined {
+  const boot = useBoot();
+  const { data: scope, isPending: scoping } = useScope();
+  return scoping ? undefined : boot.projects.filter((p) => inScope(scope, p));
+}
+
 // WorkTab is the Work tab (/app/user/work, /app/user/work/<key>;
 // member-tabs.md, "The Work tab"): the work tree of the member's projects in
 // scope, the work item pane of the unit the route names, and the books pane
@@ -41,16 +51,11 @@ type Narrow = "list" | "item" | "books";
 // changes shows Books.
 export default function WorkTab() {
   const { key = "" } = useParams();
-  const boot = useBoot();
-  const { data: scope, isPending: scoping } = useScope();
   const { search } = useLocation();
   const navigate = useNavigate();
   const client = useQueryClient();
   const narrow = useMediaQuery("(max-width: 900px)") ?? false;
-  // Until the scope has loaded, no projects (and no tree), as the title
-  // bar's dot has it, so the two share the tree. A scope that fails shows
-  // every project here, where the dot shows none.
-  const projects = scoping ? undefined : boot.projects.filter((p) => inScope(scope, p));
+  const projects = useTreeProjects();
   const [tab, setTab] = useState<Narrow>(key ? "item" : "list");
   // page is the page the item's list of changes picked, for that unit; n
   // counts the picks, so picking the same page again brings the pane back
@@ -134,14 +139,17 @@ function Frame({ narrow, children }: { narrow?: boolean; children: ReactNode }) 
 // changes, or with no open spec to the pages the unit names; the route keeps
 // ?books=all while it's off. pick counts the pages picked, so each pick
 // starts the pane at page. Hide (hide) folds it away, which the browser
-// keeps; on a narrow screen, its tab is how it hides.
-function BooksSide({ unitKey, page, pick, narrow, hidden, hide }: {
-  unitKey: string; page?: string; pick: number; narrow: boolean; hidden: boolean; hide: (h: boolean) => void;
+// keeps; on a narrow screen, its tab is how it hides. In the dock (docked),
+// the panel's × closes it, with no Hide, and the pane keeps Affected pages
+// only itself, the address being its leader's.
+export function BooksSide({ unitKey, page, pick, narrow = false, hidden = false, hide, docked = false }: {
+  unitKey: string; page?: string; pick: number; narrow?: boolean; hidden?: boolean; hide?: (h: boolean) => void; docked?: boolean;
 }) {
   const q = useWork(unitKey);
   const [params, setParams] = useSearchParams();
-  const all = params.get("books") === "all";
-  const setAll = (on: boolean) => setParams((s) => {
+  const [allHere, setAllHere] = useState(false);
+  const all = docked ? allHere : params.get("books") === "all";
+  const setAll = docked ? setAllHere : (on: boolean) => setParams((s) => {
     const next = new URLSearchParams(s);
     if (on) next.set("books", "all");
     else next.delete("books");
@@ -150,7 +158,7 @@ function BooksSide({ unitKey, page, pick, narrow, hidden, hide }: {
   if (hidden) {
     return (
       <section className="wt-col wt-books folded" aria-label="Books">
-        <button type="button" className="btn wt-unfold" onClick={() => hide(false)}>Show books</button>
+        <button type="button" className="btn wt-unfold" onClick={() => hide?.(false)}>Show books</button>
       </section>
     );
   }
@@ -176,7 +184,7 @@ function BooksSide({ unitKey, page, pick, narrow, hidden, hide }: {
         <b>Books</b>
         <Checkbox size="xs" label="Affected pages only" checked={!all} onChange={(e) => setAll(!e.currentTarget.checked)} />
         <span className="sp" />
-        {!narrow && <button type="button" className="btn" onClick={() => hide(true)} title="Hide the books">Hide</button>}
+        {!narrow && hide && <button type="button" className="btn" onClick={() => hide(true)} title="Hide the books">Hide</button>}
       </header>
       <div className="wt-book">{body}</div>
     </section>
