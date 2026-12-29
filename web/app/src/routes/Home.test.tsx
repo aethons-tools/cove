@@ -38,7 +38,7 @@ describe("old Inbox links", () => {
     serve();
     renderApp(boot, "/app/user/rail");
     expect(await screen.findByText("Nothing here.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Back to the inbox" })).toHaveAttribute("href", "/app/user/");
+    expect(screen.getByRole("link", { name: "Back to Comms" })).toHaveAttribute("href", "/app/user/");
   });
   it("with neither, asks for a conversation", async () => {
     serve();

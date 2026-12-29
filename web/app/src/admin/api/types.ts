@@ -33,7 +33,7 @@ export interface Bootstrap {
   name: string; // appui.Principal.DisplayName()
   initial: string;
   roles: string; // "admin" or "member · admin"
-  member: boolean; // a user too: the Inbox tab shows
+  member: boolean; // a user too: the member tabs show
   signOut: boolean; // offer Sign out (/app/auth/logout)
   manual: boolean; // the ? button: /app/manual/ serves the manual
   tabs: NavTab[]; // the title bar's links

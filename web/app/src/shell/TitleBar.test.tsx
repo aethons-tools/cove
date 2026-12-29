@@ -114,17 +114,17 @@ describe("the needs-you dots", () => {
   });
   const dot = (name: string) => within(screen.getByRole("link", { name: new RegExp(`^${name}`) })).queryByRole("img", { name: "Needs you" });
 
-  it("Work has one while a row of the work tree of the scope's projects needs the viewer", async () => {
+  it("Work has one while a row of the work tree of the member's projects in scope needs the viewer", async () => {
     let asked = "";
     server.use(
       http.get("/app/user/api/rail", () => HttpResponse.json({ unreadTotal: 0, me: [me("chn_w", "acme", "work", true)], work: [], agents: [], history: [] })),
-      http.get("/app/user/api/scope", () => HttpResponse.json({ common: true, hidden: ["jam"], projects: ["acme", "cove", "jam"] })),
+      http.get("/app/user/api/scope", () => HttpResponse.json({ common: true, hidden: ["jam"], projects: ["acme", "cove", "jam", "other"] })),
       http.get("/app/user/api/work", ({ request }) => {
         asked = new URL(request.url).search;
         return HttpResponse.json({ units: [unit("ACME-1", "acme", false), unit("COV-2", "cove", true)] });
       }),
     );
-    renderApp(boot);
+    renderApp({ ...boot, projects: ["acme", "cove", "jam"] });
     await waitFor(() => expect(dot("Work")).not.toBeNull());
     expect(asked).toBe("?project=acme&project=cove");
     // A work log needing the viewer is Work's, not Comms'.
@@ -135,9 +135,22 @@ describe("the needs-you dots", () => {
     rail();
     let asked = 0;
     server.use(http.get("/app/user/api/work", () => { asked++; return HttpResponse.json({ units: [unit("ACME-1", "acme", false)] }); }));
-    renderApp(boot);
+    renderApp({ ...boot, projects: ["acme"] });
     await waitFor(() => expect(asked).toBeGreaterThan(0));
     expect(dot("Work")).toBeNull();
+  });
+
+  it("Work asks for no tree before the scope loads", async () => {
+    rail();
+    let asked = 0;
+    server.use(
+      http.get("/app/user/api/scope", () => new Promise<Response>(() => {})),
+      http.get("/app/user/api/work", () => { asked++; return HttpResponse.json({ units: [] }); }),
+    );
+    renderApp({ ...boot, projects: ["acme"] });
+    await screen.findByRole("link", { name: "Work" });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(asked).toBe(0);
   });
 
   it("Comms has one while a conversation of the rail's Me in scope needs the viewer", async () => {

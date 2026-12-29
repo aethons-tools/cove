@@ -116,16 +116,16 @@ export function currentTab(pathname: string): string {
 }
 
 // useWorkNeedsYou reports whether a row of the work tree of projects needs
-// the viewer (GET api/work, as the Work tab reads it; undefined is every
-// project). Its key starts with "work", so a `changed` event refetches it.
-function useWorkNeedsYou(projects: string[] | undefined): boolean {
-  const q = new URLSearchParams((projects ?? []).map((p) => ["project", p])).toString();
+// the viewer (GET api/work, as the Work tab reads it). Until the scope has
+// loaded there are no projects, and none ask for no tree. Its key starts
+// with "work", so a `changed` event refetches it.
+function useWorkNeedsYou(projects: string[]): boolean {
+  const q = new URLSearchParams(projects.map((p) => ["project", p])).toString();
   const { data } = useQuery<WorkTree, ApiError>({
     queryKey: ["work", "tree", q],
-    queryFn: () => apiGet<WorkTree>(q ? `work?${q}` : "work"),
+    queryFn: () => apiGet<WorkTree>(`work?${q}`),
     refetchInterval: POLL_MS,
-    // A scope with no project in it has no tree to ask for.
-    enabled: projects === undefined || projects.length > 0,
+    enabled: projects.length > 0,
   });
   return !!data?.units.some((u) => u.needsYou);
 }
@@ -145,7 +145,7 @@ export function UserTitleBar({ boot }: { boot: Bootstrap }) {
   // Until the scope has loaded (or if it fails), the server's link stands.
   const status = scope ? statusProject(boot.projects, scope) : "";
   const theirs = scope ? boot.projects.filter((p) => inScope(scope, p)) : [];
-  const workDot = useWorkNeedsYou(scope?.projects.filter((p) => inScope(scope, p)));
+  const workDot = useWorkNeedsYou(theirs);
   const commsDot = !!rail && scoped(rail, scope).me.some((r) => r.needsYou && r.kind !== "work");
   // Map and Books open the same project.
   const tabs = boot.tabs.map((t): BarTab => {
