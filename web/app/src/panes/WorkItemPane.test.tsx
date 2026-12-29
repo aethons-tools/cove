@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -41,8 +41,10 @@ function serve(u = unit()) {
   );
 }
 
-const draw = (pane: React.ReactNode) => render(
-  <MantineProvider theme={theme} env="test">
+// draw renders pane; portals stays false, as in Mantine's test env, to
+// render what a pane portals inline.
+const draw = (pane: React.ReactNode, portals = false) => render(
+  <MantineProvider theme={theme} env={portals ? "default" : "test"}>
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <BootContext.Provider value={boot}>
         <MemoryRouter>{pane}</MemoryRouter>
@@ -107,6 +109,43 @@ describe("the work item pane", () => {
     await screen.findByRole("dialog", { name: "Edit ACME-42" });
     await user.keyboard("{Escape}");
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("in mode dialog, leaves Escape to the status menu and the Call in select while they are open", async () => {
+    serve();
+    server.use(http.get("/app/user/api/conversations/:c", () => HttpResponse.json({ ...log, callIn: [{ to: "user:ana", label: "ana", kind: "person" }] })));
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    draw(<WorkItemPane unitKey="ACME-42" mode="dialog" onClose={onClose} />);
+    await user.click(await screen.findByRole("button", { name: "Status: in progress" }));
+    await screen.findByRole("menu");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    expect(onClose).not.toHaveBeenCalled();
+    await user.click(await screen.findByRole("combobox", { name: "Who to call in" }));
+    await screen.findByRole("listbox");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+    expect(onClose).not.toHaveBeenCalled();
+    // With both closed, Escape closes the dialog.
+    await user.click(screen.getByRole("dialog"));
+    await user.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("portals its menus into a node with its look and dark scheme", async () => {
+    serve();
+    const user = userEvent.setup();
+    const { unmount } = draw(<WorkItemPane unitKey="ACME-42" mode="dialog" onClose={() => {}} />, true);
+    await user.click(await screen.findByRole("button", { name: "Status: in progress" }));
+    const menu = await screen.findByRole("menu");
+    const node = menu.closest(".jam-pane");
+    expect(node).toHaveClass("jam-look");
+    expect(node).toHaveAttribute("data-mantine-color-scheme", "dark");
+    expect(node?.parentElement).toBe(document.body);
+    expect(screen.getByRole("dialog")).not.toContainElement(menu);
+    unmount();
+    expect(document.body).not.toContainElement(node as HTMLElement);
   });
 });
 

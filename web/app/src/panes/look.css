@@ -8,11 +8,13 @@
   background: var(--sv-bg); color: var(--sv-text); font-size: 14px; line-height: 1.4;
 }
 /* The status view styles every button so, the Board's too; a pane, whose
-   Mantine buttons keep their own, only its .btn ones. */
-.status-view button, .jam-look .btn {
+   Mantine buttons keep their own, only its .btn ones, in the status view's
+   floating work item dialog too (:where keeps the rule's weight, so
+   .row's still beats it). */
+.status-view button:where(:not(.jam-pane .body *)), .jam-look .btn {
   font: inherit; color: var(--sv-text); background: #2a2731; border: 0; border-radius: 4px; padding: 5px 10px; cursor: pointer; text-decoration: none;
 }
-.status-view button:hover, .jam-look .btn:hover { background: #363240; }
+.status-view button:where(:not(.jam-pane .body *)):hover, .jam-look .btn:hover { background: #363240; }
 .jam-look a { color: #9cc8ff; }
 .jam-look .dim { color: var(--sv-dim); }
 .jam-look .pad { padding: 4px 12px; }
