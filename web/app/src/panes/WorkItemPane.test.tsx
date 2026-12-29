@@ -88,7 +88,7 @@ describe("the work item pane", () => {
     const win = await screen.findByRole("dialog");
     expect(win).toHaveClass("win", "item-win");
     expect(await within(win).findByRole("banner", { name: "Unit of work" })).toHaveTextContent("Fix the flaky login test");
-    expect(within(win).getByRole("link", { name: "Open in Work" })).toHaveAttribute("href", "/app/user/w/ACME-42");
+    expect(within(win).getByRole("link", { name: "Open in Work" })).toHaveAttribute("href", "/app/user/work/ACME-42");
     // The item over the log, in the dialog too.
     expect(within(win).getByRole("separator", { name: "Resize the item" })).toBeInTheDocument();
     await user.click(within(win).getByRole("button", { name: "Close" }));

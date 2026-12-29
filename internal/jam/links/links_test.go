@@ -111,7 +111,7 @@ func unitMap() Map {
 		if key != "COV-1" && key != "COV-485" {
 			return "", false
 		}
-		return "/app/user/w/" + key, true
+		return "/app/user/work/" + key, true
 	}}
 }
 
@@ -141,10 +141,10 @@ func TestOffsetMismatchStaysPlain(t *testing.T) {
 		}
 	}
 	got, links := link(t, resolver(srv), unitMap(), text, at(text, KindTicket, "COV-485"))
-	if want := "Fixed [COV-485](/app/user/w/COV-485) today."; got != want {
+	if want := "Fixed [COV-485](/app/user/work/COV-485) today."; got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
-	if want := []Link{{Start: 6, End: 13, Kind: KindTicket, Key: "COV-485", URL: "/app/user/w/COV-485"}}; fmt.Sprint(links) != fmt.Sprint(want) {
+	if want := []Link{{Start: 6, End: 13, Kind: KindTicket, Key: "COV-485", URL: "/app/user/work/COV-485"}}; fmt.Sprint(links) != fmt.Sprint(want) {
 		t.Fatalf("links %+v, want %+v", links, want)
 	}
 }
@@ -170,7 +170,7 @@ func TestEachKind(t *testing.T) {
 	got, links := link(t, resolver(srv), m, text,
 		at(text, KindTicket, "COV-485"), at(text, KindPR, "acme/lib#813"), at(text, KindPR, "#12"),
 		at(text, KindCode, "internal/jam/wakeon.go:88"), at(text, KindPage, "usage/jam/wake-on.adoc"), at(text, KindSession, "j.editor"))
-	want := "[COV-485](/app/user/w/COV-485) needs [acme/lib#813](https://github.com/acme/lib/pull/813) and [#12](https://github.com/acme/app/pull/12); " +
+	want := "[COV-485](/app/user/work/COV-485) needs [acme/lib#813](https://github.com/acme/lib/pull/813) and [#12](https://github.com/acme/app/pull/12); " +
 		"see [`internal/jam/wakeon.go:88`](https://github.com/acme/app/blob/" + sha + "/internal/jam/wakeon.go#L88), " +
 		"[usage/jam/wake-on.adoc](" + srv.URL + "/architecture/next/usage/jam/wake-on.html) and ask [j.editor](/app/user/s/ses_1)."
 	if got != want {
@@ -197,7 +197,7 @@ func TestUnitTickets(t *testing.T) {
 		"GET /repos/acme/app/issues/7": map[string]any{"html_url": "https://github.com/acme/app/issues/7"},
 		"GET /repos/acme/app/issues/8": map[string]any{"html_url": "https://github.com/acme/app/pull/8", "pull_request": map[string]any{"url": "x"}},
 	})
-	units := map[string]string{"COV-12": "/app/user/w/COV-12", "acme/board#3": "/app/user/w/acme%2Fboard%233"}
+	units := map[string]string{"COV-12": "/app/user/work/COV-12", "acme/board#3": "/app/user/work/acme%2Fboard%233"}
 	m := Map{Repos: acme, Unit: func(key string) (string, bool) { p, ok := units[key]; return p, ok }}
 	if m.Kinds()[KindTicket] == "" {
 		t.Fatalf("kinds %v, want tickets", m.Kinds())
@@ -206,7 +206,7 @@ func TestUnitTickets(t *testing.T) {
 	refs := []Ref{at(text, KindTicket, "COV-12"), at(text, KindTicket, "acme/board#3"), at(text, KindTicket, "COV-99"),
 		at(text, KindTicket, "#7"), at(text, KindPR, "#8")}
 	got, _ := link(t, resolver(srv), m, text, refs...)
-	if want := "[COV-12](/app/user/w/COV-12), [acme/board#3](/app/user/w/acme%2Fboard%233), COV-99, #7 and [#8](https://github.com/acme/app/pull/8)"; got != want {
+	if want := "[COV-12](/app/user/work/COV-12), [acme/board#3](/app/user/work/acme%2Fboard%233), COV-99, #7 and [#8](https://github.com/acme/app/pull/8)"; got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 	for _, h := range f.hits {
@@ -364,9 +364,9 @@ func TestCodeFencesAndSpans(t *testing.T) {
 		{"a fenced block", "x\n```go\nCOV-1\n```\n", "x\n```go\nCOV-1\n```\n"},
 		{"a tilde fence", "~~~\nCOV-1\n~~~", "~~~\nCOV-1\n~~~"},
 		{"an unclosed fence", "```\nCOV-1", "```\nCOV-1"},
-		{"after a fence", "```\nx\n```\nCOV-1", "```\nx\n```\n[COV-1](/app/user/w/COV-1)"},
-		{"a whole code span", "see `COV-1`.", "see [`COV-1`](/app/user/w/COV-1)."},
-		{"a padded code span", "see `` COV-1 ``.", "see [`` COV-1 ``](/app/user/w/COV-1)."},
+		{"after a fence", "```\nx\n```\nCOV-1", "```\nx\n```\n[COV-1](/app/user/work/COV-1)"},
+		{"a whole code span", "see `COV-1`.", "see [`COV-1`](/app/user/work/COV-1)."},
+		{"a padded code span", "see `` COV-1 ``.", "see [`` COV-1 ``](/app/user/work/COV-1)."},
 		{"part of a code span", "see `COV-1 x`.", "see `COV-1 x`."},
 		{"an existing link", "see [COV-1](https://x).", "see [COV-1](https://x)."},
 		{"an existing link's text in a code span", "see [`COV-1`](https://x).", "see [`COV-1`](https://x)."},
@@ -387,7 +387,7 @@ func TestOverlappingReferencesKeepTheFirst(t *testing.T) {
 	_, srv := newFake(t, nil)
 	text := "COV-1 and COV-1"
 	got, links := link(t, resolver(srv), unitMap(), text, Ref{0, 5, KindTicket, "COV-1"}, Ref{0, 5, KindTicket, "COV-1"}, Ref{10, 15, KindTicket, "COV-1"})
-	if got != "[COV-1](/app/user/w/COV-1) and [COV-1](/app/user/w/COV-1)" || len(links) != 2 {
+	if got != "[COV-1](/app/user/work/COV-1) and [COV-1](/app/user/work/COV-1)" || len(links) != 2 {
 		t.Fatalf("got %q %v", got, links)
 	}
 }

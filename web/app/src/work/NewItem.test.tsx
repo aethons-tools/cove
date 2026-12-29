@@ -86,7 +86,7 @@ describe("New item", () => {
     await user.click(await screen.findByRole("option", { name: "ACME-40 Login epic" }));
     await user.click(within(form).getByRole("button", { name: "Create" }));
     await waitFor(() => expect(created).toEqual([{ project: "acme", body: { title: "Retry once", body: "Just once.", labels: ["ci"], parent: "ACME-40" } }]));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/app/user/w/ACME-43"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/app/user/work/ACME-43"));
   });
 
   it("says why a project can't create one", async () => {

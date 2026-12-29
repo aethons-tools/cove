@@ -300,7 +300,7 @@ func TestLinkMapUnits(t *testing.T) {
 	if _, ok := m.Kinds()[links.KindTicket]; !ok {
 		t.Fatalf("kinds %v, want tickets", m.Kinds())
 	}
-	for key, want := range map[string]string{"ACME-1": "/app/user/w/ACME-1", string(f.unit.ID): "/app/user/w/ACME-1", "ACME-9": ""} {
+	for key, want := range map[string]string{"ACME-1": "/app/user/work/ACME-1", string(f.unit.ID): "/app/user/work/ACME-1", "ACME-9": ""} {
 		if got, _ := m.Unit(key); got != want {
 			t.Errorf("unit %s = %q, want %q", key, got, want)
 		}

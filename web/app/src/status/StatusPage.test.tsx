@@ -192,9 +192,9 @@ describe("the status view", () => {
 
   it("shows a unit's owner and lane, opens its page in the Jam app, and names a blocker of another project without a link", async () => {
     const oth1: StatusBlocker = { identifier: "OTH-1", title: "", url: "", state: "in-progress", team: "OTH", satisfied: false, district: "" };
-    const min1: StatusBlocker = { identifier: "MIN-1", title: "Mine", url: "/app/user/w/MIN-1", state: "todo", team: "MIN", satisfied: false, district: "" };
+    const min1: StatusBlocker = { identifier: "MIN-1", title: "Mine", url: "/app/user/work/MIN-1", state: "todo", team: "MIN", satisfied: false, district: "" };
     serve(view({ tickets: [ticket("COV-1", "waiting", {
-      url: "/app/user/w/COV-1", state: "todo", owner: "user:ann", lane: "attended", own: true, blockers: [oth1, min1], waitsOn: ["OTH-1 (in-progress)", "MIN-1 (todo)"],
+      url: "/app/user/work/COV-1", state: "todo", owner: "user:ann", lane: "attended", own: true, blockers: [oth1, min1], waitsOn: ["OTH-1 (in-progress)", "MIN-1 (todo)"],
     })] }));
     const user = userEvent.setup();
     renderStatus();
@@ -203,16 +203,16 @@ describe("the status view", () => {
     const c = screen.getByRole("dialog", { name: "COV-1" });
     expect(within(c).getByText("user:ann")).toBeInTheDocument();
     expect(within(c).getByText("attended")).toBeInTheDocument();
-    expect(within(c).getByRole("link", { name: "Open" })).toHaveAttribute("href", "/app/user/w/COV-1");
+    expect(within(c).getByRole("link", { name: "Open" })).toHaveAttribute("href", "/app/user/work/COV-1");
     expect(within(c).getByText("OTH-1")).toBeInTheDocument();
     expect(within(c).getByText("in-progress")).toBeInTheDocument();
     expect(within(c).queryByRole("link", { name: /OTH-1/ })).toBeNull();
-    expect(within(c).getByRole("link", { name: /MIN-1/ })).toHaveAttribute("href", "/app/user/w/MIN-1");
+    expect(within(c).getByRole("link", { name: /MIN-1/ })).toHaveAttribute("href", "/app/user/work/MIN-1");
   });
 
   it("says a unit with no lane is picked up by nobody, and shows no lane for a tracker-backed ticket", async () => {
     // A tracker-backed ticket is told by its flag, not its URL.
-    serve(view({ tickets: [ticket("COV-1", "plan", { state: "todo", url: "/app/user/w/COV-1", own: true }), ticket("COV-2", "ready", { url: "/app/user/w/COV-2" })] }));
+    serve(view({ tickets: [ticket("COV-1", "plan", { state: "todo", url: "/app/user/work/COV-1", own: true }), ticket("COV-2", "ready", { url: "/app/user/work/COV-2" })] }));
     const user = userEvent.setup();
     renderStatus();
     await screen.findByRole("group", { name: "Jam map" });
