@@ -491,9 +491,9 @@ func TestStatusAPICrossProjectBlocker(t *testing.T) {
 	board.issues = []status.BoardIssue{{
 		Identifier: "COV-1", Role: status.RoleTodo, Lane: status.LaneAutonomous, Owner: "user:alice", Team: "COV", Own: true,
 		Blockers: []status.BoardBlocker{
-			{Identifier: "OTH-1", Title: "Secret", URL: "/app/user/w/OTH-1", State: "in-progress", Team: "OTH", Project: string(other.ID)},
-			{Identifier: "MIN-1", Title: "Mine", URL: "/app/user/w/MIN-1", State: "todo", Team: "MIN", Project: string(mine.ID)},
-			{Identifier: "COV-2", Title: "Own", URL: "/app/user/w/COV-2", State: "done", Team: "COV", Satisfied: true, Project: string(proj.ID)},
+			{Identifier: "OTH-1", Title: "Secret", URL: "/app/user/work/OTH-1", State: "in-progress", Team: "OTH", Project: string(other.ID)},
+			{Identifier: "MIN-1", Title: "Mine", URL: "/app/user/work/MIN-1", State: "todo", Team: "MIN", Project: string(mine.ID)},
+			{Identifier: "COV-2", Title: "Own", URL: "/app/user/work/COV-2", State: "done", Team: "COV", Satisfied: true, Project: string(proj.ID)},
 			{Identifier: "AET-7", Title: "Tracker's", URL: "https://linear.app/x/issue/AET-7", State: "In Review", Team: "AET"},
 		},
 	}}
@@ -512,8 +512,8 @@ func TestStatusAPICrossProjectBlocker(t *testing.T) {
 	}
 	want := []StatusBlocker{
 		{Identifier: "OTH-1", State: "in-progress", Team: "OTH", District: "others"},
-		{Identifier: "MIN-1", Title: "Mine", URL: "/app/user/w/MIN-1", State: "todo", Team: "MIN"},
-		{Identifier: "COV-2", Title: "Own", URL: "/app/user/w/COV-2", State: "done", Team: "COV", Satisfied: true},
+		{Identifier: "MIN-1", Title: "Mine", URL: "/app/user/work/MIN-1", State: "todo", Team: "MIN"},
+		{Identifier: "COV-2", Title: "Own", URL: "/app/user/work/COV-2", State: "done", Team: "COV", Satisfied: true},
 		{Identifier: "AET-7", Title: "Tracker's", URL: "https://linear.app/x/issue/AET-7", State: "In Review", Team: "AET"},
 	}
 	if !reflect.DeepEqual(tk.Blockers, want) {

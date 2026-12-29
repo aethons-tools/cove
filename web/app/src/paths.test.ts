@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { blobPath, boardPath, booksPagePath, booksPath, conversationPath, pageSlug, sameId, sessionPath, statusPath } from "./paths";
+import { blobPath, boardPath, booksPagePath, booksPath, conversationPath, pageSlug, sameId, sessionPath, statusPath, workPath } from "./paths";
 
 describe("links by short id", () => {
   it("links by the short id, else the full id", () => {
@@ -45,5 +45,12 @@ describe("a project's pages", () => {
   it("builds a page-id route", () => {
     expect(booksPagePath("jam", "p7", "COV-1", "n12")).toBe("/app/user/p/jam/books/-/p7?v=COV-1#n12");
     expect(booksPagePath("jam", "p7")).toBe("/app/user/p/jam/books/-/p7");
+  });
+});
+
+describe("workPath", () => {
+  it("is the Work tab with the unit open, a GitHub key one escaped segment", () => {
+    expect(workPath("ACME-42")).toBe("/app/user/work/ACME-42");
+    expect(workPath("acme/web#12")).toBe("/app/user/work/acme%2Fweb%2312");
   });
 });
