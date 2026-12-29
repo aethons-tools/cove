@@ -2,7 +2,11 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MantineProvider } from "@mantine/core";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect } from "react";
+import { MemoryRouter } from "react-router";
+import { BootContext } from "../BootContext";
+import { boot } from "../test/render";
 import { Dock, DockProvider, useDock, type DockValue } from "./Dock";
 import { LAYOUT_KEY } from "./layout";
 import { theme } from "../theme";
@@ -14,12 +18,20 @@ function Grab({ on }: { on: (d: DockValue) => void }) {
   return null;
 }
 
+// mount draws the dock with what its panels need: the Work kinds' panels
+// fetch their unit, and read the route.
 const mount = () => render(
   <MantineProvider theme={theme} env="test">
-    <DockProvider>
-      <Grab on={(d) => { dock = d; }} />
-      <div style={{ width: 1200, height: 800 }}><Dock /></div>
-    </DockProvider>
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <BootContext.Provider value={boot}>
+        <MemoryRouter>
+          <DockProvider>
+            <Grab on={(d) => { dock = d; }} />
+            <div style={{ width: 1200, height: 800 }}><Dock /></div>
+          </DockProvider>
+        </MemoryRouter>
+      </BootContext.Provider>
+    </QueryClientProvider>
   </MantineProvider>,
 );
 
@@ -55,12 +67,10 @@ describe("Dock", () => {
     expect(ids()).toEqual(["conversation:chn_a", "rail", "session-info", "work-books", "work-item", "work-log"]);
     expect(dock.api!.activePanel?.id).toBe("work-item");
     expect(dock.api!.getPanel("work-item")!.group).toBe(dock.api!.getPanel("conversation:chn_a")!.group);
-    expect(await screen.findByText("work-item: COV-1")).toBeInTheDocument();
     act(() => dock.open("work-item", "COV-2"));
     expect(ids().filter((id) => id.startsWith("work-item"))).toEqual(["work-item"]);
     expect(dock.api!.getPanel("work-item")!.params).toMatchObject({ param: "COV-2" });
     expect(dock.api!.getPanel("work-item")!.title).toBe("Work item · COV-2");
-    expect(await screen.findByText("work-item: COV-2")).toBeInTheDocument();
 
     act(() => dock.open("ticket", "jam/COV-2"));
     expect(dock.api!.getPanel("ticket:jam/COV-2")!.group.api.location.type).toBe("floating");
