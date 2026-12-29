@@ -4,6 +4,7 @@ package jam
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -58,6 +59,7 @@ func (s *PostgresStore) TruncateAllForTest(ctx context.Context) error {
 	s.pluginRevs = map[string]PluginRev{}
 	s.ended = map[string]Instance{}
 	s.railOrders = map[ident.ID]map[RailSection][]string{}
+	s.userPrefs = map[ident.ID]map[string]json.RawMessage{}
 	s.appScopes = map[ident.ID]appScope{}
 	s.managers = map[string]ManagerRecord{}
 	s.setup = map[string]map[string]SetupSnapshot{}
