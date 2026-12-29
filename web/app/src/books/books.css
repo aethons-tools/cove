@@ -154,3 +154,8 @@ section.win.book-win .body { padding: 10px 12px; overflow: auto; }
 .books-split .split-bar .grip { flex: 1; height: 4px; border-radius: 2px; background: var(--mantine-color-default-border); }
 .books-split .split-bar .btn { font: inherit; font-size: 12px; padding: 1px 8px; border: 0; border-radius: 4px; background: var(--mantine-color-default-hover); color: inherit; cursor: pointer; }
 .book-details .mantine-Anchor-root[type="button"] { vertical-align: baseline; }
+
+/* The dock's books and page-details panels (member-tabs.md, Panels): each fills its panel. */
+.books-dock { height: 100%; padding: 8px 12px; box-sizing: border-box; }
+.books-dock > .books-view { height: 100%; }
+.books-dock-details { height: 100%; overflow: auto; padding: 8px 12px; box-sizing: border-box; }
