@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/books/anchors"
@@ -20,6 +21,10 @@ import (
 func (h *handler) booksRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /app/user/api/projects/{project}/books", h.apiBooks)
 	mux.HandleFunc("GET /app/user/api/projects/{project}/books/pages/{pageID}", h.apiBookTreePage)
+	// …/books/pages/{pageID}/history, as a pattern ServeMux takes beside
+	// files and aliases: books/pages/{pageID}/history would conflict with
+	// them on the path books/pages/files/history, which no page id makes.
+	mux.HandleFunc("GET /app/user/api/projects/{project}/books/{pages}/{pageID}/{history...}", h.apiBookPageHistory)
 	mux.HandleFunc("GET /app/user/api/projects/{project}/books/{book}/files/{path...}", h.bookFile)
 	mux.HandleFunc("GET /app/user/api/projects/{project}/books/{book}/aliases/{path...}", h.apiBookAlias)
 	mux.HandleFunc("GET /app/user/api/projects/{project}/books/requests/{id}", h.apiBookRequest)
@@ -74,6 +79,56 @@ func (h *handler) apiBooks(w http.ResponseWriter, r *http.Request) {
 	default:
 		notTreeConflict(w)
 	}
+}
+
+// apiBookPageHistory is GET api/projects/{project}/books/pages/{pageID}/history:
+// the applied specs whose changes touched the page (jam.PageHistory).
+func (h *handler) apiBookPageHistory(w http.ResponseWriter, r *http.Request) {
+	if r.PathValue("pages") != "pages" || r.PathValue("history") != "history" {
+		// The pattern also catches GETs of the POST-only requests/{id}/{move}: still 405 there.
+		if r.PathValue("pages") == "requests" && !strings.Contains(r.PathValue("history"), "/") {
+			w.Header().Set("Allow", http.MethodPost)
+			writeAPIError(w, http.StatusMethodNotAllowed, "method_not_allowed", "POST only")
+			return
+		}
+		writeAPIError(w, http.StatusNotFound, "not_found", "no such API route")
+		return
+	}
+	proj, ok := h.booksProject(w, r)
+	if !ok {
+		return
+	}
+	model, ok := h.booksModel(w, r.Context(), proj)
+	switch {
+	case !ok:
+		return
+	case model != books.ModelTree:
+		notTreeRead(w, model, "page")
+		return
+	}
+	page := r.PathValue("pageID")
+	var reqs []books.TreeRequest
+	err := h.d.Trees.ViewTree(r.Context(), string(proj.ID), func(t books.TreeReader) error {
+		if _, err := t.TreePage(r.Context(), string(proj.ID), page); err != nil {
+			return err
+		}
+		var err error
+		reqs, err = t.TreeRequests(r.Context(), string(proj.ID))
+		return err
+	})
+	if err != nil {
+		h.booksFailed(w, proj.Name, "page", err)
+		return
+	}
+	v := BookPageHistory{Specs: []BookPageHistorySpec{}}
+	for _, q := range jam.PageHistory(reqs, page) {
+		s := BookPageHistorySpec{ID: q.ID, Title: q.Title}
+		if !q.Applied.IsZero() {
+			s.Applied = &q.Applied
+		}
+		v.Specs = append(v.Specs, s)
+	}
+	h.writeJSON(w, r, http.StatusOK, v)
 }
 
 // requestTitle is rq's title, read from its request.yml ("" when it doesn't parse).

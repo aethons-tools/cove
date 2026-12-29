@@ -1125,6 +1125,20 @@ type TreeRequestEntry struct {
 	Added []TreePageEntry `json:"added"`
 }
 
+// BookPageHistory is GET …/books/pages/{page}/history: the applied specs
+// whose changes touched the page, newest Applied first (never null).
+type BookPageHistory struct {
+	Specs []BookPageHistorySpec `json:"specs"`
+}
+
+// BookPageHistorySpec is one applied spec in a page's history.
+type BookPageHistorySpec struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	// Applied is when it landed; null for one applied before Jam kept the time.
+	Applied *time.Time `json:"applied" tstype:"string | null,required"`
+}
+
 // TreeBookAlias is GET …/books/{book}/aliases/{path}: the page that had
 // that path in the book, by book_page_aliases (books.md, "Pages without paths").
 type TreeBookAlias struct {
