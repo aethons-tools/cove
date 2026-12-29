@@ -6,18 +6,23 @@ export type Editor = {
   remoteSsh: { id: string; name: string };
   // Whether its Remote-SSH has localServerDownload (download the server here, copy it over).
   localServerDownload: boolean;
+  // Whether its Remote-SSH needs connectionBackend "native" (the local ssh)
+  // to connect: its default ssh2 client can't present a CertificateFile.
+  nativeBackend: boolean;
 };
 
 const VSCODE: Editor = {
   name: "VS Code",
   remoteSsh: { id: "ms-vscode-remote.remote-ssh", name: "Microsoft's Remote - SSH" },
   localServerDownload: true,
+  nativeBackend: false,
 };
 
 const VSCODIUM: Editor = {
   name: "VSCodium",
   remoteSsh: { id: "jeanp413.open-remote-ssh", name: "jeanp413's Open Remote - SSH" },
-  localServerDownload: false,
+  localServerDownload: true,
+  nativeBackend: true,
 };
 
 export const editorFor = (uriScheme: string): Editor => (uriScheme === "vscodium" ? VSCODIUM : VSCODE);
