@@ -27,6 +27,7 @@ func (h *handler) apiRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /app/user/api/scope", h.apiScope)
 	mux.HandleFunc("PUT /app/user/api/scope", h.apiPutScope)
 	mux.HandleFunc("GET /app/user/api/lookup", h.apiLookup)
+	mux.HandleFunc("GET /app/user/w/{key...}", workRedirect)
 	h.conversationRoutes(mux)
 	h.composeRoutes(mux)
 	h.askRoutes(mux)
@@ -40,6 +41,18 @@ func (h *handler) apiRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/app/user/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusNotFound, "not_found", "no such API route")
 	})
+}
+
+// workRedirect sends an old link to a unit's page, /app/user/w/<key>, to the
+// Work tab with that unit open, keeping the query (the architecture book's
+// member-tabs.md, The tabs). The key stays escaped: a GitHub key,
+// owner/repo#<n>, is one segment.
+func workRedirect(w http.ResponseWriter, r *http.Request) {
+	u := "/app/user/work/" + strings.TrimPrefix(r.URL.EscapedPath(), "/app/user/w/")
+	if r.URL.RawQuery != "" {
+		u += "?" + r.URL.RawQuery
+	}
+	http.Redirect(w, r, u, http.StatusPermanentRedirect)
 }
 
 // app serves the Jam app (web/app) for the user area's page paths: webapp,
@@ -68,7 +81,7 @@ func (h *handler) bootstrap(r *http.Request) (Bootstrap, bool) {
 	if !ok {
 		return Bootstrap{}, false
 	}
-	tb := appui.TitlebarFor(r, "inbox")
+	tb := appui.TitlebarFor(r, "comms")
 	b := Bootstrap{
 		Brand: tb.Brand, Roles: tb.Roles, SignOut: tb.SignOut, Manual: tb.Manual, Tabs: []NavTab{},
 		User:       BootUser{ID: string(p.UserID), Name: p.Name, Initial: initial(p.Name)},

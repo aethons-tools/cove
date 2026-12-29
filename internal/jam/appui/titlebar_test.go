@@ -56,9 +56,9 @@ func TestTitlebarTabsAndRoles(t *testing.T) {
 		roles string
 		out   bool
 	}{
-		{"member", appui.Principal{User: u}, []string{"inbox"}, "member", true},
+		{"member", appui.Principal{User: u}, []string{"work", "comms"}, "member", true},
 		{"admin", appui.Principal{Admin: true, Operator: op}, adminKeys, "admin", true},
-		{"both", appui.Principal{User: u, Admin: true, Operator: op}, append([]string{"inbox"}, adminKeys...), "member · admin", true},
+		{"both", appui.Principal{User: u, Admin: true, Operator: op}, append([]string{"work", "comms"}, adminKeys...), "member · admin", true},
 		{"local", appui.Principal{Admin: true, Local: true}, adminKeys, "admin", false},
 	}
 	for _, c := range cases {
@@ -98,28 +98,29 @@ func TestTitlebarBrandFallbackAndEmptyName(t *testing.T) {
 	}
 }
 
-// A member of a project has a Status and a Books tab, opening their first
-// project's status view and Books view; a member of none has neither.
-func TestTitlebarStatusTab(t *testing.T) {
+// A member of a project has Map, Books, Work, and Comms, in that order: Map
+// and Books open their first project's status view and Books view, Work the
+// work tree, and Comms the rail. A member of none has no Map or Books.
+func TestTitlebarMemberTabs(t *testing.T) {
 	tb := titlebarFor(t, appui.Principal{User: &jam.Participant{Name: "Ada", Projects: []string{"my app", "other"}}}, "books")
-	if got := keys(tb); !reflect.DeepEqual(got, []string{"inbox", "status", "books"}) {
-		t.Fatalf("keys = %v", got)
+	want := []appui.Tab{
+		{Key: "map", Label: "Map", Href: "/app/user/p/my%20app/status"},
+		{Key: "books", Label: "Books", Href: "/app/user/p/my%20app/books", Current: true},
+		{Key: "work", Label: "Work", Href: "/app/user/work"},
+		{Key: "comms", Label: "Comms", Href: "/app/user/"},
 	}
-	if href := tb.Tabs[1].Href; href != "/app/user/p/my%20app/status" {
-		t.Errorf("status href = %q", href)
-	}
-	if b := tb.Tabs[2]; b.Label != "Books" || b.Href != "/app/user/p/my%20app/books" || !b.Current {
-		t.Errorf("books tab = %+v", b)
+	if !reflect.DeepEqual(tb.Tabs, want) {
+		t.Fatalf("tabs = %+v", tb.Tabs)
 	}
 	none := titlebarFor(t, appui.Principal{User: &jam.Participant{Name: "Bo"}}, "")
-	if got := keys(none); !reflect.DeepEqual(got, []string{"inbox"}) {
+	if got := keys(none); !reflect.DeepEqual(got, []string{"work", "comms"}) {
 		t.Errorf("a member of no project: keys = %v", got)
 	}
 }
 
-// The Status tab opens the member's first project in their app scope; with
+// The Map tab opens the member's first project in their app scope; with
 // none of theirs in scope, or no scope saved, their first project.
-func TestTitlebarStatusTabFollowsScope(t *testing.T) {
+func TestTitlebarMapTabFollowsScope(t *testing.T) {
 	u := &jam.Participant{UserID: "u1", Name: "Ada", Projects: []string{"alpha", "beta", "gamma"}}
 	scoped := func(hidden ...string) func(ident.ID) jam.AppScope {
 		return func(user ident.ID) jam.AppScope {
@@ -144,10 +145,10 @@ func TestTitlebarStatusTabFollowsScope(t *testing.T) {
 		probe := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got = appui.TitlebarFor(r, "") })
 		r := appui.WithPrincipal(httptest.NewRequest(http.MethodGet, "/app/", nil), appui.Principal{User: u})
 		appui.WithShell(probe, appui.Shell{Scope: c.scope}).ServeHTTP(httptest.NewRecorder(), r)
-		if href := got.Tabs[1].Href; href != "/app/user/p/"+c.want+"/status" {
-			t.Errorf("%s: status href = %q", c.name, href)
+		if href := got.Tabs[0].Href; href != "/app/user/p/"+c.want+"/status" {
+			t.Errorf("%s: map href = %q", c.name, href)
 		}
-		if href := got.Tabs[2].Href; href != "/app/user/p/"+c.want+"/books" {
+		if href := got.Tabs[1].Href; href != "/app/user/p/"+c.want+"/books" {
 			t.Errorf("%s: books href = %q", c.name, href)
 		}
 	}
