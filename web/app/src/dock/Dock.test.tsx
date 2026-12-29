@@ -55,6 +55,12 @@ describe("Dock", () => {
     expect(ids()).toEqual(["conversation:chn_a", "rail", "session-info", "work-books", "work-item", "work-log"]);
     expect(dock.api!.activePanel?.id).toBe("work-item");
     expect(dock.api!.getPanel("work-item")!.group).toBe(dock.api!.getPanel("conversation:chn_a")!.group);
+    expect(await screen.findByText("work-item: COV-1")).toBeInTheDocument();
+    act(() => dock.open("work-item", "COV-2"));
+    expect(ids().filter((id) => id.startsWith("work-item"))).toEqual(["work-item"]);
+    expect(dock.api!.getPanel("work-item")!.params).toMatchObject({ param: "COV-2" });
+    expect(dock.api!.getPanel("work-item")!.title).toBe("Work item · COV-2");
+    expect(await screen.findByText("work-item: COV-2")).toBeInTheDocument();
 
     act(() => dock.open("ticket", "jam/COV-2"));
     expect(dock.api!.getPanel("ticket:jam/COV-2")!.group.api.location.type).toBe("floating");
@@ -84,6 +90,18 @@ describe("Dock", () => {
     await user.click(within(rail.element).getByRole("button", { name: "Open a panel" }));
     await user.click(await screen.findByRole("menuitem", { name: "Work log" }));
     expect(dock.api!.getPanel("work-log")!.group).toBe(rail);
+  });
+
+  it("lists in + what's closed when it opens, in any group", async () => {
+    const user = userEvent.setup();
+    mount();
+    await waitFor(() => expect(dock.api).not.toBeNull());
+    const rail = dock.api!.getPanel("rail")!.group;
+    act(() => dock.api!.getPanel("session-info")!.api.close());
+    act(() => dock.open("work-item", "COV-1"));
+    await user.click(within(rail.element).getByRole("button", { name: "Open a panel" }));
+    expect(await screen.findByRole("menuitem", { name: "Session info" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Work log" })).toBeNull();
   });
 
   it("floats a group and docks it back", async () => {

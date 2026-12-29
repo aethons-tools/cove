@@ -14,8 +14,9 @@ import { KINDS, PANELS, panelId, parsePanelId, SESSION_TABS, type Kind } from ".
 // area's main on a wide screen, built on dockview. DockProvider holds it,
 // Dock draws it, and useDock opens its panels. Nothing mounts it yet.
 
-// Params are what a panel's dockview params hold: its param, and the
-// location a books or map panel shows (DockRoute's PanelRef.at).
+// Params are what a panel's dockview params hold: its param (a single-panel
+// kind's too: work-item's key), and the location a books or map panel shows
+// (DockRoute's PanelRef.at).
 interface Params { param?: string; at?: string }
 
 export interface OpenOptions {
@@ -120,14 +121,19 @@ export function DockProvider({ children }: { children: ReactNode }) {
     const id = panelId(kind, param);
     const have = api.getPanel(id);
     if (have) {
+      // A single-panel kind with a param (work-item) shows the last one.
       const params = (have.params ?? {}) as Params;
-      if (opts.at && params.at !== opts.at) have.api.updateParameters({ ...params, at: opts.at });
+      const next: Params = { ...params, ...(param ? { param } : {}), ...(opts.at ? { at: opts.at } : {}) };
+      if (next.param !== params.param || next.at !== params.at) {
+        have.api.updateParameters(next);
+        have.api.setTitle(titleOf(kind, next.param));
+      }
       have.api.setActive();
       return;
     }
     follow.current = reopened(follow.current, kind);
-    const params: Params = { param: def.param ? param : undefined, at: opts.at };
-    api.addPanel({ id, component: kind, title: titleOf(kind, params.param), params, ...where(api, follow.current, kind, opts.group) } as AddPanelOptions);
+    const params: Params = { param, at: opts.at };
+    api.addPanel({ id, component: kind, title: titleOf(kind, param), params, ...where(api, follow.current, kind, opts.group) } as AddPanelOptions);
     follow.current = activated(follow.current, id);
     for (const k of opensWith(follow.current, kind)) {
       if (api.getPanel(k)) continue;
@@ -219,8 +225,6 @@ export function Dock() {
 // that isn't open in this group, and ⧉ floats the group, or docks a
 // floating one back in the main group.
 function GroupActions({ group, containerApi }: IDockviewHeaderActionsProps) {
-  const d = useContext(DockContext);
-  const closed = KINDS.filter((k) => !PANELS[k].param && !containerApi.getPanel(k));
   const floating = group.api.location.type === "floating";
   const toggleFloat = () => {
     if (!floating) {
@@ -234,12 +238,10 @@ function GroupActions({ group, containerApi }: IDockviewHeaderActionsProps) {
     <div className="jam-dock-actions">
       <Menu position="bottom-end" withinPortal>
         <Menu.Target>
-          <ActionIcon variant="subtle" size="sm" aria-label="Open a panel" disabled={closed.length === 0}>+</ActionIcon>
+          <ActionIcon variant="subtle" size="sm" aria-label="Open a panel">+</ActionIcon>
         </Menu.Target>
         <Menu.Dropdown>
-          {closed.map((k) => (
-            <Menu.Item key={k} onClick={() => d?.open(k, undefined, { group })}>{PANELS[k].title}</Menu.Item>
-          ))}
+          <Closed group={group} containerApi={containerApi} />
         </Menu.Dropdown>
       </Menu>
       <Tooltip label={floating ? "Dock" : "Float"}>
@@ -247,4 +249,16 @@ function GroupActions({ group, containerApi }: IDockviewHeaderActionsProps) {
       </Tooltip>
     </div>
   );
+}
+
+// Closed is the + menu's items, worked out as it opens: dockview redraws a
+// header only when its own group changes, and a panel opens or closes in
+// any group.
+function Closed({ group, containerApi }: Pick<IDockviewHeaderActionsProps, "group" | "containerApi">) {
+  const d = useContext(DockContext);
+  const closed = KINDS.filter((k) => !PANELS[k].param && !containerApi.getPanel(k));
+  if (closed.length === 0) return <Menu.Label>Every panel is open</Menu.Label>;
+  return closed.map((k) => (
+    <Menu.Item key={k} onClick={() => d?.open(k, undefined, { group })}>{PANELS[k].title}</Menu.Item>
+  ));
 }

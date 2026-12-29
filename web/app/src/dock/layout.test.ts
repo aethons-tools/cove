@@ -35,6 +35,12 @@ describe("the saved layout", () => {
     expect(localStorage.getItem("jam-pane:last")).toBe("kept");
   });
 
+  it("resets without throwing when storage refuses", () => {
+    const remove = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => { throw new Error("denied"); });
+    expect(() => resetLayout()).not.toThrow();
+    remove.mockRestore();
+  });
+
   it("saves at most once every 500 ms", () => {
     vi.useFakeTimers();
     let n = 0;

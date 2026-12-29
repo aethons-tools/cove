@@ -32,7 +32,9 @@ export function saveLayout(layout: SerializedDockview): void {
 
 // resetLayout removes the saved layout.
 export function resetLayout(): void {
-  localStorage.removeItem(LAYOUT_KEY);
+  try {
+    localStorage.removeItem(LAYOUT_KEY);
+  } catch { /* no storage: nothing saved */ }
 }
 
 // Saver saves get() at most once every ms: schedule asks for a save, which
