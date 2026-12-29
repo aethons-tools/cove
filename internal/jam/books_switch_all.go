@@ -8,12 +8,13 @@ import (
 )
 
 // SwitchRemaining moves every project still on the marks model onto block
-// trees, as Jam starts (books.md, "The block model"). A project with no book
-// set is skipped, and one already on trees has its nav entries given ids
-// (giveNavIDs) and its map's globs turned into ids (mapGlobsToIDs). A conversion that fails is logged and left on marks,
-// read-only; the loop goes on. It returns an error only
-// when ctx is done, and logs no project's failure that ctx's end caused. Switch takes each
-// project's books lock and publishes the books signal itself.
+// trees, as Jam starts (books.md, "The block model"). A project with no
+// book set is skipped, and one already on trees has its nav entries given
+// ids (giveNavIDs) and its map's globs turned into ids (mapGlobsToIDs). A
+// conversion that fails is logged and left on marks, read-only; the loop
+// goes on. It returns an error only when ctx is done, and logs no project's
+// failure that ctx's end caused. Switch takes each project's books lock and
+// publishes the books signal itself.
 func (s *BooksSwitch) SwitchRemaining(ctx context.Context) error {
 	for _, name := range s.Store.ListProjects() {
 		if err := ctx.Err(); err != nil {

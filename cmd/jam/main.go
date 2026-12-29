@@ -2315,23 +2315,26 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// project, from the paths 0053_books_pages_without_paths.sql kept
 	// (books.md, "Pages without paths"). A project that fails keeps its
 	// paths and is tried again at the next start. SIGINT/SIGTERM stops the
-	// move.
-	moveCtx, stopMove := shutdownContext()
-	if moved, err := bookStore.MoveRemovePageBases(moveCtx); err != nil {
-		log.Error("books: moving remove-page bases off page paths", "error", err.Error())
-	} else if len(moved) > 0 {
-		log.Info("books: moved remove-page bases off page paths", "projects", moved)
-	}
-	stopMove()
+	// move, and serve with it.
+	startStep(func(ctx context.Context) {
+		switch moved, err := bookStore.MoveRemovePageBases(ctx); {
+		case err != nil && ctx.Err() != nil:
+			log.Warn("books: moving remove-page bases off page paths stopped", "error", err.Error())
+		case err != nil:
+			log.Error("books: moving remove-page bases off page paths", "error", err.Error())
+		case len(moved) > 0:
+			log.Info("books: moved remove-page bases off page paths", "projects", moved)
+		}
+	}, startStepDieWait, dieBySignal)
 	booksSwitch := &jam.BooksSwitch{Store: st, Books: bookStore, Trees: bookStore, Locks: booksLocks, Bus: signalBus, Log: log}
 	// Every project still on marks moves to block trees now. A project
 	// whose conversion fails stays read-only (logged); that never stops Jam.
-	// SIGINT/SIGTERM stops the loop.
-	switchCtx, stopSwitch := shutdownContext()
-	if err := booksSwitch.SwitchRemaining(switchCtx); err != nil {
-		log.Error("books switch at start", "error", err.Error())
-	}
-	stopSwitch()
+	// SIGINT/SIGTERM stops the loop, and serve with it.
+	startStep(func(ctx context.Context) {
+		if err := booksSwitch.SwitchRemaining(ctx); err != nil {
+			log.Warn("books switch at start stopped", "error", err.Error())
+		}
+	}, startStepDieWait, dieBySignal)
 	bookSettings := &jam.BookSettings{Trees: bookStore, Locks: booksLocks, Bus: signalBus}
 	booksMap := jam.NewBooksMap(st, bookStore, signalBus, booksLocks, log)
 	booksMap.Trees = bookStore
