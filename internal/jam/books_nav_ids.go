@@ -38,16 +38,23 @@ func giveNavIDs(ctx context.Context, trees books.TreeStore, project string) (int
 }
 
 // navIDs gives project's nav entries their ids, and turns its map's globs
-// into ids (mapGlobsToIDs), under its books lock, at start.
+// into ids (mapGlobsToIDs), under its books lock, at start. It logs no
+// failure that ctx's end caused.
 func (s *BooksSwitch) navIDs(ctx context.Context, name, project string) {
 	unlock, err := s.Locks.Lock(ctx, project)
 	if err != nil {
+		if ctx.Err() != nil {
+			return
+		}
 		s.log().Error("books nav ids at start: taking the books lock failed", "project", name, "error", err.Error())
 		return
 	}
 	defer unlock()
 	n, err := giveNavIDs(ctx, s.Trees, project)
 	if err != nil {
+		if ctx.Err() != nil {
+			return
+		}
 		s.log().Error("books nav ids at start failed", "project", name, "error", err.Error())
 		return
 	}
@@ -55,6 +62,8 @@ func (s *BooksSwitch) navIDs(ctx context.Context, name, project string) {
 		s.log().Info("books nav entries given ids", "project", name, "books", n)
 	}
 	switch changed, err := mapGlobsToIDs(ctx, s.Trees, s.Books, project); {
+	case err != nil && ctx.Err() != nil:
+		// Stopped: SwitchRemaining returns ctx's error.
 	case err != nil:
 		s.log().Error("books map globs to ids at start failed", "project", name, "error", err.Error())
 	case changed:

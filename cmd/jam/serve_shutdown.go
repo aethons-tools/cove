@@ -15,6 +15,10 @@ import (
 // builds to stop before it exits.
 const buildShutdownWait = 15 * time.Second
 
+// startStepDieWait is how long a start step a signal stopped (startStep)
+// leaves serve's handler to stop the builds and end the process.
+const startStepDieWait = buildShutdownWait + 5*time.Second
+
 // shutdownSignals delivers SIGTERM and SIGINT, which serve handles
 // (stopBuildsOnSignal). A SIGINT ignored when serve started (a shell's
 // background job) stays ignored.
@@ -34,10 +38,34 @@ func shutdownSignalSet() []os.Signal {
 	return sigs
 }
 
-// shutdownContext is a context that the shutdown signals cancel, for a long
-// step of serve's start; stop releases it.
-func shutdownContext() (ctx context.Context, stop context.CancelFunc) {
-	return signal.NotifyContext(context.Background(), shutdownSignalSet()...)
+// startStep runs step, a long step of serve's start, under a context the
+// shutdown signals cancel. A signal stops serve, not just the step: once
+// step returns, startStep waits up to wait for serve's handler
+// (stopBuildsOnSignal), which takes the same signal, to end the process,
+// then calls die with the signal itself (dieBySignal in serve).
+func startStep(step func(ctx context.Context), wait time.Duration, die func(os.Signal)) {
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, shutdownSignalSet()...)
+	ctx, cancel := context.WithCancel(context.Background())
+	var sig os.Signal
+	watched := make(chan struct{})
+	go func() {
+		defer close(watched)
+		select {
+		case sig = <-sigs:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	step(ctx)
+	cancel()
+	<-watched
+	signal.Stop(sigs)
+	if sig == nil {
+		return
+	}
+	time.Sleep(wait)
+	die(sig)
 }
 
 // stopBuildsOnSignal waits for a shutdown signal, then cancels the kit draft

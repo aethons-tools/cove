@@ -240,12 +240,13 @@ func TestSwitchRemainingGivesNavIDs(t *testing.T) {
 }
 
 // cancellingTrees is a TreeStore that cancels the run's context, then fails
-// with its error, in Model for the projects in model and in SwitchToTree for
-// those in switches: a signal arriving mid-loop.
+// with its error, in Model for the projects in model, in SwitchToTree for
+// those in switches and in ViewTree for those in view: a signal arriving
+// mid-loop.
 type cancellingTrees struct {
 	books.TreeStore
-	cancel          context.CancelFunc
-	model, switches map[string]bool
+	cancel                context.CancelFunc
+	model, switches, view map[string]bool
 }
 
 func (c cancellingTrees) Model(ctx context.Context, project string) (string, error) {
@@ -264,18 +265,44 @@ func (c cancellingTrees) SwitchToTree(ctx context.Context, project string, bs []
 	return c.TreeStore.SwitchToTree(ctx, project, bs, pages, files, requests, aliases)
 }
 
+func (c cancellingTrees) ViewTree(ctx context.Context, project string, read func(books.TreeReader) error) error {
+	if c.view[project] {
+		c.cancel()
+		return ctx.Err()
+	}
+	return c.TreeStore.ViewTree(ctx, project, read)
+}
+
 // A cancelled run logs no project as failed: it only returns ctx's error.
+// In "map" the signal comes as a marks project's switch turns its map's
+// globs into ids; in "tree" as a project already on trees has its map's
+// globs turned into ids.
 func TestSwitchRemainingLogsNoFailureWhenCancelled(t *testing.T) {
-	for _, where := range []string{"model", "switch"} {
+	for _, where := range []string{"model", "switch", "map", "tree"} {
 		t.Run(where, func(t *testing.T) {
 			f := newSwitchFixture(t, switchReq)
+			id := string(f.project.ID)
+			if where == "tree" {
+				if _, err := f.sw.Switch(context.Background(), "acme", true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if where == "map" || where == "tree" {
+				yml := "title: T\ndistricts:\n  - {id: a, name: A, at: [0, 0], size: [1, 1], pages: ['*', '*/*']}\n"
+				if _, err := f.books.SetMap(context.Background(), id, []byte(yml), 0); err != nil {
+					t.Fatal(err)
+				}
+			}
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			c := cancellingTrees{TreeStore: f.books, cancel: cancel}
-			if where == "model" {
-				c.model = map[string]bool{string(f.project.ID): true}
-			} else {
-				c.switches = map[string]bool{string(f.project.ID): true}
+			switch where {
+			case "model":
+				c.model = map[string]bool{id: true}
+			case "switch":
+				c.switches = map[string]bool{id: true}
+			default:
+				c.view = map[string]bool{id: true}
 			}
 			f.sw.Trees = c
 			var logs bytes.Buffer
