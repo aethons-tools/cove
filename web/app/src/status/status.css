@@ -51,3 +51,8 @@
 .model-map .pulse { transform-box: fill-box; transform-origin: center; animation: model-pulse 1.6s ease-in-out infinite; }
 @keyframes model-pulse { 50% { transform: scale(1.25); } }
 @media (prefers-reduced-motion: reduce) { .model-map .pulse { animation: none; } }
+/* The status view's panels in the dock (dock.tsx): each fills its panel. */
+.status-view.docked { height: 100%; }
+.status-view.docked .hud { flex: 1; width: auto; border: 0; }
+.status-view.docked .board { padding-right: 16px; }
+.jam-look .win.docked { position: static; height: 100%; min-width: 0; max-width: none; max-height: none; border: 0; border-radius: 0; box-shadow: none; background: var(--sv-panel); }

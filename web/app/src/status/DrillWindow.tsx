@@ -17,13 +17,25 @@ export function pagesOf(tickets: StatusTicket[]): StatusPage[] {
   return [...seen.values()];
 }
 
+type Props = { d: StatusDistrict; tickets: StatusTicket[]; onTicket: (t: StatusTicket) => void };
+
 // DrillWindow is a district's window: its tickets by status, and the book
 // pages they touch.
-export function DrillWindow({ d, tickets, onTicket, onClose }: { d: StatusDistrict; tickets: StatusTicket[]; onTicket: (t: StatusTicket) => void; onClose: () => void }) {
+export function DrillWindow({ onClose, ...props }: Props & { onClose: () => void }) {
+  return (
+    <FloatWindow title={props.d.name} at={{ x: 310, y: 120 }} onClose={onClose}>
+      <DistrictBody {...props} />
+    </FloatWindow>
+  );
+}
+
+// DistrictBody is what a district's window shows, in its floating window or
+// its panel in the dock.
+export function DistrictBody({ d, tickets, onTicket }: Props) {
   const mine = tickets.filter((t) => t.district === d.id);
   const pages = pagesOf(mine);
   return (
-    <FloatWindow title={d.name} at={{ x: 310, y: 120 }} onClose={onClose}>
+    <>
       {mine.length === 0 && <i className="dim">No work here.</i>}
       {URGENT.map((st) => {
         const s = mine.filter((t) => statusOf(t) === st);
@@ -43,6 +55,6 @@ export function DrillWindow({ d, tickets, onTicket, onClose }: { d: StatusDistri
       {pages.length > 0
         ? <ul className="pages">{pages.map((p) => <li key={p.id}><PageLink p={p} /></li>)}</ul>
         : <i className="dim">none</i>}
-    </FloatWindow>
+    </>
   );
 }

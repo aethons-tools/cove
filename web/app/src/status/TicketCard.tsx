@@ -14,14 +14,26 @@ const at = () => ({ x: Math.max(320, window.innerWidth - 320 - 460), y: 120 });
 // way to its page (or its tracker's, before its project's cutover) and (when
 // there is an editor, onAsk) to the editor. The view offers no action on a
 // blocker.
-export function TicketCard({ t, district, onAsk, onClose }: { t: StatusTicket; district: string; onAsk?: (t: StatusTicket) => void; onClose: () => void }) {
+export function TicketCard({ onClose, ...props }: TicketProps & { onClose: () => void }) {
+  return (
+    <FloatWindow title={props.t.identifier} at={at()} onClose={onClose}>
+      <TicketBody {...props} />
+    </FloatWindow>
+  );
+}
+
+type TicketProps = { t: StatusTicket; district: string; onAsk?: (t: StatusTicket) => void };
+
+// TicketBody is what a ticket's card shows, in its floating window or its
+// panel in the dock.
+export function TicketBody({ t, district, onAsk }: TicketProps) {
   const st = statusOf(t);
   // A done ticket waits on nothing, whatever its blockers' states.
   const open = st === "done" ? [] : t.blockers.filter((b) => !b.satisfied);
   // The other reasons: those that name no blocker drawn below.
   const reasons = t.waitsOn.filter((w) => !open.some((b) => w.startsWith(`${b.identifier} `)));
   return (
-    <FloatWindow title={t.identifier} at={at()} onClose={onClose}>
+    <>
       <div className="ttl">{t.title}</div>
       <span className="chip" style={{ borderColor: STATUS[st].color }}>{STATUS[st].meter}</span>
       <span className="chip">{t.state}</span> <span className="chip">{district}</span>
@@ -57,7 +69,7 @@ export function TicketCard({ t, district, onAsk, onClose }: { t: StatusTicket; d
         {t.url && <OpenLink url={t.url} className="btn" />}
         {onAsk && <button type="button" onClick={() => onAsk(t)}>Ask the editor</button>}
       </div>
-    </FloatWindow>
+    </>
   );
 }
 
@@ -73,11 +85,20 @@ function BlockerLine({ b }: { b: StatusBlocker }) {
 
 // BlockerCard is an outside blocker's card: what it is, its state, and the
 // tickets it blocks.
-export function BlockerCard({ b, district, blocks, onTicket, onClose }: {
-  b: StatusBlocker; district: string; blocks: StatusTicket[]; onTicket: (t: StatusTicket) => void; onClose: () => void;
-}) {
+export function BlockerCard({ onClose, ...props }: BlockerProps & { onClose: () => void }) {
   return (
-    <FloatWindow title={b.identifier} at={at()} onClose={onClose}>
+    <FloatWindow title={props.b.identifier} at={at()} onClose={onClose}>
+      <BlockerBody {...props} />
+    </FloatWindow>
+  );
+}
+
+type BlockerProps = { b: StatusBlocker; district: string; blocks: StatusTicket[]; onTicket: (t: StatusTicket) => void };
+
+// BlockerBody is what an outside blocker's card shows.
+export function BlockerBody({ b, district, blocks, onTicket }: BlockerProps) {
+  return (
+    <>
       <div className="ttl">{b.title || b.identifier}</div>
       <span className="chip" style={{ borderColor: BLOCKER_COLOR }}>Blocker</span>
       <span className="chip">{b.state}</span> <span className="chip">{district}</span>
@@ -88,7 +109,7 @@ export function BlockerCard({ b, district, blocks, onTicket, onClose }: {
         </button>
       ))}
       {b.url && <div className="acts"><OpenLink url={b.url} className="btn" /></div>}
-    </FloatWindow>
+    </>
   );
 }
 
