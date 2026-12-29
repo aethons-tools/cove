@@ -56,3 +56,12 @@
 .status-view.docked .hud { flex: 1; width: auto; border: 0; }
 .status-view.docked .board { padding-right: 16px; }
 .jam-look .win.docked { position: static; height: 100%; min-width: 0; max-width: none; max-height: none; border: 0; border-radius: 0; box-shadow: none; background: var(--sv-panel); }
+/* The map editor (MapEditor.tsx): the map's YAML in a monospace text area. */
+.status-view .win.map-editor { width: 560px; max-width: calc(100vw - 16px); }
+.status-view .win.map-editor .body { display: flex; flex-direction: column; gap: 8px; }
+.status-view .win.map-editor textarea {
+  min-height: 320px; resize: vertical; font: 13px/1.45 var(--mantine-font-family-monospace); color: var(--sv-text);
+  background: var(--sv-bg); border: 1px solid var(--sv-line); border-radius: 4px; padding: 8px; tab-size: 2;
+}
+.status-view .win.map-editor .err ul { margin: 4px 0 0; padding-left: 18px; list-style: disc; }
+.status-view .win.map-editor .acts { margin-top: 0; }

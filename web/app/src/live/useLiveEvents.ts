@@ -32,7 +32,11 @@ export function useLiveEvents(): void {
       void client.invalidateQueries({ queryKey: ["status"] });
       void client.invalidateQueries({ queryKey: ["scope"] });
     };
-    const books = () => void client.invalidateQueries({ queryKey: ["books"] });
+    // The status view draws the project's map, which is in its books.
+    const books = () => {
+      void client.invalidateQueries({ queryKey: ["books"] });
+      void client.invalidateQueries({ queryKey: ["status"] });
+    };
     // Signals sent while the stream was down are lost, so each reconnect
     // (every open after the first) catches up.
     let opened = false;

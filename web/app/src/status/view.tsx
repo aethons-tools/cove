@@ -1,6 +1,6 @@
 import { Loader } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 import { apiGet, POLL_MS, type ApiError } from "../api/client";
 import type { StatusDistrict, StatusTicket, StatusView } from "../api/types";
@@ -12,6 +12,7 @@ import { useRail } from "../rail/useRail";
 import { AgentChats, editorOf, standingAgents } from "./AgentChats";
 import { BoardView } from "./BoardView";
 import { layoutDistricts, UNPLACED } from "./iso";
+import { MapEditor } from "./MapEditor";
 import type { Marker } from "./map";
 import { useMapState, type MapStore, type Open } from "./mapState";
 import { ModelMap } from "./model/ModelMap";
@@ -150,10 +151,13 @@ export function useView(v: StatusView, store: MapStore, windows: Windows) {
 }
 
 // TopBar is the view's top bar: the map's title, the Map | Board switch, a
-// meter per status, and Books.
+// meter per status, Books, and, for the project's approvers, Edit map (Create
+// map when it has none), which opens the map editor over the map.
 export function TopBar({ x }: { x: View }) {
   const { v, s, tickets } = x;
+  const [editing, setEditing] = useState(false);
   return (
+    <>
     <header className="topbar" aria-label="Status">
       <div className="title"><b>{v.map?.title || v.project}</b><small>status · {v.project}</small></div>
       <div className="switch" role="group" aria-label="View">
@@ -170,8 +174,11 @@ export function TopBar({ x }: { x: View }) {
         ))}
       </div>
       <div className="sp" />
+      {v.canEditMap && <button type="button" onClick={() => setEditing(true)}>{v.mapMissing ? "Create map" : "Edit map"}</button>}
       <Link className="btn" to={booksPath(v.project)}>Books</Link>
     </header>
+    {editing && <MapEditor project={v.project} onClose={() => setEditing(false)} />}
+    </>
   );
 }
 
