@@ -168,6 +168,15 @@ func TestPlanRequisitionerRefusals(t *testing.T) {
 		{name: "a tracker connection", edit: func(f map[string]string) {
 			f["projects/donuts/project.yml"] = block(head + "  connection: linear-don\n")
 		}, want: "projects/donuts/project.yml: requisitioner.connection" + removeTracker},
+		{name: "a linear tracker with secrets", edit: func(f map[string]string) {
+			f["projects/donuts/project.yml"] = block(head + "  linear: {team: DON, secrets: {api-key: linear-don-bot}}\n")
+		}, want: "projects/donuts/project.yml: requisitioner.linear" + removeTracker},
+		{name: "a github tracker with secrets", edit: func(f map[string]string) {
+			f["projects/donuts/project.yml"] = block(head + "  github: {repo: acme/donuts, secrets: {token: gh-don-bot}}\n")
+		}, want: "projects/donuts/project.yml: requisitioner.github" + removeTracker},
+		{name: "a gitlab tracker with secrets", edit: func(f map[string]string) {
+			f["projects/donuts/project.yml"] = block(head + "  gitlab: {project: acme/donuts, secrets: {token: gl-don-bot}}\n")
+		}, want: "projects/donuts/project.yml: requisitioner.gitlab" + removeTracker},
 		{name: "a tracker with no key prefix", edit: func(f map[string]string) {
 			f["projects/donuts/project.yml"] = "kind: project\nversion: 1\nrequisitioner:\n" + head + "  linear: {team: DON}\n"
 		}, want: "projects/donuts/project.yml: requisitioner.linear" + removeTracker},
@@ -201,6 +210,9 @@ func TestPlanRequisitionerRefusals(t *testing.T) {
 			p := planWith(t, st, treeOf(t, files), env)
 			if !slices.ContainsFunc(p.Refusals, func(r string) bool { return strings.HasPrefix(r, tc.want) }) {
 				t.Fatalf("missing %q in %v", tc.want, p.Refusals)
+			}
+			if slices.ContainsFunc(p.Refusals, func(r string) bool { return strings.Contains(r, "unknown field") }) {
+				t.Fatalf("unknown-field refusal in %v", p.Refusals)
 			}
 		})
 	}

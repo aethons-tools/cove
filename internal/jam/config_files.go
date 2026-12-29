@@ -858,6 +858,27 @@ func (r RequisitionerFile) trackerField() string {
 	return ""
 }
 
+// UnmarshalYAML reads a tracker block leniently: Jam reads it only to
+// refuse it, so a field the block no longer has (such as secrets) gets that
+// refusal, not an unknown-field error. The same holds for GitHubBlock and
+// GitLabBlock.
+func (b *LinearBlock) UnmarshalYAML(n *yaml.Node) error {
+	type plain LinearBlock
+	return n.Decode((*plain)(b))
+}
+
+// UnmarshalYAML reads the block leniently, as LinearBlock's does.
+func (b *GitHubBlock) UnmarshalYAML(n *yaml.Node) error {
+	type plain GitHubBlock
+	return n.Decode((*plain)(b))
+}
+
+// UnmarshalYAML reads the block leniently, as LinearBlock's does.
+func (b *GitLabBlock) UnmarshalYAML(n *yaml.Node) error {
+	type plain GitLabBlock
+	return n.Decode((*plain)(b))
+}
+
 // normalize checks the block's own rules (the cross-object ones are the
 // config plan's) and puts it in canonical form: the poll interval
 // canonical, the gitlab url trimmed. A block that names a tracker is

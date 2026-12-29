@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"syscall"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -154,15 +155,20 @@ func readLocalFiles(tool string, ops []requestEditOp) ([]requestEditOp, error) {
 }
 
 // readLocalFile reads the regular file at the absolute path, refusing one
-// over tree.MaxFileSize before reading it. It checks the file before opening
-// it, so a FIFO or a device doesn't hang the tool. A relative path would
-// resolve against the MCP server's working directory, not the session's
-// shell, so it is refused.
+// over tree.MaxFileSize before reading it. It opens the file non-blocking and
+// checks what it opened, so a FIFO or a device, even one swapped in for the
+// file, doesn't hang the tool. A relative path would resolve against the MCP
+// server's working directory, not the session's shell, so it is refused.
 func readLocalFile(path string) ([]byte, error) {
 	if !filepath.IsAbs(path) {
 		return nil, fmt.Errorf("localPath %s: not an absolute path", path)
 	}
-	st, err := os.Stat(path)
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, fmt.Errorf("localPath %s: %w", path, err)
+	}
+	defer f.Close()
+	st, err := f.Stat()
 	if err != nil {
 		return nil, fmt.Errorf("localPath %s: %w", path, err)
 	}
@@ -172,11 +178,6 @@ func readLocalFile(path string) ([]byte, error) {
 	if st.Size() > tree.MaxFileSize {
 		return nil, fmt.Errorf("localPath %s: the file is over %d MiB", path, tree.MaxFileSize>>20)
 	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, fmt.Errorf("localPath %s: %w", path, err)
-	}
-	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, tree.MaxFileSize+1))
 	if err != nil {
 		return nil, fmt.Errorf("localPath %s: %w", path, err)

@@ -425,7 +425,8 @@ func editedList[T comparable](cur []T, whole *[]T, add, remove []T) []T {
 // moveItem is item_move: status.moved, when req's status differs from the
 // unit's, appended while the unit is at the seq it read (read again when
 // another write landed in between), and its note posted to the unit's work
-// log; a note with no move is posted too, saying so. The event and the note
+// log; a note with no move is posted too, saying so, unless it retries a
+// move that landed: that posts the move's note. The event and the note
 // share one id: req's, so that a retry of either adds nothing, else a new
 // one.
 func (h *handler) moveItem(w http.ResponseWriter, r *http.Request, c workCaller, u jam.UnitState, req WorkMove) {
@@ -440,7 +441,13 @@ func (h *handler) moveItem(w http.ResponseWriter, r *http.Request, c workCaller,
 	for try := 1; ; try++ {
 		if to == u.Status {
 			if note != "" {
-				u = h.postNote(u, c, id, fmt.Sprintf("%s stays **%s**.\n\n%s", u.Key(), to, note))
+				body := fmt.Sprintf("%s stays **%s**.\n\n%s", u.Key(), to, note)
+				if moved, ok := h.movedBy(u.ID, req.ID, id); ok {
+					// A retry of a move that landed: its note as the move
+					// would have posted it.
+					body = movedNote(u.Key(), moved.From, moved.Status, note)
+				}
+				u = h.postNote(u, c, id, body)
 			}
 			h.writeJSON(w, r, http.StatusOK, h.unitAnswer(r, c.p, c.sees, u))
 			return
@@ -458,11 +465,30 @@ func (h *handler) moveItem(w http.ResponseWriter, r *http.Request, c workCaller,
 			return
 		}
 		if note != "" {
-			st = h.postNote(st, c, ev.ID, fmt.Sprintf("Moved %s from %s to **%s**.\n\n%s", st.Key(), u.Status, to, note))
+			st = h.postNote(st, c, ev.ID, movedNote(st.Key(), u.Status, to, note))
 		}
 		h.writeJSON(w, r, http.StatusOK, h.unitAnswer(r, c.p, c.sees, st))
 		return
 	}
+}
+
+// movedNote is the work-log note of a move of the unit key from from to to.
+func movedNote(key string, from, to jam.UnitStatus, note string) string {
+	return fmt.Sprintf("Moved %s from %s to **%s**.\n\n%s", key, from, to, note)
+}
+
+// movedBy is the data of unit's status.moved event id, when the caller gave
+// an id (reqID) and the unit has that event: the move a retry repeats.
+func (h *handler) movedBy(unit ident.ID, reqID, id string) (jam.StatusMovedData, bool) {
+	if reqID == "" {
+		return jam.StatusMovedData{}, false
+	}
+	for _, ev := range h.d.Units.Events(unit, 0, 0) {
+		if d, ok := ev.Data.(jam.StatusMovedData); ok && ev.ID == id && ev.Kind == jam.KindStatusMoved {
+			return d, true
+		}
+	}
+	return jam.StatusMovedData{}, false
 }
 
 // postNote posts body, from c, to u's work log as entry move:<unit>:<id>,

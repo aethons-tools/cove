@@ -29,12 +29,12 @@ project's work:
 - **A tracker** (until the project's cutover) — learn the tracker (a Linear team
   or a GitHub repo), the real state names (ready, in-progress, in-review,
   needs-input, blocked, done) and the `class:` / `dispatch:` label prefixes from
-  your session context (the Project layer) or the ticket. Do all board
+  your session context (the Project layer). Do all board
   reads/writes through your session's connections (the Linear MCP or API, or
   `gh` for GitHub Issues).
 
-If neither your context nor the ticket names a key prefix or a tracker, ask a
-human; never guess.
+If your context names neither a key prefix nor a tracker, ask a human; never
+guess.
 
 ## Each iteration works one attended ticket
 

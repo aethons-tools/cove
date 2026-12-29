@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -186,6 +187,10 @@ func (s *Store) ChannelBefore(ch ident.ID, beforeSeq int64, limit int) []interco
 	return s.before(`FROM squawks s WHERE s.channel_id = $1`, ch, beforeSeq, limit)
 }
 
+func (s *Store) ChannelBeforeErr(ch ident.ID, beforeSeq int64, limit int) ([]intercom.Squawk, error) {
+	return s.beforeErr(`FROM squawks s WHERE s.channel_id = $1`, ch, beforeSeq, limit)
+}
+
 func (s *Store) ListSince(afterSeq int64, limit int) []intercom.Squawk {
 	sql := `SELECT ` + squawkCols + ` FROM squawks s WHERE s.seq > $1 ORDER BY s.seq`
 	args := []any{afterSeq}
@@ -212,8 +217,18 @@ func (s *Store) since(from string, key any, afterSeq int64, limit int) []interco
 }
 
 // before reads the rows of from nearest below a seq (<= 0: the end),
-// returned ascending.
+// returned ascending; a failed read is logged and reads as none.
 func (s *Store) before(from string, key any, beforeSeq int64, limit int) []intercom.Squawk {
+	out, err := s.beforeErr(from, key, beforeSeq, limit)
+	if err != nil {
+		s.log.Error("intercompg: read", "error", err.Error())
+		return nil
+	}
+	return out
+}
+
+// beforeErr is before with the read's error.
+func (s *Store) beforeErr(from string, key any, beforeSeq int64, limit int) ([]intercom.Squawk, error) {
 	sql := `SELECT ` + squawkCols + ` ` + from
 	args := []any{key}
 	if beforeSeq > 0 {
@@ -225,11 +240,12 @@ func (s *Store) before(from string, key any, beforeSeq int64, limit int) []inter
 		sql += fmt.Sprintf(` LIMIT $%d`, len(args)+1)
 		args = append(args, limit)
 	}
-	out := s.query(sql, args...)
-	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
-		out[i], out[j] = out[j], out[i]
+	out, err := s.queryErr(sql, args...)
+	if err != nil {
+		return nil, err
 	}
-	return out
+	slices.Reverse(out)
+	return out, nil
 }
 
 func (s *Store) InboxChannels(p ident.ID) []intercom.ChannelStat {
@@ -317,10 +333,20 @@ func (s *Store) TailSeq() (int64, bool) {
 // query runs a SELECT of squawkCols; on any error it logs and returns nil,
 // never a partial result.
 func (s *Store) query(sql string, args ...any) []intercom.Squawk {
+	out, err := s.queryErr(sql, args...)
+	if err != nil {
+		s.log.Error("intercompg: read", "error", err.Error())
+		return nil
+	}
+	return out
+}
+
+// queryErr runs a SELECT of squawkCols; on any error it returns the error,
+// never a partial result.
+func (s *Store) queryErr(sql string, args ...any) ([]intercom.Squawk, error) {
 	rows, err := s.pool.Query(context.Background(), sql, args...)
 	if err != nil {
-		s.log.Error("intercompg: query", "error", err.Error())
-		return nil
+		return nil, fmt.Errorf("query: %w", err)
 	}
 	defer rows.Close()
 	var out []intercom.Squawk
@@ -329,23 +355,20 @@ func (s *Store) query(sql string, args ...any) []intercom.Squawk {
 		var ch, from, origin string
 		var parts []byte
 		if err := rows.Scan(&m.Seq, &m.ID, &ch, &from, &m.Body, &m.At, &m.ReplyTo, &m.ContentType, &origin, &m.OriginRef, &parts); err != nil {
-			s.log.Error("intercompg: scan", "error", err.Error())
-			return nil
+			return nil, fmt.Errorf("scan: %w", err)
 		}
 		if len(parts) > 0 {
 			if err := json.Unmarshal(parts, &m.Parts); err != nil {
-				s.log.Error("intercompg: parts", "id", m.ID, "error", err.Error())
-				return nil
+				return nil, fmt.Errorf("parts of %s: %w", m.ID, err)
 			}
 		}
 		m.Channel, m.From, m.Origin = ident.ID(ch), ident.ID(from), ident.ID(origin)
 		out = append(out, m)
 	}
 	if err := rows.Err(); err != nil {
-		s.log.Error("intercompg: rows", "error", err.Error())
-		return nil
+		return nil, fmt.Errorf("rows: %w", err)
 	}
-	return out
+	return out, nil
 }
 
 // getAskTx reads ask id inside tx.

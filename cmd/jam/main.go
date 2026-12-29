@@ -2545,7 +2545,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// The unit tools (work-units.md, "Writes"): a session's item_* over
 	// /squawks/work, answering a unit as the Jam app's work API does.
 	sessionWork := userui.SessionWork(userui.Deps{Store: st, Intercom: ic, Units: units, Books: bookStore, Trees: bookStore}, log)
-	httpHandler := coveHTTPHandler(broker, st, sup, &messaging{ic: ic, log: chlog, legacy: ml, att: att, boards: boards, events: sessStore, quiet: eng, books: booksRoutes, work: sessionWork}, false, tickets, previewURL, log)
+	httpHandler := coveHTTPHandler(broker, st, sup, &messaging{ic: ic, log: chlog, legacy: ml, att: att, boards: boards, events: sessStore, quiet: eng, books: booksRoutes, work: sessionWork}, tickets, previewURL, log)
 	if cfg.Metrics != nil {
 		tok, err := storeCreds.Resolve(cfg.Metrics.TokenCred)
 		if err != nil {
