@@ -11,7 +11,7 @@ export function inScope(scope: ScopeResponse | undefined, project: string): bool
   return project === "" ? scope.common : !scope.hidden.includes(project);
 }
 
-// statusProject is the project the title bar's Status tab opens: the first
+// statusProject is the project the title bar's Map and Books tabs open: the first
 // of the member's projects in scope, else their first; "" with none. The
 // server picks the first load's the same way (appui.statusProject).
 export function statusProject(projects: string[], scope: ScopeResponse | undefined): string {

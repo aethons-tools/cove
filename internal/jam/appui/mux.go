@@ -121,7 +121,7 @@ type noManual struct{}
 
 func (noManual) Open(string) (fs.File, error) { return nil, fs.ErrNotExist }
 
-// landing sends a member to the Inbox, an admin who is not one to the console.
+// landing sends a member to Comms, an admin who is not one to the console.
 func landing(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(r)
 	switch {
