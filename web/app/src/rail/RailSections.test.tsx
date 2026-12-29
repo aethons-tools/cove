@@ -143,10 +143,9 @@ describe("RailSections", () => {
   });
 
   it("leaves out the Work section and Me's work logs without withWork, the Jam app's rail", async () => {
-    const p = show(rail(), { withWork: false, newItem: <button>New item</button> });
+    const p = show(rail(), { withWork: false });
     expect(screen.getAllByRole("heading").map((h) => h.textContent)).toEqual(["Me", "Agents"]);
     expect(screen.queryByRole("list", { name: "Work" })).toBeNull();
-    expect(screen.queryByText("New item")).toBeNull();
     expect(ids("Me")).toEqual(["chn_ed", "chn_ops", "chn_bob"]);
     // A reorder keeps the hidden work log's place in the saved order.
     fireEvent.dragStart(item("Me", "chn_bob"));

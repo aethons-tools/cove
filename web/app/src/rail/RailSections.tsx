@@ -21,12 +21,11 @@ import { NothingInScope } from "../scope/NothingInScope";
 // grip's arrow keys, saving the section's order. active marks the open
 // conversation, activeSession the open session, activeWork the open unit.
 // scope hides the Me, Work, and Agents rows out of the viewer's scope
-// (app-scope.md); the History isn't filtered. newItem, when given, heads
-// the Work section, which then shows even with no rows. withWork false
+// (app-scope.md); the History isn't filtered. withWork false
 // leaves out the Work section and Me's work logs: the Jam app reads those
 // in its Work tab (the architecture book's The member tabs, pl5s); VS Code,
 // with no Work tab, keeps them. A reorder still saves the hidden work logs' places.
-export function RailSections({ rail, scope, active, activeSession, activeWork, rowProps, workProps, cardProps, onWorker, marker, newItem, withWork = true }: {
+export function RailSections({ rail, scope, active, activeSession, activeWork, rowProps, workProps, cardProps, onWorker, marker, withWork = true }: {
   rail: RailResponse;
   scope?: ScopeResponse;
   active?: string;
@@ -37,7 +36,6 @@ export function RailSections({ rail, scope, active, activeSession, activeWork, r
   cardProps: (a: AgentItem) => Record<string, unknown>;
   onWorker?: (w: WorkRow) => void;
   marker?: (session: string) => ReactNode;
-  newItem?: ReactNode;
   withWork?: boolean;
 }) {
   const [filter, setFilter] = useState("all");
@@ -84,13 +82,10 @@ export function RailSections({ rail, scope, active, activeSession, activeWork, r
             ? <NothingInScope m={0} px="sm" />
             : <Text c="dimmed" size="sm" px="sm">{filter === "unread" ? "Nothing unread." : "No conversations."}</Text>)}
         </div>
-        {withWork && (shown.work.length > 0 || newItem) && (
+        {shown.work.length > 0 && (
           <div>
-            <Group justify="space-between" wrap="nowrap" pr="sm">
-              <Heading>Work</Heading>
-              {newItem}
-            </Group>
-            {shown.work.length > 0 && <List label="Work">
+            <Heading>Work</Heading>
+            <List label="Work">
               {shown.work.map((w) => (
                 <li key={w.log}>
                   <NavLink
@@ -105,7 +100,7 @@ export function RailSections({ rail, scope, active, activeSession, activeWork, r
                   </UnstyledButton>
                 </li>
               ))}
-            </List>}
+            </List>
           </div>
         )}
         {shown.agents.length > 0 && (
