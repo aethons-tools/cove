@@ -359,18 +359,18 @@ func TestMergeRefusedByTheCutoverRules(t *testing.T) {
 		"rate limited": {func(e *ConfigEnv) {
 			e.CutoverReady = func(ident.ID) error { return errors.New("a rate limit is in force") }
 		}, donJam, "the last resync of linear DON would fail"},
-		"tracked units left": {func(e *ConfigEnv) {
-			e.ProjectUnits = func(ident.ID) ProjectUnitCounts { return ProjectUnitCounts{Tracked: 4} }
-		}, "work: {key-prefix: DON}\n", ""},
+		"the prefix dropped": {func(e *ConfigEnv) {
+			e.ProjectUnits = func(ident.ID) ProjectUnitCounts { return ProjectUnitCounts{Own: 4} }
+		}, "", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b, url, _ := branchesFor(t)
 			live := cutoverStore(t)
 			b.Live = live
 			tc.env(&b.Env)
-			if tc.want == "" { // its block dropped earlier, with no prefix
-				applyPlan(t, live, planOn(t, live, treeOf(t, cutoverFiles(""))))
-				tc.want = "still has 4 units its tracker backs"
+			if tc.want == "" { // cut over earlier: its units are Jam's own
+				applyPlan(t, live, planOn(t, live, treeOf(t, cutoverFiles(donJam))))
+				tc.want = "it keeps its key prefix"
 			}
 			files := map[string]string{}
 			for path, body := range cutoverFiles(tc.project) {
