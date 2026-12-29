@@ -12,7 +12,8 @@ import { KINDS, PANELS, panelId, parsePanelId, SESSION_TABS, type Kind } from ".
 
 // The dock (the architecture book's member-tabs.md, The dock): the user
 // area's main on a wide screen, built on dockview. DockProvider holds it,
-// Dock draws it, and useDock opens its panels. Nothing mounts it yet.
+// Dock draws it, and useDock opens its panels. Shell mounts it on a wide
+// screen, with DockRoute.
 
 // Params are what a panel's dockview params hold: its param (a single-panel
 // kind's too: work-item's key), and the location a books or map panel shows

@@ -81,5 +81,6 @@
   --dv-floating-border: 1px solid var(--mantine-color-default-border);
 }
 .jam-dock { height: 100%; }
+.jam-dock-main { height: calc(100dvh - var(--app-shell-header-height, 48px)); }
 .jam-dock-actions { display: flex; align-items: center; gap: 2px; height: 100%; padding: 0 4px; }
 .dock-stub { padding: var(--mantine-spacing-md); color: var(--mantine-color-dimmed); }

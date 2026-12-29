@@ -1,11 +1,16 @@
+import { useEffect, useRef } from "react";
+import { useLocation, useNavigate } from "react-router";
+import type { DockviewApi } from "dockview-react";
 import { APP, booksPath, conversationPath, sessionPath, statusPath, workPath } from "../paths";
-import { isKind, SESSION_TABS, type Kind } from "./panels";
+import { useDock, type DockValue } from "./Dock";
+import { leaderOf, type Follow } from "./follow";
+import { isKind, PANELS, panelId, parsePanelId, SESSION_TABS, type Kind, type Tab } from "./panels";
 
 // The address (the architecture book's member-tabs.md, The address): the
 // routes stay the app's addresses, and DockRoute maps between a location and
 // the dock's panels both ways, as the Panels table's "Opened by" column says.
-// It's pure; the dock reads the location through it and opens the panels,
-// and puts the active panel's route back.
+// panelsAt and pathOf are pure; the DockRoute component reads the location
+// through them and opens the panels, and puts the active panel's route back.
 
 // PanelRef names a panel: its kind and, for a kind with one panel per
 // thing, its param. at is the location a books or map panel shows, which
@@ -26,7 +31,8 @@ const seg = (s: string | undefined) => {
 // panelsAt is the panels the location opens: its route's panel first, then
 // those its search names (?tab= on a conversation or session route, ?item=
 // on a Books route, ?district= and ?ticket= on a map route). It's empty for
-// a route the dock doesn't hold (new, boards/…, an unknown path).
+// a route the dock doesn't hold (new, boards/…, an unknown path, an old
+// Inbox link).
 export function panelsAt({ pathname, search = "" }: Where): PanelRef[] {
   if (!pathname.startsWith(APP)) return [];
   const parts = pathname.slice(APP.length).split("/");
@@ -34,7 +40,8 @@ export function panelsAt({ pathname, search = "" }: Where): PanelRef[] {
   const q = new URLSearchParams(search);
   const [head, a, b] = parts;
   const at = pathname + search;
-  if (parts.length === 0) return [{ kind: "rail" }];
+  // An old Inbox link (?c=, ?board=) is Home's, which redirects it.
+  if (parts.length === 0) return q.has("c") || q.has("board") ? [] : [{ kind: "rail" }];
   if ((head === "c" || head === "s") && parts.length === 2 && seg(a)) {
     const main: PanelRef = { kind: head === "c" ? "conversation" : "session", param: seg(a) };
     const tab = q.get("tab");
@@ -94,3 +101,77 @@ const withParam = (path: string, name: string, value: string) => {
   u.searchParams.set(name, value);
   return u.pathname + u.search;
 };
+
+// openAt opens the panels the location names (panelsAt).
+export function openAt(open: DockValue["open"], where: Where): void {
+  for (const r of panelsAt(where)) open(r.kind, r.param, r.at ? { at: r.at } : undefined);
+}
+
+const atOf = (api: DockviewApi, id: string | undefined) =>
+  id ? (api.getPanel(id)?.params as { at?: string } | undefined)?.at : undefined;
+
+// routeOf is the route of the open panel with id: pathOf its ref with its
+// params' at, an item's leader being the books panel it follows, and a
+// district's or ticket's the map of its project. null for a follower, or a
+// panel of no kind.
+export function routeOf(api: DockviewApi, f: Follow, id: string): string | null {
+  const ref = parsePanelId(id);
+  if (!ref) return null;
+  const at = atOf(api, id);
+  let leader: string | undefined;
+  if (ref.kind === "item") {
+    const books = leaderOf(f, "item");
+    leader = books ? routeOf(api, f, books) ?? undefined : undefined;
+  } else if (ref.kind === "district" || ref.kind === "ticket") {
+    const project = ref.param?.split("/")[0];
+    leader = project ? atOf(api, panelId("map", project)) : undefined;
+  }
+  return pathOf({ ...ref, ...(at ? { at } : {}) }, leader);
+}
+
+// tabOf is the member tab that holds the panel with id.
+export const tabOf = (id: string | undefined): Tab | undefined => {
+  const ref = id ? parsePanelId(id) : null;
+  return ref ? PANELS[ref.kind].tab : undefined;
+};
+
+// tabPanel is the id of tab's open panel that was active last, else of any
+// of its open panels; undefined while none is open.
+export function tabPanel(api: DockviewApi, f: Follow, tab: string): string | undefined {
+  return f.recent.find((id) => tabOf(id) === tab && api.getPanel(id)) ?? api.panels.find((p) => tabOf(p.id) === tab)?.id;
+}
+
+// DockRoute keeps the dock and the address together: a location opens its
+// panels, and the active panel's route replaces the location. Its own
+// replace opens nothing, so a panel the location names doesn't take the
+// focus back from the one the person picked.
+export function DockRoute() {
+  const { api, open, follow } = useDock();
+  const { pathname, search } = useLocation();
+  const navigate = useNavigate();
+  const here = pathname + search;
+  const ours = useRef<string | null>(null);
+  const now = useRef({ here, follow });
+  useEffect(() => { now.current = { here, follow }; }, [here, follow]);
+  useEffect(() => {
+    if (ours.current === here) return;
+    ours.current = null;
+    openAt(open, { pathname, search });
+  }, [here, pathname, search, open]);
+  useEffect(() => {
+    if (!api) return;
+    const sub = api.onDidActivePanelChange(({ panel: p }) => {
+      if (!p) return;
+      // Once the dock has settled: a move removes a panel and adds it back.
+      queueMicrotask(() => {
+        if (api.activePanel?.id !== p.id) return;
+        const to = routeOf(api, now.current.follow, p.id);
+        if (!to || to === now.current.here) return;
+        ours.current = to;
+        void navigate(to, { replace: true });
+      });
+    });
+    return () => sub.dispose();
+  }, [api, navigate]);
+  return null;
+}
