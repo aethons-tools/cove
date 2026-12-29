@@ -44,7 +44,7 @@ export function RailSections({ rail, scope, active, activeSession, activeWork, r
   // The scope and Unread (rows with unread or needing you) filter
   // client-side; a reorder moves among the shown rows in the whole order.
   const all = scoped(rail, scope);
-  const shown = withWork ? all : { ...all, me: all.me.filter((r) => r.kind !== "work"), work: [] };
+  const shown = withWork ? all : withoutWork(all);
   const me = filter === "unread" ? shown.me.filter((r) => r.unread > 0 || r.needsYou) : shown.me;
   const meSort = useSortable(rail.me.map((r) => r.id), me.map((r) => r.id), (ids) => save.mutate({ section: "me", ids }));
   const agentSort = useSortable(rail.agents.map((a) => a.session), shown.agents.map((a) => a.session), (ids) => save.mutate({ section: "agents", ids }));
@@ -78,7 +78,7 @@ export function RailSections({ rail, scope, active, activeSession, activeWork, r
           <List label="Me">
             {me.map((r) => <li key={r.id} {...meSort.item(r.id)}>{meSort.grip(r.id, row(r))}</li>)}
           </List>
-          {me.length === 0 && (filter === "all" && rail.me.some((r) => withWork || r.kind !== "work")
+          {me.length === 0 && (filter === "all" && (withWork ? rail : withoutWork(rail)).me.length > 0
             ? <NothingInScope m={0} px="sm" />
             : <Text c="dimmed" size="sm" px="sm">{filter === "unread" ? "Nothing unread." : "No conversations."}</Text>)}
         </div>
@@ -136,6 +136,11 @@ export function RailSections({ rail, scope, active, activeSession, activeWork, r
     </ScrollArea>
   );
 }
+
+// withoutWork is rail without its Work section and Me's work logs, as
+// RailSections shows it with withWork false.
+export const withoutWork = (rail: RailResponse): RailResponse =>
+  ({ ...rail, me: rail.me.filter((r) => r.kind !== "work"), work: [] });
 
 // stateColor is a card state's colour (as the status card's pill).
 const stateColor: Record<CardState, string> = { thinking: "blue", working: "green", waiting: "yellow", idle: "gray", sleeping: "dark" };

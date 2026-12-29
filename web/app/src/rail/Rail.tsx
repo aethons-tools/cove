@@ -7,11 +7,10 @@ import { useBoot } from "../BootContext";
 import { useChimes } from "../sounds/chimes";
 import { NavLink as RouterLink, useLocation, useParams } from "react-router";
 import { useRail } from "./useRail";
-import { RailSections } from "./RailSections";
+import { RailSections, withoutWork } from "./RailSections";
 import { LookupBox, LookupResults } from "./Lookup";
 import { useAppBadge } from "../push/useAppBadge";
 import { Problem } from "../Problem";
-import type { RailResponse } from "../api/types";
 import { conversationPath, sessionPath } from "../paths";
 import { useScope } from "../scope/useScope";
 import { scoped } from "../scope/scope";
@@ -60,8 +59,3 @@ export function Rail() {
       cardProps={(a) => ({ component: RouterLink, to: sessionPath(a.session, a.short_session) })} />,
   );
 }
-
-// withoutWork is rail without its Work section and Me's work logs, as the
-// app's RailSections shows it (withWork false).
-const withoutWork = (rail: RailResponse): RailResponse =>
-  ({ ...rail, me: rail.me.filter((r) => r.kind !== "work"), work: [] });
