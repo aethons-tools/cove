@@ -17,7 +17,7 @@ export const aet66: StatusBlocker = {
 };
 
 export const view = (over: Partial<StatusView> = {}): StatusView => ({
-  project: "jam", mapMissing: false, fetched: "2026-12-11T21:05:00Z",
+  project: "jam", mapMissing: false, canEditMap: false, fetched: "2026-12-11T21:05:00Z",
   map: {
     title: "Jam",
     districts: [

@@ -1201,6 +1201,12 @@ export interface StatusView {
    * _unplaced lot.
    */
   mapMissing: boolean;
+  /**
+   * CanEditMap says the viewer is one of the project's approvers
+   * (books.approvers), who edit its map: the top bar shows Edit map, or
+   * Create map when MapMissing.
+   */
+  canEditMap: boolean;
   tickets: StatusTicket[];
   /**
    * Outside lists each blocker drawn on a district of its own (an outside
@@ -1213,6 +1219,32 @@ export interface StatusView {
    */
   agents: string[];
   fetched: string;
+}
+/**
+ * ProjectMap is GET /app/user/api/projects/{project}/map, and
+ * PUT …/map's body: the map's YAML as written and its version; with no map,
+ * a starter map and the version a save adds one at.
+ */
+export interface ProjectMap {
+  yaml: string;
+  version: number /* int */;
+}
+/**
+ * ProjectMapSaved is PUT …/map's answer: the map's new version.
+ */
+export interface ProjectMapSaved {
+  version: number /* int */;
+}
+/**
+ * ProjectMapRefusal is a refused PUT …/map: an APIError, with, for a 409 on
+ * a stale version, the map's Version now (absent when it isn't known), or,
+ * for a 422, the map's bad-map findings.
+ */
+export interface ProjectMapRefusal {
+  error: string;
+  code: string;
+  version?: number /* int */;
+  findings?: BookFinding[];
 }
 /**
  * StatusMap is map.json: the project's map of districts.

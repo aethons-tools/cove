@@ -177,6 +177,21 @@ func TestStatusAPI(t *testing.T) {
 	}
 }
 
+// canEditMap is true only for a viewer who is one of the project's
+// approvers, who edit its map.
+func TestStatusAPICanEditMap(t *testing.T) {
+	e, p, _, h := statusEnv(t, &fakeStatus{board: &fakeBoard{}}, nil)
+	if v := decodeAs[StatusView](t, getStatus(h, p, "proj")); v.CanEditMap {
+		t.Error("a member who isn't an approver can edit the map")
+	}
+	if err := e.st.SetProjectBooks("proj", jam.ProjectBooks{Approvers: []ident.ID{p.UserID}}); err != nil {
+		t.Fatal(err)
+	}
+	if v := decodeAs[StatusView](t, getStatus(h, p, "proj")); !v.CanEditMap {
+		t.Error("an approver can't edit the map")
+	}
+}
+
 // A non-member, an unknown project and a project with no board are all not
 // found.
 func TestStatusAPINotFound(t *testing.T) {
