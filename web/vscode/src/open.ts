@@ -90,6 +90,7 @@ export type OpenDeps = {
 
 const WEB = "Open in the web app";
 const ASKED = "jam.askedLocalServerDownload";
+const ASKED_BACKEND = "jam.askedConnectionBackend";
 
 // "ssh-remote+jam-<id>", or Remote-SSH's hex-encoded JSON form of the same host
 // ("ssh-remote+<hex of {"hostName":"jam-<id>",…}>"). Anything else has no studio.
@@ -227,7 +228,18 @@ export async function openSession(d: OpenDeps, id: string): Promise<void> {
   await withSession(d, id, `Jam: opening ${id}…`, async ({ step, log, fail }) => {
     const s = await checkSession(d, id, step, log, fail);
     if (!s || !(await prepareSsh(d, s, id, step, log, fail))) return;
-    // Open Remote - SSH (VSCodium) always downloads the server in the studio.
+    // The setting is global (every host), so it's never set without asking.
+    if (d.editor.nativeBackend && !ui.remembered(ASKED_BACKEND) && ui.getGlobal("remote.SSH", "connectionBackend") !== "native") {
+      log("asking about Remote-SSH connectionBackend");
+      const a = await ui.info(
+        "Jam studios accept only Jam-signed certificates, which need the local ssh client. Set Remote-SSH's connectionBackend to 'native'?",
+        "Set it",
+        "Not now",
+      );
+      if (a === "Set it") await ui.setGlobal("remote.SSH", "connectionBackend", "native");
+      await ui.remember(ASKED_BACKEND);
+      log(`connectionBackend answer: ${a ?? "dismissed"}`);
+    }
     if (d.editor.localServerDownload && !ui.remembered(ASKED) && ui.getGlobal("remote.SSH", "localServerDownload") !== "always") {
       log("asking about Remote-SSH localServerDownload");
       const a = await ui.info(
