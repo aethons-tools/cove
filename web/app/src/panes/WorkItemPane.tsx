@@ -1,8 +1,8 @@
-import { Loader, Menu, Text } from "@mantine/core";
+import { Loader, MantineThemeProvider, Menu, Text } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import { notifications } from "@mantine/notifications";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 import { apiGet, apiPost, POLL_MS, type ApiError } from "../api/client";
 import type { Conversation, WorkMove, WorkUnit } from "../api/types";
@@ -45,12 +45,13 @@ export function WorkItemPane({ unitKey, mode, onPage, onClose }: {
   const client = useQueryClient();
   const [editing, edit] = useDisclosure(false);
   const dialog = mode === "dialog";
+  const portal = usePanePortal();
   // Escape closes the dialog, but not while the Edit form, its own
-  // dialog, is open.
+  // dialog, is open, nor when it dismisses a menu or a select's list.
   useEffect(() => {
     if (!dialog || !onClose) return;
     const esc = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !editing) onClose();
+      if (e.key === "Escape" && !editing && !e.defaultPrevented && !inDropdown(e.target)) onClose();
     };
     document.addEventListener("keydown", esc);
     return () => document.removeEventListener("keydown", esc);
@@ -86,6 +87,8 @@ export function WorkItemPane({ unitKey, mode, onPage, onClose }: {
       : layout(<Text c="dimmed" size="sm" p="md">No work log yet.</Text>);
   }
 
+  // What the pane portals out of it (a menu, the Edit form) takes its look.
+  body = <MantineThemeProvider theme={portal}>{body}</MantineThemeProvider>;
   if (!dialog) return <div className="jam-look jam-pane work-pane" data-mantine-color-scheme="dark">{body}</div>;
   // The dialog's root takes the look without a box of its own, so its
   // window floats over the view as the status view's do.
@@ -97,6 +100,28 @@ export function WorkItemPane({ unitKey, mode, onPage, onClose }: {
       </FloatWindow>
     </div>
   );
+}
+
+// inDropdown is whether t is in a menu or a Mantine dropdown, or is the
+// target of an open one (a select's input), whose Escape closes only it.
+const inDropdown = (t: EventTarget | null) => t instanceof Element &&
+  t.closest('[role="menu"], [role="listbox"], .mantine-Popover-dropdown, [aria-expanded="true"]') !== null;
+
+// usePanePortal is a theme whose portals render into a node of the pane's
+// own, in the body, with its look and Mantine's dark scheme: portaled out
+// of the pane, a menu or a modal would otherwise take the page's scheme.
+function usePanePortal() {
+  const [node] = useState(() => {
+    const n = document.createElement("div");
+    n.className = "jam-look jam-pane";
+    n.setAttribute("data-mantine-color-scheme", "dark");
+    return n;
+  });
+  useEffect(() => {
+    document.body.appendChild(node);
+    return () => node.remove();
+  }, [node]);
+  return useMemo(() => ({ components: { Portal: { defaultProps: { target: node } } } }), [node]);
 }
 
 // dialogAt is where the dialog opens: near the view's right edge.
