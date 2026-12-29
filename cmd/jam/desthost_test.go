@@ -136,7 +136,7 @@ func TestDestHostRouterKeepsJamPathsOffSubdomains(t *testing.T) {
 	broker.SetDestinationsDomain(testDestDomain)
 	gs := grpc.NewServer()
 	defer gs.Stop()
-	h := destHostRouter(testDestDomain, broker, grpcMux(gs, coveHTTPHandler(broker, st, nil, nil, false, nil, nil, log)))
+	h := destHostRouter(testDestDomain, broker, grpcMux(gs, coveHTTPHandler(broker, st, nil, nil, nil, nil, log)))
 	do := func(host, path string, grpcReq bool) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("GET", path, nil)
 		r.Host = host

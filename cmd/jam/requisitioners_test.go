@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -435,9 +436,16 @@ func TestRequisitionersStopWhenConfigRemovesTheBlock(t *testing.T) {
 
 type fakeChannelLog map[ident.ID][]intercom.Squawk
 
-func (f fakeChannelLog) ChannelBefore(ch ident.ID, _ int64, limit int) []intercom.Squawk {
+func (f fakeChannelLog) ChannelBeforeErr(ch ident.ID, _ int64, limit int) ([]intercom.Squawk, error) {
 	m := f[ch]
-	return m[max(0, len(m)-limit):]
+	return m[max(0, len(m)-limit):], nil
+}
+
+// failingChannelLog is a channel log whose every read fails.
+type failingChannelLog struct{}
+
+func (failingChannelLog) ChannelBeforeErr(ident.ID, int64, int) ([]intercom.Squawk, error) {
+	return nil, errors.New("the log is down")
 }
 
 type fakeNames struct{}
@@ -481,5 +489,10 @@ func TestUnitLogsRecent(t *testing.T) {
 	}
 	if got, err := l.Recent(jam.UnitState{}, 4); got != nil || err != nil {
 		t.Fatalf("Recent without a log = %+v, want none", got)
+	}
+	// A read that fails is Recent's error, for the brief to warn of.
+	down := unitLogs{log: failingChannelLog{}, names: fakeNames{}}
+	if got, err := down.Recent(jam.UnitState{Log: "chn_log"}, 4); got != nil || err == nil || err.Error() != "the log is down" {
+		t.Fatalf("Recent on a failing log = %+v, %v, want its error", got, err)
 	}
 }

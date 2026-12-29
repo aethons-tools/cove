@@ -155,6 +155,11 @@ func (l *Log) ChannelBefore(ch ident.ID, beforeSeq int64, limit int) []Squawk {
 	return l.before(l.inChannel(ch), beforeSeq, limit)
 }
 
+// ChannelBeforeErr is ChannelBefore: a memory read never fails.
+func (l *Log) ChannelBeforeErr(ch ident.ID, beforeSeq int64, limit int) ([]Squawk, error) {
+	return l.ChannelBefore(ch, beforeSeq, limit), nil
+}
+
 func (l *Log) ListSince(afterSeq int64, limit int) []Squawk {
 	return l.since(func(Squawk) bool { return true }, afterSeq, limit)
 }

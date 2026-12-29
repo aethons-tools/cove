@@ -62,6 +62,13 @@ describe("a page's details", () => {
     expect(await within(d).findByText("No spec has landed on this page.")).toBeInTheDocument();
   });
 
+  it("says no spec has landed on a page only an open spec adds", async () => {
+    serveTree();
+    open("/app/user/p/jam/books/help/p9/new-page?v=goal");
+    const d = await details();
+    expect(await within(d).findByText("No spec has landed on this page.")).toBeInTheDocument();
+  });
+
   it("sits under the page with a bar to drag, and Hide folds it away and keeps it so", async () => {
     serveTree();
     const user = userEvent.setup();
@@ -111,5 +118,29 @@ describe("the floating work item dialog", () => {
     unmount();
     open("/app/user/p/jam/books/help/p2/start?item=COV-4");
     expect(await within(await screen.findByRole("dialog")).findByRole("banner", { name: "Unit of work" })).toHaveTextContent("Unit COV-4");
+  });
+
+  it("keeps ?item= when an old path or a stale slug gives way to the page's route", async () => {
+    serveDetails();
+    const { router, unmount } = open("/app/user/p/jam/books/help/start?item=COV-2");
+    await waitFor(() => expect(router.state.location.pathname + router.state.location.search).toBe("/app/user/p/jam/books/help/p2/start?item=COV-2"));
+    expect(await within(await screen.findByRole("dialog")).findByRole("banner", { name: "Unit of work" })).toHaveTextContent("Unit COV-2");
+    unmount();
+    const again = open("/app/user/p/jam/books/help/p2/old-title?v=goal&item=COV-2#n7");
+    await waitFor(() => expect(again.router.state.location.pathname + again.router.state.location.search + again.router.state.location.hash)
+      .toBe("/app/user/p/jam/books/help/p2/start?v=goal&item=COV-2#n7"));
+    expect(await within(await screen.findByRole("dialog")).findByRole("banner", { name: "Unit of work" })).toHaveTextContent("Unit COV-2");
+  });
+
+  it("stays open as a link in the table of contents moves the page", async () => {
+    serveDetails();
+    const user = userEvent.setup();
+    const { router } = open("/app/user/p/jam/books/help/p2/start?item=COV-2");
+    await within(await screen.findByRole("dialog")).findByRole("banner", { name: "Unit of work" });
+    const toc = within(screen.getByRole("navigation", { name: "Pages" }));
+    expect(toc.getByRole("link", { name: "Books" })).toHaveAttribute("href", "/app/user/p/jam/books/help/p3/books?item=COV-2");
+    await user.click(toc.getByRole("link", { name: "Books" }));
+    await waitFor(() => expect(router.state.location.pathname + router.state.location.search).toBe("/app/user/p/jam/books/help/p3/books?item=COV-2"));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 });

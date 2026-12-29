@@ -15,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -375,8 +376,8 @@ func TestSpecEditAddFileLocalPath(t *testing.T) {
 	if err := os.Truncate(big, tree.MaxFileSize+1); err != nil {
 		t.Fatal(err)
 	}
-	// A FIFO is refused before it is opened: opening one with no writer
-	// would hang the tool.
+	// A FIFO is refused: opening one with no writer would hang the tool, so
+	// it is opened non-blocking and refused once open.
 	fifo := filepath.Join(dir, "fifo.png")
 	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
 		t.Fatal(err)
@@ -422,5 +423,28 @@ func TestSpecEditAddFileLocalPath(t *testing.T) {
 	}
 	if len(bodies) != 3 || bodies[0] != bodies[1] || bodies[0] != bodies[2] {
 		t.Errorf("an empty file sent %q; want the same body each way", bodies)
+	}
+}
+
+// readLocalFile opens what is at the path before it checks it, non-blocking,
+// so a FIFO with no writer, even one swapped in for a checked file, is
+// refused and doesn't hang the tool.
+func TestReadLocalFileFIFODoesNotHang(t *testing.T) {
+	fifo := filepath.Join(t.TempDir(), "fifo.png")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := readLocalFile(fifo)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "not a regular file") {
+			t.Fatalf("readLocalFile(fifo) = %v, want not a regular file", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("readLocalFile hung opening a FIFO")
 	}
 }

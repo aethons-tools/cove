@@ -311,6 +311,29 @@ func TestWorkMoveRetry(t *testing.T) {
 	}
 }
 
+// A retry of a move that landed but whose note didn't post posts the
+// move's note, not a stays one.
+func TestWorkMoveRetryPostsMovedNote(t *testing.T) {
+	e := newWritesEnv(t)
+	e.create(t, `{"title":"First"}`)
+	u, _ := e.units.UnitByKey("PRJ-1")
+	// The move lands; its note never posts.
+	ev := jam.NewUnitEvent(jam.UnitSourceJam, time.Now(), jam.StatusMovedData{Status: jam.UnitTodo, From: jam.UnitBacklog, Note: "Ready to go."})
+	ev.ID, ev.Actor = "move:m1", "user:alice"
+	if _, err := e.units.Append(context.Background(), u.ID, ev); err != nil {
+		t.Fatal(err)
+	}
+	decodeAs[WorkUnit](t, e.do(e.p, "POST", "/app/user/api/work/PRJ-1/status", `{"status":"todo","note":"Ready to go.","id":"m1"}`))
+	if evs := e.events(t, "PRJ-1"); len(evs) != 2 {
+		t.Errorf("events = %d, want 2: unit.created, then the move", len(evs))
+	}
+	u, _ = e.units.UnitByKey("PRJ-1")
+	msgs := e.lg.ChannelSince(u.Log, 0, 0)
+	if len(msgs) != 1 || !strings.HasPrefix(msgs[0].Body, "Moved PRJ-1 from backlog to **todo**.") || !strings.Contains(msgs[0].Body, "Ready to go.") {
+		t.Errorf("work log = %+v, want the move's note", msgs)
+	}
+}
+
 // item_list is the project's units that match, newest first, at most 200.
 func TestWorkList(t *testing.T) {
 	e := newWritesEnv(t)

@@ -28,11 +28,11 @@ const ID = "ses_0abcdefghjkmnpqrstvwxyz012";
 const URL_ = "https://jam.example.com";
 const STUDIO = `file:///gs/studios/${studioFileName(ID)}`;
 
-function fake(over: { head?: unknown; headErr?: Error; sshErr?: Error; remote?: boolean; global?: unknown; rail?: unknown; conv?: unknown; connected?: string[]; scheme?: string; files?: [string, string][] } = {}) {
+function fake(over: { head?: unknown; headErr?: Error; sshErr?: Error; remote?: boolean; global?: unknown; backend?: unknown; rail?: unknown; conv?: unknown; connected?: string[]; scheme?: string; files?: [string, string][] } = {}) {
   const mem = new Set<string>();
   const files = new Map<string, string>(over.files ?? []);
   const connected = new Set<string>(over.connected ?? []);
-  const state = { global: over.global as unknown };
+  const state = { global: over.global as unknown, backend: over.backend as unknown };
   const titles: string[] = [];
   const steps: string[] = [];
   const logs: string[] = [];
@@ -51,8 +51,11 @@ function fake(over: { head?: unknown; headErr?: Error; sshErr?: Error; remote?: 
     studioFile: vi.fn(async (name: string) => (files.has(name) ? `file:///gs/studios/${name}` : undefined)),
     hasRemoteSsh: vi.fn(() => over.remote ?? true),
     installRemoteSsh: vi.fn(async () => {}),
-    getGlobal: vi.fn(() => state.global),
-    setGlobal: vi.fn(async (_s: string, _k: string, v: unknown) => { state.global = v; }),
+    getGlobal: vi.fn((_s: string, k: string) => (k === "connectionBackend" ? state.backend : state.global)),
+    setGlobal: vi.fn(async (_s: string, k: string, v: unknown) => {
+      if (k === "connectionBackend") state.backend = v;
+      else state.global = v;
+    }),
     remembered: vi.fn((k: string) => mem.has(k)),
     remember: vi.fn(async (k: string) => { mem.add(k); }),
     windowAuthority: vi.fn(() => undefined),
@@ -222,8 +225,55 @@ describe("openSession", () => {
     expect(f.ui.openFolder).toHaveBeenCalledTimes(2);
   });
 
-  it("in VSCodium, never asks about localServerDownload", async () => {
-    const f = fake({ global: "auto", scheme: "vscodium" });
+  it("in VSCodium, asks about localServerDownload too", async () => {
+    const f = fake({ global: "auto", backend: "native", scheme: "vscodium" });
+    f.answers.info = "Set it";
+    await openSession(f.d, ID);
+    expect(f.ui.info).toHaveBeenCalledTimes(1);
+    expect(f.ui.setGlobal).toHaveBeenCalledWith("remote.SSH", "localServerDownload", "always");
+    expect(f.ui.openFolder).toHaveBeenCalledWith(STUDIO);
+  });
+
+  const BACKEND_Q =
+    "Jam studios accept only Jam-signed certificates, which need the local ssh client. Set Remote-SSH's connectionBackend to 'native'?";
+
+  it("in VSCodium, asks about connectionBackend once; Set it writes native globally", async () => {
+    const f = fake({ global: "always", scheme: "vscodium" });
+    f.answers.info = "Set it";
+    await openSession(f.d, ID);
+    expect(f.ui.info).toHaveBeenCalledTimes(1);
+    expect(f.ui.info).toHaveBeenCalledWith(BACKEND_Q, "Set it", "Not now");
+    expect(f.ui.setGlobal).toHaveBeenCalledWith("remote.SSH", "connectionBackend", "native");
+    expect(f.ui.remember).toHaveBeenCalledWith("jam.askedConnectionBackend");
+    expect(f.logs).toContain(`[${ID}] connectionBackend answer: Set it`);
+    expect(f.ui.openFolder).toHaveBeenCalledTimes(1);
+    f.ui.getGlobal.mockImplementation((_s: string, k: string) => (k === "connectionBackend" ? "ssh2" : "always"));
+    f.ui.info.mockClear();
+    await openSession(f.d, ID);
+    expect(f.ui.info).not.toHaveBeenCalled();
+    expect(f.ui.openFolder).toHaveBeenCalledTimes(2);
+  });
+
+  it("in VSCodium, Not now about connectionBackend still opens and is remembered", async () => {
+    const f = fake({ global: "always", backend: "ssh2", scheme: "vscodium" });
+    f.answers.info = "Not now";
+    await openSession(f.d, ID);
+    expect(f.ui.info).toHaveBeenCalledWith(BACKEND_Q, "Set it", "Not now");
+    expect(f.ui.setGlobal).not.toHaveBeenCalled();
+    expect(f.ui.remember).toHaveBeenCalledWith("jam.askedConnectionBackend");
+    expect(f.logs).toContain(`[${ID}] connectionBackend answer: Not now`);
+    expect(f.ui.openFolder).toHaveBeenCalledWith(STUDIO);
+  });
+
+  it("in VSCodium, doesn't ask about connectionBackend when it's native", async () => {
+    const f = fake({ global: "always", backend: "native", scheme: "vscodium" });
+    await openSession(f.d, ID);
+    expect(f.ui.info).not.toHaveBeenCalled();
+    expect(f.ui.openFolder).toHaveBeenCalledWith(STUDIO);
+  });
+
+  it("in VS Code, never asks about connectionBackend", async () => {
+    const f = fake({ global: "always", backend: "ssh2" });
     await openSession(f.d, ID);
     expect(f.ui.info).not.toHaveBeenCalled();
     expect(f.ui.setGlobal).not.toHaveBeenCalled();

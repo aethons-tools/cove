@@ -171,6 +171,9 @@ func TestTreeRecheckNavEdits(t *testing.T) {
 	if a = f.treeRequest("A"); len(a.Check.Stale) != 1 || a.Check.Ready {
 		t.Errorf("stale: A = %+v", a.Check)
 	}
+	if !slices.ContainsFunc(a.Findings, func(x books.Finding) bool { return x.Code == "stale" && x.Book == "help" }) {
+		t.Errorf("stale: A's findings = %+v, want a stale finding naming the book help", a.Findings)
+	}
 
 	// A nav naming a page that isn't there is a bad-edit, counted once.
 	if _, err := f.books.UpdateTreeRequest(ctx, string(f.project.ID), "A", f.treeRequest("A").Version, func(r *books.TreeRequest) error {

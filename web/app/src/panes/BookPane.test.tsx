@@ -7,6 +7,7 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { boot } from "../test/render";
 import { BootContext } from "../BootContext";
 import { theme } from "../theme";
+import { treeView } from "../books/tree/fixtures";
 import { serveTree } from "../books/tree/serve";
 import { BookPane, type BookPaneProps } from "./BookPane";
 
@@ -55,6 +56,33 @@ describe("the book pane", () => {
     draw({ project: "jam", page: "p2", spec: "COV-1", affectedOnly: true });
     await screen.findByText("New words.");
     expect(within(tree()).getAllByRole("link").map((a) => a.textContent)).toEqual(["Start", "New page"]);
+  });
+
+  it("says so with affectedOnly for a spec that changes no page", async () => {
+    const view = structuredClone(treeView);
+    view.requests[0]!.changes = [];
+    view.requests[0]!.added = [];
+    serveTree({ view });
+    draw({ project: "jam", spec: "COV-1", affectedOnly: true });
+    expect(await screen.findByText("This spec changes no pages yet.")).toBeInTheDocument();
+    expect(within(tree()).queryAllByRole("link")).toEqual([]);
+    expect(screen.queryByText("Nothing here.")).toBeNull();
+  });
+
+  it("opens the book of the first page affectedOnly lists, given no book", async () => {
+    const view = structuredClone(treeView);
+    view.requests[0]!.changes = [{ page: "p4", node: "n1", kind: "changed", line: "architecture/index.md: reworded a paragraph" }];
+    view.requests[0]!.added = [];
+    serveTree({ view });
+    draw({ project: "jam", spec: "COV-1", affectedOnly: true });
+    await waitFor(() => expect(within(tree()).getAllByRole("link").map((a) => a.textContent)).toEqual(["Overview"]));
+    expect(screen.queryByText("This spec changes no pages yet.")).toBeNull();
+  });
+
+  it("says so with an empty list given to affectedOnly", async () => {
+    serveTree();
+    draw({ project: "jam", book: "", affectedOnly: [] });
+    expect(await screen.findByText("No pages to show.")).toBeInTheDocument();
   });
 
   it("lists the pages given to affectedOnly, for a unit with no open spec", async () => {

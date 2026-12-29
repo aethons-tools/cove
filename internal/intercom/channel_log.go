@@ -87,6 +87,9 @@ type Store interface {
 	ActivitySince(p ident.ID, afterSeq int64, limit int) []Squawk
 	ActivityBefore(p ident.ID, beforeSeq int64, limit int) []Squawk
 	ChannelBefore(ch ident.ID, beforeSeq int64, limit int) []Squawk
+	// ChannelBeforeErr is ChannelBefore with a failed read's error, where
+	// ChannelBefore logs it and reads as none.
+	ChannelBeforeErr(ch ident.ID, beforeSeq int64, limit int) ([]Squawk, error)
 	// InboxChannels lists the channels p has deliveries in, sorted by id.
 	InboxChannels(p ident.ID) []ChannelStat
 	// ListSince reads the whole (new) log after a seq: the relays' feed.

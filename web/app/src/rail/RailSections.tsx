@@ -21,12 +21,11 @@ import { NothingInScope } from "../scope/NothingInScope";
 // grip's arrow keys, saving the section's order. active marks the open
 // conversation, activeSession the open session, activeWork the open unit.
 // scope hides the Me, Work, and Agents rows out of the viewer's scope
-// (app-scope.md); the History isn't filtered. newItem, when given, heads
-// the Work section, which then shows even with no rows. withWork false
+// (app-scope.md); the History isn't filtered. withWork false
 // leaves out the Work section and Me's work logs: the Jam app reads those
 // in its Work tab (the architecture book's The member tabs, pl5s); VS Code,
 // with no Work tab, keeps them. A reorder still saves the hidden work logs' places.
-export function RailSections({ rail, scope, active, activeSession, activeWork, rowProps, workProps, cardProps, onWorker, marker, newItem, withWork = true }: {
+export function RailSections({ rail, scope, active, activeSession, activeWork, rowProps, workProps, cardProps, onWorker, marker, withWork = true }: {
   rail: RailResponse;
   scope?: ScopeResponse;
   active?: string;
@@ -37,7 +36,6 @@ export function RailSections({ rail, scope, active, activeSession, activeWork, r
   cardProps: (a: AgentItem) => Record<string, unknown>;
   onWorker?: (w: WorkRow) => void;
   marker?: (session: string) => ReactNode;
-  newItem?: ReactNode;
   withWork?: boolean;
 }) {
   const [filter, setFilter] = useState("all");
@@ -46,7 +44,7 @@ export function RailSections({ rail, scope, active, activeSession, activeWork, r
   // The scope and Unread (rows with unread or needing you) filter
   // client-side; a reorder moves among the shown rows in the whole order.
   const all = scoped(rail, scope);
-  const shown = withWork ? all : { ...all, me: all.me.filter((r) => r.kind !== "work"), work: [] };
+  const shown = withWork ? all : withoutWork(all);
   const me = filter === "unread" ? shown.me.filter((r) => r.unread > 0 || r.needsYou) : shown.me;
   const meSort = useSortable(rail.me.map((r) => r.id), me.map((r) => r.id), (ids) => save.mutate({ section: "me", ids }));
   const agentSort = useSortable(rail.agents.map((a) => a.session), shown.agents.map((a) => a.session), (ids) => save.mutate({ section: "agents", ids }));
@@ -80,17 +78,14 @@ export function RailSections({ rail, scope, active, activeSession, activeWork, r
           <List label="Me">
             {me.map((r) => <li key={r.id} {...meSort.item(r.id)}>{meSort.grip(r.id, row(r))}</li>)}
           </List>
-          {me.length === 0 && (filter === "all" && rail.me.some((r) => withWork || r.kind !== "work")
+          {me.length === 0 && (filter === "all" && (withWork ? rail : withoutWork(rail)).me.length > 0
             ? <NothingInScope m={0} px="sm" />
             : <Text c="dimmed" size="sm" px="sm">{filter === "unread" ? "Nothing unread." : "No conversations."}</Text>)}
         </div>
-        {withWork && (shown.work.length > 0 || newItem) && (
+        {shown.work.length > 0 && (
           <div>
-            <Group justify="space-between" wrap="nowrap" pr="sm">
-              <Heading>Work</Heading>
-              {newItem}
-            </Group>
-            {shown.work.length > 0 && <List label="Work">
+            <Heading>Work</Heading>
+            <List label="Work">
               {shown.work.map((w) => (
                 <li key={w.log}>
                   <NavLink
@@ -105,7 +100,7 @@ export function RailSections({ rail, scope, active, activeSession, activeWork, r
                   </UnstyledButton>
                 </li>
               ))}
-            </List>}
+            </List>
           </div>
         )}
         {shown.agents.length > 0 && (
@@ -141,6 +136,11 @@ export function RailSections({ rail, scope, active, activeSession, activeWork, r
     </ScrollArea>
   );
 }
+
+// withoutWork is rail without its Work section and Me's work logs, as
+// RailSections shows it with withWork false.
+export const withoutWork = (rail: RailResponse): RailResponse =>
+  ({ ...rail, me: rail.me.filter((r) => r.kind !== "work"), work: [] });
 
 // stateColor is a card state's colour (as the status card's pill).
 const stateColor: Record<CardState, string> = { thinking: "blue", working: "green", waiting: "yellow", idle: "gray", sleeping: "dark" };

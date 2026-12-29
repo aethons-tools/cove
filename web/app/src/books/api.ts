@@ -7,10 +7,11 @@ import type { BookFinding, BookRequestRefusal, TreeBookRequest, TreeBooksView } 
 const project = (p: string) => `projects/${encodeURIComponent(p)}/books`;
 
 // useBooks is a project's books and its open requests; none read for p "".
-export const useBooks = (p: string) => useQuery<TreeBooksView, ApiError>({
+// With poll false it is read once, not polled (a form's picker).
+export const useBooks = (p: string, { poll = true }: { poll?: boolean } = {}) => useQuery<TreeBooksView, ApiError>({
   queryKey: ["books", p],
   queryFn: () => apiGet<TreeBooksView>(project(p)),
-  refetchInterval: POLL_MS,
+  refetchInterval: poll ? POLL_MS : false,
   enabled: p !== "",
 });
 

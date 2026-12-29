@@ -346,12 +346,12 @@ func (s *BookRequests) staleRefusal(snap TreeSnap, w *treeWork, id string, probl
 			part += ": node " + pr.Node
 		}
 		parts = append(parts, part)
-		findings = append(findings, books.Finding{Level: pr.Level, Code: pr.Code, Request: id, Page: pr.Page, Node: pr.Node, Message: pr.Message})
+		findings = append(findings, books.Finding{Level: pr.Level, Code: pr.Code, Request: id, Page: pr.Page, Node: pr.Node, Book: pr.Book, Message: pr.Message})
 	}
 	for _, e := range w.Nav {
 		if e.Base != books.NavHash(snap.BaseNav(id, e.Book)) {
 			parts = append(parts, "the nav of "+e.Book)
-			findings = append(findings, books.Finding{Level: "decision", Code: "stale", Request: id,
+			findings = append(findings, books.Finding{Level: "decision", Code: "stale", Request: id, Book: e.Book,
 				Message: "the nav of " + snap.bookTitle(e.Book) + " has changed"})
 		}
 	}

@@ -212,16 +212,32 @@ func TestShutdownKeepsAnIgnoredSIGINT(t *testing.T) {
 	}
 }
 
-// SIGTERM cancels shutdownContext, so the books switch at start stops.
-func TestShutdownContextCancelsOnSIGTERM(t *testing.T) {
-	ctx, stop := shutdownContext()
-	defer stop()
-	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
-		t.Fatal(err)
+// SIGTERM during a start step cancels the step's context, and then stops
+// serve (die, with SIGTERM) instead of letting it carry on.
+func TestStartStepStopsServeOnSIGTERM(t *testing.T) {
+	var died os.Signal
+	startStep(func(ctx context.Context) {
+		if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(5 * time.Second):
+			t.Error("SIGTERM did not cancel the step's context")
+		}
+	}, 0, func(s os.Signal) { died = s })
+	if died != syscall.SIGTERM {
+		t.Errorf("die got %v; want SIGTERM", died)
 	}
-	select {
-	case <-ctx.Done():
-	case <-time.After(5 * time.Second):
-		t.Fatal("SIGTERM did not cancel the context")
+}
+
+// A start step no signal stops returns, and serve carries on.
+func TestStartStepCarriesOnWithoutASignal(t *testing.T) {
+	ran := false
+	startStep(func(ctx context.Context) {
+		ran = ctx.Err() == nil
+	}, 0, func(s os.Signal) { t.Errorf("die(%v) with no signal", s) })
+	if !ran {
+		t.Error("the step didn't run with a live context")
 	}
 }

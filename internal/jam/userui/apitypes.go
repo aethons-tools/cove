@@ -1235,6 +1235,7 @@ type BookFinding struct {
 	Line    int    `json:"line"`
 	Page    string `json:"page,omitempty"` // a page id; the block model only
 	Node    string `json:"node,omitempty"` // a node id; the block model only
+	Book    string `json:"book,omitempty"` // a stale nav edit's book, by its folder; the block model only
 	Message string `json:"message"`
 }
 

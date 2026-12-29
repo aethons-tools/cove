@@ -346,7 +346,7 @@ func onProject(r interface {
 // know it by.
 type unitLogs struct {
 	log interface {
-		ChannelBefore(ch ident.ID, beforeSeq int64, limit int) []intercom.Squawk
+		ChannelBeforeErr(ch ident.ID, beforeSeq int64, limit int) ([]intercom.Squawk, error)
 	}
 	names interface {
 		Resolve(id ident.ID) (jam.Entry, bool)
@@ -355,14 +355,17 @@ type unitLogs struct {
 	}
 }
 
-// Recent implements dispatcher.WorkLogs. The log reports no error: a read
-// that fails is logged by the intercom store, and reads as no entries.
+// Recent implements dispatcher.WorkLogs: a read that fails is its error.
 func (l unitLogs) Recent(u jam.UnitState, n int) ([]dispatcher.LogEntry, error) {
 	if u.Log == "" {
 		return nil, nil
 	}
+	msgs, err := l.log.ChannelBeforeErr(u.Log, 0, n)
+	if err != nil {
+		return nil, err
+	}
 	var out []dispatcher.LogEntry
-	for _, m := range l.log.ChannelBefore(u.Log, 0, n) {
+	for _, m := range msgs {
 		out = append(out, dispatcher.LogEntry{Author: l.author(m.From), At: m.At, Body: m.Body})
 	}
 	return out, nil

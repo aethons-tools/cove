@@ -177,7 +177,7 @@ func TestSSHConfigBlock(t *testing.T) {
 	if code := run([]string{"ssh-config", "ses_a"}, func(string) string { return "" }, &out, &errb); code != 0 {
 		t.Fatalf("exit %d: %s", code, errb.String())
 	}
-	for _, want := range []string{"Host jam-ses_a", "ProxyCommand /opt/jam/dist/linux-amd64/jam ssh-proxy ", "User agent", "IdentityFile ", "CertificateFile ", "StrictHostKeyChecking accept-new", "PreferredAuthentications publickey,gssapi-with-mic"} {
+	for _, want := range []string{"Host jam-ses_a", "ProxyCommand /opt/jam/dist/linux-amd64/jam ssh-proxy ", "User agent", "IdentityFile ", "CertificateFile ", "StrictHostKeyChecking accept-new"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("missing %q in:\n%s", want, out.String())
 		}
@@ -249,6 +249,29 @@ func TestSSHConfigWriteIsIdempotent(t *testing.T) {
 	data, _ = os.ReadFile(cfg)
 	if strings.Count(string(data), "Host jam-ses_a") != 1 || strings.Count(string(data), "Host jam-ses_b") != 1 {
 		t.Fatalf("config:\n%s", data)
+	}
+}
+
+// --write replaces a block written before PreferredAuthentications was
+// dropped with one without it.
+func TestSSHConfigWriteRewritesOldBlock(t *testing.T) {
+	home := sshTestHome(t)
+	cfg := filepath.Join(home, ".ssh", "config")
+	if err := os.MkdirAll(filepath.Dir(cfg), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	old := "# >>> jam ses_a >>>\nHost jam-ses_a\n  User agent\n  PreferredAuthentications publickey,gssapi-with-mic\nMatch all\n# <<< jam ses_a <<<\n\nHost other\n  User bob\n"
+	if err := os.WriteFile(cfg, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var errb bytes.Buffer
+	if code := run([]string{"ssh-config", "--write", "ses_a"}, func(string) string { return "" }, io.Discard, &errb); code != 0 {
+		t.Fatalf("exit %d: %s", code, errb.String())
+	}
+	data, _ := os.ReadFile(cfg)
+	s := string(data)
+	if strings.Contains(s, "\n  PreferredAuthentications ") || strings.Count(s, "Host jam-ses_a") != 1 || !strings.Contains(s, "CertificateFile ") || !strings.HasSuffix(s, "\nHost other\n  User bob\n") {
+		t.Fatalf("config:\n%s", s)
 	}
 }
 

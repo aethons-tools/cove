@@ -196,25 +196,6 @@ func (fm *fileMarkers) SetEgress(service string, mk relay.EgressMark) error {
 	return os.WriteFile(fm.path, data, 0o600)
 }
 
-// adopt moves the mark under from (an older Jam's, kept by service) to to,
-// once: when to has none yet. It reports whether it moved one. The old key
-// is dropped, so only one relay ever adopts it.
-func (fm *fileMarkers) adopt(from, to string) (bool, error) {
-	fm.mu.Lock()
-	defer fm.mu.Unlock()
-	mk, ok := fm.m[from]
-	if _, taken := fm.m[to]; !ok || taken {
-		return false, nil
-	}
-	fm.m[to] = mk
-	delete(fm.m, from)
-	data, err := json.MarshalIndent(fm.m, "", "  ")
-	if err != nil {
-		return false, err
-	}
-	return true, os.WriteFile(fm.path, data, 0o600)
-}
-
 // has reports whether service has a persisted mark (the one-time seed guard).
 func (fm *fileMarkers) has(service string) bool {
 	fm.mu.Lock()
