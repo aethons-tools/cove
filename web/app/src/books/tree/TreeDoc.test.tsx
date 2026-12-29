@@ -353,10 +353,9 @@ describe("TreeDoc", () => {
     });
   });
 
-  it("links a book file from the book's root as a download, wherever the page is", () => {
+  it("links a book file from the book's root as a download", () => {
     const link = (href: string) => text("file", { type: "link", attrs: { href, title: null } });
-    const sub = { ...page(para("n1", link("attachments/x.html"), link("inbox/y.pdf?a=1#b"), link("#top"), link("../out.pdf"))), path: "inbox/composer.md" };
-    const { container } = draw(sub);
+    const { container } = draw(page(para("n1", link("attachments/x.html"), link("inbox/y.pdf?a=1#b"), link("#top"), link("../out.pdf"))));
     const a = [...container.querySelectorAll("a")];
     expect(a[0]!.getAttribute("href")).toBe("/files/attachments/x.html");
     expect(a[0]!.classList.contains("book-download")).toBe(true);

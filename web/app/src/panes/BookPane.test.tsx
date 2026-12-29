@@ -7,6 +7,7 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { boot } from "../test/render";
 import { BootContext } from "../BootContext";
 import { theme } from "../theme";
+import { treeView } from "../books/tree/fixtures";
 import { serveTree } from "../books/tree/serve";
 import { BookPane, type BookPaneProps } from "./BookPane";
 
@@ -55,6 +56,17 @@ describe("the book pane", () => {
     draw({ project: "jam", page: "p2", spec: "COV-1", affectedOnly: true });
     await screen.findByText("New words.");
     expect(within(tree()).getAllByRole("link").map((a) => a.textContent)).toEqual(["Start", "New page"]);
+  });
+
+  it("says so with affectedOnly for a spec that changes no page", async () => {
+    const view = structuredClone(treeView);
+    view.requests[0]!.changes = [];
+    view.requests[0]!.added = [];
+    serveTree({ view });
+    draw({ project: "jam", spec: "COV-1", affectedOnly: true });
+    expect(await screen.findByText("This spec changes no pages yet.")).toBeInTheDocument();
+    expect(within(tree()).queryAllByRole("link")).toEqual([]);
+    expect(screen.queryByText("Nothing here.")).toBeNull();
   });
 
   it("lists the pages given to affectedOnly, for a unit with no open spec", async () => {

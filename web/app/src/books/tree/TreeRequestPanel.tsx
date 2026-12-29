@@ -1,6 +1,6 @@
 import { Alert, Anchor, Badge, Button, Group, Stack, Text, Title } from "@mantine/core";
 import { useState } from "react";
-import type { TreeBook, TreeBookRequest } from "../../api/types";
+import type { TreeBookRequest } from "../../api/types";
 import { workPath } from "../../paths";
 import { ChangeList } from "../ChangeList";
 import { stateOf } from "../PagePanel";
@@ -17,10 +17,9 @@ const MOVES: { move: Move; label: string }[] = [
 // project: what RequestPanel shows, with the change list in place of the
 // pages it changes, and the stale edits it can drop or keep. pageHref is the
 // route of a node on a page, by the page's id, in the request.
-export function TreeRequestPanel({ project, request, books, edit, pageHref, onMoved }: {
+export function TreeRequestPanel({ project, request, edit, pageHref, onMoved }: {
   project: string;
   request: TreeBookRequest;
-  books: TreeBook[];
   edit: TreeEditing | null;
   pageHref: (page: string, node?: string) => string;
   onMoved: (r: TreeBookRequest) => void;
@@ -34,11 +33,6 @@ export function TreeRequestPanel({ project, request, books, edit, pageHref, onMo
   const others = [...new Set([...(request.state?.conflicts ?? []), ...(request.state?.notAfter ?? [])])].filter((id) => !request.after.includes(id));
   const stale = request.findings.filter((f) => f.code === "stale");
   const listed = request.findings.filter((f) => !(f.code === "stale" && f.node));
-  // A stale nav edit names no node: its book is the one of the request's nav
-  // edits whose title the finding names, as Jam words it.
-  const navBooks = [...new Set(request.edits.filter((e) => e.op === "nav" && e.book).map((e) => e.book!))];
-  const navBook = (f: TreeBookRequest["findings"][number]) => f.node ? undefined
-    : navBooks.find((b) => f.message === `the nav of ${books.find((x) => x.folder === b)?.title || b} has changed`);
 
   const run = async (key: string, send: () => Promise<TreeBookRequest>) => {
     setBusy(key);
@@ -91,7 +85,8 @@ export function TreeRequestPanel({ project, request, books, edit, pageHref, onMo
             {stale.map((f, i) => {
               const to = f.node ? findingLink(f) : undefined;
               const node = f.node;
-              const book = navBook(f);
+              // A stale nav edit names no node, but its book.
+              const book = node ? undefined : f.book;
               const page = f.page;
               return (
                 <li key={i}>

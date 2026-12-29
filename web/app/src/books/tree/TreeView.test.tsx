@@ -151,7 +151,7 @@ describe("the Books view on a tree project", () => {
   });
 
   it("opens a path in the book before a page of another book whose id it is", async () => {
-    const start = { id: "start", book: "architecture", path: "other.md", label: "arch/other", title: "Other" };
+    const start = { id: "start", book: "architecture", title: "Other" };
     serveTree({ view: { ...treeView, pages: [...treeView.pages, start] } });
     const { router } = open("/app/user/p/jam/books/help/start");
     await screen.findByText("Old words.");

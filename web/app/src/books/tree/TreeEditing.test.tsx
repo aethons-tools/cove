@@ -336,6 +336,19 @@ describe("editing a spec on a tree project", () => {
     expect(posted[0]!.body).toEqual({ version: 3, ops: [{ op: "remove-page", page: "p9" }] });
   });
 
+  it("removing a page sends no nav edit when only pages that aren't live would leave the nav", async () => {
+    const nav = [{ page: "p2" }, { title: "Usage", children: [{ page: "p3" }, { page: "p77" }] }];
+    const { posted } = serveTree({ request: request({ edits: [{ op: "nav", book: "help", nav, base: "abc123" }] }) });
+    const user = userEvent.setup();
+    open(url);
+    await startEditing(user);
+    await user.click(screen.getByRole("button", { name: "Page menu: New page" }));
+    await user.click(await screen.findByText("Remove page"));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove page" }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]!.body).toEqual({ version: 3, ops: [{ op: "remove-page", page: "p9" }] });
+  });
+
   it("shows a refused nav edit after Add page in a folder", async () => {
     const message = "the nav names p1, which isn't a page of help";
     let added = false;
@@ -511,8 +524,9 @@ describe("editing a spec on a tree project", () => {
     expect(await panel().findByRole("alert")).toBeInTheDocument();
   });
 
-  it("drops a stale nav edit, which names no node, by its book", async () => {
-    const staleNav = { level: "decision", code: "stale", file: "", line: 0, message: "the nav of Jam manual has changed" };
+  it("drops a stale nav edit, which names no node, by the book its finding names", async () => {
+    // The message doesn't name the book as its title: the finding's book does.
+    const staleNav = { level: "decision", code: "stale", file: "", line: 0, book: "help", message: "the book's nav moved on" };
     const { posted } = serveTree({ request: request({ findings: [staleNav], edits: [{ op: "nav", book: "help", nav: [{ page: "p2" }], base: "h" }] }) });
     const user = userEvent.setup();
     open(url);
@@ -655,7 +669,7 @@ describe("editing a spec on a tree project", () => {
     expect(types).toEqual(["application/x-cove-tree"]);
   });
 
-  it("ignores a move while one saves, and its menus offer none", async () => {
+  it("ignores a tree edit while one saves, and its menus offer none", async () => {
     serveTree({ request: request() });
     const posted: unknown[] = [];
     let answer!: () => void;
@@ -671,14 +685,20 @@ describe("editing a spec on a tree project", () => {
     await waitFor(() => expect(posted).toHaveLength(1));
     drag(link("Books"), link("Start"), "before");
     await user.click(screen.getByRole("button", { name: "Page menu: Books" }));
-    expect(await screen.findByRole("menuitem", { name: "Remove page" })).toBeInTheDocument();
+    expect(await screen.findByRole("menuitem", { name: "Remove page" })).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: "Add page" })).toBeDisabled();
     expect(screen.queryByRole("menuitem", { name: "Move down" })).toBeNull();
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "Folder menu: Usage" }));
+    expect(await screen.findByRole("menuitem", { name: "New folder" })).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: "Add page" })).toBeDisabled();
     await user.keyboard("{Escape}");
     act(() => answer());
     // Once it has saved, the menus offer moves again.
     await waitFor(() => expect(panel().getByRole("button", { name: "Save" })).not.toHaveAttribute("data-loading"));
     await user.click(screen.getByRole("button", { name: "Page menu: Books" }));
     expect(await screen.findByRole("menuitem", { name: "Move down" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Add page" })).toBeEnabled();
     expect(posted).toHaveLength(1);
   });
 

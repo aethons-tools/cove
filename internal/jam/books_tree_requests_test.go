@@ -152,6 +152,19 @@ func TestTreeEditStaleVersion(t *testing.T) {
 	f.refused(f.ticket, "/requests/ACME-7/edit", `{"version":2}`, http.StatusBadRequest)
 }
 
+// A stale nav edit's finding names its book, by its folder, for the app's
+// Drop this change.
+func TestTreeEditRefusedOnStaleNav(t *testing.T) {
+	f := newTreeFixture(t)
+	start := f.treePage(treeStartID)
+	f.treeReq("A", nil, []tree.Edit{{Op: tree.OpNav, Book: "help", Base: "0000000000000000", Nav: []books.NavEntry{{Page: start.ID, Title: "First"}}}})
+	version := f.treeRequest("A").Version
+	r := f.refused(f.ticket, "/requests/A/edit", `{"version":`+itoa(version)+`,"ops":[{"op":"fields","title":"Eight"}]}`, http.StatusConflict)
+	if !slices.ContainsFunc(r.Findings, func(x books.Finding) bool { return x.Code == "stale" && x.Book == "help" }) {
+		t.Errorf("refusal = %+v; want a stale finding naming the book help", r)
+	}
+}
+
 func TestTreeEditRefusedOnStale(t *testing.T) {
 	f := newTreeFixture(t)
 	reword := func(text string) []tree.Edit {
