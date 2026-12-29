@@ -91,7 +91,7 @@ func (ic *Intercom) LinkMap(inst Instance) links.Map {
 			if !ok {
 				return "", false
 			}
-			return "/app/user/w/" + url.PathEscape(u.Key()), true
+			return "/app/user/work/" + url.PathEscape(u.Key()), true
 		}
 	}
 	for _, r := range p.Repos {

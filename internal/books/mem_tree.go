@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/aethons-tools/cove/internal/books/tree"
 	"github.com/aethons-tools/cove/internal/metafore/status"
@@ -312,7 +313,7 @@ func (m *Mem) CreateTreeRequest(_ context.Context, project string, r TreeRequest
 	if r.Unit != "" && p.hasUnit(r.Unit) {
 		return TreeRequest{}, ErrExists
 	}
-	r.State, r.Version, r.Standing, r.Check, r.Findings = Draft, 1, false, nil, nil
+	r.State, r.Version, r.Standing, r.Applied, r.Check, r.Findings = Draft, 1, false, time.Time{}, nil, nil
 	p.tree.requests[r.ID] = copyTree(r)
 	return p.treeRequest(r), nil
 }
@@ -352,7 +353,7 @@ func (m *Mem) UpdateTreeRequest(_ context.Context, project, id string, version i
 		return TreeRequest{}, ErrState
 	}
 	// What the store owns stays as it was.
-	e.ID, e.Unit, e.Version, e.Author, e.Standing, e.Check, e.Findings = r.ID, r.Unit, r.Version+1, r.Author, r.Standing, r.Check, nil
+	e.ID, e.Unit, e.Version, e.Author, e.Standing, e.Applied, e.Check, e.Findings = r.ID, r.Unit, r.Version+1, r.Author, r.Standing, r.Applied, r.Check, nil
 	p.tree.requests[id] = copyTree(e)
 	return p.treeRequest(e), nil
 }
@@ -411,7 +412,7 @@ func (m *Mem) ApplyTree(_ context.Context, project, id string, pages []tree.Page
 		p.tree.files[f.Path] = cloneBytes(f.Data)
 	}
 	if !r.Standing {
-		r.State = Applied
+		r.State, r.Applied = Applied, m.now().UTC().Truncate(time.Microsecond)
 		p.tree.requests[id] = r
 	}
 	return p.treeRequest(r), nil

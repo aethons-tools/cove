@@ -43,7 +43,7 @@ type Shell struct {
 	SignOut     bool                                 // browser login configured
 	Manual      bool                                 // set by Handler: /app/manual/ serves a manual
 	AdminBadges func(*http.Request) map[string]Badge // nil = none
-	// Scope is a user's app scope, for the Status tab; nil = everything
+	// Scope is a user's app scope, for the Map tab; nil = everything
 	// in scope (the architecture book's app-scope.md).
 	Scope func(user ident.ID) jam.AppScope
 }
@@ -57,7 +57,12 @@ func WithShell(next http.Handler, s Shell) http.Handler {
 	})
 }
 
-var userTabs = []Tab{{Key: "inbox", Label: "Inbox", Href: "/app/user/"}}
+// workTab and commsTab follow a member's Map and Books tabs, which open a
+// project (the architecture book's member-tabs.md, The tabs).
+var (
+	workTab  = Tab{Key: "work", Label: "Work", Href: "/app/user/work"}
+	commsTab = Tab{Key: "comms", Label: "Comms", Href: "/app/user/"}
+)
 
 // adminTabs are the admin app's title-bar tabs, in both areas.
 var adminTabs = []Tab{
@@ -80,13 +85,12 @@ func TitlebarFor(r *http.Request, current string) Titlebar {
 	var roles []string
 	if p.User != nil {
 		roles = append(roles, "member")
-		tb.Tabs = append(tb.Tabs, userTabs...)
-		// Books opens the same project as Status
-		// (the architecture book's books-view.md).
+		// Map (the status view) and Books open the same project.
 		if project := statusProject(*p.User, sh.Scope); project != "" {
 			at := "/app/user/p/" + url.PathEscape(project)
-			tb.Tabs = append(tb.Tabs, Tab{Key: "status", Label: "Status", Href: at + "/status"}, Tab{Key: "books", Label: "Books", Href: at + "/books"})
+			tb.Tabs = append(tb.Tabs, Tab{Key: "map", Label: "Map", Href: at + "/status"}, Tab{Key: "books", Label: "Books", Href: at + "/books"})
 		}
+		tb.Tabs = append(tb.Tabs, workTab, commsTab)
 	}
 	if p.Admin {
 		roles = append(roles, "admin")
@@ -106,7 +110,7 @@ func TitlebarFor(r *http.Request, current string) Titlebar {
 	return tb
 }
 
-// statusProject is the project the Status and Books tabs open: the user's first
+// statusProject is the project the Map and Books tabs open: the user's first
 // project in their scope, else their first project; "" with none.
 func statusProject(u jam.Participant, scope func(ident.ID) jam.AppScope) string {
 	if len(u.Projects) == 0 {

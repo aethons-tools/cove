@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -285,7 +286,7 @@ func treeFindingsQ(ctx context.Context, q pgQuerier, project string) ([]books.Fi
 // findings that name it; only the one of id when id isn't "", and only the
 // one on unit when unit isn't "".
 func treeRequestsQ(ctx context.Context, q pgQuerier, project, id, unit string) ([]books.TreeRequest, error) {
-	rows, err := q.Query(ctx, `SELECT id, unit_id, title, changelog, after, standing, base, edits, state, version, author, check_state
+	rows, err := q.Query(ctx, `SELECT id, unit_id, title, changelog, after, standing, base, edits, state, version, author, check_state, applied_at
 		FROM book_tree_requests WHERE project_id = $1 AND ($2::text = '' OR id = $2) AND ($3::text = '' OR unit_id = $3) ORDER BY id COLLATE "C"`,
 		project, id, unit)
 	if err != nil {
@@ -295,8 +296,12 @@ func treeRequestsQ(ctx context.Context, q pgQuerier, project, id, unit string) (
 		var t books.TreeRequest
 		var state string
 		var after, edits, check []byte
-		if err := r.Scan(&t.ID, &t.Unit, &t.Title, &t.Changelog, &after, &t.Standing, &t.Base, &edits, &state, &t.Version, &t.Author, &check); err != nil {
+		var applied *time.Time
+		if err := r.Scan(&t.ID, &t.Unit, &t.Title, &t.Changelog, &after, &t.Standing, &t.Base, &edits, &state, &t.Version, &t.Author, &check, &applied); err != nil {
 			return t, err
+		}
+		if applied != nil {
+			t.Applied = applied.UTC()
 		}
 		t.State = books.State(state)
 		if err := readJSONList(after, &t.After); err != nil {
@@ -489,7 +494,7 @@ func (s *PgBookStore) CreateTreeRequest(ctx context.Context, project string, r b
 		if err := books.ValidateTree(nil, nil, nil, []books.TreeRequest{r}); err != nil {
 			return err
 		}
-		r.State, r.Version, r.Standing, r.Check, r.Findings = books.Draft, 1, false, nil, nil
+		r.State, r.Version, r.Standing, r.Applied, r.Check, r.Findings = books.Draft, 1, false, time.Time{}, nil, nil
 		if err := insertTreeRequestTx(ctx, tx, project, r); err != nil {
 			if treeUniqueViolation(err) {
 				return books.ErrExists
@@ -519,9 +524,13 @@ func insertTreeRequestTx(ctx context.Context, tx pgx.Tx, project string, r books
 			return err
 		}
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO book_tree_requests (project_id, id, unit_id, title, changelog, after, standing, base, edits, state, version, author, check_state)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
-		project, r.ID, r.Unit, r.Title, r.Changelog, after, r.Standing, r.Base, edits, string(r.State), r.Version, r.Author, check)
+	var applied *time.Time
+	if !r.Applied.IsZero() {
+		applied = &r.Applied
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO book_tree_requests (project_id, id, unit_id, title, changelog, after, standing, base, edits, state, version, author, check_state, applied_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+		project, r.ID, r.Unit, r.Title, r.Changelog, after, r.Standing, r.Base, edits, string(r.State), r.Version, r.Author, check, applied)
 	return err
 }
 
@@ -688,7 +697,8 @@ func (s *PgBookStore) ApplyTree(ctx context.Context, project, id string, pages [
 			return err
 		}
 		if !r.Standing {
-			if _, err := tx.Exec(ctx, `UPDATE book_tree_requests SET state = 'applied' WHERE project_id = $1 AND id = $2`, project, id); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE book_tree_requests SET state = 'applied', applied_at = $3 WHERE project_id = $1 AND id = $2`,
+				project, id, s.now().UTC().Truncate(time.Microsecond)); err != nil {
 				return err
 			}
 		}

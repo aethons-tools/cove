@@ -8,6 +8,7 @@ import (
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/ident"
+	"github.com/aethons-tools/cove/internal/ticketkey"
 )
 
 // A work item's spec (the architecture book's specs.md): a
@@ -20,8 +21,9 @@ import (
 // ends.
 const maxSpecDepth = 64
 
-// ItemUnit is project's unit that item names: its tracker key, or its wrk_
-// id.
+// ItemUnit is project's unit that item names: its wrk_ id, its key or an
+// alias (UnitStore.UnitByKey, as the work API resolves one), or its tracker
+// key, in any case.
 func ItemUnit(units UnitStore, project ident.ID, item string) (UnitState, bool) {
 	item = strings.TrimSpace(item)
 	if units == nil || item == "" {
@@ -30,6 +32,13 @@ func ItemUnit(units UnitStore, project ident.ID, item string) (UnitState, bool) 
 	if id, err := ident.Parse(item); err == nil && id.Kind() == ident.WorkUnit {
 		u, ok := units.Unit(id)
 		return u, ok && u.Project == project
+	}
+	key, err := ticketkey.Canonical(item)
+	if err != nil {
+		key = strings.ToUpper(item) // a unit key's prefix is capitals
+	}
+	if u, ok := units.UnitByKey(key); ok && u.Project == project {
+		return u, true
 	}
 	for _, u := range units.List(UnitFilter{Project: project}) {
 		if u.Ref != nil && strings.EqualFold(u.Ref.Key, item) {

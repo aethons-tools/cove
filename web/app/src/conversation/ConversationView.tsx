@@ -19,9 +19,10 @@ import { useFocusReport } from "../push/useFocusReport";
 // marks the conversation read up to its newest message while the page is
 // visible (History has no cursor: never). frame, when given, lays out the
 // page itself around the log (its messages and composer), with no session
-// view: a unit of work's page.
-export function ConversationView({ id, withSession = true, frame }: {
-  id: string; withSession?: boolean; frame?: (c: Conversation, log: ReactNode) => ReactNode;
+// view: a unit of work's page. h is its height (default the page's, under
+// the title bar).
+export function ConversationView({ id, withSession = true, frame, h = PAGE_HEIGHT }: {
+  id: string; withSession?: boolean; frame?: (c: Conversation, log: ReactNode) => ReactNode; h?: string;
 }) {
   const q = useConversation(id);
   const client = useQueryClient();
@@ -72,7 +73,7 @@ export function ConversationView({ id, withSession = true, frame }: {
   );
   if (frame) return frame(c, main);
   return (
-    <Stack gap={0} h="calc(100dvh - var(--app-shell-header-height, 0px) - 2 * var(--app-shell-padding, 0px))">
+    <Stack gap={0} h={h}>
       {withSession
         ? <SessionView id={c.session || null} linked={search.get("tab")} onAsk={jumpToAsk}
             header={<ConversationHeader c={c} />}>{main}</SessionView>
@@ -80,3 +81,6 @@ export function ConversationView({ id, withSession = true, frame }: {
     </Stack>
   );
 }
+
+// PAGE_HEIGHT is the app page's height under the title bar.
+export const PAGE_HEIGHT = "calc(100dvh - var(--app-shell-header-height, 0px) - 2 * var(--app-shell-padding, 0px))";

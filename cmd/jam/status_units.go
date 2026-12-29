@@ -143,7 +143,7 @@ func unitDoneAt(u jam.UnitState) time.Time {
 // issue's URL.
 func unitURL(u jam.UnitState) string {
 	if u.Own() {
-		return "/app/user/w/" + url.PathEscape(u.UnitKey)
+		return "/app/user/work/" + url.PathEscape(u.UnitKey)
 	}
 	return u.URL
 }

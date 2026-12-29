@@ -142,6 +142,23 @@ describe("RailSections", () => {
     expect(screen.queryByText(/History/)).toBeNull();
   });
 
+  it("leaves out the Work section and Me's work logs without withWork, the Jam app's rail", async () => {
+    const p = show(rail(), { withWork: false, newItem: <button>New item</button> });
+    expect(screen.getAllByRole("heading").map((h) => h.textContent)).toEqual(["Me", "Agents"]);
+    expect(screen.queryByRole("list", { name: "Work" })).toBeNull();
+    expect(screen.queryByText("New item")).toBeNull();
+    expect(ids("Me")).toEqual(["chn_ed", "chn_ops", "chn_bob"]);
+    // A reorder keeps the hidden work log's place in the saved order.
+    fireEvent.dragStart(item("Me", "chn_bob"));
+    fireEvent.drop(item("Me", "chn_ed"));
+    await waitFor(() => expect(p.saved).toEqual([{ section: "me", ids: ["chn_bob", "chn_ed", "chn_ops", "chn_42"] }]));
+  });
+
+  it("says there are no conversations when Me holds only work logs without withWork", () => {
+    show(rail({ me: [row("chn_42", "ACME-42", { kind: "work" })] }), { withWork: false });
+    expect(screen.getByText("No conversations.")).toBeInTheDocument();
+  });
+
   it("keeps History collapsed at the bottom until opened", async () => {
     show(rail({ history: [row("chn_old", "old talk", { kind: "dm" })] }));
     const toggle = screen.getByRole("button", { name: "History (before the upgrade)" });

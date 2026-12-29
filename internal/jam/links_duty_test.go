@@ -125,10 +125,10 @@ func TestLinksDutyMarksUpASend(t *testing.T) {
 		t.Fatalf("send = %d", code)
 	}
 	m := f.last(r.Channel.ID)
-	if want := "[ACME-1](/app/user/w/ACME-1) is merged."; m.Body != want {
+	if want := "[ACME-1](/app/user/work/ACME-1) is merged."; m.Body != want {
 		t.Fatalf("body %q, want %q", m.Body, want)
 	}
-	if got := intercom.Links(m); len(got) != 1 || got[0] != (intercom.Link{Start: 0, End: 6, Kind: "ticket", Key: "ACME-1", URL: "/app/user/w/ACME-1"}) {
+	if got := intercom.Links(m); len(got) != 1 || got[0] != (intercom.Link{Start: 0, End: 6, Kind: "ticket", Key: "ACME-1", URL: "/app/user/work/ACME-1"}) {
 		t.Fatalf("links part %+v", got)
 	}
 	if intercom.Unlinked(m) != "ACME-1 is merged." {
@@ -211,7 +211,7 @@ func TestLinksDutyMarksUpAnAskQuestion(t *testing.T) {
 		t.Fatalf("ask = %d %s", rec.Code, rec.Body)
 	}
 	asks := f.ic.AsksOf(ident.ID(f.personal.ActorID), intercom.AskOpen)
-	if len(asks) != 1 || asks[0].Question != "Close [ACME-1](/app/user/w/ACME-1)?" {
+	if len(asks) != 1 || asks[0].Question != "Close [ACME-1](/app/user/work/ACME-1)?" {
 		t.Fatalf("asks %+v", asks)
 	}
 }
@@ -229,7 +229,7 @@ func TestLinksDutyMarksUpAReportSummary(t *testing.T) {
 	}
 	ch, _ := f.ic.TicketChannelOf(f.ticket)
 	m := f.last(ch.ID)
-	if m.Body != "**done** — [ACME-1](/app/user/w/ACME-1) landed" {
+	if m.Body != "**done** — [ACME-1](/app/user/work/ACME-1) landed" {
 		t.Fatalf("body %q", m.Body)
 	}
 	if got := intercom.Links(m); len(got) != 1 || got[0].Start != 0 {

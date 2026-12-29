@@ -32,7 +32,7 @@ type Bootstrap struct {
 	Name    string   `json:"name"` // appui.Principal.DisplayName()
 	Initial string   `json:"initial"`
 	Roles   string   `json:"roles"`   // "admin" or "member · admin"
-	Member  bool     `json:"member"`  // a user too: the Inbox tab shows
+	Member  bool     `json:"member"`  // a user too: the member tabs show
 	SignOut bool     `json:"signOut"` // offer Sign out (/app/auth/logout)
 	Manual  bool     `json:"manual"`  // the ? button: /app/manual/ serves the manual
 	Tabs    []NavTab `json:"tabs"`    // the title bar's links

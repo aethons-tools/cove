@@ -7,20 +7,23 @@ import type { WorkUnit } from "../api/types";
 import { workPath } from "../paths";
 import { createFields, ItemFields, itemValues } from "./ItemFields";
 
-// NewItem is the rail's New item (work-units.md#the-page): a form for a new
-// unit in one of projects (the rail's, in scope), its title and optionally
+// NewItem is the New item form (work-units.md#the-page), in a dialog: a
+// new unit in one of projects (those in scope), its title and optionally
 // its other fields, as Edit has them. Create sends item_create and opens the
-// new unit's page; a refusal, such as a project with no key-prefix, says
-// why in the form. The form mounts on each opening, so it opens empty.
-export function NewItem({ projects, opened, onClose }: { projects: string[]; opened: boolean; onClose: () => void }) {
+// new unit: onCreated, as the Work tab's tree does, else its page; a
+// refusal, such as a project with no key-prefix, says why in the form. The
+// form mounts on each opening, so it opens empty.
+export function NewItem({ projects, opened, onClose, onCreated }: {
+  projects: string[]; opened: boolean; onClose: () => void; onCreated?: (u: WorkUnit) => void;
+}) {
   return (
     <Modal opened={opened} onClose={onClose} title="New item" size="lg">
-      <NewItemForm projects={projects} onClose={onClose} />
+      <NewItemForm projects={projects} onClose={onClose} onCreated={onCreated} />
     </Modal>
   );
 }
 
-function NewItemForm({ projects, onClose }: { projects: string[]; onClose: () => void }) {
+function NewItemForm({ projects, onClose, onCreated }: { projects: string[]; onClose: () => void; onCreated?: (u: WorkUnit) => void }) {
   const [project, setProject] = useState(projects[0] ?? "");
   const [v, setV] = useState(() => itemValues());
   const [busy, setBusy] = useState(false);
@@ -33,7 +36,8 @@ function NewItemForm({ projects, onClose }: { projects: string[]; onClose: () =>
       const u = await apiPost<WorkUnit>(`projects/${encodeURIComponent(project)}/work`, createFields(v));
       void client.invalidateQueries({ queryKey: ["work-items", project] });
       onClose();
-      void go(workPath(u.key));
+      if (onCreated) onCreated(u);
+      else void go(workPath(u.key));
     } catch (e) {
       setProblem((e as ApiError).message);
     } finally {

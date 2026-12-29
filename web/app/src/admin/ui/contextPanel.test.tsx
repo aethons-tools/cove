@@ -56,7 +56,8 @@ describe("ContextPanel", () => {
   it("shows the context read-only: rendered markdown, collapsed rows, resources", async () => {
     const user = show();
     expect(screen.queryByRole("textbox")).toBeNull();
-    expect(screen.getByText("user-visible").tagName).toBe("STRONG");
+    // The markdown loads with the first panel that shows some.
+    expect((await screen.findByText("user-visible")).tagName).toBe("STRONG");
     expect(screen.getByText("Core instructions")).toBeInTheDocument();
     expect(screen.getByText("275 / 1,200 bytes")).toBeInTheDocument();
     expect(screen.getByText("includes the one-line resources pointer")).toBeInTheDocument();
@@ -67,7 +68,7 @@ describe("ContextPanel", () => {
     expect(screen.queryByRole("button", { name: "Save context" })).toBeNull();
     await user.click(row("release.md"));
     expect(row("release.md")).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByRole("heading", { name: "Cutting a release" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Cutting a release" })).toBeInTheDocument();
     expect(screen.getByText("25 / 160 bytes")).toBeInTheDocument();
     await user.click(row("release.md"));
     expect(screen.queryByRole("heading", { name: "Cutting a release" })).toBeNull();

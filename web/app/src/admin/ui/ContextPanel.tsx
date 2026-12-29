@@ -1,11 +1,10 @@
 import { ActionIcon, Alert, Badge, Box, Button, Code, CopyButton, Group, Stack, Text, Textarea, TextInput } from "@mantine/core";
-import { useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../../api/client";
 import type { ContextPanel as Panel, ContextSave } from "../api/types";
 import { useConfigEditable } from "../branch/branch";
 import { Cancelled } from "./cancelled";
 import { ConfirmAction } from "./ConfirmAction";
-import { MarkdownView } from "./MarkdownView";
 import { QuietGrid, type GridColumn, type GridErrors } from "./QuietGrid";
 import { Section } from "./Section";
 import { Thermometer } from "./Thermometer";
@@ -14,6 +13,10 @@ import {
   type Draft, type LeafDraft, type Problems, type ResourceRow,
 } from "./contextDraft";
 import "./contextpanel.css";
+
+// Markdown (react-markdown) loads when a panel shows some, out of the admin
+// area's first load.
+const MarkdownView = lazy(() => import("./MarkdownView").then((m) => ({ default: m.MarkdownView })));
 
 const SUB: Record<string, string> = {
   project: "project — what every agent is told when raised",
@@ -147,7 +150,7 @@ export function ContextPanel({ panel, onSave, onClear }: { panel: Panel; onSave:
           {editing
             ? <Textarea aria-label="Core instructions" autosize minRows={4} value={draft.core} error={!!problems.core}
                 onChange={(e) => change({ ...draft, core: e.currentTarget.value }, "core")} />
-            : <div className="jam-ctx-md">{draft.core.trim() ? <MarkdownView>{draft.core}</MarkdownView> : <Text size="sm" c="dimmed">No core instructions.</Text>}</div>}
+            : <div className="jam-ctx-md">{draft.core.trim() ? <Suspense><MarkdownView>{draft.core}</MarkdownView></Suspense> : <Text size="sm" c="dimmed">No core instructions.</Text>}</div>}
           <Thermometer used={core} limit={panel.budget} label={bad(problems.core) ?? (pointer && "includes the one-line resources pointer")} />
         </Box>
 
@@ -231,7 +234,7 @@ function LeafRow({ leaf: l, i, editing, problems, maxReadWhen, autoFocus, onTogg
           {editing
             ? <Textarea label="Body (markdown)" aria-label={`Body, ${label}`} autosize minRows={5} value={l.body} error={p("body")}
                 onChange={(e) => onChange({ body: e.currentTarget.value }, "body")} styles={{ input: { fontFamily: "var(--mantine-font-family-monospace)" } }} />
-            : <div className="jam-ctx-md">{l.body.trim() ? <MarkdownView>{l.body}</MarkdownView> : <Text size="sm" c="dimmed">No body.</Text>}</div>}
+            : <div className="jam-ctx-md">{l.body.trim() ? <Suspense><MarkdownView>{l.body}</MarkdownView></Suspense> : <Text size="sm" c="dimmed">No body.</Text>}</div>}
         </div>
       )}
     </div>

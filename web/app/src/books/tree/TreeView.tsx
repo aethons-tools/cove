@@ -9,8 +9,9 @@ import { NotFound } from "../../routes/NotFound";
 import { fileUrl } from "../api";
 import { BookSwitcher } from "../BookSwitcher";
 import { FolderMenu, PageMenu, type Moves } from "../edit/PageMenu";
-import { PagePanel } from "../PagePanel";
-import { PageTree, type TreeFrom, type TreeMoves } from "../PageTree";
+import { PageDetails } from "../PagePanel";
+import { PageSplit } from "../PageSplit";
+import { PageTree, type NavItem, type TreeFrom, type TreeMoves } from "../PageTree";
 import { VersionSwitch } from "../VersionSwitch";
 import { GOAL, NEXT, useEmbed, useGo, useWhere } from "../where";
 import { useTreeAlias, useTreePage, useTreeRequest } from "./api";
@@ -23,14 +24,20 @@ import { Revert } from "./Revert";
 
 // TreeView is a project's Books view on the block model: the book switcher and
 // the page tree on the left, the version switch and the page drawn from its
-// tree in the middle, and the page's panel on the right. The route names the
+// tree in the middle, and under the page the spec panel while a request is
+// shown, else with details the page's details, whose units and specs call
+// onItem (PageDetails). With affectedOnly, the tree lists only the pages the request shown
+// changes (true), or the pages listed. bar is more of the version switch's
+// row, and split names the pane's split (PageSplit). The route names the
 // book and the page by its id, then its title as a slug, which is only for
 // people to read (p/<project>/books/<book>/<id>/<slug>); a route by the path
 // the page had (books/<book>/<path>), which the server finds by
 // book_page_aliases, or by its id alone (books/-/<id>) is rewritten to it.
 // ?v= names the version: Next (none), goal, or a request's id. The page tree
 // names pages by id too.
-export function TreeView({ project, view }: { project: string; view: TreeBooksView }): ReactNode {
+export function TreeView({ project, view, details, affectedOnly, onItem, bar, split }: {
+  project: string; view: TreeBooksView; details?: boolean; affectedOnly?: boolean | string[]; onItem?: (key: string) => void; bar?: ReactNode; split: string;
+}): ReactNode {
   const { book: bookParam, path: splat, version, hash } = useWhere();
   const navigate = useGo();
   const here = useLocation();
@@ -95,7 +102,12 @@ export function TreeView({ project, view }: { project: string; view: TreeBooksVi
   // The nav shown is the request's, when it changes it, else the book's.
   const navEdit = shown && full.data?.id === shown.id ? requestNav(full.data.edits, book.folder) : undefined;
   const nav = navEdit ? navEdit.nav ?? [] : book.nav;
-  const { navs, other } = treeNav(book, inVersion, marks, nav);
+  const all = treeNav(book, inVersion, marks, nav);
+  const only = affectedOnly === true
+    ? shown && new Set([...shown.changes.map((c) => c.page), ...shown.added.map((p) => p.id)])
+    : affectedOnly ? new Set(affectedOnly) : undefined;
+  const navs = only ? all.navs.map((items) => onlyPages(items, only)) : all.navs;
+  const other = only ? onlyPages(all.other, only) : all.other;
   const open = routed ? routed.id : navs.map(firstPage).find(Boolean) ?? other[0]?.page ?? "";
   const entry = inVersion.find((p) => p.id === open);
   // The nav edits the tree sends list only the pages in the version: not those
@@ -161,10 +173,12 @@ export function TreeView({ project, view }: { project: string; view: TreeBooksVi
       </div>
       <div className="books-main">
         <Group gap="sm" className="book-bar">
-          <VersionSwitch version={version} requests={view.requests} disabled={editing} onVersion={(v) => navigate(routed ? pageTo(routed, v) : to(book.folder, "", v))} />
+          <VersionSwitch version={version} disabled={editing} onVersion={(v) => navigate(routed ? pageTo(routed, v) : to(book.folder, "", v))} />
+          {bar}
         </Group>
         {entry
-          ? <Page key={entry.id} project={project} view={view} book={book} entry={entry} version={version} shown={shown} request={full.data} edit={edit} pages={inVersion} here={here.pathname + here.search} pageTo={pageTo} />
+          ? <Page key={entry.id} project={project} view={view} book={book} entry={entry} version={version} shown={shown} request={full.data} edit={edit} pages={inVersion} here={here.pathname + here.search} pageTo={pageTo}
+            details={details} onItem={onItem} split={split} />
           : <NotFound />}
       </div>
     </div>
@@ -173,11 +187,21 @@ export function TreeView({ project, view }: { project: string; view: TreeBooksVi
 
 const dedupe = (pages: TreePageEntry[]) => [...new Map(pages.map((p) => [p.id, p])).values()];
 
-// Page is the open page in the version shown, with its panel.
-function Page({ project, view, book, entry, version, shown, request, edit, pages, here, pageTo }: {
+// onlyPages is the items that list a page in only, and the headings over them.
+function onlyPages(items: NavItem[], only: Set<string>): NavItem[] {
+  return items.flatMap((i) => {
+    const under = onlyPages(i.items, only);
+    return (i.page && only.has(i.page)) || under.length ? [{ ...i, items: under }] : [];
+  });
+}
+
+// Page is the open page in the version shown, over the spec panel, or with
+// details its details.
+function Page({ project, view, book, entry, version, shown, request, edit, pages, here, pageTo, details, onItem, split }: {
   project: string; view: TreeBooksView; book: TreeBook; entry: TreePageEntry; version: string; shown?: TreeRequestEntry;
   request?: TreeBookRequest; edit: TreeEditing;
   pages: TreePageEntry[]; here: string; pageTo: (p: TreePageEntry, v?: string, hash?: string) => string;
+  details?: boolean; onItem?: (key: string) => void; split: string;
 }) {
   const q = useTreePage(project, entry.id, version);
   const qc = useQueryClient();
@@ -211,16 +235,16 @@ function Page({ project, view, book, entry, version, shown, request, edit, pages
     }} />
   );
   if (shown && edit.session?.id === shown.id) {
-    return <TreeEditPage project={project} request={shown.id} entry={entry} edit={edit} pages={pages} context={context} here={here} panel={panel} />;
+    return <TreeEditPage project={project} request={shown.id} entry={entry} edit={edit} pages={pages} context={context} here={here} panel={panel} split={split} />;
   }
+  const drawn = version === NEXT ? page : overlay ?? page;
+  const under = panel || (details && (
+    <PageDetails project={project} page={page.id} front={drawn.front ?? []} navs={view.books.map((b) => b.nav)}
+      requests={view.requests.filter((r) => r.changes.some((c) => c.page === page.id))} onItem={onItem} requestHref={(id) => pageTo(entry, id)} />
+  ));
   return (
-    <div className="books-page">
-      <TreeDoc page={version === NEXT ? page : overlay ?? page} context={context} pointAt={pointAt} actions={(at) => <Revert project={project} at={at} />} />
-      {panel
-        ? panel
-        : <PagePanel project={project} page={page.id} navs={view.books.map((b) => b.nav)} requests={view.requests.filter((r) => r.changes.some((c) => c.page === page.id))}
-          requestHref={(id) => pageTo(entry, id)} />}
-    </div>
+    <PageSplit split={split} under={under || undefined}
+      page={<TreeDoc page={drawn} context={context} pointAt={pointAt} actions={(at) => <Revert project={project} at={at} />} />} />
   );
 }
 

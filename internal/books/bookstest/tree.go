@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/books/tree"
@@ -57,7 +58,7 @@ func TreeFixture() ([]books.TreeBook, []tree.Page, []books.File, []books.TreeReq
 			},
 			Check:    &status.Request{Ready: true, Conflicts: []string{}, Stale: []status.Stale{}, BlockedBy: []string{}, NotAfter: []string{}, DeadLinks: []string{"a link"}},
 			Findings: []books.Finding{finding}},
-		{ID: "COV-2", Unit: "wrk_2", Title: "Two", Base: 1, State: books.Applied, Version: 1},
+		{ID: "COV-2", Unit: "wrk_2", Title: "Two", Base: 1, State: books.Applied, Version: 1, Applied: time.Date(2026, 12, 1, 10, 0, 0, 123000, time.UTC)},
 	}
 	return bs, ps, fs, rs
 }
@@ -328,12 +329,12 @@ func RunTree(t *testing.T, newStore func(t *testing.T) Stores) {
 
 	t.Run("tree requests", func(t *testing.T) {
 		s := created(t)
-		want := books.TreeRequest{ID: "COV-5", Unit: "wrk_5", Title: "Five", Author: "user:ada"}
+		want := books.TreeRequest{ID: "COV-5", Unit: "wrk_5", Title: "Five", Author: "user:ada", Applied: time.Unix(100, 0).UTC()}
 		r, err := s.CreateTreeRequest(ctx, prj, want)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if r.State != books.Draft || r.Version != 1 || r.Author != "user:ada" || r.Standing || r.Check != nil || r.Findings != nil {
+		if r.State != books.Draft || r.Version != 1 || r.Author != "user:ada" || r.Standing || !r.Applied.IsZero() || r.Check != nil || r.Findings != nil {
 			t.Errorf("CreateTreeRequest = %+v; want a draft at v1 by user:ada", r)
 		}
 		_, err = s.CreateTreeRequest(ctx, prj, want)
@@ -365,12 +366,12 @@ func RunTree(t *testing.T, newStore func(t *testing.T) Stores) {
 		// Changes to what the store owns are dropped.
 		r, err = s.UpdateTreeRequest(ctx, prj, "COV-5", 2, func(r *books.TreeRequest) error {
 			r.Title = "Five, thrice"
-			r.ID, r.Unit, r.Version, r.Author, r.Standing = "COV-X", "wrk_x", 99, "user:eve", true
+			r.ID, r.Unit, r.Version, r.Author, r.Standing, r.Applied = "COV-X", "wrk_x", 99, "user:eve", true, time.Unix(100, 0).UTC()
 			r.Check = &status.Request{Ready: true}
 			r.Findings = []books.Finding{{Level: "error", Request: "COV-5"}}
 			return nil
 		})
-		if err != nil || r.Version != 3 || r.Title != "Five, thrice" || r.ID != "COV-5" || r.Unit != "wrk_5" || r.Author != "user:ada" || r.Standing || r.Check != nil || r.Findings != nil {
+		if err != nil || r.Version != 3 || r.Title != "Five, thrice" || r.ID != "COV-5" || r.Unit != "wrk_5" || r.Author != "user:ada" || r.Standing || !r.Applied.IsZero() || r.Check != nil || r.Findings != nil {
 			t.Errorf("UpdateTreeRequest = %+v, %v; want only the title changed, at v3", r, err)
 		}
 
@@ -427,9 +428,16 @@ func RunTree(t *testing.T, newStore func(t *testing.T) Stores) {
 		p1.Doc = treeDoc(treeNode(tree.TypeHeading, "n1", map[string]any{"level": 1}, treeText("Start")),
 			treeNode(tree.TypeParagraph, "n5", nil, treeText("Hello, world.")))
 		img := books.File{Path: "help/images/b.png", Data: []byte{0x89, 'P', 'N', 'G', 'B'}}
+		before := time.Now().Add(-time.Second)
 		r, err := s.ApplyTree(ctx, prj, "COV-1", []tree.Page{p1}, []string{"p2"}, []books.File{img})
 		if err != nil || r.State != books.Applied {
 			t.Fatalf("ApplyTree = %+v, %v; want Applied", r, err)
+		}
+		if r.Applied.Before(before) || r.Applied.After(time.Now().Add(time.Second)) || r.Applied.Location() != time.UTC {
+			t.Errorf("ApplyTree Applied = %v; want now, in UTC", r.Applied)
+		}
+		if got, err := s.TreeRequest(ctx, prj, "COV-1"); err != nil || !got.Applied.Equal(r.Applied) {
+			t.Errorf("TreeRequest(COV-1) = %+v, %v; want Applied %v", got, err, r.Applied)
 		}
 		if rev, err := s.AsIsRevision(ctx, prj); err != nil || rev != 2 {
 			t.Errorf("AsIsRevision = %d, %v; want 2", rev, err)

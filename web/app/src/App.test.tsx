@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { server } from "./test/server";
 import { boot, renderApp } from "./test/render";
@@ -21,7 +20,7 @@ const rail: RailResponse = {
 };
 
 describe("the app shell", () => {
-  it("shows the brand, the user and the rail's Me, Work, and Agents", async () => {
+  it("shows the brand, the user and the rail's Me and Agents, without Work", async () => {
     server.use(http.get("/app/user/api/rail", () => HttpResponse.json(rail)));
     renderApp(boot);
     expect(screen.getByText("Acme Jam")).toBeInTheDocument();
@@ -30,18 +29,11 @@ describe("the app shell", () => {
     expect(within(me).getByRole("link", { name: /intercom-spider/ })).toHaveAttribute("href", "/app/user/c/chn_a");
     expect(within(me).getByLabelText("2 unread")).toBeInTheDocument();
     expect(within(me).getByText("idle")).toBeInTheDocument();
-    const work = screen.getByRole("list", { name: "Work" });
-    expect(within(work).getByRole("link", { name: /TEST-7/ })).toHaveAttribute("href", "/app/user/w/TEST-7");
+    expect(screen.queryByRole("list", { name: "Work" })).toBeNull();
+    expect(screen.queryByText(/TEST-7/)).toBeNull();
     const agents = screen.getByRole("list", { name: "Agents" });
     expect(within(agents).getByRole("link", { name: /intercom-spider/ })).toHaveAttribute("href", "/app/user/s/ses_spider");
     expect(within(agents).getByText("SPA slice 1")).toBeInTheDocument();
-  });
-
-  it("opens a Work row's worker in its session view", async () => {
-    server.use(http.get("/app/user/api/rail", () => HttpResponse.json(rail)));
-    const { router } = renderApp(boot);
-    await userEvent.click(await screen.findByRole("button", { name: "Open test-7's session view" }));
-    expect(router.state.location.pathname).toBe("/app/user/s/ses_t7");
   });
 
   it("saves a reordered Me and shows the new order at once", async () => {

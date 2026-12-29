@@ -22,27 +22,31 @@ import { NothingInScope } from "../scope/NothingInScope";
 // conversation, activeSession the open session, activeWork the open unit.
 // scope hides the Me, Work, and Agents rows out of the viewer's scope
 // (app-scope.md); the History isn't filtered. newItem, when given, heads
-// the Work section (the Jam app's New item), which then shows even with no
-// rows.
-export function RailSections({ rail, scope, active, activeSession, activeWork, rowProps, workProps, cardProps, onWorker, marker, newItem }: {
+// the Work section, which then shows even with no rows. withWork false
+// leaves out the Work section and Me's work logs: the Jam app reads those
+// in its Work tab (the architecture book's The member tabs, pl5s); VS Code,
+// with no Work tab, keeps them. A reorder still saves the hidden work logs' places.
+export function RailSections({ rail, scope, active, activeSession, activeWork, rowProps, workProps, cardProps, onWorker, marker, newItem, withWork = true }: {
   rail: RailResponse;
   scope?: ScopeResponse;
   active?: string;
   activeSession?: string;
   activeWork?: string;
   rowProps: (r: ChannelRow) => Record<string, unknown>;
-  workProps: (w: WorkRow) => Record<string, unknown>;
+  workProps?: (w: WorkRow) => Record<string, unknown>;
   cardProps: (a: AgentItem) => Record<string, unknown>;
-  onWorker: (w: WorkRow) => void;
+  onWorker?: (w: WorkRow) => void;
   marker?: (session: string) => ReactNode;
   newItem?: ReactNode;
+  withWork?: boolean;
 }) {
   const [filter, setFilter] = useState("all");
   const [historyOpen, setHistoryOpen] = useState(false);
   const save = useRailOrder();
   // The scope and Unread (rows with unread or needing you) filter
   // client-side; a reorder moves among the shown rows in the whole order.
-  const shown = scoped(rail, scope);
+  const all = scoped(rail, scope);
+  const shown = withWork ? all : { ...all, me: all.me.filter((r) => r.kind !== "work"), work: [] };
   const me = filter === "unread" ? shown.me.filter((r) => r.unread > 0 || r.needsYou) : shown.me;
   const meSort = useSortable(rail.me.map((r) => r.id), me.map((r) => r.id), (ids) => save.mutate({ section: "me", ids }));
   const agentSort = useSortable(rail.agents.map((a) => a.session), shown.agents.map((a) => a.session), (ids) => save.mutate({ section: "agents", ids }));
@@ -76,11 +80,11 @@ export function RailSections({ rail, scope, active, activeSession, activeWork, r
           <List label="Me">
             {me.map((r) => <li key={r.id} {...meSort.item(r.id)}>{meSort.grip(r.id, row(r))}</li>)}
           </List>
-          {me.length === 0 && (filter === "all" && rail.me.length > 0
+          {me.length === 0 && (filter === "all" && rail.me.some((r) => withWork || r.kind !== "work")
             ? <NothingInScope m={0} px="sm" />
             : <Text c="dimmed" size="sm" px="sm">{filter === "unread" ? "Nothing unread." : "No conversations."}</Text>)}
         </div>
-        {(shown.work.length > 0 || newItem) && (
+        {withWork && (shown.work.length > 0 || newItem) && (
           <div>
             <Group justify="space-between" wrap="nowrap" pr="sm">
               <Heading>Work</Heading>
@@ -90,13 +94,13 @@ export function RailSections({ rail, scope, active, activeSession, activeWork, r
               {shown.work.map((w) => (
                 <li key={w.log}>
                   <NavLink
-                    {...workProps(w)}
+                    {...workProps?.(w)}
                     active={sameId(active, w.log, w.short_log) || w.key === activeWork}
                     py={4}
                     label={<Text size="sm" truncate><b>{w.key}</b> {w.title}</Text>}
                     rightSection={unreadBadge(w.unread)}
                   />
-                  <UnstyledButton px="sm" pb={4} className="rail-worker" onClick={() => onWorker(w)} aria-label={`Open ${w.worker.label}'s session view`}>
+                  <UnstyledButton px="sm" pb={4} className="rail-worker" onClick={() => onWorker?.(w)} aria-label={`Open ${w.worker.label}'s session view`}>
                     <Text span size="xs" c={stateColor[w.worker.state] ?? "dimmed"}>{w.worker.label} · {w.worker.state}</Text>
                   </UnstyledButton>
                 </li>

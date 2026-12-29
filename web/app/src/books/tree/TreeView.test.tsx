@@ -22,8 +22,8 @@ describe("the Books view on a tree project", () => {
     expect(doc().querySelector(".change-new, ins, del")).toBeNull();
     expect(within(tree()).getByRole("link", { name: "Start" })).toHaveAttribute("aria-current", "page");
     expect(within(tree()).getByRole("link", { name: "Books" })).toHaveAttribute("href", "/app/user/p/jam/books/help/p3/books");
-    const panel = screen.getByRole("complementary", { name: "Page" });
-    expect(within(panel).getByRole("link", { name: "COV-1" })).toHaveAttribute("href", "/app/user/p/jam/books/help/p2/start?v=COV-1");
+    const panel = screen.getByRole("complementary", { name: "Page details" });
+    expect(within(panel).getByRole("button", { name: "COV-1" })).toBeInTheDocument();
     expect(within(panel).queryByText("Revisions")).toBeNull();
   });
 
@@ -39,6 +39,20 @@ describe("the Books view on a tree project", () => {
     expect(doc()).not.toHaveTextContent("Old words.");
     expect(doc().querySelector("tr.change-new")).not.toBeNull();
     expect(screen.getByRole("complementary", { name: "Spec" })).toHaveTextContent("Say more");
+    // A spec's version from a link, with no picker: neither Next nor Goal is on.
+    expect(screen.queryByRole("combobox", { name: "Spec" })).toBeNull();
+    expect(screen.getByRole("radio", { name: "Next" })).not.toBeChecked();
+    expect(screen.getByRole("radio", { name: "Goal" })).not.toBeChecked();
+  });
+
+  it("offers Next and Goal, and no spec picker", async () => {
+    serveTree();
+    open("/app/user/p/jam/books/help/p2/start");
+    await screen.findByText("Old words.");
+    expect(screen.getByRole("radio", { name: "Next" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "Goal" })).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Spec" })).toBeNull();
+    expect(screen.queryByText("A spec…")).toBeNull();
   });
 
   it("shows the overlay on Goal", async () => {
@@ -280,11 +294,11 @@ describe("the Books view on a tree project", () => {
       map: { title: "Jam", links: [], districts: [district("other", "Other", ["n99"]), district("usage", "Usage lot", ["n7"])] } } as unknown as StatusView;
     server.use(http.get("/app/user/api/projects/jam/status", () => HttpResponse.json(status)));
     const { unmount } = open("/app/user/p/jam/books/help/p3/books");
-    const panel = await screen.findByRole("complementary", { name: "Page" });
+    const panel = await screen.findByRole("complementary", { name: "Page details" });
     expect(await within(panel).findByRole("link", { name: "Usage lot" })).toHaveAttribute("href", "/app/user/p/jam/status?district=usage");
     unmount();
     open("/app/user/p/jam/books/help/p2/start");
-    expect(await within(await screen.findByRole("complementary", { name: "Page" })).findByText("On no district of the map.")).toBeInTheDocument();
+    expect(await within(await screen.findByRole("complementary", { name: "Page details" })).findByText("On no district of the map.")).toBeInTheDocument();
   });
 
   it("lists the units whose pages name the page, with their statuses", async () => {
@@ -297,15 +311,15 @@ describe("the Books view on a tree project", () => {
       tickets: [unit("COV-1", "progress", ["p9", "p3"]), unit("COV-2", "ready", ["p2"]), unit("COV-3", "blocked", [], ["page:p3"])] } as unknown as StatusView;
     server.use(http.get("/app/user/api/projects/jam/status", () => HttpResponse.json(status)));
     const { unmount } = open("/app/user/p/jam/books/help/p3/books");
-    const panel = await screen.findByRole("complementary", { name: "Page" });
-    const link = await within(panel).findByRole("link", { name: "COV-1" });
-    expect(link).toHaveAttribute("href", "/app/user/p/jam/status?ticket=COV-1");
-    expect(link.closest("li")!.querySelector(".dot")).toHaveStyle({ background: STATUS.progress.color });
-    expect(within(panel).queryByRole("link", { name: "COV-2" })).toBeNull();
-    expect(within(panel).queryByRole("link", { name: "COV-3" })).toBeNull();
+    const panel = await screen.findByRole("complementary", { name: "Page details" });
+    const work = await within(panel).findByRole("list", { name: "Work" });
+    const unit1 = within(work).getByRole("button", { name: "COV-1" });
+    expect(unit1.closest("li")!.querySelector(".dot")).toHaveStyle({ background: STATUS.progress.color });
+    expect(within(work).queryByRole("button", { name: "COV-2" })).toBeNull();
+    expect(within(work).queryByRole("button", { name: "COV-3" })).toBeNull();
     expect(within(panel).queryByText("Label")).toBeNull();
     unmount();
     open("/app/user/p/jam/books/architecture/p4/overview");
-    expect(await within(await screen.findByRole("complementary", { name: "Page" })).findByText("No unit of work names this page.")).toBeInTheDocument();
+    expect(await within(await screen.findByRole("complementary", { name: "Page details" })).findByText("No unit of work names this page.")).toBeInTheDocument();
   });
 });

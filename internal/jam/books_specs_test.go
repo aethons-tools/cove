@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/books"
+	"github.com/aethons-tools/cove/internal/ident"
 )
 
 // getSpec serves GET /squawks/books/specs/{item} for the ticket session.
@@ -81,6 +82,35 @@ func TestSpecTools(t *testing.T) {
 	}
 	if f.w.Serve(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/squawks/books/specs/ACME-7/apply", nil), f.ticket, f.project, "/specs/ACME-7/apply") {
 		t.Error("Serve took /specs/ACME-7/apply")
+	}
+}
+
+// The spec tools take a unit of Jam's own by its key, as item_read does,
+// and act on the same spec as its wrk_ id.
+func TestSpecToolsTakeAJamKey(t *testing.T) {
+	f := newTreeFixture(t)
+	f.units.KeyPrefixes(func(p ident.ID) (string, bool) { return "ACME", p == f.project.ID })
+	u, err := f.units.Create(context.Background(), f.project.ID, UnitFields{Title: "Native"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, id := u.UnitKey, RequestID(u)
+	got := f.ok(f.ticket, "/specs/"+key+"/edit", `{"version":0,"ops":[{"op":"change","page":"p1","find":"Hello.","text":"Hi."}]}`)
+	if got.ID != id || got.Title != "Native" {
+		t.Fatalf("first spec_edit by %s = %+v; want spec %s, titled Native", key, got, id)
+	}
+	if rq := f.treeRequest(id); rq.Unit != string(u.ID) {
+		t.Errorf("%s = unit %q; want %s", key, rq.Unit, u.ID)
+	}
+	for _, item := range []string{key, strings.ToLower(key), string(u.ID)} {
+		rec := f.getSpec(item)
+		var read TreeRequestRead
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &read) != nil || read.ID != id || read.Version != got.Version {
+			t.Errorf("spec_read %s = %d %s; want %s at version %d", item, rec.Code, rec.Body, id, got.Version)
+		}
+	}
+	if got := f.ok(f.ticket, "/specs/"+key+"/propose", ``); got.ID != id || got.Lifecycle != books.Proposed {
+		t.Errorf("spec_propose by %s = %+v; want %s proposed", key, got, id)
 	}
 }
 

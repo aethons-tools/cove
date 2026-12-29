@@ -4,6 +4,7 @@ package jam
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -18,7 +19,7 @@ import (
 // reusing the connection pool. Test-only: compiled only under the integration
 // build tag.
 func (s *PostgresStore) TruncateAllForTest(ctx context.Context) error {
-	if _, err := s.pool.Exec(ctx, `TRUNCATE book_page_old_paths, book_page_aliases, book_tree_requests, book_tree_page_revisions, book_tree_files, book_tree_pages, book_tree_books, book_request_files, book_requests, book_revisions, book_files, books, book_sets, unit_outbox, unit_aliases, unit_state, unit_events, units, adapter_cursors, channel_reads, channel_members, channel_bindings, channels, actors, roles, kits, instance_setup, instances, destinations, model_specs, assistant_specs, projects, standing_sessions, share_grants, push_subscriptions, app_tokens, session_colors, plugin_revs, kept_session_records, ended_sessions, rail_orders, app_scopes, managers, legacy_human_aliases, memberships, accounts, connections, user_oidc, user_logins, users, participants, config_marks, kit_trees, kit_blobs, kit_drafts`); err != nil {
+	if _, err := s.pool.Exec(ctx, `TRUNCATE book_page_old_paths, book_page_aliases, book_tree_requests, book_tree_page_revisions, book_tree_files, book_tree_pages, book_tree_books, book_request_files, book_requests, book_revisions, book_files, books, book_sets, unit_outbox, unit_aliases, unit_state, unit_events, units, adapter_cursors, channel_reads, channel_members, channel_bindings, channels, actors, roles, kits, instance_setup, instances, destinations, model_specs, assistant_specs, projects, standing_sessions, share_grants, push_subscriptions, app_tokens, session_colors, plugin_revs, kept_session_records, ended_sessions, rail_orders, user_prefs, app_scopes, managers, legacy_human_aliases, memberships, accounts, connections, user_oidc, user_logins, users, participants, config_marks, kit_trees, kit_blobs, kit_drafts`); err != nil {
 		return err
 	}
 	// short_id_seq also numbers the intercom's kinds: clear only this store's.
@@ -58,6 +59,7 @@ func (s *PostgresStore) TruncateAllForTest(ctx context.Context) error {
 	s.pluginRevs = map[string]PluginRev{}
 	s.ended = map[string]Instance{}
 	s.railOrders = map[ident.ID]map[RailSection][]string{}
+	s.userPrefs = map[ident.ID]map[string]json.RawMessage{}
 	s.appScopes = map[ident.ID]appScope{}
 	s.managers = map[string]ManagerRecord{}
 	s.setup = map[string]map[string]SetupSnapshot{}

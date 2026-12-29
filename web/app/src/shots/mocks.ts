@@ -12,7 +12,7 @@ import { assistant, assistantFields } from "../admin/assistants/fixtures";
 import type { AgentDetail, AgentListRow, AgentsResponse, CoveRow } from "../admin/api/types";
 import { agents as projectAgents, role } from "../admin/roles/fixtures";
 import { emptyContext } from "../admin/projects/fixtures";
-import type { AppTokensResponse, AskCard, Bootstrap, ChannelRow, LookupResponse, RailResponse, Conversation, MessageRow, ScopeRequest, ScopeResponse, SessionActivity, SessionHead, SessionPane, ThinkingEvent, WorkUnit } from "../api/types";
+import type { AppTokensResponse, AskCard, Bootstrap, ChannelRow, LookupResponse, RailResponse, Conversation, MessageRow, ScopeRequest, ScopeResponse, SessionActivity, SessionHead, SessionPane, ThinkingEvent, WorkTree, WorkTreeRow, WorkUnit } from "../api/types";
 import type { EventStream } from "../../build/mockApi";
 import { card } from "../test/card";
 import { draftPage, draftView, kit, kitView } from "../admin/kits/fixtures";
@@ -214,11 +214,16 @@ const assistantRow = (a: typeof haikuAssistant): AssistantSpecRow => ({ name: a.
 const assistantList: AssistantSpecsResponse = { specs: [assistantRow(haikuAssistant)],
   new: assistantFields({ modelId: "", principal: "", note: "" }), choices: assistantChoices };
 
-// The Inbox (ROOT/inbox/channels, ROOT/inbox/composer): alice's rail in acme,
+// Comms (ROOT/inbox/channels, ROOT/inbox/composer): alice's rail in acme,
 // with the ops room open, and whom she may start a conversation with.
 const userBoot: Bootstrap = {
   brand: "Acme Jam", user: { id: "usr_1", name: "alice", initial: "A" }, roles: "member", admin: false, signOut: true, manual: true,
-  tabs: [{ key: "inbox", label: "Inbox", href: "/app/user/", badge: 0, badgeRed: false, badgeTitle: "" }],
+  tabs: [
+    { key: "map", label: "Map", href: "/app/user/p/acme/status", badge: 0, badgeRed: false, badgeTitle: "" },
+    { key: "books", label: "Books", href: "/app/user/p/acme/books", badge: 0, badgeRed: false, badgeTitle: "" },
+    { key: "work", label: "Work", href: "/app/user/work", badge: 0, badgeRed: false, badgeTitle: "" },
+    { key: "comms", label: "Comms", href: "/app/user/", badge: 0, badgeRed: false, badgeTitle: "" },
+  ],
   attachMax: 25 << 20, pushKey: "BKmanual-shot-vapid-key", boards: true, pushFocus: false, newSession: false, projects: ["acme"],
 };
 const row = (over: Partial<ChannelRow>): ChannelRow => ({
@@ -271,17 +276,20 @@ const ops: Conversation = {
     msg({ seq: 86, from: "alice", mine: true, time: "2026-11-10T09:26:00Z", body: "<p>Thanks. That warning is known; I'll post the announcement.</p>", raw: "Thanks. That warning is known; I'll post the announcement." }),
   ],
 };
-// ACME-37's work log: alice can see it but isn't in it.
-const acme37: Conversation = {
-  ...ops, channelId: "chn_acme37", label: "ACME-37", kind: "work", sendTo: "chn_acme37", lastSeq: 40,
+// The ops room as Comms opens it, with helper in it for Session info (the
+// other conversations here build on ops without it).
+const opsRoom: Conversation = { ...ops, sessionIds: ["ses_helper"] };
+// The design room (ROOT/inbox/channels, Joining): alice can see it but isn't
+// in it.
+const design: Conversation = {
+  ...ops, channelId: "chn_design", label: "design", kind: "room", sendTo: "chn_design", lastSeq: 40,
   canJoin: true, canLeave: false, callIn: [],
-  messages: [msg({ seq: 40, from: "reviewer", time: "2026-11-09T16:02:00Z", body: "<p>Merged: the retry fix for the webhook relay.</p>", raw: "Merged: the retry fix for the webhook relay." })],
+  messages: [msg({ seq: 40, from: "carol", time: "2026-11-09T16:02:00Z", body: "<p>The new sign-in page mockups are on the board.</p>", raw: "The new sign-in page mockups are on the board." })],
 };
-// Looking up login (ROOT/inbox/channels, Looking up): ACME-40's finished
-// work log open, read-only.
+// Looking up login (ROOT/inbox/channels, Looking up): the finished DM with
+// acme-40 open, read-only (the Jam app's looking up leaves out work logs).
 const lookupLogin: LookupResponse = {
   conversations: [
-    { row: row({ id: "chn_acme40", label: "ACME-40", lastSeq: 52 }), title: "Fix the login redirect loop", finished: "2026-11-11T15:40:00Z", why: "done", match: null },
     { row: row({ id: "chn_acme40dm", label: "acme-40", kind: "dm", lastSeq: 50 }), finished: "2026-11-11T15:31:00Z", why: "ended",
       match: { from: "alice", text: "Is the login fix ready for review?" } },
     { row: row({ id: "chn_release113", label: "release-1.13", kind: "room", lastSeq: 30 }), finished: "2026-11-02T17:05:00Z", why: "archived",
@@ -292,15 +300,14 @@ const lookupLogin: LookupResponse = {
   ],
 };
 const acme40: Conversation = {
-  ...ops, channelId: "chn_acme40", label: "ACME-40", kind: "work", sendTo: "", finished: "done", lastSeq: 52,
+  ...ops, channelId: "chn_acme40dm", label: "acme-40", kind: "dm", project: "", sendTo: "", finished: "ended", lastSeq: 50,
   canJoin: false, canLeave: false, callIn: [],
   messages: [
     msg({ seq: 44, from: "acme-40", color: "#1971c2", time: "2026-11-11T14:02:00Z",
       body: "<p>The login page redirects to itself when the session cookie has expired. Clearing it before the redirect fixes the loop.</p>",
       raw: "The login page redirects to itself when the session cookie has expired. Clearing it before the redirect fixes the loop." }),
-    msg({ seq: 47, from: "bob", time: "2026-11-11T14:40:00Z", body: "<p>Add a test for the expired cookie, please.</p>", raw: "Add a test for the expired cookie, please." }),
-    msg({ seq: 50, from: "acme-40", color: "#1971c2", time: "2026-11-11T15:20:00Z", body: "<p>Added. #318 is open and green.</p>", raw: "Added. #318 is open and green." }),
-    msg({ seq: 52, system: true, sysText: "#318 merged by bob. State: done.", time: "2026-11-11T15:40:00Z" }),
+    msg({ seq: 47, from: "alice", mine: true, time: "2026-11-11T14:40:00Z", body: "<p>Is the login fix ready for review?</p>", raw: "Is the login fix ready for review?" }),
+    msg({ seq: 50, from: "acme-40", color: "#1971c2", time: "2026-11-11T15:20:00Z", body: "<p>Yes: #318 is open and green, with a test for the expired cookie.</p>", raw: "Yes: #318 is open and green, with a test for the expired cookie." }),
   ],
 };
 const recipients = {
@@ -568,6 +575,44 @@ const acme51: WorkUnit = {
   ],
 };
 
+// The Work tab (ROOT/concepts/work, The Work tab): the tree of alice's
+// acme work, and ACME-60 open, a unit of Jam's own with an approved spec,
+// over its work log, beside the books with the spec applied (the acme-tree
+// shot's page and changes, as acme's).
+const acmeSpec = "ACME-60";
+const workRow = (key: string, title: string, status: string, over: Partial<WorkTreeRow> = {}): WorkTreeRow =>
+  ({ key, project: "acme", title, status, priority: 3, lane: "", changed: "2026-11-12T10:00:00Z", unread: 0, needsYou: false, ...over });
+const acmeTree: WorkTree = {
+  units: [
+    workRow("ACME-42", "Fix the flaky login test", "in-review", { priority: 2, lane: "autonomous", unread: 1, needsYou: true,
+      worker: { id: "ses_acme42", label: "acme-42", state: "waiting" } }),
+    workRow("ACME-51", "Add the release checklist", "in-review", { lane: "autonomous", worker: { id: "ses_acme51", label: "acme-51", state: "working" } }),
+    workRow(acmeSpec, "Show changes on the page", "in-progress", { priority: 2, lane: "autonomous", spec: { state: "approved" },
+      worker: { id: "ses_acme60", label: "acme-60", state: "working" } }),
+    workRow("ACME-61", "Mark a moved block", "todo", { parent: { key: acmeSpec, title: "Show changes on the page", status: "in-progress" } }),
+    workRow("ACME-57", "Pick the release date", "needs-input", { priority: 1 }),
+    workRow("ACME-63", "Draw the map's legend", "backlog", { priority: 4 }),
+  ],
+};
+const acme60: WorkUnit = {
+  ...acme51, id: "wrk_acme60", key: acmeSpec, title: "Show changes on the page", url: "", log: "chn_acme60", state: "in-progress", status: "in-progress",
+  own: true, priority: 2, lane: "autonomous", children: [{ key: "ACME-61", title: "Mark a moved block", status: "todo" }],
+  body: "Mark each block a spec adds, changes, or deletes on the page, as **Goal** shows it.",
+  spec: { id: acmeSpec, title: "Show changes on the page", state: "approved", version: 1, url: `/app/user/p/acme/books?v=${acmeSpec}`, changes: treeShotRequest.changes },
+  workers: [{ session: "ses_acme60", label: "acme-60", started: "2026-11-12T09:12:00Z", current: true, view: "/app/user/s/ses_acme60" }],
+  pullRequests: [{ url: "https://github.com/acme/app/pull/231", number: 231, title: "Show changes on the page", state: "open", reportedAt: "2026-11-12T11:40:00Z" }],
+};
+const acme60Log: Conversation = {
+  ...acme51Log, channelId: "chn_acme60", label: acmeSpec, sendTo: "chn_acme60", lastSeq: 12,
+  messages: [
+    msg({ seq: 10, from: "acme-60", color: "#1971c2", time: "2026-11-12T09:20:00Z", body: "<p>Read the spec. Starting with the marks for added blocks.</p>", raw: "Read the spec. Starting with the marks for added blocks." }),
+    msg({ seq: 12, from: "acme-60", color: "#1971c2", time: "2026-11-12T11:40:00Z", body: "<p>Opened #231. Moving to in review once CI is green.</p>", raw: "Opened #231. Moving to in review once CI is green." }),
+  ],
+};
+const acmeBooks = { ...treeShotView, project: "acme", requests: treeShotView.requests.map((r) => ({ ...r, id: acmeSpec })) };
+const acmePages = Object.fromEntries(Object.entries(treeShotPages).map(([k, v]) =>
+  [k.replace(treeShotRequest.id, acmeSpec), v.overlay ? { ...v, requests: acmeBooks.requests } : v]));
+
 // Whiteboards (ROOT/inbox/whiteboards): alice's chat with bob and the coder
 // session, with the board coder started; its elements are what board_apply adds and its
 // thumbnail Jam's own render of them (both generated once with
@@ -724,15 +769,15 @@ export const mocks: Record<string, unknown> = {
   "GET /app/user/api/scope": () => scope,
   "PUT /app/user/api/scope": (s: unknown) => { scope = { ...scope, ...(s as ScopeRequest) }; return {}; },
   "GET /app/user/api/recipients": recipients,
-  "GET /app/user/api/conversations/chn_ops": ops,
+  "GET /app/user/api/conversations/chn_ops": opsRoom,
   "GET /app/user/api/conversations/chn_ops/presence": { sessions: [] },
   "POST /app/user/api/conversations/chn_ops/read": {},
-  "GET /app/user/api/conversations/chn_acme37": acme37,
-  "GET /app/user/api/conversations/chn_acme37/presence": { sessions: [] },
-  "POST /app/user/api/conversations/chn_acme37/read": {},
+  "GET /app/user/api/conversations/chn_design": design,
+  "GET /app/user/api/conversations/chn_design/presence": { sessions: [] },
+  "POST /app/user/api/conversations/chn_design/read": {},
   "GET /app/user/api/lookup?q=login": lookupLogin,
-  "GET /app/user/api/conversations/chn_acme40": acme40,
-  "GET /app/user/api/conversations/chn_acme40/presence": { sessions: [] },
+  "GET /app/user/api/conversations/chn_acme40dm": acme40,
+  "GET /app/user/api/conversations/chn_acme40dm/presence": { sessions: [] },
   "GET /app/admin/api/kits": kitList,
   "GET /app/admin/api/kits/review-kit": reviewKit,
   "GET /app/admin/api/kits/review-kit?v=4&diff=3": reviewDiff,
@@ -783,8 +828,23 @@ export const mocks: Record<string, unknown> = {
   "GET /app/user/api/conversations/chn_acme51/presence": { sessions: [] },
   "POST /app/user/api/conversations/chn_acme51/read": {},
   "GET /app/user/api/projects/acme/status": acmeStatus,
+  // The Work tab: the tree (and the title bar's dot), ACME-60, and its books.
+  "GET /app/user/api/work?project=acme": acmeTree,
+  "GET /app/user/api/work?project=acme&closed=1": acmeTree,
+  "GET /app/user/api/prefs/work-tree": { group: "state", sort: "priority" },
+  "GET /app/user/api/work/ACME-60": acme60,
+  "GET /app/user/api/conversations/chn_acme60": acme60Log,
+  "GET /app/user/api/conversations/chn_acme60/presence": { sessions: [] },
+  "POST /app/user/api/conversations/chn_acme60/read": {},
+  "GET /app/user/api/projects/acme/books": acmeBooks,
+  ...Object.fromEntries(Object.entries(acmePages).map(([k, v]) => [`GET /app/user/api/projects/acme/books/pages/${k}`, v])),
+  "GET /app/user/api/projects/acme/books/requests/ACME-60": { ...treeShotRequest, id: acmeSpec, unit: acmeSpec },
   // A tree project's Books view (acme-tree: help/concepts/books.md at ?v=COV-1000).
   "GET /app/user/api/projects/acme-tree/books": treeShotView,
   ...Object.fromEntries(Object.entries(treeShotPages).map(([k, v]) => [`GET /app/user/api/projects/acme-tree/books/pages/${k}`, v])),
   "GET /app/user/api/projects/acme-tree/books/requests/COV-1000": treeShotRequest,
+  // The page's details: a unit that names the page, on no map.
+  "GET /app/user/api/projects/acme-tree/status": { project: "acme-tree", mapMissing: true, agents: [], fetched: "2026-12-23T21:00:00Z", outside: [],
+    tickets: [{ ...statusTicket("COV-1006", "review", "books", "Check a request's dead links", "In Review"), pages: [{ id: "p2", title: "Books", url: "" }] }] },
+  "GET /app/user/api/projects/acme-tree/books/pages/p2/history": { specs: [{ id: "COV-990", title: "Say what a spec is", applied: "2026-12-18T15:04:00Z" }, { id: "COV-950", title: "Name the stages", applied: "2026-12-02T09:30:00Z" }] },
 };

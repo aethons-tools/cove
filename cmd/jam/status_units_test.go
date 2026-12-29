@@ -262,14 +262,14 @@ func TestUnitBoardNative(t *testing.T) {
 	if !ok || len(got) != 1 {
 		t.Fatalf("board = %+v; want BET-1 alone", got)
 	}
-	if i.Title != "Native" || i.URL != "/app/user/w/BET-1" || i.State != "todo" || i.Role != status.RoleTodo || i.Team != "BET" ||
+	if i.Title != "Native" || i.URL != "/app/user/work/BET-1" || i.State != "todo" || i.Role != status.RoleTodo || i.Team != "BET" ||
 		i.Owner != "user:ann" || i.Lane != status.LaneAttended || !i.Own {
 		t.Errorf("BET-1 = %+v; want the todo unit on lane attended, owned by user:ann", i)
 	}
 	if !slices.Equal(i.Pages, []string{"p1aa", "p2bb"}) {
 		t.Errorf("BET-1 pages = %v; want its unit's pages", i.Pages)
 	}
-	want := status.BoardBlocker{Identifier: "GAM-1", Title: "Gamma's", URL: "/app/user/w/GAM-1", State: "in-progress", Team: "GAM", Project: string(gamma)}
+	want := status.BoardBlocker{Identifier: "GAM-1", Title: "Gamma's", URL: "/app/user/work/GAM-1", State: "in-progress", Team: "GAM", Project: string(gamma)}
 	if len(i.Blockers) != 1 || i.Blockers[0] != want {
 		t.Errorf("BET-1 blockers = %+v; want [%+v]", i.Blockers, want)
 	}

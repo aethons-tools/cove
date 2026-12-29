@@ -41,12 +41,7 @@ func UserChannels(store Store, ic *Intercom, lg intercom.Store, u ident.ID) []Ch
 	for _, st := range lg.InboxChannels(u) {
 		ids[st.Channel] = true
 	}
-	unread := unreadByChannel(store, lg, u)
-	// Every open ask, read once for the whole rail (not per channel).
-	open := map[ident.ID][]intercom.Ask{}
-	for _, a := range lg.ListAsks(intercom.AskFilter{State: intercom.AskOpen}) {
-		open[a.Channel] = append(open[a.Channel], a)
-	}
+	unread, open := unreadByChannel(store, lg, u), openAsksByChannel(lg)
 	var out []ChannelView
 	for id := range ids {
 		if v, ok := userChannel(store, ic, lg, u, id, open[id]); ok {
@@ -56,6 +51,57 @@ func UserChannels(store Store, ic *Intercom, lg intercom.Store, u ident.ID) []Ch
 	}
 	sortChannels(out)
 	return out
+}
+
+// Attention is a channel's unread and needsYou for one person: what the
+// Work tab's tree shows of a unit's work log.
+type Attention struct {
+	Unread   int
+	NeedsYou bool
+}
+
+// AttentionIn is channels ids' Attention for user u, by id; a channel u may
+// not see is left out. Their open asks and u's unread are read once for
+// them all, and no channel's entries are read, so a tree of many units
+// costs no query per unit.
+func AttentionIn(store Store, ic *Intercom, lg intercom.Store, u ident.ID, ids []ident.ID) map[ident.ID]Attention {
+	out := map[ident.ID]Attention{}
+	if lg == nil || u == "" || len(ids) == 0 {
+		return out
+	}
+	unread, open := unreadByChannel(store, lg, u), openAsksByChannel(lg)
+	for _, id := range ids {
+		ch, ok := store.GetChannel(id)
+		if !ok || !ic.CanSee(u, ch) {
+			continue
+		}
+		needs := false
+		for _, m := range store.ChannelMembers(id) {
+			if m.ParticipantID != u && isSessionID(m.ParticipantID) {
+				if inst, ok := store.GetInstance(string(m.ParticipantID)); ok && InstanceActive(inst) && NeedsPerson(inst) {
+					needs = true
+					break
+				}
+			}
+		}
+		out[id] = Attention{Unread: unread[id], NeedsYou: needs || mayAnswerAny(ic, u, open[id])}
+	}
+	return out
+}
+
+// mayAnswerAny reports whether u may answer any of asks.
+func mayAnswerAny(ic *Intercom, u ident.ID, asks []intercom.Ask) bool {
+	return slices.ContainsFunc(asks, func(a intercom.Ask) bool { return ic.MayAnswer(u, a) })
+}
+
+// openAsksByChannel is every open ask by its channel, read once (not per
+// channel).
+func openAsksByChannel(lg intercom.Store) map[ident.ID][]intercom.Ask {
+	open := map[ident.ID][]intercom.Ask{}
+	for _, a := range lg.ListAsks(intercom.AskFilter{State: intercom.AskOpen}) {
+		open[a.Channel] = append(open[a.Channel], a)
+	}
+	return open
 }
 
 // unreadByChannel counts user u's deliveries above their read cursor, per
@@ -187,12 +233,8 @@ func userChannel(store Store, ic *Intercom, lg intercom.Store, u, id ident.ID, o
 			others = append(others, ic.PartyOf(m.ParticipantID).Label)
 		}
 	}
-	for _, a := range openAsks {
-		v.OpenAsks++
-		if !v.NeedsYou && ic.MayAnswer(u, a) {
-			v.NeedsYou = true
-		}
-	}
+	v.OpenAsks = len(openAsks)
+	v.NeedsYou = v.NeedsYou || mayAnswerAny(ic, u, openAsks)
 	if IsChat(ch.Kind) && active == 1 {
 		v.Mission = chatMission
 	}
