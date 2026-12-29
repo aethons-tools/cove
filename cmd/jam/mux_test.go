@@ -208,9 +208,8 @@ func TestServeMuxRoutesGRPCAndHTTP(t *testing.T) {
 }
 
 // coveHTTPHandler mounts /squawks (and /escalate) whenever Jam has an
-// intercom log — with or without a Requisitioner — and leaves the broker alone
-// when there is neither.
-func TestCoveHTTPHandlerMountsSquawksWithoutRequisitioner(t *testing.T) {
+// intercom log, and leaves the broker alone when it has none.
+func TestCoveHTTPHandlerMountsSquawksWithLog(t *testing.T) {
 	st := jam.NewMemStore()
 	chlog := intercom.NewMemLog(nil)
 	msg := &messaging{ic: jam.NewIntercom(st, func(ident.ID) (ident.ID, bool) { return "", false }, chlog, nil, nil), log: chlog}
@@ -224,18 +223,15 @@ func TestCoveHTTPHandlerMountsSquawksWithoutRequisitioner(t *testing.T) {
 		return rec.Code
 	}
 	for _, tc := range []struct {
-		name          string
-		msg           *messaging
-		requisitioner bool
-		mounted       bool
+		name    string
+		msg     *messaging
+		mounted bool
 	}{
-		{"log, no Requisitioner", msg, false, true},
-		{"log + Requisitioner", msg, true, true},
-		{"Requisitioner, no log", nil, true, true},
-		{"neither", nil, false, false},
+		{"log", msg, true},
+		{"no log", nil, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h := coveHTTPHandler(broker, st, sup, tc.msg, tc.requisitioner, nil, nil, log)
+			h := coveHTTPHandler(broker, st, sup, tc.msg, nil, nil, log)
 			for _, p := range []string{"/squawks", "/squawks/observe/sessions", "/squawks/books/map", "/escalate", "/mission", "/focus"} {
 				if got := get(h, p) != http.StatusTeapot; got != tc.mounted {
 					t.Fatalf("%s mounted = %v, want %v", p, got, tc.mounted)

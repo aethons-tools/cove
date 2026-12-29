@@ -157,6 +157,9 @@ func RunConformance(t *testing.T, newLog func(t *testing.T, legacy int) Fixture)
 				t.Errorf("%s = %q, want %q", c.name, got, c.want)
 			}
 		}
+		if got, err := s.ChannelBeforeErr(chA, seqs[2], 0); err != nil || !slices.Equal(squawkBodies(got), []string{"1", "2"}) {
+			t.Errorf("channel before (with its error) = %q, %v, want [1 2]", squawkBodies(got), err)
+		}
 	})
 
 	t.Run("threads", func(t *testing.T) {

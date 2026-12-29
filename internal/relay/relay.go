@@ -5,8 +5,9 @@
 // Service and appends foreign events (human replies) back into the Log
 // (idempotently). This package is the pure engine + its contract: it imports
 // ONLY internal/intercom + stdlib and is proven hermetically against fakes. The
-// concrete Surface implementations (Discord, push), the Jam-backed Directory,
-// and the wiring live in cmd/jam.
+// concrete Surface implementations live with their Services (Discord in
+// cmd/jam, push in internal/jam/push, notify in internal/jam/notify); the
+// Jam-backed Directory and the wiring live in cmd/jam.
 package relay
 
 import (
@@ -21,7 +22,7 @@ import (
 // Delivery is one External-bound message already resolved to a concrete
 // Service surface.
 type Delivery struct {
-	Service      string // "discord" | "push" — the owning Service
+	Service      string // "discord" | "push" | "notify" — the owning Service
 	Address      string // the surface to post onto (a Discord channel id)
 	BodyPrefix   string // literal string prepended to m.Body at delivery ("" = none); Surfaces sets it, Deliver renders it
 	SenderName   string // the From actor's display identity (Discord webhook username override)
@@ -124,7 +125,7 @@ var ErrPermanent = errors.New("relay: permanent")
 type Config struct {
 	EgressPoll, IngressPoll time.Duration
 	// IngressInterval, when set, is the ingress poll's interval now, asked
-	// after each read: a tracker relay's backstop while its connection's
+	// after each read, such as a slower backstop poll while a Service's
 	// signals are healthy. A result <= 0 is IngressPoll.
 	IngressInterval func() time.Duration
 	// EgressEnabled gates whether Run starts the egress loop at all; the

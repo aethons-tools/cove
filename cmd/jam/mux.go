@@ -61,12 +61,6 @@ func squawksMux(squawksH, escH, turnEndH, alarmH, exposureH, reportH, missionH, 
 	})
 }
 
-// coveHTTPHandler builds the cove-facing HTTP handler: the broker, plus the
-// intercom endpoints (/squawks and its subpaths) and /escalate whenever Jam
-// has an intercom log (with or without a Requisitioner — a personal session needs
-// the intercom too) or a Requisitioner (whose coves have always had /escalate; with
-// no log their sends fail with a clean 503). With neither, the broker alone —
-// plus GET /connector, which is always mounted.
 // messaging is the intercom a cove-facing handler serves: the posting rules,
 // the channel log and the legacy log inboxes still reach.
 type messaging struct {
@@ -86,7 +80,11 @@ type messaging struct {
 	work jam.SessionWork
 }
 
-func coveHTTPHandler(broker http.Handler, st jam.Store, sup *jam.Supervisor, msg *messaging, requisitioner bool, tickets jam.TicketReporter, previewURL func(actorID, name string) (string, error), log *slog.Logger) http.Handler {
+// coveHTTPHandler builds the cove-facing HTTP handler: the broker, plus the
+// intercom endpoints (/squawks and its subpaths), /escalate and the other
+// session endpoints whenever Jam has an intercom log. With none, the broker
+// alone — plus GET /connector and GET /context, which are always mounted.
+func coveHTTPHandler(broker http.Handler, st jam.Store, sup *jam.Supervisor, msg *messaging, tickets jam.TicketReporter, previewURL func(actorID, name string) (string, error), log *slog.Logger) http.Handler {
 	// GET /connector (the identity's client env) and GET /context (its session
 	// context, recompiled live) are always served, ahead of the broker's
 	// destination routes.
@@ -105,26 +103,23 @@ func coveHTTPHandler(broker http.Handler, st jam.Store, sup *jam.Supervisor, msg
 			next.ServeHTTP(w, r)
 		})
 	}
-	if msg == nil && !requisitioner {
+	if msg == nil {
 		return withCoveEndpoints(broker)
 	}
-	squawksH := jam.NewSquawksHandler(st, nil, nil, nil, log) // with no log, sends and reads answer 503
-	if msg != nil {
-		squawksH = jam.NewSquawksHandler(st, msg.ic, msg.log, msg.legacy, log)
-		squawksH.SetAttachments(msg.att)
-		squawksH.SetBoards(msg.boards)
-		if msg.quiet != nil {
-			squawksH.SetQuietNotes(msg.quiet)
-		}
-		if msg.events != nil {
-			squawksH.SetObserve(msg.events)
-		}
-		if msg.books != nil {
-			squawksH.SetBooks(msg.books)
-		}
-		if msg.work != nil {
-			squawksH.SetWork(msg.work)
-		}
+	squawksH := jam.NewSquawksHandler(st, msg.ic, msg.log, msg.legacy, log)
+	squawksH.SetAttachments(msg.att)
+	squawksH.SetBoards(msg.boards)
+	if msg.quiet != nil {
+		squawksH.SetQuietNotes(msg.quiet)
+	}
+	if msg.events != nil {
+		squawksH.SetObserve(msg.events)
+	}
+	if msg.books != nil {
+		squawksH.SetBooks(msg.books)
+	}
+	if msg.work != nil {
+		squawksH.SetWork(msg.work)
 	}
 	escH := jam.NewEscalateHandler(st, sup, log)
 	log.Info("Jam messages: mounted", "path", "/squawks")
@@ -132,9 +127,7 @@ func coveHTTPHandler(broker http.Handler, st jam.Store, sup *jam.Supervisor, msg
 	alarmH := jam.NewAlarmHandler(st, sup, log)
 	exposureH := jam.NewExposureHandler(st, sup, previewURL, log)
 	reportH := jam.NewReportHandler(st, tickets, sup, time.Now, log)
-	if msg != nil {
-		reportH.SetIntercom(msg.ic) // the summary goes to the unit's work log
-	}
+	reportH.SetIntercom(msg.ic) // the summary goes to the unit's work log
 	missionH := jam.NewMissionHandler(st, sup, log)
 	focusH := jam.NewFocusHandler(st, sup, log)
 	log.Info("Jam mission: mounted", "path", "/mission")
