@@ -2868,7 +2868,11 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			// A project's units, which a change to its work block is
 			// checked against (work-cutover.md): one whose units are Jam's
 			// own keeps its key prefix.
-			ProjectUnits: func(p ident.ID) jam.ProjectUnitCounts { return jam.CountProjectUnits(units, p) }}
+			ProjectUnits: func(p ident.ID) jam.ProjectUnitCounts { return jam.CountProjectUnits(units, p) },
+			// A cutover's steps: with no tracker to read, unit.cutover on
+			// each unit a tracker backed, then the Requisitioners take the
+			// project's new block.
+			Cutover: &jam.UnitCutover{Units: units, Owners: jam.ProjectUnitOwners(st), PageAlias: bookStore.PageAliasByLabel, Applied: reqs.Kick}}
 		if src := cfgEnv.Followed; src.Repo != "" {
 			// Named as configured: a config.git url (a local path or ssh)
 			// does not re-parse as a kit source, and carries no password.

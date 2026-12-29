@@ -1,12 +1,16 @@
 package jam
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/ident"
 )
 
@@ -34,8 +38,12 @@ type CutoverPlan struct {
 	Open      int                  `json:"open"`  // those neither done nor canceled
 }
 
-// Tracker names the tracker the project leaves: "linear COV".
+// Tracker names the tracker the project leaves: "linear COV", or "its
+// tracker" for a project whose block no longer names it.
 func (c CutoverPlan) Tracker() string {
+	if !c.Block.NamesTracker() {
+		return "its tracker"
+	}
 	return c.Block.TrackerKind() + " " + c.Block.TrackerScope()
 }
 
@@ -127,13 +135,13 @@ func CountProjectUnits(units UnitStore, project ident.ID) ProjectUnitCounts {
 }
 
 // checkWorkChange decides a change of a project from was to now against
-// its units, c (work-cutover.md): it is a cutover when was names a tracker
-// and now has a key prefix and none (only a config apply runs one: byPlan;
-// elsewhere it is refused). It refuses a change that would leave the
-// project's units stranded: a tracker, or no key prefix, for a project
-// whose units are Jam's own (a cutover is final), and a change to a key
-// prefix with no tracker, from a was that names no tracker, while units a
-// tracker backs remain: it would skip the cutover's steps.
+// its units, c (work-cutover.md): it is a cutover when now has a key prefix
+// and no tracker, and was named a tracker, or named none but has units a
+// tracker backed (Tracked, or Own while was's config doesn't own them: a
+// cutover that converted some of its units before its apply failed). Only
+// a config apply runs one (byPlan); elsewhere it is refused. It refuses a
+// change that would leave the project's units stranded: a tracker, or no
+// key prefix, for a project whose units are Jam's own (a cutover is final).
 func checkWorkChange(was, now Project, c ProjectUnitCounts, byPlan bool) (cutover bool, err error) {
 	switch {
 	case namesTracker(now) && !namesTracker(was) && (ownsUnits(was) || c.Own > 0):
@@ -142,14 +150,21 @@ func checkWorkChange(was, now Project, c ProjectUnitCounts, byPlan bool) (cutove
 		return false, fmt.Errorf("work.key-prefix: project %s's units are Jam's own (%s-<n>); it keeps its key prefix (work-cutover.md)", now.Name, was.Work.KeyPrefix)
 	case !ownsUnits(now) || ownsUnits(was):
 		return false, nil // the change doesn't make its units Jam's own
-	case namesTracker(was) && byPlan:
+	case !namesTracker(was) && c.Tracked == 0 && c.Own == 0:
+		return false, nil // no unit to convert: the project starts on Jam's units
+	case byPlan:
 		return true, nil
 	case namesTracker(was):
 		return false, errCutoverByPlan(now.Name)
-	case c.Tracked > 0:
-		return false, fmt.Errorf("project %s still has %d units its tracker backs: put its tracker's requisitioner block back, then set work.key-prefix and drop the tracker in one change, which cuts it over (work-cutover.md)", now.Name, c.Tracked)
 	}
-	return false, nil
+	return false, errCutoverUnitsByPlan(now.Name, c.Tracked)
+}
+
+// errCutoverUnitsByPlan refuses a console write that gives project, whose
+// block names no tracker, a key prefix while tracked of its units a tracker
+// backs: it cuts the project over, which a config apply runs.
+func errCutoverUnitsByPlan(project string, tracked int) error {
+	return fmt.Errorf("work.key-prefix: project %s still has %d units a tracker backs, so setting work.key-prefix cuts it over to Jam's units; commit it to the config repo, where the config plan runs the cutover (work-cutover.md)", project, tracked)
 }
 
 // planCutovers decides each project update against its units
@@ -180,9 +195,13 @@ func (p *planner) planCutovers() {
 		if !cutover {
 			continue
 		}
-		c := CutoverPlan{Project: was.ID, Name: was.Name, Block: *copyRequisitioner(was.Requisitioner), KeyPrefix: now.Work.KeyPrefix,
-			Units: counts.Tracked, Open: counts.Open}
-		if f := p.in.Env.CutoverReady; f != nil {
+		c := CutoverPlan{Project: was.ID, Name: was.Name, KeyPrefix: now.Work.KeyPrefix, Units: counts.Tracked, Open: counts.Open}
+		if was.Requisitioner != nil {
+			c.Block = *copyRequisitioner(was.Requisitioner)
+		}
+		// A project whose block names no tracker has none to read: its
+		// steps convert its units as they are.
+		if f := p.in.Env.CutoverReady; f != nil && c.Block.NamesTracker() {
 			if err := f(c.Block.Connection); err != nil {
 				p.refuse("%s: cutover: the last resync of %s would fail: %s", op.Path, c.Tracker(), err)
 			}
@@ -258,4 +277,168 @@ func CutoverOwner(isOwner func(project ident.ID, owner string) bool, project ide
 		}
 		return ""
 	}
+}
+
+// UnitCutover is the serve's CutoverRunner now that Jam reads no tracker:
+// a project's tracker can't be read, so it skips the tracker steps (the
+// outbox's drain, the last resync and the comments) and runs step 5 on
+// the units as they are, then step 6 (work-cutover.md, "What Jam does on
+// apply").
+type UnitCutover struct {
+	Units UnitStore
+	// Owners says whether owner may own a unit of project
+	// (ProjectUnitOwners); nil: none may.
+	Owners func(project ident.ID, owner string) bool
+	// PageAlias gives the id of the page of project's books that had label
+	// (books.TreeStore.PageAliasByLabel); nil: none had any.
+	PageAlias func(ctx context.Context, project, label string) (string, error)
+	// Applied has the Requisitioners take the project's new block at once
+	// (step 6); nil: at their next reconcile.
+	Applied func()
+	Now     func() time.Time
+}
+
+var _ CutoverRunner = (*UnitCutover)(nil)
+
+// Cutover implements CutoverRunner: step 5.
+func (c *UnitCutover) Cutover(ctx context.Context, p CutoverPlan) (CutoverReport, error) {
+	rep := CutoverReport{Project: p.Name, Tracker: p.Tracker()}
+	n, err := c.convert(ctx, p)
+	rep.Units = n
+	if err != nil {
+		return rep, fmt.Errorf("unit.cutover: %w", err)
+	}
+	return rep, nil
+}
+
+// CutoverDone implements CutoverRunner: once the apply wrote the project's
+// new block, the Requisitioners take it (step 6).
+func (c *UnitCutover) CutoverDone(_ ident.ID, applied bool) {
+	if applied && c.Applied != nil {
+		c.Applied()
+	}
+}
+
+func (c *UnitCutover) clock() time.Time {
+	if c.Now != nil {
+		return c.Now()
+	}
+	return time.Now()
+}
+
+// projectUnits are project's units, by key, and the units with no project
+// that block one of them (the unit.cutover gives each the project).
+func (c *UnitCutover) projectUnits(project ident.ID) (own, blockers []UnitState) {
+	own = c.Units.List(UnitFilter{Project: project})
+	slices.SortFunc(own, func(a, b UnitState) int { return strings.Compare(a.Key(), b.Key()) })
+	seen := map[ident.ID]bool{}
+	for _, u := range own {
+		for _, id := range u.Blockers {
+			if b, ok := c.Units.Unit(id); ok && b.Project == "" && !seen[id] {
+				seen[id] = true
+				blockers = append(blockers, b)
+			}
+		}
+	}
+	return own, blockers
+}
+
+// convert appends unit.cutover to each of the project's units and each
+// unit with no project that blocks one of them, each from its current
+// state, which stands in for the last resync (step 5); a unit that is
+// Jam's own already is left alone. It returns how many of them are Jam's
+// own after it.
+func (c *UnitCutover) convert(ctx context.Context, p CutoverPlan) (int, error) {
+	prefixes := cutoverLabelPrefixes(p.Block)
+	owner := CutoverOwner(c.Owners, p.Project)
+	own, blockers := c.projectUnits(p.Project)
+	n := 0
+	for _, set := range []struct {
+		units   []UnitState
+		project ident.ID // the project a unit with none takes
+	}{{own, ""}, {blockers, p.Project}} {
+		for _, u := range set.units {
+			own, err := c.convertOne(ctx, u, prefixes, owner, set.project)
+			if err != nil {
+				return n, err
+			}
+			if own {
+				n++
+			}
+		}
+	}
+	return n, nil
+}
+
+// cutoverTries bounds how often a unit's unit.cutover is written again
+// because its unit moved since it was read.
+const cutoverTries = 10
+
+// convertOne appends u's unit.cutover, from its state as read: written at
+// that state's seq, so a change that lands meanwhile is never overwritten.
+// The unit is read again and its cutover worked out anew when it moved. It
+// reports whether u is Jam's own after it (false: no issue backs it).
+func (c *UnitCutover) convertOne(ctx context.Context, u UnitState, prefixes LabelPrefixes, owner func(string) string, project ident.ID) (bool, error) {
+	for try := 1; ; try++ {
+		switch {
+		case u.Own():
+			return true, nil
+		case u.Ref == nil:
+			return false, nil // no issue backs it: nothing to convert
+		}
+		page, err := c.pageLabels(ctx, u, cmp.Or(u.Project, project))
+		if err != nil {
+			return false, fmt.Errorf("unit %s: %w", u.Key(), err)
+		}
+		ev := NewUnitEvent(UnitSourceJam, c.clock(), CutoverOf(u, prefixes, owner, page, project))
+		_, err = c.Units.AppendAt(ctx, u.ID, u.Seq, ev)
+		if err == nil {
+			return true, nil
+		}
+		if !errors.Is(err, ErrUnitMoved) || try == cutoverTries {
+			return false, fmt.Errorf("unit %s: %w", u.Key(), err)
+		}
+		fresh, ok := c.Units.Unit(u.ID)
+		if !ok {
+			return false, fmt.Errorf("unit %s: gone from the store", u.Key())
+		}
+		u = fresh
+	}
+}
+
+// pageLabels is CutoverOf's page lookup for u, a unit of project: each of
+// its page: labels' page label as the id of the page of project's books
+// that had it, by book_page_aliases ("" = none); nil when it has no
+// PageAlias.
+func (c *UnitCutover) pageLabels(ctx context.Context, u UnitState, project ident.ID) (func(label string) string, error) {
+	if c.PageAlias == nil {
+		return nil, nil
+	}
+	ids := map[string]string{}
+	for _, l := range u.Labels {
+		label, ok := strings.CutPrefix(l, PageLabelPrefix)
+		if !ok {
+			continue
+		}
+		id, err := c.PageAlias(ctx, string(project), label)
+		if err != nil && !errors.Is(err, books.ErrNotFound) {
+			return nil, fmt.Errorf("page label %s: %w", label, err)
+		}
+		ids[label] = id
+	}
+	return func(label string) string { return ids[label] }, nil
+}
+
+// cutoverLabelPrefixes is a tracker block's label prefixes (none for a
+// block that names no tracker: CutoverOf's defaults).
+func cutoverLabelPrefixes(r ProjectRequisitioner) LabelPrefixes {
+	switch {
+	case r.Linear != nil:
+		return LabelPrefixes{Dispatch: r.Linear.DispatchLabelPrefix, Class: r.Linear.ClassLabelPrefix}
+	case r.GitHub != nil:
+		return LabelPrefixes{Dispatch: r.GitHub.DispatchLabelPrefix, Class: r.GitHub.ClassLabelPrefix}
+	case r.GitLab != nil:
+		return LabelPrefixes{Dispatch: r.GitLab.DispatchLabelPrefix, Class: r.GitLab.ClassLabelPrefix}
+	}
+	return LabelPrefixes{}
 }

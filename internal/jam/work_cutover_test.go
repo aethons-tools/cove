@@ -286,15 +286,101 @@ func TestPlanCutoverDecidedByUnits(t *testing.T) {
 	applyPlan(t, st, planEnv(t, st, cutoverFiles(""), tracked)) // the block dropped, no prefix: as before
 	for name, project := range map[string]string{"a trackerless block": donJam, "a prefix alone": "work: {key-prefix: DON}\n"} {
 		plan := planEnv(t, st, cutoverFiles(project), tracked)
-		want := "projects/donuts/project.yml: project donuts still has 4 units its tracker backs: put its tracker's requisitioner block back"
-		if !slices.ContainsFunc(plan.Refusals, func(r string) bool { return strings.HasPrefix(r, want) }) || len(plan.Cutovers) > 0 {
-			t.Errorf("%s: refusals %v, cutovers %+v", name, plan.Refusals, plan.Cutovers)
+		op := opOf(plan, ConfigKindProject, "donuts")
+		if len(plan.Refusals) > 0 || len(plan.Cutovers) != 1 || op.Action != ConfigCutover || op.Summary != "its tracker: 4 units, 1 open" {
+			t.Errorf("%s: op %+v, refusals %v, cutovers %+v", name, op, plan.Refusals, plan.Cutovers)
 		}
 	}
-	// With the block back, the same change is the cutover.
-	putDonTracker(t, st)
-	if plan := planEnv(t, st, cutoverFiles(donJam), tracked); len(plan.Refusals) > 0 || len(plan.Cutovers) != 1 {
-		t.Errorf("with the block back: refusals %v, cutovers %+v", plan.Refusals, plan.Cutovers)
+	// No unit a tracker backs: the prefix is an update.
+	if plan := planEnv(t, st, cutoverFiles(donJam), ConfigEnv{}); len(plan.Refusals) > 0 || len(plan.Cutovers) > 0 || opOf(plan, ConfigKindProject, "donuts").Action != ConfigUpdate {
+		t.Errorf("no units: refusals %v, cutovers %+v", plan.Refusals, plan.Cutovers)
+	}
+	// Units a cutover converted before its apply failed: the next apply
+	// cuts the project over still.
+	part := ConfigEnv{ProjectUnits: func(ident.ID) ProjectUnitCounts { return ProjectUnitCounts{Tracked: 1, Own: 3} }}
+	if plan := planEnv(t, st, cutoverFiles(donJam), part); len(plan.Refusals) > 0 || len(plan.Cutovers) != 1 {
+		t.Errorf("partly converted: refusals %v, cutovers %+v", plan.Refusals, plan.Cutovers)
+	}
+}
+
+// A project whose block went without its cutover, and which still has units
+// a tracker backs, done and canceled ones included, takes a key prefix by
+// the config plan as a cutover: with no tracker to read, the apply appends
+// unit.cutover to each of them, and to a unit with no project that blocks
+// one, from its state as it is.
+func TestApplyCutoverWithNoTracker(t *testing.T) {
+	ctx := context.Background()
+	st := cutoverStore(t)
+	p, _ := st.GetProject("donuts")
+	conn := string(p.Requisitioner.Connection)
+	units := NewMemUnitStore(nil, nil)
+	unit := func(project ident.ID, key string, st UnitStatus, labels []string, blockers ...ident.ID) UnitState {
+		t.Helper()
+		u, err := units.CreateRef(ctx, project, &UnitRef{Connection: conn, Key: key, Issue: "uuid-" + key}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := IssueObservedData{Updated: minute(1), Status: &st, Labels: &labels}
+		if len(blockers) > 0 {
+			d.Blockers = &blockers
+		}
+		if u, err = units.Append(ctx, u.ID, NewUnitEvent("linear", minute(1), d)); err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+	blocker := unit("", "DON-9", UnitTodo, nil)
+	open := unit(p.ID, "DON-1", UnitReady, []string{"dispatch:go", "bug"}, blocker.ID)
+	done := unit(p.ID, "DON-2", UnitDone, nil)
+	canceled := unit(p.ID, "DON-3", UnitCanceled, nil)
+
+	// The block goes with no prefix, as before: the tracker is gone.
+	env := allCreds
+	env.ProjectUnits = func(project ident.ID) ProjectUnitCounts { return CountProjectUnits(units, project) }
+	applyPlan(t, st, planEnv(t, st, cutoverFiles(""), env))
+	if p, _ = st.GetProject("donuts"); p.Requisitioner != nil {
+		t.Fatalf("block = %+v", p.Requisitioner)
+	}
+
+	tr := treeOf(t, cutoverFiles(donJam))
+	dry := dirOpts()
+	dry.DryRun = true
+	res, err := ApplyConfigTree(ctx, st, nil, tr, env, dry, nil, "local")
+	if op := opOf(res.Plan, ConfigKindProject, "donuts"); err != nil || len(res.Plan.Refusals) > 0 || op.Action != ConfigCutover || op.Summary != "its tracker: 3 units, 1 open" {
+		t.Fatalf("plan: op %+v, refusals %v, %v", op, res.Plan.Refusals, err)
+	}
+
+	var kicked int
+	env.Cutover = &UnitCutover{Units: units, Applied: func() { kicked++ }}
+	res, err = ApplyConfigTree(ctx, st, nil, tr, env, dirOpts(), nil, "local")
+	if err != nil || !res.Applied {
+		t.Fatalf("apply = %+v, %v", res, err)
+	}
+	if len(res.Cutovers) != 1 || res.Cutovers[0].Units != 4 || res.Cutovers[0].Tracker != "its tracker" {
+		t.Errorf("cutovers %+v", res.Cutovers)
+	}
+	if p, _ = st.GetProject("donuts"); p.Work.KeyPrefix != "DON" || namesTracker(p) {
+		t.Errorf("after: %+v, %+v", p.Work, p.Requisitioner)
+	}
+	if kicked != 1 {
+		t.Errorf("the Requisitioners were kicked %d times, want 1", kicked)
+	}
+	for _, want := range []struct {
+		u      UnitState
+		status UnitStatus
+		lane   UnitLane
+	}{{open, UnitTodo, LaneAutonomous}, {done, UnitDone, ""}, {canceled, UnitCanceled, ""}, {blocker, UnitTodo, ""}} {
+		got, _ := units.Unit(want.u.ID)
+		if !got.Own() || got.Status != want.status || got.Lane != want.lane || got.Project != p.ID || got.Imported == nil || got.Imported.Key != want.u.Key() {
+			t.Errorf("unit %s: own %v, %+v", want.u.Key(), got.Own(), got)
+		}
+	}
+	if got := CountProjectUnits(units, p.ID); got.Tracked != 0 || got.Own != 4 {
+		t.Errorf("counts after = %+v", got)
+	}
+	// Re-planned, the tree is unchanged.
+	if again := planEnv(t, st, cutoverFiles(donJam), env); len(again.Refusals) > 0 || opOf(again, ConfigKindProject, "donuts").Action != ConfigUnchanged {
+		t.Errorf("re-plan: %+v, refusals %v", opOf(again, ConfigKindProject, "donuts"), again.Refusals)
 	}
 }
 
@@ -313,7 +399,7 @@ func TestCheckWorkWrite(t *testing.T) {
 	p, _ = st.GetProject("donuts")
 	now := p
 	now.Work = ProjectWork{KeyPrefix: "DON"}
-	if err := CheckWorkWrite(p, now, units); err == nil || !strings.Contains(err.Error(), "still has 1 units its tracker backs") {
+	if err := CheckWorkWrite(p, now, units); err == nil || !strings.Contains(err.Error(), "still has 1 units a tracker backs, so setting work.key-prefix cuts it over to Jam's units; commit it to the config repo") {
 		t.Fatalf("a prefix with tracked units = %v", err)
 	}
 	if err := CheckWorkWrite(p, now, nil); err != nil {
