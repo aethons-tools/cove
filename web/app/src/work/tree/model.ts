@@ -24,6 +24,7 @@ const STATES: { id: string; label: string }[] = [
   { id: "in-progress", label: "In progress" },
   { id: "in-review", label: "In review" },
   { id: "blocked", label: "Blocked" },
+  { id: "ready", label: "Ready" },
   { id: "todo", label: "Todo" },
   { id: "backlog", label: "Backlog" },
   { id: "done", label: "Done" },

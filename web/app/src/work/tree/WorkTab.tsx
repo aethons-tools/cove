@@ -48,20 +48,34 @@ export default function WorkTab() {
   const client = useQueryClient();
   const narrow = useMediaQuery("(max-width: 900px)") ?? false;
   // Until the scope has loaded, no projects (and no tree), as the title
-  // bar's dot has it, so the two share the tree; a scope that fails is all.
+  // bar's dot has it, so the two share the tree. A scope that fails shows
+  // every project here, where the dot shows none.
   const projects = scoping ? undefined : boot.projects.filter((p) => inScope(scope, p));
   const [tab, setTab] = useState<Narrow>(key ? "item" : "list");
-  // page is the page the item's list of changes picked, for that unit.
-  const [page, setPage] = useState<{ key: string; id: string }>();
+  // page is the page the item's list of changes picked, for that unit; n
+  // counts the picks, so picking the same page again brings the pane back
+  // to it.
+  const [page, setPage] = useState<{ key: string; id: string; n: number }>();
+  const [hidden, setHidden] = useState(storedHide);
+  const hide = (h: boolean) => {
+    setHidden(h);
+    try {
+      localStorage.setItem(HIDE_BOOKS, String(h));
+    } catch {
+      // a browser that won't store keeps it for the page only
+    }
+  };
   // A unit opened from the tree (or a link) shows Item.
   const [shown, setShown] = useState(key);
   if (shown !== key) {
     setShown(key);
     setTab(key ? "item" : "list");
   }
+  // A picked page shows in the books pane, unfolding it.
   const onPage = (id: string) => {
-    setPage({ key, id });
+    setPage({ key, id, n: (page?.n ?? 0) + 1 });
     setTab("books");
+    if (hidden) hide(false);
   };
   const onCreated = (u: WorkUnit) => {
     void client.invalidateQueries({ queryKey: ["work"] });
@@ -72,7 +86,10 @@ export default function WorkTab() {
   const item = key
     ? <WorkItemPane key={key} unitKey={key} mode="pane" onPage={onPage} />
     : <p className="dim wt-empty">Pick a work item from the list.</p>;
-  const books = key ? <BooksSide key={key} unitKey={key} page={page?.key === key ? page.id : undefined} narrow={narrow} /> : null;
+  const picked = page?.key === key ? page : undefined;
+  const books = key
+    ? <BooksSide key={key} unitKey={key} page={picked?.id} pick={picked?.n ?? 0} narrow={narrow} hidden={hidden && !narrow} hide={hide} />
+    : null;
 
   if (narrow) {
     return (
@@ -115,12 +132,14 @@ function Frame({ narrow, children }: { narrow?: boolean; children: ReactNode }) 
 // open, at page when the item's list of changes picked one. Affected pages
 // only, on at first, limits its table of contents to the pages the spec
 // changes, or with no open spec to the pages the unit names; the route keeps
-// ?books=all while it's off. Hide folds it away, which the browser keeps;
-// on a narrow screen, its tab is how it hides.
-function BooksSide({ unitKey, page, narrow }: { unitKey: string; page?: string; narrow: boolean }) {
+// ?books=all while it's off. pick counts the pages picked, so each pick
+// starts the pane at page. Hide (hide) folds it away, which the browser
+// keeps; on a narrow screen, its tab is how it hides.
+function BooksSide({ unitKey, page, pick, narrow, hidden, hide }: {
+  unitKey: string; page?: string; pick: number; narrow: boolean; hidden: boolean; hide: (h: boolean) => void;
+}) {
   const q = useWork(unitKey);
   const [params, setParams] = useSearchParams();
-  const [hidden, setHidden] = useState(storedHide);
   const all = params.get("books") === "all";
   const setAll = (on: boolean) => setParams((s) => {
     const next = new URLSearchParams(s);
@@ -128,15 +147,7 @@ function BooksSide({ unitKey, page, narrow }: { unitKey: string; page?: string; 
     else next.delete("books");
     return next;
   }, { replace: true });
-  const hide = (h: boolean) => {
-    setHidden(h);
-    try {
-      localStorage.setItem(HIDE_BOOKS, String(h));
-    } catch {
-      // a browser that won't store keeps it for the page only
-    }
-  };
-  if (hidden && !narrow) {
+  if (hidden) {
     return (
       <section className="wt-col wt-books folded" aria-label="Books">
         <button type="button" className="btn wt-unfold" onClick={() => hide(false)}>Show books</button>
@@ -155,7 +166,7 @@ function BooksSide({ unitKey, page, narrow }: { unitKey: string; page?: string; 
     const at = page ?? (spec ? undefined : named[0]);
     body = (
       <Suspense fallback={<Loader m="md" size="sm" />}>
-        <BookPane project={u.project} spec={spec} page={at} book={at || spec ? undefined : ""} affectedOnly={affectedOnly} />
+        <BookPane key={pick} project={u.project} spec={spec} page={at} book={at || spec ? undefined : ""} affectedOnly={affectedOnly} />
       </Suspense>
     );
   }

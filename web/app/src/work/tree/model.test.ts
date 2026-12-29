@@ -18,8 +18,8 @@ describe("the work tree's grouping", () => {
   });
 
   it("puts a status it doesn't know after Backlog", () => {
-    const gs = groups([row("A-1", { status: "ready" }), row("A-2", { status: "backlog" })], "state", "key");
-    expect(gs.map((g) => g.label)).toEqual(["Backlog", "Ready", "Done", "Canceled"]);
+    const gs = groups([row("A-1", { status: "triage" }), row("A-2", { status: "backlog" }), row("A-3", { status: "ready" }), row("A-4")], "state", "key");
+    expect(gs.map((g) => g.label)).toEqual(["Ready", "Todo", "Backlog", "Triage", "Done", "Canceled"]);
   });
 
   it("groups by project by name, or not at all", () => {

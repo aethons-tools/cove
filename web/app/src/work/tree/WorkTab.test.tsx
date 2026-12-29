@@ -167,6 +167,10 @@ describe("the Work tab's tree", () => {
   });
 });
 
+// hideBooks is the books pane's own Hide, in its header (the page's split
+// has one too).
+const hideBooks = (books: HTMLElement) => within(books.querySelector("header")!).getByRole("button", { name: "Hide" });
+
 describe("the Work tab's books pane", () => {
   const pages = () => within(screen.getByRole("navigation", { name: "Pages" })).getAllByRole("link").map((a) => a.textContent);
 
@@ -191,12 +195,33 @@ describe("the Work tab's books pane", () => {
     expect(pages()).toEqual(["Books"]);
   });
 
+  it("goes back to a page picked again from the item's changes, and unfolds to show it", async () => {
+    serve();
+    const user = userEvent.setup();
+    draw("/app/user/work/COV-1");
+    const books = await screen.findByRole("region", { name: "Books" });
+    const openIn = () => within(screen.getByRole("region", { name: "Books" })).getByRole("link", { name: "Open in Books" });
+    const change = async () => within(await screen.findByRole("list", { name: "Spec changes" })).getAllByRole("button")[0]!;
+    await user.click(await change());
+    await waitFor(() => expect(openIn()).toHaveAttribute("href", expect.stringContaining("/p2/")));
+    await user.click(within(screen.getByRole("navigation", { name: "Pages" })).getByRole("link", { name: "New page" }));
+    await waitFor(() => expect(openIn()).not.toHaveAttribute("href", expect.stringContaining("/p2/")));
+    await user.click(await change());
+    await waitFor(() => expect(openIn()).toHaveAttribute("href", expect.stringContaining("/p2/")));
+    // Hidden, a pick shows the pane again.
+    await user.click(hideBooks(books));
+    expect(screen.getByRole("button", { name: "Show books" })).toBeInTheDocument();
+    await user.click(await change());
+    expect(await screen.findByRole("navigation", { name: "Pages" })).toBeInTheDocument();
+    expect(localStorage.getItem("jam-hide:work-books")).toBe("false");
+  });
+
   it("hides, and the browser keeps it hidden", async () => {
     serve();
     const user = userEvent.setup();
     draw("/app/user/work/COV-1");
     const books = await screen.findByRole("region", { name: "Books" });
-    await user.click(within(books).getByRole("button", { name: "Hide" }));
+    await user.click(hideBooks(books));
     expect(screen.queryByRole("navigation", { name: "Pages" })).toBeNull();
     expect(localStorage.getItem("jam-hide:work-books")).toBe("true");
     await user.click(screen.getByRole("button", { name: "Show books" }));
