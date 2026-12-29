@@ -65,6 +65,9 @@ func TestBookPageHistoryEmpty(t *testing.T) {
 			t.Errorf("GET %s = %d %s; want 404", path, rec.Code, rec.Body)
 		}
 	}
+	if rec := booksGet(h, p, "proj/books/requests/COV-9/approve"); rec.Code != http.StatusMethodNotAllowed || rec.Header().Get("Allow") != "POST" {
+		t.Errorf("GET of a request move = %d %v; want 405, Allow: POST", rec.Code, rec.Header())
+	}
 }
 
 // Only the project's members read a page's history.
@@ -80,10 +83,15 @@ func TestPageHistoryTies(t *testing.T) {
 	at := time.Unix(100, 0).UTC()
 	edits := []tree.Edit{{Op: tree.OpText, Page: "p1"}}
 	got := jam.PageHistory([]books.TreeRequest{
-		{ID: "COV-1", State: books.Applied, Applied: at, Edits: edits},
-		{ID: "COV-2", State: books.Applied, Applied: at, Edits: edits},
+		{ID: "COV-9", State: books.Applied, Applied: at, Edits: edits},
+		{ID: "COV-10", State: books.Applied, Applied: at, Edits: edits},
+		{ID: "AET-11", State: books.Applied, Applied: at, Edits: edits},
 	}, "p1")
-	if len(got) != 2 || got[0].ID != "COV-2" {
-		t.Errorf("PageHistory = %+v; want COV-2 first on a tie", got)
+	var ids []string
+	for _, q := range got {
+		ids = append(ids, q.ID)
+	}
+	if want := []string{"COV-10", "COV-9", "AET-11"}; !slices.Equal(ids, want) {
+		t.Errorf("PageHistory = %v; want %v on a tie", ids, want)
 	}
 }

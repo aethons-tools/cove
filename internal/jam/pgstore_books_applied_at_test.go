@@ -13,9 +13,10 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 )
 
-// 0054_books_applied_at.sql, run as an upgrade does: an applied request
-// takes the time its unit last moved to done, and one whose unit never did,
-// one on no unit, and an open one keep none.
+// 0055_books_applied_at.sql, run as an upgrade does: an applied request
+// takes the time its unit first became done, by any event that sets the
+// status, and one whose unit never did, one on no unit, and an open one
+// keep none.
 func TestPgBooksAppliedAtMigration(t *testing.T) {
 	ctx := context.Background()
 	s := openPgForUnits(t)
@@ -29,22 +30,38 @@ func TestPgBooksAppliedAtMigration(t *testing.T) {
 	}
 	units.KeyPrefixes(func(ident.ID) (string, bool) { return "ACME", true })
 	at := func(h int) time.Time { return time.Date(2026, 12, 1, h, 0, 0, 0, time.UTC) }
-	unit := func(moves ...UnitStatus) UnitState {
+	unit := func(evs ...UnitEvent) UnitState {
 		t.Helper()
 		u, err := units.Create(ctx, p.ID, UnitFields{Title: "a unit"}, "")
 		if err != nil {
 			t.Fatal(err)
 		}
-		for i, st := range moves {
-			if u, err = units.Append(ctx, u.ID, NewUnitEvent(UnitSourceJam, at(i+1), StatusMovedData{Status: st, From: u.Status})); err != nil {
+		for _, ev := range evs {
+			if u, err = units.Append(ctx, u.ID, ev); err != nil {
 				t.Fatal(err)
 			}
 		}
 		return u
 	}
-	twice := unit(UnitDone, UnitTodo, UnitDone, UnitCanceled) // last moved to done at 3
-	never := unit(UnitTodo)
-	open := unit(UnitDone)
+	moved := func(h int, st UnitStatus) UnitEvent {
+		return NewUnitEvent(UnitSourceJam, at(h), StatusMovedData{Status: st})
+	}
+	twice := unit(moved(1, UnitDone), moved(2, UnitTodo), moved(3, UnitDone), moved(4, UnitCanceled)) // first done at 1
+	reported := unit(moved(1, UnitInProgress), NewUnitEvent(UnitSourceJam, at(2), UnitReportedData{State: ReportDone}))
+	never := unit(moved(1, UnitTodo))
+	open := unit(moved(1, UnitDone))
+	tracked, err := units.CreateRef(ctx, p.ID, &UnitRef{Connection: "con_lin", Key: "LIN-1", Issue: "iss-1"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range []struct {
+		h  int
+		st UnitStatus
+	}{{1, UnitTodo}, {5, UnitDone}} {
+		if _, err := units.Append(ctx, tracked.ID, NewUnitEvent("con_lin", at(o.h), IssueObservedData{Updated: at(o.h), Title: ptrTo("tracked"), Status: ptrTo(o.st)})); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	bs := NewPgBookStore(s.Pool(), bookstest.AsIs)
 	prj := string(p.ID)
@@ -58,11 +75,13 @@ func TestPgBooksAppliedAtMigration(t *testing.T) {
 		{ID: "COV-2", Unit: string(never.ID), Title: "Two", Base: 1, State: books.Applied, Version: 1},
 		{ID: "COV-3", Title: "Three", Base: 1, State: books.Applied, Version: 1},
 		{ID: "COV-4", Unit: string(open.ID), Title: "Four", Base: 1, State: books.Approved, Version: 1},
+		{ID: "COV-5", Unit: string(reported.ID), Title: "Five", Base: 1, State: books.Applied, Version: 1},
+		{ID: "COV-6", Unit: string(tracked.ID), Title: "Six", Base: 1, State: books.Applied, Version: 1},
 	}
 	if err := bs.SwitchToTree(ctx, prj, bk, []tree.Page{pg}, nil, reqs, nil); err != nil {
 		t.Fatal(err)
 	}
-	sql, err := migrationFiles.ReadFile("migrations/0054_books_applied_at.sql")
+	sql, err := migrationFiles.ReadFile("migrations/0055_books_applied_at.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +94,7 @@ func TestPgBooksAppliedAtMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]time.Time{"COV-1": at(3)}
+	want := map[string]time.Time{"COV-1": at(1), "COV-5": at(2), "COV-6": at(5)}
 	for _, r := range got {
 		if !r.Applied.Equal(want[r.ID]) {
 			t.Errorf("%s applied = %v; want %v", r.ID, r.Applied, want[r.ID])

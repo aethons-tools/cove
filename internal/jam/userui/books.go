@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/books/anchors"
@@ -84,6 +85,12 @@ func (h *handler) apiBooks(w http.ResponseWriter, r *http.Request) {
 // the applied specs whose changes touched the page (jam.PageHistory).
 func (h *handler) apiBookPageHistory(w http.ResponseWriter, r *http.Request) {
 	if r.PathValue("pages") != "pages" || r.PathValue("history") != "history" {
+		// The pattern also catches GETs of the POST-only requests/{id}/{move}: still 405 there.
+		if r.PathValue("pages") == "requests" && !strings.Contains(r.PathValue("history"), "/") {
+			w.Header().Set("Allow", http.MethodPost)
+			writeAPIError(w, http.StatusMethodNotAllowed, "method_not_allowed", "POST only")
+			return
+		}
 		writeAPIError(w, http.StatusNotFound, "not_found", "no such API route")
 		return
 	}
