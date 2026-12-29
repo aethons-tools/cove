@@ -27,11 +27,12 @@ const isBool = (v: unknown): v is boolean => typeof v === "boolean";
 
 // Split is a pane's space split in two, first over second, with a bar
 // between them that the person drags (or moves with the arrow keys), and
-// Hide, which folds the first away (member-tabs.md, "The shared panes").
+// Hide, which folds the first away, or with fold "second" the second
+// (member-tabs.md, "The shared panes").
 // The browser keeps each split's share and Hide under its name, in
 // localStorage "jam-split:<name>" and "jam-hide:<name>"; the server doesn't.
-export function Split({ name, label, first, second, initial = 45 }: {
-  name: string; label: string; first: ReactNode; second: ReactNode; initial?: number;
+export function Split({ name, label, first, second, initial = 45, fold = "first" }: {
+  name: string; label: string; first: ReactNode; second: ReactNode; initial?: number; fold?: "first" | "second";
 }) {
   const shareKey = `jam-split:${name}`;
   const hideKey = `jam-hide:${name}`;
@@ -72,7 +73,7 @@ export function Split({ name, label, first, second, initial = 45 }: {
   };
   return (
     <div className="split" ref={box}>
-      {!hidden && <div className="part first" style={{ flexBasis: `${share}%` }}>{first}</div>}
+      {!(hidden && fold === "first") && <div className={hidden ? "part first rest" : "part first"} style={hidden ? undefined : { flexBasis: `${share}%` }}>{first}</div>}
       <div className={hidden ? "split-bar folded" : "split-bar"} role="separator" aria-orientation="horizontal" aria-label={`Resize ${label}`}
         aria-valuemin={MIN} aria-valuemax={MAX} aria-valuenow={hidden ? 0 : share} tabIndex={hidden ? -1 : 0}
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onKeyDown={key}>
@@ -81,7 +82,7 @@ export function Split({ name, label, first, second, initial = 45 }: {
           : <button type="button" className="btn" onClick={() => hide(true)} title={`Hide ${label}`}>Hide</button>}
         <span className="grip" aria-hidden />
       </div>
-      <div className="part second">{second}</div>
+      {!(hidden && fold === "second") && <div className="part second">{second}</div>}
     </div>
   );
 }

@@ -787,4 +787,8 @@ export const mocks: Record<string, unknown> = {
   "GET /app/user/api/projects/acme-tree/books": treeShotView,
   ...Object.fromEntries(Object.entries(treeShotPages).map(([k, v]) => [`GET /app/user/api/projects/acme-tree/books/pages/${k}`, v])),
   "GET /app/user/api/projects/acme-tree/books/requests/COV-1000": treeShotRequest,
+  // The page's details: a unit that names the page, on no map.
+  "GET /app/user/api/projects/acme-tree/status": { project: "acme-tree", mapMissing: true, agents: [], fetched: "2026-12-23T21:00:00Z", outside: [],
+    tickets: [{ ...statusTicket("COV-1006", "review", "books", "Check a request's dead links", "In Review"), pages: [{ id: "p2", title: "Books", url: "" }] }] },
+  "GET /app/user/api/projects/acme-tree/books/pages/p2/history": { specs: [{ id: "COV-990", title: "Say what a spec is", applied: "2026-12-18T15:04:00Z" }, { id: "COV-950", title: "Name the stages", applied: "2026-12-02T09:30:00Z" }] },
 };

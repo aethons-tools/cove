@@ -1,9 +1,11 @@
-/* The Books view (books-view.md): the tree and the book switcher, the page, and its panel. */
-.books-view { display: flex; gap: 24px; align-items: flex-start; min-height: 0; }
-.books-side { width: 260px; flex: none; display: flex; flex-direction: column; gap: 12px; font-size: 14px; }
-.books-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
-.books-page { display: flex; gap: 24px; align-items: flex-start; }
-.book-panel { width: 260px; flex: none; font-size: 14px; }
+/* The Books view (books-view.md): the tree and the book switcher, the page, and under it its details or the spec panel.
+   The view fills the height below the app's header; the tree, the page and what is under it each scroll on their own. */
+.books-view { display: flex; gap: 24px; align-items: stretch; height: calc(100dvh - var(--app-shell-header-height, 0px) - 2 * var(--app-shell-padding, 0px)); }
+.board > .books-view { height: 100%; } /* the status page's Board (BoardView): its height */
+.books-side { width: 260px; flex: none; display: flex; flex-direction: column; gap: 12px; font-size: 14px; overflow: auto; }
+.books-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+.books-page { flex: 1; min-height: 0; overflow: auto; }
+.book-panel { font-size: 14px; }
 .book-panel ul { margin: 4px 0 0; padding: 0; list-style: none; }
 .book-panel li { margin: 2px 0; }
 .book-panel .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: none; }
@@ -58,15 +60,10 @@
 /* The page editor (books-view.md, "Editing"): the block editor and its document. */
 .book-bar { align-items: center; }
 .book-edit { flex: 1; min-width: 0; max-width: 900px; }
-/* In edit mode the view fills the height below the app's header; the tree, the panel and the editor's document each
-   scroll on their own, the editor's toolbar above its document, so a node scrolled into view lands below the toolbar. */
-.books-view:has(.books-editing) { height: calc(100dvh - var(--app-shell-header-height, 0px) - 2 * var(--app-shell-padding, 0px)); align-items: stretch; }
-.board > .books-view:has(.books-editing) { height: 100%; } /* the status page's Board (BoardView): its height */
-.books-view:has(.books-editing) > .books-side { overflow: auto; }
-.books-view:has(.books-editing) > .books-main { min-height: 0; }
-.books-editing { flex: 1; min-height: 0; align-items: stretch; }
-.books-editing > .book-panel { overflow: auto; }
-.books-editing > .book-edit { display: flex; flex-direction: column; }
+/* In edit mode the editor's document scrolls on its own, the editor's toolbar above it, so a node scrolled into view
+   lands below the toolbar. */
+.books-editing, .books-editing .split > .part.first { overflow: hidden; display: flex; flex-direction: column; }
+.books-editing .book-edit { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .books-editing .book-editor { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .books-editing .book-editor-scroll { flex: 1; min-height: 0; overflow: auto; }
 .book-editor { position: relative; }
@@ -143,3 +140,17 @@ section.win.book-win .body { padding: 10px 12px; overflow: auto; }
 .book-editor-doc td, .book-editor-doc th { border: 1px solid var(--mantine-color-default-border); padding: 2px 6px; min-width: 3em; }
 .book-editor .book-toolbar { flex: none; background: var(--mantine-color-body); border-bottom: 1px solid var(--mantine-color-default-border); flex-wrap: wrap; }
 .book-editor-doc .ProseMirror-selectednode { outline: 2px solid var(--mantine-primary-color-filled); }
+
+/* The page over its details or the spec panel (PageSplit): the bar between them drags, and Hide folds what is under the page. */
+.books-split { display: flex; flex-direction: column; overflow: hidden; }
+.books-split .split { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.books-split .split > .part { min-height: 0; overflow: auto; }
+.books-split .split > .part.first { flex: none; }
+.books-split .split > .part.first.rest, .books-split .split > .part.second { flex: 1; }
+.books-split .split > .part.second { padding: 8px 4px; }
+.books-split .split-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 2px 4px; border-block: 1px solid var(--mantine-color-default-border); cursor: row-resize; touch-action: none; user-select: none; }
+.books-split .split-bar.folded { cursor: default; }
+.books-split .split-bar:focus-visible { outline: 2px solid var(--mantine-primary-color-filled); outline-offset: -2px; }
+.books-split .split-bar .grip { flex: 1; height: 4px; border-radius: 2px; background: var(--mantine-color-default-border); }
+.books-split .split-bar .btn { font: inherit; font-size: 12px; padding: 1px 8px; border: 0; border-radius: 4px; background: var(--mantine-color-default-hover); color: inherit; cursor: pointer; }
+.book-details .mantine-Anchor-root[type="button"] { vertical-align: baseline; }
