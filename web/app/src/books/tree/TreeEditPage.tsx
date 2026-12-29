@@ -2,6 +2,7 @@ import { Loader, Text } from "@mantine/core";
 import { lazy, Suspense, type ReactNode } from "react";
 import { Problem } from "../../Problem";
 import type { TreePageEntry } from "../../api/types";
+import { PageSplit } from "../PageSplit";
 import { useTreePage } from "./api";
 import type { TreeContext } from "./TreeDoc";
 import { draftOf, treeImagePath, type TreeEditing } from "./useTreeEdit";
@@ -10,12 +11,12 @@ import { draftOf, treeImagePath, type TreeEditing } from "./useTreeEdit";
 // edited.
 const TreeEditor = lazy(() => import("./editor/TreeEditor"));
 
-// TreeEditPage is the open page in edit mode, in the page editor, beside
-// panel: its draft is made from the request's goal page the first time it
+// TreeEditPage is the open page in edit mode, in the page editor, over
+// panel in the pane's split: its draft is made from the request's goal page the first time it
 // opens in this edit. A page the request adds opens whole, with no change
 // marks. The editor scrolls in a panel of its own (books-editing), its
 // toolbar always at the panel's top.
-export function TreeEditPage({ project, request, entry, edit, pages, context, here, panel }: {
+export function TreeEditPage({ project, request, entry, edit, pages, context, here, panel, split }: {
   project: string;
   request: string; // the request edited
   entry: TreePageEntry;
@@ -24,6 +25,7 @@ export function TreeEditPage({ project, request, entry, edit, pages, context, he
   context: TreeContext;
   here: string;
   panel: ReactNode;
+  split: string; // the pane's split, PageSplit's
 }) {
   const q = useTreePage(project, entry.id, request);
   const session = edit.session!;
@@ -31,12 +33,7 @@ export function TreeEditPage({ project, request, entry, edit, pages, context, he
   if (!q.data) return <Problem error={q.error!} here={here} />;
   const d = edit.draft(entry.id, () => draftOf(q.data));
   if (!d) {
-    return (
-      <div className="books-page">
-        <Text size="sm" c="dimmed" m="md">This request removes this page.</Text>
-        {panel}
-      </div>
-    );
+    return <PageSplit split={split} page={<Text size="sm" c="dimmed" m="md">This request removes this page.</Text>} under={panel} />;
   }
   const adds = !d.base;
   const ctx: TreeContext = {
@@ -49,7 +46,7 @@ export function TreeEditPage({ project, request, entry, edit, pages, context, he
     return src;
   };
   return (
-    <div className="books-page books-editing">
+    <PageSplit split={split} editing under={panel} page={
       <div className="book-edit">
         {adds && <Text size="sm" c="dimmed" mb="xs">This request adds this page: it's all new.</Text>}
         <Suspense fallback={<Loader m="md" size="sm" />}>
@@ -58,8 +55,7 @@ export function TreeEditPage({ project, request, entry, edit, pages, context, he
             addImage={addImage} onChange={(doc) => edit.edited(entry.id, doc)} />
         </Suspense>
       </div>
-      {panel}
-    </div>
+    } />
   );
 }
 

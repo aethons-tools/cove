@@ -630,7 +630,7 @@ describe("the status view's Board", () => {
     const user = userEvent.setup();
     renderStatus();
     await toBoard(user);
-    await user.selectOptions(within(board()).getByRole("combobox", { name: "Spec" }), "COV-1");
+    await user.click(await within(board()).findByRole("link", { name: "COV-1" })); // the spec, in the page's details
     await within(board()).findByText("New words.");
     expect(within(chats()).getByText("COV-1 p2")).toBeInTheDocument();
     fireEvent.mouseUp(within(board()).getByText("New words."));
@@ -664,7 +664,7 @@ describe("the status view's Board", () => {
     await screen.findByRole("group", { name: "Jam map" });
     await user.click(screen.getByRole("button", { name: "Board" }));
     await within(board()).findByText("Old words.");
-    await user.selectOptions(within(board()).getByRole("combobox", { name: "Spec" }), "COV-1");
+    await user.click(await within(board()).findByRole("link", { name: "COV-1" })); // the spec, in the page's details
     const row = await waitFor(() => {
       const el = board().querySelector<HTMLElement>("tr.change-new");
       expect(el).not.toBeNull();
