@@ -2969,6 +2969,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			Books:        bookStore,                          // api/projects/{project}/books, and the status view's map
 			Trees:        bookStore,                          // a project on the block model: its requests
 			BookRequests: bookRequests,                       // the Books view's editor: api/projects/{project}/books/requests
+			Maps:         booksMap.Saver(),                   // the map editor: PUT api/projects/{project}/map
 		}
 		if managerHub != nil {
 			userDeps.KitActivity = managerHub.KitActivity // a raise waiting on its kit build says so

@@ -1,15 +1,12 @@
 package jam
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
-	"strconv"
-	"time"
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/metafore/status"
@@ -23,7 +20,8 @@ const MaxBooksMapBytes = 1 << 20
 // its project's map (the architecture book's books-map.md, "Reading and
 // changing it"). An edit replaces the whole map, written
 // against the version map_read gave; one that stands raises the version,
-// runs Check on the project's trees, and sends a books signal.
+// runs Check on the project's trees, and sends a books signal: the save
+// is MapSaver.SaveMap, which the Jam app's map editor shares.
 type BooksMap struct {
 	store Store
 	books books.Store
@@ -99,87 +97,20 @@ func (b *BooksMap) Handle(w http.ResponseWriter, r *http.Request, inst Instance)
 		refuse(http.StatusBadRequest, nil, "invalid edit: %v", err)
 		return
 	}
-	yml := []byte(edit.YAML)
-	if _, findings := books.ParseMap(yml); len(findings) > 0 {
-		refuse(http.StatusUnprocessableEntity, findings, "the map isn't valid")
-		return
-	}
-
-	ctx, project := r.Context(), string(p.ID)
-	stored, err := b.save(ctx, project, yml, edit.Version)
-	m := stored.m
-	switch {
-	case errors.Is(err, books.ErrVersion):
-		// The version now, which a session can't read from map_read when
-		// the project has no map (books-map.md, "Reading and changing it").
-		// A concurrent edit can move it on again before it is read, even
-		// back to edit.Version's number: then it names no version.
-		now, verr := b.books.MapVersion(ctx, project)
-		if verr != nil || now == edit.Version {
-			refuse(http.StatusConflict, nil, "the map has changed since version %d: read it again with map_read and redo the change", edit.Version)
-			return
+	m, err := b.Saver().SaveMap(r.Context(), p, []byte(edit.YAML), edit.Version)
+	if mr, ok := errors.AsType[*MapRefusal](err); ok {
+		res := booksMapRefusal{Error: mr.Msg, Findings: mr.Findings, Version: mr.Version}
+		if errors.Is(err, books.ErrVersion) {
+			res.Error += ": read it again with map_read and redo the change"
 		}
-		writeJSON(w, http.StatusConflict, booksMapRefusal{Version: &now,
-			Error: fmt.Sprintf("the map is at version %d, not %d: read it again with map_read and redo the change", now, edit.Version)})
-		return
-	case errors.Is(err, errNotTree):
-		refuse(http.StatusConflict, nil, "%s", errNotTreeText)
-		return
-	case errors.Is(err, errLockWait):
-		refuse(http.StatusServiceUnavailable, nil, "stopped %v", err)
-		return
-	case errors.Is(err, books.ErrNotFound):
-		refuse(http.StatusNotFound, nil, "project %s has no books in Jam yet: an operator starts them with jam books put-book", p.Name)
-		return
-	case err != nil:
-		b.log.Error("books map: storing failed", "project", p.Name, "error", err.Error())
-		refuse(http.StatusInternalServerError, nil, "could not store the map")
+		writeJSON(w, mr.Status, res)
 		return
 	}
 	b.log.Info("books map changed", "project", p.Name, "session", inst.ActorID, "version", m.Version)
-	if stored.checkErr != nil {
-		b.log.Error("books map: checking failed", "project", p.Name, "version", m.Version, "error", stored.checkErr.Error())
-		refuse(http.StatusInternalServerError, nil, "the map changed, to version %d, but storing its Check failed", m.Version)
-		return
-	}
-	if b.bus != nil {
-		b.bus.Publish(signal.Signal{V: signal.Version, ID: "books:" + project + ":map:" + strconv.Itoa(m.Version), At: time.Now(), Source: signal.SourceBooks,
-			Books: &signal.Books{Project: project, Commit: m.Commit}})
-	}
 	writeJSON(w, http.StatusOK, BookMapRead{Map: m.Map, YAML: string(m.YAML), Version: m.Version})
 }
 
-// storedMap is a map edit that stood, and how its Check went (nil: stored).
-type storedMap struct {
-	m        books.Map
-	checkErr error
-}
-
-// save stores yml as project's map, written against version, and runs
-// Check on the project's trees after it, under the project's books lock.
-// A project with no books in Jam is refused with books.ErrNotFound, and one
-// still on marks with errNotTree, before anything is stored: a project that
-// failed to convert stays read-only.
-func (b *BooksMap) save(ctx context.Context, project string, yml []byte, version int) (storedMap, error) {
-	unlock, err := b.locks.Lock(ctx, project)
-	if err != nil {
-		return storedMap{}, err
-	}
-	defer unlock()
-	model, err := BooksModel(ctx, b.Trees, project)
-	if err != nil {
-		return storedMap{}, err
-	}
-	switch model {
-	case ModelNone:
-		return storedMap{}, books.ErrNotFound
-	case books.ModelTree:
-	default:
-		return storedMap{}, errNotTree
-	}
-	m, err := b.books.SetMap(ctx, project, yml, version)
-	if err != nil {
-		return storedMap{}, err
-	}
-	return storedMap{m: m, checkErr: checkTreeIn(ctx, b.Trees, b.books, project)}, nil
+// Saver is the save b's edits go through, over b's stores, bus, and locks.
+func (b *BooksMap) Saver() *MapSaver {
+	return &MapSaver{Books: b.books, Trees: b.Trees, Bus: b.bus, Locks: b.locks, Log: b.log}
 }

@@ -1,0 +1,134 @@
+package userui
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/aethons-tools/cove/internal/books"
+	"github.com/aethons-tools/cove/internal/books/anchors"
+	"github.com/aethons-tools/cove/internal/ident"
+	"github.com/aethons-tools/cove/internal/jam"
+)
+
+const mapApp = "title: App\ndistricts:\n  - {id: a, name: A, at: [0, 0], size: [1, 1]}\n"
+
+// mapEnv is treeBooksEnv, which has no map, with maps saved through
+// jam.MapSaver: alice is a member and an approver, bob a member only.
+func mapEnv(t *testing.T) (e *env, alice, bob jam.Participant) {
+	t.Helper()
+	e, alice, _, _ = treeBooksEnv(t)
+	if err := e.st.SetProjectBooks("proj", jam.ProjectBooks{Approvers: []ident.ID{alice.UserID}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := jam.AddPerson(e.st, "proj", jam.Human{Name: "bob"}); err != nil {
+		t.Fatal(err)
+	}
+	bobID, _ := e.st.LookupName(ident.User, "bob")
+	bob = jam.Participant{UserID: bobID, Name: "bob", Projects: []string{"proj"}}
+	e.Deps.Maps = &jam.MapSaver{Books: e.Deps.Books, Trees: e.Deps.Trees}
+	return e, alice, bob
+}
+
+func putMap(h http.Handler, p jam.Participant, project, yml string, version int) *httptest.ResponseRecorder {
+	body, _ := json.Marshal(ProjectMap{YAML: yml, Version: version})
+	req := httptest.NewRequest("PUT", "/app/user/api/projects/"+project+"/map", strings.NewReader(string(body)))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, asPrincipal(req, p, false))
+	return rec
+}
+
+func mapRefused(t *testing.T, rec *httptest.ResponseRecorder, status int, code string) ProjectMapRefusal {
+	t.Helper()
+	var r ProjectMapRefusal
+	if rec.Code != status || json.Unmarshal(rec.Body.Bytes(), &r) != nil || r.Code != code || r.Error == "" {
+		t.Fatalf("PUT map = %d %s; want %d with code %s and a reason", rec.Code, rec.Body, status, code)
+	}
+	return r
+}
+
+// With no map, GET answers a starter map at the version a save adds one
+// at; a save of it stands, and GET then answers it as written.
+func TestMapGetAndSave(t *testing.T) {
+	e, alice, bob := mapEnv(t)
+	h := Handler(e.Deps, nil)
+	got := decodeAs[ProjectMap](t, booksGet(h, bob, "proj/map"))
+	m, findings := books.ParseMap([]byte(got.YAML))
+	if got.Version != 0 || len(findings) > 0 || m.Title != "proj" || len(m.Districts) != 1 {
+		t.Fatalf("starter = %+v, %+v", got, findings)
+	}
+	if d := m.Districts[0]; d.ID != "main" || !slices.Equal(d.At, []float64{0, 0}) || !slices.Equal(d.Size, []float64{4, 3}) || len(d.Pages) != 0 {
+		t.Errorf("starter district = %+v", d)
+	}
+	if saved := decodeAs[ProjectMapSaved](t, putMap(h, alice, "proj", got.YAML, got.Version)); saved.Version != 1 {
+		t.Errorf("save = %+v; want version 1", saved)
+	}
+	if saved := decodeAs[ProjectMapSaved](t, putMap(h, alice, "proj", mapApp, 1)); saved.Version != 2 {
+		t.Errorf("second save = %+v; want version 2", saved)
+	}
+	if got := decodeAs[ProjectMap](t, booksGet(h, bob, "proj/map")); got.YAML != mapApp || got.Version != 2 {
+		t.Errorf("GET after the saves = %+v", got)
+	}
+}
+
+// A YAML-special project name is quoted in the starter's title.
+func TestStarterMapQuotesTheTitle(t *testing.T) {
+	m, findings := books.ParseMap([]byte(starterMap("a: #b")))
+	if len(findings) > 0 || m.Title != "a: #b" {
+		t.Errorf("starter = %+v, %+v", m, findings)
+	}
+}
+
+func TestMapGetNotFound(t *testing.T) {
+	e, _, bob := mapEnv(t)
+	carol := jam.Participant{UserID: ident.New(ident.User), Name: "carol", Projects: []string{"other"}}
+	if rec := booksGet(Handler(e.Deps, nil), carol, "proj/map"); rec.Code != http.StatusNotFound {
+		t.Errorf("non-member = %d", rec.Code)
+	}
+	empty := books.NewMem(anchors.StripMarks)
+	e.Deps.Books, e.Deps.Trees = empty, empty
+	if rec := booksGet(Handler(e.Deps, nil), bob, "proj/map"); rec.Code != http.StatusNotFound {
+		t.Errorf("no books = %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestMapSaveRefusals(t *testing.T) {
+	e, alice, bob := mapEnv(t)
+	h := Handler(e.Deps, nil)
+	mapRefused(t, putMap(h, bob, "proj", mapApp, 0), http.StatusForbidden, "forbidden")
+	carol := jam.Participant{UserID: ident.New(ident.User), Name: "carol", Projects: []string{"other"}}
+	mapRefused(t, putMap(h, carol, "proj", mapApp, 0), http.StatusNotFound, "not_found")
+
+	r := mapRefused(t, putMap(h, alice, "proj", "districts: []\n", 0), http.StatusUnprocessableEntity, "refused")
+	if len(r.Findings) == 0 || r.Findings[0].Code != "bad-map" {
+		t.Errorf("422 findings = %+v", r.Findings)
+	}
+	decodeAs[ProjectMapSaved](t, putMap(h, alice, "proj", mapApp, 0))
+	r = mapRefused(t, putMap(h, alice, "proj", mapApp, 0), http.StatusConflict, "conflict")
+	if r.Version == nil || *r.Version != 1 {
+		t.Errorf("409 = %+v; want version 1", r)
+	}
+
+	empty := books.NewMem(anchors.StripMarks)
+	e.Deps.Maps = &jam.MapSaver{Books: empty, Trees: empty}
+	e.Deps.Books, e.Deps.Trees = empty, empty
+	mapRefused(t, putMap(Handler(e.Deps, nil), alice, "proj", mapApp, 0), http.StatusNotFound, "not_found")
+}
+
+// A project still on marks has its map save refused: its books are
+// read-only until it converts.
+func TestMapSaveOnMarks(t *testing.T) {
+	e, alice, _ := booksEnv(t)
+	if err := e.st.SetProjectBooks("proj", jam.ProjectBooks{Approvers: []ident.ID{alice.UserID}}); err != nil {
+		t.Fatal(err)
+	}
+	e.Deps.Maps = &jam.MapSaver{Books: e.Deps.Books, Trees: e.Deps.Trees}
+	r := mapRefused(t, putMap(Handler(e.Deps, nil), alice, "proj", mapApp, 0), http.StatusConflict, "conflict")
+	if r.Version != nil || !strings.Contains(r.Error, "block model") {
+		t.Errorf("409 = %+v", r)
+	}
+}

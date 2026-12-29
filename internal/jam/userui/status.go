@@ -91,6 +91,7 @@ func (h *handler) apiStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	v := statusView(proj, m, pageDistricts(m, snap), reqs, parents, held, pages, treeChanges(snap, issues, now), issues, ownTeam, member, now)
 	agents := h.statusAgents(r, p, proj.Name)
+	v.CanEditMap = slices.Contains(proj.Books.Approvers, p.UserID)
 	v.Agents = make([]string, len(agents))
 	for i, inst := range agents {
 		v.Agents[i] = inst.ActorID
