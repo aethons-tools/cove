@@ -4,6 +4,7 @@ package jam_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"reflect"
@@ -984,6 +985,51 @@ func TestPostgresRailOrdersReload(t *testing.T) {
 	}
 	if got := open().RailOrder(u.ID, jam.RailMe); !reflect.DeepEqual(got, []string{"chn_c"}) {
 		t.Fatalf("reload after replace: me order = %q", got)
+	}
+}
+
+// TestPostgresUserPrefsReload proves a saved user pref survives a reload,
+// and that saving again replaces it.
+func TestPostgresUserPrefsReload(t *testing.T) {
+	dsn := os.Getenv("JAM_TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("set JAM_TEST_POSTGRES_DSN to run the Postgres store integration tests")
+	}
+	ctx := context.Background()
+	open := func() *jam.PostgresStore {
+		t.Helper()
+		s, err := jam.NewPostgresStore(ctx, dsn, nil)
+		if err != nil {
+			t.Fatalf("NewPostgresStore: %v", err)
+		}
+		t.Cleanup(s.Close)
+		return s
+	}
+	s := open()
+	if err := s.TruncateAllForTest(ctx); err != nil {
+		t.Fatal(err)
+	}
+	u, err := s.CreateUser(jam.User{Name: "carol"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutUserPref(u.ID, jam.PrefWorkTree, json.RawMessage(`{"group":"project","sort":"key"}`)); err != nil {
+		t.Fatal(err)
+	}
+	got, ok := open().UserPref(u.ID, jam.PrefWorkTree)
+	var v map[string]string
+	if !ok || json.Unmarshal(got, &v) != nil || v["group"] != "project" || v["sort"] != "key" {
+		t.Fatalf("reload: work-tree pref = %s, %v", got, ok)
+	}
+	if err := s.PutUserPref(u.ID, jam.PrefWorkTree, json.RawMessage(`{"group":"none","sort":"changed"}`)); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = open().UserPref(u.ID, jam.PrefWorkTree)
+	if json.Unmarshal(got, &v) != nil || v["group"] != "none" || v["sort"] != "changed" {
+		t.Fatalf("reload after replace: work-tree pref = %s", got)
+	}
+	if _, ok := s.UserPref(u.ID, "other"); ok {
+		t.Error("a pref never saved reads back as saved")
 	}
 }
 

@@ -500,6 +500,9 @@ func (s *PostgresStore) ensureProjectIDs(ctx context.Context) error {
 	if err := s.loadRailOrders(ctx); err != nil {
 		return err
 	}
+	if err := s.loadUserPrefs(ctx); err != nil {
+		return err
+	}
 	if err := s.loadAppScopes(ctx); err != nil {
 		return err
 	}

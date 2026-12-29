@@ -27,6 +27,9 @@ func (h *handler) workRoutes(mux *http.ServeMux) {
 	// {key...}: a github key, owner/repo#<n>, has a slash; one never ends in
 	// /events, as it ends in #<n>.
 	mux.HandleFunc("GET /app/user/api/work/{key...}", h.apiWork)
+	mux.HandleFunc("GET /app/user/api/work", h.apiWorkTree)
+	mux.HandleFunc("GET /app/user/api/prefs/work-tree", h.apiWorkTreePrefs)
+	mux.HandleFunc("PUT /app/user/api/prefs/work-tree", h.apiPutWorkTreePrefs)
 	h.workWriteRoutes(mux)
 }
 
