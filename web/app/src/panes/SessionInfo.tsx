@@ -44,14 +44,41 @@ const clamp = (px: number, total: number) => Math.round(Math.max(MIN_INFO, Math.
 // channel's sessions.
 const sessionsIn = (agents: AgentItem[], ids: string[]) => agents.filter((a) => ids.includes(a.session));
 
+// useSessionCards is the rail's Agents cards of the sessions in channel.
+function useSessionCards(channel: string): AgentItem[] {
+  const conv = useConversation(channel);
+  const rail = useRail(channel);
+  return sessionsIn(rail.data?.agents ?? [], conv.data?.pages[0]?.sessionIds ?? []);
+}
+
+// CardGrid is the cards, each linking to its session's view.
+function CardGrid({ cards }: { cards: AgentItem[] }) {
+  return (
+    <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="xs" p="xs" style={{ overflowY: "auto" }}>
+      {cards.map((a) => (
+        <UnstyledButton key={a.session} component={Link} to={sessionPath(a.session, a.short_session)} aria-label={a.card.name} className="rail-card">
+          <SessionCard card={a.card} compact />
+        </UnstyledButton>
+      ))}
+    </SimpleGrid>
+  );
+}
+
+// SessionInfoCards is Session info without the split: the dock's
+// session-info panel, which the person closes from its tab in place of
+// Hide.
+export function SessionInfoCards({ channel }: { channel: string }) {
+  const cards = useSessionCards(channel);
+  if (cards.length === 0) return <Text c="dimmed" size="sm" p="sm">No session you may see is in this conversation.</Text>;
+  return <section aria-label="Session info" style={{ height: "100%", overflowY: "auto" }}><CardGrid cards={cards} /></section>;
+}
+
 // SessionInfo lays out the open conversation (children) over the channel's
 // Session info, with a bar between them to drag (or move with ↑ and ↓) and
 // Hide to fold the panel to its heading. With no session to show, the
 // conversation has the whole height.
 export function SessionInfo({ channel, children }: { channel: string; children: ReactNode }) {
-  const conv = useConversation(channel);
-  const rail = useRail(channel);
-  const cards = sessionsIn(rail.data?.agents ?? [], conv.data?.pages[0]?.sessionIds ?? []);
+  const cards = useSessionCards(channel);
   const [layout, setLayout] = useState(load);
   const latest = useRef(layout);
   const split = useRef<HTMLDivElement>(null);
@@ -108,15 +135,7 @@ export function SessionInfo({ channel, children }: { channel: string; children: 
               {layout.hidden ? "Show" : "Hide"}
             </Button>
           </Group>
-          {open && (
-            <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="xs" p="xs" style={{ overflowY: "auto" }}>
-              {cards.map((a) => (
-                <UnstyledButton key={a.session} component={Link} to={sessionPath(a.session, a.short_session)} aria-label={a.card.name} className="rail-card">
-                  <SessionCard card={a.card} compact />
-                </UnstyledButton>
-              ))}
-            </SimpleGrid>
-          )}
+          {open && <CardGrid cards={cards} />}
         </section>
       )}
     </div>

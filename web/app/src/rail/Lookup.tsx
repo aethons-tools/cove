@@ -9,6 +9,7 @@ import { kindLabel } from "../conversation/ConversationHeader";
 import { conversationPath, sessionPath, sameId } from "../paths";
 import { Problem } from "../Problem";
 import { Heading, List } from "./RailSections";
+import { linkProps, type RailOpen } from "./open";
 
 // The rail's lookup of finished conversations and ended sessions
 // (metafore/books/architecture/usage/jam/rail-api.md#looking-up): a box at the
@@ -50,8 +51,9 @@ const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month
 
 // LookupResults are the matches for q, in two groups, with All /
 // Conversations / Sessions to narrow them; active is the open conversation,
-// activeSession the open session view.
-export function LookupResults({ q, active, activeSession }: { q: string; active?: string; activeSession?: string }) {
+// activeSession the open session view; open, when given, opens a result in
+// the dock in place of following its link.
+export function LookupResults({ q, active, activeSession, open }: { q: string; active?: string; activeSession?: string; open?: RailOpen }) {
   const [only, setOnly] = useState("all");
   const { data, error, isPending } = useLookup(q);
   const here = useLocation();
@@ -72,7 +74,7 @@ export function LookupResults({ q, active, activeSession }: { q: string; active?
               <List label="Finished conversations">
                 {convs.map((c) => (
                   <li key={c.row.id}>
-                    <Result to={conversationPath(c.row.id, c.row.short_id)} active={sameId(active, c.row.id, c.row.short_id)} words={words}
+                    <Result to={conversationPath(c.row.id, c.row.short_id)} onOpen={open && (() => open.conversation(c.row.id))} active={sameId(active, c.row.id, c.row.short_id)} words={words}
                       name={c.row.label} kind={kindLabel[c.row.kind] ?? c.row.kind} sub={c.title} match={c.match}
                       why={whyLabel(c)} when={c.finished} />
                   </li>
@@ -86,7 +88,7 @@ export function LookupResults({ q, active, activeSession }: { q: string; active?
               <List label="Ended sessions">
                 {sessions.map((s: LookupSession) => (
                   <li key={s.session}>
-                    <Result to={sessionPath(s.session, s.short_session)} active={sameId(activeSession, s.session, s.short_session)} words={words}
+                    <Result to={sessionPath(s.session, s.short_session)} onOpen={open && (() => open.session(s.session))} active={sameId(activeSession, s.session, s.short_session)} words={words}
                       name={s.label} kind={sessionKind[s.kind] ?? s.kind} sub={s.mission} match={s.match} why="ended" when={s.ended} />
                   </li>
                 ))}
@@ -110,12 +112,12 @@ export function LookupResults({ q, active, activeSession }: { q: string; active?
 // Result is one match: its name and kind, its title or mission, the
 // matching message, and why and when it finished, with the words looked up
 // highlighted.
-function Result({ to, active, words, name, kind, sub, match, why, when }: {
-  to: string; active: boolean; words: string; name: string; kind: string; sub?: string; match: LookupMatch | null; why: string; when: string;
+function Result({ to, onOpen, active, words, name, kind, sub, match, why, when }: {
+  to: string; onOpen?: () => void; active: boolean; words: string; name: string; kind: string; sub?: string; match: LookupMatch | null; why: string; when: string;
 }) {
   const hl = (text: string) => <Highlight component="span" size="xs" c="dimmed" highlight={words} truncate>{text}</Highlight>;
   return (
-    <NavLink component={RouterLink} to={to} active={active} py={4}
+    <NavLink {...linkProps(RouterLink, to, onOpen)} active={active} py={4}
       label={
         <Group gap={6} wrap="nowrap">
           <Highlight component="span" size="sm" highlight={words} truncate>{name}</Highlight>

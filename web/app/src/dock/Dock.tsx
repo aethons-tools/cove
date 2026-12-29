@@ -124,6 +124,7 @@ export function DockProvider({ children }: { children: ReactNode }) {
   }, []);
   // quiet is set while the dock, not the person, removes panels.
   const quiet = useRef(false);
+  const attached = useRef<DockviewApi | null>(null);
   const pending = useRef<[Kind, string | undefined, OpenOptions | undefined][]>([]);
 
   const openIn = useCallback((api: DockviewApi, kind: Kind, param?: string, opts: OpenOptions = {}) => {
@@ -172,33 +173,37 @@ export function DockProvider({ children }: { children: ReactNode }) {
         queueMicrotask(() => { if (!api.getPanel(p.id)) keep(removed(follow.current, p.id, byPerson)); });
       }),
     ];
+    attached.current = api;
     setApi(api);
     for (const [k, p, o] of pending.current.splice(0)) openIn(api, k, p, o);
     return () => {
       for (const s of subs) s.dispose();
       save.flush();
+      attached.current = null;
       setApi(null);
     };
   }, [openIn, keep]);
 
-  const value = useMemo<DockState>(() => ({
-    api,
-    follow: followed,
-    attach,
-    open: (kind, param, opts) => {
-      if (api) openIn(api, kind, param, opts);
-      else pending.current.push([kind, param, opts]);
-    },
-    resetLayout: () => {
-      forgetLayout();
-      if (!api) return;
-      quiet.current = true;
-      api.clear();
-      defaultLayout(api);
-      quiet.current = false;
-      keep(emptyFollow);
-    },
-  }), [api, attach, openIn, followed, keep]);
+  // open and resetLayout read the attached api from a ref, so they keep
+  // their identity while the follow state changes.
+  const open = useCallback<DockValue["open"]>((kind, param, opts) => {
+    const api = attached.current;
+    if (api) openIn(api, kind, param, opts);
+    else pending.current.push([kind, param, opts]);
+  }, [openIn]);
+
+  const resetLayout = useCallback(() => {
+    forgetLayout();
+    const api = attached.current;
+    if (!api) return;
+    quiet.current = true;
+    api.clear();
+    defaultLayout(api);
+    quiet.current = false;
+    keep(emptyFollow);
+  }, [keep]);
+
+  const value = useMemo<DockState>(() => ({ api, follow: followed, attach, open, resetLayout }), [api, followed, attach, open, resetLayout]);
 
   return <DockContext.Provider value={value}>{children}</DockContext.Provider>;
 }

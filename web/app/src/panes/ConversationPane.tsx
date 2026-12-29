@@ -6,9 +6,10 @@ import { ConversationView } from "../conversation/ConversationView";
 // the conversation view of channel, which fetches its own data, with its
 // messages, open asks, status strip, and composer. frame, when given, lays
 // out the pane around the log with no session view, as the work item pane
-// does with its work log.
-export function ConversationPane({ channel, frame }: {
-  channel: string; frame?: (c: Conversation, log: ReactNode) => ReactNode;
+// does with its work log. h is its height: the page's under the title bar
+// by default, "100%" in a dock panel.
+export function ConversationPane({ channel, frame, h }: {
+  channel: string; frame?: (c: Conversation, log: ReactNode) => ReactNode; h?: string;
 }) {
-  return <ConversationView id={channel} frame={frame} />;
+  return <ConversationView id={channel} frame={frame} h={h} />;
 }
