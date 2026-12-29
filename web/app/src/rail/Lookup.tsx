@@ -13,6 +13,8 @@ import { Heading, List } from "./RailSections";
 // The rail's lookup of finished conversations and ended sessions
 // (metafore/books/architecture/usage/jam/rail-api.md#looking-up): a box at the
 // top of the rail; while it has text, LookupResults take the sections' place.
+// The Jam app leaves out finished work logs: the Work tab's tree finds a
+// unit that is done (the architecture book's The member tabs, pl5s).
 
 // LookupBox is the rail's lookup box; clearing it brings the sections back.
 export function LookupBox({ q, onChange }: { q: string; onChange: (q: string) => void }) {
@@ -58,7 +60,7 @@ export function LookupResults({ q, active, activeSession }: { q: string; active?
   if (error) body = <Problem error={error} here={here.pathname + here.search} />;
   else if (isPending || !data) body = <Text c="dimmed" size="sm" px="sm">Looking up…</Text>;
   else {
-    const convs = only === "sessions" ? [] : data.conversations;
+    const convs = only === "sessions" ? [] : data.conversations.filter((c) => c.row.kind !== "work");
     const sessions = only === "conversations" ? [] : data.sessions;
     body = convs.length + sessions.length === 0
       ? <Text c="dimmed" size="sm" px="sm">Nothing you may read matches “{words}”.</Text>

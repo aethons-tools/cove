@@ -5,29 +5,29 @@ import { RecipientPicker } from "../compose/RecipientPicker";
 import { NewSession } from "../compose/NewSession";
 import { useBoot } from "../BootContext";
 import { useChimes } from "../sounds/chimes";
-import { NavLink as RouterLink, useLocation, useNavigate, useParams } from "react-router";
+import { NavLink as RouterLink, useLocation, useParams } from "react-router";
 import { useRail } from "./useRail";
 import { RailSections } from "./RailSections";
 import { LookupBox, LookupResults } from "./Lookup";
 import { useAppBadge } from "../push/useAppBadge";
 import { Problem } from "../Problem";
-import { workPath, conversationPath, sessionPath } from "../paths";
+import type { RailResponse } from "../api/types";
+import { conversationPath, sessionPath } from "../paths";
 import { useScope } from "../scope/useScope";
-import { inScope, scoped } from "../scope/scope";
-import { NewItem } from "../work/NewItem";
+import { scoped } from "../scope/scope";
 import { allOutOfScope, NothingInScope } from "../scope/NothingInScope";
 
+// Rail is the Jam app's rail in Comms: without work logs, which the Work tab
+// shows (the architecture book's The member tabs, pl5s).
 export function Rail() {
-  const { channel, session, key } = useParams();
+  const { channel, session } = useParams();
   const { data, error, isPending, dataUpdatedAt } = useRail(channel);
   const { data: scope, isLoading: scopeLoading } = useScope();
   useAppBadge(data?.unreadTotal);
   const here = useLocation();
   const [picking, picker] = useDisclosure(false);
   const [starting, starter] = useDisclosure(false);
-  const [creating, creator] = useDisclosure(false);
   const boot = useBoot();
-  const nav = useNavigate();
   const [q, setQ] = useState("");
   useChimes(data, dataUpdatedAt, channel);
   // The lookup box and the New message (and New session) buttons head every
@@ -48,24 +48,20 @@ export function Rail() {
   // The rows wait for the scope too, so rows out of it don't flash first.
   if (isPending || scopeLoading) return frame(<Loader m="md" size="sm" />);
   if (error) return frame(<Problem error={error} here={here.pathname + here.search} />);
-  if (data.me.length + data.work.length + data.agents.length + data.history.length === 0) {
+  const rail = withoutWork(data);
+  if (rail.me.length + rail.agents.length + rail.history.length === 0) {
     return frame(<Text c="dimmed" size="sm" m="md">No conversations yet. Start one with New message.</Text>);
   }
   // The scope filters the rows client-side; the History isn't filtered.
-  if (allOutOfScope(data, scoped(data, scope))) return frame(<NothingInScope />);
-  // New item makes a unit in a project of the member's the rail shows.
-  const projects = boot.projects.filter((p) => inScope(scope, p));
-  const newItem = projects.length > 0 && (
-    <>
-      <Button size="compact-xs" variant="subtle" onClick={creator.open}>New item</Button>
-      <NewItem projects={projects} opened={creating} onClose={creator.close} />
-    </>
-  );
+  if (allOutOfScope(rail, scoped(rail, scope))) return frame(<NothingInScope />);
   return frame(
-    <RailSections newItem={newItem || undefined} rail={data} scope={scope} active={channel} activeSession={session} activeWork={key}
+    <RailSections withWork={false} rail={data} scope={scope} active={channel} activeSession={session}
       rowProps={(r) => ({ component: RouterLink, to: conversationPath(r.id, r.short_id) })}
-      workProps={(w) => ({ component: RouterLink, to: workPath(w.key) })}
-      cardProps={(a) => ({ component: RouterLink, to: sessionPath(a.session, a.short_session) })}
-      onWorker={(w) => nav(sessionPath(w.worker.id, w.worker.short_id))} />,
+      cardProps={(a) => ({ component: RouterLink, to: sessionPath(a.session, a.short_session) })} />,
   );
 }
+
+// withoutWork is rail without its Work section and Me's work logs, as the
+// app's RailSections shows it (withWork false).
+const withoutWork = (rail: RailResponse): RailResponse =>
+  ({ ...rail, me: rail.me.filter((r) => r.kind !== "work"), work: [] });

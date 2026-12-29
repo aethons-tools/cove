@@ -18,7 +18,7 @@ const found: LookupResponse = {
   sessions: [{ session: "ses_42", label: "acme-42", kind: "ticket", mission: "Fix the flaky login test", ended: "2026-11-12T16:05:00Z", match: null }],
 };
 const finished: Conversation = {
-  channelId: "chn_w", label: "ACME-42", kind: "work", project: "acme", phase: "", needsYou: false, sendTo: "", finished: "done",
+  channelId: "chn_dm", label: "acme-42", kind: "dm", project: "acme", phase: "", needsYou: false, sendTo: "", finished: "ended",
   messages: [], lastSeq: 1, earlier: false, sessionIds: [], sessions: [], canJoin: false, canLeave: false, callIn: [], openAsks: [], session: "", newBoard: false,
 };
 
@@ -45,8 +45,10 @@ describe("the rail's lookup", () => {
     await waitFor(() => expect(asked.at(-1)).toBe("login"));
     const convs = await screen.findByRole("list", { name: "Finished conversations" });
     expect(screen.queryByRole("list", { name: "Me" })).not.toBeInTheDocument();
-    expect(within(convs).getByText("done")).toBeInTheDocument();
     expect(within(convs).getByText("agent ended")).toBeInTheDocument();
+    // A finished work log is the Work tab's to find, not Comms'.
+    expect(within(convs).queryByText("ACME-42")).not.toBeInTheDocument();
+    expect(within(convs).getAllByRole("listitem")).toHaveLength(1);
     // The words looked up are highlighted in the matching message.
     const marks = within(convs).getAllByText("login", { selector: "mark" });
     expect(marks.length).toBeGreaterThan(0);
