@@ -149,7 +149,7 @@ describe("Dock", () => {
     first.unmount();
     mount();
     await waitFor(() => expect(dock.api?.getPanel("map:jam")).toBeDefined());
-    expect(stub("map")).toHaveTextContent("map: jam");
+    expect(dock.api!.getPanel("map:jam")!.view.content.element.querySelector(".status-view")).toBeInTheDocument();
   });
 
   it("falls back to the default on a bad saved layout, and resets", async () => {
