@@ -1,10 +1,8 @@
 import { Group, Loader, Stack, Text } from "@mantine/core";
 import { useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
-import { useEffect, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
-import type { DockviewApi } from "dockview-react";
+import { useCallback, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
 import type { Conversation } from "../api/types";
 import { useDock } from "../dock/Dock";
-import { activated, emptyFollow, removed, type Follow } from "../dock/follow";
 import { panelId, parsePanelId, type PanelProps } from "../dock/panels";
 import { SessionActivity } from "./SessionPage";
 import { SessionHeader } from "./SessionHeader";
@@ -13,51 +11,13 @@ import { useSessionHead } from "./useSession";
 import { PANE_TABS, TAB_LABEL, type PaneTab } from "./layout";
 
 // The session view's panels in the dock (the architecture book's
-// member-tabs.md, Panels), which dock.tsx loads: session, a session's header and activity; and
-// thinking, previews, artifacts and status, each a tab of the narrow
-// layout's session pane (SessionView), which follow the session panel, or
-// the conversation panel that is a session's home, that was active last.
+// member-tabs.md, Panels), which dock.tsx loads: session, a session's
+// header and activity; and thinking, previews, artifacts and status, each a
+// tab of the narrow layout's session pane (SessionView), which follow the
+// session panel, or the conversation panel that is a session's home, that
+// was active last in the dock's follow order (useDock().follow).
 
 const border = "1px solid var(--mantine-color-default-border)";
-
-// seed is the follow of the dock as it is, for a panel that mounts after
-// the dock's panels were active: the active panel, then the visible ones,
-// then the rest.
-function seed(api: DockviewApi | null): Follow {
-  if (!api) return emptyFollow;
-  const ids = [
-    ...(api.activePanel ? [api.activePanel.id] : []),
-    ...api.panels.filter((p) => p.api.isVisible).map((p) => p.id),
-    ...api.panels.map((p) => p.id),
-  ];
-  return { ...emptyFollow, recent: ids.filter((id, i) => ids.indexOf(id) === i) };
-}
-
-// useFollow is the dock's follow, live (a panel draws once the dock has
-// its api): each change of the active panel, a
-// removed panel, or the layout (a group's tab switch) draws again.
-function useFollow(api: DockviewApi | null): Follow {
-  const [f, setF] = useState(() => seed(api));
-  const [, setTick] = useState(0);
-  useEffect(() => {
-    if (!api) return;
-    const subs = [
-      api.onDidActivePanelChange((e) => {
-        if (e.panel) {
-          const id = e.panel.id;
-          setF((f) => activated(f, id));
-        }
-        setTick((n) => n + 1);
-      }),
-      // A move removes a panel and adds it back: only one gone for good
-      // counts.
-      api.onDidRemovePanel((p) => queueMicrotask(() => { if (!api.getPanel(p.id)) setF((f) => removed(f, p.id, false)); })),
-      api.onDidLayoutChange(() => setTick((n) => n + 1)),
-    ];
-    return () => { for (const s of subs) s.dispose(); };
-  }, [api]);
-  return f;
-}
 
 // followedKey is "<panel>\n<session>" for the panel the session's tabs
 // follow: the last active session panel, or conversation panel whose
@@ -79,10 +39,10 @@ export interface Followed { panel: string; sid: string }
 // useFollowed is the panel the session's tabs follow and its session; null
 // for none.
 export function useFollowed(): Followed | null {
-  const { api } = useDock();
-  const f = useFollow(api);
+  const { follow } = useDock();
   const client = useQueryClient();
-  const key = useSyncExternalStore((cb) => client.getQueryCache().subscribe(cb), () => followedKey(client, f.recent));
+  const subscribe = useCallback((cb: () => void) => client.getQueryCache().subscribe(cb), [client]);
+  const key = useSyncExternalStore(subscribe, () => followedKey(client, follow.recent));
   if (!key) return null;
   const [panel, sid] = key.split("\n") as [string, string];
   return { panel, sid };
@@ -137,7 +97,11 @@ function FollowedTab({ panel, sid, tab }: Followed & { tab: PaneTab }) {
   const q = useSessionHead(sid);
   const h = useLiveHead(sid);
   const dock = useDock();
-  if (!h) return q.isPending ? <Loader size="sm" m="sm" /> : <Text size="sm" c="dimmed" p="sm">That session has ended.</Text>;
+  if (!h) {
+    if (q.isPending) return <Loader size="sm" m="sm" />;
+    if (q.error?.code === "not_found") return <Text size="sm" c="dimmed" p="sm">That session has ended.</Text>;
+    return <Text size="sm" c="red" p="sm">{q.error?.message}</Text>;
+  }
   // An ask is in the leader's activity or conversation: bring it forward.
   const onAsk = (ask: string) => {
     dock.api?.getPanel(panel)?.api.setActive();

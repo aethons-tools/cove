@@ -32,6 +32,10 @@ export interface DockValue {
   // resetLayout forgets the saved layout and lays out the default.
   resetLayout(): void;
   api: DockviewApi | null;
+  // follow is the dock's follow state (follow.ts): the panels in the order
+  // they were last active, and the followers the person closed. A follower
+  // panel finds its leader in it with leaderOf.
+  follow: Follow;
 }
 
 interface DockState extends DockValue {
@@ -110,7 +114,14 @@ function defaultLayout(api: DockviewApi) {
 
 export function DockProvider({ children }: { children: ReactNode }) {
   const [api, setApi] = useState<DockviewApi | null>(null);
+  // follow is read at once by open; followed is its copy that redraws the
+  // panels that read it.
   const follow = useRef<Follow>(emptyFollow);
+  const [followed, setFollowed] = useState<Follow>(emptyFollow);
+  const keep = useCallback((f: Follow) => {
+    follow.current = f;
+    setFollowed(f);
+  }, []);
   // quiet is set while the dock, not the person, removes panels.
   const quiet = useRef(false);
   const pending = useRef<[Kind, string | undefined, OpenOptions | undefined][]>([]);
@@ -131,31 +142,31 @@ export function DockProvider({ children }: { children: ReactNode }) {
       have.api.setActive();
       return;
     }
-    follow.current = reopened(follow.current, kind);
+    keep(reopened(follow.current, kind));
     const params: Params = { param, at: opts.at };
     api.addPanel({ id, component: kind, title: titleOf(kind, param), params, ...where(api, follow.current, kind, opts.group) } as AddPanelOptions);
-    follow.current = activated(follow.current, id);
+    keep(activated(follow.current, id));
     for (const k of opensWith(follow.current, kind)) {
       if (api.getPanel(k)) continue;
       api.addPanel({ id: k, component: k, title: titleOf(k), params: {}, inactive: true, ...where(api, follow.current, k) } as AddPanelOptions);
     }
-  }, []);
+  }, [keep]);
 
   const attach = useCallback((api: DockviewApi) => {
     quiet.current = true;
-    if (restoreLayout(api, defaultLayout)) follow.current = { ...emptyFollow, closed: closedIn(api.panels.map((p) => p.id)) };
-    else follow.current = emptyFollow;
-    if (api.activePanel) follow.current = activated(follow.current, api.activePanel.id);
+    if (restoreLayout(api, defaultLayout)) keep({ ...emptyFollow, closed: closedIn(api.panels.map((p) => p.id)) });
+    else keep(emptyFollow);
+    if (api.activePanel) keep(activated(follow.current, api.activePanel.id));
     quiet.current = false;
     const save: Saver = saver(() => api.toJSON());
     const subs = [
       api.onDidLayoutChange(() => save.schedule()),
-      api.onDidActivePanelChange((e) => { if (e.panel) follow.current = activated(follow.current, e.panel.id); }),
+      api.onDidActivePanelChange((e) => { if (e.panel) keep(activated(follow.current, e.panel.id)); }),
       api.onDidRemovePanel((p) => {
         // A move removes a panel and adds it back: only one gone for good
         // counts.
         const byPerson = !quiet.current;
-        queueMicrotask(() => { if (!api.getPanel(p.id)) follow.current = removed(follow.current, p.id, byPerson); });
+        queueMicrotask(() => { if (!api.getPanel(p.id)) keep(removed(follow.current, p.id, byPerson)); });
       }),
     ];
     setApi(api);
@@ -165,10 +176,11 @@ export function DockProvider({ children }: { children: ReactNode }) {
       save.flush();
       setApi(null);
     };
-  }, [openIn]);
+  }, [openIn, keep]);
 
   const value = useMemo<DockState>(() => ({
     api,
+    follow: followed,
     attach,
     open: (kind, param, opts) => {
       if (api) openIn(api, kind, param, opts);
@@ -181,9 +193,9 @@ export function DockProvider({ children }: { children: ReactNode }) {
       api.clear();
       defaultLayout(api);
       quiet.current = false;
-      follow.current = emptyFollow;
+      keep(emptyFollow);
     },
-  }), [api, attach, openIn]);
+  }), [api, attach, openIn, followed, keep]);
 
   return <DockContext.Provider value={value}>{children}</DockContext.Provider>;
 }

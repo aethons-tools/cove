@@ -146,6 +146,29 @@ describe("the session's four panels", () => {
     expect(await statusOf("ses_2")).toBeInTheDocument();
   });
 
+  it("follow the last active session when they open after it became a hidden tab", async () => {
+    await ready();
+    act(() => dock.open("session", "ses_1"));
+    act(() => dock.open("previews"));
+    expect(await within(panel("previews")).findByText("web-ses_1")).toBeInTheDocument();
+    act(() => dock.open("session", "ses_2"));
+    expect(await within(panel("previews")).findByText("web-ses_2")).toBeInTheDocument();
+    // Status opens from + in the sessions' group, which hides ses_2.
+    const group = dock.api!.getPanel("session:ses_2")!.group;
+    act(() => dock.open("status", undefined, { group }));
+    expect(dock.api!.getPanel("session:ses_2")!.api.isVisible).toBe(false);
+    expect(await statusOf("ses_2")).toBeInTheDocument();
+    expect(within(panel("previews")).getByText("web-ses_2")).toBeInTheDocument();
+  });
+
+  it("say why when the session's header fails to load", async () => {
+    server.use(http.get("/app/user/api/sessions/:id", () => HttpResponse.json({ error: "the server broke", code: "internal" }, { status: 500 })));
+    await ready();
+    act(() => dock.open("session", "ses_1"));
+    act(() => dock.open("status"));
+    expect(await within(panel("status")).findByText("the server broke")).toBeInTheDocument();
+  });
+
   it("follow a conversation panel that is a session's home, and pass over one that isn't", async () => {
     client.setQueryData(["conversation", "chn_home"], { pages: [conv("chn_home", "ses_2")], pageParams: [0] });
     client.setQueryData(["conversation", "chn_room"], { pages: [conv("chn_room", "")], pageParams: [0] });
