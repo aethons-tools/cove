@@ -48,7 +48,8 @@ export function RailPanel() {
 
 // ConversationPanel is one channel's conversation, under the session's
 // header when it's a session's home; the session pane's tabs are panels of
-// their own. Behind another tab, it isn't seen: it doesn't mark itself read. A work log opens with its unit, in the work-item panel, as its
+// their own. Behind another tab, it isn't seen: it doesn't mark itself
+// read. A work log opens with its unit, in the work-item panel, as its
 // route redirects there.
 export function ConversationPanel({ param = "" }: PanelProps) {
   const { open, api } = useDock();

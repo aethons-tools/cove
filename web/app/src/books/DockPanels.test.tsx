@@ -11,6 +11,7 @@ import { boot } from "../test/render";
 import { BootContext } from "../BootContext";
 import { theme } from "../theme";
 import { Dock, DockProvider, useDock, type DockValue } from "../dock/Dock";
+import { leaderOf } from "../dock/follow";
 import { treePages, treeView } from "./tree/fixtures";
 import { serveTree } from "./tree/serve";
 
@@ -151,6 +152,25 @@ describe("the Books view's panels", () => {
     mount();
     await waitFor(() => expect(dock.api?.getPanel("books:jam")).toBeTruthy());
     expect(await within(booksPanel()).findByText("Hello.")).toBeInTheDocument();
+    expect(await within(await details()).findByText("summary: Jam start")).toBeInTheDocument();
+  });
+
+  it("follow the dock's leader of the page details after a reload", async () => {
+    serve();
+    const first = mount();
+    await waitFor(() => expect(dock.api).not.toBeNull());
+    act(() => dock.open("books", "jam", { at: "/app/user/p/jam/books/help/p2/start" }));
+    act(() => dock.open("books", "acme", { at: "/app/user/p/acme/books/help/p2/start" }));
+    expect(await within(await details()).findByText("summary: Acme start")).toBeInTheDocument();
+    first.unmount();
+
+    mount();
+    await waitFor(() => expect(dock.api?.getPanel("books:acme")).toBeTruthy());
+    expect(leaderOf(dock.follow, "page-details")).toBe("books:acme");
+    expect(await within(await details()).findByText("summary: Acme start")).toBeInTheDocument();
+    // Activating the other books panel moves the details with the dock's leader.
+    act(() => dock.api!.getPanel("books:jam")!.api.setActive());
+    expect(leaderOf(dock.follow, "page-details")).toBe("books:jam");
     expect(await within(await details()).findByText("summary: Jam start")).toBeInTheDocument();
   });
 });

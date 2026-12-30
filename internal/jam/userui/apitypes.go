@@ -1025,11 +1025,13 @@ type ProjectMapSaved struct {
 }
 
 // ProjectMapRefusal is a refused PUT …/map: an APIError, with, for a 409 on
-// a stale version, the map's Version now (absent when it isn't known), or,
-// for a 422, the map's bad-map findings.
+// a stale version, Stale and the map's Version now (absent when it isn't
+// known: a concurrent save moved it on first), or, for a 422, the map's
+// bad-map findings.
 type ProjectMapRefusal struct {
 	Error    string        `json:"error"`
 	Code     string        `json:"code"`
+	Stale    bool          `json:"stale,omitempty"`
 	Version  *int          `json:"version,omitempty"`
 	Findings []BookFinding `json:"findings,omitempty"`
 }

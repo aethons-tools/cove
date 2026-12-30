@@ -11,7 +11,7 @@ import { BootContext } from "../BootContext";
 import { theme } from "../theme";
 import type { Conversation, RailResponse, WorkUnit } from "../api/types";
 import { byPage, counts } from "./SpecChanges";
-import { InDock, WorkItemPane } from "./WorkItemPane";
+import { InDock, inDropdown, WorkItemPane } from "./WorkItemPane";
 import { statusColor, unitStatus } from "./look";
 
 const unit = (over: Partial<WorkUnit> = {}): WorkUnit => ({
@@ -109,6 +109,20 @@ describe("the work item pane", () => {
     expect(onClose).toHaveBeenCalledTimes(2);
   });
 
+  it("in the dock, takes focus on a click in the panel, so Escape closes it", async () => {
+    serve();
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    draw(<><button type="button">Outside</button><InDock.Provider value><WorkItemPane unitKey="ACME-42" mode="dialog" onClose={onClose} /></InDock.Provider></>);
+    const win = await screen.findByRole("dialog", { name: "ACME-42" });
+    expect(win).toHaveAttribute("tabindex", "-1");
+    await user.click(screen.getByRole("button", { name: "Outside" }));
+    await user.click(win.querySelector(".topbar b")!);
+    expect(win).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("in mode dialog, floats in a window with Open in Work and Close, and Escape closes it", async () => {
     serve();
     const onClose = vi.fn();
@@ -173,6 +187,21 @@ describe("the work item pane", () => {
     expect(screen.getByRole("dialog")).not.toContainElement(menu);
     unmount();
     expect(document.body).not.toContainElement(node as HTMLElement);
+  });
+});
+
+describe("what holds Escape", () => {
+  const el = (html: string) => {
+    const d = document.createElement("div");
+    d.innerHTML = html;
+    return d.firstElementChild!;
+  };
+  it("is an open select's input or menu's button, not an expanded disclosure toggle", () => {
+    expect(inDropdown(el('<input role="combobox" aria-expanded="true">'))).toBe(true);
+    expect(inDropdown(el('<button aria-haspopup="menu" aria-expanded="true">'))).toBe(true);
+    expect(inDropdown(el('<input role="combobox" aria-expanded="false">'))).toBe(false);
+    expect(inDropdown(el('<button aria-expanded="true">'))).toBe(false);
+    expect(inDropdown(el('<button aria-haspopup="false" aria-expanded="true">'))).toBe(false);
   });
 });
 

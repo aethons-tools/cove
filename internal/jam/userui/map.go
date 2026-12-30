@@ -77,6 +77,7 @@ func (h *handler) apiMapSave(w http.ResponseWriter, r *http.Request) {
 	if mr, ok := errors.AsType[*jam.MapRefusal](err); ok {
 		out := ProjectMapRefusal{Error: mr.Msg, Code: refusalCode(mr.Status), Version: mr.Version, Findings: bookFindings(mr.Findings)}
 		if errors.Is(err, books.ErrVersion) {
+			out.Stale = true
 			out.Error += ": someone saved the map since you opened it"
 		}
 		h.writeJSON(w, r, mr.Status, out)

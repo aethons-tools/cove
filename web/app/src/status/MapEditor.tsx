@@ -12,10 +12,11 @@ import { statusQueryKey } from "./view";
 
 const mapPath = (p: string) => `projects/${encodeURIComponent(p)}/map`;
 
-// MapRefused is a refused save: for a 409 on the version, the map's version
-// now; for a 422, the map's bad-map findings.
+// MapRefused is a refused save: for a 409 on the version, stale, with the
+// map's version now when Jam knows it; for a 422, the map's bad-map
+// findings.
 export class MapRefused extends ApiError {
-  constructor(e: ApiError, public version?: number, public findings: BookFinding[] = []) {
+  constructor(e: ApiError, public stale = false, public version?: number, public findings: BookFinding[] = []) {
     super(e.status, e.code, e.message);
   }
 }
@@ -27,7 +28,7 @@ export async function saveMap(p: string, m: ProjectMap): Promise<ProjectMapSaved
     return await apiAt(API, undefined, (r) => { raw = r; }).put<ProjectMapSaved>(mapPath(p), m);
   } catch (e) {
     const r = raw?.json as ProjectMapRefusal | undefined;
-    if (e instanceof ApiError && r) throw new MapRefused(e, r.version, r.findings ?? []);
+    if (e instanceof ApiError && r) throw new MapRefused(e, r.stale ?? false, r.version, r.findings ?? []);
     throw e;
   }
 }
@@ -39,8 +40,8 @@ type Problem = { findings: BookFinding[] } | { stale: true } | { error: string }
 // MapEditor is the editor's window. It reads the map when it opens and on
 // Reload, each read starting the text afresh; Save keeps the text when Jam
 // refuses it, and a save that stands closes the window. Cancel drops the
-// text.
-export function MapEditor({ project, onClose }: { project: string; onClose: () => void }) {
+// text. creating titles it Create map, for a project with no map yet.
+export function MapEditor({ project, creating = false, onClose }: { project: string; creating?: boolean; onClose: () => void }) {
   // Not under "books" or "status": a signal mustn't read the map under the
   // text being edited.
   const q = useQuery<ProjectMap, ApiError>({
@@ -50,7 +51,7 @@ export function MapEditor({ project, onClose }: { project: string; onClose: () =
   });
   const reload = () => void q.refetch();
   return (
-    <FloatWindow title="Edit map" at={{ x: 80, y: 70 }} className="map-editor" onClose={onClose}>
+    <FloatWindow title={creating ? "Create map" : "Edit map"} at={editorAt()} className="map-editor" onClose={onClose}>
       {q.data
         ? <Edit key={q.dataUpdatedAt} project={project} read={q.data} reloading={q.isFetching} onReload={reload} onClose={onClose} />
         : q.isError
@@ -59,6 +60,10 @@ export function MapEditor({ project, onClose }: { project: string; onClose: () =
     </FloatWindow>
   );
 }
+
+// editorAt is where the editor opens: near the view's left edge, and on a
+// narrow screen far enough left that its 560px window fits.
+const editorAt = () => ({ x: Math.max(8, Math.min(80, window.innerWidth - 560 - 8)), y: 70 });
 
 // Edit is the text of the map as read, and what Save says of it.
 function Edit({ project, read, reloading, onReload, onClose }: {
@@ -77,7 +82,7 @@ function Edit({ project, read, reloading, onReload, onClose }: {
       onClose();
     } catch (e) {
       if (e instanceof MapRefused && e.status === 422) setProblem({ findings: e.findings });
-      else if (e instanceof MapRefused && e.status === 409 && e.version !== undefined) setProblem({ stale: true });
+      else if (e instanceof MapRefused && e.status === 409 && e.stale) setProblem({ stale: true });
       else setProblem({ error: e instanceof Error ? e.message : String(e) });
       setBusy(false);
     }

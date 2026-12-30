@@ -1,11 +1,12 @@
 import { Loader, Text } from "@mantine/core";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+import { lazy, Suspense, useCallback, useMemo, useSyncExternalStore } from "react";
 import { useInRouterContext, useNavigate } from "react-router";
 import type { IDockviewPanel } from "dockview-react";
 import { useDock } from "../dock/Dock";
 import { panelId, type PanelProps } from "../dock/panels";
 import { booksPath } from "../paths";
-import { DetailsOut, outOf, type OutState } from "./out";
+import { leaderOf } from "../dock/follow";
+import { DetailsOut, outOf } from "./out";
 import { EmbedProvider, NEXT, whereOf, type Embed } from "./where";
 
 // The Books view's panels in the dock (dock.tsx), loaded when the first of
@@ -15,15 +16,17 @@ import { EmbedProvider, NEXT, whereOf, type Embed } from "./where";
 // chunk, loaded when a books panel opens (routes/Books.tsx).
 const BooksView = lazy(() => import("./BooksPage").then((m) => ({ default: m.BooksView })));
 
-const none: OutState = { target: null };
 const noSubscribe = () => () => {};
+const none = () => null;
 
-// useOut is the dock's page details state, and its Out.
+// useOut is the dock's page details: the id of the books panel they follow
+// (the dock's follow state), the page-details panel's element, and the
+// dock's Out.
 function useOut() {
-  const { api } = useDock();
+  const { api, follow } = useDock();
   const out = api ? outOf(api) : undefined;
-  const state = useSyncExternalStore(out?.subscribe ?? noSubscribe, out?.get ?? (() => none));
-  return [state, out] as const;
+  const target = useSyncExternalStore(out?.subscribe ?? noSubscribe, out?.get ?? none);
+  return [{ leader: leaderOf(follow, "page-details"), target }, out] as const;
 }
 
 // useAt is the location the books panel shows: its params' at (DockRoute's
@@ -52,8 +55,7 @@ function Books({ project }: { project: string }) {
   const panel = api?.getPanel(id);
   const at = useAt(panel);
   const navigate = useNavigate();
-  const [out, o] = useOut();
-  useEffect(() => o?.open(id), [o, id]);
+  const [out] = useOut();
   const embed = useMemo<Embed>(() => ({
     where: whereOf(project, at ?? booksPath(project)) ?? { path: "", version: NEXT, hash: "" },
     go: (to) => {
@@ -65,7 +67,7 @@ function Books({ project }: { project: string }) {
       if (api?.activePanel?.id === id) void navigate(to, { replace: true });
     },
   }), [project, at, panel, api, id, navigate]);
-  const details = useMemo(() => ({ target: out.leader === id ? out.target : null }), [out, id]);
+  const details = useMemo(() => ({ target: out.leader === id ? out.target : null }), [out.leader, out.target, id]);
   const onItem = useCallback((key: string) => open("item", key), [open]);
   return (
     <div className="books-dock">

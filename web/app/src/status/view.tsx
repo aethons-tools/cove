@@ -177,7 +177,7 @@ export function TopBar({ x }: { x: View }) {
       {v.canEditMap && <button type="button" onClick={() => setEditing(true)}>{v.mapMissing ? "Create map" : "Edit map"}</button>}
       <Link className="btn" to={booksPath(v.project)}>Books</Link>
     </header>
-    {editing && <MapEditor project={v.project} onClose={() => setEditing(false)} />}
+    {editing && <MapEditor project={v.project} creating={v.mapMissing} onClose={() => setEditing(false)} />}
     </>
   );
 }

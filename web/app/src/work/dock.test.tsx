@@ -40,8 +40,28 @@ function serve() {
     http.get("/app/user/api/work/:key", ({ params }) => HttpResponse.json(unit(String(params.key)))),
     http.get("/app/user/api/conversations/:c", ({ params }) => HttpResponse.json(log(String(params.c).replace(/^chn_/, "")))),
     http.get("/app/user/api/conversations/:c/presence", () => HttpResponse.json({ sessions: [] })),
-    http.post("/app/user/api/conversations/:c/read", () => new HttpResponse(null, { status: 204 })),
+    http.post("/app/user/api/conversations/:c/read", ({ params }) => {
+      reads.push(String(params.c));
+      return new HttpResponse(null, { status: 204 });
+    }),
   );
+}
+
+let reads: string[] = [];
+
+// withMessages serves each work log with a message, so it has something
+// to mark read.
+const withMessages = () => server.use(
+  http.get("/app/user/api/conversations/chn_ops", () => HttpResponse.json({ ...log("ops"), kind: "room", label: "ops" })),
+  http.get("/app/user/api/conversations/:c", ({ params }) => HttpResponse.json({ ...log(String(params.c).replace(/^chn_/, "")), lastSeq: 5 })),
+);
+// marksRead is whether a visibility change (the page shown again) marks
+// channel read now: a conversation that isn't seen doesn't.
+async function marksRead(channel: string) {
+  reads = [];
+  act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+  await new Promise((r) => setTimeout(r, 50));
+  return reads.includes(channel);
 }
 
 let dock: DockValue;
@@ -76,7 +96,7 @@ const panel = (id: string) => {
   return p.view.content.element;
 };
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => { localStorage.clear(); reads = []; });
 
 describe("the Work tab's panels", () => {
   it("draws the work tree at the dock's left edge, the work item selected", async () => {
@@ -153,5 +173,45 @@ describe("the Work tab's panels", () => {
 
     await user.click(within(panel("item:COV-1")).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(dock.api!.getPanel("item:COV-1")).toBeUndefined());
+  });
+
+  it("marks the work log read only while it's in front of its group, and again when it comes back", async () => {
+    serve();
+    withMessages();
+    await mount();
+    act(() => dock.open("work-item", "COV-1"));
+    await waitFor(() => expect(reads).toContain("chn_COV-1"));
+    expect(await marksRead("chn_COV-1")).toBe(true);
+
+    // Behind another tab, the log isn't seen.
+    act(() => dock.open("conversation", "chn_ops", { group: dock.api!.getPanel("work-log")!.group }));
+    await waitFor(() => expect(dock.api!.getPanel("work-log")!.api.isVisible).toBe(false));
+    expect(await marksRead("chn_COV-1")).toBe(false);
+
+    reads = [];
+    act(() => dock.api!.getPanel("work-log")!.api.setActive());
+    await waitFor(() => expect(reads).toContain("chn_COV-1"));
+  });
+
+  it("marks the item panel's log read only while it's in front of its group, and again when it comes back", async () => {
+    serve();
+    withMessages();
+    const user = userEvent.setup();
+    await mount();
+    act(() => dock.open("books", "jam"));
+    act(() => dock.open("item", "COV-1"));
+    await waitFor(() => expect(reads).toContain("chn_COV-1"));
+    const p = () => dock.api!.getPanel("item:COV-1")!;
+    await user.click(within(p().group.element).getByRole("button", { name: "Dock" }));
+    expect(p().group).toBe(dock.api!.getPanel("books:jam")!.group);
+
+    // Behind the books panel, the item's log isn't seen.
+    act(() => dock.api!.getPanel("books:jam")!.api.setActive());
+    await waitFor(() => expect(p().api.isVisible).toBe(false));
+    expect(await marksRead("chn_COV-1")).toBe(false);
+
+    reads = [];
+    act(() => p().api.setActive());
+    await waitFor(() => expect(reads).toContain("chn_COV-1"));
   });
 });
