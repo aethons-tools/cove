@@ -1,0 +1,197 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MantineProvider } from "@mantine/core";
+import { useEffect } from "react";
+import { LocalSelectionTransfer, PanelTransfer } from "dockview-react";
+import { Stage, StageProvider, useStage, type StageValue } from "./Stage";
+import { kindLayoutKey, LAYOUT_KEY, saveAt } from "./layout";
+import { PEEK } from "./open";
+import { theme } from "../theme";
+
+let stage: StageValue;
+function Grab() {
+  const s = useStage();
+  useEffect(() => { stage = s; });
+  return null;
+}
+
+const mount = (home = "jam") => render(
+  <MantineProvider theme={theme} env="test">
+    <StageProvider home={home}>
+      <Grab />
+      <div style={{ width: 1200, height: 800 }}><Stage /></div>
+    </StageProvider>
+  </MantineProvider>,
+);
+
+const api = () => stage.api!;
+const ids = () => api().panels.map((p) => p.id).sort();
+const tabOf = (id: string) => api().getPanel(id)!.view.tab.element;
+const ready = () => waitFor(() => expect(stage?.api).toBeTruthy());
+
+beforeEach(() => {
+  localStorage.clear();
+  LocalSelectionTransfer.getInstance<PanelTransfer>().clearData(PanelTransfer.prototype);
+});
+
+describe("Stage", () => {
+  it("lays out the map tab alone, always pinned, with no pin button or ×", async () => {
+    mount();
+    await ready();
+    expect(ids()).toEqual(["map:jam"]);
+    const tab = within(tabOf("map:jam"));
+    expect(tab.getByText("◈")).toBeInTheDocument();
+    expect(tab.getByText("jam")).toBeInTheDocument();
+    expect(tab.queryByRole("button", { name: "Pin" })).toBeNull();
+    expect(tab.queryByRole("button", { name: "Close tab" })).toBeNull();
+    expect(tabOf("map:jam").querySelector("[data-unpinned]")).toBeNull();
+    expect(await screen.findByText("Map · jam")).toBeInTheDocument();
+  });
+
+  it("opens a thing in an unpinned tab, which the next of its kind reuses", async () => {
+    mount();
+    await ready();
+    act(() => stage.open("work", "COV-1"));
+    expect(ids()).toEqual(["map:jam", "work:COV-1"]);
+    expect(api().activePanel?.id).toBe("work:COV-1");
+    expect(tabOf("work:COV-1").querySelector("[data-unpinned]")).toBeInTheDocument();
+    expect(within(tabOf("work:COV-1")).getByRole("button", { name: "Pin" })).toBeInTheDocument();
+    expect(await screen.findByText("Item · COV-1")).toBeInTheDocument();
+
+    act(() => stage.open("work", "COV-2"));
+    expect(ids()).toEqual(["map:jam", "work:COV-2"]);
+    expect(api().getPanel("work:COV-2")!.group.panels.map((p) => p.id)).toEqual(["map:jam", "work:COV-2"]);
+    expect(await screen.findByText("Item · COV-2")).toBeInTheDocument();
+
+    act(() => stage.open("conversation", "chn_a"));
+    act(() => stage.open("work", "COV-2"));
+    expect(api().activePanel?.id).toBe("work:COV-2");
+    expect(ids()).toEqual(["conversation:chn_a", "map:jam", "work:COV-2"]);
+  });
+
+  it("keeps a pinned tab, and opens the next of its kind beside it", async () => {
+    const user = userEvent.setup();
+    mount();
+    await ready();
+    act(() => stage.open("work", "COV-1"));
+    await user.click(within(tabOf("work:COV-1")).getByRole("button", { name: "Pin" }));
+    expect(api().getPanel("work:COV-1")!.params).toMatchObject({ pinned: true });
+    expect(tabOf("work:COV-1").querySelector("[data-unpinned]")).toBeNull();
+    expect(within(tabOf("work:COV-1")).getByRole("button", { name: "Unpin" })).toBeInTheDocument();
+    act(() => stage.open("work", "COV-2"));
+    expect(ids()).toEqual(["map:jam", "work:COV-1", "work:COV-2"]);
+    await user.click(within(tabOf("work:COV-2")).getByRole("button", { name: "Close tab" }));
+    expect(ids()).toEqual(["map:jam", "work:COV-1"]);
+  });
+
+  it("shows one peek, in a floating group with Open in tab and ×", async () => {
+    const user = userEvent.setup();
+    mount();
+    await ready();
+    act(() => stage.open("work", "COV-1", "peek"));
+    const peek = () => api().getPanel(PEEK)!;
+    expect(peek().group.api.location.type).toBe("floating");
+    expect(peek().params).toMatchObject({ kind: "work", param: "COV-1", peek: true });
+    expect(ids()).toEqual(["map:jam", PEEK]);
+    // A work peek shows its item alone.
+    expect(await screen.findByText("Item · COV-1")).toBeInTheDocument();
+    expect(screen.queryByText("Books · COV-1")).toBeNull();
+
+    act(() => stage.open("conversation", "chn_a", "peek", { session: true }));
+    expect(api().panels.filter((p) => p.id === PEEK)).toHaveLength(1);
+    expect(peek().params).toMatchObject({ kind: "conversation", param: "chn_a", session: true });
+    expect(await screen.findByText("Session status · chn_a")).toBeInTheDocument();
+
+    await user.click(within(peek().group.element).getByRole("button", { name: "Open in tab" }));
+    expect(ids()).toEqual(["conversation:chn_a", "map:jam"]);
+    expect(api().getPanel("conversation:chn_a")!.group.api.location.type).toBe("grid");
+
+    act(() => stage.open("work", "COV-1", "peek"));
+    await user.click(within(peek().group.element).getByRole("button", { name: "Close peek" }));
+    expect(ids()).toEqual(["conversation:chn_a", "map:jam"]);
+  });
+
+  it("closes the peek on Escape", async () => {
+    mount();
+    await ready();
+    act(() => stage.open("session", "ses_a", "peek"));
+    expect(ids()).toContain(PEEK);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(ids()).not.toContain(PEEK);
+  });
+
+  it("takes no drag from an inner dock, so a part can't leave its tab", async () => {
+    mount();
+    await ready();
+    const g = api().getPanel("map:jam")!.group;
+    const drag = (view: string, panel = "map") => {
+      LocalSelectionTransfer.getInstance<PanelTransfer>().setData([new PanelTransfer(view, "1", panel)], PanelTransfer.prototype);
+      return g.model.canDisplayContentOverlay(new Event("dragover") as DragEvent, "center");
+    };
+    expect(drag("an-inner-dock")).toBe(false);
+    expect(drag(api().id, "map:jam")).toBe(true);
+  });
+
+  it("saves its layout as v2 without the peek, and restores it", async () => {
+    const first = mount();
+    await ready();
+    act(() => stage.open("book", "jam/help"));
+    act(() => stage.open("work", "COV-1", "peek"));
+    await waitFor(() => expect(Object.keys(JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? "{}").layout?.panels ?? {})).toContain("book:jam/help"), { timeout: 2000 });
+    const saved = JSON.parse(localStorage.getItem(LAYOUT_KEY)!);
+    expect(saved.v).toBe(2);
+    expect(Object.keys(saved.layout.panels).sort()).toEqual(["book:jam/help", "map:jam"]);
+    first.unmount();
+    mount();
+    await waitFor(() => expect(stage.api?.getPanel("book:jam/help")).toBeDefined());
+    expect(ids()).toEqual(["book:jam/help", "map:jam"]);
+    expect(api().getPanel("book:jam/help")!.params).toMatchObject({ kind: "book", param: "jam/help", pinned: false });
+  });
+
+  it("falls back to the map tab on a bad layout, and resets every saved layout", async () => {
+    localStorage.setItem(LAYOUT_KEY, JSON.stringify({ v: 2, layout: { grid: "nope" } }));
+    saveAt(kindLayoutKey("work"), { grid: "nope" } as never);
+    mount();
+    await ready();
+    expect(ids()).toEqual(["map:jam"]);
+    act(() => stage.open("work", "COV-1"));
+    act(() => stage.resetLayout());
+    expect(localStorage.getItem(LAYOUT_KEY)).toBeNull();
+    expect(localStorage.getItem(kindLayoutKey("work"))).toBeNull();
+    expect(ids()).toEqual(["map:jam"]);
+  });
+
+  it("always has a map tab, once its project is known", async () => {
+    const first = mount("");
+    await ready();
+    expect(ids()).toEqual([]);
+    act(() => stage.open("work", "COV-1"));
+    act(() => api().getPanel("work:COV-1")!.api.updateParameters({ pinned: true }));
+    await waitFor(() => expect(Object.keys(JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? "{}").layout?.panels ?? {})).toEqual(["work:COV-1"]), { timeout: 2000 });
+    first.unmount();
+    mount();
+    await waitFor(() => expect(stage.api?.getPanel("map:jam")).toBeDefined());
+    expect(api().getPanel("map:jam")!.group.panels.map((p) => p.id)).toEqual(["map:jam", "work:COV-1"]);
+  });
+
+  it("opens what was asked before it was drawn", async () => {
+    let early: StageValue | undefined;
+    function Early() {
+      const s = useStage();
+      useEffect(() => { if (!early) { early = s; s.open("work", "COV-9"); } });
+      return null;
+    }
+    render(
+      <MantineProvider theme={theme} env="test">
+        <StageProvider home="jam">
+          <Early />
+          <Grab />
+          <div style={{ width: 1200, height: 800 }}><Stage /></div>
+        </StageProvider>
+      </MantineProvider>,
+    );
+    await ready();
+    expect(ids()).toEqual(["map:jam", "work:COV-9"]);
+  });
+});
