@@ -1,8 +1,10 @@
 package jam
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -238,5 +240,28 @@ func TestBooksMapEditWithNoBooks(t *testing.T) {
 	w := f.edit("editor", mapV2, 0)
 	if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "jam books put-book") {
 		t.Fatalf("map_edit with no books = %d %s; want 404 naming jam books put-book", w.Code, w.Body)
+	}
+}
+
+// failingCheckTrees is a TreeStore whose reads for Check fail.
+type failingCheckTrees struct{ books.TreeStore }
+
+func (failingCheckTrees) ViewTree(context.Context, string, func(books.TreeReader) error) error {
+	return errors.New("the tree is unreadable")
+}
+
+// A map that stored but whose Check failed is a 500 naming the new version,
+// and the log still names the session that changed it.
+func TestBooksMapEditLogsTheSessionWhenCheckFails(t *testing.T) {
+	f := newTreeMapFixture(t)
+	f.h.Trees = failingCheckTrees{f.books}
+	var logs bytes.Buffer
+	f.h.log = testLoggerTo(&logs)
+	w := f.edit("editor", mapV2, 1)
+	if w.Code != http.StatusInternalServerError || !strings.Contains(w.Body.String(), "to version 2, but storing its Check failed") {
+		t.Fatalf("map_edit = %d %s; want 500 naming version 2", w.Code, w.Body)
+	}
+	if out := logs.String(); !strings.Contains(out, `msg="books map changed" project=app session=act_1 version=2`) {
+		t.Errorf("log = %q; want the change logged with its session", out)
 	}
 }

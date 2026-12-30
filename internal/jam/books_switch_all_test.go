@@ -241,12 +241,14 @@ func TestSwitchRemainingGivesNavIDs(t *testing.T) {
 
 // cancellingTrees is a TreeStore that cancels the run's context, then fails
 // with its error, in Model for the projects in model, in SwitchToTree for
-// those in switches and in ViewTree for those in view: a signal arriving
-// mid-loop.
+// those in switches, in ViewTree for those in view and in TreeBooks for
+// those in trees: a signal arriving mid-loop. For the projects in
+// afterModel, Model answers and then cancels, so the next step (the books
+// lock) sees the context ended.
 type cancellingTrees struct {
 	books.TreeStore
-	cancel                context.CancelFunc
-	model, switches, view map[string]bool
+	cancel                                   context.CancelFunc
+	model, afterModel, switches, view, trees map[string]bool
 }
 
 func (c cancellingTrees) Model(ctx context.Context, project string) (string, error) {
@@ -254,7 +256,19 @@ func (c cancellingTrees) Model(ctx context.Context, project string) (string, err
 		c.cancel()
 		return "", ctx.Err()
 	}
-	return c.TreeStore.Model(ctx, project)
+	m, err := c.TreeStore.Model(ctx, project)
+	if c.afterModel[project] {
+		c.cancel()
+	}
+	return m, err
+}
+
+func (c cancellingTrees) TreeBooks(ctx context.Context, project string) ([]books.TreeBook, error) {
+	if c.trees[project] {
+		c.cancel()
+		return nil, ctx.Err()
+	}
+	return c.TreeStore.TreeBooks(ctx, project)
 }
 
 func (c cancellingTrees) SwitchToTree(ctx context.Context, project string, bs []books.TreeBook, pages []tree.Page, files []books.File, requests []books.TreeRequest, aliases []books.PageAlias) error {
@@ -276,13 +290,14 @@ func (c cancellingTrees) ViewTree(ctx context.Context, project string, read func
 // A cancelled run logs no project as failed: it only returns ctx's error.
 // In "map" the signal comes as a marks project's switch turns its map's
 // globs into ids; in "tree" as a project already on trees has its map's
-// globs turned into ids.
+// globs turned into ids; in "lock" as that project waits for its books
+// lock, and in "navs" as its books are read to give nav entries ids.
 func TestSwitchRemainingLogsNoFailureWhenCancelled(t *testing.T) {
-	for _, where := range []string{"model", "switch", "map", "tree"} {
+	for _, where := range []string{"model", "switch", "map", "tree", "lock", "navs"} {
 		t.Run(where, func(t *testing.T) {
 			f := newSwitchFixture(t, switchReq)
 			id := string(f.project.ID)
-			if where == "tree" {
+			if where == "tree" || where == "lock" || where == "navs" {
 				if _, err := f.sw.Switch(context.Background(), "acme", true); err != nil {
 					t.Fatal(err)
 				}
@@ -301,6 +316,10 @@ func TestSwitchRemainingLogsNoFailureWhenCancelled(t *testing.T) {
 				c.model = map[string]bool{id: true}
 			case "switch":
 				c.switches = map[string]bool{id: true}
+			case "lock":
+				c.afterModel = map[string]bool{id: true}
+			case "navs":
+				c.trees = map[string]bool{id: true}
 			default:
 				c.view = map[string]bool{id: true}
 			}

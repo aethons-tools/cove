@@ -98,6 +98,10 @@ func (b *BooksMap) Handle(w http.ResponseWriter, r *http.Request, inst Instance)
 		return
 	}
 	m, err := b.Saver().SaveMap(r.Context(), p, []byte(edit.YAML), edit.Version)
+	if m.Version > 0 {
+		// Stored, even when its Check failed after.
+		b.log.Info("books map changed", "project", p.Name, "session", inst.ActorID, "version", m.Version)
+	}
 	if mr, ok := errors.AsType[*MapRefusal](err); ok {
 		res := booksMapRefusal{Error: mr.Msg, Findings: mr.Findings, Version: mr.Version}
 		if errors.Is(err, books.ErrVersion) {
@@ -106,7 +110,6 @@ func (b *BooksMap) Handle(w http.ResponseWriter, r *http.Request, inst Instance)
 		writeJSON(w, mr.Status, res)
 		return
 	}
-	b.log.Info("books map changed", "project", p.Name, "session", inst.ActorID, "version", m.Version)
 	writeJSON(w, http.StatusOK, BookMapRead{Map: m.Map, YAML: string(m.YAML), Version: m.Version})
 }
 
