@@ -3,14 +3,35 @@ import { useRef, type CSSProperties, type KeyboardEvent, type PointerEvent, type
 import { SessionHeader } from "./SessionHeader";
 import { useSessionHead } from "./useSession";
 import { usePaneLayout } from "./usePaneLayout";
-import { clampSize, KEY_STEP, MIN_MAIN, MIN_PANE, TAB_LABEL } from "./layout";
+import { clampSize, KEY_STEP, MIN_MAIN, MIN_PANE, TAB_LABEL, type PaneTab } from "./layout";
 import { PaneBody } from "./PaneTabs";
 
 const GROW: Record<string, number> = { ArrowLeft: 1, ArrowUp: 1, ArrowRight: -1, ArrowDown: -1 };
 const border = "1px solid var(--mantine-color-default-border)";
 
-// SessionView lays out a conversation, or a session's own view (header
-// null): when it is a session's home (id), the session's header (its name
+// useLiveHead is session id's header while it lives: undefined without a
+// session, before it loads, and once it's gone. A failed refetch keeps the
+// last data; a 404 means the session is gone.
+export function useLiveHead(id: string | null) {
+  const q = useSessionHead(id);
+  return id && q.error?.code !== "not_found" ? q.data : undefined;
+}
+
+// PaneBox is one tab of the session pane, scrolled: the narrow layout's
+// pane and the dock's thinking, previews, artifacts and status panels draw
+// it. id names it for the header's tabs (aria-controls).
+export function PaneBox({ sid, tab, busy, onAsk, id }: { sid: string; tab: PaneTab; busy: boolean; onAsk: (id: string) => void; id?: string }) {
+  // Thinking scrolls its own list.
+  return (
+    <div id={id} role="tabpanel" aria-label={TAB_LABEL[tab]}
+      style={tab === "thinking" ? { flex: 1, minHeight: 0, overflow: "hidden" } : { flex: 1, minHeight: 0, overflow: "auto", padding: "8px 12px 14px" }}>
+      <PaneBody id={sid} tab={tab} busy={busy} onAsk={onAsk} />
+    </div>
+  );
+}
+
+// SessionView is the layout without the dock (a narrow window, VS Code): it
+// lays out a conversation, or a session's own view (header null): when it is a session's home (id), the session's header (its name
 // links to the session view from a conversation), then the conversation
 // (header, then messages) beside or above the session pane. Without a session, or once it's gone
 // (its head 404s), it is the plain conversation. Its shape never changes
@@ -20,9 +41,7 @@ const border = "1px solid var(--mantine-color-default-border)";
 export function SessionView({ id, linked, onAsk, header, children, withPane = true }: {
   id: string | null; linked: string | null; onAsk: (id: string) => void; header: ReactNode; children: ReactNode; withPane?: boolean;
 }) {
-  const q = useSessionHead(id);
-  // A failed refetch keeps the last data; a 404 means the session is gone.
-  const h = id && q.error?.code !== "not_found" ? q.data : undefined;
+  const h = useLiveHead(id);
   const pane = usePaneLayout(id ?? "", { linked });
   const split = useRef<HTMLDivElement>(null);
   const right = pane.place === "right";
@@ -79,11 +98,7 @@ export function SessionView({ id, linked, onAsk, header, children, withPane = tr
                 {!pane.narrow && <ActionIcon variant="subtle" size="sm" title="Move the pane right or below" aria-label="Move the pane right or below" onClick={pane.flip}>⇄</ActionIcon>}
                 <ActionIcon variant="subtle" size="sm" aria-label="Close the pane" onClick={pane.close}>×</ActionIcon>
               </Group>
-              {/* Thinking scrolls its own list. */}
-              <div id="session-pane-body" role="tabpanel" aria-label={TAB_LABEL[tab]}
-                style={tab === "thinking" ? { flex: 1, minHeight: 0, overflow: "hidden" } : { flex: 1, minHeight: 0, overflow: "auto", padding: "8px 12px 14px" }}>
-                <PaneBody id={h!.id} tab={tab} busy={h!.state.class === "busy"} onAsk={onAsk} />
-              </div>
+              <PaneBox id="session-pane-body" sid={h!.id} tab={tab} busy={h!.state.class === "busy"} onAsk={onAsk} />
             </aside>
           </>
         )}

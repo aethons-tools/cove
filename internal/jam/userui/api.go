@@ -38,6 +38,7 @@ func (h *handler) apiRoutes(mux *http.ServeMux) {
 	h.workRoutes(mux)
 	h.statusRoutes(mux)
 	h.booksRoutes(mux)
+	h.mapRoutes(mux)
 	mux.HandleFunc("/app/user/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusNotFound, "not_found", "no such API route")
 	})

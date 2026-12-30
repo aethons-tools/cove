@@ -996,7 +996,11 @@ type StatusView struct {
 	Map *StatusMap `json:"map,omitempty"`
 	// MapMissing says the project has no map: every ticket is on the
 	// _unplaced lot.
-	MapMissing bool           `json:"mapMissing"`
+	MapMissing bool `json:"mapMissing"`
+	// CanEditMap says the viewer is one of the project's approvers
+	// (books.approvers), who edit its map: the top bar shows Edit map, or
+	// Create map when MapMissing.
+	CanEditMap bool           `json:"canEditMap"`
 	Tickets    []StatusTicket `json:"tickets"`
 	// Outside lists each blocker drawn on a district of its own (an outside
 	// team's), once.
@@ -1005,6 +1009,29 @@ type StatusView struct {
 	// rail's Agents in the project, less the ticket sessions.
 	Agents  []string  `json:"agents"`
 	Fetched time.Time `json:"fetched"`
+}
+
+// ProjectMap is GET /app/user/api/projects/{project}/map, and
+// PUT …/map's body: the map's YAML as written and its version; with no map,
+// a starter map and the version a save adds one at.
+type ProjectMap struct {
+	YAML    string `json:"yaml"`
+	Version int    `json:"version"`
+}
+
+// ProjectMapSaved is PUT …/map's answer: the map's new version.
+type ProjectMapSaved struct {
+	Version int `json:"version"`
+}
+
+// ProjectMapRefusal is a refused PUT …/map: an APIError, with, for a 409 on
+// a stale version, the map's Version now (absent when it isn't known), or,
+// for a 422, the map's bad-map findings.
+type ProjectMapRefusal struct {
+	Error    string        `json:"error"`
+	Code     string        `json:"code"`
+	Version  *int          `json:"version,omitempty"`
+	Findings []BookFinding `json:"findings,omitempty"`
 }
 
 // StatusMap is map.json: the project's map of districts.

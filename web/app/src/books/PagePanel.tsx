@@ -7,7 +7,7 @@ import type { BookCheck, BookPageHistory, StatusView, TreeNavEntry, TreeRequestE
 import { statusPath } from "../paths";
 import { cover } from "../status/coverage";
 import { STATUS, statusOf } from "../status/statuses";
-import { useStatus } from "../status/StatusPage";
+import { useStatus } from "../status/view";
 import { BooksLink } from "./where";
 
 // usePageHistory is GET …/books/pages/{page}/history: the applied specs that

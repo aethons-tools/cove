@@ -46,14 +46,14 @@ describe("useLiveEvents", () => {
     es.emit("open");
     expect(spy).not.toHaveBeenCalled();
     es.emit("open");
-    expect(spy.mock.calls.map((c) => c[0]?.queryKey)).toEqual([["rail"], ["conversation"], ["presence"], ["session"], ["work"], ["status"], ["scope"], ["books"]]);
+    expect(spy.mock.calls.map((c) => c[0]?.queryKey)).toEqual([["rail"], ["conversation"], ["presence"], ["session"], ["work"], ["status"], ["scope"], ["books"], ["status"]]);
   });
 
-  it("maps books to the Books view's queries alone", () => {
+  it("maps books to the Books view's queries and the status view, which draws the map", () => {
     vi.stubGlobal("EventSource", FakeEventSource);
     const { spy } = mount();
     FakeEventSource.last!.emit("books");
-    expect(spy.mock.calls.map((c) => c[0]?.queryKey)).toEqual([["books"]]);
+    expect(spy.mock.calls.map((c) => c[0]?.queryKey)).toEqual([["books"], ["status"]]);
   });
 
   it("does nothing without EventSource (the 30 s poll covers it)", () => {
@@ -98,7 +98,7 @@ describe("useLiveEvents", () => {
     expect(keys()).toEqual([["rail"], ["presence"], ["session"]]);
     spy.mockClear();
     emit("open", "");
-    expect(keys()).toEqual([...changedSet, ["books"]]);
+    expect(keys()).toEqual([...changedSet, ["books"], ["status"]]);
     const got: string[] = [];
     const on = (e: Event) => got.push((e as CustomEvent<string>).detail);
     window.addEventListener("jam-board", on);

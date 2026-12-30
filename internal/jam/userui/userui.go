@@ -74,6 +74,9 @@ type Deps struct {
 	// BookRequests makes the requests' lifecycle moves, which the books
 	// API's write routes call (nil: every write is 503).
 	BookRequests *jam.BookRequests
+	// Maps saves a project's map, which the map editor's PUT
+	// api/projects/{project}/map calls (nil: every save is 503).
+	Maps *jam.MapSaver
 }
 
 // AgentLimit is the agent-to-agent limit (conversations.adoc#rate-limit):

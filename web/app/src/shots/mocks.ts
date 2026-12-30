@@ -710,7 +710,7 @@ const channelLog: ChannelLog = { configured: true, legacy: false, filtered: fals
 const statusTicket = (identifier: string, status: string, district: string, title: string, state: string, waitsOn: string[] = []): StatusTicket =>
   ({ identifier, title, url: "", state, status, district, pages: [], specUrl: "", changes: [], labels: [], owner: "", lane: "", own: false, waitsOn, blockers: [] });
 const acmeStatus: StatusView = {
-  project: "acme", map: jamMap, mapMissing: false, agents: [], fetched: "2026-12-23T21:00:00Z",
+  project: "acme", map: jamMap, mapMissing: false, canEditMap: false, agents: [], fetched: "2026-12-23T21:00:00Z",
   tickets: [
     statusTicket("COV-990", "done", "intercom", "Show who is typing in a channel", "Done"),
     statusTicket("COV-991", "done", "intercom", "Keep a session's focus on its card", "Done"),
@@ -828,6 +828,7 @@ export const mocks: Record<string, unknown> = {
   "GET /app/user/api/conversations/chn_acme51/presence": { sessions: [] },
   "POST /app/user/api/conversations/chn_acme51/read": {},
   "GET /app/user/api/projects/acme/status": acmeStatus,
+  "GET /app/user/api/projects/acme/map": { yaml: "title: Acme\ndistricts:\n  - id: main\n    name: Main\n    at: [0, 0]\n    size: [4, 3]\n", version: 3 },
   // The Work tab: the tree (and the title bar's dot), ACME-60, and its books.
   "GET /app/user/api/work?project=acme": acmeTree,
   "GET /app/user/api/work?project=acme&closed=1": acmeTree,

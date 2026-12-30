@@ -2,7 +2,7 @@ import { Loader, MantineThemeProvider, Menu, Text } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import { notifications } from "@mantine/notifications";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 import { apiGet, apiPost, POLL_MS, type ApiError } from "../api/client";
 import type { Conversation, WorkMove, WorkUnit } from "../api/types";
@@ -27,17 +27,24 @@ export const useWork = (key: string) => useQuery<WorkUnit, ApiError>({
   refetchInterval: POLL_MS,
 });
 
+// InDock is set by the dock's floating item panel (member-tabs.md, "The
+// floating work item dialog"): the dialog is then the panel's, with no
+// window of its own, and Escape closes it only from inside it.
+export const InDock = createContext(false);
+
 // WorkItemPane is a unit of work (member-tabs.md, "The shared panes";
 // work-units.md, "The work item pane"): its header, then the item, with its
 // spec's list of changes calling onPage, its agents and its pull requests,
 // over a ConversationPane of its work log (with no log yet, a note saying
-// so), with a bar between them the person drags. In mode "dialog" it is the
-// status view's floating window, with Open in Work and Close (onClose; so
-// does Escape). A unit the viewer may not read is not found.
+// so), with a bar between them the person drags; log false leaves the work
+// log out, for the dock's work-item panel. In mode "dialog" it is the
+// status view's floating window (in the dock, the panel), with Open in Work
+// and Close (onClose; so does Escape). A unit the viewer may not read is not
+// found.
 //
 // unitKey is the pane's key: React keeps the prop name key for itself.
-export function WorkItemPane({ unitKey, mode, onPage, onClose }: {
-  unitKey: string; mode: "pane" | "dialog"; onPage?: (pageID: string) => void; onClose?: () => void;
+export function WorkItemPane({ unitKey, mode, onPage, onClose, log = true }: {
+  unitKey: string; mode: "pane" | "dialog"; onPage?: (pageID: string) => void; onClose?: () => void; log?: boolean;
 }) {
   const q = useWork(unitKey);
   const rail = useRail();
@@ -46,16 +53,21 @@ export function WorkItemPane({ unitKey, mode, onPage, onClose }: {
   const [editing, edit] = useDisclosure(false);
   const dialog = mode === "dialog";
   const portal = usePanePortal();
+  const docked = useContext(InDock) && dialog;
+  const root = useRef<HTMLDivElement>(null);
   // Escape closes the dialog, but not while the Edit form, its own
-  // dialog, is open, nor when it dismisses a menu or a select's list.
+  // dialog, is open, nor when it dismisses a menu or a select's list; in
+  // the dock, only from inside the panel.
   useEffect(() => {
     if (!dialog || !onClose) return;
     const esc = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !editing && !e.defaultPrevented && !inDropdown(e.target)) onClose();
+      if (e.key !== "Escape" || editing || e.defaultPrevented || inDropdown(e.target)) return;
+      if (docked && !(e.target instanceof Node && root.current?.contains(e.target))) return;
+      onClose();
     };
     document.addEventListener("keydown", esc);
     return () => document.removeEventListener("keydown", esc);
-  }, [dialog, onClose, editing]);
+  }, [dialog, docked, onClose, editing]);
   // took is a write's answer: the unit as it left it.
   const took = (u: WorkUnit) => client.setQueryData(["work", unitKey], u);
 
@@ -67,7 +79,7 @@ export function WorkItemPane({ unitKey, mode, onPage, onClose }: {
     // The current worker's status is the rail's (a unit's record has none).
     const row = rail.data?.work.find((w) => w.key === u.key);
     const item = (
-      <section className="item" aria-label="Item">
+      <section className="item" aria-label="Item" style={log ? undefined : { flex: 1, minHeight: 0 }}>
         <ItemPanel unit={u} onPage={onPage} />
         <WorkPanel unit={u} status={row?.worker} />
       </section>
@@ -82,20 +94,44 @@ export function WorkItemPane({ unitKey, mode, onPage, onClose }: {
       </>
     );
     // A unit has no work log until something posts to it (a new item has none).
-    body = u.log
-      ? <ConversationPane channel={u.log} frame={(c, log) => layout(log, c)} />
-      : layout(<Text c="dimmed" size="sm" p="md">No work log yet.</Text>);
+    if (!log) {
+      body = (
+        <>
+          <WorkHeader u={u} took={took} edit={edit.open} />
+          {item}
+          {u.own && <EditItem unit={u} project={u.project} opened={editing} onClose={edit.close} onSaved={took} />}
+        </>
+      );
+    } else {
+      body = u.log
+        ? <ConversationPane channel={u.log} frame={(c, l) => layout(l, c)} />
+        : layout(<Text c="dimmed" size="sm" p="md">No work log yet.</Text>);
+    }
   }
 
   // What the pane portals out of it (a menu, the Edit form) takes its look.
   body = <MantineThemeProvider theme={portal}>{body}</MantineThemeProvider>;
+  const openInWork = <Link to={workPath(unitKey)} title="Open it in the Work tab" style={{ fontSize: 12 }}>Open in Work</Link>;
   if (!dialog) return <div className="jam-look jam-pane work-pane" data-mantine-color-scheme="dark">{body}</div>;
+  // In the dock, the panel is the window: the dialog's bar heads it.
+  if (docked) {
+    return (
+      <div ref={root} className="jam-look jam-pane work-pane" data-mantine-color-scheme="dark" role="dialog" aria-label={unitKey}>
+        <div className="topbar" style={{ height: 36 }}>
+          <b>{unitKey}</b>{openInWork}
+          <span style={{ flex: 1 }} />
+          <button type="button" className="btn" onClick={() => onClose?.()}>Close</button>
+        </div>
+        {body}
+      </div>
+    );
+  }
   // The dialog's root takes the look without a box of its own, so its
   // window floats over the view as the status view's do.
   return (
     <div className="jam-look jam-pane" data-mantine-color-scheme="dark" style={{ display: "contents" }}>
       <FloatWindow className="item-win" at={dialogAt()} onClose={() => onClose?.()}
-        title={<><span>{unitKey}</span><Link to={workPath(unitKey)} title="Open it in the Work tab">Open in Work</Link></>}>
+        title={<><span>{unitKey}</span>{openInWork}</>}>
         {body}
       </FloatWindow>
     </div>
