@@ -828,7 +828,10 @@ export const mocks: Record<string, unknown> = {
   "GET /app/user/api/conversations/chn_acme51/presence": { sessions: [] },
   "POST /app/user/api/conversations/chn_acme51/read": {},
   "GET /app/user/api/projects/acme/status": acmeStatus,
-  "GET /app/user/api/projects/acme/map": { yaml: "title: Acme\ndistricts:\n  - id: main\n    name: Main\n    at: [0, 0]\n    size: [4, 3]\n", version: 3 },
+  // The map editor (the status page's "Editing the map"): cove's status
+  // view, for an approver of its books, and its map.
+  "GET /app/user/api/projects/cove/status": { ...acmeStatus, project: "cove", canEditMap: true },
+  "GET /app/user/api/projects/cove/map": { yaml: "title: Jam\ndistricts:\n  - id: intercom\n    name: Intercom\n    at: [0, 0]\n    size: [4, 3]\n", version: 3 },
   // The Work tab: the tree (and the title bar's dot), ACME-60, and its books.
   "GET /app/user/api/work?project=acme": acmeTree,
   "GET /app/user/api/work?project=acme&closed=1": acmeTree,

@@ -18,10 +18,10 @@ import { Seen } from "./seen";
 
 // ConversationView is one open conversation: header, messages, presence. It
 // marks the conversation read up to its newest message while the page is
-// visible and the conversation seen (History has no cursor: never). frame, when given, lays out the
-// page itself around the log (its messages and composer), with no session
-// view: a unit of work's page. h is its height (default the page's, under
-// the title bar).
+// visible and the conversation seen (History has no cursor: never). frame,
+// when given, lays out the page itself around the log (its messages and
+// composer), with no session view: a unit of work's page. h is its height
+// (default the page's, under the title bar).
 export function ConversationView({ id, withSession = true, frame, h = PAGE_HEIGHT }: {
   id: string; withSession?: boolean; frame?: (c: Conversation, log: ReactNode) => ReactNode; h?: string;
 }) {

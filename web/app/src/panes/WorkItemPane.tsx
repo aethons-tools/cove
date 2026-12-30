@@ -116,7 +116,7 @@ export function WorkItemPane({ unitKey, mode, onPage, onClose, log = true }: {
   // In the dock, the panel is the window: the dialog's bar heads it.
   if (docked) {
     return (
-      <div ref={root} className="jam-look jam-pane work-pane" data-mantine-color-scheme="dark" role="dialog" aria-label={unitKey}>
+      <div ref={root} tabIndex={-1} className="jam-look jam-pane work-pane" data-mantine-color-scheme="dark" role="dialog" aria-label={unitKey}>
         <div className="topbar" style={{ height: 36 }}>
           <b>{unitKey}</b>{openInWork}
           <span style={{ flex: 1 }} />
@@ -139,9 +139,10 @@ export function WorkItemPane({ unitKey, mode, onPage, onClose, log = true }: {
 }
 
 // inDropdown is whether t is in a menu or a Mantine dropdown, or is the
-// target of an open one (a select's input), whose Escape closes only it.
-const inDropdown = (t: EventTarget | null) => t instanceof Element &&
-  t.closest('[role="menu"], [role="listbox"], .mantine-Popover-dropdown, [aria-expanded="true"]') !== null;
+// target of an open one (a select's input), whose Escape closes only it. A
+// disclosure toggle, expanded but with no popup, is not.
+export const inDropdown = (t: EventTarget | null) => t instanceof Element &&
+  t.closest('[role="menu"], [role="listbox"], .mantine-Popover-dropdown, [aria-haspopup]:not([aria-haspopup="false"])[aria-expanded="true"], [role="combobox"][aria-expanded="true"]') !== null;
 
 // usePanePortal is a theme whose portals render into a node of the pane's
 // own, in the body, with its look and Mantine's dark scheme: portaled out

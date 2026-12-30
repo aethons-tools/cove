@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MantineProvider } from "@mantine/core";
@@ -62,10 +62,10 @@ function Grab() {
 
 let reads: string[] = [];
 
-const mount = (path = "/app/user/") => render(
+const mount = (path = "/app/user/", b = boot) => render(
   <MantineProvider theme={theme} env="test">
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <BootContext.Provider value={boot}>
+      <BootContext.Provider value={b}>
         <MemoryRouter initialEntries={[path]}>
           <DockProvider>
             <Grab />
@@ -95,6 +95,8 @@ beforeEach(() => {
     http.get("/app/user/api/lookup", () => HttpResponse.json(found)),
   );
 });
+
+afterEach(() => { vi.restoreAllMocks(); });
 
 describe("the rail's dock panels", () => {
   it("draws the rail, whose row opens its conversation's panel in place of navigating", async () => {
@@ -239,6 +241,33 @@ describe("the rail's dock panels", () => {
     act(() => { document.dispatchEvent(new Event("visibilitychange")); });
     await new Promise((r) => setTimeout(r, 100));
     expect(reads).toEqual([]);
+  });
+
+  it("claims push focus for the conversation in front of its group, and none under a page that hides the dock", async () => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const focus: (string | null)[] = [];
+    server.use(http.post("/app/user/push/focus", async ({ request }) => {
+      focus.push(((await request.json()) as { channel: string | null }).channel);
+      return new HttpResponse(null, { status: 204 });
+    }));
+    const { unmount } = mount("/app/user/", { ...boot, pushFocus: true });
+    await waitFor(() => expect(dock.api).not.toBeNull());
+    act(() => dock.open("conversation", "chn_ops"));
+    await waitFor(() => expect(focus.at(-1)).toBe("chn_ops"));
+    act(() => dock.open("conversation", "chn_dm"));
+    await waitFor(() => expect(focus.at(-1)).toBe("chn_dm"));
+    // Back in front, the first claims it again.
+    act(() => panel("conversation:chn_ops")!.api.setActive());
+    await waitFor(() => expect(focus.at(-1)).toBe("chn_ops"));
+    unmount();
+
+    focus.length = 0;
+    mount("/app/user/new", { ...boot, pushFocus: true });
+    await waitFor(() => expect(dock.api).not.toBeNull());
+    act(() => dock.open("conversation", "chn_ops"));
+    expect(await within(panel("conversation:chn_ops")!.view.content.element).findByRole("textbox")).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(focus.filter((c) => c !== null)).toEqual([]);
   });
 
   it("opens a work log with its unit", async () => {

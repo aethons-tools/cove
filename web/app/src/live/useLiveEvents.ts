@@ -44,7 +44,8 @@ export function useLiveEvents(): void {
       switch (event) {
         case "changed": changed(); break;
         case "open":
-          if (opened) { changed(); books(); }
+          // changed has the status views already.
+          if (opened) { changed(); void client.invalidateQueries({ queryKey: ["books"] }); }
           opened = true;
           break;
         // The open board's editor listens for these.
