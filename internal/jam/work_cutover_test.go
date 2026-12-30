@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/ident"
 )
 
@@ -330,7 +331,9 @@ func TestApplyCutoverWithNoTracker(t *testing.T) {
 		return u
 	}
 	blocker := unit("", "DON-9", UnitTodo, nil)
-	open := unit(p.ID, "DON-1", UnitReady, []string{"dispatch:go", "bug"}, blocker.ID)
+	// Its owner: label names a member; its page: labels a page the books had
+	// and one they never had.
+	open := unit(p.ID, "DON-1", UnitReady, []string{"dispatch:go", "bug", "owner:bob", "owner:ann", "page:help/start.md", "page:help/gone.md"}, blocker.ID)
 	done := unit(p.ID, "DON-2", UnitDone, nil)
 	canceled := unit(p.ID, "DON-3", UnitCanceled, nil)
 
@@ -351,7 +354,16 @@ func TestApplyCutoverWithNoTracker(t *testing.T) {
 	}
 
 	var kicked int
-	env.Cutover = &UnitCutover{Units: units, Applied: func() { kicked++ }}
+	member := func(project ident.ID, owner string) bool { return project == p.ID && owner == "user:ann" }
+	units.CheckOwners(member)
+	bks := books.NewMem(nil)
+	if _, err := bks.Replace(ctx, string(p.ID), books.Set{Commit: "c1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := bks.SwitchToTree(ctx, string(p.ID), nil, nil, nil, nil, []books.PageAlias{{Folder: "help", Path: "start", Label: "help/start.md", Page: "p1"}}); err != nil {
+		t.Fatal(err)
+	}
+	env.Cutover = &UnitCutover{Units: units, Owners: member, PageAlias: bks.PageAliasByLabel, Applied: func() { kicked++ }}
 	res, err = ApplyConfigTree(ctx, st, nil, tr, env, dirOpts(), nil, "local")
 	if err != nil || !res.Applied {
 		t.Fatalf("apply = %+v, %v", res, err)
@@ -374,6 +386,11 @@ func TestApplyCutoverWithNoTracker(t *testing.T) {
 		if !got.Own() || got.Status != want.status || got.Lane != want.lane || got.Project != p.ID || got.Imported == nil || got.Imported.Key != want.u.Key() {
 			t.Errorf("unit %s: own %v, %+v", want.u.Key(), got.Own(), got)
 		}
+	}
+	// The member owns it, the page the books had is one of its pages, and
+	// the rest stay labels.
+	if got, _ := units.Unit(open.ID); got.Owner != "user:ann" || !slices.Equal(got.Pages, []string{"p1"}) || !slices.Equal(got.Labels, []string{"bug", "owner:bob", "page:help/gone.md"}) {
+		t.Errorf("unit DON-1: owner %q, pages %q, labels %q", got.Owner, got.Pages, got.Labels)
 	}
 	if got := CountProjectUnits(units, p.ID); got.Tracked != 0 || got.Own != 4 {
 		t.Errorf("counts after = %+v", got)
@@ -412,6 +429,11 @@ func TestCheckWorkWrite(t *testing.T) {
 	ownUnits.KeyPrefixes(func(ident.ID) (string, bool) { return "DON", true })
 	if _, err := ownUnits.Create(context.Background(), p.ID, UnitFields{Title: "mine"}, "user:ann"); err != nil {
 		t.Fatal(err)
+	}
+	// A cutover that converted every unit, then failed at the write, has no
+	// tracked unit left: the refusal says so.
+	if err := CheckWorkWrite(p, now, ownUnits); err == nil || !strings.Contains(err.Error(), "project donuts has 1 units a cutover converted before its apply failed, so setting work.key-prefix ends that cutover; commit it to the config repo") {
+		t.Errorf("a prefix after a failed cutover = %v", err)
 	}
 	noPrefix := cut
 	noPrefix.Work = ProjectWork{}

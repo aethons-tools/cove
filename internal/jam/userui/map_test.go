@@ -132,3 +132,28 @@ func TestMapSaveOnMarks(t *testing.T) {
 		t.Errorf("409 = %+v", r)
 	}
 }
+
+// A body over jam.MaxBooksMapBytes is a 413, a body that isn't JSON a 415,
+// and a Jam with no map saver a 503; none stores a map.
+func TestMapSaveRefusesTheRequest(t *testing.T) {
+	e, alice, bob := mapEnv(t)
+	h := Handler(e.Deps, nil)
+	put := func(contentType, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("PUT", "/app/user/api/projects/proj/map", strings.NewReader(body))
+		req.Header.Set("Content-Type", contentType)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, asPrincipal(req, alice, false))
+		return rec
+	}
+	big, _ := json.Marshal(ProjectMap{YAML: mapApp + "# " + strings.Repeat("x", jam.MaxBooksMapBytes) + "\n"})
+	mapRefused(t, put("application/json", string(big)), http.StatusRequestEntityTooLarge, "too_large")
+	body, _ := json.Marshal(ProjectMap{YAML: mapApp})
+	mapRefused(t, put("text/plain", string(body)), http.StatusUnsupportedMediaType, "unsupported_media_type")
+	mapRefused(t, put("application/x-www-form-urlencoded", "yaml=x"), http.StatusUnsupportedMediaType, "unsupported_media_type")
+
+	e.Deps.Maps = nil
+	mapRefused(t, putMap(Handler(e.Deps, nil), alice, "proj", mapApp, 0), http.StatusServiceUnavailable, "unavailable")
+	if got := decodeAs[ProjectMap](t, booksGet(h, bob, "proj/map")); got.Version != 0 {
+		t.Errorf("after the refusals, the map = %+v; want none saved", got)
+	}
+}

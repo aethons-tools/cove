@@ -157,14 +157,19 @@ func checkWorkChange(was, now Project, c ProjectUnitCounts, byPlan bool) (cutove
 	case namesTracker(was):
 		return false, errCutoverByPlan(now.Name)
 	}
-	return false, errCutoverUnitsByPlan(now.Name, c.Tracked)
+	return false, errCutoverUnitsByPlan(now.Name, c)
 }
 
 // errCutoverUnitsByPlan refuses a console write that gives project, whose
-// block names no tracker, a key prefix while tracked of its units a tracker
-// backs: it cuts the project over, which a config apply runs.
-func errCutoverUnitsByPlan(project string, tracked int) error {
-	return fmt.Errorf("work.key-prefix: project %s still has %d units a tracker backs, so setting work.key-prefix cuts it over to Jam's units; commit it to the config repo, where the config plan runs the cutover (work-cutover.md)", project, tracked)
+// block names no tracker, a key prefix while c.Tracked of its units a
+// tracker backs, or while c.Own of them a cutover converted before its
+// apply failed: it cuts the project over, or ends that cutover, which a
+// config apply runs.
+func errCutoverUnitsByPlan(project string, c ProjectUnitCounts) error {
+	if c.Tracked == 0 {
+		return fmt.Errorf("work.key-prefix: project %s has %d units a cutover converted before its apply failed, so setting work.key-prefix ends that cutover; commit it to the config repo, where the config plan runs the cutover (work-cutover.md)", project, c.Own)
+	}
+	return fmt.Errorf("work.key-prefix: project %s still has %d units a tracker backs, so setting work.key-prefix cuts it over to Jam's units; commit it to the config repo, where the config plan runs the cutover (work-cutover.md)", project, c.Tracked)
 }
 
 // planCutovers decides each project update against its units

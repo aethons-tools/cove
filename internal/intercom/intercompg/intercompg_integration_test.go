@@ -3,15 +3,19 @@
 package intercompg_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"log/slog"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/intercom/intercompg"
 	"github.com/aethons-tools/cove/internal/intercom/intercomtest"
@@ -84,4 +88,26 @@ func TestPostgresChannelLogConformance(t *testing.T) {
 		}
 		return intercomtest.Fixture{Store: s, Legacy: s.Legacy(), LegacyCount: legacy}
 	})
+}
+
+// A read on a closed pool fails: ChannelBeforeErr answers the error, and
+// ChannelBefore logs it under the step that failed and reads as none.
+func TestPostgresChannelBeforeOnAClosedPool(t *testing.T) {
+	pool := freshPool(t)
+	var logs bytes.Buffer
+	s, err := intercompg.New(context.Background(), pool, slog.New(slog.NewTextHandler(&logs, nil)))
+	if err != nil {
+		t.Fatalf("intercompg.New: %v", err)
+	}
+	pool.Close()
+	ch := ident.ID("chn_a")
+	if got, err := s.ChannelBeforeErr(ch, 0, 10); err == nil || !strings.HasPrefix(err.Error(), "query: ") || got != nil {
+		t.Errorf("ChannelBeforeErr on a closed pool = %v, %v; want no squawks and a query error", got, err)
+	}
+	if got := s.ChannelBefore(ch, 0, 10); got != nil {
+		t.Errorf("ChannelBefore on a closed pool = %v, want none", got)
+	}
+	if out := logs.String(); !strings.Contains(out, `msg="intercompg: query"`) {
+		t.Errorf("log = %q; want the failed query logged", out)
+	}
 }
