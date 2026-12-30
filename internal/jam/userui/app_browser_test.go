@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/emulation"
 	cdplog "github.com/chromedp/cdproto/log"
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
@@ -925,4 +926,199 @@ func assistantBlock(block map[string]any) []byte {
 func toolResultBlock(tid, text string, isErr bool) []byte {
 	return thinkRaw(map[string]any{"type": "user", "message": map[string]any{"content": []any{
 		map[string]any{"type": "tool_result", "tool_use_id": tid, "content": text, "is_error": isErr}}}})
+}
+
+// dockApp serves the Jam app to the fixture's member and returns a browser
+// at a wide screen, which draws the dock (member-tabs.md, The dock).
+func dockApp(t *testing.T) (context.Context, string) {
+	t.Helper()
+	if !uiassets.AppBuilt() {
+		t.Skip("the Jam app bundle isn't built (just app)")
+	}
+	ctx := browserCtx(t)
+	e, p := fixture()
+	api := Handler(e.Deps, nil)
+	srv := httptest.NewServer(withPWA(func(w http.ResponseWriter, r *http.Request) {
+		r = appui.WithPrincipal(jam.WithParticipant(r, p), appui.Principal{User: &p})
+		api.ServeHTTP(w, r)
+	}))
+	t.Cleanup(func() { srv.CloseClientConnections(); srv.Close() })
+	if err := chromedp.Do(ctx, call(emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{Width: 1400, Height: 900, DeviceScaleFactor: 1})); err != nil {
+		t.Fatal(err)
+	}
+	return ctx, srv.URL
+}
+
+// dockJS defines, in the page, the dock's helpers the tests' scripts use:
+// tab(title), the tab whose title starts with title; group(title), its
+// group; float(title), whether that group floats; and drag(src, dst), a
+// tab dragged onto another tab (dockview's tabs are HTML5 drag sources).
+const dockJS = `
+window.tab = (title) => [...document.querySelectorAll('.dv-tab')].find((t) => t.textContent.trim().startsWith(title)) ?? null;
+window.group = (title) => tab(title)?.closest('.dv-groupview') ?? null;
+window.float = (title) => !!tab(title)?.closest('.dv-resize-container');
+window.drag = async (src, dst) => {
+  const s = tab(src), d = tab(dst), dt = new DataTransfer();
+  const fire = (el, type) => {
+    const r = el.getBoundingClientRect();
+    el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
+  };
+  fire(s, 'dragstart');
+  await new Promise((r) => setTimeout(r, 50));
+  fire(d, 'dragenter');
+  fire(d, 'dragover');
+  fire(d, 'drop');
+  fire(s, 'dragend');
+  return true;
+};
+true`
+
+// js evaluates a script that returns T.
+func js[T any](dst *T, src string) step {
+	return into(dst, chromedp.Evaluate[T](src, chromedp.EvalAwaitPromise))
+}
+
+// waitJS waits until the script is true.
+func waitJS(src string) step {
+	return into(new(chromedp.Void), chromedp.Poll[chromedp.Void](src))
+}
+
+// clickTab clicks the dock tab whose title starts with title, with the
+// mouse: dockview activates a tab on its pointer events.
+func clickTab(title string) step {
+	return chromedp.Steps(
+		waitJS(`!!tab(`+strconv.Quote(title)+`)`),
+		js(new(bool), `(document.querySelectorAll('[data-click]').forEach((e) => e.removeAttribute('data-click')), tab(`+strconv.Quote(title)+`).setAttribute('data-click', ''), true)`),
+		chromedp.Click(chromedp.CSS(`[data-click]`)),
+	)
+}
+
+// clickMenu waits for, then clicks, the open menu's item label.
+func clickMenu(label string) step {
+	item := `[...document.querySelectorAll('[role="menuitem"]')].find((e) => e.textContent.trim() === ` + strconv.Quote(label) + `)`
+	return chromedp.Steps(waitJS(`!!`+item), js(new(bool), `(`+item+`.click(), true)`))
+}
+
+// clickIn clicks the sel element inside the group of the tab title.
+func clickIn(title, sel string) step {
+	return js(new(bool), `(group(`+strconv.Quote(title)+`).querySelector(`+strconv.Quote(sel)+`).click(), true)`)
+}
+
+// On a wide screen the member tabs are one dock: a tab dragged onto another
+// group moves its panel there, ⧉ floats a group and docks it back, × closes
+// a panel and + opens it again, the layout survives a reload, and Reset
+// layout lays out the default again (member-tabs.md, The dock).
+func TestBrowserAppDockArranges(t *testing.T) {
+	ctx, base := dockApp(t)
+	conv := "/app/user/c/" + engID
+	var problems pageProblems
+	var inRail, under, reset bool
+	err := chromedp.Do(ctx,
+		problems.watch(ctx),
+		call(cdplog.Enable, cdp.Empty{}),
+		call(runtime.Enable, cdp.Empty{}),
+		chromedp.Navigate(base+conv),
+		waitJS(`!!document.querySelector('.dv-tab')`),
+		js(new(bool), dockJS),
+		// The default layout: the rail, then the conversation with Session
+		// info under it.
+		waitJS(`!!tab('Rail') && !!tab('Conversation') && !!tab('Session info')`),
+		js(&under, `group('Session info') !== group('Rail') && group('Session info') !== group('Conversation') && group('Conversation') !== group('Rail')`),
+		js(new(bool), `drag('Session info', 'Rail')`),
+		waitJS(`group('Session info') === group('Rail')`),
+
+		clickIn("Conversation", `[aria-label="Float"]`),
+		waitJS(`float('Conversation')`),
+		clickIn("Conversation", `[aria-label="Dock"]`),
+		waitJS(`!float('Conversation') && !!tab('Conversation')`),
+
+		js(new(bool), `(tab('Session info').querySelector('.dv-default-tab-action').click(), true)`),
+		waitJS(`!tab('Session info')`),
+		clickIn("Rail", `[aria-label="Open a panel"]`),
+		clickMenu("Session info"),
+		waitJS(`group('Session info') === group('Rail')`),
+
+		// The layout is saved at most every 500 ms; a reload restores it.
+		waitJS(`(JSON.parse(localStorage.getItem('jam-dock') ?? 'null')?.layout?.panels ?? {})['session-info'] !== undefined`),
+		chromedp.Sleep(700*time.Millisecond),
+		chromedp.Reload(),
+		waitJS(`!!document.querySelector('.dv-tab')`),
+		js(new(bool), dockJS),
+		waitJS(`!!tab('Session info') && !!tab('Conversation')`),
+		js(&inRail, `group('Session info') === group('Rail')`),
+
+		// Reset layout lays out the default, with the address's panel.
+		clickTab("Conversation"),
+		waitJS(`location.pathname === `+strconv.Quote(conv)),
+		chromedp.Click(chromedp.CSS(`button[aria-label="Account"]`)),
+		clickMenu("Reset layout"),
+		waitJS(`!!tab('Conversation') && !!tab('Session info') && location.pathname === `+strconv.Quote(conv)),
+		js(&reset, `group('Session info') !== group('Rail') && group('Session info') !== group('Conversation') && group('Conversation') !== group('Rail')`),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !under {
+		t.Error("the default layout isn't the rail, then the conversation over Session info")
+	}
+	if !inRail {
+		t.Error("a reload didn't restore Session info in the rail's group")
+	}
+	if !reset {
+		t.Error("Reset layout didn't lay out the rail, then the conversation over Session info")
+	}
+	for _, pr := range problems.all() {
+		t.Errorf("page problem: %s", pr)
+	}
+}
+
+// The address follows the active panel: a tab's route opens its panel, a
+// click on a dock tab puts that panel's route in the address bar (replacing
+// it), a follower leaves its leader's, and a title-bar tab brings its open
+// panel forward instead of opening its route again (member-tabs.md, The
+// address).
+func TestBrowserAppDockAddress(t *testing.T) {
+	ctx, base := dockApp(t)
+	conv := "/app/user/c/" + engID
+	var problems pageProblems
+	var before, after int
+	var current string
+	err := chromedp.Do(ctx,
+		problems.watch(ctx),
+		call(cdplog.Enable, cdp.Empty{}),
+		call(runtime.Enable, cdp.Empty{}),
+		chromedp.Navigate(base+conv),
+		waitJS(`!!document.querySelector('.dv-tab')`),
+		js(new(bool), dockJS),
+		waitJS(`!!tab('Conversation')`),
+
+		chromedp.Click(chromedp.CSS(`nav[aria-label="Tabs"] a[href="/app/user/work"]`)),
+		waitJS(`location.pathname === '/app/user/work' && !!tab('Work')`),
+		waitJS(`document.querySelector('nav[aria-label="Tabs"] [aria-current="page"]')?.textContent.trim().startsWith('Work')`),
+
+		js(&before, `history.length`),
+		clickTab("Conversation"),
+		waitJS(`location.pathname === `+strconv.Quote(conv)),
+		waitJS(`document.querySelector('nav[aria-label="Tabs"] [aria-current="page"]')?.textContent.trim().startsWith('Comms')`),
+		clickTab("Session info"),
+		chromedp.Sleep(200*time.Millisecond),
+		waitJS(`location.pathname === `+strconv.Quote(conv)),
+
+		chromedp.Click(chromedp.CSS(`nav[aria-label="Tabs"] a[href="/app/user/work"]`)),
+		waitJS(`location.pathname === '/app/user/work' && tab('Work').classList.contains('dv-active-tab')`),
+		js(&after, `history.length`),
+		js(&current, `[...document.querySelectorAll('.dv-tab')].filter((t) => t.textContent.trim().startsWith('Work')).length + ''`),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after != before {
+		t.Errorf("history grew from %d to %d: the active panel's route should replace the address", before, after)
+	}
+	if current != "1" {
+		t.Errorf("%s Work panels, want 1: the tab should bring its open panel forward", current)
+	}
+	for _, pr := range problems.all() {
+		t.Errorf("page problem: %s", pr)
+	}
 }

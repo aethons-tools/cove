@@ -1,6 +1,6 @@
 import { Loader, Stack, Text } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { apiPost } from "../api/client";
 import type { Conversation } from "../api/types";
 import { Problem } from "../Problem";
@@ -14,10 +14,11 @@ import { Composer, type ComposerHandle } from "../composer/Composer";
 import { OpenAsks } from "../asks/OpenAsks";
 import { SessionView } from "../session/SessionView";
 import { useFocusReport } from "../push/useFocusReport";
+import { Seen } from "./seen";
 
 // ConversationView is one open conversation: header, messages, presence. It
 // marks the conversation read up to its newest message while the page is
-// visible (History has no cursor: never). frame, when given, lays out the
+// visible and the conversation seen (History has no cursor: never). frame, when given, lays out the
 // page itself around the log (its messages and composer), with no session
 // view: a unit of work's page. h is its height (default the page's, under
 // the title bar).
@@ -34,11 +35,12 @@ export function ConversationView({ id, withSession = true, frame, h = PAGE_HEIGH
   const head = q.data?.pages[0];
   const lastSeq = head?.lastSeq ?? 0;
   const canRead = !!head?.sendTo;
+  const seen = useContext(Seen);
   // With Web Push, the conversation you are reading isn't pushed to you.
-  useFocusReport(canRead ? id : null, boot.pushFocus);
+  useFocusReport(canRead && seen ? id : null, boot.pushFocus);
 
   useEffect(() => {
-    if (!canRead || lastSeq <= 0) return;
+    if (!canRead || !seen || lastSeq <= 0) return;
     const send = () => {
       if (document.visibilityState !== "visible") return;
       void apiPost(`conversations/${encodeURIComponent(id)}/read`, { seq: lastSeq })
@@ -48,7 +50,7 @@ export function ConversationView({ id, withSession = true, frame, h = PAGE_HEIGH
     send();
     document.addEventListener("visibilitychange", send);
     return () => document.removeEventListener("visibilitychange", send);
-  }, [id, lastSeq, canRead, client]);
+  }, [id, lastSeq, canRead, seen, client]);
 
   if (q.isPending) return <Loader m="md" size="sm" />;
   if (!q.data) return <Problem error={q.error!} here={here.pathname + here.search} />;

@@ -7,6 +7,8 @@ import { ConversationActions } from "../conversation/ConversationHeader";
 import { useDock } from "../dock/Dock";
 import { panelId, type PanelProps } from "../dock/panels";
 import { ConversationPane } from "../panes/ConversationPane";
+import { Seen } from "../conversation/seen";
+import { usePanelSeen } from "../dock/DockRoute";
 import { InDock, useWork, WorkItemPane } from "../panes/WorkItemPane";
 import { booksPath } from "../paths";
 import { Problem } from "../Problem";
@@ -115,6 +117,8 @@ export function WorkLogPanel() {
 }
 
 function WorkLog({ unitKey }: { unitKey: string }) {
+  // Behind another tab, the log isn't seen: it doesn't mark itself read.
+  const seen = usePanelSeen(panelId("work-log"));
   const q = useWork(unitKey);
   const here = useLocation();
   let body: ReactNode;
@@ -134,7 +138,7 @@ function WorkLog({ unitKey }: { unitKey: string }) {
       )} />
     );
   }
-  return <Frame><section className="wt-col wt-log" aria-label="Work log">{body}</section></Frame>;
+  return <Seen value={seen}><Frame><section className="wt-col wt-log" aria-label="Work log">{body}</section></Frame></Seen>;
 }
 
 // WorkBooksPanel is the books pane of the work-item panel's unit, at the
@@ -155,6 +159,7 @@ export function WorkBooksPanel() {
 export function ItemPanel({ param }: PanelProps) {
   const dock = useDock();
   const client = useQueryClient();
+  const seen = usePanelSeen(panelId("item", param));
   if (!param) return null;
   const close = () => dock.api?.getPanel(panelId("item", param))?.api.close();
   const onPage = (id: string) => {
@@ -165,7 +170,9 @@ export function ItemPanel({ param }: PanelProps) {
   };
   return (
     <InDock.Provider value>
-      <WorkItemPane key={param} unitKey={param} mode="dialog" onClose={close} onPage={onPage} />
+      <Seen value={seen}>
+        <WorkItemPane key={param} unitKey={param} mode="dialog" onClose={close} onPage={onPage} />
+      </Seen>
     </InDock.Provider>
   );
 }

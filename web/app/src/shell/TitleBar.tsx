@@ -1,7 +1,7 @@
 import { ActionIcon, Anchor, Avatar, Badge, Group, Menu, Text, useMantineColorScheme } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import { useQuery } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import { Link, useLocation, useParams } from "react-router";
 import { apiGet, POLL_MS, type ApiError } from "../api/client";
 import type { Bootstrap, NavTab, WorkTree } from "../api/types";
@@ -22,6 +22,7 @@ import "../rail/rail.css";
 export type BarTab = NavTab & {
   dot?: boolean; // an orange dot: something under the tab needs the viewer
   projects?: { name: string; href: string }[]; // a menu opening another project
+  onClick?: (e: MouseEvent) => void; // before the link: preventDefault keeps it
 };
 
 export type TitleBarProps = {
@@ -63,7 +64,7 @@ export function TitleBar({ brand, tabs, mount, current, name, initial, roles, me
             );
             const here = t.key === current ? "page" : undefined;
             const link = t.href.startsWith(mount)
-              ? <Anchor key={t.key} component={Link} to={t.href} size="sm" underline="never" fw={here ? 600 : undefined} aria-current={here}>{inner}</Anchor>
+              ? <Anchor key={t.key} component={Link} to={t.href} onClick={t.onClick} size="sm" underline="never" fw={here ? 600 : undefined} aria-current={here}>{inner}</Anchor>
               : <Anchor key={t.key} href={t.href} size="sm" underline="never" aria-current={here}>{inner}</Anchor>;
             if (!t.projects?.length) return link;
             return (
@@ -130,6 +131,16 @@ function useWorkNeedsYou(projects: string[]): boolean {
   return !!data?.units.some((u) => u.needsYou);
 }
 
+// DockBar is what the dock, where it's drawn, does in the title bar
+// (member-tabs.md, The address): the open tab is the active panel's, a click
+// on a tab brings forward its panel that was active last, opening its route
+// only when none of its panels is open, and the menu has Reset layout.
+export interface DockBar {
+  current?: string; // the active panel's tab; undefined: the route's
+  bring(tab: string): boolean; // false when none of tab's panels is open
+  reset(): void;
+}
+
 // UserTitleBar is the user area's: it has the scope picker, and its menu has this device's Notifications
 // and Sounds, and Sign out unsubscribes the device from push first. Its
 // Map and Books tabs follow the scope: a picker change moves them at once,
@@ -137,7 +148,7 @@ function useWorkNeedsYou(projects: string[]): boolean {
 // opens another. Work carries a dot while a row of the work tree in scope
 // needs the viewer, Comms while a conversation of the rail's Me in scope
 // does (member-tabs.md, The tabs); work logs are Work's.
-export function UserTitleBar({ boot }: { boot: Bootstrap }) {
+export function UserTitleBar({ boot, dock }: { boot: Bootstrap; dock?: DockBar }) {
   const { pathname } = useLocation();
   const { channel } = useParams();
   const { data: scope } = useScope();
@@ -160,7 +171,13 @@ export function UserTitleBar({ boot }: { boot: Bootstrap }) {
     if (t.key === "work") return { ...t, dot: workDot };
     if (t.key === "comms") return { ...t, dot: commsDot };
     return t;
-  });
+  }).map((t): BarTab => (!dock ? t : {
+    ...t,
+    onClick: (e) => {
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // a new tab: just the link
+      if (dock.bring(t.key)) e.preventDefault();
+    },
+  }));
   const [sounds, soundsDialog] = useDisclosure(false);
   const [apps, appsDialog] = useDisclosure(false);
   const push = usePush(boot);
@@ -178,11 +195,12 @@ export function UserTitleBar({ boot }: { boot: Bootstrap }) {
   };
   return (
     <>
-      <TitleBar brand={boot.brand} tabs={tabs} mount={APP} current={currentTab(pathname)} name={boot.user.name} initial={boot.user.initial} roles={boot.roles} manual={boot.manual} scope={<ScopePicker />} menu={
+      <TitleBar brand={boot.brand} tabs={tabs} mount={APP} current={dock?.current ?? currentTab(pathname)} name={boot.user.name} initial={boot.user.initial} roles={boot.roles} manual={boot.manual} scope={<ScopePicker />} menu={
         <>
           <PushToggle push={push} />
           <Menu.Item onClick={soundsDialog.open}>Sounds…</Menu.Item>
           <Menu.Item onClick={appsDialog.open}>Connected apps…</Menu.Item>
+          {dock && <Menu.Item onClick={dock.reset}>Reset layout</Menu.Item>}
           {boot.signOut && <Menu.Item component="a" href="/app/auth/logout" onClick={(e) => {
             if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // a new tab: just the link
             e.preventDefault();

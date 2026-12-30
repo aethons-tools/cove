@@ -13,7 +13,7 @@ import { server } from "../test/server";
 import { boot } from "../test/render";
 import { card } from "../test/card";
 import { theme } from "../theme";
-import type { AgentItem, ChannelRow, Conversation, LookupResponse, RailResponse } from "../api/types";
+import type { AgentItem, ChannelRow, Conversation, LookupResponse, RailResponse, SessionHead, SessionPane } from "../api/types";
 
 const row = (id: string, label: string, kind: string): ChannelRow => ({
   id, label, project: "acme", kind, needsYou: false, phase: "", unread: 0, openAsks: 0, lastSeq: 1, selected: false, mission: "", session: "", ssh: false, sessionView: "",
@@ -32,6 +32,18 @@ const convs: Record<string, Conversation> = {
   chn_ops: conv("chn_ops", "ops", { sessionIds: ["ses_ed", "ses_rb"] }),
   chn_dm: conv("chn_dm", "acme-42", { kind: "dm", sessionIds: ["ses_w"] }),
   chn_log: conv("chn_log", "ACME-42", { kind: "work" }),
+  chn_home: conv("chn_home", "acme-42", { kind: "dm", session: "ses_w", sessionIds: ["ses_w"] }),
+};
+
+const head: SessionHead = {
+  id: "ses_w", label: "acme-42", kind: "ticket", ticket: "", role: "coder", project: "acme", owner: "",
+  state: { label: "acme-42", text: "is idle", tool: "", class: "idle" }, since: "4m", openAsks: 0,
+  cost: "", turnCost: "", tokens: "", context: "", contextTip: "", uptime: "1h", mission: "", ssh: "",
+  canRelease: false, canRestart: false, canEnd: false, canUpgrade: false, ops: false,
+  canInterrupt: false, canCompact: false, canClear: false, restartLabel: "Restart", upgradeState: "", imageStale: false, channel: "chn_home", card: card(),
+};
+const sessionPane: SessionPane = {
+  id: "ses_w", tab: "status", previews: [], previewsOff: false, boards: [], files: [], asks: [], links: [], status: [], streams: [], eventsOff: false,
 };
 
 const found: LookupResponse = {
@@ -48,11 +60,13 @@ function Grab() {
   return null;
 }
 
-const mount = () => render(
+let reads: string[] = [];
+
+const mount = (path = "/app/user/") => render(
   <MantineProvider theme={theme} env="test">
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <BootContext.Provider value={boot}>
-        <MemoryRouter initialEntries={["/app/user/"]}>
+        <MemoryRouter initialEntries={[path]}>
           <DockProvider>
             <Grab />
             <div style={{ width: 1200, height: 800 }}><Dock /></div>
@@ -69,11 +83,15 @@ const info = () => panel("session-info")!.view.content.element;
 
 beforeEach(() => {
   localStorage.clear();
+  reads = [];
   server.use(
     http.get("/app/user/api/rail", () => HttpResponse.json(rail)),
     http.get("/app/user/api/conversations/:c", ({ params }) => HttpResponse.json(convs[params.c as string])),
     http.get("/app/user/api/conversations/:c/presence", () => HttpResponse.json({ sessions: [] })),
-    http.post("/app/user/api/conversations/:c/read", () => new HttpResponse(null, { status: 204 })),
+    http.post("/app/user/api/conversations/:c/read", ({ params }) => {
+      reads.push(params.c as string);
+      return new HttpResponse(null, { status: 204 });
+    }),
     http.get("/app/user/api/lookup", () => HttpResponse.json(found)),
   );
 });
@@ -179,6 +197,48 @@ describe("the rail's dock panels", () => {
     await user.click(within(rail).getByRole("link", { name: /Fix the flaky login test/ }));
     expect(dock.api!.activePanel?.id).toBe("session:ses_42");
     expect(where).toBe("/app/user/");
+  });
+
+  it("draws a session's home under the session's header, whose tabs open their panels", async () => {
+    server.use(
+      http.get("/app/user/api/sessions/:s", () => HttpResponse.json(head)),
+      http.get("/app/user/api/sessions/:s/pane/:tab", () => HttpResponse.json(sessionPane)),
+    );
+    const user = userEvent.setup();
+    mount();
+    await waitFor(() => expect(dock.api).not.toBeNull());
+    act(() => dock.open("conversation", "chn_home"));
+    const pane = panel("conversation:chn_home")!.view.content.element;
+    expect(await within(pane).findByRole("textbox")).toBeInTheDocument();
+    await user.click(await within(pane).findByRole("tab", { name: "Status" }));
+    await waitFor(() => expect(panel("status")).toBeDefined());
+    expect(panel("status")!.group).not.toBe(panel("conversation:chn_home")!.group);
+    expect(within(pane).queryByRole("complementary", { name: "Session pane" })).toBeNull();
+  });
+
+  it("marks read only the conversation in front of its group, with the dock drawn", async () => {
+    const withMessage = (c: Conversation) => ({ ...c, lastSeq: 5 });
+    server.use(http.get("/app/user/api/conversations/:c", ({ params }) => HttpResponse.json(withMessage(convs[params.c as string]!))));
+    mount();
+    await waitFor(() => expect(dock.api).not.toBeNull());
+    act(() => dock.open("conversation", "chn_ops"));
+    await waitFor(() => expect(reads).toContain("chn_ops"));
+    act(() => dock.open("conversation", "chn_dm"));
+    await waitFor(() => expect(reads).toContain("chn_dm"));
+    reads = [];
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    await waitFor(() => expect(reads).toEqual(["chn_dm"]));
+  });
+
+  it("marks nothing read under a page that hides the dock", async () => {
+    server.use(http.get("/app/user/api/conversations/:c", ({ params }) => HttpResponse.json({ ...convs[params.c as string]!, lastSeq: 5 })));
+    mount("/app/user/new");
+    await waitFor(() => expect(dock.api).not.toBeNull());
+    act(() => dock.open("conversation", "chn_ops"));
+    expect(await within(panel("conversation:chn_ops")!.view.content.element).findByRole("textbox")).toBeInTheDocument();
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(reads).toEqual([]);
   });
 
   it("opens a work log with its unit", async () => {
