@@ -135,8 +135,8 @@ describe("the session header", () => {
   it("Open in VS Code links to the extension when SSH is allowed", async () => {
     serve(head());
     renderApp(boot, "/app/user/c/chn_s");
-    expect(await screen.findByRole("link", { name: "Open in VS Code" })).toHaveAttribute("href", "vscode://aethons.jam/session/ses_1");
-    expect(screen.getByRole("link", { name: "Open in VSCodium" })).toHaveAttribute("href", "vscodium://aethons.jam/session/ses_1");
+    expect(await screen.findByRole("link", { name: "Open in VS Code" })).toHaveAttribute("href", `vscode://aethons.jam/session/ses_1?jam=${encodeURIComponent(location.origin)}`);
+    expect(screen.getByRole("link", { name: "Open in VSCodium" })).toHaveAttribute("href", `vscodium://aethons.jam/session/ses_1?jam=${encodeURIComponent(location.origin)}`);
   });
 
   it("shows the server's refusal, and changes nothing", async () => {
