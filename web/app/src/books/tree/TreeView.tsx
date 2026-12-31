@@ -2,6 +2,7 @@ import { Group, Loader, Text } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useMemo, type ReactNode } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
+import type { TreePage } from "../../api/tree";
 import type { TreeBook, TreeBookRequest, TreeBooksView, TreePageEntry, TreeRequestEntry } from "../../api/types";
 import { Problem } from "../../Problem";
 import { booksPagePath, booksPath, pageSlug } from "../../paths";
@@ -35,8 +36,14 @@ import { Revert } from "./Revert";
 // book_page_aliases, or by its id alone (books/-/<id>) is rewritten to it.
 // ?v= names the version: Next (none), goal, or a request's id; the view's
 // routes keep ?item= (BookPane). The page tree names pages by id too.
-export function TreeView({ project, view, details, affectedOnly, onItem, bar, split }: {
+// part draws one piece of the view, as a book tab's parts do (the
+// architecture book's stage page, Tab kinds): the book switcher and the page
+// tree (toc), the version switch and the page, over the spec panel while a
+// request is shown (page), or the page's details (details); all, the
+// default, draws them together.
+export function TreeView({ project, view, details, affectedOnly, onItem, bar, split, part = "all" }: {
   project: string; view: TreeBooksView; details?: boolean; affectedOnly?: boolean | string[]; onItem?: (key: string) => void; bar?: ReactNode; split: string;
+  part?: BookPart;
 }): ReactNode {
   const { book: bookParam, path: splat, version, hash } = useWhere();
   const navigate = useGo();
@@ -97,7 +104,7 @@ export function TreeView({ project, view, details, affectedOnly, onItem, bar, sp
   // own, keeping ?v=, ?item= and #.
   const canonical = routed && (bookParam !== routed.book || splat !== [routed.id, pageSlug(routed.title)].filter(Boolean).join("/"))
     ? pageTo(routed, version, hash) : undefined;
-  const canonize = useEffectEvent((url: string) => (embed ? embed.go(url) : void redirect(url, { replace: true })));
+  const canonize = useEffectEvent((url: string) => (embed ? embed.go(url, { replace: true }) : void redirect(url, { replace: true })));
   useEffect(() => {
     if (canonical) canonize(canonical);
   }, [canonical]);
@@ -178,32 +185,41 @@ export function TreeView({ project, view, details, affectedOnly, onItem, bar, sp
         onAdd={(t) => addPage(t, into)} />
     );
   };
-  return (
-    <div className="books-view">
-      <div className="books-side">
-        <BookSwitcher books={view.books} book={book.folder} onBook={(b) => navigate(to(b, ""))} />
-        <PageTree navs={navs} other={other} open={open} href={(id) => to(book.folder, id)} menu={menu}
-          folderMenu={editing ? (item, m) => folderMenu(`Folder menu: ${item.title}`, item.at ?? [], undefined, movesOf(m)) : undefined}
-          top={editing && folderMenu(`Book menu: ${book.title}`, [], "+")}
-          onMove={editing ? (f, to) => void move(f, to) : undefined} canMove={fits} />
-      </div>
-      <div className="books-main">
-        <Group gap="sm" className="book-bar">
-          <VersionSwitch version={version} disabled={editing} onVersion={(v) => navigate(routed ? pageTo(routed, v) : to(book.folder, "", v))} />
-          {bar}
-        </Group>
-        {entry
-          ? <Page key={entry.id} project={project} view={view} book={book} entry={entry} version={version} shown={shown} request={full.data} edit={edit} pages={inVersion} here={here.pathname + here.search} pageTo={pageTo}
-            details={details} onItem={onItem} split={split} />
-          : only && !open
-            // With affectedOnly, a spec that changes no page, or no page given,
-            // lists none; nor does a book that has none of them.
-            ? <Text c="dimmed" m="md">{only.size > 0 ? "None of these pages are in this book." : affectedOnly === true ? "This spec changes no pages yet." : "No pages to show."}</Text>
-            : <NotFound />}
-      </div>
+  if (part === "details") {
+    return entry
+      ? <Details key={entry.id} project={project} view={view} entry={entry} version={version} here={here.pathname + here.search} pageTo={pageTo} onItem={onItem} />
+      : <Text c="dimmed" size="sm" m="md">Open a page to see its details.</Text>;
+  }
+  const side = (
+    <div className="books-side">
+      <BookSwitcher books={view.books} book={book.folder} onBook={(b) => navigate(to(b, ""))} />
+      <PageTree navs={navs} other={other} open={open} href={(id) => to(book.folder, id)} menu={menu}
+        folderMenu={editing ? (item, m) => folderMenu(`Folder menu: ${item.title}`, item.at ?? [], undefined, movesOf(m)) : undefined}
+        top={editing && folderMenu(`Book menu: ${book.title}`, [], "+")}
+        onMove={editing ? (f, to) => void move(f, to) : undefined} canMove={fits} />
     </div>
   );
+  const main = (
+    <div className="books-main">
+      <Group gap="sm" className="book-bar">
+        <VersionSwitch version={version} disabled={editing} onVersion={(v) => navigate(routed ? pageTo(routed, v) : to(book.folder, "", v))} />
+        {bar}
+      </Group>
+      {entry
+        ? <Page key={entry.id} project={project} view={view} book={book} entry={entry} version={version} shown={shown} request={full.data} edit={edit} pages={inVersion} here={here.pathname + here.search} pageTo={pageTo}
+          details={part === "all" && details} onItem={onItem} split={split} />
+        : only && !open
+          // With affectedOnly, a spec that changes no page, or no page given,
+          // lists none; nor does a book that has none of them.
+          ? <Text c="dimmed" m="md">{only.size > 0 ? "None of these pages are in this book." : affectedOnly === true ? "This spec changes no pages yet." : "No pages to show."}</Text>
+          : <NotFound />}
+    </div>
+  );
+  return <div className={part === "all" ? "books-view" : "books-view books-part"}>{part !== "page" && side}{part !== "toc" && main}</div>;
 }
+
+// BookPart is the piece of the Books view a TreeView draws.
+export type BookPart = "toc" | "page" | "details" | "all";
 
 const dedupe = (pages: TreePageEntry[]) => [...new Map(pages.map((p) => [p.id, p])).values()];
 
@@ -258,15 +274,33 @@ function Page({ project, view, book, entry, version, shown, request, edit, pages
     return <TreeEditPage project={project} request={shown.id} entry={entry} edit={edit} pages={pages} context={context} here={here} panel={panel} split={split} />;
   }
   const drawn = version === NEXT ? page : overlay ?? page;
-  const under = panel || (details && (
-    <PageDetails project={project} page={page.id} front={drawn.front ?? []} navs={view.books.map((b) => b.nav)}
-      requests={view.requests.filter((r) => r.changes.some((c) => c.page === page.id))} onItem={onItem} requestHref={(id) => pageTo(entry, id)} />
-  ));
+  const under = panel || (details && detailsOf(project, view, entry, drawn, pageTo, onItem));
   return (
     <PageSplit split={split} under={under || undefined}
       page={<TreeDoc page={drawn} context={context} pointAt={pointAt} actions={(at) => <Revert project={project} at={at} />} />} />
   );
 }
+
+// Details is the open page's details in the version shown, alone: a book
+// tab's details part.
+function Details({ project, view, entry, version, here, pageTo, onItem }: {
+  project: string; view: TreeBooksView; entry: TreePageEntry; version: string; here: string;
+  pageTo: (p: TreePageEntry, v?: string, hash?: string) => string; onItem?: (key: string) => void;
+}) {
+  const q = useTreePage(project, entry.id, version);
+  if (q.isPending) return <Loader m="md" size="sm" />;
+  if (!q.data) return q.error?.status === 404 ? <NotFound /> : <Problem error={q.error!} here={here} />;
+  const { page, overlay } = q.data;
+  return detailsOf(project, view, entry, version === NEXT ? page : overlay ?? page, pageTo, onItem);
+}
+
+// detailsOf is the page details of entry, drawn as drawn: its front matter
+// is the version's.
+const detailsOf = (project: string, view: TreeBooksView, entry: TreePageEntry, drawn: TreePage,
+  pageTo: (p: TreePageEntry, v?: string, hash?: string) => string, onItem?: (key: string) => void) => (
+  <PageDetails project={project} page={entry.id} front={drawn.front ?? []} navs={view.books.map((b) => b.nav)}
+    requests={view.requests.filter((r) => r.changes.some((c) => c.page === entry.id))} onItem={onItem} requestHref={(id) => pageTo(entry, id)} />
+);
 
 // SpecPanel is the panel of the request shown: its title at once, then the
 // request in full. Its links go to a page in pages by its route, and to
