@@ -83,6 +83,11 @@ export function Flyout() {
   const dots = useListDots(projects);
   const [width, setWidth] = useState(FLYOUT_WIDTH);
   const widthRef = useRef(width);
+  // endDrag stops the drag under way, if there is one, without saving.
+  const endDrag = useRef<(() => void) | null>(null);
+
+  // The flyout closing, or going, ends a drag of its handle.
+  useEffect(() => () => endDrag.current?.(), [shown]);
 
   useEffect(() => {
     if (!shown) return;
@@ -117,14 +122,25 @@ export function Flyout() {
   const onHandleDown = (e: ReactPointerEvent) => {
     if (e.button !== 0) return;
     e.preventDefault();
+    endDrag.current?.();
+    // The handle captures the pointer, so a release over a frame still ends
+    // the drag.
+    const handle = e.currentTarget, id = e.pointerId;
+    handle.setPointerCapture?.(id);
     const x = e.clientX, from = widthRef.current;
     const move = (m: PointerEvent) => resize(from + m.clientX - x);
-    const up = () => {
+    const stop = () => {
       document.removeEventListener("pointermove", move);
       document.removeEventListener("pointerup", up);
       document.removeEventListener("pointercancel", up);
+      if (handle.hasPointerCapture?.(id)) handle.releasePointerCapture(id);
+      endDrag.current = null;
+    };
+    const up = () => {
+      stop();
       saveFlyoutWidth(widthRef.current);
     };
+    endDrag.current = stop;
     document.addEventListener("pointermove", move);
     document.addEventListener("pointerup", up);
     document.addEventListener("pointercancel", up);

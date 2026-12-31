@@ -291,10 +291,11 @@ describe("the flyout's handle", () => {
     fireEvent.pointerDown(handle(), { button: 0, clientX: from, pointerId: 1 });
     fireEvent.pointerMove(document, { clientX: to, pointerId: 1 });
   };
+  let view: ReturnType<typeof mount>;
   const opened = async () => {
     serve();
     const user = userEvent.setup();
-    mount();
+    view = mount();
     await waitFor(() => expect(stage?.api).toBeTruthy());
     await user.click(button("Work"));
     return user;
@@ -322,6 +323,26 @@ describe("the flyout's handle", () => {
     // The drag is over: a move changes nothing.
     fireEvent.pointerMove(document, { clientX: 500, pointerId: 1 });
     expect(width()).toBe("300px");
+  });
+
+  it("ends a drag, unsaved, when the flyout closes or goes", async () => {
+    localStorage.setItem("jam-flyout-width", "400");
+    const user = await opened();
+    await user.click(await within(list("Work")!).findByText("COV-1"));
+    drag(400, 420);
+    expect(peekLeft()).toMatchObject({ left: 436 });
+    await user.keyboard("{Escape}");
+    expect(list("Work")).toBeNull();
+    fireEvent.pointerMove(document, { clientX: 520, pointerId: 1 });
+    fireEvent.pointerUp(document, { pointerId: 1 });
+    expect(peekLeft()).toMatchObject({ left: 436 });
+    expect(localStorage.getItem("jam-flyout-width")).toBe("400");
+
+    await user.click(button("Work"));
+    drag(400, 450);
+    view.unmount();
+    fireEvent.pointerUp(document, { pointerId: 1 });
+    expect(localStorage.getItem("jam-flyout-width")).toBe("400");
   });
 
   it("goes back to 340 pixels on a double-click", async () => {
