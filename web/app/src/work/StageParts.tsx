@@ -5,6 +5,7 @@ import { Link, useLocation, useNavigate } from "react-router";
 import type { WorkUnit } from "../api/types";
 import { NEXT, routeOf, whereOf, type Where } from "../books/where";
 import { Seen } from "../conversation/seen";
+import { useDropPart } from "../dock/Inner";
 import type { PartProps } from "../dock/kinds";
 import { useStage } from "../dock/Stage";
 import { useTab } from "../dock/tab";
@@ -73,15 +74,18 @@ export function ItemPart({ param, peek }: PartProps) {
 // LogPart is the work log of the unit param names, with no header of its
 // own: its actions are in the item's. It marks the log read only while it's
 // on screen. A unit with no work log yet says so; in a peek, the part
-// closes instead.
+// closes instead, and the peek's + no longer offers it.
 export function LogPart({ param, peek, dock }: PartProps) {
   const q = useWork(param);
   const seen = usePartSeen(dock, "log");
+  const drop = useDropPart();
   const u = q.data;
   const none = !!u && !u.log;
   useEffect(() => {
-    if (peek && none) dock?.getPanel("log")?.api.close();
-  }, [peek, none, dock]);
+    if (!peek || !none) return;
+    drop("log");
+    dock?.getPanel("log")?.api.close();
+  }, [peek, none, dock, drop]);
   let body: ReactNode;
   if (!u) body = q.isPending ? <Loader m="md" size="sm" /> : null;
   else if (!u.log) body = <Text c="dimmed" size="sm" p="md">No work log yet.</Text>;
@@ -131,37 +135,47 @@ export function ItemFloat({ param: unitKey, close: closeFloat }: FloatProps) {
   );
 }
 
+// HeldWhere is a place held in a work tab's params: where, and of, the
+// unit's open spec it was held under ("" for none).
+type HeldWhere = Where & { of: string };
+
 // useBooksPlace is where a work tab's books and details parts are: the
 // unit's project, its spec while the spec is open (whose version they
 // draw), Affected pages only's pages, and the place they show, held in the
 // tab's params (at) once a link moves it, else the page the item's list of
 // changes picked; go moves it, and a link out of the project's books goes
-// to its route. With no page picked and no spec, they open at the first
-// page the unit names, else the first book's start.
+// to its route. A held place keeps the open spec it was held under (of),
+// and is dropped once the unit's open spec is another, so the parts draw
+// the new spec's version (or, with none, the books as they are). With no
+// page picked and no spec, they open at the first page the unit names,
+// else the first book's start.
 function useBooksPlace(param: string) {
   const { params, setParams } = useTab();
   const q = useWork(param);
   const navigate = useNavigate();
   const u = q.data;
   const project = u?.project ?? "";
+  const spec = u?.spec && OPEN_SPEC.has(u.spec.state) ? u.spec.id : undefined;
   const go = useCallback((to: string) => {
     const w = whereOf(project, to);
-    if (w) setParams({ at: w });
+    if (w) setParams({ at: { ...w, of: spec ?? "" } satisfies HeldWhere });
     else void navigate(to);
-  }, [project, setParams, navigate]);
+  }, [project, spec, setParams, navigate]);
   const place = useMemo(() => {
     if (!u) return undefined;
-    const spec = u.spec && OPEN_SPEC.has(u.spec.state) ? u.spec.id : undefined;
     const named = u.pages.map((p) => p.id);
     const affectedOnly = params.books === "all" ? false : spec ? true : named;
-    const held = params.at as Where | undefined;
-    if (held && typeof held === "object") return { project, spec, affectedOnly, where: held };
+    const held = params.at as HeldWhere | undefined;
+    if (held && typeof held === "object" && held.of === (spec ?? "")) {
+      const where: Where = { book: held.book, path: held.path, version: held.version, hash: held.hash };
+      return { project, spec, affectedOnly, where };
+    }
     const picked = typeof params.page === "string" ? params.page : undefined;
     const at = picked ?? (spec ? undefined : named[0]);
     // A page by its id alone is in book "-"; "" places it at the first book's start.
     const book = at ? "-" : spec ? undefined : "";
     return { project, spec, affectedOnly, where: { book, path: at ?? "", version: spec ?? NEXT, hash: "" } satisfies Where };
-  }, [u, project, params.books, params.at, params.page]);
+  }, [u, project, spec, params.books, params.at, params.page]);
   return { q, place, go, pick: Number(params.pick) || 0 };
 }
 
@@ -171,8 +185,7 @@ function useBooksPlace(param: string) {
 // details in the details part. Affected pages only, on at first, limits the
 // table of contents to the pages the spec changes, or with no open spec to
 // the pages the unit names; while it's off, the tab's route keeps
-// ?books=all. Open in Books opens the page's book in a tab. A unit or a
-// spec in the details opens in the floating work item, over the stage.
+// ?books=all. Open in Books opens the page's book in a tab.
 export function BooksPart({ param }: PartProps) {
   const { params, setParams } = useTab();
   const { q, place, go, pick } = useBooksPlace(param);

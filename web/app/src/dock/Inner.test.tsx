@@ -130,7 +130,25 @@ describe("Inner", () => {
   });
 
   it("adds the parts a saved work arrangement predates, the log and the details, in their default places", async () => {
-    // An arrangement saved before the work tab had a log and details.
+    // An arrangement saved before the work tab had a log and details: its
+    // parts' params name no later parts.
+    const first = mount({ kind: "work", param: "COV-1" });
+    await waitFor(() => expect(api).toBeDefined());
+    act(() => api.getPanel("log")!.api.close());
+    act(() => api.getPanel("details")!.api.close());
+    await waitFor(() => expect(Object.keys(JSON.parse(localStorage.getItem(kindLayoutKey("work")) ?? "{}").layout?.panels ?? {}).sort()).toEqual(["books", "item"]), { timeout: 2000 });
+    first.unmount();
+    const old = JSON.parse(localStorage.getItem(kindLayoutKey("work"))!) as { layout: { panels: Record<string, { params?: unknown }> } };
+    for (const p of Object.values(old.layout.panels)) p.params = {};
+    saveAt(kindLayoutKey("work"), old.layout as never);
+
+    mount({ kind: "work", param: "COV-2" });
+    await waitFor(() => expect(api.getPanel("log")).toBeDefined());
+    expect(ids()).toEqual(["books", "details", "item", "log"]);
+    expect(columns()).toEqual([["item", "log"], ["books", "details"]]);
+  });
+
+  it("keeps the log and the details closed once the person closed both", async () => {
     const first = mount({ kind: "work", param: "COV-1" });
     await waitFor(() => expect(api).toBeDefined());
     act(() => api.getPanel("log")!.api.close());
@@ -139,9 +157,8 @@ describe("Inner", () => {
     first.unmount();
 
     mount({ kind: "work", param: "COV-2" });
-    await waitFor(() => expect(api.getPanel("log")).toBeDefined());
-    expect(ids()).toEqual(["books", "details", "item", "log"]);
-    expect(columns()).toEqual([["item", "log"], ["books", "details"]]);
+    await waitFor(() => expect(api.getPanel("item")).toBeDefined());
+    expect(ids()).toEqual(["books", "item"]);
   });
 
   it("keeps the log closed in a saved work arrangement that has the details", async () => {

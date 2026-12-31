@@ -77,7 +77,9 @@ function Floats() {
   return <div data-testid="floats">{key && <itemFloat.Float param={key} close={() => setKey(undefined)} />}</div>;
 }
 
+let client: QueryClient;
 function mount(at = "/app/user/") {
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = createMemoryRouter([{
     path: "*",
     element: (
@@ -90,7 +92,7 @@ function mount(at = "/app/user/") {
   }], { initialEntries: [at] });
   render(
     <MantineProvider theme={theme} env="test">
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <QueryClientProvider client={client}>
         <BootContext.Provider value={{ ...boot, projects: ["jam"] }}>
           <RouterProvider router={router} />
         </BootContext.Provider>
@@ -197,6 +199,9 @@ describe("a work tab's item part", () => {
     await new Promise((r) => setTimeout(r, 200));
     expect(logOf(PEEK)).toBeNull();
     expect(within(panel(PEEK)).queryByText("No work log yet.")).toBeNull();
+    // Nor does its + offer the log.
+    await userEvent.setup().click(within(panel(PEEK)).getAllByRole("button", { name: "Open a part" })[0]!);
+    expect(await screen.findByText("Every part is open")).toBeInTheDocument();
   });
 
   it("marks its work log read only while its tab is in front, and again when it comes back", async () => {
@@ -245,6 +250,27 @@ describe("a work tab's books part", () => {
     await openWork("COV-1");
     await waitFor(() => expect(within(books("COV-1")).getByRole("checkbox", { name: "Affected pages only" })).not.toBeChecked());
     await waitFor(() => expect(titles(books("COV-1"))).toEqual(["Start", "Books", "New page"]));
+  });
+
+  it("draws a spec's version once the unit has an open spec, and the books as they are once it has none", async () => {
+    let u = unit("COV-1", { spec: undefined });
+    serve();
+    server.use(http.get("/app/user/api/work/:key", () => HttpResponse.json(u)));
+    mount();
+    await openWork("COV-1");
+    expect(await within(books("COV-1")).findByText("About books.")).toBeInTheDocument();
+    // The pane's own rewrite of the page's route holds the place in the tab.
+    await waitFor(() => expect(stage.api!.getPanel("work:COV-1")!.params?.at).toMatchObject({ book: "help", version: "next" }));
+    expect(titles(books("COV-1"))).toEqual(["Books"]);
+
+    u = unit("COV-1");
+    await act(() => client.invalidateQueries({ queryKey: ["work", "COV-1"] }));
+    await waitFor(() => expect(titles(books("COV-1"))).toEqual(["Start", "New page"]));
+    expect(await within(books("COV-1")).findByText("New words.")).toBeInTheDocument();
+
+    u = unit("COV-1", { spec: { ...unit("COV-1").spec!, state: "applied" } });
+    await act(() => client.invalidateQueries({ queryKey: ["work", "COV-1"] }));
+    await waitFor(() => expect(titles(books("COV-1"))).toEqual(["Books"]));
   });
 
   it("lists the unit's pages for a unit with no open spec", async () => {
