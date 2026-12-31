@@ -159,3 +159,4 @@ section.win.book-win .body { padding: 10px 12px; overflow: auto; }
 .books-tab-part { height: 100%; overflow: auto; padding: 8px 12px; box-sizing: border-box; }
 .books-tab-part > .books-view { height: 100%; }
 .books-part > .books-side { width: auto; flex: 1; }
+.books-spec { padding: 8px 12px; }

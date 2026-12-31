@@ -1,5 +1,6 @@
 import { Anchor, Checkbox, Loader, Text } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
+import type { DockviewApi } from "dockview-react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import type { WorkUnit } from "../api/types";
@@ -14,7 +15,7 @@ import { InDock, useWork, WorkItemPane } from "../panes/WorkItemPane";
 import { booksPagePath, workPath } from "../paths";
 import { usePartSeen } from "../session/stage";
 import { itemFloat, withItem, withoutItem, type FloatProps } from "./float";
-import { OPEN_SPEC } from "./tree/WorkTab";
+import { OPEN_SPEC, useWorkEdit } from "./edit";
 import "../panes/look.css";
 import "./tree/tree.css";
 import "./dock.css";
@@ -22,13 +23,16 @@ import "./dock.css";
 // A work tab's parts on the stage, which parts.tsx loads (the architecture
 // book's stage page, Tab kinds, The books part, and The floating work item):
 // item, the work item pane without its work log; log, the work log; books,
-// the books part; and details, the details of the page books shows. They
+// the books part; details, the details of the page books shows; and spec,
+// the spec part, the spec panel of the spec books draws. They
 // share the tab's params (tab.ts): page, the page the item's list of changes
 // picked last, which books shows, with pick counting the picks so picking
 // the same page again brings books back to it; at, where books and details
 // are since (a Where); and books, "all" while Affected pages only is off. A
 // work peek shows item, with log under it when the unit has a work log.
-// ItemFloat is the floating work item's dialog, which float.tsx defines.
+// Books and spec edit through the tab's edit session (edit.tsx) while they
+// draw its spec's version. ItemFloat is the floating work item's dialog,
+// which float.tsx defines.
 
 // The book pane draws pages with unified and its plugins: a chunk of its
 // own, loaded when a books part opens.
@@ -44,6 +48,23 @@ function usePanelSeen(id: string): boolean {
     return () => { for (const s of subs) s.dispose(); };
   }, [api]);
   return useSyncExternalStore(subscribe, () => (api ? api.getPanel(id)?.api.isVisible ?? true : true));
+}
+
+// useHasPart says whether the part with id is open in the inner dock dock.
+function useHasPart(dock: DockviewApi | undefined, id: string): boolean {
+  const subscribe = useCallback((f: () => void) => {
+    if (!dock) return () => {};
+    const subs = [dock.onDidAddPanel(f), dock.onDidRemovePanel(f)];
+    return () => { for (const s of subs) s.dispose(); };
+  }, [dock]);
+  return useSyncExternalStore(subscribe, () => !!dock?.getPanel(id));
+}
+
+// useSharedEdit is the tab's edit session for a pane drawing version: only
+// while that's the session's spec; otherwise the pane keeps its own.
+function useSharedEdit(version: string | undefined) {
+  const shared = useWorkEdit();
+  return shared?.spec && shared.spec === version ? shared.edit : undefined;
 }
 
 // useOpenPage is what a page the item's list of changes picks does outside
@@ -185,10 +206,13 @@ function useBooksPlace(param: string) {
 // details in the details part. Affected pages only, on at first, limits the
 // table of contents to the pages the spec changes, or with no open spec to
 // the pages the unit names; while it's off, the tab's route keeps
-// ?books=all. Open in Books opens the page's book in a tab.
-export function BooksPart({ param }: PartProps) {
+// ?books=all. Open in Books opens the page's book in a tab. While the tab's
+// spec part is open, the pane draws no spec panel under its page.
+export function BooksPart({ param, dock }: PartProps) {
   const { params, setParams } = useTab();
   const { q, place, go, pick } = useBooksPlace(param);
+  const specOpen = useHasPart(dock, "spec");
+  const edit = useSharedEdit(place?.where.version);
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const route = pathname === workPath(param);
@@ -214,7 +238,7 @@ export function BooksPart({ param }: PartProps) {
     body = (
       <Suspense fallback={<Loader m="md" size="sm" />}>
         <BookPane key={pick} project={place.project} spec={where.version === NEXT ? undefined : where.version} book={where.book} page={where.path}
-          hash={where.hash} affectedOnly={place.affectedOnly} go={go} />
+          hash={where.hash} affectedOnly={place.affectedOnly} specPanel={!specOpen} edit={edit} go={go} />
       </Suspense>
     );
   }
@@ -253,6 +277,34 @@ export function WorkDetailsPart({ param }: PartProps) {
   return (
     <div className="jam-look jam-pane work-tab work-dock" data-mantine-color-scheme="dark">
       <section className="wt-col wt-books" aria-label="Details">
+        <div className="wt-book">{body}</div>
+      </section>
+    </div>
+  );
+}
+
+// WorkSpecPart is a work tab's spec part (The spec part): the spec panel of
+// the spec whose version its books part draws, editing through the tab's
+// edit session, so Edit makes the page in books editable. A unit with no
+// open spec says so.
+export function WorkSpecPart({ param }: PartProps) {
+  const { q, place, go, pick } = useBooksPlace(param);
+  const edit = useSharedEdit(place?.where.version);
+  let body: ReactNode;
+  if (!place) body = q.isPending ? <Loader m="md" size="sm" /> : null;
+  else if (!place.spec) body = <Text c="dimmed" size="sm" p="md">This work item has no open spec.</Text>;
+  else {
+    const { where } = place;
+    body = (
+      <Suspense fallback={<Loader m="md" size="sm" />}>
+        <BookPane key={pick} project={place.project} spec={where.version === NEXT ? undefined : where.version} book={where.book} page={where.path}
+          hash={where.hash} affectedOnly={place.affectedOnly} part="spec" edit={edit} go={go} />
+      </Suspense>
+    );
+  }
+  return (
+    <div className="jam-look jam-pane work-tab work-dock" data-mantine-color-scheme="dark">
+      <section className="wt-col wt-books wt-spec">
         <div className="wt-book">{body}</div>
       </section>
     </div>

@@ -1,9 +1,10 @@
-import type { ComponentType } from "react";
+import type { ComponentType, ReactNode } from "react";
 import type { DockviewApi } from "dockview-react";
 import { booksPath, conversationPath, sessionPath, statusPath, workPath } from "../paths";
 import { ConversationPart, SessionStatusPart } from "../rail/parts";
 import { ActivityPart, ArtifactsPart, PreviewsPart, ThinkingPart } from "../session/parts";
-import { BooksPart, ItemPart, LogPart, WorkDetailsPart } from "../work/parts";
+import { BooksPart, ItemPart, LogPart, WorkDetailsPart, WorkSpecPart } from "../work/parts";
+import { WorkEditProvider } from "../work/edit";
 import { itemFloat } from "../work/float";
 import { DetailsPart, PagePart, TocPart, useBookName } from "../books/parts";
 import { useConversationHead } from "../conversation/useConversation";
@@ -25,7 +26,7 @@ export const PARTS = [
   "map", "status-lists", "agent-chats",
   "conversation", "session-status", "activity", "thinking", "previews", "artifacts",
   "toc", "page", "details",
-  "item", "log", "books",
+  "item", "log", "books", "spec",
 ] as const;
 export type Part = (typeof PARTS)[number];
 export const isPart = (v: unknown): v is Part => typeof v === "string" && (PARTS as readonly string[]).includes(v);
@@ -58,13 +59,14 @@ export const PART_DEFS: Record<Part, { title: string; component: ComponentType<P
   item: { title: "Item", component: ItemPart },
   log: { title: "Work log", component: LogPart },
   books: { title: "Books", component: BooksPart },
+  spec: { title: "Spec", component: WorkSpecPart },
 };
 
 // Place is where a part goes in its kind's default arrangement: the first
 // part fills the dock; each other goes beside (left, right, below) or with
-// (within) the part named by of, or, when that one isn't laid out, the
-// first part laid out.
-export interface Place { part: Part; of?: Part; direction?: "left" | "right" | "below" | "within"; size?: number }
+// (within) the part named by of, or, when that one isn't laid out, the part
+// named by or, else the first part laid out.
+export interface Place { part: Part; of?: Part; or?: Part; direction?: "left" | "right" | "below" | "within"; size?: number }
 
 // PeekOptions say what a peek's parts depend on: whether its conversation
 // has a session.
@@ -88,10 +90,13 @@ export interface KindDef {
   arrangement: Place[];
   // later is the parts the kind gained after its arrangement was first
   // saved: each part laid out carries them in its params (partParams), and
-  // a saved arrangement whose parts carry none predates them, and takes
-  // them in their default places.
+  // a saved arrangement whose parts don't name one predates it, and takes
+  // it in its default place.
   later?: Part[];
   peek(o: PeekOptions): Part[];
+  // wrap, when the kind has one, is drawn around its tab's (or peek's)
+  // inner dock: what its parts share (a work tab's edit session).
+  wrap?: ComponentType<{ param: string; children: ReactNode }>;
 }
 
 // A session's parts beside its conversation or activity: the session pane's
@@ -163,10 +168,12 @@ export const KIND_DEFS: Record<TabKind, KindDef> = {
       { part: "books", direction: "right", size: 420 },
       { part: "log", of: "item", direction: "below", size: 280 },
       { part: "details", of: "books", direction: "below", size: 220 },
+      { part: "spec", of: "details", or: "books", direction: "below", size: 260 },
     ],
-    later: ["log", "details"],
+    later: ["log", "details", "spec"],
     // The log hides itself in a peek of a unit with no work log (LogPart).
     peek: () => ["item", "log"],
+    wrap: WorkEditProvider,
   },
 };
 
@@ -234,18 +241,24 @@ export function partParams(kind: TabKind): { later?: Part[] } {
   return later ? { later } : {};
 }
 
-// knowsLater is whether a saved arrangement's parts were laid out knowing
-// their kind's later parts.
-export const knowsLater = (panels: Record<string, { params?: unknown }>) =>
-  Object.values(panels).some((p) => Array.isArray((p.params as { later?: unknown } | undefined)?.later));
+// knownLater is the later parts a saved arrangement's parts were laid out
+// knowing: those their params name.
+export function knownLater(panels: Record<string, { params?: unknown }>): Set<string> {
+  const known = new Set<string>();
+  for (const p of Object.values(panels)) {
+    const later = (p.params as { later?: unknown } | undefined)?.later;
+    if (Array.isArray(later)) for (const l of later) if (typeof l === "string") known.add(l);
+  }
+  return known;
+}
 
 // arrange lays out kind's default arrangement in an empty inner dock, with
 // only the parts in only (a peek's) when it's given.
 export function arrange(api: DockviewApi, kind: TabKind, only?: Part[]): void {
   const first = (): string | undefined => api.panels[0]?.id;
-  for (const { part, of, direction, size } of KIND_DEFS[kind].arrangement) {
+  for (const { part, of, or, direction, size } of KIND_DEFS[kind].arrangement) {
     if (only && !only.includes(part)) continue;
-    const ref = (of && api.getPanel(of) ? of : undefined) ?? first();
+    const ref = [of, or].find((p) => p && api.getPanel(p)) ?? first();
     const sizing = size === undefined ? {} : direction === "below" ? { initialHeight: size } : { initialWidth: size };
     api.addPanel({
       id: part, component: part, title: PART_DEFS[part].title, params: partParams(kind),

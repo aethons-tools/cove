@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -10,7 +10,7 @@ import { server } from "../test/server";
 import { boot } from "../test/render";
 import { BootContext } from "../BootContext";
 import { theme } from "../theme";
-import type { Conversation, WorkUnit } from "../api/types";
+import type { BookRequestEdit, Conversation, WorkUnit } from "../api/types";
 import { treeView } from "../books/tree/fixtures";
 import { serveTree } from "../books/tree/serve";
 import { Stage, StageProvider, useStage, type StageValue } from "../dock/Stage";
@@ -322,6 +322,62 @@ describe("a work tab's books part", () => {
     expect(await within(books("COV-1")).findByText("The start.")).toBeInTheDocument();
     await userEvent.setup().selectOptions(within(books("COV-1")).getByRole("combobox", { name: "Book" }), "help");
     expect(await within(books("COV-1")).findByText("None of these pages are in this book.")).toBeInTheDocument();
+  });
+});
+
+// specOf is the spec part of the work tab of key, and specPanelIn the spec
+// panel in el.
+const specOf = (key: string) => {
+  const el = panel(`work:${key}`).querySelector<HTMLElement>("section.wt-spec");
+  if (!el) throw new Error(`no spec part in work:${key}`);
+  return el;
+};
+const specPanelIn = (el: HTMLElement) => within(el).queryByRole("complementary", { name: "Spec" });
+
+describe("a work tab's spec part", () => {
+  it("draws the spec panel, which the books part leaves out while the spec part is open, and draws again once it's closed", async () => {
+    serve();
+    mount();
+    await openWork("COV-1");
+    await waitFor(() => expect(specPanelIn(specOf("COV-1"))).toBeInTheDocument());
+    expect(await within(books("COV-1")).findByText("New words.")).toBeInTheDocument();
+    expect(specPanelIn(books("COV-1"))).toBeNull();
+
+    // The spec part's tab's ×, in the inner dock.
+    const tab = [...panel("work:COV-1").querySelectorAll<HTMLElement>(".dv-tab")].find((t) => t.querySelector(".dv-default-tab-content")?.textContent === "Spec");
+    fireEvent.click(tab!.querySelector(".dv-default-tab-action")!);
+    await waitFor(() => expect(panel("work:COV-1").querySelector("section.wt-spec")).toBeNull());
+    await waitFor(() => expect(specPanelIn(books("COV-1"))).toBeInTheDocument());
+  });
+
+  it("edits the page in the books part with Edit, and saves it with Save", async () => {
+    serve();
+    const { posted } = serveTree();
+    const user = userEvent.setup();
+    mount();
+    await openWork("COV-1");
+    await user.click(await within(specOf("COV-1")).findByRole("button", { name: "Edit" }));
+    // The editor is in the books part, its spec panel still in the spec part.
+    await waitFor(() => expect(books("COV-1").querySelector(".book-editor-doc .ProseMirror")).toBeInTheDocument());
+    expect(specPanelIn(books("COV-1"))).toBeNull();
+    const cell = [...books("COV-1").querySelectorAll(".book-editor-doc td")].find((c) => c.textContent === "two")!;
+    (books("COV-1").querySelector(".book-editor-doc .ProseMirror") as HTMLElement).focus();
+    window.getSelection()!.setBaseAndExtent(cell.firstChild!, 0, cell.firstChild!, 0);
+    act(() => { document.dispatchEvent(new Event("selectionchange")); });
+    await user.click(within(books("COV-1")).getByRole("button", { name: "Add row after" }));
+    const save = await waitFor(() => { const b = within(specOf("COV-1")).getByRole("button", { name: "Save" }); expect(b).toBeEnabled(); return b; });
+    await user.click(save);
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]!.path).toBe("/COV-1/edit");
+    expect((posted[0]!.body as BookRequestEdit).pages![0]).toMatchObject({ id: "p2", book: "help" });
+    await waitFor(() => expect(books("COV-1").querySelector(".book-editor-doc")).toBeNull());
+  });
+
+  it("says so for a unit with no open spec", async () => {
+    serve({ "COV-1": unit("COV-1", { spec: undefined }) });
+    mount();
+    await openWork("COV-1");
+    expect(await within(specOf("COV-1")).findByText("This work item has no open spec.")).toBeInTheDocument();
   });
 });
 

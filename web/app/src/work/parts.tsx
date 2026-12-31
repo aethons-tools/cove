@@ -11,6 +11,7 @@ const Item = lazy(() => parts().then((m) => ({ default: m.ItemPart })));
 const Books = lazy(() => parts().then((m) => ({ default: m.BooksPart })));
 const Log = lazy(() => parts().then((m) => ({ default: m.LogPart })));
 const Details = lazy(() => parts().then((m) => ({ default: m.WorkDetailsPart })));
+const Spec = lazy(() => parts().then((m) => ({ default: m.WorkSpecPart })));
 
 export function ItemPart(props: PartProps) {
   return <Suspense fallback={<Loader m="md" size="sm" />}><Item {...props} /></Suspense>;
@@ -26,4 +27,8 @@ export function LogPart(props: PartProps) {
 
 export function WorkDetailsPart(props: PartProps) {
   return <Suspense fallback={<Loader m="md" size="sm" />}><Details {...props} /></Suspense>;
+}
+
+export function WorkSpecPart(props: PartProps) {
+  return <Suspense fallback={<Loader m="md" size="sm" />}><Spec {...props} /></Suspense>;
 }
