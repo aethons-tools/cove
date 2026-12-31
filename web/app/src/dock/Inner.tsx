@@ -46,9 +46,12 @@ export function Inner({ kind, param, peek = false, session = false, onReady }: I
     const fits = ids.length > 0 && ids.every((id) => (parts as string[]).includes(id));
     const stood = restoreFrom(api, fits ? saved : null, (a) => arrange(a, kind, peek ? parts : undefined));
     // An arrangement saved before the kind gained parts takes them in their
-    // default places.
+    // default places, and its parts then know them, so closing them sticks.
     const later = KIND_DEFS[kind].later ?? [];
-    if (stood && later.length && !knowsLater(saved?.panels ?? {})) arrange(api, kind, later.filter((p) => !api.getPanel(p)));
+    if (stood && later.length && !knowsLater(saved?.panels ?? {})) {
+      for (const p of api.panels) p.api.updateParameters(partParams(kind));
+      arrange(api, kind, later.filter((p) => !api.getPanel(p)));
+    }
     const save = kindSaver(kind, () => api.toJSON(), peek);
     const sub = api.onDidLayoutChange(() => save.schedule());
     detach.current = () => { sub.dispose(); save.flush(); };

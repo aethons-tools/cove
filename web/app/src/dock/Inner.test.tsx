@@ -161,6 +161,32 @@ describe("Inner", () => {
     expect(ids()).toEqual(["books", "item"]);
   });
 
+  it("keeps the log and the details closed once the person closed both in an arrangement saved before them", async () => {
+    const first = mount({ kind: "work", param: "COV-1" });
+    await waitFor(() => expect(api).toBeDefined());
+    act(() => api.getPanel("log")!.api.close());
+    act(() => api.getPanel("details")!.api.close());
+    await waitFor(() => expect(Object.keys(JSON.parse(localStorage.getItem(kindLayoutKey("work")) ?? "{}").layout?.panels ?? {}).sort()).toEqual(["books", "item"]), { timeout: 2000 });
+    first.unmount();
+    // Saved before the log and the details: its parts' params name neither.
+    const old = JSON.parse(localStorage.getItem(kindLayoutKey("work"))!) as { layout: { panels: Record<string, { params?: unknown }> } };
+    for (const p of Object.values(old.layout.panels)) p.params = {};
+    saveAt(kindLayoutKey("work"), old.layout as never);
+
+    // Restored, it takes them; the person closes both, and they stay closed.
+    const second = mount({ kind: "work", param: "COV-2" });
+    await waitFor(() => expect(api.getPanel("log")).toBeDefined());
+    expect(ids()).toEqual(["books", "details", "item", "log"]);
+    act(() => api.getPanel("log")!.api.close());
+    act(() => api.getPanel("details")!.api.close());
+    await waitFor(() => expect(Object.keys(JSON.parse(localStorage.getItem(kindLayoutKey("work")) ?? "{}").layout?.panels ?? {}).sort()).toEqual(["books", "item"]), { timeout: 2000 });
+    second.unmount();
+
+    mount({ kind: "work", param: "COV-3" });
+    await waitFor(() => expect(api.getPanel("item")).toBeDefined());
+    expect(ids()).toEqual(["books", "item"]);
+  });
+
   it("keeps the log closed in a saved work arrangement that has the details", async () => {
     const first = mount({ kind: "work", param: "COV-1" });
     await waitFor(() => expect(api).toBeDefined());
