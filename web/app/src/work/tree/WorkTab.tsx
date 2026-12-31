@@ -123,7 +123,7 @@ export default function WorkTab() {
 // Frame is the tab's box: the page under the title bar, in the panes' look.
 function Frame({ narrow, children }: { narrow?: boolean; children: ReactNode }) {
   return (
-    <div className={narrow ? "jam-look jam-pane work-tab narrow" : "jam-look jam-pane work-tab"} data-mantine-color-scheme="dark"
+    <div className={narrow ? "jam-look jam-pane work-tab narrow" : "jam-look jam-pane work-tab"}
       style={{ height: "calc(100dvh - var(--app-shell-header-height, 0px) - 2 * var(--app-shell-padding, 0px))" }}>
       {children}
     </div>

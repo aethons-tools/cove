@@ -286,7 +286,7 @@ function WorkList({ projects, opener }: { projects?: string[]; opener: Opener })
     opener.tab("work", u.key);
   }, [client, opener]);
   return (
-    <div className="jam-look jam-pane work-tab work-dock" data-mantine-color-scheme="dark" style={{ flex: 1, minHeight: 0 }}>
+    <div className="jam-look jam-pane work-tab work-dock" style={{ flex: 1, minHeight: 0 }}>
       <div className="wt-col wt-list">
         <WorkTree projects={projects} onOpen={(key, how) => opener[how]("work", key)} onCreated={onCreated} />
       </div>

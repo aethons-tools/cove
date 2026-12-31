@@ -2,9 +2,9 @@
    look of the panes (panes/look.css). */
 .work-tab { display: flex; height: 100%; min-height: 0; }
 .work-tab > .wt-col { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.work-tab > .wt-list { flex: none; width: 320px; border-right: 1px solid #000; background: var(--sv-panel); }
+.work-tab > .wt-list { flex: none; width: 320px; border-right: 1px solid var(--edge); background: var(--panel); }
 .work-tab > .wt-item { flex: 1; }
-.work-tab > .wt-books { flex: 1; border-left: 1px solid #000; }
+.work-tab > .wt-books { flex: 1; border-left: 1px solid var(--edge); }
 .work-tab > .wt-books.folded { flex: none; width: auto; }
 .work-tab.narrow { flex-direction: column; }
 .work-tab.narrow > .wt-col { flex: 1; width: auto; border: 0; }
@@ -18,19 +18,19 @@
 .wt .wt-picks { display: flex; gap: 8px; }
 .wt .wt-picks > * { flex: 1; }
 .wt .wt-body { flex: 1; min-height: 0; overflow: auto; }
-.wt .wt-foot { flex: none; padding: 8px 12px; border-top: 1px solid #000; }
+.wt .wt-foot { flex: none; padding: 8px 12px; border-top: 1px solid var(--edge); }
 .wt .wt-hdr { margin: 0; padding: 8px 6px 2px; }
 .wt .wt-hdr button { all: unset; cursor: pointer; display: flex; align-items: center; gap: 6px; width: 100%; font: inherit; color: inherit; text-transform: inherit; }
 .wt .wt-hdr button:disabled { cursor: default; }
-.wt .wt-hdr button:focus-visible { outline: 2px solid #5aa9ff; }
+.wt .wt-hdr button:focus-visible { outline: 2px solid var(--focus); }
 .wt .wt-hdr .dot { width: 8px; height: 8px; }
 .wt .wt-caret { width: 10px; }
 .wt .wt-count { margin-left: auto; padding-right: 6px; }
 .wt .wt-rows { list-style: none; margin: 0; padding: 0; }
 .wt .wt-rows .wt-rows { padding-left: 16px; }
 .wt .row.wt-row { padding-left: 12px; align-items: center; color: inherit; text-decoration: none; }
-.wt .row.wt-row.on { background: var(--sv-panel2); box-shadow: inset 3px 0 0 #5aa9ff; }
+.wt .row.wt-row.on { background: var(--raised); box-shadow: inset 3px 0 0 var(--accent); }
 .wt .row.wt-row .dot { width: 8px; height: 8px; }
 .wt .row.wt-row .id { width: auto; min-width: 62px; }
-.wt .wt-needs { background: #ff9f43; }
-.wt .wt-unread { flex: none; font-size: 11px; min-width: 18px; padding: 0 5px; border-radius: 9px; background: #5aa9ff; color: #0b1320; text-align: center; }
+.wt .wt-needs { background: var(--st-waiting); }
+.wt .wt-unread { flex: none; font-size: 11px; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: var(--on-accent); text-align: center; }

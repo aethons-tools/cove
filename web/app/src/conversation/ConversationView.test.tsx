@@ -73,7 +73,7 @@ describe("the conversation view", () => {
   });
 
   it("borders a session's bubbles and the composer in the session's color", async () => {
-    serve(conv({ session: "ses_1", color: "#aa3f4e", messages: [msg(1, { color: "#aa3f4e" }), msg(2, { mine: true, raw: "mine", body: "<p>mine</p>" })] }));
+    serve(conv({ session: "ses_1", color: "rgb(170 63 78)", messages: [msg(1, { color: "rgb(170 63 78)" }), msg(2, { mine: true, raw: "mine", body: "<p>mine</p>" })] }));
     const { container } = renderApp(boot, "/app/user/c/chn_a");
     await screen.findByText("m1");
     const bubble = (seq: number) => container.querySelector(`[data-seq="${seq}"]`) as HTMLElement;
@@ -83,12 +83,12 @@ describe("the conversation view", () => {
   });
 
   it("shows a message the session's assistant sent lighter, with a ✻ after its time", async () => {
-    serve(conv({ session: "ses_1", color: "#aa3f4e", messages: [msg(1, { color: "#aa3f4e", from: "j.editor" }), msg(2, { color: "#aa3f4e", from: "j.editor", by: "assistant" })] }));
+    serve(conv({ session: "ses_1", color: "rgb(170 63 78)", messages: [msg(1, { color: "rgb(170 63 78)", from: "j.editor" }), msg(2, { color: "rgb(170 63 78)", from: "j.editor", by: "assistant" })] }));
     const { container } = renderApp(boot, "/app/user/c/chn_a");
     await screen.findByText("m2");
     const bubble = (seq: number) => container.querySelector(`[data-seq="${seq}"]`) as HTMLElement;
     expect(bubble(1).style.borderLeft).toBe("3px solid rgb(170, 63, 78)");
-    expect(bubble(2).style.borderLeft).toBe("3px solid color-mix(in srgb, rgb(170, 63, 78) 45%, transparent 55%)");
+    expect(bubble(2).style.borderLeft).toBe("3px solid color-mix(in srgb, rgb(170 63 78) 45%, transparent 55%)");
     expect(within(bubble(1)).queryByRole("img", { name: /assistant/ })).toBeNull();
     const mark = within(bubble(2)).getByRole("img", { name: "Sent by j.editor's assistant" });
     expect(mark).toHaveTextContent("✻");

@@ -6,7 +6,7 @@ import { Problem } from "../../Problem";
 import { NothingInScope } from "../../scope/NothingInScope";
 import { NewItem } from "../NewItem";
 import { useSaveTreePrefs, useTreePrefs, useWorkTree, workTabPath } from "./api";
-import { CLOSED, groups, GROUPINGS, isGrouping, isSorting, placeColor, placeOf, SORTINGS, type Group, type Grouping, type Node } from "./model";
+import { CLOSED, groups, GROUPINGS, isGrouping, isSorting, placeColor, placeOf, placeText, SORTINGS, type Group, type Grouping, type Node } from "./model";
 import "./tree.css";
 import { FoldedIcon, UnfoldedIcon } from "../../icons";
 
@@ -153,7 +153,7 @@ function Row({ row, selected, search, onOpen }: { row: WorkTreeRow; selected: bo
       <span className="t">
         {row.title}
         {(place === "blocked" || place === "waiting") && !!row.waitsOn?.length &&
-          <span className="why" style={{ color: placeColor(place) }}>waits on {row.waitsOn.join(", ")}</span>}
+          <span className="why" style={{ color: placeText(place) }}>waits on {row.waitsOn.join(", ")}</span>}
       </span>
       {row.needsYou && <span className="dot wt-needs" role="img" aria-label="Needs you" />}
       {row.unread > 0 && <span className="wt-unread" aria-label={`${row.unread} unread`}>{row.unread}</span>}

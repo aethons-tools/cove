@@ -263,7 +263,7 @@ const ops: Conversation = {
   callIn: [{ to: "user:usr_3", label: "carol", kind: "person", project: "" }, { to: "user:usr_4", label: "dan", kind: "person", project: "" }],
   messages: [
     msg({ seq: 81, from: "bob", time: "2026-11-10T09:12:00Z", body: "<p>Release 1.14 is tagged. Can someone check the deploy log before we announce it?</p>", raw: "Release 1.14 is tagged. Can someone check the deploy log before we announce it?" }),
-    msg({ seq: 83, from: "coder", color: "#2f9e44", time: "2026-11-10T09:20:00Z",
+    msg({ seq: 83, from: "coder", color: "rgb(47 158 68)", time: "2026-11-10T09:20:00Z",
       body: "<p>The deploy finished. One warning, from the cache warm-up:</p><pre><code>WARN cache: 3 keys missed on warm-up\n</code></pre>",
       raw: "The deploy finished. One warning, from the cache warm-up:\n\n```\nWARN cache: 3 keys missed on warm-up\n```",
       files: [{ id: "blb_deploylog", name: "deploy-1.14.log", size: "48 KB", image: false }] }),
@@ -298,11 +298,11 @@ const acme40: Conversation = {
   ...ops, channelId: "chn_acme40dm", label: "acme-40", kind: "dm", project: "", sendTo: "", finished: "ended", lastSeq: 50,
   canJoin: false, canLeave: false, callIn: [],
   messages: [
-    msg({ seq: 44, from: "acme-40", color: "#1971c2", time: "2026-11-11T14:02:00Z",
+    msg({ seq: 44, from: "acme-40", color: "rgb(25 113 194)", time: "2026-11-11T14:02:00Z",
       body: "<p>The login page redirects to itself when the session cookie has expired. Clearing it before the redirect fixes the loop.</p>",
       raw: "The login page redirects to itself when the session cookie has expired. Clearing it before the redirect fixes the loop." }),
     msg({ seq: 47, from: "alice", mine: true, time: "2026-11-11T14:40:00Z", body: "<p>Is the login fix ready for review?</p>", raw: "Is the login fix ready for review?" }),
-    msg({ seq: 50, from: "acme-40", color: "#1971c2", time: "2026-11-11T15:20:00Z", body: "<p>Yes: #318 is open and green, with a test for the expired cookie.</p>", raw: "Yes: #318 is open and green, with a test for the expired cookie." }),
+    msg({ seq: 50, from: "acme-40", color: "rgb(25 113 194)", time: "2026-11-11T15:20:00Z", body: "<p>Yes: #318 is open and green, with a test for the expired cookie.</p>", raw: "Yes: #318 is open and green, with a test for the expired cookie." }),
   ],
 };
 const recipients = {
@@ -399,7 +399,7 @@ const goTools = kit({
 // acme, at work on the 1.14 release notes, with its header and each tab of
 // its pane.
 const helperId = "ses_helper";
-const helperColor = "#1c7ed6";
+const helperColor = "rgb(28 126 214)";
 const helperConv: Conversation = {
   ...ops, channelId: "chn_helper", label: "helper", kind: "dm", sendTo: "chn_helper", lastSeq: 88,
   canJoin: false, canLeave: false, callIn: [], session: helperId, color: helperColor,
@@ -524,7 +524,7 @@ const askMerge = ask({ id: "ask_merge", question: "Merge PR #212 into main?", ve
   options: [{ id: "merge", label: "Merge", detail: "CI is green; squash and merge" }, { id: "wait", label: "Wait", detail: "Leave it open for review" }] });
 const askStaging = ask({ id: "ask_staging", question: "Deploy the fix to staging tonight?", canAnswer: false, for: "bob",
   options: [{ id: "yes", label: "Yes" }, { id: "no", label: "No" }] });
-const spiderSays = (seq: number, time: string, text: string) => msg({ seq, from: "spider", color: "#e8590c", time, body: `<p>${text}</p>`, raw: text });
+const spiderSays = (seq: number, time: string, text: string) => msg({ seq, from: "spider", color: "rgb(232 89 12)", time, body: `<p>${text}</p>`, raw: text });
 const acme42: Conversation = {
   ...ops, channelId: "chn_acme42", label: "ACME-42", kind: "work", needsYou: true, sendTo: "chn_acme42", lastSeq: 90,
   canJoin: false, canLeave: true, callIn: [], openAsks: [askMerge, askStaging],
@@ -544,7 +544,7 @@ const acme42: Conversation = {
 
 // A unit of work's page (ROOT/concepts/work): ACME-51, worked by acme-51
 // after acme-51-a ended, with a closed pull request and an open one.
-const acme51Says = (seq: number, time: string, text: string) => msg({ seq, from: "acme-51", color: "#1971c2", time, body: `<p>${text}</p>`, raw: text });
+const acme51Says = (seq: number, time: string, text: string) => msg({ seq, from: "acme-51", color: "rgb(25 113 194)", time, body: `<p>${text}</p>`, raw: text });
 const acme51Log: Conversation = {
   ...ops, channelId: "chn_acme51", label: "ACME-51", kind: "work", sendTo: "chn_acme51", lastSeq: 30, callIn: [],
   messages: [
@@ -600,8 +600,8 @@ const acme60: WorkUnit = {
 const acme60Log: Conversation = {
   ...acme51Log, channelId: "chn_acme60", label: acmeSpec, sendTo: "chn_acme60", lastSeq: 12,
   messages: [
-    msg({ seq: 10, from: "acme-60", color: "#1971c2", time: "2026-11-12T09:20:00Z", body: "<p>Read the spec. Starting with the marks for added blocks.</p>", raw: "Read the spec. Starting with the marks for added blocks." }),
-    msg({ seq: 12, from: "acme-60", color: "#1971c2", time: "2026-11-12T11:40:00Z", body: "<p>Opened #231. Moving to in review once CI is green.</p>", raw: "Opened #231. Moving to in review once CI is green." }),
+    msg({ seq: 10, from: "acme-60", color: "rgb(25 113 194)", time: "2026-11-12T09:20:00Z", body: "<p>Read the spec. Starting with the marks for added blocks.</p>", raw: "Read the spec. Starting with the marks for added blocks." }),
+    msg({ seq: 12, from: "acme-60", color: "rgb(25 113 194)", time: "2026-11-12T11:40:00Z", body: "<p>Opened #231. Moving to in review once CI is green.</p>", raw: "Opened #231. Moving to in review once CI is green." }),
   ],
 };
 const acmeBooks = { ...treeShotView, project: "acme", requests: treeShotView.requests.map((r) => ({ ...r, id: acmeSpec })) };
@@ -616,9 +616,9 @@ const bobCoder: Conversation = {
   ...ops, channelId: "chn_bobcoder", label: "bob, coder", kind: "group", sendTo: "chn_bobcoder", lastSeq: 80,
   canJoin: false, canLeave: false, callIn: [], newBoard: true,
   messages: [
-    msg({ seq: 76, from: "coder", color: "#2f9e44", time: "2026-11-12T11:20:00Z", body: "<p>I drew the release steps from the ops thread. Please check the order.</p>",
+    msg({ seq: 76, from: "coder", color: "rgb(47 158 68)", time: "2026-11-12T11:20:00Z", body: "<p>I drew the release steps from the ops thread. Please check the order.</p>",
       raw: "I drew the release steps from the ops thread. Please check the order." }),
-    msg({ seq: 77, from: "coder", color: "#2f9e44", time: "2026-11-12T11:20:00Z", card: "board", board: { id: "brd_release", title: "Release 1.14" } }),
+    msg({ seq: 77, from: "coder", color: "rgb(47 158 68)", time: "2026-11-12T11:20:00Z", card: "board", board: { id: "brd_release", title: "Release 1.14" } }),
     msg({ seq: 80, from: "alice", mine: true, time: "2026-11-12T11:31:00Z", body: "<p>Looks right. I added a note on the board.</p>", raw: "Looks right. I added a note on the board." }),
   ],
 };
@@ -628,13 +628,13 @@ const coderDM: Conversation = {
   ...ops, channelId: "chn_coderdm", label: "coder", kind: "dm", sendTo: "chn_coderdm", lastSeq: 94,
   canJoin: false, canLeave: false, callIn: [], sessions: [{ label: "coder", text: "is waiting", tool: "", class: "" }],
   messages: [
-    msg({ seq: 92, from: "coder", color: "#2f9e44", time: "2026-11-12T15:12:00Z",
+    msg({ seq: 92, from: "coder", color: "rgb(47 158 68)", time: "2026-11-12T15:12:00Z",
       body: "<p>The fix is up as <a href=\"https://github.com/acme/app/pull/63\">#63</a>. It closes <a href=\"https://linear.app/acme/issue/ACME-42\">ACME-42</a>; the retry sits in "
         + "<a href=\"https://github.com/acme/app/blob/main/internal/login/retry.go#L88\"><code>internal/login/retry.go:88</code></a>. "
         + "<a href=\"/app/user/c/chn_reviewerdm\">reviewer</a> has the history.</p>",
       raw: "The fix is up as #63. It closes ACME-42; the retry sits in `internal/login/retry.go:88`. reviewer has the history." }),
     msg({ seq: 93, from: "alice", mine: true, time: "2026-11-12T15:14:00Z", body: "<p>Thanks, I'll look tonight.</p>", raw: "Thanks, I'll look tonight." }),
-    msg({ seq: 94, from: "coder", color: "#2f9e44", by: "assistant", time: "2026-11-12T15:14:00Z", plain: true,
+    msg({ seq: 94, from: "coder", color: "rgb(47 158 68)", by: "assistant", time: "2026-11-12T15:14:00Z", plain: true,
       body: "Thanks! It'll be here when you're ready.", raw: "Thanks! It'll be here when you're ready." }),
   ],
 };

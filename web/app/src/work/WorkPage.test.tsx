@@ -131,7 +131,7 @@ describe("a unit of work's page", () => {
     // Its status, in its status's color on the status view, and its state.
     expect(within(head).getAllByText("in review")).toHaveLength(2);
     expect(within(head).getByTitle("Its reported state")).toHaveTextContent("in review");
-    expect(within(head).getAllByText("in review")[0]!.querySelector(".dot")).toHaveStyle({ background: "#3fd1c7" });
+    expect(within(head).getAllByText("in review")[0]!.querySelector<HTMLElement>(".dot")!.style.background).toBe("var(--st-review)");
     // The log's membership controls stay on the page.
     expect(within(head).getByRole("button", { name: "Join" })).toBeInTheDocument();
   });

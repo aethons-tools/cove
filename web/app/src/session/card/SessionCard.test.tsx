@@ -22,7 +22,7 @@ describe("SessionCard", () => {
   });
 
   it("borders the card in the session's color; the icon is a grey robot, the context bar beside it", () => {
-    const { container } = show(card({ color: "#aa3f4e", context: { used: 50_000, window: 200_000 } }));
+    const { container } = show(card({ color: "rgb(170 63 78)", context: { used: 50_000, window: 200_000 } }));
     expect((container.querySelector(".sc") as HTMLElement).style.borderLeftColor).toBe("rgb(170, 63, 78)");
     const icon = container.querySelector(".sc-icon") as HTMLElement;
     expect(icon.getAttribute("style")).toBeNull();
