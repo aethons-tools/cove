@@ -8,6 +8,7 @@ import { NewItem } from "../NewItem";
 import { useSaveTreePrefs, useTreePrefs, useWorkTree, workTabPath } from "./api";
 import { CLOSED, groups, GROUPINGS, isGrouping, isSorting, placeColor, placeOf, SORTINGS, type Group, type Grouping, type Node } from "./model";
 import "./tree.css";
+import { FoldedIcon, UnfoldedIcon } from "../../icons";
 
 // FOLDS is where the browser keeps which groups are folded, by grouping and
 // group; a group it has no word on starts folded as the map's lists do: Done,
@@ -76,7 +77,7 @@ export function WorkTree({ projects, selected, search = "", onOpen, onCreated }:
             <section key={g.id} aria-label={g.label} className="wt-group">
               <h3 className="hdr wt-hdr">
                 <button type="button" aria-expanded={open} onClick={() => fold(g)} disabled={searching}>
-                  <span aria-hidden className="wt-caret">{open ? "▾" : "▸"}</span>
+                  {open ? <UnfoldedIcon className="wt-caret" /> : <FoldedIcon className="wt-caret" />}
                   {prefs.group === "state" && <span className="dot" style={{ background: placeColor(g.id) }} aria-hidden />}
                   {g.label}
                   {(!g.closed || wantClosed) && <span className="wt-count">{g.count}</span>}

@@ -6,6 +6,7 @@ import { useRail } from "../rail/useRail";
 import { needsOutside, OPEN_SCOPE_PICKER, scopeLabel } from "../scope/scope";
 import { useSaveScope, useScope } from "../scope/useScope";
 import "../rail/rail.css";
+import { DropdownIcon } from "../icons";
 
 // ScopePicker is the scope picker in the Jam app's title bar and at the top
 // of VS Code's rail
@@ -41,7 +42,7 @@ export function ScopePicker() {
   return (
     <Popover opened={opened} onChange={setOpened} position="bottom-start" width={240} shadow="md">
       <Popover.Target>
-        <Button variant="default" size="xs" onClick={() => setOpened((o) => !o)} rightSection={<span aria-hidden="true">▾</span>} aria-haspopup="dialog" aria-expanded={opened}>
+        <Button variant="default" size="xs" onClick={() => setOpened((o) => !o)} rightSection={<DropdownIcon />} aria-haspopup="dialog" aria-expanded={opened}>
           <Text span size="sm" truncate maw={220}>{scopeLabel(scope)}</Text>
           {needs.size > 0 && <span className="rail-needs" style={{ marginLeft: 6 }} role="img" title="Something outside your scope needs you" aria-label="Something outside your scope needs you">●</span>}
         </Button>

@@ -1,10 +1,11 @@
-import { ActionIcon, Group, Text } from "@mantine/core";
+import { ActionIcon, Group, Text, Tooltip } from "@mantine/core";
 import { useRef, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { SessionHeader } from "./SessionHeader";
 import { useSessionHead } from "./useSession";
 import { usePaneLayout } from "./usePaneLayout";
 import { clampSize, KEY_STEP, MIN_MAIN, MIN_PANE, TAB_LABEL, type PaneTab } from "./layout";
 import { PaneBody } from "./PaneTabs";
+import { CloseIcon } from "../icons";
 
 const GROW: Record<string, number> = { ArrowLeft: 1, ArrowUp: 1, ArrowRight: -1, ArrowDown: -1 };
 const border = "1px solid var(--mantine-color-default-border)";
@@ -95,7 +96,7 @@ export function SessionView({ id, linked, onAsk, header, children, withPane = tr
                 <Text fw={700} size="sm">{TAB_LABEL[tab]}</Text>
                 <span style={{ flex: 1 }} />
                 {!pane.narrow && <ActionIcon variant="subtle" size="sm" title="Move the pane right or below" aria-label="Move the pane right or below" onClick={pane.flip}>⇄</ActionIcon>}
-                <ActionIcon variant="subtle" size="sm" aria-label="Close the pane" onClick={pane.close}>×</ActionIcon>
+                <Tooltip label="Close the pane"><ActionIcon variant="subtle" size="sm" aria-label="Close the pane" onClick={pane.close}><CloseIcon size={20} /></ActionIcon></Tooltip>
               </Group>
               <PaneBox id="session-pane-body" sid={h!.id} tab={tab} busy={h!.state.class === "busy"} onAsk={onAsk} />
             </aside>
