@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { setLiveSource, sharedLive, useLiveChanged, useLiveEvents } from "./useLiveEvents";
+import { LIVE_GAP, setLiveSource, sharedLive, useLiveChanged, useLiveEvents } from "./useLiveEvents";
 
 class FakeEventSource {
   static last: FakeEventSource | undefined;
@@ -22,10 +22,13 @@ function mount() {
   return { spy, ...r };
 }
 
-afterEach(() => { setLiveSource(); vi.unstubAllGlobals(); FakeEventSource.last = undefined; });
+afterEach(() => { setLiveSource(); vi.unstubAllGlobals(); vi.useRealTimers(); FakeEventSource.last = undefined; });
+// gap lets the refetch gap pass, so the next signal's round starts at once.
+const gap = () => vi.advanceTimersByTime(LIVE_GAP);
 
 describe("useLiveEvents", () => {
   it("maps changed and presence to invalidations, and closes on unmount", () => {
+    vi.useFakeTimers();
     vi.stubGlobal("EventSource", FakeEventSource);
     const { spy, unmount } = mount();
     const es = FakeEventSource.last!;
@@ -33,6 +36,7 @@ describe("useLiveEvents", () => {
     es.emit("changed");
     expect(spy.mock.calls.map((c) => c[0]?.queryKey)).toEqual([["rail"], ["conversation"], ["presence"], ["session"], ["work"], ["status"], ["scope"]]);
     spy.mockClear();
+    gap();
     es.emit("presence");
     expect(spy.mock.calls.map((c) => c[0]?.queryKey)).toEqual([["rail"], ["presence"], ["session"]]);
     unmount();
@@ -82,7 +86,42 @@ describe("useLiveEvents", () => {
     expect(got).toEqual(["brd_1"]);
   });
 
+  it("folds a burst of signals into one round per gap: the first at once, the rest at the gap's end", () => {
+    vi.useFakeTimers();
+    let emit: (e: string, d: string) => void = () => {};
+    setLiveSource((on) => { emit = on; return () => {}; });
+    const { spy, unmount } = mount();
+    const keys = () => spy.mock.calls.map((c) => c[0]?.queryKey);
+    emit("presence", "");
+    expect(keys()).toEqual([["rail"], ["presence"], ["session"]]);
+    spy.mockClear();
+    for (let i = 0; i < 8; i++) emit("presence", "");
+    emit("changed", "");
+    expect(spy).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(LIVE_GAP);
+    // One round: changed's (every session query covers a status change's).
+    expect(keys()).toEqual([["rail"], ["presence"], ["conversation"], ["session"], ["work"], ["status"], ["scope"]]);
+    expect(spy.mock.calls[3]![0]!.predicate).toBeUndefined();
+    spy.mockClear();
+    emit("presence", "");
+    unmount();
+    vi.advanceTimersByTime(LIVE_GAP);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("a hidden tab marks the queries stale and refetches none (they refetch when it is shown)", () => {
+    let emit: (e: string, d: string) => void = () => {};
+    setLiveSource((on) => { emit = on; return () => {}; });
+    const { spy } = mount();
+    const hidden = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    emit("changed", "");
+    hidden.mockRestore();
+    expect(spy.mock.calls.length).toBeGreaterThan(0);
+    expect(spy.mock.calls.every((c) => c[0]?.refetchType === "none")).toBe(true);
+  });
+
   it("a custom source drives the same invalidations", () => {
+    vi.useFakeTimers();
     let emit: (e: string, d: string) => void = () => {};
     const unsub = vi.fn();
     setLiveSource((on) => { emit = on; return unsub; });
@@ -94,9 +133,11 @@ describe("useLiveEvents", () => {
     emit("changed", "");
     expect(keys()).toEqual(changedSet);
     spy.mockClear();
+    gap();
     emit("presence", "");
     expect(keys()).toEqual([["rail"], ["presence"], ["session"]]);
     spy.mockClear();
+    gap();
     emit("open", "");
     expect(keys()).toEqual([...changedSet, ["books"]]);
     const got: string[] = [];
