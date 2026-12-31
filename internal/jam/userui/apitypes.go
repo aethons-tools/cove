@@ -1345,6 +1345,13 @@ type WorkTreeRow struct {
 	Priority int      `json:"priority"`
 	Lane     string   `json:"lane"`
 	Parent   *WorkRef `json:"parent,omitempty"` // as WorkUnit.Parent
+	// MapStatus is where the status view puts the unit's ticket (done,
+	// review, progress, ready, waiting, blocked, or plan), as StatusTicket's
+	// Status; "" for a canceled unit, or one its project's board doesn't list.
+	MapStatus string `json:"mapStatus,omitempty"`
+	// WaitsOn is what it waits on, as StatusTicket's; empty unless MapStatus
+	// is blocked or waiting.
+	WaitsOn []string `json:"waitsOn,omitempty"`
 	// Changed is the time of the unit's last event.
 	Changed time.Time `json:"changed"`
 	// Spec is the unit's spec; nil when it has none.

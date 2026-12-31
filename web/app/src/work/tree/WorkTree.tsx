@@ -2,16 +2,16 @@ import { Loader, Select, TextInput } from "@mantine/core";
 import { useState, type MouseEvent } from "react";
 import { Link } from "react-router";
 import type { WorkTreeRow, WorkUnit } from "../../api/types";
-import { statusColor } from "../../panes/look";
 import { Problem } from "../../Problem";
 import { NothingInScope } from "../../scope/NothingInScope";
 import { NewItem } from "../NewItem";
 import { useSaveTreePrefs, useTreePrefs, useWorkTree, workTabPath } from "./api";
-import { CLOSED, groups, GROUPINGS, isGrouping, isSorting, SORTINGS, type Group, type Grouping, type Node } from "./model";
+import { CLOSED, groups, GROUPINGS, isGrouping, isSorting, placeColor, placeOf, SORTINGS, type Group, type Grouping, type Node } from "./model";
 import "./tree.css";
 
 // FOLDS is where the browser keeps which groups are folded, by grouping and
-// group; a group it has no word on starts folded when it's Done or Canceled.
+// group; a group it has no word on starts folded as the map's lists do: Done,
+// Needs planning, and Canceled.
 const FOLDS = "jam-work-folds";
 
 function storedFolds(): Record<string, boolean> {
@@ -27,13 +27,14 @@ const foldKey = (group: Grouping, id: string) => `${group}:${id}`;
 
 // WorkTree is the Work tab's tree (member-tabs.md, "The work tree"; manual
 // concepts/work.md, "The tree"): the units of projects, the member's in
-// scope (undefined until the scope loads), searched, grouped, and sorted, with Done and Canceled folded, and
-// asked for only when one is unfolded or the person searches. A row links
-// to its unit in the tab, keeping search (?books=all); selected is the one
-// open. With onOpen, as in the stage's flyout, a click on a row peeks at
-// its unit and a double-click opens it in a tab, in place of the link. New
-// work item… at its foot opens the New item form in a dialog, and Create
-// opens the new unit (onCreated).
+// scope (undefined until the scope loads), searched, grouped, and sorted; by
+// state, as the map's lists group them, with Done, Needs planning, and
+// Canceled folded, and Done and Canceled asked for only when one is unfolded
+// or the person searches. A row links to its unit in the tab, keeping search
+// (?books=all); selected is the one open. With onOpen, as in the stage's
+// flyout, a click on a row peeks at its unit and a double-click opens it in a
+// tab, in place of the link. New work item… at its foot opens the New item
+// form in a dialog, and Create opens the new unit (onCreated).
 export function WorkTree({ projects, selected, search = "", onOpen, onCreated }: {
   projects?: string[]; selected?: string; search?: string; onOpen?: OnOpen; onCreated: (u: WorkUnit) => void;
 }) {
@@ -42,7 +43,7 @@ export function WorkTree({ projects, selected, search = "", onOpen, onCreated }:
   const [query, setQuery] = useState("");
   const [folds, setFolds] = useState(storedFolds);
   const [creating, setCreating] = useState(false);
-  const folded = (g: Group) => folds[foldKey(prefs.group, g.id)] ?? g.closed;
+  const folded = (g: Group) => folds[foldKey(prefs.group, g.id)] ?? g.folded;
   const searching = query.trim() !== "";
   const wantClosed = searching || (prefs.group === "state" && [...CLOSED].some((s) => folds[foldKey("state", s)] === false));
   const q = useWorkTree(projects ?? [], wantClosed, !!projects?.length);
@@ -76,7 +77,7 @@ export function WorkTree({ projects, selected, search = "", onOpen, onCreated }:
               <h3 className="hdr wt-hdr">
                 <button type="button" aria-expanded={open} onClick={() => fold(g)} disabled={searching}>
                   <span aria-hidden className="wt-caret">{open ? "▾" : "▸"}</span>
-                  {prefs.group === "state" && <span className="dot" style={{ background: statusColor(g.id) }} aria-hidden />}
+                  {prefs.group === "state" && <span className="dot" style={{ background: placeColor(g.id) }} aria-hidden />}
                   {g.label}
                   {(!g.closed || wantClosed) && <span className="wt-count">{g.count}</span>}
                 </button>
@@ -131,11 +132,13 @@ function Rows({ nodes, selected, search, onOpen }: { nodes: Node[]; selected?: s
   );
 }
 
-// Row is one unit: its status's color, its key and title, a dot when it
-// needs the viewer, and its work log's unread count. With onOpen, a plain
-// click peeks and a double-click opens a tab; a click with a modifier (a
-// new browser tab) still follows the link.
+// Row is one unit: its status's color on the map, its key and title, a dot
+// when it needs the viewer, and its work log's unread count; blocked or
+// waiting, what it waits on in its status's color, as the map's lists say it.
+// With onOpen, a plain click peeks and a double-click opens a tab; a click
+// with a modifier (a new browser tab) still follows the link.
 function Row({ row, selected, search, onOpen }: { row: WorkTreeRow; selected: boolean; search: string; onOpen?: OnOpen }) {
+  const place = placeOf(row);
   const plain = (e: MouseEvent) => e.button === 0 && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey);
   const opens = onOpen && {
     onClick: (e: MouseEvent) => { if (plain(e)) { e.preventDefault(); onOpen(row.key, "peek"); } },
@@ -144,9 +147,13 @@ function Row({ row, selected, search, onOpen }: { row: WorkTreeRow; selected: bo
   return (
     <Link to={workTabPath(row.key, search)} {...opens} className={selected ? "row wt-row on" : "row wt-row"} aria-current={selected ? "page" : undefined}
       title={`${row.key} ${row.title} (${row.status.replace("-", " ")})`}>
-      <span className="dot" style={{ background: statusColor(row.status, row.lane) }} aria-hidden />
+      <span className="dot" style={{ background: placeColor(place) }} aria-hidden />
       <span className="id">{row.key}</span>
-      <span className="t">{row.title}</span>
+      <span className="t">
+        {row.title}
+        {(place === "blocked" || place === "waiting") && !!row.waitsOn?.length &&
+          <span className="why" style={{ color: placeColor(place) }}>waits on {row.waitsOn.join(", ")}</span>}
+      </span>
       {row.needsYou && <span className="dot wt-needs" role="img" aria-label="Needs you" />}
       {row.unread > 0 && <span className="wt-unread" aria-label={`${row.unread} unread`}>{row.unread}</span>}
     </Link>

@@ -13,6 +13,7 @@ import { theme } from "../../theme";
 import type { WorkTreePrefs, WorkTreeRow, WorkUnit } from "../../api/types";
 import { serveTree } from "../../books/tree/serve";
 import { WorkTab } from "../../routes/Work";
+import { STATUS } from "../../status/statuses";
 
 // jsdom has no scrollIntoView, which a Select's dropdown calls.
 Element.prototype.scrollIntoView ??= () => {};
@@ -21,11 +22,12 @@ const row = (key: string, more: Partial<WorkTreeRow> = {}): WorkTreeRow => ({
   key, project: "jam", title: `Title of ${key}`, status: "todo", priority: 0, lane: "", changed: "2026-12-01T00:00:00Z", unread: 0, needsYou: false, ...more,
 });
 const open = [
-  row("COV-1", { status: "in-progress", needsYou: true, unread: 3 }),
-  row("COV-2", { status: "in-progress", parent: { key: "COV-1", title: "", status: "" } }),
-  row("COV-3", { status: "backlog", project: "acme", parent: { key: "COV-1", title: "", status: "" } }),
+  row("COV-1", { status: "in-progress", mapStatus: "progress", needsYou: true, unread: 3 }),
+  row("COV-2", { status: "in-progress", mapStatus: "progress", parent: { key: "COV-1", title: "", status: "" } }),
+  row("COV-3", { status: "in-progress", mapStatus: "blocked", waitsOn: ["AET-7 (In Review)"], project: "acme", parent: { key: "COV-1", title: "", status: "" } }),
+  row("COV-4", { status: "backlog" }),
 ];
-const closed = [row("COV-9", { status: "done" })];
+const closed = [row("COV-9", { status: "done", mapStatus: "done" })];
 
 const unit = (over: Partial<WorkUnit> = {}): WorkUnit => ({
   id: "wrk_cov1", key: "COV-1", title: "Title of COV-1", url: "", log: "", project: "jam", state: "", status: "in-progress", gone: "", seq: 1,
@@ -84,14 +86,14 @@ const keys = (el: HTMLElement) => within(el).queryAllByRole("link").map((a) => a
 afterEach(() => localStorage.clear());
 
 describe("the Work tab's tree", () => {
-  it("groups by state, children under their parent in the same group, with needs-you dots and unread counts", async () => {
+  it("groups by state as the map's lists do, children under their parent in the same group, with needs-you dots, unread counts, and what a blocked one waits on", async () => {
     const { asked } = serve();
     draw();
     await shown();
     await within(tree()).findByRole("region", { name: "In progress" });
     // The member's projects in scope, without the closed units.
     expect(asked[0]).toBe("project=acme&project=jam");
-    expect(within(tree()).getAllByRole("region").map((r) => r.getAttribute("aria-label"))).toEqual(["In progress", "Backlog", "Done", "Canceled"]);
+    expect(within(tree()).getAllByRole("region").map((r) => r.getAttribute("aria-label"))).toEqual(["Done", "In progress", "Blocked", "Needs planning", "Canceled"]);
     const prog = group("In progress");
     expect(keys(prog)).toEqual(["COV-1", "COV-2"]);
     // COV-2 is in the list under COV-1.
@@ -101,7 +103,11 @@ describe("the Work tab's tree", () => {
     expect(within(cov1).getByRole("img", { name: "Needs you" })).toBeInTheDocument();
     expect(within(cov1).getByLabelText("3 unread")).toHaveTextContent("3");
     // A child in another group shows at the top of its own.
-    expect(keys(group("Backlog"))).toEqual(["COV-3"]);
+    expect(keys(group("Blocked"))).toEqual(["COV-3"]);
+    expect(within(group("Blocked")).getByText("waits on AET-7 (In Review)")).toHaveStyle({ color: STATUS.blocked.color });
+    // Needs planning starts folded.
+    expect(within(group("Needs planning")).getByRole("button", { name: /Needs planning/ })).toHaveAttribute("aria-expanded", "false");
+    expect(keys(group("Needs planning"))).toEqual([]);
   });
 
   it("groups by project once picked, and saves the grouping", async () => {
@@ -122,10 +128,10 @@ describe("the Work tab's tree", () => {
     await shown();
     await within(tree()).findByRole("link", { name: /COV-3/ });
     expect(within(tree()).queryAllByRole("region")).toEqual([]);
-    expect(keys(tree())).toEqual(["COV-1", "COV-2", "COV-3"]);
+    expect(keys(tree())).toEqual(["COV-1", "COV-2", "COV-3", "COV-4"]);
   });
 
-  it("folds Done and Canceled, and asks for closed units when one is unfolded", async () => {
+  it("folds Done, Needs planning, and Canceled, and asks for closed units when one is unfolded", async () => {
     const { asked } = serve();
     const user = userEvent.setup();
     draw();
@@ -141,7 +147,7 @@ describe("the Work tab's tree", () => {
     // Folding another group hides its rows; the browser keeps it.
     await user.click(within(group("In progress")).getByRole("button", { name: /In progress/ }));
     expect(keys(group("In progress"))).toEqual([]);
-    expect(JSON.parse(localStorage.getItem("jam-work-folds")!)).toEqual({ "state:done": false, "state:in-progress": true });
+    expect(JSON.parse(localStorage.getItem("jam-work-folds")!)).toEqual({ "state:done": false, "state:progress": true });
   });
 
   it("searches by key or title, closed units too", async () => {
