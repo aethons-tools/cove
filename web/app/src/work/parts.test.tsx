@@ -15,7 +15,7 @@ import { treeView } from "../books/tree/fixtures";
 import { serveTree } from "../books/tree/serve";
 import { Stage, StageProvider, useStage, type StageValue } from "../dock/Stage";
 import { PEEK } from "../dock/open";
-import { itemFloat, withItem } from "./float";
+import { itemFloat, withItem, withoutItem } from "./float";
 
 // jsdom has no scrollIntoView, which a Select's dropdown calls.
 Element.prototype.scrollIntoView ??= () => {};
@@ -42,10 +42,23 @@ function serve(units: Record<string, WorkUnit> = {}, view = treeView) {
   serveTree({ view });
   server.use(
     http.get("/app/user/api/work/:key", ({ params }) => HttpResponse.json(units[String(params.key)] ?? unit(String(params.key)))),
-    http.get("/app/user/api/conversations/:c", ({ params }) => HttpResponse.json(log(String(params.c).replace(/^chn_/, "")))),
+    http.get("/app/user/api/conversations/:c", ({ params }) => HttpResponse.json({ ...log(String(params.c).replace(/^chn_/, "")), lastSeq: 5 })),
     http.get("/app/user/api/conversations/:c/presence", () => HttpResponse.json({ sessions: [] })),
-    http.post("/app/user/api/conversations/:c/read", () => new HttpResponse(null, { status: 204 })),
+    http.post("/app/user/api/conversations/:c/read", ({ params }) => {
+      reads.push(String(params.c));
+      return new HttpResponse(null, { status: 204 });
+    }),
   );
+}
+
+let reads: string[] = [];
+// marksRead is whether a visibility change (the page shown again) marks
+// channel read now: a conversation that isn't seen doesn't.
+async function marksRead(channel: string) {
+  reads = [];
+  act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+  await new Promise((r) => setTimeout(r, 50));
+  return reads.includes(channel);
 }
 
 let stage: StageValue;
@@ -108,7 +121,7 @@ async function openWork(key: string) {
   await waitFor(() => expect(books(key)).toBeInTheDocument());
 }
 
-beforeEach(() => { localStorage.clear(); });
+beforeEach(() => { localStorage.clear(); reads = []; });
 
 describe("a work tab's item part", () => {
   it("draws the work item pane over its work log", async () => {
@@ -140,6 +153,24 @@ describe("a work tab's item part", () => {
     const peek = within(panel(PEEK));
     expect(await peek.findByRole("banner", { name: "Unit of work" })).toHaveTextContent("Title of COV-1");
     expect(panel(PEEK).querySelector("section.wt-books")).toBeNull();
+  });
+
+  it("marks its work log read only while its tab is in front, and again when it comes back", async () => {
+    serve();
+    mount();
+    await openWork("COV-1");
+    await waitFor(() => expect(reads).toContain("chn_COV-1"));
+    expect(await marksRead("chn_COV-1")).toBe(true);
+
+    // Behind another tab, the log isn't seen.
+    const other = stage.api!.getPanel("work:COV-1")!.group.panels.find((p) => p.id !== "work:COV-1")!;
+    act(() => other.api.setActive());
+    await waitFor(() => expect(stage.api!.getPanel("work:COV-1")!.api.isVisible).toBe(false));
+    expect(await marksRead("chn_COV-1")).toBe(false);
+
+    reads = [];
+    act(() => stage.api!.getPanel("work:COV-1")!.api.setActive());
+    await waitFor(() => expect(reads).toContain("chn_COV-1"));
   });
 });
 
@@ -276,10 +307,42 @@ describe("the floating work item", () => {
     await gone();
   });
 
-  it("puts ?item= on a book's route only", () => {
+  it("takes the Escape that closes it, so an open peek stays", async () => {
+    serve();
+    const user = userEvent.setup();
+    mount(BOOK);
+    await ready();
+    act(() => stage.open("work", "COV-1", "peek"));
+    expect(await within(panel(PEEK)).findByRole("banner", { name: "Unit of work" })).toBeInTheDocument();
+    act(() => float("COV-2"));
+    await user.click(await within(await win()).findByRole("banner", { name: "Unit of work" }));
+    await user.keyboard("{Escape}");
+    await gone();
+    expect(stage.api!.getPanel(PEEK)).toBeDefined();
+  });
+
+  it("leaves another unit's ?item= on the route", async () => {
+    serve();
+    const user = userEvent.setup();
+    const router = mount(BOOK);
+    await ready();
+    act(() => float("COV-2"));
+    const w = await win();
+    await waitFor(() => expect(router.state.location.search).toBe("?item=COV-2"));
+    await act(() => router.navigate(`${BOOK}?item=COV-3`));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(router.state.location.search).toBe("?item=COV-3");
+    await user.click(within(w).getByRole("button", { name: "Close" }));
+    await gone();
+    expect(router.state.location.search).toBe("?item=COV-3");
+  });
+
+  it("puts ?item= on a book's route only, and takes only its own off", () => {
     expect(withItem("/app/user/p/jam/books/help/p2/start?v=COV-1#n3", "COV-2")).toBe("/app/user/p/jam/books/help/p2/start?v=COV-1&item=COV-2#n3");
-    expect(withItem("/app/user/p/jam/books?item=COV-2", undefined)).toBe("/app/user/p/jam/books");
     expect(withItem("/app/user/p/jam/books?item=COV-2", "COV-2")).toBe("/app/user/p/jam/books?item=COV-2");
+    expect(withItem("/app/user/p/jam/books?item=COV-3", "COV-2")).toBe("/app/user/p/jam/books?item=COV-3");
+    expect(withoutItem("/app/user/p/jam/books?item=COV-2", "COV-2")).toBe("/app/user/p/jam/books");
+    expect(withoutItem("/app/user/p/jam/books?item=COV-3", "COV-2")).toBe("/app/user/p/jam/books?item=COV-3");
     expect(withItem("/app/user/work/COV-1", "COV-2")).toBe("/app/user/work/COV-1");
     expect(withItem("/app/user/p/jam/status", "COV-2")).toBe("/app/user/p/jam/status");
   });

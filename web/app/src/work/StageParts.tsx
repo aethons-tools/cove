@@ -10,7 +10,7 @@ import { useStage } from "../dock/Stage";
 import { useTab } from "../dock/tab";
 import { InDock, useWork, WorkItemPane } from "../panes/WorkItemPane";
 import { booksPagePath, workPath } from "../paths";
-import { itemFloat, withItem, type FloatProps } from "./float";
+import { itemFloat, withItem, withoutItem, type FloatProps } from "./float";
 import { OPEN_SPEC } from "./tree/WorkTab";
 import "../panes/look.css";
 import "./tree/tree.css";
@@ -72,8 +72,9 @@ export function ItemPart({ kind, param, peek }: PartProps) {
 // work tab, and Close (so does Escape, from inside it, but not while a
 // menu, a select's list, or the Edit form is open). While it's open, a
 // book's route carries ?item=<key>, so a link or a reload opens it again;
-// the book's own routes drop it, and it puts it back. A page its list of
-// changes picks opens in its book, the floating work item kept open.
+// the book's own routes drop it, and it puts it back, but not over another
+// unit's ?item=. A page its list of changes picks opens in its book, the
+// floating work item kept open.
 export function ItemFloat({ param: unitKey, close: closeFloat }: FloatProps) {
   const stage = useStage();
   const { pathname, search, hash } = useLocation();
@@ -85,7 +86,7 @@ export function ItemFloat({ param: unitKey, close: closeFloat }: FloatProps) {
     if (to !== pathname + search) void navigate(to + hash, { replace: true });
   }, [pathname, search, hash, unitKey, navigate]);
   const close = () => {
-    const to = withItem(pathname + search, undefined);
+    const to = withoutItem(pathname + search, unitKey);
     if (to !== pathname + search) void navigate(to + hash, { replace: true });
     closeFloat();
   };
@@ -146,7 +147,7 @@ export function BooksPart({ param }: PartProps) {
     body = (
       <Suspense fallback={<Loader m="md" size="sm" />}>
         <BookPane key={Number(params.pick) || 0} project={u.project} spec={spec} page={at} book={at || spec ? undefined : ""}
-          affectedOnly={affectedOnly} part="all" />
+          affectedOnly={affectedOnly} details />
       </Suspense>
     );
   }
