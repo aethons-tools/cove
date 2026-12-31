@@ -7,7 +7,7 @@ import { ConversationView } from "../conversation/ConversationView";
 // messages, open asks, status strip, and composer. frame, when given, lays
 // out the pane around the log with no session view, as the work item pane
 // does with its work log. h is its height: the page's under the title bar
-// by default, "100%" in a dock panel.
+// by default, "100%" in a stage part.
 export function ConversationPane({ channel, frame, h }: {
   channel: string; frame?: (c: Conversation, log: ReactNode) => ReactNode; h?: string;
 }) {

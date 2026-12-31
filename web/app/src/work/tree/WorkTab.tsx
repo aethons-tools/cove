@@ -31,7 +31,7 @@ const storedHide = () => {
   }
 };
 
-type Narrow = "list" | "item" | "books";
+type Narrow = "item" | "books";
 
 // useTreeProjects is the projects the work tree holds: the member's in
 // scope, undefined until the scope has loaded, as the title bar's dot has
@@ -46,9 +46,10 @@ export function useTreeProjects(): string[] | undefined {
 // WorkTab is the Work tab (/app/user/work, /app/user/work/<key>;
 // member-tabs.md, "The Work tab"): the work tree of the member's projects in
 // scope, the work item pane of the unit the route names, and the books pane
-// of its project. Under (max-width: 900px) the three are the tabs List,
-// Item, and Books; opening a unit shows Item, and a page from its list of
-// changes shows Books.
+// of its project. Under (max-width: 900px) the unit alone shows, as the
+// tabs Item and Books, the drawer holding the tree (the architecture book's
+// stage page, Narrow screens); opening a unit shows Item, and a page from
+// its list of changes shows Books.
 export default function WorkTab() {
   const { key = "" } = useParams();
   const { search } = useLocation();
@@ -56,7 +57,7 @@ export default function WorkTab() {
   const client = useQueryClient();
   const narrow = useMediaQuery("(max-width: 900px)") ?? false;
   const projects = useTreeProjects();
-  const [tab, setTab] = useState<Narrow>(key ? "item" : "list");
+  const [tab, setTab] = useState<Narrow>("item");
   // page is the page the item's list of changes picked, for that unit; n
   // counts the picks, so picking the same page again brings the pane back
   // to it.
@@ -74,7 +75,7 @@ export default function WorkTab() {
   const [shown, setShown] = useState(key);
   if (shown !== key) {
     setShown(key);
-    setTab(key ? "item" : "list");
+    setTab("item");
   }
   // A picked page shows in the books pane, unfolding it.
   const onPage = (id: string) => {
@@ -97,16 +98,15 @@ export default function WorkTab() {
     : null;
 
   if (narrow) {
+    if (!key) return <Frame narrow><p className="dim wt-empty">Open a work item from ☰.</p></Frame>;
     return (
       <Frame narrow>
         <Tabs value={tab} onChange={(v) => v && setTab(v as Narrow)} keepMounted={false}
           style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
           <Tabs.List grow>
-            <Tabs.Tab value="list">List</Tabs.Tab>
-            <Tabs.Tab value="item" disabled={!key}>Item</Tabs.Tab>
-            <Tabs.Tab value="books" disabled={!key}>Books</Tabs.Tab>
+            <Tabs.Tab value="item">Item</Tabs.Tab>
+            <Tabs.Tab value="books">Books</Tabs.Tab>
           </Tabs.List>
-          <Tabs.Panel value="list" className="wt-col" style={{ flex: 1, minHeight: 0 }}>{list}</Tabs.Panel>
           <Tabs.Panel value="item" className="wt-col" style={{ flex: 1, minHeight: 0 }}>{item}</Tabs.Panel>
           <Tabs.Panel value="books" className="wt-col" style={{ flex: 1, minHeight: 0 }}>{books}</Tabs.Panel>
         </Tabs>
@@ -139,17 +139,14 @@ function Frame({ narrow, children }: { narrow?: boolean; children: ReactNode }) 
 // changes, or with no open spec to the pages the unit names; the route keeps
 // ?books=all while it's off. pick counts the pages picked, so each pick
 // starts the pane at page. Hide (hide) folds it away, which the browser
-// keeps; on a narrow screen, its tab is how it hides. In the dock (docked),
-// the panel's × closes it, with no Hide, and the pane keeps Affected pages
-// only itself, the address being its leader's.
-export function BooksSide({ unitKey, page, pick, narrow = false, hidden = false, hide, docked = false }: {
-  unitKey: string; page?: string; pick: number; narrow?: boolean; hidden?: boolean; hide?: (h: boolean) => void; docked?: boolean;
+// keeps; on a narrow screen, its tab is how it hides.
+export function BooksSide({ unitKey, page, pick, narrow = false, hidden = false, hide }: {
+  unitKey: string; page?: string; pick: number; narrow?: boolean; hidden?: boolean; hide?: (h: boolean) => void;
 }) {
   const q = useWork(unitKey);
   const [params, setParams] = useSearchParams();
-  const [allHere, setAllHere] = useState(false);
-  const all = docked ? allHere : params.get("books") === "all";
-  const setAll = docked ? setAllHere : (on: boolean) => setParams((s) => {
+  const all = params.get("books") === "all";
+  const setAll = (on: boolean) => setParams((s) => {
     const next = new URLSearchParams(s);
     if (on) next.set("books", "all");
     else next.delete("books");

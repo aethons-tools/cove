@@ -58,13 +58,13 @@ func TestAdminBootstrap(t *testing.T) {
 	h, _ := adminHandler(t)
 	p := appui.Principal{Admin: true, User: &jam.Participant{Name: "alice", UserID: "usr_1"}}
 	b := decodeBootstrap(t, apiGet(t, h, "/app/admin/api/bootstrap", p))
-	if got := tabKeys(b); got != "work,comms,dashboard,config,agents,health" {
+	if got := tabKeys(b); got != "dashboard,config,agents,health" {
 		t.Errorf("tabs = %s", got)
 	}
 	if !b.Member || b.Roles != "member · admin" || b.Name != "alice" || b.Initial != "A" {
 		t.Errorf("bootstrap = %+v", b)
 	}
-	want := map[string]string{"work": "/app/user/work", "comms": "/app/user/", "dashboard": "/app/admin/", "config": "/app/admin/config/tracking",
+	want := map[string]string{"dashboard": "/app/admin/", "config": "/app/admin/config/tracking",
 		"agents": "/app/admin/agents", "health": "/app/admin/health"}
 	for _, tab := range b.Tabs {
 		if tab.Href != want[tab.Key] {

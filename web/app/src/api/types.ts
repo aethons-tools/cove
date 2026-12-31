@@ -1237,12 +1237,14 @@ export interface ProjectMapSaved {
 }
 /**
  * ProjectMapRefusal is a refused PUT …/map: an APIError, with, for a 409 on
- * a stale version, the map's Version now (absent when it isn't known), or,
- * for a 422, the map's bad-map findings.
+ * a stale version, Stale and the map's Version now (absent when it isn't
+ * known: a concurrent save moved it on first), or, for a 422, the map's
+ * bad-map findings.
  */
 export interface ProjectMapRefusal {
   error: string;
   code: string;
+  stale?: boolean;
   version?: number /* int */;
   findings?: BookFinding[];
 }

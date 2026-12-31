@@ -16,12 +16,18 @@ const BoardEditor = lazy(() => import("./BoardEditor"));
 // conversation; a board the viewer may not read never loads the editor.
 export function BoardPage() {
   const { id = "" } = useParams();
+  return <Board id={id} height="calc(100dvh - var(--app-shell-header-height) - 2 * var(--app-shell-padding))" />;
+}
+
+// Board is the whiteboard id under its bar, height high: the page's, or a
+// conversation tab's in place of its messages (the stage page, The address).
+export function Board({ id, height }: { id: string; height: string }) {
   const q = useQuery<BoardInfo, ApiError>({ queryKey: ["board", id], queryFn: () => apiGet<BoardInfo>(`boards/${encodeURIComponent(id)}`) });
   if (q.isPending) return <Loader m="md" size="sm" />;
   if (!q.data) return <Text m="md">{q.error?.status === 404 ? "This whiteboard isn't available to you." : q.error?.message}</Text>;
   const b = q.data;
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "calc(100dvh - var(--app-shell-header-height) - 2 * var(--app-shell-padding))" }}>
+    <div style={{ display: "flex", flexDirection: "column", height }}>
       <Group gap="sm" px="sm" py={6} style={{ borderBottom: "1px solid var(--mantine-color-default-border)" }}>
         <Anchor component={Link} to={conversationPath(b.channel, b.short_channel)} size="sm">← Back to chat</Anchor>
         <Text fw={700} size="sm">{b.title}</Text>

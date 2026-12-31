@@ -1,6 +1,7 @@
 package userui
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -109,14 +110,34 @@ func TestMapSaveRefusals(t *testing.T) {
 	}
 	decodeAs[ProjectMapSaved](t, putMap(h, alice, "proj", mapApp, 0))
 	r = mapRefused(t, putMap(h, alice, "proj", mapApp, 0), http.StatusConflict, "conflict")
-	if r.Version == nil || *r.Version != 1 {
-		t.Errorf("409 = %+v; want version 1", r)
+	if !r.Stale || r.Version == nil || *r.Version != 1 {
+		t.Errorf("409 = %+v; want stale, at version 1", r)
 	}
 
 	empty := books.NewMem(anchors.StripMarks)
 	e.Deps.Maps = &jam.MapSaver{Books: empty, Trees: empty}
 	e.Deps.Books, e.Deps.Trees = empty, empty
 	mapRefused(t, putMap(Handler(e.Deps, nil), alice, "proj", mapApp, 0), http.StatusNotFound, "not_found")
+}
+
+// versionRace is a books store whose SetMap loses to a concurrent save,
+// though MapVersion reads the version the save was written against.
+type versionRace struct{ books.Store }
+
+func (versionRace) SetMap(context.Context, string, []byte, int) (books.Map, error) {
+	return books.Map{}, books.ErrVersion
+}
+
+func (versionRace) MapVersion(context.Context, string) (int, error) { return 0, nil }
+
+// A 409 that a concurrent save caused is stale though it names no version.
+func TestMapSaveStaleWithNoVersion(t *testing.T) {
+	e, alice, _ := mapEnv(t)
+	e.Deps.Maps = &jam.MapSaver{Books: versionRace{e.Deps.Books}, Trees: e.Deps.Trees}
+	r := mapRefused(t, putMap(Handler(e.Deps, nil), alice, "proj", mapApp, 0), http.StatusConflict, "conflict")
+	if !r.Stale || r.Version != nil {
+		t.Errorf("409 = %+v; want stale, with no version", r)
+	}
 }
 
 // A project still on marks has its map save refused: its books are
@@ -128,7 +149,32 @@ func TestMapSaveOnMarks(t *testing.T) {
 	}
 	e.Deps.Maps = &jam.MapSaver{Books: e.Deps.Books, Trees: e.Deps.Trees}
 	r := mapRefused(t, putMap(Handler(e.Deps, nil), alice, "proj", mapApp, 0), http.StatusConflict, "conflict")
-	if r.Version != nil || !strings.Contains(r.Error, "block model") {
+	if r.Stale || r.Version != nil || !strings.Contains(r.Error, "block model") {
 		t.Errorf("409 = %+v", r)
+	}
+}
+
+// A body over jam.MaxBooksMapBytes is a 413, a body that isn't JSON a 415,
+// and a Jam with no map saver a 503; none stores a map.
+func TestMapSaveRefusesTheRequest(t *testing.T) {
+	e, alice, bob := mapEnv(t)
+	h := Handler(e.Deps, nil)
+	put := func(contentType, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("PUT", "/app/user/api/projects/proj/map", strings.NewReader(body))
+		req.Header.Set("Content-Type", contentType)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, asPrincipal(req, alice, false))
+		return rec
+	}
+	big, _ := json.Marshal(ProjectMap{YAML: mapApp + "# " + strings.Repeat("x", jam.MaxBooksMapBytes) + "\n"})
+	mapRefused(t, put("application/json", string(big)), http.StatusRequestEntityTooLarge, "too_large")
+	body, _ := json.Marshal(ProjectMap{YAML: mapApp})
+	mapRefused(t, put("text/plain", string(body)), http.StatusUnsupportedMediaType, "unsupported_media_type")
+	mapRefused(t, put("application/x-www-form-urlencoded", "yaml=x"), http.StatusUnsupportedMediaType, "unsupported_media_type")
+
+	e.Deps.Maps = nil
+	mapRefused(t, putMap(Handler(e.Deps, nil), alice, "proj", mapApp, 0), http.StatusServiceUnavailable, "unavailable")
+	if got := decodeAs[ProjectMap](t, booksGet(h, bob, "proj/map")); got.Version != 0 {
+		t.Errorf("after the refusals, the map = %+v; want none saved", got)
 	}
 }

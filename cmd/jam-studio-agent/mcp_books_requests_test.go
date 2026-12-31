@@ -376,12 +376,6 @@ func TestSpecEditAddFileLocalPath(t *testing.T) {
 	if err := os.Truncate(big, tree.MaxFileSize+1); err != nil {
 		t.Fatal(err)
 	}
-	// A FIFO is refused: opening one with no writer would hang the tool, so
-	// it is opened non-blocking and refused once open.
-	fifo := filepath.Join(dir, "fifo.png")
-	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
-		t.Fatal(err)
-	}
 	bodies = nil
 	for _, c := range []struct {
 		op   map[string]any
@@ -391,7 +385,6 @@ func TestSpecEditAddFileLocalPath(t *testing.T) {
 		{map[string]any{"op": "add-file", "path": "help/a.png", "localPath": dir}, "not a regular file"},
 		{map[string]any{"op": "add-file", "path": "help/a.png", "localPath": big}, "the file is over 10 MiB"},
 		{map[string]any{"op": "add-file", "path": "help/a.png", "localPath": local, "data": "AAAA"}, "data or localPath, not both"},
-		{map[string]any{"op": "add-file", "path": "help/a.png", "localPath": fifo}, "not a regular file"},
 		{map[string]any{"op": "add-file", "path": "help/a.png", "localPath": "books-edit.png"}, "localPath books-edit.png: not an absolute path"},
 		{map[string]any{"op": "add-page", "path": "help/a.md", "text": "# A\n", "localPath": local}, "only add-file takes localPath"},
 	} {
@@ -400,6 +393,31 @@ func TestSpecEditAddFileLocalPath(t *testing.T) {
 		if !isErr || !strings.Contains(text, c.want) {
 			t.Errorf("spec_edit %v → err=%v %s; want an error with %q", c.op, isErr, text, c.want)
 		}
+	}
+
+	// A FIFO is refused, not waited on: opening one with no writer would
+	// hang the tool, so it is opened non-blocking and refused once open. The
+	// call has a deadline, so a dropped O_NONBLOCK fails here, not at the
+	// test binary's timeout. (The gap between a stat and an open that
+	// O_NONBLOCK also closes takes a race to show, so no test has it.)
+	fifo := filepath.Join(dir, "fifo.png")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	op := map[string]any{"op": "add-file", "path": "help/a.png", "localPath": fifo}
+	res, err := sess.CallTool(ctx, &mcp.CallToolParams{Name: "spec_edit", Arguments: map[string]any{"item": "ACME-7", "version": 1, "ops": []map[string]any{op}}})
+	if err != nil {
+		// Open the FIFO's other end, so the hung handler returns and the
+		// session's cleanup doesn't wait on it.
+		if w, werr := os.OpenFile(fifo, os.O_RDWR, 0); werr == nil {
+			defer w.Close()
+		}
+		t.Fatalf("spec_edit with a FIFO: %v (did opening it hang?)", err)
+	}
+	if tc, ok := res.Content[0].(*mcp.TextContent); !res.IsError || !ok || !strings.Contains(tc.Text, "not a regular file") {
+		t.Errorf("spec_edit with a FIFO → %+v; want not a regular file", res.Content)
 	}
 	if len(bodies) != 0 {
 		t.Errorf("a refused localPath sent %q", bodies)
@@ -423,28 +441,5 @@ func TestSpecEditAddFileLocalPath(t *testing.T) {
 	}
 	if len(bodies) != 3 || bodies[0] != bodies[1] || bodies[0] != bodies[2] {
 		t.Errorf("an empty file sent %q; want the same body each way", bodies)
-	}
-}
-
-// readLocalFile opens what is at the path before it checks it, non-blocking,
-// so a FIFO with no writer, even one swapped in for a checked file, is
-// refused and doesn't hang the tool.
-func TestReadLocalFileFIFODoesNotHang(t *testing.T) {
-	fifo := filepath.Join(t.TempDir(), "fifo.png")
-	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan error, 1)
-	go func() {
-		_, err := readLocalFile(fifo)
-		done <- err
-	}()
-	select {
-	case err := <-done:
-		if err == nil || !strings.Contains(err.Error(), "not a regular file") {
-			t.Fatalf("readLocalFile(fifo) = %v, want not a regular file", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("readLocalFile hung opening a FIFO")
 	}
 }

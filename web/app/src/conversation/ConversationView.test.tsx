@@ -4,7 +4,7 @@ import { focusManager } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { server } from "../test/server";
-import { boot, renderApp } from "../test/render";
+import { boot, openRail, renderApp } from "../test/render";
 import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render } from "@testing-library/react";
@@ -267,9 +267,13 @@ describe("the conversation view", () => {
       if (new URL(request.url).searchParams.get("c") === "chn_b") await gate;
       return HttpResponse.json(railRows);
     }));
+    const user = userEvent.setup();
     renderApp(boot, "/app/user/c/chn_a");
-    await userEvent.click(await screen.findByRole("link", { name: /beta/ }));
-    expect(screen.getByRole("link", { name: /alpha/ })).toBeInTheDocument(); // still there while rail?c=chn_b loads
+    await openRail(user);
+    await user.click(await screen.findByRole("link", { name: /beta/ }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Lists" })).toBeNull());
+    await openRail(user);
+    expect(await screen.findByRole("link", { name: /alpha/ })).toBeInTheDocument(); // still there while rail?c=chn_b loads
     release();
   });
 

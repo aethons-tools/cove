@@ -1,21 +1,15 @@
-import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router";
+import { useQuery } from "@tanstack/react-query";
 import type { DockviewApi } from "dockview-react";
-import { APP, booksPath, conversationPath, sessionPath, statusPath, workPath } from "../paths";
-import { useDock, type DockValue } from "./Dock";
-import { leaderOf, type Follow } from "./follow";
-import { isKind, PANELS, panelId, parsePanelId, SESSION_TABS, type Kind, type Tab } from "./panels";
-
-// The address (the architecture book's member-tabs.md, The address): the
-// routes stay the app's addresses, and DockRoute maps between a location and
-// the dock's panels both ways, as the Panels table's "Opened by" column says.
-// panelsAt and pathOf are pure; the DockRoute component reads the location
-// through them and opens the panels, and puts the active panel's route back.
-
-// PanelRef names a panel: its kind and, for a kind with one panel per
-// thing, its param. at is the location a books or map panel shows, which
-// keeps its book and page or its search.
-export interface PanelRef { kind: Kind; param?: string; at?: string }
+import { apiGet, type ApiError } from "../api/client";
+import type { BoardInfo } from "../api/types";
+import { bookAt, bookRoute, paramsOf } from "../books/parts";
+import { APP, boardPath, statusPath, workPath } from "../paths";
+import { isTabKind, KIND_DEFS, parseTabId, tabId, type Part, type TabKind } from "./kinds";
+import { PEEK } from "./open";
+import { useStage, type StageValue } from "./context";
+import type { TabParams } from "./tab";
 
 export interface Where { pathname: string; search?: string; hash?: string }
 
@@ -28,160 +22,197 @@ const seg = (s: string | undefined) => {
   }
 };
 
-// panelsAt is the panels the location opens: its route's panel first, then
-// those its search names (?tab= on a conversation or session route, ?item=
-// on a Books route, ?district= and ?ticket= on a map route). It's empty for
-// a route the dock doesn't hold (new, boards/…, an unknown path, an old
-// Inbox link).
-export function panelsAt({ pathname, search = "", hash = "" }: Where): PanelRef[] {
-  if (!pathname.startsWith(APP)) return [];
+// The stage's address (the architecture book's stage page, The address): a
+// location names one thing to open in a tab, with the parts and floating
+// windows its search names, and a tab's route is its address back. tabAt
+// and tabRoute are the two directions, pure.
+
+// FloatRef is a floating window a route's search names: ?item= on a book
+// route, ?district= and ?ticket= on a map route. A district's or ticket's
+// param is <project>/<id>.
+export interface FloatRef { kind: "item" | "district" | "ticket"; param: string }
+
+// StageRef is what a location opens: a tab of kind for param (a map with
+// none is the home project's), the part its ?tab= brings forward, its
+// floating windows, and the location a map or book tab shows, which keeps
+// its page and search. board is a whiteboard's id, whose conversation the
+// tab shows with the board in place of its messages.
+export interface StageRef { kind: TabKind; param?: string; part?: Part; floats?: FloatRef[]; at?: string; board?: string }
+
+const TAB_PARTS: Record<string, Part> = { thinking: "thinking", previews: "previews", artifacts: "artifacts", status: "session-status" };
+const partTab = (part: Part) => Object.keys(TAB_PARTS).find((k) => TAB_PARTS[k] === part);
+
+// tabAt is the tab the location opens; null for a route the stage doesn't
+// hold (new, an unknown path, an old Inbox link, which Home redirects).
+export function tabAt({ pathname, search = "", hash = "" }: Where): StageRef | null {
+  if (!pathname.startsWith(APP)) return null;
   const parts = pathname.slice(APP.length).split("/");
   if (parts[parts.length - 1] === "") parts.pop();
   const q = new URLSearchParams(search);
   const [head, a, b] = parts;
-  const at = pathname + search;
-  // An old Inbox link (?c=, ?board=) is Home's, which redirects it.
-  if (parts.length === 0) return q.has("c") || q.has("board") ? [] : [{ kind: "rail" }];
+  if (parts.length === 0) return q.has("c") || q.has("board") ? null : { kind: "map" };
+  // /app/user/work redirects to /app/user/.
+  if (head === "work" && parts.length === 1) return { kind: "map" };
   if ((head === "c" || head === "s") && parts.length === 2 && seg(a)) {
-    const main: PanelRef = { kind: head === "c" ? "conversation" : "session", param: seg(a) };
-    const tab = q.get("tab");
-    return isKind(tab) && SESSION_TABS.includes(tab) ? [main, { kind: tab }] : [main];
+    const part = TAB_PARTS[q.get("tab") ?? ""];
+    return { kind: head === "c" ? "conversation" : "session", param: seg(a), ...(part ? { part } : {}) };
   }
-  if (head === "work" && parts.length === 1) return [{ kind: "work-tree" }];
-  if ((head === "work" || head === "w") && parts.length === 2 && seg(a)) return [{ kind: "work-item", param: seg(a) }];
+  if (head === "boards" && parts.length === 2 && seg(a)) return { kind: "conversation", board: seg(a) };
+  if ((head === "work" || head === "w") && parts.length === 2 && seg(a)) return { kind: "work", param: seg(a) };
   if (head === "p" && seg(a)) {
     const project = seg(a)!;
     if (parts.length === 2 || (parts.length === 3 && b === "status")) {
-      const refs: PanelRef[] = [{ kind: "map", param: project, at: parts.length === 2 ? statusPath(project) : at }];
-      const district = q.get("district");
-      const ticket = q.get("ticket");
-      if (district) refs.push({ kind: "district", param: `${project}/${district}` });
-      if (ticket) refs.push({ kind: "ticket", param: `${project}/${ticket}` });
-      return refs;
+      const floats: FloatRef[] = [];
+      for (const kind of ["district", "ticket"] as const) {
+        const id = q.get(kind);
+        if (id) floats.push({ kind, param: `${project}/${id}` });
+      }
+      return { kind: "map", param: project, at: statusPath(project) + (q.size ? `?${q}` : "") + hash, ...(floats.length ? { floats } : {}) };
     }
     if (b === "books") {
       const item = q.get("item");
       const rest = new URLSearchParams(q);
       rest.delete("item");
-      // A books panel keeps the hash, the node its page scrolls to.
-      const books: PanelRef = { kind: "books", param: project, at: pathname + (rest.size ? `?${rest}` : "") + hash };
-      return item ? [books, { kind: "item", param: item }] : [books];
+      // books/-/<id> names no book: the book tab finds it.
+      const book = seg(parts[3]);
+      const param = book && book !== "-" ? `${project}/${book}` : project;
+      return {
+        kind: "book", param, at: pathname + (rest.size ? `?${rest}` : "") + hash,
+        ...(item ? { floats: [{ kind: "item", param: item }] } : {}),
+      };
     }
   }
-  return [];
+  return null;
 }
 
-// pathOf is the route of the panel ref: the address the dock shows while it
-// is active. A follower has none, and leaves the address as its leader's:
-// null. A floating item, district or ticket is its leader's route with its
-// search parameter; leader is that route (the books panel's location for an
-// item, the map's for a district or ticket).
-export function pathOf(ref: PanelRef, leader?: string): string | null {
-  const p = ref.param;
-  switch (ref.kind) {
-    case "rail": return APP;
-    case "conversation": return p ? conversationPath(p) : null;
-    case "session": return p ? sessionPath(p) : null;
-    case "work-tree": return `${APP}work`;
-    case "work-item": return p ? workPath(p) : null;
-    case "books": return ref.at ?? (p ? booksPath(p) : null);
-    case "map": return ref.at ?? (p ? statusPath(p) : null);
-    case "item": return p && leader ? withParam(leader, "item", p) : null;
-    case "district":
-    case "ticket": {
-      const i = p?.indexOf("/") ?? -1;
-      if (!p || i <= 0 || i === p.length - 1) return null;
-      return withParam(leader ?? statusPath(p.slice(0, i)), ref.kind, p.slice(i + 1));
-    }
-    default: return null;
+// tabRoute is the address of the tab ref names: its location (at), else its
+// kind's route, with its floating windows' and its part's search
+// parameters. A map tab with no param is the stage's home: /app/user/.
+export function tabRoute(ref: StageRef): string {
+  if (ref.board) return boardPath(ref.board);
+  const base = ref.at ?? (ref.param ? KIND_DEFS[ref.kind].route(ref.param) : APP);
+  const u = new URL(base, "http://x");
+  for (const f of ref.floats ?? []) u.searchParams.set(f.kind, f.kind === "item" ? f.param : f.param.slice(f.param.indexOf("/") + 1));
+  const tab = ref.part && partTab(ref.part);
+  if (tab && (ref.kind === "conversation" || ref.kind === "session")) u.searchParams.set("tab", tab);
+  return u.pathname + u.search + u.hash;
+}
+
+// isWorkList is whether pathname is the old Work tab's list,
+// /app/user/work, which is the stage's home now.
+const isWorkList = (pathname: string) => pathname === `${APP}work` || pathname === `${APP}work/`;
+
+// tabRef is the ref of the open tab with params: its kind and param, the
+// location a book or work tab shows, and the board a conversation tab
+// shows in place of its messages. tabRoute(tabRef(params)) is the tab's
+// address.
+export function tabRef(p: TabParams): StageRef {
+  const { kind, param } = p;
+  if (kind === "conversation" && typeof p.board === "string" && p.board) return { kind, param, board: p.board };
+  if (kind === "book") return { kind, param, at: bookRoute(param, paramsOf(p)) };
+  if (kind === "work" && p.books === "all") return { kind, param, at: `${workPath(param)}?books=all` };
+  return { kind, param };
+}
+
+// namesTab is whether the location's ref names the open tab with params:
+// /app/user/ names the map tab, whatever its project.
+export function namesTab(ref: StageRef, p: TabParams): boolean {
+  if (ref.kind !== p.kind) return false;
+  if (ref.board) return p.board === ref.board;
+  if (!ref.param) return ref.kind === "map";
+  return ref.param === p.param && (ref.kind !== "conversation" || !p.board);
+}
+
+// tabPatch is what the location sets in its tab's params: a book's page
+// (bookAt), a conversation's board. A key set to undefined is dropped.
+function tabPatch(ref: StageRef): Record<string, unknown> {
+  if (ref.kind === "conversation") return { board: ref.board };
+  if (ref.kind === "book" && ref.at) {
+    const u = new URL(ref.at, "http://x");
+    const at = bookAt(u.pathname, u.search, u.hash)?.params ?? {};
+    return { book: at.book, page: at.page, spec: at.spec, hash: at.hash };
   }
+  return {};
 }
 
-const withParam = (path: string, name: string, value: string) => {
-  const u = new URL(path, "http://x");
-  u.searchParams.set(name, value);
-  return u.pathname + u.search;
-};
-
-// openAt opens the panels the location names (panelsAt).
-export function openAt(open: DockValue["open"], where: Where): void {
-  for (const r of panelsAt(where)) open(r.kind, r.param, r.at ? { at: r.at } : undefined);
-}
-
-const atOf = (api: DockviewApi, id: string | undefined) =>
-  id ? (api.getPanel(id)?.params as { at?: string } | undefined)?.at : undefined;
-
-// routeOf is the route of the open panel with id: pathOf its ref with its
-// params' at, an item's leader being the books panel it follows, and a
-// district's or ticket's the map of its project. null for a follower, or a
-// panel of no kind.
-export function routeOf(api: DockviewApi, f: Follow, id: string): string | null {
-  const ref = parsePanelId(id);
-  if (!ref) return null;
-  const at = atOf(api, id);
-  let leader: string | undefined;
-  if (ref.kind === "item") {
-    const books = leaderOf(f, "item");
-    leader = books ? routeOf(api, f, books) ?? undefined : undefined;
-  } else if (ref.kind === "district" || ref.kind === "ticket") {
-    const project = ref.param?.split("/")[0];
-    leader = project ? atOf(api, panelId("map", project)) : undefined;
+// openRef opens the location's ref on the stage: its tab (the map tab, of
+// home when there's none, for /app/user/; the board's channel's for a
+// board), with the location in its params, and its floating windows.
+export function openRef(s: StageValue, api: DockviewApi, ref: StageRef, o: { home?: string; channel?: string }): void {
+  const param = ref.board ? o.channel : ref.param;
+  if (ref.kind === "map" && !param) {
+    const map = api.panels.find((p) => parseTabId(p.id)?.kind === "map");
+    if (map) map.api.setActive();
+    else if (o.home) s.open("map", o.home);
+    return;
   }
-  return pathOf({ ...ref, ...(at ? { at } : {}) }, leader);
+  if (!param) return;
+  s.open(ref.kind, param, "tab");
+  const tab = api.getPanel(tabId(ref.kind, param));
+  const patch = tabPatch(ref);
+  const now = (tab?.params ?? {}) as Record<string, unknown>;
+  if (tab && Object.entries(patch).some(([k, v]) => now[k] !== v)) tab.api.updateParameters(patch);
+  for (const f of ref.floats ?? []) s.float(f.kind, f.param);
 }
 
-// addressOf is the address the dock shows while the panel with id is
-// active: its route, or a follower's leader's (a follower leaves the
-// address as its leader's); null when neither has one.
-export function addressOf(api: DockviewApi, f: Follow, id: string): string | null {
-  const route = routeOf(api, f, id);
-  if (route) return route;
-  const kind = parsePanelId(id)?.kind;
-  const leader = kind && PANELS[kind].leaders ? leaderOf(f, kind) : undefined;
-  return leader ? routeOf(api, f, leader) : null;
+// useBoardChannel is the channel of the whiteboard id (none: no board),
+// and whether it failed to load (the board isn't the person's to read). Its
+// query is its own: BoardPage, which shows a failed one, refetches the
+// board's as it mounts, which would draw the stage again.
+export function useBoardChannel(id: string | undefined): { channel?: string; failed: boolean } {
+  const q = useQuery<BoardInfo, ApiError>({
+    queryKey: ["board", id, "channel"], queryFn: () => apiGet<BoardInfo>(`boards/${encodeURIComponent(id!)}`), enabled: !!id, staleTime: Infinity,
+  });
+  return { channel: q.data?.channel, failed: !!id && q.isError };
 }
 
-const noHash = (path: string) => path.split("#")[0];
-
-// tabOf is the member tab that holds the panel with id.
-export const tabOf = (id: string | undefined): Tab | undefined => {
-  const ref = id ? parsePanelId(id) : null;
-  return ref ? PANELS[ref.kind].tab : undefined;
-};
-
-// tabPanel is the id of tab's open panel that was active last, else of any
-// of its open panels; undefined while none is open.
-export function tabPanel(api: DockviewApi, f: Follow, tab: string): string | undefined {
-  return f.recent.find((id) => tabOf(id) === tab && api.getPanel(id)) ?? api.panels.find((p) => tabOf(p.id) === tab)?.id;
-}
-
-// DockRoute keeps the dock and the address together: a location opens its
-// panels, and the active panel's route replaces the location. Its own
-// replace opens nothing, so a panel the location names doesn't take the
-// focus back from the one the person picked.
-export function DockRoute() {
-  const { api, open, follow } = useDock();
+// DockRoute keeps the stage and the address together (the stage page, The
+// address): a location opens its thing in a tab, and when the active tab
+// changes, its route replaces the location, unless the location names it
+// already. Its own replace opens nothing, so it doesn't take the focus
+// back from the tab the person picked; a peek, a floating window, or a tab
+// that turns active under a page the stage doesn't hold leaves the address
+// as it is. /app/user/work is /app/user/. epoch, when it
+// changes, opens the location's thing again (after Reset layout).
+export function DockRoute({ home, epoch = 0 }: { home?: string; epoch?: number }) {
+  const stage = useStage();
+  const { api } = stage;
   const { pathname, search, hash } = useLocation();
   const navigate = useNavigate();
   const here = pathname + search + hash;
+  const ref = tabAt({ pathname, search, hash });
+  const { channel } = useBoardChannel(ref?.board);
   const ours = useRef<string | null>(null);
-  const now = useRef({ here, follow });
-  useEffect(() => { now.current = { here, follow }; }, [here, follow]);
+  const now = useRef(here);
+  useEffect(() => { now.current = here; }, [here]);
+  const latest = useRef({ stage, ref, home, channel });
+  useEffect(() => { latest.current = { stage, ref, home, channel }; });
   useEffect(() => {
+    if (isWorkList(pathname)) void navigate(APP + search + hash, { replace: true });
+  }, [pathname, search, hash, navigate]);
+  useEffect(() => {
+    const { stage, ref, home, channel } = latest.current;
+    if (!api || !ref || isWorkList(pathname)) return;
     if (ours.current === here) return;
     ours.current = null;
-    openAt(open, { pathname, search, hash });
-  }, [here, pathname, search, hash, open]);
+    openRef(stage, api, ref, { home, channel });
+  }, [api, here, pathname, home, channel, epoch]);
+  useEffect(() => { ours.current = null; }, [epoch]);
   useEffect(() => {
     if (!api) return;
     const sub = api.onDidActivePanelChange(({ panel: p }) => {
-      if (!p) return;
-      // Once the dock has settled: a move removes a panel and adds it back.
+      if (!p || p.id === PEEK) return;
+      // Once the stage has settled: a move removes a tab and adds it back.
       queueMicrotask(() => {
         if (api.activePanel?.id !== p.id) return;
-        // The location's hash (a message, a page's node) isn't a panel's.
-        const to = addressOf(api, now.current.follow, p.id);
-        if (!to || noHash(to) === noHash(now.current.here)) return;
+        const params = p.params as TabParams | undefined;
+        if (!params || !isTabKind(params.kind) || params.peek) return;
+        const u = new URL(now.current, "http://x");
+        const at = tabAt({ pathname: u.pathname, search: u.search, hash: u.hash });
+        // Under a page the stage doesn't hold, the stage is hidden: the
+        // address is the page's.
+        if (!at || namesTab(at, params)) return;
+        const to = tabRoute(tabRef(params));
         ours.current = to;
         void navigate(to, { replace: true });
       });
@@ -189,20 +220,4 @@ export function DockRoute() {
     return () => sub.dispose();
   }, [api, navigate]);
   return null;
-}
-
-// usePanelSeen says whether the panel with id is on screen: in front of its
-// group, with the dock drawn (the location is one the dock holds).
-export function usePanelSeen(id: string): boolean {
-  const { api } = useDock();
-  const { pathname, search } = useLocation();
-  const shown = panelsAt({ pathname, search }).length > 0;
-  const subscribe = useCallback((f: () => void) => {
-    if (!api) return () => {};
-    // A move removes the panel and adds it back: each change asks again.
-    const subs = [api.onDidLayoutChange(f), api.onDidActivePanelChange(f), api.onDidAddPanel(f), api.onDidRemovePanel(f)];
-    return () => { for (const s of subs) s.dispose(); };
-  }, [api]);
-  const visible = useSyncExternalStore(subscribe, () => api?.getPanel(id)?.api.isVisible ?? false);
-  return shown && visible;
 }

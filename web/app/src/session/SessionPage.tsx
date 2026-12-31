@@ -28,7 +28,7 @@ export function SessionPage({ id, withPane = true }: { id: string; withPane?: bo
 
 // SessionActivity is a session's activity and its composer, h high, in
 // frame, which lays out the session's header around them: SessionView
-// without the dock, the dock's session panel with it. frame's onAsk jumps
+// without the stage, a session tab's activity part with it. frame's onAsk jumps
 // to an ask in the activity.
 export function SessionActivity({ id, h, frame }: {
   id: string; h: string; frame: (onAsk: (ask: string) => void, body: ReactNode) => ReactNode;

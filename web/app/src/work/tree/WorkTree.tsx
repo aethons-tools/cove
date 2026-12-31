@@ -1,5 +1,5 @@
 import { Loader, Select, TextInput } from "@mantine/core";
-import { useState } from "react";
+import { useState, type MouseEvent } from "react";
 import { Link } from "react-router";
 import type { WorkTreeRow, WorkUnit } from "../../api/types";
 import { statusColor } from "../../panes/look";
@@ -30,10 +30,12 @@ const foldKey = (group: Grouping, id: string) => `${group}:${id}`;
 // scope (undefined until the scope loads), searched, grouped, and sorted, with Done and Canceled folded, and
 // asked for only when one is unfolded or the person searches. A row links
 // to its unit in the tab, keeping search (?books=all); selected is the one
-// open. New work item… at its foot opens the New item form in a dialog,
-// and Create opens the new unit (onCreated).
-export function WorkTree({ projects, selected, search = "", onCreated }: {
-  projects?: string[]; selected?: string; search?: string; onCreated: (u: WorkUnit) => void;
+// open. With onOpen, as in the stage's flyout, a click on a row peeks at
+// its unit and a double-click opens it in a tab, in place of the link. New
+// work item… at its foot opens the New item form in a dialog, and Create
+// opens the new unit (onCreated).
+export function WorkTree({ projects, selected, search = "", onOpen, onCreated }: {
+  projects?: string[]; selected?: string; search?: string; onOpen?: OnOpen; onCreated: (u: WorkUnit) => void;
 }) {
   const prefs = useTreePrefs();
   const save = useSaveTreePrefs();
@@ -67,7 +69,7 @@ export function WorkTree({ projects, selected, search = "", onCreated }: {
         {gs.map((g) => {
           // While searching, every group shows what matched.
           const open = searching || !folded(g);
-          const rows = <Rows nodes={g.nodes} selected={selected} search={search} />;
+          const rows = <Rows nodes={g.nodes} selected={selected} search={search} onOpen={onOpen} />;
           if (!g.id) return <div key="all">{rows}</div>;
           return (
             <section key={g.id} aria-label={g.label} className="wt-group">
@@ -111,15 +113,18 @@ export function WorkTree({ projects, selected, search = "", onCreated }: {
   );
 }
 
+// OnOpen opens a unit in a peek or a tab (the stage's useStage().open).
+export type OnOpen = (key: string, how: "peek" | "tab") => void;
+
 // Rows are nodes as a list, each node's children in a list under it.
-function Rows({ nodes, selected, search }: { nodes: Node[]; selected?: string; search: string }) {
+function Rows({ nodes, selected, search, onOpen }: { nodes: Node[]; selected?: string; search: string; onOpen?: OnOpen }) {
   if (nodes.length === 0) return null;
   return (
     <ul className="wt-rows">
       {nodes.map((n) => (
         <li key={n.row.key}>
-          <Row row={n.row} selected={n.row.key === selected} search={search} />
-          <Rows nodes={n.children} selected={selected} search={search} />
+          <Row row={n.row} selected={n.row.key === selected} search={search} onOpen={onOpen} />
+          <Rows nodes={n.children} selected={selected} search={search} onOpen={onOpen} />
         </li>
       ))}
     </ul>
@@ -127,10 +132,17 @@ function Rows({ nodes, selected, search }: { nodes: Node[]; selected?: string; s
 }
 
 // Row is one unit: its status's color, its key and title, a dot when it
-// needs the viewer, and its work log's unread count.
-function Row({ row, selected, search }: { row: WorkTreeRow; selected: boolean; search: string }) {
+// needs the viewer, and its work log's unread count. With onOpen, a plain
+// click peeks and a double-click opens a tab; a click with a modifier (a
+// new browser tab) still follows the link.
+function Row({ row, selected, search, onOpen }: { row: WorkTreeRow; selected: boolean; search: string; onOpen?: OnOpen }) {
+  const plain = (e: MouseEvent) => e.button === 0 && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey);
+  const opens = onOpen && {
+    onClick: (e: MouseEvent) => { if (plain(e)) { e.preventDefault(); onOpen(row.key, "peek"); } },
+    onDoubleClick: (e: MouseEvent) => { if (plain(e)) { e.preventDefault(); onOpen(row.key, "tab"); } },
+  };
   return (
-    <Link to={workTabPath(row.key, search)} className={selected ? "row wt-row on" : "row wt-row"} aria-current={selected ? "page" : undefined}
+    <Link to={workTabPath(row.key, search)} {...opens} className={selected ? "row wt-row on" : "row wt-row"} aria-current={selected ? "page" : undefined}
       title={`${row.key} ${row.title} (${row.status.replace("-", " ")})`}>
       <span className="dot" style={{ background: statusColor(row.status, row.lane) }} aria-hidden />
       <span className="id">{row.key}</span>

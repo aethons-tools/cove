@@ -9,8 +9,7 @@ import { serveTree } from "./serve";
 import type { StatusView } from "../../api/types";
 import { STATUS } from "../../status/statuses";
 
-const tabs = [...boot.tabs, { key: "books", label: "Books", href: "/app/user/p/jam/books", badge: 0, badgeRed: false, badgeTitle: "" }];
-const open = (path: string) => renderApp({ ...boot, tabs, projects: ["jam"] }, path);
+const open = (path: string) => renderApp({ ...boot, projects: ["jam"] }, path);
 const tree = () => screen.getByRole("navigation", { name: "Pages" });
 const doc = () => document.querySelector("article.book-doc") as HTMLElement;
 

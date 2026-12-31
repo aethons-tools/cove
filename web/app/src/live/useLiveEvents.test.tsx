@@ -46,7 +46,7 @@ describe("useLiveEvents", () => {
     es.emit("open");
     expect(spy).not.toHaveBeenCalled();
     es.emit("open");
-    expect(spy.mock.calls.map((c) => c[0]?.queryKey)).toEqual([["rail"], ["conversation"], ["presence"], ["session"], ["work"], ["status"], ["scope"], ["books"], ["status"]]);
+    expect(spy.mock.calls.map((c) => c[0]?.queryKey)).toEqual([["rail"], ["conversation"], ["presence"], ["session"], ["work"], ["status"], ["scope"], ["books"]]);
   });
 
   it("maps books to the Books view's queries and the status view, which draws the map", () => {
@@ -98,7 +98,7 @@ describe("useLiveEvents", () => {
     expect(keys()).toEqual([["rail"], ["presence"], ["session"]]);
     spy.mockClear();
     emit("open", "");
-    expect(keys()).toEqual([...changedSet, ["books"], ["status"]]);
+    expect(keys()).toEqual([...changedSet, ["books"]]);
     const got: string[] = [];
     const on = (e: Event) => got.push((e as CustomEvent<string>).detail);
     window.addEventListener("jam-board", on);

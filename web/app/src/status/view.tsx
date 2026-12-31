@@ -20,7 +20,7 @@ import { StatusLists } from "./StatusLists";
 import { MORNING, STATUS, statusOf, type Pointer, type Status } from "./statuses";
 
 // The parts of the status view that the narrow page (StatusPage.tsx) and the
-// dock's panels (dock.tsx) share: the status API's query, the view's model,
+// stage's map tab (parts.tsx) share: the status API's query, the view's model,
 // its actions over a MapStore, and the top bar, the stage, the lists and the
 // chats drawn from them.
 
@@ -177,7 +177,7 @@ export function TopBar({ x }: { x: View }) {
       {v.canEditMap && <button type="button" onClick={() => setEditing(true)}>{v.mapMissing ? "Create map" : "Edit map"}</button>}
       <Link className="btn" to={booksPath(v.project)}>Books</Link>
     </header>
-    {editing && <MapEditor project={v.project} onClose={() => setEditing(false)} />}
+    {editing && <MapEditor project={v.project} creating={v.mapMissing} onClose={() => setEditing(false)} />}
     </>
   );
 }

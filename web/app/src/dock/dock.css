@@ -1,4 +1,4 @@
-/* The dock's look (the architecture book's member-tabs.md, The saved layout):
+/* The stage's look (the architecture book's stage page, The saved layouts):
    dockview's theme dockview-theme-jam, its tabs, group headers and
    separators drawn from the Mantine theme's variables, light and dark. The
    first block is dockview's light theme's sizes; the colors follow. */
@@ -83,4 +83,19 @@
 .jam-dock { height: 100%; }
 .jam-dock-main { height: calc(100dvh - var(--app-shell-header-height, 48px)); }
 .jam-dock-actions { display: flex; align-items: center; gap: 2px; height: 100%; padding: 0 4px; }
-.dock-stub { padding: var(--mantine-spacing-md); color: var(--mantine-color-dimmed); }
+/* The stage's tabs (Stage.tsx): the kind's icon, the title, pin, and ×.
+   An inner dock's tabs are smaller than the stage's, so the two levels read
+   apart. */
+/* The stage keeps its floating groups (dockview's 997-999), which dockview
+   draws beside .jam-stage, in a stacking context of its own, under the
+   flyout (Flyout.tsx) and Mantine's portals. */
+.jam-stage, .jam-stage-box { isolation: isolate; }
+.jam-stage-tab { display: flex; align-items: center; gap: 4px; height: 100%; padding: 0 6px 0 10px; white-space: nowrap; }
+.jam-stage-tab-icon { color: var(--mantine-color-dimmed); }
+.jam-stage-tab[data-unpinned] .jam-stage-tab-title { font-style: italic; }
+.jam-inner { --dv-tabs-and-actions-container-height: 26px; --dv-tabs-and-actions-container-font-size: var(--mantine-font-size-xs); }
+/* The user area's main on a wide screen (WideShell.tsx): the flyout's strip
+   at the stage's left edge, the stage filling the rest. */
+.jam-stage-main { display: flex; }
+.jam-stage-main[hidden] { display: none; }
+.jam-stage-box { flex: 1; min-width: 0; height: 100%; }

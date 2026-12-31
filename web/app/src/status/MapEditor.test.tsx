@@ -79,7 +79,8 @@ describe("the map editor's buttons", () => {
     const bar = await top();
     expect(within(bar).queryByRole("button", { name: "Edit map" })).toBeNull();
     await user.click(within(bar).getByRole("button", { name: "Create map" }));
-    await editor();
+    await screen.findByRole("dialog", { name: "Create map" });
+    expect(screen.queryByRole("dialog", { name: "Edit map" })).toBeNull();
     await waitFor(() => expect(yaml()).toHaveValue(YAML));
   });
 });
@@ -117,7 +118,7 @@ describe("the map editor", () => {
   it("says on a 409 that someone saved the map, keeps the text, and Reload reads it again", async () => {
     approver();
     const theirs = "title: Theirs\ndistricts: []\n";
-    const got = serveMap(() => HttpResponse.json({ error: "stale", code: "conflict", version: 9 }, { status: 409 }),
+    const got = serveMap(() => HttpResponse.json({ error: "stale", code: "conflict", stale: true, version: 9 }, { status: 409 }),
       { yaml: YAML, version: 7 }, { yaml: theirs, version: 9 });
     const user = await openEditor();
     await user.type(yaml(), "mine");
@@ -136,6 +137,46 @@ describe("the map editor", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit map" })).toBeNull());
     expect(got.puts).toEqual([{ yaml: YAML + "mine", version: 7 }, { yaml: theirs, version: 9 }]);
+  });
+
+  it("says on a 409 a concurrent save caused, with no version, that someone saved the map, with Reload", async () => {
+    approver();
+    serveMap(() => HttpResponse.json({ error: "stale", code: "conflict", stale: true }, { status: 409 }), { yaml: YAML, version: 7 });
+    const user = await openEditor();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    const alert = await within(await editor()).findByRole("alert");
+    expect(alert).toHaveTextContent("Someone saved the map since you opened it.");
+    expect(within(alert).getByRole("button", { name: "Reload" })).toBeInTheDocument();
+  });
+
+  it("says Jam's error on a 409 that isn't stale, with no Reload", async () => {
+    approver();
+    serveMap(() => HttpResponse.json({ error: "this project's books are still on marks", code: "conflict" }, { status: 409 }), { yaml: YAML, version: 7 });
+    const user = await openEditor();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    const alert = await within(await editor()).findByRole("alert");
+    expect(alert).toHaveTextContent("this project's books are still on marks");
+    expect(within(alert).queryByRole("button", { name: "Reload" })).toBeNull();
+  });
+
+  it("opens inside a narrow screen", async () => {
+    const was = window.innerWidth;
+    window.innerWidth = 400;
+    try {
+      approver();
+      serveMap(() => HttpResponse.json({ version: 8 }), { yaml: YAML, version: 7 });
+      await openEditor();
+      expect((await editor()).style.left).toBe("8px");
+    } finally {
+      window.innerWidth = was;
+    }
+  });
+
+  it("opens at x 80 on a wide screen", async () => {
+    approver();
+    serveMap(() => HttpResponse.json({ version: 8 }), { yaml: YAML, version: 7 });
+    await openEditor();
+    expect((await editor()).style.left).toBe("80px");
   });
 
   it("closes on Cancel and drops the text", async () => {

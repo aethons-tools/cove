@@ -28,6 +28,7 @@ func (h *handler) apiRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /app/user/api/scope", h.apiPutScope)
 	mux.HandleFunc("GET /app/user/api/lookup", h.apiLookup)
 	mux.HandleFunc("GET /app/user/w/{key...}", workRedirect)
+	mux.HandleFunc("GET /app/user/work", workTreeRedirect)
 	h.conversationRoutes(mux)
 	h.composeRoutes(mux)
 	h.askRoutes(mux)
@@ -50,6 +51,17 @@ func (h *handler) apiRoutes(mux *http.ServeMux) {
 // owner/repo#<n>, is one segment.
 func workRedirect(w http.ResponseWriter, r *http.Request) {
 	u := "/app/user/work/" + strings.TrimPrefix(r.URL.EscapedPath(), "/app/user/w/")
+	if r.URL.RawQuery != "" {
+		u += "?" + r.URL.RawQuery
+	}
+	http.Redirect(w, r, u, http.StatusPermanentRedirect)
+}
+
+// workTreeRedirect sends an old link to the Work tab, /app/user/work, to the
+// stage, keeping the query: the work tree is the flyout's (the architecture
+// book's stage page).
+func workTreeRedirect(w http.ResponseWriter, r *http.Request) {
+	u := "/app/user/"
 	if r.URL.RawQuery != "" {
 		u += "?" + r.URL.RawQuery
 	}

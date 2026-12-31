@@ -221,7 +221,7 @@ func (s *Store) since(from string, key any, afterSeq int64, limit int) []interco
 func (s *Store) before(from string, key any, beforeSeq int64, limit int) []intercom.Squawk {
 	out, err := s.beforeErr(from, key, beforeSeq, limit)
 	if err != nil {
-		s.log.Error("intercompg: read", "error", err.Error())
+		s.logRead(err)
 		return nil
 	}
 	return out
@@ -335,10 +335,42 @@ func (s *Store) TailSeq() (int64, bool) {
 func (s *Store) query(sql string, args ...any) []intercom.Squawk {
 	out, err := s.queryErr(sql, args...)
 	if err != nil {
-		s.log.Error("intercompg: read", "error", err.Error())
+		s.logRead(err)
 		return nil
 	}
 	return out
+}
+
+// readError is a failed read of squawks: the step that failed (query, scan,
+// parts or rows), the squawk's id for parts, and the cause.
+type readError struct {
+	step, id string
+	err      error
+}
+
+func (e *readError) Error() string {
+	if e.id != "" {
+		return e.step + " of " + e.id + ": " + e.err.Error()
+	}
+	return e.step + ": " + e.err.Error()
+}
+
+func (e *readError) Unwrap() error { return e.err }
+
+// logRead logs a failed read under its step's name, as the legacy log's
+// reads do ("intercompg: query", "intercompg: scan", …), with the squawk's
+// id when it has one.
+func (s *Store) logRead(err error) {
+	var re *readError
+	if !errors.As(err, &re) {
+		s.log.Error("intercompg: read", "error", err.Error())
+		return
+	}
+	attrs := []any{"error", re.err.Error()}
+	if re.id != "" {
+		attrs = append(attrs, "id", re.id)
+	}
+	s.log.Error("intercompg: "+re.step, attrs...)
 }
 
 // queryErr runs a SELECT of squawkCols; on any error it returns the error,
@@ -346,7 +378,7 @@ func (s *Store) query(sql string, args ...any) []intercom.Squawk {
 func (s *Store) queryErr(sql string, args ...any) ([]intercom.Squawk, error) {
 	rows, err := s.pool.Query(context.Background(), sql, args...)
 	if err != nil {
-		return nil, fmt.Errorf("query: %w", err)
+		return nil, &readError{step: "query", err: err}
 	}
 	defer rows.Close()
 	var out []intercom.Squawk
@@ -355,18 +387,18 @@ func (s *Store) queryErr(sql string, args ...any) ([]intercom.Squawk, error) {
 		var ch, from, origin string
 		var parts []byte
 		if err := rows.Scan(&m.Seq, &m.ID, &ch, &from, &m.Body, &m.At, &m.ReplyTo, &m.ContentType, &origin, &m.OriginRef, &parts); err != nil {
-			return nil, fmt.Errorf("scan: %w", err)
+			return nil, &readError{step: "scan", err: err}
 		}
 		if len(parts) > 0 {
 			if err := json.Unmarshal(parts, &m.Parts); err != nil {
-				return nil, fmt.Errorf("parts of %s: %w", m.ID, err)
+				return nil, &readError{step: "parts", id: m.ID, err: err}
 			}
 		}
 		m.Channel, m.From, m.Origin = ident.ID(ch), ident.ID(from), ident.ID(origin)
 		out = append(out, m)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("rows: %w", err)
+		return nil, &readError{step: "rows", err: err}
 	}
 	return out, nil
 }

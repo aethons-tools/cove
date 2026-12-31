@@ -3,7 +3,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { server } from "../test/server";
-import { boot, renderApp } from "../test/render";
+import { boot, openRail, renderApp } from "../test/render";
 import type { ActivityRow, SessionActivity, SessionHead, ThinkingEvent } from "../api/types";
 import { card } from "../test/card";
 
@@ -123,6 +123,7 @@ describe("the session view", () => {
       agents: [{ session: "ses_1", ssh: false, card: card({ session: "ses_1", name: "pair" }) }] })));
     const user = userEvent.setup();
     const { router } = renderApp(boot, "/app/user/");
+    await openRail(user);
     await user.click(await screen.findByRole("link", { name: /pair/ }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/app/user/s/ses_1"));
     expect(await screen.findByRole("log", { name: "Activity" })).toBeInTheDocument();

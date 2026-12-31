@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { server } from "../test/server";
 import { boot, renderApp } from "../test/render";
@@ -40,9 +40,15 @@ describe("old Inbox links", () => {
     expect(await screen.findByText("Nothing here.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back to Comms" })).toHaveAttribute("href", "/app/user/");
   });
-  it("with neither, asks for a conversation", async () => {
+  it("with neither, shows the map of the first of the member's projects in scope", async () => {
+    serve();
+    server.use(http.get("/app/user/api/scope", () => HttpResponse.json({ common: true, hidden: ["acme"], projects: ["acme", "jam"] })));
+    const { router } = renderApp({ ...boot, projects: ["acme", "jam"] }, "/app/user/");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/app/user/p/jam/status"));
+  });
+  it("with neither and no project, points at ☰", async () => {
     serve();
     renderApp(boot, "/app/user/");
-    expect(await screen.findByText("Pick a conversation.")).toBeInTheDocument();
+    expect(await screen.findByText("Open a conversation, a book, or a work item from ☰.")).toBeInTheDocument();
   });
 });

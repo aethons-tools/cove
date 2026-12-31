@@ -25,7 +25,7 @@ export function TicketCard({ onClose, ...props }: TicketProps & { onClose: () =>
 type TicketProps = { t: StatusTicket; district: string; onAsk?: (t: StatusTicket) => void };
 
 // TicketBody is what a ticket's card shows, in its floating window or its
-// panel in the dock.
+// floating group on the stage.
 export function TicketBody({ t, district, onAsk }: TicketProps) {
   const st = statusOf(t);
   // A done ticket waits on nothing, whatever its blockers' states.
