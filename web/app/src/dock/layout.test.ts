@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DockviewApi, SerializedDockview } from "dockview-react";
 import {
-  kindLayoutKey, kindSaver, LAYOUT_KEY, loadKind, loadLayout, loadStage, resetLayout, restoreFrom, restoreLayout, saveAt, saveLayout, saver,
-  stageSaver, withoutPeek,
+  kindLayoutKey, kindSaver, LAYOUT_KEY, loadKind, loadStage, resetLayout, restoreFrom, saveAt, saver, stageSaver, withoutPeek,
 } from "./layout";
 
 const layout = { grid: { root: { type: "branch", data: [] }, height: 1, width: 1, orientation: "HORIZONTAL" }, panels: {} } as unknown as SerializedDockview;
@@ -12,26 +11,9 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("the saved layout", () => {
-  it("saves and loads {v: 1, layout}", () => {
-    saveLayout(layout);
-    expect(JSON.parse(localStorage.getItem(LAYOUT_KEY)!)).toEqual({ v: 1, layout });
-    expect(loadLayout()).toEqual(layout);
-  });
-
-  it.each([
-    ["missing", null],
-    ["unparsable", "{nope"],
-    ["another version", JSON.stringify({ v: 2, layout })],
-    ["no layout", JSON.stringify({ v: 1 })],
-    ["not an object", "42"],
-  ])("loads nothing from a %s value", (_, value) => {
-    if (value !== null) localStorage.setItem(LAYOUT_KEY, value);
-    expect(loadLayout()).toBeNull();
-  });
-
+describe("the saved layouts", () => {
   it("resets by removing the key and each kind's", () => {
-    saveLayout(layout);
+    saveAt(LAYOUT_KEY, layout);
     saveAt(kindLayoutKey("work"), layout);
     saveAt(kindLayoutKey("map"), layout);
     localStorage.setItem("jam-pane:last", "kept");
@@ -54,7 +36,7 @@ describe("the saved layout", () => {
     vi.useFakeTimers();
     let n = 0;
     const get = vi.fn(() => ({ ...layout, n: ++n }) as unknown as SerializedDockview);
-    const s = saver(get);
+    const s = saver(get, (l) => saveAt(LAYOUT_KEY, l));
     s.schedule();
     s.schedule();
     vi.advanceTimersByTime(499);
@@ -72,19 +54,22 @@ describe("the saved layout", () => {
     expect(get).toHaveBeenCalledTimes(2);
   });
 
-  it("restores the saved layout, else the fallback", () => {
-    const api = { fromJSON: vi.fn(), clear: vi.fn() };
-    const fallback = vi.fn();
-    expect(restoreLayout(api as unknown as DockviewApi, fallback)).toBe(false);
-    expect(fallback).toHaveBeenCalledTimes(1);
-    saveLayout(layout);
-    expect(restoreLayout(api as unknown as DockviewApi, fallback)).toBe(true);
-    expect(api.fromJSON).toHaveBeenCalledWith(layout);
-    expect(fallback).toHaveBeenCalledTimes(1);
-    api.fromJSON.mockImplementation(() => { throw new Error("refused"); });
-    expect(restoreLayout(api as unknown as DockviewApi, fallback)).toBe(false);
-    expect(api.clear).toHaveBeenCalled();
-    expect(fallback).toHaveBeenCalledTimes(2);
+  it("drops a save asked for before a reset", () => {
+    vi.useFakeTimers();
+    const save = vi.fn();
+    const s = saver(() => layout, save);
+    s.schedule();
+    resetLayout();
+    s.flush();
+    expect(save).not.toHaveBeenCalled();
+    s.schedule();
+    resetLayout();
+    vi.advanceTimersByTime(1000);
+    expect(save).not.toHaveBeenCalled();
+    // Asked again after the reset, it saves.
+    s.schedule();
+    vi.advanceTimersByTime(500);
+    expect(save).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -97,8 +82,6 @@ describe("the stage's saved layouts", () => {
     expect(loadStage()).toEqual(layout);
     expect(loadKind("work")).toEqual(layout);
     expect(loadKind("book")).toBeNull();
-    // The old dock's v1 isn't the stage's.
-    expect(loadLayout()).toBeNull();
   });
 
   it.each([

@@ -18,8 +18,7 @@ export function useLiveHead(id: string | null) {
 }
 
 // PaneBox is one tab of the session pane, scrolled: the narrow layout's
-// pane and the dock's thinking, previews, artifacts and status panels draw
-// it. id names it for the header's tabs (aria-controls).
+// pane and the stage's session parts draw it. id names it for the header's tabs (aria-controls).
 export function PaneBox({ sid, tab, busy, onAsk, id }: { sid: string; tab: PaneTab; busy: boolean; onAsk: (id: string) => void; id?: string }) {
   // Thinking scrolls its own list.
   return (
@@ -30,7 +29,7 @@ export function PaneBox({ sid, tab, busy, onAsk, id }: { sid: string; tab: PaneT
   );
 }
 
-// SessionView is the layout without the dock (a narrow window, VS Code): it
+// SessionView is the layout without the stage (a narrow window, VS Code): it
 // lays out a conversation, or a session's own view (header null): when it is a session's home (id), the session's header (its name
 // links to the session view from a conversation), then the conversation
 // (header, then messages) beside or above the session pane. Without a session, or once it's gone

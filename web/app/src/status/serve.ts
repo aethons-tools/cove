@@ -2,7 +2,7 @@ import { http, HttpResponse } from "msw";
 import type { Conversation, RailResponse, SessionActivity, SessionCard, StatusBlocker, StatusTicket, StatusView } from "../api/types";
 import { server } from "../test/server";
 
-// Fixtures for the status view's tests, the page's and the dock's panels':
+// Fixtures for the status view's tests, the page's and the stage's parts':
 // the jam project's view with a ticket of each status, the rail with its
 // agents, and serve, which answers them.
 

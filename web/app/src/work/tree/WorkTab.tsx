@@ -139,17 +139,14 @@ function Frame({ narrow, children }: { narrow?: boolean; children: ReactNode }) 
 // changes, or with no open spec to the pages the unit names; the route keeps
 // ?books=all while it's off. pick counts the pages picked, so each pick
 // starts the pane at page. Hide (hide) folds it away, which the browser
-// keeps; on a narrow screen, its tab is how it hides. In the dock (docked),
-// the panel's × closes it, with no Hide, and the pane keeps Affected pages
-// only itself, the address being its leader's.
-export function BooksSide({ unitKey, page, pick, narrow = false, hidden = false, hide, docked = false }: {
-  unitKey: string; page?: string; pick: number; narrow?: boolean; hidden?: boolean; hide?: (h: boolean) => void; docked?: boolean;
+// keeps; on a narrow screen, its tab is how it hides.
+export function BooksSide({ unitKey, page, pick, narrow = false, hidden = false, hide }: {
+  unitKey: string; page?: string; pick: number; narrow?: boolean; hidden?: boolean; hide?: (h: boolean) => void;
 }) {
   const q = useWork(unitKey);
   const [params, setParams] = useSearchParams();
-  const [allHere, setAllHere] = useState(false);
-  const all = docked ? allHere : params.get("books") === "all";
-  const setAll = docked ? setAllHere : (on: boolean) => setParams((s) => {
+  const all = params.get("books") === "all";
+  const setAll = (on: boolean) => setParams((s) => {
     const next = new URLSearchParams(s);
     if (on) next.set("books", "all");
     else next.delete("books");

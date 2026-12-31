@@ -52,7 +52,7 @@ const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month
 // LookupResults are the matches for q, in two groups, with All /
 // Conversations / Sessions to narrow them; active is the open conversation,
 // activeSession the open session view; open, when given, opens a result in
-// the dock in place of following its link (and its twice on a double-click).
+// the stage in place of following its link (and its twice on a double-click).
 export function LookupResults({ q, active, activeSession, open }: { q: string; active?: string; activeSession?: string; open?: RailOpen }) {
   const [only, setOnly] = useState("all");
   const { data, error, isPending } = useLookup(q);

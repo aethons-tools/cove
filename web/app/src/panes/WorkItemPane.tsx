@@ -27,8 +27,8 @@ export const useWork = (key: string) => useQuery<WorkUnit, ApiError>({
   refetchInterval: POLL_MS,
 });
 
-// InDock is set by the dock's floating item panel (member-tabs.md, "The
-// floating work item dialog"): the dialog is then the panel's, with no
+// InDock is set by the stage's floating work item (the stage page, The
+// floating work item): the dialog is then its floating group's, with no
 // window of its own, and Escape closes it only from inside it.
 export const InDock = createContext(false);
 
@@ -37,8 +37,8 @@ export const InDock = createContext(false);
 // spec's list of changes calling onPage, its agents and its pull requests,
 // over a ConversationPane of its work log (with no log yet, a note saying
 // so), with a bar between them the person drags; log false leaves the work
-// log out, for the dock's work-item panel. In mode "dialog" it is the
-// status view's floating window (in the dock, the panel), with Open in Work
+// log out. In mode "dialog" it is the
+// status view's floating window (on the stage, its floating group), with Open in Work
 // and Close (onClose; so does Escape); given onOpen, Open in tab calls it in
 // place of Open in Work (the stage's floating work item). A unit the viewer
 // may not read is not found.
