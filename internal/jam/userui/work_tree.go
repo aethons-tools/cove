@@ -4,8 +4,10 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/ident"
@@ -66,6 +68,7 @@ func (h *handler) apiWorkTree(w http.ResponseWriter, r *http.Request) {
 	}
 	views := jam.AttentionIn(h.d.Store, h.d.Intercom, h.d.Log, p.UserID, logs)
 	specs := h.specStates(r.Context(), units)
+	places := h.mapStatuses(r.Context(), units, closed)
 	sees := func(id ident.ID) bool { return h.inProjects(p, id) }
 	for _, u := range units {
 		row := h.workTreeRow(sees, u)
@@ -74,6 +77,9 @@ func (h *handler) apiWorkTree(w http.ResponseWriter, r *http.Request) {
 		}
 		if state, ok := specs[u.ID]; ok {
 			row.Spec = &WorkTreeSpec{State: state}
+		}
+		if pl, ok := places[u.ID]; ok {
+			row.MapStatus, row.WaitsOn = pl.status, pl.waitsOn
 		}
 		out.Units = append(out.Units, row)
 	}
@@ -152,6 +158,53 @@ func (h *handler) specStates(ctx context.Context, units []jam.UnitState) map[ide
 			}
 			if ok {
 				out[u.ID] = string(rq.State)
+			}
+		}
+	}
+	return out
+}
+
+// mapStatuses is, by unit, where the status view puts each of units'
+// tickets and what it waits on, as boardStatuses classifies its project's
+// board: with closed, its board's every done ticket too. A canceled unit,
+// one its board doesn't list, and every unit of a project with no board or
+// whose board or books can't be read (logged) have none, so the tree still
+// shows.
+func (h *handler) mapStatuses(ctx context.Context, units []jam.UnitState, closed bool) map[ident.ID]ticketPlace {
+	out := map[ident.ID]ticketPlace{}
+	if h.d.Status == nil {
+		return out
+	}
+	byProject := map[ident.ID]map[string]ident.ID{} // a unit's id by its key
+	for _, u := range units {
+		if u.Project == "" || u.Status == jam.UnitCanceled {
+			continue
+		}
+		if byProject[u.Project] == nil {
+			byProject[u.Project] = map[string]ident.ID{}
+		}
+		byProject[u.Project][u.Key()] = u.ID
+	}
+	now := time.Now()
+	doneSince := now // without closed, the tree has no done units
+	if closed {
+		doneSince = time.Time{}
+	}
+	for project, ids := range byProject {
+		proj, ok := h.d.Store.GetProject(string(project))
+		if !ok {
+			continue
+		}
+		places, err := h.boardStatuses(ctx, proj, doneSince, now)
+		if err != nil {
+			if !errors.Is(err, ErrNoBoard) {
+				h.lg.Warn("work tree: status view failed", "project", proj.Name, "err", err)
+			}
+			continue
+		}
+		for key, pl := range places {
+			if id, ok := ids[key]; ok {
+				out[id] = pl
 			}
 		}
 	}

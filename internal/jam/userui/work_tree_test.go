@@ -1,6 +1,7 @@
 package userui
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -13,6 +14,7 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam"
+	"github.com/aethons-tools/cove/internal/metafore/status"
 )
 
 // The Work tab's tree, GET api/work, and its saved grouping and sorting
@@ -169,6 +171,102 @@ func TestWorkTreeClosed(t *testing.T) {
 	}
 	if got := treeKeys(workTreeAs(t, c, c.p, "?closed=1")); !reflect.DeepEqual(got, []string{"COV-1", "COV-2", "COV-3", "COV-4"}) {
 		t.Errorf("rows with closed = %q, want COV-1 to COV-4", got)
+	}
+}
+
+// A row says where the status view puts its unit's ticket and what it
+// waits on, as the view classifies its project's board: a blocker still
+// open, and a spec not yet approved.
+func TestWorkTreeMapStatus(t *testing.T) {
+	c, _, _ := unitsEnv(t)
+	proj, _ := c.st.GetProject("proj")
+	st := books.NewMem(anchors.StripMarks)
+	switchTree(t, st, string(proj.ID), books.TreeRequest{ID: "COV-2", Title: "Say more", Changelog: "More", State: books.Draft, Version: 1})
+	c.Deps.Books, c.Deps.Trees = st, st
+	board := &fakeBoard{issues: []status.BoardIssue{
+		{Identifier: "COV-1", Role: status.RoleInProgress, Team: "COV",
+			Blockers: []status.BoardBlocker{{Identifier: "AET-7", State: "In Review", Team: "AET"}}},
+		{Identifier: "COV-2", Role: status.RoleTodo, Lane: status.LaneAutonomous, Team: "COV"},
+	}}
+	src := &fakeStatus{board: board, ownTeam: "COV"}
+	c.Deps.Status = src
+	tree := workTreeAs(t, c, c.p, "")
+	if src.asked != string(proj.ID) {
+		t.Errorf("Board asked for %q, want the project's id %q", src.asked, proj.ID)
+	}
+	for key, want := range map[string]struct {
+		status  string
+		waitsOn []string
+	}{
+		"COV-1": {"blocked", []string{"AET-7 (In Review)"}},
+		"COV-2": {"waiting", []string{"spec: not approved"}},
+	} {
+		got := treeRow(t, tree, key)
+		if got.MapStatus != want.status || !reflect.DeepEqual(got.WaitsOn, want.waitsOn) {
+			t.Errorf("%s's mapStatus, waitsOn = %q, %q; want %q, %q", key, got.MapStatus, got.WaitsOn, want.status, want.waitsOn)
+		}
+	}
+	if d := time.Since(board.since); d < 0 || d > time.Minute {
+		t.Errorf("ListBoard doneSince = %v, want now: the tree has no done units", board.since)
+	}
+}
+
+// With closed=1 every done unit has its status, however long ago it was
+// done; a canceled unit has none, nor waits on anything, and a ticket that
+// waits on nothing says so.
+func TestWorkTreeMapStatusClosed(t *testing.T) {
+	c, _, _ := unitsEnv(t)
+	ctx := t.Context()
+	proj, _ := c.st.GetProject("proj")
+	units := c.Deps.Units
+	for key, st := range map[string]jam.UnitStatus{"COV-3": jam.UnitDone, "COV-4": jam.UnitCanceled} {
+		u, err := units.CreateRef(ctx, proj.ID, &jam.UnitRef{Connection: "linear", Key: key}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := units.Append(ctx, u.ID, jam.UnitEvent{Kind: jam.KindIssueObserved, Source: "linear", At: time.Now(), Data: jam.IssueObservedData{Updated: time.Now(), Status: &st}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	board := &fakeBoard{issues: []status.BoardIssue{
+		{Identifier: "COV-1", Role: status.RoleInReview, Team: "COV"},
+		{Identifier: "COV-2", Role: status.RoleBacklog, Team: "COV",
+			Blockers: []status.BoardBlocker{{Identifier: "AET-7", State: "In Review", Team: "AET"}}},
+		{Identifier: "COV-3", Role: status.RoleDone, DoneAt: time.Now().Add(-30 * 24 * time.Hour), Team: "COV"},
+		{Identifier: "COV-4", Role: status.RoleCanceled, Team: "COV"},
+	}}
+	c.Deps.Status = &fakeStatus{board: board, ownTeam: "COV"}
+	tree := workTreeAs(t, c, c.p, "?closed=1")
+	if !board.since.IsZero() {
+		t.Errorf("ListBoard doneSince = %v, want zero: every done ticket", board.since)
+	}
+	for key, want := range map[string]string{"COV-1": "review", "COV-2": "plan", "COV-3": "done", "COV-4": ""} {
+		if got := treeRow(t, tree, key); got.MapStatus != want || got.WaitsOn != nil {
+			t.Errorf("%s's mapStatus, waitsOn = %q, %q; want %q and nothing", key, got.MapStatus, got.WaitsOn, want)
+		}
+	}
+}
+
+// A project with no board, or whose board can't be listed, still has its
+// rows, without a status on the map.
+func TestWorkTreeMapStatusNoBoard(t *testing.T) {
+	for name, src := range map[string]*fakeStatus{
+		"no board":     {err: ErrNoBoard},
+		"board failed": {board: &fakeBoard{err: errors.New("boom")}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, _, _ := unitsEnv(t)
+			c.Deps.Status = src
+			tree := workTreeAs(t, c, c.p, "")
+			if got := treeKeys(tree); !reflect.DeepEqual(got, []string{"COV-1", "COV-2"}) {
+				t.Fatalf("rows = %q, want COV-1 and COV-2", got)
+			}
+			for _, r := range tree.Units {
+				if r.MapStatus != "" || r.WaitsOn != nil {
+					t.Errorf("%s's mapStatus, waitsOn = %q, %q; want none", r.Key, r.MapStatus, r.WaitsOn)
+				}
+			}
+		})
 	}
 }
 
