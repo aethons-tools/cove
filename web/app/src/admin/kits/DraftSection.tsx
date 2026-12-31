@@ -8,6 +8,7 @@ import { ConfirmAction } from "../ui/ConfirmAction";
 import { DiffView } from "../ui/DiffView";
 import { EditForm } from "../ui/EditForm";
 import { Section } from "../ui/Section";
+import { DraftBuild } from "./DraftBuild";
 import { DraftEditor } from "./DraftEditor";
 import { DraftPublish, PublishedCard } from "./DraftPublish";
 import { FileCard, FilesDiffCard, hiddenNote } from "./KitParts";
@@ -43,20 +44,22 @@ function Draft({ kit, p }: { kit: string; p: DraftPage }) {
   // asks before dropping them.
   const dirtyRef = useRef(false);
   const [asking, setAsking] = useState<((ok: boolean) => void) | null>(null);
+  const guard = async () => {
+    if (!dirtyRef.current) return;
+    const ok = await new Promise<boolean>((resolve) => setAsking(() => resolve));
+    setAsking(null);
+    if (!ok) throw new Cancelled();
+    dirtyRef.current = false;
+  };
   const run = async (w: DraftWrite) => {
-    if (dirtyRef.current && w.path !== "save") {
-      const ok = await new Promise<boolean>((resolve) => setAsking(() => resolve));
-      setAsking(null);
-      if (!ok) throw new Cancelled();
-      dirtyRef.current = false;
-    }
+    if (w.path !== "save") await guard();
     return write.mutateAsync(w);
   };
   return (
     <Stack id="draft">
       <Title order={3}>Draft</Title>
       {published && <PublishedCard kit={kit} p={published} />}
-      {p.draft ? <OpenDraft kit={kit} d={p.draft} p={p} fileHref={fileHref} run={run} save={(w) => write.mutateAsync(w)} dirtyRef={dirtyRef} /> : <NoDraft p={p} run={run} />}
+      {p.draft ? <OpenDraft kit={kit} d={p.draft} p={p} fileHref={fileHref} run={run} guard={guard} save={(w) => write.mutateAsync(w)} dirtyRef={dirtyRef} /> : <NoDraft p={p} run={run} />}
       <Confirm opened={asking !== null} text={unsavedAsk} action="Discard" color="red" onCancel={() => asking?.(false)} onConfirm={() => asking?.(true)} />
     </Stack>
   );
@@ -74,8 +77,8 @@ function NoDraft({ p, run }: { p: DraftPage; run: (w: DraftWrite) => Promise<unk
   );
 }
 
-function OpenDraft({ kit, d, p, fileHref, run, save, dirtyRef }: {
-  kit: string; d: DraftView; p: DraftPage; fileHref: (path: string, diff?: boolean) => string; run: (w: DraftWrite) => Promise<unknown>;
+function OpenDraft({ kit, d, p, fileHref, run, guard, save, dirtyRef }: {
+  kit: string; d: DraftView; p: DraftPage; fileHref: (path: string, diff?: boolean) => string; run: (w: DraftWrite) => Promise<unknown>; guard: () => Promise<void>;
   save: (w: DraftWrite) => Promise<unknown>; dirtyRef: RefObject<boolean>;
 }) {
   return (
@@ -85,6 +88,7 @@ function OpenDraft({ kit, d, p, fileHref, run, save, dirtyRef }: {
         {d.superseded && <Alert color="yellow">base v{d.base}, current v{d.current}: publishing makes the draft's files the next version as they are; v{d.current}'s changes are not merged.</Alert>}
       </Section>
       <DraftPublish kit={kit} d={d} run={run} />
+      <DraftBuild kit={kit} d={d} guard={guard} />
       {d.fileMissing && <Alert color="red">No such file in the draft.</Alert>}
       {d.editor && <DraftEditor key={d.editor.path} kit={kit} d={d} e={d.editor} fileHref={fileHref} run={run} save={save} dirtyRef={dirtyRef} />}
       {d.fileDiff && <FileCard f={d.fileDiff} kit={kit} />}

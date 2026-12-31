@@ -1,6 +1,7 @@
 package adminui_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -22,16 +23,30 @@ func (logBuilder) BuildKitDraft(_ context.Context, _ jam.KitDefinition, tag stri
 }
 func (logBuilder) HasKitDraftImage(string) (bool, error) { return true, nil }
 
+// blockBuilder builds until the build is cancelled.
+type blockBuilder struct{ started chan struct{} }
+
+func (b blockBuilder) BuildKitDraft(ctx context.Context, _ jam.KitDefinition, _ string, _ io.Writer) (string, error) {
+	close(b.started)
+	<-ctx.Done()
+	return "", ctx.Err()
+}
+func (blockBuilder) HasKitDraftImage(string) (bool, error) { return false, nil }
+
 func TestDraftBuildRoutes(t *testing.T) {
 	store, _ := draftFixture(t)
 	builds := jam.NewKitDraftBuilds(context.Background(), store, jam.OneDraftManager("local", logBuilder{}), slog.New(slog.DiscardHandler))
-	h := adminui.RegisterAppForTest(store, testLogger(), nil, nil, anyCred, nil, adminui.WithKitDraftBuilds(builds))
+	var logs bytes.Buffer
+	h := adminui.RegisterAppForTest(store, slog.New(slog.NewTextHandler(&logs, nil)), nil, nil, anyCred, nil, adminui.WithKitDraftBuilds(builds))
 	etag := draftETag(t, store)
 	b, _ := json.Marshal(map[string]string{"etag": etag})
 	var v jam.KitDraftBuild
 	rec := rawDo(t, h, "POST", "/app/admin/api/kits/app/draft/build", string(b), map[string]string{"Content-Type": "application/json"})
 	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &v) != nil || v.ID == "" {
 		t.Fatalf("start = %d %s", rec.Code, rec.Body)
+	}
+	if want := `msg="ui kit draft build-started" operator=op-1 kit=app tree=` + v.Tree[:12] + " build=" + v.ID + "\n"; !strings.Contains(logs.String(), want) {
+		t.Errorf("logs missing %q:\n%s", want, logs.String())
 	}
 	builds.Wait(5 * time.Second)
 	rec = rawDo(t, h, "GET", "/app/admin/api/kits/app/draft/build?since=0", "", nil)
@@ -44,4 +59,26 @@ func TestDraftBuildRoutes(t *testing.T) {
 	// Without a builder, Build says why.
 	off := adminui.RegisterAppForTest(store, testLogger(), nil, nil, anyCred, nil)
 	wantErr(t, rawDo(t, off, "POST", "/app/admin/api/kits/app/draft/build", string(b), map[string]string{"Content-Type": "application/json"}), 503, "unavailable")
+}
+
+// Cancel stops the running build and leaves an audit line.
+func TestDraftBuildCancel(t *testing.T) {
+	store, _ := draftFixture(t)
+	bb := blockBuilder{started: make(chan struct{})}
+	builds := jam.NewKitDraftBuilds(context.Background(), store, jam.OneDraftManager("local", bb), slog.New(slog.DiscardHandler))
+	var logs bytes.Buffer
+	h := adminui.RegisterAppForTest(store, slog.New(slog.NewTextHandler(&logs, nil)), nil, nil, anyCred, nil, adminui.WithKitDraftBuilds(builds))
+	b, _ := json.Marshal(map[string]string{"etag": draftETag(t, store)})
+	if rec := rawDo(t, h, "POST", "/app/admin/api/kits/app/draft/build", string(b), map[string]string{"Content-Type": "application/json"}); rec.Code != 200 {
+		t.Fatalf("start = %d %s", rec.Code, rec.Body)
+	}
+	<-bb.started
+	var v jam.KitDraftBuild
+	rec := rawDo(t, h, "POST", "/app/admin/api/kits/app/draft/build/cancel", "", nil)
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &v) != nil || v.State != jam.DraftBuildFailed {
+		t.Fatalf("cancel = %d %s", rec.Code, rec.Body)
+	}
+	if want := `msg="ui kit draft build-cancelled" operator=op-1 kit=app tree=` + v.Tree[:12] + " build=" + v.ID + "\n"; !strings.Contains(logs.String(), want) {
+		t.Errorf("logs missing %q:\n%s", want, logs.String())
+	}
 }
