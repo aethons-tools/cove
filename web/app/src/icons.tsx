@@ -3,7 +3,7 @@
 // enforces it), so an icon changes here and the bundle holds only these.
 // Each is named by what it means; the table is the Jam app page's Icons.
 import {
-  IconBook, IconBooks, IconChevronDown, IconChevronRight, IconListCheck, IconMap, IconMenu2,
+  IconBook, IconBooks, IconCheck, IconChevronDown, IconChevronRight, IconListCheck, IconMap, IconMenu2,
   IconMessage, IconMessages, IconMoon, IconPictureInPictureOff, IconPictureInPictureOn, IconPin,
   IconPinned, IconSquareCheck, IconSun, IconSunMoon, IconTerminal2, IconX,
   type Icon as TablerIcon, type IconProps as TablerIconProps,
@@ -34,6 +34,7 @@ export const MenuIcon = icon(IconMenu2);
 export const ThemeAutoIcon = icon(IconSunMoon);
 export const ThemeLightIcon = icon(IconSun);
 export const ThemeDarkIcon = icon(IconMoon);
+export const CheckIcon = icon(IconCheck);
 export const PinIcon = icon(IconPin);
 export const PinnedIcon = icon(IconPinned);
 export const FloatIcon = icon(IconPictureInPictureOn);
