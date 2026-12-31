@@ -1,4 +1,5 @@
 import { useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { CloseIcon } from "./icons";
 
 // FloatWindow is a window floating over a view (the status view's map, the
 // Books view's page, the floating work item dialog), dragged by its title
@@ -23,7 +24,7 @@ export function FloatWindow({ title, at, className, onClose, children }: {
       onPointerDown={() => setZ(++top)}>
       <div className="bar" onPointerDown={down} onPointerMove={move} onPointerUp={() => { drag.current = null; }}>
         {title}
-        <button type="button" className="x" aria-label="Close" onClick={onClose}>×</button>
+        <button type="button" className="x" aria-label="Close" title="Close" onClick={onClose}><CloseIcon size={20} style={{ display: "block" }} /></button>
       </div>
       <div className="body">{children}</div>
     </section>

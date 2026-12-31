@@ -71,7 +71,9 @@ describe("the wide shell", () => {
     renderApp(boot, "/app/user/");
     await waitFor(() => expect(stageTab("jam")).toBeDefined());
     expect(screen.getByRole("toolbar", { name: "Lists" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Conversations" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Conversations" }).querySelector("svg.tabler-icon-messages")).toHaveAttribute("width", "20");
+    expect(screen.getByRole("button", { name: "Books" }).querySelector("svg.tabler-icon-books")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Work" }).querySelector("svg.tabler-icon-list-check")).toBeInTheDocument();
     const nav = screen.getByRole("navigation", { name: "Tabs" });
     expect([...nav.querySelectorAll("a")].map((a) => a.textContent)).toEqual(["Config"]);
     expect(screen.getByRole("link", { name: "Acme Jam" })).toHaveAttribute("href", "/app/user/");

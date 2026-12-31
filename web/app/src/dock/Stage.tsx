@@ -12,6 +12,7 @@ import { fitBox, floatAt, floatBoxes, loadStage, resetLayout as forgetLayouts, r
 import { mainGroup, PEEK, pinnedAt, planOpen, planPeek, togglePin, type StageSnap } from "./open";
 import { StageContext, type How, type OpenOptions, type StageState, type StageValue } from "./context";
 import { TabContext, type TabParams } from "./tab";
+import { CloseIcon, DockIcon, FloatIcon, PinIcon, PinnedIcon } from "../icons";
 
 // The stage (the architecture book's stage page, The stage): the user area's
 // dock on a wide screen, whose tabs are the things a member opens, each tab's
@@ -308,9 +309,9 @@ const components = { tab: TabPanel, float: FloatPanel };
 const noName = (): string | undefined => undefined;
 
 // StageTab is a tab's header: the kind's icon, the title (in italics when
-// unpinned), the kind's menu when it has one, the pin button, and ×. A map
+// unpinned), the kind's menu when it has one, the pin button, and close. A map
 // tab is always pinned, with neither; the peek has neither, its group's
-// header having its own. A floating window's has its title and ×. The
+// header having its own. A floating window's has its title and close. The
 // title is the thing's name once its kind's useName knows it, else the
 // kind's title of its id.
 function StageTab({ api, params }: IDockviewPanelHeaderProps<TabParams & Partial<FloatParams>>) {
@@ -322,13 +323,15 @@ function StageTab({ api, params }: IDockviewPanelHeaderProps<TabParams & Partial
   const name = useName(params.param, params);
   useEffect(() => { if (name && name !== api.title) api.setTitle(name); }, [api, name]);
   const close = (
-    <ActionIcon
-      variant="subtle" size="xs" aria-label="Close tab"
-      onPointerDown={(e) => e.stopPropagation()}
-      onClick={(e) => { e.stopPropagation(); api.close(); }}
-    >
-      ×
-    </ActionIcon>
+    <Tooltip label="Close tab">
+      <ActionIcon
+        variant="subtle" size="sm" aria-label="Close tab"
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={(e) => { e.stopPropagation(); api.close(); }}
+      >
+        <CloseIcon size={20} />
+      </ActionIcon>
+    </Tooltip>
   );
   if (isFloatKind(params.float)) return <div className="jam-stage-tab"><span className="jam-stage-tab-title">{title}</span>{close}</div>;
   if (!def) return <div className="jam-stage-tab">{title}</div>;
@@ -336,17 +339,19 @@ function StageTab({ api, params }: IDockviewPanelHeaderProps<TabParams & Partial
   const fixed = map || params.peek;
   return (
     <div className="jam-stage-tab" data-unpinned={params.pinned || params.peek ? undefined : ""}>
-      <span className="jam-stage-tab-icon" aria-hidden>{def.icon}</span>
+      <span className="jam-stage-tab-icon" aria-hidden><def.icon /></span>
       <span className="jam-stage-tab-title">{title}</span>
       {def.menu && !params.peek && <def.menu param={params.param} />}
       {!fixed && (
-        <ActionIcon
-          variant="subtle" size="xs" aria-label={params.pinned ? "Unpin" : "Pin"} aria-pressed={!!params.pinned}
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => { e.stopPropagation(); api.updateParameters({ pinned: togglePin(params.kind, !!params.pinned) }); }}
-        >
-          {params.pinned ? "●" : "○"}
-        </ActionIcon>
+        <Tooltip label={params.pinned ? "Unpin" : "Pin"}>
+          <ActionIcon
+            variant="subtle" size="sm" aria-label={params.pinned ? "Unpin" : "Pin"} aria-pressed={!!params.pinned}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => { e.stopPropagation(); api.updateParameters({ pinned: togglePin(params.kind, !!params.pinned) }); }}
+          >
+            {params.pinned ? <PinnedIcon size={20} /> : <PinIcon size={20} />}
+          </ActionIcon>
+        </Tooltip>
       )}
       {!fixed && close}
     </div>
@@ -354,8 +359,8 @@ function StageTab({ api, params }: IDockviewPanelHeaderProps<TabParams & Partial
 }
 
 // StageActions are a stage group's header actions: the peek's Open in tab
-// and ×; any other group's ⧉, which floats it, or docks a floating one back
-// in the main group.
+// and close; any other group's Float, which floats it, or Dock, which docks
+// a floating one back in the main group.
 function StageActions({ group, containerApi }: IDockviewHeaderActionsProps) {
   const s = useContext(StageContext);
   const peek = group.panels.find((p) => p.id === PEEK);
@@ -364,7 +369,9 @@ function StageActions({ group, containerApi }: IDockviewHeaderActionsProps) {
     return (
       <div className="jam-dock-actions">
         <Button variant="subtle" size="compact-xs" onClick={() => { s?.closePeek(); s?.open(kind, param, "tab"); }}>Open in tab</Button>
-        <ActionIcon variant="subtle" size="sm" aria-label="Close peek" onClick={() => s?.closePeek()}>×</ActionIcon>
+        <Tooltip label="Close peek">
+          <ActionIcon variant="subtle" size="sm" aria-label="Close peek" onClick={() => s?.closePeek()}><CloseIcon size={20} /></ActionIcon>
+        </Tooltip>
       </div>
     );
   }
@@ -381,7 +388,9 @@ function StageActions({ group, containerApi }: IDockviewHeaderActionsProps) {
   return (
     <div className="jam-dock-actions">
       <Tooltip label={floating ? "Dock" : "Float"}>
-        <ActionIcon variant="subtle" size="sm" aria-label={floating ? "Dock" : "Float"} onClick={toggleFloat}>⧉</ActionIcon>
+        <ActionIcon variant="subtle" size="sm" aria-label={floating ? "Dock" : "Float"} onClick={toggleFloat}>
+          {floating ? <DockIcon size={20} /> : <FloatIcon size={20} />}
+        </ActionIcon>
       </Tooltip>
     </div>
   );
