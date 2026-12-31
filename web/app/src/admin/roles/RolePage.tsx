@@ -1,6 +1,7 @@
 import { ActionIcon, Anchor, Badge, Button, Card, Group, Loader, NativeSelect, SimpleGrid, Stack, Text, TextInput, Textarea, Title } from "@mantine/core";
 import { useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
+import { CloseIcon } from "../../icons";
 import { Problem } from "../../Problem";
 import type { PlacementSave, RoleDetail } from "../api/types";
 import { useConfigEditable } from "../branch/branch";
@@ -266,7 +267,7 @@ function PlacementForm({ d, onSave }: { d: RoleDetail; onSave: (b: PlacementSave
             <ManagerBadge name={m} n={i + 1} registered={d.registeredManagers.includes(m)} />
             <ActionIcon size="sm" variant="subtle" color="gray" aria-label={`Move ${m} up`} disabled={i === 0} onClick={() => move(i, -1)}>↑</ActionIcon>
             <ActionIcon size="sm" variant="subtle" color="gray" aria-label={`Move ${m} down`} disabled={i === managers.length - 1} onClick={() => move(i, 1)}>↓</ActionIcon>
-            <ActionIcon size="sm" variant="subtle" color="gray" aria-label={`Remove ${m}`} onClick={() => setManagers(managers.filter((x) => x !== m))}>×</ActionIcon>
+            <ActionIcon size="sm" variant="subtle" color="gray" aria-label={`Remove ${m}`} onClick={() => setManagers(managers.filter((x) => x !== m))}><CloseIcon size={20} /></ActionIcon>
           </Group>
         ))}
         {left.length > 0 && (

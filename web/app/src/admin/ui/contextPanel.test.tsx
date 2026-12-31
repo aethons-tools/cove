@@ -21,7 +21,7 @@ const show = (panel: Panel = filledContext) => {
   render(<MantineProvider theme={theme} env="test"><Notifications /><ContextPanel panel={panel} onSave={onSave} onClear={onClear} /></MantineProvider>);
   return user;
 };
-// row is an instruction's summary row (its ▸/▾ toggle), by name.
+// row is an instruction's summary row (its fold toggle), by name.
 const row = (name: string) => screen.getByRole("button", { name: new RegExp(`^${name.replace(".", "\\.")}`) });
 const save = () => screen.getByRole("button", { name: "Save context" });
 
