@@ -37,6 +37,6 @@
 .sc [data-state="working"] { --sc-c: var(--st-done); }
 .sc [data-state="waiting"] { --sc-c: var(--st-ready); }
 .sc [data-state="idle"] { --sc-c: var(--dim); }
-.sc [data-state="sleeping"] { --sc-c: var(--line); }
+.sc [data-state="sleeping"] { --sc-c: var(--dim); }
 .sc-run[data-state] { stroke: var(--sc-c); }
 .sc-pill[data-state] { color: var(--sc-c); }

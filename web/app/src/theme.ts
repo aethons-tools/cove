@@ -1,7 +1,7 @@
 import { createTheme, defaultVariantColorsResolver, type CSSVariablesResolver } from "@mantine/core";
-import { jam } from "./vscode/jam";
+import { jam } from "./look/jam";
 
-// The primary palette is Jam magenta (vscode/jam.ts). The app's primary color
+// The primary palette is Jam magenta (look/jam.ts). The app's primary color
 // reads the chosen accent's tokens instead (cssVariables); the VS Code
 // webview, which keeps Jam magenta, reads the palette.
 export const theme = createTheme({

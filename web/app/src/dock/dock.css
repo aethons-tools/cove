@@ -46,15 +46,18 @@
   --dv-tab-group-chip-font-size: 11px;
   --dv-tab-group-line-height: 2px;
   --dv-tab-group-line-opacity: 0.6;
+  /* The tab strip sits behind the active tab, which takes the page's --bg:
+     darker than it in light, the top bar's --panel in dark. */
+  --jam-tab-strip: light-dark(var(--raised), var(--panel));
   --dv-drag-over-background-color: color-mix(in srgb, var(--accent) 30%, transparent);
   font-family: var(--mantine-font-family);
   color: var(--text);
   --dv-group-view-background-color: var(--bg);
-  --dv-tabs-and-actions-container-background-color: var(--panel);
+  --dv-tabs-and-actions-container-background-color: var(--jam-tab-strip);
   --dv-activegroup-visiblepanel-tab-background-color: var(--bg);
-  --dv-activegroup-hiddenpanel-tab-background-color: var(--panel);
+  --dv-activegroup-hiddenpanel-tab-background-color: var(--jam-tab-strip);
   --dv-inactivegroup-visiblepanel-tab-background-color: var(--bg);
-  --dv-inactivegroup-hiddenpanel-tab-background-color: var(--panel);
+  --dv-inactivegroup-hiddenpanel-tab-background-color: var(--jam-tab-strip);
   --dv-tab-divider-color: var(--line);
   --dv-activegroup-visiblepanel-tab-color: var(--text);
   --dv-activegroup-hiddenpanel-tab-color: var(--dim);

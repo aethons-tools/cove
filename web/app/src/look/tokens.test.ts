@@ -45,10 +45,8 @@ const neutral = declarations(rule(":root"));
 
 describe("tokens.css", () => {
   it("has the surfaces the accents are checked on", () => {
-    for (const name of ["--surface", "--panel"]) {
-      for (const v of Object.values(neutral.get(name) ?? {})) expect(v, name).toMatch(/^#[0-9a-f]{6}$/);
-      expect(neutral.has(name), name).toBe(true);
-    }
+    expect(neutral.get("--surface")).toEqual({ light: "#ffffff", dark: "#17121a" });
+    expect(neutral.get("--panel")).toEqual({ light: "#fbfafc", dark: "#1d1a22" });
   });
 
   describe.each(ACCENTS.map((a) => a.id))("accent %s", (id) => {
@@ -72,28 +70,47 @@ describe("tokens.css", () => {
   });
 });
 
+// HOLDERS are the files that may hold hex colors: the tokens, Mantine's Jam
+// magenta palette (jam.ts), this test, which pins token values, and the VS
+// Code webview, which keeps VS Code's colors.
+const holders = (path: string) => ["./tokens.css", "./jam.ts", "./tokens.test.ts"].includes(path) || path.startsWith("../vscode/");
+
+// PULL_REQUESTS are the pull request numbers the mock data's prose names,
+// which read as digit-only hex colors.
+const PULL_REQUESTS: Record<string, string[]> = { "../shots/mocks.ts": ["#212", "#218", "#231", "#318"] };
+
 // hexColors is the hex colors in a file's text: # and 3, 4, 6, or 8 hex
-// digits, not after a word, a path, or an entity (vscode#343489, &#039;). In
-// TypeScript, digits alone count only at 6 or 8: "#212" is a pull request.
+// digits, not after a word, a path, or an entity (vscode#343489, &#039;).
+// In CSS, only declarations count, outside url(): not an id selector or a
+// fragment. A test may name a pull request (#741), so digits alone count
+// there only at 6 or 8.
 function hexColors(path: string, text: string): string[] {
-  const found = [...text.matchAll(/(?<![\w&/#-])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w-])/gi)].map((m) => m[0]);
-  return path.endsWith(".css") ? found : found.filter((h) => /[a-f]/i.test(h) || h.length > 5);
+  const scanned = path.endsWith(".css")
+    ? [...text.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/\{([^{}]*)\}/g)].map((m) => m[1]!.replace(/url\([^)]*\)/g, "")).join("\n")
+    : text;
+  const found = [...scanned.matchAll(/(?<![\w&/#-])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w-])/gi)].map((m) => m[0]);
+  const prose = PULL_REQUESTS[path] ?? [];
+  return found.filter((h) => !prose.includes(h) && !(/\.test\.tsx?$/.test(path) && /^#\d{3,4}$/.test(h)));
 }
 
 describe("the app's colors", () => {
   it("finds hex colors", () => {
     expect(hexColors("a.css", "a { color: #000; border: 1px solid #12345678 }")).toEqual(["#000", "#12345678"]);
-    expect(hexColors("a.ts", 'const c = "#fff", d = "#2f9e44", e = "#000000";')).toEqual(["#fff", "#2f9e44", "#000000"]);
-    expect(hexColors("a.tsx", 'name: "#741", text: "Merge PR #212?", url: "x/pull/218#review", vscode#343489, &#039;')).toEqual([]);
+    expect(hexColors("a.css", "#add { fill: url(#fade); } /* #fff */")).toEqual([]);
+    expect(hexColors("a.ts", 'const c = "#fff", d = "#2f9e44", e = "#000000", f = "#333", g = `1px solid #999`;'))
+      .toEqual(["#fff", "#2f9e44", "#000000", "#333", "#999"]);
+    expect(hexColors("a.ts", 'url: "x/pull/218#review", vscode#343489, &#039;')).toEqual([]);
+    expect(hexColors("a.test.tsx", 'name: "#741", color: "#333333"')).toEqual(["#333333"]);
+    expect(hexColors("../shots/mocks.ts", 'text: "Merge PR #212?", color: "#333"')).toEqual(["#333"]);
   });
 
-  it("are tokens: no file holds a hex color but tokens.css and src/vscode/", () => {
+  it("are tokens: no file holds a hex color but tokens.css, jam.ts, and src/vscode/", () => {
     const paths = Object.keys(sources);
     // The test config hands over a CSS file's raw text, not an empty module.
     expect(sources["../panes/look.css"]).toContain(".jam-look");
     expect(sources["../status/statuses.ts"]).toContain("STATUS");
     const held = paths
-      .filter((p) => p !== "./tokens.css" && !p.startsWith("../vscode/"))
+      .filter((p) => !holders(p))
       .flatMap((p) => hexColors(p, sources[p]!).map((h) => `${p}: ${h}`));
     expect(held).toEqual([]);
   });
