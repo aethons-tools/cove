@@ -179,7 +179,7 @@ func TestBriefLogEntryClipped(t *testing.T) {
 	long := strings.Repeat("é", 1000) + "TAIL"
 	got := briefLogEntry("COV-7", LogEntry{Author: "alice", At: at, Body: long})
 	want := "- **alice** (2026-12-02T10:00:00Z):\n\n  ```text\n  " + strings.Repeat("é", 1000) + "\n  ```\n\n" +
-		"  (Clipped at 1000 characters: read the rest with `read` on `work:COV-7`.)\n\n"
+		"  (Clipped at 1000 characters: read the rest with the intercom `read` tool and `channel: work:COV-7`.)\n\n"
 	if got != want {
 		t.Fatalf("entry:\n%s\nwant:\n%s", got, want)
 	}

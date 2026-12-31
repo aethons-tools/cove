@@ -77,7 +77,7 @@ func briefLogEntry(key string, e LogEntry) string {
 	}
 	b.WriteString("  " + fence + "\n")
 	if clipped {
-		b.WriteString("\n  (Clipped at " + strconv.Itoa(briefEntryRunes) + " characters: read the rest with `read` on `work:" + key + "`.)\n")
+		b.WriteString("\n  (Clipped at " + strconv.Itoa(briefEntryRunes) + " characters: read the rest with the intercom `read` tool and `channel: work:" + key + "`.)\n")
 	}
 	b.WriteString("\n")
 	return b.String()
