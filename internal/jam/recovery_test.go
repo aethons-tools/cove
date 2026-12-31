@@ -518,14 +518,23 @@ func TestRecoveringOnARemovedManagerGivesUp(t *testing.T) {
 }
 
 // Restart moves a session whose role's placement no longer lists its
-// manager to one it lists, telling the new studio, as recovery does.
+// manager to one it lists, telling the new studio, as recovery does; it warns
+// first that the move drops the session's stored state.
 func TestRestartMovesSessionOffItsRolePlacement(t *testing.T) {
 	p := newPlacingFake("a", "b")
 	sup, store, _ := supTestKit(t, p)
 	if _, _, _, err := sup.Raise(context.Background(), RaiseSpec{ActorID: "w1", Role: "guest", Prompt: "P", Placement: Placement{Managers: []string{"a"}}}); err != nil {
 		t.Fatal(err)
 	}
+	setPlacement(t, store, "default", "guest", PlacementPolicy{Managers: []string{"a", "b"}})
+	if inst, _ := store.GetInstance("w1"); sup.RestartMove(inst) != "" {
+		t.Fatalf("listed: warning %q, want none", sup.RestartMove(inst))
+	}
 	setPlacement(t, store, "default", "guest", PlacementPolicy{Managers: []string{"b"}})
+	inst, _ := store.GetInstance("w1")
+	if got, want := sup.RestartMove(inst), "This moves the session to another manager and drops its stored state: a is not in role guest's placement."; got != want {
+		t.Fatalf("unlisted: warning %q, want %q", got, want)
+	}
 	if err := sup.Restart(context.Background(), "w1"); err != nil {
 		t.Fatal(err)
 	}

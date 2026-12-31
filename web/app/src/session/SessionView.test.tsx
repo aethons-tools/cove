@@ -14,7 +14,7 @@ const head = (over: Partial<SessionHead> = {}): SessionHead => ({
   cost: "$1.20", turnCost: "$0.10", tokens: "1,200 in / 300 out tokens", context: "ctx 84k / 200k · 42%",
   contextTip: "context: 84,300 of 200,000 tokens (claude-x)", uptime: "2h 5m", mission: "Jam SPA slice 5", ssh: "jam ssh ses_1",
   canRelease: false, canRestart: true, canEnd: true, canUpgrade: true, ops: true,
-  canInterrupt: true, canCompact: false, canClear: true, restartLabel: "Restart", upgradeState: "", imageStale: false, channel: "chn_s", card: card(), ...over,
+  canInterrupt: true, canCompact: false, canClear: true, restartLabel: "Restart", restartWarning: "", upgradeState: "", imageStale: false, channel: "chn_s", card: card(), ...over,
 });
 const pane = (tab: string, over: Partial<SessionPane> = {}): SessionPane => ({
   id: "ses_1", tab, previews: [], previewsOff: false, boards: [], files: [], asks: [], links: [], status: [], streams: [], eventsOff: false, ...over,
@@ -98,6 +98,21 @@ describe("the session header", () => {
     expect(within(d3).getByText(/for good/)).toBeInTheDocument();
     await user.click(within(d3).getByRole("button", { name: "End" }));
     await waitFor(() => expect(posts).toEqual(["interrupt", "clear", "end"]));
+  });
+
+  it("warns in Restart's confirmation, and after, when it moves the session and drops its state", async () => {
+    const warning = "This moves the session to another manager and drops its stored state: m1 is not in role jam-ic's placement.";
+    const posts = serve(head({ restartWarning: warning }));
+    server.use(http.post("/app/user/api/sessions/:id/restart", () => { posts.push("restart"); return HttpResponse.json({ warning }); }));
+    const user = userEvent.setup();
+    renderApp(boot, "/app/user/c/chn_s");
+    await user.click(await screen.findByRole("button", { name: "More actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Restart" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(`Restart intercom-spider? ${warning}`)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Restart" }));
+    await waitFor(() => expect(posts).toEqual(["restart"]));
+    expect(await screen.findByText(warning)).toBeInTheDocument();
   });
 
   it("offers Upgrade for every kind, highlighted when its image is stale, and shows the pending state", async () => {

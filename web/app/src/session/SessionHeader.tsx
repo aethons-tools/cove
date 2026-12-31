@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
 import { apiPost, type ApiError } from "../api/client";
-import type { SessionHead } from "../api/types";
+import type { SessionActionResult, SessionHead } from "../api/types";
 import { copyText } from "../conversation/copy";
 import { workPath, sessionPath } from "../paths";
 import { PANE_TABS, TAB_LABEL, type PaneTab } from "./layout";
@@ -14,12 +14,15 @@ type Action = "interrupt" | "compact" | "clear" | "release" | "restart" | "end" 
 const STATE_COLOR: Record<string, string | undefined> = { wait: "yellow.8", dim: "dimmed" };
 
 // confirmText is the question an ending (or forgetting) action asks first,
-// as the old header's hx-confirm did; null = run at once.
+// as the old header's hx-confirm did; null = run at once. A Restart that
+// moves the session to another manager says it drops its stored state.
 function confirmText(a: Action, h: SessionHead): string | null {
   switch (a) {
     case "clear": return "Clear this session's conversation? The agent keeps its files and memory but forgets the conversation.";
     case "release": return "Release this session? It ends now.";
-    case "restart": return `Restart ${h.label}? Its studio restarts; the session and its work are kept.`;
+    case "restart": return h.restartWarning
+      ? `Restart ${h.label}? ${h.restartWarning}`
+      : `Restart ${h.label}? Its studio restarts; the session and its work are kept.`;
     case "end": return `End ${h.label}? It ends now, for good.`;
     case "upgrade": return `Upgrade ${h.label} to the current image?`;
     default: return null;
@@ -34,9 +37,10 @@ const actionLabel = (a: Action) => a[0]!.toUpperCase() + a.slice(1);
 export function SessionHeader({ head: h, tab, onTab, linked }: { head: SessionHead; tab?: PaneTab | null; onTab?: (t: PaneTab) => void; linked?: boolean }) {
   const client = useQueryClient();
   const [asking, setAsking] = useState<Action | null>(null);
-  const run = useMutation<void, ApiError, Action>({
-    mutationFn: (a) => apiPost(`sessions/${encodeURIComponent(h.id)}/${a}`, {}),
-    onSuccess: () => {
+  const run = useMutation<SessionActionResult | undefined, ApiError, Action>({
+    mutationFn: (a) => apiPost<SessionActionResult | undefined>(`sessions/${encodeURIComponent(h.id)}/${a}`, {}),
+    onSuccess: (res) => {
+      if (res?.warning) notifications.show({ color: "yellow", message: res.warning });
       // An ended session's head now 404s: the view drops it.
       for (const key of ["session", "rail", "conversation", "presence"]) void client.invalidateQueries({ queryKey: [key] });
     },

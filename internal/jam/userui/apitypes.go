@@ -709,8 +709,18 @@ type SessionHead struct {
 	CanCompact   bool   `json:"canCompact"`
 	CanClear     bool   `json:"canClear"`
 	RestartLabel string `json:"restartLabel"` // always "Restart" (kept for older clients)
-	UpgradeState string `json:"upgradeState"`
-	ImageStale   bool   `json:"imageStale"` // its image is stale: Upgrade is highlighted (operators)
+	// RestartWarning is what Restart's confirmation warns of when it moves the
+	// session to another manager and drops its stored state; "" = it stays (operators).
+	RestartWarning string `json:"restartWarning"`
+	UpgradeState   string `json:"upgradeState"`
+	ImageStale     bool   `json:"imageStale"` // its image is stale: Upgrade is highlighted (operators)
+}
+
+// SessionActionResult is a session action's 200 answer (POST
+// api/sessions/{id}/{action}): a restart that moved the session to another
+// manager says so, its stored state dropped.
+type SessionActionResult struct {
+	Warning string `json:"warning"`
 }
 
 // SessionPane is one tab of a session's pane (GET api/sessions/{id}/pane/{tab}).

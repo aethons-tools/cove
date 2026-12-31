@@ -97,6 +97,7 @@ type fakeOps struct {
 	torn, upgraded, restarted []string
 	cmds                      []cmdCall
 	cmdErr                    error
+	moves                     map[string]string // a session's RestartMove warning
 }
 
 func (f *fakeOps) Command(_ context.Context, inst jam.Instance, c jam.SessionCommand, by string) error {
@@ -113,6 +114,8 @@ func (f *fakeOps) Restart(_ context.Context, id string) error {
 	f.restarted = append(f.restarted, id)
 	return nil
 }
+
+func (f *fakeOps) RestartMove(inst jam.Instance) string { return f.moves[inst.ActorID] }
 
 func (f *fakeOps) Upgrade(_ context.Context, inst jam.Instance) (string, error) {
 	f.upgraded = append(f.upgraded, inst.ActorID)

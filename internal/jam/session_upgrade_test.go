@@ -291,3 +291,74 @@ func TestSessionUpgradeWaitsWhileRoleDropsManager(t *testing.T) {
 		t.Fatalf("listed again: phase %s, want restarted", got.Phase)
 	}
 }
+
+// flipStore runs flip once, at the Nth GetInstance after it is armed.
+type flipStore struct {
+	Store
+	n    int
+	flip func()
+}
+
+func (f *flipStore) GetInstance(id string) (Instance, bool) {
+	if f.n--; f.n == 0 {
+		f.flip()
+	}
+	return f.Store.GetInstance(id)
+}
+
+// The upgrade pass checks the session's placement again when it restarts it:
+// a role that drops the session's manager after the pass's first check (here,
+// as Restart reads the session) skips the session, waiting-for-manager and
+// logged, rather than moving it off its state; the next pass retries.
+func TestSessionUpgradeSkipsWhenPlacementChangesBeforeRestart(t *testing.T) {
+	sup, store, p, id := sessionUpgradeKit(t, "")
+	var logs strings.Builder
+	sup.log = slog.New(slog.NewTextHandler(&logs, nil))
+	ctx := context.Background()
+	_ = sup.QueueUpgrade(id, false)
+	sup.AdvanceUpgrades(ctx) // prepared
+	// The pass reads the session twice: advanceUpgrade, then Restart.
+	fs := &flipStore{Store: store, n: 2, flip: func() {
+		setPlacement(t, store, "default", "dev", PlacementPolicy{Managers: []string{"m0"}})
+	}}
+	sup.store = fs
+	sup.AdvanceUpgrades(ctx)
+	sup.store = store
+	if fs.n > 0 {
+		t.Fatalf("placement never changed (%d reads short)", fs.n)
+	}
+	if st := sup.UpgradeState(id); st != UpgradeWaitingManager+": m1 is not in role dev's placement" || len(p.tornDown) != 0 {
+		t.Fatalf("state=%q torn=%v", st, p.tornDown)
+	}
+	if got, _ := store.GetInstance(id); got.Phase != PhaseLive || got.Recovery != nil {
+		t.Fatalf("instance %+v; want untouched", got)
+	}
+	if !strings.Contains(logs.String(), "upgrade restart skipped") {
+		t.Fatalf("the skip isn't logged:\n%s", logs.String())
+	}
+	setPlacement(t, store, "default", "dev", PlacementPolicy{Managers: []string{"m0", "m1"}})
+	sup.AdvanceUpgrades(ctx)
+	if got, _ := store.GetInstance(id); got.Phase != PhaseRecovering {
+		t.Fatalf("listed again: phase %s, want restarted", got.Phase)
+	}
+}
+
+// An operator's Restart still moves a session its role's placement no longer
+// lists; only the upgrade pass's restart refuses.
+func TestRestartInPlaceRefusesAMove(t *testing.T) {
+	sup, store, _, id := sessionUpgradeKit(t, "")
+	setPlacement(t, store, "default", "dev", PlacementPolicy{Managers: []string{"m0"}})
+	var moved wouldMoveError
+	if err := sup.restartInPlace(context.Background(), id); !errors.As(err, &moved) || moved.why != "m1 is not in role dev's placement" {
+		t.Fatalf("restartInPlace = %v, want a refused move", err)
+	}
+	if got, _ := store.GetInstance(id); got.Phase != PhaseLive {
+		t.Fatalf("after the refusal: phase %s, want live", got.Phase)
+	}
+	if err := sup.Restart(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := store.GetInstance(id); got.Phase != PhaseRecovering {
+		t.Fatalf("operator's restart: phase %s, want recovering", got.Phase)
+	}
+}

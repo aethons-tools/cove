@@ -228,11 +228,60 @@ var ErrEnding = errors.New("session asked to end; it ends at its turn's end")
 // ending it is the only way to replace its studio.
 var ErrNotRestartable = errors.New("session was raised before restart existed; end it instead")
 
+// wouldMoveError is an upgrade's Restart of a session that recovery would
+// move off its manager, dropping its stored state (why: RestartMove's
+// reason): the upgrade pass skips it.
+type wouldMoveError struct{ why string }
+
+func (e wouldMoveError) Error() string {
+	return "restart would move the session to another manager and drop its stored state: " + e.why
+}
+
+// moveReason is why recovery would re-raise inst on another manager, leaving
+// its stored state behind (reraise's MovedFrom), or "" when it stays: its
+// role's placement no longer lists its manager, or that manager lacks the
+// docker its kit asks for. A standing session's reconciler raises it again
+// by its pin, so it never moves here.
+func (s *Supervisor) moveReason(inst Instance) string {
+	switch {
+	case inst.SessionKind == SessionKindStanding:
+		return ""
+	case s.unplaced(inst):
+		return inst.Manager + " is not in role " + inst.Role + "'s placement"
+	case s.lacksKitDocker(inst):
+		return inst.Manager + " has no docker, which its kit asks for"
+	}
+	return ""
+}
+
+// RestartMove is the warning a Restart of inst gives first when it would move
+// the session to another manager and drop its stored state, or "" when it
+// stays on its manager.
+func (s *Supervisor) RestartMove(inst Instance) string {
+	why := s.moveReason(inst)
+	if why == "" {
+		return ""
+	}
+	return "This moves the session to another manager and drops its stored state: " + why + "."
+}
+
 // Restart restarts a session's studio, keeping the session: a standing one is
 // torn down for its reconciler to re-raise (its state kept); any other is
 // recovered at once — its studio torn down and re-raised on the next
-// reconcile pass, resuming its conversation.
+// reconcile pass, resuming its conversation. One recovery would move off its
+// manager (RestartMove) moves, with empty state.
 func (s *Supervisor) Restart(ctx context.Context, actorID string) error {
+	return s.restart(ctx, actorID, false)
+}
+
+// restartInPlace is the upgrade pass's Restart: it checks the session's
+// placement again, refusing (wouldMoveError) a restart that would move it
+// off its manager and drop its state.
+func (s *Supervisor) restartInPlace(ctx context.Context, actorID string) error {
+	return s.restart(ctx, actorID, true)
+}
+
+func (s *Supervisor) restart(ctx context.Context, actorID string, inPlace bool) error {
 	inst, ok := s.store.GetInstance(actorID)
 	if !ok || inst.Phase == PhaseGone {
 		return fmt.Errorf("no session %q", actorID)
@@ -245,6 +294,11 @@ func (s *Supervisor) Restart(ctx context.Context, actorID string) error {
 	}
 	if inst.SessionKind == SessionKindStanding {
 		return s.Teardown(ctx, actorID)
+	}
+	if inPlace {
+		if why := s.moveReason(inst); why != "" {
+			return wouldMoveError{why}
+		}
 	}
 	if inst.Phase == PhaseRecovering {
 		s.patchInstance(actorID, func(i *Instance) {

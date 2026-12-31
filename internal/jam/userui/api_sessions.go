@@ -68,7 +68,9 @@ func (h *handler) apiSessionPane(w http.ResponseWriter, r *http.Request) {
 }
 
 // apiSessionAction runs a session action (see sessionOutcome); the app
-// refetches the head, which 404s once the session is gone.
+// refetches the head, which 404s once the session is gone. A restart that
+// moves the session to another manager, dropping its stored state, answers
+// 200 with the warning (SessionActionResult); any other success 204.
 func (h *handler) apiSessionAction(w http.ResponseWriter, r *http.Request) {
 	var req struct{}
 	if !decodeJSON(w, r, &req) {
@@ -82,7 +84,16 @@ func (h *handler) apiSessionAction(w http.ResponseWriter, r *http.Request) {
 		noSession(w)
 		return
 	}
-	status, code, msg := h.sessionOutcome(r, p, inst, r.PathValue("action"))
+	action := r.PathValue("action")
+	var warning string
+	if action == "restart" {
+		warning = h.d.Ops.RestartMove(inst) // before: a restart that moves clears it
+	}
+	status, code, msg := h.sessionOutcome(r, p, inst, action)
+	if status == http.StatusNoContent && warning != "" {
+		h.writeJSON(w, r, http.StatusOK, SessionActionResult{Warning: warning})
+		return
+	}
 	if status == http.StatusNoContent {
 		w.WriteHeader(status)
 		return

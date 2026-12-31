@@ -470,11 +470,14 @@ func (s *Supervisor) imageReady(ctx context.Context, id string, u pendingUpgrade
 //     restart never lands it on a manager without its volumes.
 //  3. Prepare on that manager, as advanceUpgrade does.
 //  4. Wait until it is idle (UpgradeBusy) unless forced.
-//  5. Restart through recovery (Restart): its studio is torn down and the
-//     reconcile loop re-raises it under the same id on the same manager,
-//     keeping its instance, volumes, ticket and record. A failed teardown
-//     stays "teardown-failed", retried next pass; a failed re-raise is
-//     recovery's.
+//  5. Restart through recovery (restartInPlace): its studio is torn down and
+//     the reconcile loop re-raises it under the same id on the same manager,
+//     keeping its instance, volumes, ticket and record. The restart checks
+//     the placement again: one that would move the session off its state
+//     (its placement changed since step 2, or its manager lacks the docker
+//     its kit asks for) is skipped, "waiting-for-manager", and retried next
+//     pass. A failed teardown stays "teardown-failed", retried next pass; a
+//     failed re-raise is recovery's.
 func (s *Supervisor) advanceSessionUpgrade(ctx context.Context, id string, u pendingUpgrade, inst Instance) {
 	if inst.Phase == PhaseGone || inst.Phase == PhaseTerminating || !recoverable(inst) {
 		s.DropUpgrade(id)
@@ -498,7 +501,14 @@ func (s *Supervisor) advanceSessionUpgrade(ctx context.Context, id string, u pen
 		s.setUpgrade(id, UpgradeWaitingIdle, busy)
 		return
 	}
-	if err := s.Restart(ctx, id); err != nil {
+	var moved wouldMoveError
+	if err := s.restartInPlace(ctx, id); errors.As(err, &moved) {
+		// Its placement changed since the check above: skip it rather than
+		// move it off its state.
+		s.logWarn("upgrade restart skipped: the session would move off its state; retrying next pass", "id", id, "why", moved.why)
+		s.setUpgrade(id, UpgradeWaitingManager, moved.why)
+		return
+	} else if err != nil {
 		s.logWarn("upgrade restart failed; retrying next pass", "id", id, "err", err.Error())
 		s.setUpgrade(id, UpgradeTeardownFailed, err.Error())
 		return
