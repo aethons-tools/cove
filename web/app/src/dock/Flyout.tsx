@@ -1,6 +1,6 @@
 import { ActionIcon, Loader, NavLink, Paper, Stack, Text, Tooltip } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useLocation } from "react-router";
 import type { WorkUnit } from "../api/types";
 import { useBooks } from "../books/api";
@@ -15,6 +15,7 @@ import { useWorkNeedsYou } from "../work/tree/api";
 import { useTreeProjects } from "../work/tree/WorkTab";
 import { WorkTree } from "../work/tree/WorkTree";
 import type { TabKind } from "./kinds";
+import { BooksIcon, ConversationsIcon, WorkIcon, type IconProps } from "../icons";
 import { useStage, type OpenOptions } from "./context";
 import "../panes/look.css";
 import "../work/dock.css";
@@ -40,10 +41,10 @@ export type FlyoutList = "books" | "work" | "conversations";
 const WIDTH = 340;
 const Z = 150;
 
-export const LISTS: { list: FlyoutList; label: string; icon: string }[] = [
-  { list: "books", label: "Books", icon: "▤" },
-  { list: "work", label: "Work", icon: "◆" },
-  { list: "conversations", label: "Conversations", icon: "✉" },
+export const LISTS: { list: FlyoutList; label: string; icon: ComponentType<IconProps> }[] = [
+  { list: "books", label: "Books", icon: BooksIcon },
+  { list: "work", label: "Work", icon: WorkIcon },
+  { list: "conversations", label: "Conversations", icon: ConversationsIcon },
 ];
 
 // Opener is how a list opens things: peek at one, or open one in a tab,
@@ -111,12 +112,12 @@ export function Flyout() {
     <div ref={root} className="jam-flyout" onKeyDown={onKeyDown} style={{ position: "relative", height: "100%", display: "flex" }}>
       <Stack gap={4} p={4} role="toolbar" aria-orientation="vertical" aria-label="Lists"
         style={{ borderRight: "1px solid var(--mantine-color-default-border)" }}>
-        {LISTS.map(({ list, label, icon }) => (
+        {LISTS.map(({ list, label, icon: Icon }) => (
           <Tooltip key={list} label={label} position="right">
             <ActionIcon size="lg" variant={shown === list ? "light" : "subtle"} color="gray" aria-label={label}
               aria-pressed={shown === list} onClick={() => setShown((s) => (s === list ? null : list))}
               style={{ position: "relative", overflow: "visible" }}>
-              <span aria-hidden>{icon}</span>
+              <Icon size={20} />
               {dots[list] && (
                 <span role="img" aria-label="Needs you" title="Needs you"
                   style={{ position: "absolute", top: 2, right: 2, width: 8, height: 8, borderRadius: 4, background: "var(--mantine-color-orange-6)" }} />

@@ -66,12 +66,12 @@ beforeEach(() => {
 });
 
 describe("Stage", () => {
-  it("lays out the map tab alone, always pinned, with no pin button or ×", async () => {
+  it("lays out the map tab alone, always pinned, with no pin button or close", async () => {
     mount();
     await ready();
     expect(ids()).toEqual(["map:jam"]);
     const tab = within(tabOf("map:jam"));
-    expect(tab.getByText("◈")).toBeInTheDocument();
+    expect(tabOf("map:jam").querySelector(".jam-stage-tab-icon .tabler-icon-map")).toBeInTheDocument();
     expect(tab.getByText("jam")).toBeInTheDocument();
     expect(tab.queryByRole("button", { name: "Pin" })).toBeNull();
     expect(tab.queryByRole("button", { name: "Close tab" })).toBeNull();
@@ -86,7 +86,8 @@ describe("Stage", () => {
     expect(ids()).toEqual(["map:jam", "work:COV-1"]);
     expect(api().activePanel?.id).toBe("work:COV-1");
     expect(tabOf("work:COV-1").querySelector("[data-unpinned]")).toBeInTheDocument();
-    expect(within(tabOf("work:COV-1")).getByRole("button", { name: "Pin" })).toBeInTheDocument();
+    expect(tabOf("work:COV-1").querySelector(".jam-stage-tab-icon .tabler-icon-square-check")).toBeInTheDocument();
+    expect(within(tabOf("work:COV-1")).getByRole("button", { name: "Pin" }).querySelector(".tabler-icon-pin")).toBeInTheDocument();
     expect(await screen.findByText("Item · COV-1")).toBeInTheDocument();
 
     act(() => stage.open("work", "COV-2"));
@@ -108,14 +109,14 @@ describe("Stage", () => {
     await user.click(within(tabOf("work:COV-1")).getByRole("button", { name: "Pin" }));
     expect(api().getPanel("work:COV-1")!.params).toMatchObject({ pinned: true });
     expect(tabOf("work:COV-1").querySelector("[data-unpinned]")).toBeNull();
-    expect(within(tabOf("work:COV-1")).getByRole("button", { name: "Unpin" })).toBeInTheDocument();
+    expect(within(tabOf("work:COV-1")).getByRole("button", { name: "Unpin" }).querySelector(".tabler-icon-pinned")).toBeInTheDocument();
     act(() => stage.open("work", "COV-2"));
     expect(ids()).toEqual(["map:jam", "work:COV-1", "work:COV-2"]);
     await user.click(within(tabOf("work:COV-2")).getByRole("button", { name: "Close tab" }));
     expect(ids()).toEqual(["map:jam", "work:COV-1"]);
   });
 
-  it("shows one peek, in a floating group with Open in tab and ×", async () => {
+  it("shows one peek, in a floating group with Open in tab and close", async () => {
     const user = userEvent.setup();
     mount();
     await ready();
@@ -207,7 +208,7 @@ describe("Stage", () => {
     expect(api().getPanel("book:jam/help")!.params).toMatchObject({ kind: "book", param: "jam/help", pinned: false });
   });
 
-  it("floats a window over the stage, with its title and ×, and saves none in the stage's layout", async () => {
+  it("floats a window over the stage, with its title and close, and saves none in the stage's layout", async () => {
     const first = mount();
     await ready();
     act(() => stage.open("book", "jam/help"));
