@@ -128,6 +128,7 @@ export const stageSaver = (get: () => SerializedDockview, peek: string, ms = SAV
   saver(() => withoutPeek(get(), peek), ms, (l) => saveAt(LAYOUT_KEY, l));
 
 // kindSaver saves kind's arrangement from an inner dock; a peek's saves
-// nothing.
+// nothing, and neither does an arrangement with no parts, which would leave
+// every later tab of the kind empty.
 export const kindSaver = (kind: string, get: () => SerializedDockview, peek = false, ms = SAVE_MS): Saver =>
-  peek ? noSave : saver(get, ms, (l) => saveAt(kindLayoutKey(kind), l));
+  peek ? noSave : saver(get, ms, (l) => { if (Object.keys(l.panels ?? {}).length) saveAt(kindLayoutKey(kind), l); });

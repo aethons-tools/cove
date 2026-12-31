@@ -152,6 +152,7 @@ describe("tabAt", () => {
       kind: "map", param: "jam", at: "/app/user/p/jam/status?district=d1&ticket=COV-2",
       floats: [{ kind: "district", param: "jam/d1" }, { kind: "ticket", param: "jam/COV-2" }],
     }],
+    ["/app/user/p/jam/status#n4", { kind: "map", param: "jam", at: "/app/user/p/jam/status#n4" }],
     ["/app/user/c/chn_aa01", { kind: "conversation", param: "chn_aa01" }],
     ["/app/user/c/chn_aa01#m12", { kind: "conversation", param: "chn_aa01" }],
     ["/app/user/c/chn_aa01?tab=thinking", { kind: "conversation", param: "chn_aa01", part: "thinking" }],

@@ -11,7 +11,8 @@ import { kindSaver, loadKind, restoreFrom } from "./layout";
 // popout groups. Its drags carry its own dock's id, and it takes none from
 // another dock (no onUnhandledDragOverEvent), so a part never leaves its
 // tab. A tab lays out its kind's saved arrangement, else the default, and
-// saves its own; a peek lays out its peek's parts and saves nothing.
+// saves its own; a peek lays out its peek's parts and saves nothing. With
+// every part closed, an empty group keeps its + to open one again.
 
 export interface InnerProps {
   kind: TabKind;
@@ -35,9 +36,10 @@ export function Inner({ kind, param, peek = false, session = false, onReady }: I
     detach.current?.();
     const { api } = e;
     // A peek's parts are its peek's, laid out afresh: only a tab takes the
-    // kind's arrangement, and only one whose parts are all the kind's.
+    // kind's arrangement, and only one with parts, all of them the kind's.
     const saved = peek ? null : loadKind(kind);
-    const fits = saved && Object.keys(saved.panels ?? {}).every((id) => (parts as string[]).includes(id));
+    const ids = Object.keys(saved?.panels ?? {});
+    const fits = ids.length > 0 && ids.every((id) => (parts as string[]).includes(id));
     restoreFrom(api, fits ? saved : null, (a) => arrange(a, kind, peek ? parts : undefined));
     const save = kindSaver(kind, () => api.toJSON(), peek);
     const sub = api.onDidLayoutChange(() => save.schedule());
@@ -57,6 +59,7 @@ export function Inner({ kind, param, peek = false, session = false, onReady }: I
         components={components}
         onReady={ready}
         disableFloatingGroups
+        noPanelsOverlay="emptyGroup"
         rightHeaderActionsComponent={PartMenu}
       />
     </InnerContext.Provider>

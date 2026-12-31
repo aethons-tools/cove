@@ -37,8 +37,11 @@ describe("planOpen", () => {
     expect(planOpen(stage([], [], []), "map", "jam")).toEqual({ op: "add", id: "map:jam", group: undefined });
   });
 
-  it("never reuses a map tab, which is always pinned", () => {
-    expect(planOpen(stage([["map:jam", true, "g1"]]), "map", "other")).toEqual({ op: "add", id: "map:other", group: "g1" });
+  it("shows another project in the one map tab, which is always pinned", () => {
+    const s = stage([["work:COV-1", false, "g1"], ["map:jam", true, "g1"]]);
+    expect(planOpen(s, "map", "other")).toEqual({ op: "replace", id: "map:other", old: "map:jam", group: "g1", index: 1 });
+    expect(planOpen(s, "map", "jam")).toEqual({ op: "front", id: "map:jam" });
+    expect(planOpen(stage([]), "map", "jam")).toEqual({ op: "add", id: "map:jam", group: "g1" });
   });
 });
 

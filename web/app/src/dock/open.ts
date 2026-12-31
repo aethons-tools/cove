@@ -44,11 +44,13 @@ export function mainGroup(s: StageSnap): string | undefined {
 
 // planOpen is how kind's param opens in a tab: its tab forward when open,
 // pinned or not; else in place of the unpinned tab of its kind that was
-// active last (else the first); else a new tab in the main group.
+// active last (else the first), or of the map tab for a map, which is
+// always pinned; else a new tab in the main group.
 export function planOpen(s: StageSnap, kind: TabKind, param: string): OpenPlan {
   const id = tabId(kind, param);
   if (s.tabs.some((t) => t.id === id)) return { op: "front", id };
-  const unpinned = s.tabs.filter((t) => !t.pinned && parseTabId(t.id)?.kind === kind);
+  // The stage has one map tab, which shows another project in its place.
+  const unpinned = s.tabs.filter((t) => (kind === "map" || !t.pinned) && parseTabId(t.id)?.kind === kind);
   const rank = (t: TabSnap) => { const i = s.recent.indexOf(t.id); return i < 0 ? Infinity : i; };
   const old = unpinned.reduce<TabSnap | undefined>((m, t) => (!m || rank(t) < rank(m) ? t : m), undefined);
   if (old) return { op: "replace", id, old: old.id, group: old.group, index: old.index };

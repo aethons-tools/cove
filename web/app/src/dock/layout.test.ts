@@ -127,12 +127,21 @@ describe("the stage's saved layouts", () => {
 
   it("saves each at most once every 500 ms", () => {
     vi.useFakeTimers();
-    const s = kindSaver("work", () => layout);
+    const item = { ...layout, panels: { item: { id: "item", contentComponent: "item" } } } as unknown as SerializedDockview;
+    const s = kindSaver("work", () => item);
     s.schedule();
     vi.advanceTimersByTime(499);
     expect(localStorage.getItem("jam-dock:work")).toBeNull();
     vi.advanceTimersByTime(1);
-    expect(loadKind("work")).toEqual(layout);
+    expect(loadKind("work")).toEqual(item);
+  });
+
+  it("doesn't save an arrangement with no parts", () => {
+    vi.useFakeTimers();
+    const s = kindSaver("work", () => layout);
+    s.schedule();
+    s.flush();
+    expect(localStorage.getItem("jam-dock:work")).toBeNull();
   });
 
   it("doesn't save a peek's arrangement", () => {

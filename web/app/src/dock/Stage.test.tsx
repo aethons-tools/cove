@@ -175,6 +175,30 @@ describe("Stage", () => {
     expect(api().getPanel("map:jam")!.group.panels.map((p) => p.id)).toEqual(["map:jam", "work:COV-1"]);
   });
 
+  it("shows another project in the one map tab", async () => {
+    mount();
+    await ready();
+    act(() => stage.open("work", "COV-1"));
+    act(() => stage.open("map", "other"));
+    expect(ids()).toEqual(["map:other", "work:COV-1"]);
+    expect(api().getPanel("map:other")!.params).toMatchObject({ pinned: true });
+    expect(api().getPanel("map:other")!.group.panels.map((p) => p.id)).toEqual(["map:other", "work:COV-1"]);
+  });
+
+  it("refuses a saved layout with a tab of no kind it knows", async () => {
+    const first = mount();
+    await ready();
+    act(() => stage.open("work", "COV-1"));
+    await waitFor(() => expect(Object.keys(JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? "{}").layout?.panels ?? {})).toContain("work:COV-1"), { timeout: 2000 });
+    first.unmount();
+    const saved = JSON.parse(localStorage.getItem(LAYOUT_KEY)!);
+    saved.layout.panels["work:COV-1"].params.kind = "gone";
+    localStorage.setItem(LAYOUT_KEY, JSON.stringify(saved));
+    mount();
+    await ready();
+    expect(ids()).toEqual(["map:jam"]);
+  });
+
   it("opens what was asked before it was drawn", async () => {
     let early: StageValue | undefined;
     function Early() {

@@ -253,7 +253,7 @@ export function tabAt({ pathname, search = "", hash = "" }: Where): StageRef | n
         const id = q.get(kind);
         if (id) floats.push({ kind, param: `${project}/${id}` });
       }
-      return { kind: "map", param: project, at: statusPath(project) + (q.size ? `?${q}` : ""), ...(floats.length ? { floats } : {}) };
+      return { kind: "map", param: project, at: statusPath(project) + (q.size ? `?${q}` : "") + hash, ...(floats.length ? { floats } : {}) };
     }
     if (b === "books") {
       const item = q.get("item");

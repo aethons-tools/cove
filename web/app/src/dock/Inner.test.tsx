@@ -80,6 +80,27 @@ describe("Inner", () => {
     expect(await screen.findByText("Item · COV-2")).toBeInTheDocument();
   });
 
+  it("keeps + when every part is closed, and doesn't save the empty arrangement", async () => {
+    const user = userEvent.setup();
+    mount({ kind: "work", param: "COV-1" });
+    await waitFor(() => expect(api).toBeDefined());
+    act(() => api.getPanel("books")!.api.close());
+    act(() => api.getPanel("item")!.api.close());
+    await new Promise((r) => setTimeout(r, 700));
+    expect(ids()).toEqual([]);
+    expect(localStorage.getItem(kindLayoutKey("work"))).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Open a part" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Books" }));
+    expect(ids()).toEqual(["books"]);
+  });
+
+  it("lays out the default over a saved arrangement with no parts", async () => {
+    saveAt(kindLayoutKey("work"), { grid: { root: { type: "branch", data: [] }, height: 1, width: 1, orientation: "HORIZONTAL" }, panels: {} } as never);
+    mount({ kind: "work", param: "COV-1" });
+    await waitFor(() => expect(api).toBeDefined());
+    expect(ids()).toEqual(["books", "item"]);
+  });
+
   it("falls back to the default on a bad saved arrangement", async () => {
     saveAt(kindLayoutKey("work"), { grid: "nope" } as never);
     mount({ kind: "work", param: "COV-1" });

@@ -4,10 +4,10 @@ import { ActionIcon, Button, Tooltip } from "@mantine/core";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   DockviewReact, getPanelData, type AddPanelOptions, type DockviewApi, type DockviewReadyEvent,
-  type IDockviewHeaderActionsProps, type IDockviewPanelHeaderProps, type IDockviewPanelProps,
+  type IDockviewHeaderActionsProps, type IDockviewPanelHeaderProps, type IDockviewPanelProps, type SerializedDockview,
 } from "dockview-react";
 import { Inner } from "./Inner";
-import { KIND_DEFS, parseTabId, tabId, type TabKind } from "./kinds";
+import { isTabKind, KIND_DEFS, parseTabId, tabId, type TabKind } from "./kinds";
 import { loadStage, resetLayout as forgetLayouts, restoreFrom, stageSaver } from "./layout";
 import { mainGroup, PEEK, pinnedAt, planOpen, planPeek, togglePin, type StageSnap } from "./open";
 import { TabContext, type TabParams } from "./tab";
@@ -60,6 +60,15 @@ function snapshot(api: DockviewApi, recent: string[]): StageSnap {
     ...(peek ? { peek: tabId(peek.kind, peek.param) } : {}),
   };
 }
+
+// holdsTabs is whether every panel of a saved stage layout is a tab of a
+// kind this release has, with a param: a layout with another (a kind
+// renamed or removed since) is refused, as one fromJSON refuses is.
+export const holdsTabs = (layout: SerializedDockview) =>
+  Object.values(layout.panels ?? {}).every((p) => {
+    const params = p.params as Partial<TabParams> | undefined;
+    return isTabKind(params?.kind) && typeof params?.param === "string" && params.param !== "";
+  });
 
 const tabOptions = (kind: TabKind, param: string): Pick<AddPanelOptions, "id" | "component" | "title" | "params"> => ({
   id: tabId(kind, param), component: "tab", title: KIND_DEFS[kind].title(param),
@@ -114,7 +123,8 @@ export function StageProvider({ home, children }: { home?: string; children: Rea
   const defaultLayout = useCallback((api: DockviewApi) => ensureMap(api), [ensureMap]);
 
   const attach = useCallback((api: DockviewApi) => {
-    restoreFrom(api, loadStage(), defaultLayout);
+    const saved = loadStage();
+    restoreFrom(api, saved && holdsTabs(saved) ? saved : null, defaultLayout);
     // A peek isn't saved, but an old layout may hold one.
     api.getPanel(PEEK)?.api.close();
     ensureMap(api);
@@ -182,6 +192,7 @@ export function StageProvider({ home, children }: { home?: string; children: Rea
 // dock, under its tab state.
 function TabPanel({ params, api }: IDockviewPanelProps<TabParams>) {
   const tab = useMemo(() => ({ params, setParams: (patch: Record<string, unknown>) => api.updateParameters(patch) }), [params, api]);
+  if (!isTabKind(params.kind) || !params.param) return null;
   return (
     <TabContext.Provider value={tab}>
       <Inner kind={params.kind} param={params.param} peek={!!params.peek} session={!!params.session} />
