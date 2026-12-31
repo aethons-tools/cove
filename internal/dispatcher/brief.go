@@ -2,6 +2,7 @@ package dispatcher
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"time"
 
@@ -12,11 +13,16 @@ import (
 // holds (requisitioner.md, "The brief").
 const briefLogEntries = 50
 
+// briefEntryRunes is how many characters of a work-log entry its brief
+// holds; a longer entry is clipped, and points at the log for the rest.
+const briefEntryRunes = 1000
+
 // nativeBrief is the brief of a unit of Jam's own (requisitioner.md, "The
 // brief"): its key, title, body, labels, and pages, each page by its title
 // and id; its parent's key and title,
 // and its parent's spec's state when it has one; and its work log's last
-// entries, oldest first, with their authors and times. A parent spec that
+// entries, oldest first, with their authors and times, each fenced and
+// clipped (briefLogEntry). A parent spec that
 // can't be read is left out, and so is a work log (logged).
 func (p unitsPass) nativeBrief(ctx context.Context, unit jam.UnitState, logs WorkLogs) string {
 	var b strings.Builder
@@ -46,11 +52,49 @@ func (p unitsPass) nativeBrief(ctx context.Context, unit jam.UnitState, logs Wor
 	if len(entries) > 0 {
 		b.WriteString("\n## Work log\n\nIts last entries, oldest first:\n\n")
 		for _, e := range entries {
-			body := strings.ReplaceAll(strings.TrimSpace(e.Body), "\n", "\n  ")
-			b.WriteString("- **" + e.Author + "** (" + e.At.UTC().Format(time.RFC3339) + "): " + body + "\n")
+			b.WriteString(briefLogEntry(unit.Key(), e))
 		}
 	}
 	return b.String()
+}
+
+// briefLogEntry is e as a list item: its author and time, then its body in
+// a fenced block, so text in it can't pass for the brief's own headings.
+// A body longer than briefEntryRunes is clipped, and the item ends with a
+// pointer to the rest in the work log of the unit keyed key.
+func briefLogEntry(key string, e LogEntry) string {
+	body := strings.TrimSpace(e.Body)
+	clipped := false
+	if r := []rune(body); len(r) > briefEntryRunes {
+		body, clipped = string(r[:briefEntryRunes]), true
+	}
+	fence := strings.Repeat("`", max(3, longestRun(body, '`')+1))
+	var b strings.Builder
+	b.WriteString("- **" + e.Author + "** (" + e.At.UTC().Format(time.RFC3339) + "):\n\n")
+	b.WriteString("  " + fence + "text\n")
+	for line := range strings.SplitSeq(body, "\n") {
+		b.WriteString(strings.TrimRight("  "+line, " ") + "\n")
+	}
+	b.WriteString("  " + fence + "\n")
+	if clipped {
+		b.WriteString("\n  (Clipped at " + strconv.Itoa(briefEntryRunes) + " characters: read the rest with `read` on `work:" + key + "`.)\n")
+	}
+	b.WriteString("\n")
+	return b.String()
+}
+
+// longestRun is the length of the longest run of c in s.
+func longestRun(s string, c rune) int {
+	longest, run := 0, 0
+	for _, r := range s {
+		if r == c {
+			run++
+			longest = max(longest, run)
+		} else {
+			run = 0
+		}
+	}
+	return longest
 }
 
 // briefPages are the pages unit names, each as its title and id, or only
