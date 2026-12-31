@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -279,5 +279,105 @@ describe("Flyout", () => {
     expect(await within(button("Work")).findByRole("img", { name: "Needs you" })).toBeInTheDocument();
     expect(await within(button("Conversations")).findByRole("img", { name: "Needs you" })).toBeInTheDocument();
     expect(within(button("Books")).queryByRole("img", { name: "Needs you" })).toBeNull();
+  });
+});
+
+describe("the flyout's handle", () => {
+  // jsdom's window is 1024 pixels wide, so the width runs from 240 to 512.
+  const handle = () => screen.getByRole("separator", { name: "Resize the list" });
+  const width = () => list("Work")!.style.width;
+  const peekLeft = () => stage.api!.toJSON().floatingGroups?.find((f) => f.data?.views.includes(PEEK))?.position;
+  const drag = (from: number, to: number) => {
+    fireEvent.pointerDown(handle(), { button: 0, clientX: from, pointerId: 1 });
+    fireEvent.pointerMove(document, { clientX: to, pointerId: 1 });
+  };
+  const opened = async () => {
+    serve();
+    const user = userEvent.setup();
+    mount();
+    await waitFor(() => expect(stage?.api).toBeTruthy());
+    await user.click(button("Work"));
+    return user;
+  };
+
+  it("opens 340 pixels wide, and a drag sets the width within its bounds, saved when it ends", async () => {
+    await opened();
+    expect(width()).toBe("340px");
+    expect(handle()).toHaveAttribute("aria-orientation", "vertical");
+    expect(handle()).toHaveAttribute("aria-valuenow", "340");
+    expect(handle()).toHaveAttribute("aria-valuemin", "240");
+    expect(handle()).toHaveAttribute("aria-valuemax", "512");
+
+    drag(340, 400);
+    expect(width()).toBe("400px");
+    expect(localStorage.getItem("jam-flyout-width")).toBeNull();
+    fireEvent.pointerMove(document, { clientX: 900, pointerId: 1 });
+    expect(width()).toBe("512px");
+    fireEvent.pointerMove(document, { clientX: 0, pointerId: 1 });
+    expect(width()).toBe("240px");
+    fireEvent.pointerMove(document, { clientX: 300, pointerId: 1 });
+    fireEvent.pointerUp(document, { pointerId: 1 });
+    expect(width()).toBe("300px");
+    expect(localStorage.getItem("jam-flyout-width")).toBe("300");
+    // The drag is over: a move changes nothing.
+    fireEvent.pointerMove(document, { clientX: 500, pointerId: 1 });
+    expect(width()).toBe("300px");
+  });
+
+  it("goes back to 340 pixels on a double-click", async () => {
+    const user = await opened();
+    drag(340, 450);
+    fireEvent.pointerUp(document, { pointerId: 1 });
+    await user.dblClick(handle());
+    expect(width()).toBe("340px");
+    expect(localStorage.getItem("jam-flyout-width")).toBe("340");
+  });
+
+  it("steps 16 pixels on the arrow keys, within its bounds", async () => {
+    const user = await opened();
+    handle().focus();
+    await user.keyboard("{ArrowRight}");
+    expect(width()).toBe("356px");
+    expect(localStorage.getItem("jam-flyout-width")).toBe("356");
+    await user.keyboard("{ArrowLeft}{ArrowLeft}");
+    expect(width()).toBe("324px");
+    for (let i = 0; i < 10; i++) await user.keyboard("{ArrowLeft}");
+    expect(width()).toBe("240px");
+    expect(handle()).toHaveAttribute("aria-valuenow", "240");
+  });
+
+  it("opens at the saved width, clamped, one for every list; at 340 pixels for one it can't read", async () => {
+    localStorage.setItem("jam-flyout-width", "420");
+    const user = await opened();
+    expect(width()).toBe("420px");
+    await user.click(button("Books"));
+    expect(list("Books")!.style.width).toBe("420px");
+    await user.click(button("Books"));
+
+    localStorage.setItem("jam-flyout-width", "9000");
+    await user.click(button("Work"));
+    expect(width()).toBe("512px");
+    await user.click(button("Work"));
+
+    localStorage.setItem("jam-flyout-width", "12");
+    await user.click(button("Work"));
+    expect(width()).toBe("240px");
+    await user.click(button("Work"));
+
+    localStorage.setItem("jam-flyout-width", "wide");
+    await user.click(button("Work"));
+    expect(width()).toBe("340px");
+  });
+
+  it("opens a peek 16 pixels to the right of its width, and moves an open one with the edge", async () => {
+    localStorage.setItem("jam-flyout-width", "400");
+    const user = await opened();
+    await user.click(await within(list("Work")!).findByText("COV-1"));
+    expect(peekLeft()).toMatchObject({ left: 416 });
+    drag(400, 460);
+    expect(peekLeft()).toMatchObject({ left: 476 });
+    fireEvent.pointerUp(document, { pointerId: 1 });
+    await user.dblClick(handle());
+    expect(peekLeft()).toMatchObject({ left: 356 });
   });
 });

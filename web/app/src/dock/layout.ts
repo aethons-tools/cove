@@ -31,13 +31,13 @@ export function loadAt(key: string, v: number): SerializedDockview | null {
 // arrangement again.
 let generation = 0;
 
-// resetLayout removes the saved layouts: the stage's, each kind's, and the
-// floating windows'.
+// resetLayout removes the saved layouts: the stage's, each kind's, the
+// floating windows', and the flyout's width.
 export function resetLayout(): void {
   generation++;
   try {
     const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i));
-    for (const k of keys) if (k === LAYOUT_KEY || k === FLOATS_KEY || k?.startsWith(`${LAYOUT_KEY}:`)) localStorage.removeItem(k);
+    for (const k of keys) if (k === LAYOUT_KEY || k === FLOATS_KEY || k === FLYOUT_WIDTH_KEY || k?.startsWith(`${LAYOUT_KEY}:`)) localStorage.removeItem(k);
   } catch { /* no storage: nothing saved */ }
 }
 
@@ -233,4 +233,37 @@ function viewsOf(f: unknown): string[] {
   };
   walk(grid?.root);
   return out;
+}
+
+// The flyout's width (the architecture book's stage page, The flyout):
+// "jam-flyout-width" holds it in pixels, one for all three lists, from
+// FLYOUT_MIN to half the window's width; FLYOUT_WIDTH when nothing readable
+// is saved.
+
+export const FLYOUT_WIDTH_KEY = "jam-flyout-width";
+export const FLYOUT_WIDTH = 340;
+export const FLYOUT_MIN = 240;
+
+// clampFlyout is width within the flyout's bounds in a window innerWidth
+// wide.
+export const clampFlyout = (width: number, innerWidth = window.innerWidth): number =>
+  Math.round(Math.max(FLYOUT_MIN, Math.min(width, innerWidth / 2)));
+
+// loadFlyoutWidth is the saved width, clamped; FLYOUT_WIDTH when there is
+// none, or it isn't a number.
+export function loadFlyoutWidth(innerWidth = window.innerWidth): number {
+  let saved: unknown;
+  try {
+    saved = JSON.parse(localStorage.getItem(FLYOUT_WIDTH_KEY) ?? "null");
+  } catch {
+    saved = null;
+  }
+  return clampFlyout(typeof saved === "number" && Number.isFinite(saved) ? saved : FLYOUT_WIDTH, innerWidth);
+}
+
+// saveFlyoutWidth saves width now.
+export function saveFlyoutWidth(width: number): void {
+  try {
+    localStorage.setItem(FLYOUT_WIDTH_KEY, String(width));
+  } catch { /* not saved */ }
 }
