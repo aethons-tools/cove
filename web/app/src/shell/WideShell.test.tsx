@@ -20,6 +20,8 @@ import { WIDE } from "./Shell";
 vi.mock("../work/parts", () => ({
   ItemPart: ({ param }: { param: string }) => <div>Item · {param}</div>,
   BooksPart: ({ param }: { param: string }) => <div>Books · {param}</div>,
+  LogPart: ({ param }: { param: string }) => <div>Log · {param}</div>,
+  WorkDetailsPart: ({ param }: { param: string }) => <div>Details · {param}</div>,
 }));
 vi.mock("../boards/BoardEditor", () => ({ default: ({ id }: { id: string }) => <div>Editor · {id}</div> }));
 

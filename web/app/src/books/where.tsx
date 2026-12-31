@@ -1,6 +1,6 @@
 import { createContext, useContext, type ComponentProps, type MouseEvent } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
-import { APP } from "../paths";
+import { APP, booksPath } from "../paths";
 import type { Point } from "./point";
 
 // NEXT and GOAL name the versions that are no request.
@@ -54,6 +54,12 @@ export function whereOf(project: string, to: string): Where | undefined {
   const [book, ...rest] = url.pathname.slice(root.length + 1).split("/").map(decodeURIComponent);
   return { book: book || undefined, path: rest.join("/"), version: url.searchParams.get("v") || NEXT, hash: url.hash };
 }
+
+// routeOf is the Books view's route of where, in project's books;
+// whereOf's inverse.
+export const routeOf = (project: string, w: Where) =>
+  booksPath(project, w.book) + (w.book && w.path ? `/${w.path.split("/").map(encodeURIComponent).join("/")}` : "") +
+  (w.version !== NEXT ? `?v=${encodeURIComponent(w.version)}` : "") + w.hash;
 
 // BooksLink is a link in the Books view: a route's Link, whose plain click,
 // in an Embed, goes to its go instead, so a middle click or a copied link

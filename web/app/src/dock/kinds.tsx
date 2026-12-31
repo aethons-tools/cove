@@ -3,7 +3,7 @@ import type { DockviewApi } from "dockview-react";
 import { booksPath, conversationPath, sessionPath, statusPath, workPath } from "../paths";
 import { ConversationPart, SessionStatusPart } from "../rail/parts";
 import { ActivityPart, ArtifactsPart, PreviewsPart, ThinkingPart } from "../session/parts";
-import { BooksPart, ItemPart } from "../work/parts";
+import { BooksPart, ItemPart, LogPart, WorkDetailsPart } from "../work/parts";
 import { itemFloat } from "../work/float";
 import { DetailsPart, PagePart, TocPart, useBookName } from "../books/parts";
 import { useConversationHead } from "../conversation/useConversation";
@@ -24,7 +24,7 @@ export const PARTS = [
   "map", "status-lists", "agent-chats",
   "conversation", "session-status", "activity", "thinking", "previews", "artifacts",
   "toc", "page", "details",
-  "item", "books",
+  "item", "log", "books",
 ] as const;
 export type Part = (typeof PARTS)[number];
 export const isPart = (v: unknown): v is Part => typeof v === "string" && (PARTS as readonly string[]).includes(v);
@@ -34,6 +34,12 @@ export const isPart = (v: unknown): v is Part => typeof v === "string" && (PARTS
 // brings another forward (absent outside one). The tab's params are useTab's
 // (tab.ts).
 export interface PartProps { kind: TabKind; param: string; peek: boolean; dock?: DockviewApi }
+
+// DetailsOf is the page details part: of a book tab's page, or of the page a
+// work tab's books part shows.
+function DetailsOf(props: PartProps) {
+  return props.kind === "work" ? <WorkDetailsPart {...props} /> : <DetailsPart {...props} />;
+}
 
 export const PART_DEFS: Record<Part, { title: string; component: ComponentType<PartProps> }> = {
   map: { title: "Map", component: MapPart },
@@ -47,8 +53,9 @@ export const PART_DEFS: Record<Part, { title: string; component: ComponentType<P
   artifacts: { title: "Artifacts", component: ArtifactsPart },
   toc: { title: "Contents", component: TocPart },
   page: { title: "Page", component: PagePart },
-  details: { title: "Details", component: DetailsPart },
+  details: { title: "Details", component: DetailsOf },
   item: { title: "Item", component: ItemPart },
+  log: { title: "Work log", component: LogPart },
   books: { title: "Books", component: BooksPart },
 };
 
@@ -78,6 +85,10 @@ export interface KindDef {
   route(param: string): string;
   // arrangement is the kind's parts, in the default arrangement, in order.
   arrangement: Place[];
+  // later is the parts the kind gained after its arrangement was first
+  // saved: a saved arrangement with none of them predates them, and takes
+  // them in their default places.
+  later?: Part[];
   peek(o: PeekOptions): Part[];
 }
 
@@ -145,8 +156,15 @@ export const KIND_DEFS: Record<TabKind, KindDef> = {
     icon: "◆",
     title: (p) => p,
     route: workPath,
-    arrangement: [{ part: "item" }, { part: "books", direction: "right", size: 420 }],
-    peek: () => ["item"],
+    arrangement: [
+      { part: "item" },
+      { part: "books", direction: "right", size: 420 },
+      { part: "log", of: "item", direction: "below", size: 280 },
+      { part: "details", of: "books", direction: "below", size: 220 },
+    ],
+    later: ["log", "details"],
+    // The log hides itself in a peek of a unit with no work log (LogPart).
+    peek: () => ["item", "log"],
   },
 };
 

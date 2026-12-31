@@ -112,6 +112,17 @@ const books = (key: string) => {
   if (!el) throw new Error(`no books part in work:${key}`);
   return el;
 };
+// details is the details part of the work tab of key, and logOf the work
+// log part of the tab or peek with id (each part's dock group is a region
+// of its title too).
+const details = (key: string) => {
+  const el = panel(`work:${key}`).querySelector<HTMLElement>("section[aria-label='Details']");
+  if (!el) throw new Error(`no details part in work:${key}`);
+  return el;
+};
+const logOf = (id: string) => panel(id).querySelector<HTMLElement>("section[aria-label='Work log']");
+// itemOf is the work item pane in the tab or peek with id.
+const itemOf = (id: string) => panel(id).querySelector<HTMLElement>(".work-pane:has(header[aria-label='Unit of work'])");
 const tocOf = (el: HTMLElement) => within(el).getByRole("navigation", { name: "Pages" });
 const titles = (el: HTMLElement) => within(tocOf(el)).queryAllByRole("link").map((a) => a.textContent);
 
@@ -124,13 +135,27 @@ async function openWork(key: string) {
 beforeEach(() => { localStorage.clear(); reads = []; });
 
 describe("a work tab's item part", () => {
-  it("draws the work item pane over its work log", async () => {
+  it("draws the work item pane without its work log, which is the log part, the log's actions kept in the item's header", async () => {
     serve();
     mount();
     await openWork("COV-1");
-    const item = within(panel("work:COV-1"));
-    expect(await item.findByRole("banner", { name: "Unit of work" })).toHaveTextContent("Title of COV-1");
-    expect(await item.findByRole("region", { name: "Work log" })).toBeInTheDocument();
+    const tab = within(panel("work:COV-1"));
+    const head = await tab.findByRole("banner", { name: "Unit of work" });
+    expect(head).toHaveTextContent("Title of COV-1");
+    expect(await within(head).findByRole("button", { name: "Join" })).toBeInTheDocument();
+    await waitFor(() => expect(logOf("work:COV-1")).not.toBeNull());
+    expect(itemOf("work:COV-1")!.querySelector("section[aria-label='Work log']")).toBeNull();
+    // The log part draws no header of its own.
+    expect(within(logOf("work:COV-1")!).queryByRole("banner")).toBeNull();
+    expect(within(logOf("work:COV-1")!).queryByRole("button", { name: "Join" })).toBeNull();
+  });
+
+  it("says so in the log part for a unit with no work log yet", async () => {
+    serve({ "COV-1": unit("COV-1", { log: "" }) });
+    mount();
+    await openWork("COV-1");
+    await waitFor(() => expect(logOf("work:COV-1")).not.toBeNull());
+    expect(await within(logOf("work:COV-1")!).findByText("No work log yet.")).toBeInTheDocument();
   });
 
   it("shows a page its list of changes picks in the books part", async () => {
@@ -139,20 +164,39 @@ describe("a work tab's item part", () => {
     mount();
     await openWork("COV-1");
     expect(await within(books("COV-1")).findByText("About books.")).toBeInTheDocument();
+    // Books's page, which no open spec changes, has its details in the details part.
+    expect(await within(details("COV-1")).findByRole("complementary", { name: "Page details" })).toBeInTheDocument();
+    expect(within(details("COV-1")).queryByRole("list", { name: "Open specs" })).toBeNull();
     const changes = await within(panel("work:COV-1")).findByRole("list", { name: "Spec changes" });
     await user.click(within(changes).getAllByRole("button")[0]!);
     expect(await within(books("COV-1")).findByText("Old words.")).toBeInTheDocument();
     expect(stage.api!.getPanel("work:COV-1")!.params).toMatchObject({ page: "p2", pick: 1 });
+    // So do its details, with the spec that changes it.
+    const specs = await within(details("COV-1")).findByRole("list", { name: "Open specs" });
+    expect(within(specs).getByRole("button", { name: "COV-1" })).toBeInTheDocument();
   });
 
-  it("shows the item alone in a work peek", async () => {
+  it("shows the item with its log under it in a work peek", async () => {
     serve();
     mount();
     await ready();
     act(() => stage.open("work", "COV-1", "peek"));
     const peek = within(panel(PEEK));
     expect(await peek.findByRole("banner", { name: "Unit of work" })).toHaveTextContent("Title of COV-1");
+    await waitFor(() => expect(logOf(PEEK)).not.toBeNull());
     expect(panel(PEEK).querySelector("section.wt-books")).toBeNull();
+    expect(panel(PEEK).querySelector("section[aria-label='Details']")).toBeNull();
+  });
+
+  it("shows the item alone in a peek of a unit with no work log", async () => {
+    serve({ "COV-1": unit("COV-1", { log: "" }) });
+    mount();
+    await ready();
+    act(() => stage.open("work", "COV-1", "peek"));
+    expect(await within(panel(PEEK)).findByRole("banner", { name: "Unit of work" })).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 200));
+    expect(logOf(PEEK)).toBeNull();
+    expect(within(panel(PEEK)).queryByText("No work log yet.")).toBeNull();
   });
 
   it("marks its work log read only while its tab is in front, and again when it comes back", async () => {
@@ -216,7 +260,7 @@ describe("a work tab's books part", () => {
     const user = userEvent.setup();
     mount();
     await openWork("COV-1");
-    const specs = await within(books("COV-1")).findByRole("list", { name: "Open specs" });
+    const specs = await within(details("COV-1")).findByRole("list", { name: "Open specs" });
     await user.click(within(specs).getByRole("button", { name: "COV-1" }));
     await waitFor(() => expect(stage.api!.getPanel("item:COV-1")?.group.api.location.type).toBe("floating"));
     const w = within(panel("item:COV-1"));

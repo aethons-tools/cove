@@ -3,7 +3,7 @@ import "./dock.css";
 import { ActionIcon, Menu } from "@mantine/core";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, type FunctionComponent } from "react";
 import { DockviewReact, type DockviewApi, type DockviewReadyEvent, type IDockviewHeaderActionsProps, type IDockviewPanelProps } from "dockview-react";
-import { arrange, PART_DEFS, PARTS, partsOfKind, type Part, type TabKind } from "./kinds";
+import { arrange, KIND_DEFS, PART_DEFS, PARTS, partsOfKind, type Part, type TabKind } from "./kinds";
 import { kindSaver, loadKind, restoreFrom } from "./layout";
 
 // A stage tab's inner dock (the architecture book's stage page, The stage and
@@ -11,7 +11,8 @@ import { kindSaver, loadKind, restoreFrom } from "./layout";
 // popout groups. Its drags carry its own dock's id, and it takes none from
 // another dock (no onUnhandledDragOverEvent), so a part never leaves its
 // tab. A tab lays out its kind's saved arrangement, else the default, and
-// saves its own; a peek lays out its peek's parts and saves nothing. With
+// saves its own (one saved before the kind gained parts takes them in their
+// default places); a peek lays out its peek's parts and saves nothing. With
 // every part closed, an empty group keeps its + to open one again.
 
 export interface InnerProps {
@@ -40,7 +41,11 @@ export function Inner({ kind, param, peek = false, session = false, onReady }: I
     const saved = peek ? null : loadKind(kind);
     const ids = Object.keys(saved?.panels ?? {});
     const fits = ids.length > 0 && ids.every((id) => (parts as string[]).includes(id));
-    restoreFrom(api, fits ? saved : null, (a) => arrange(a, kind, peek ? parts : undefined));
+    const stood = restoreFrom(api, fits ? saved : null, (a) => arrange(a, kind, peek ? parts : undefined));
+    // An arrangement saved before the kind gained parts takes them in their
+    // default places.
+    const later = KIND_DEFS[kind].later ?? [];
+    if (stood && later.length && !later.some((p) => ids.includes(p))) arrange(api, kind, later);
     const save = kindSaver(kind, () => api.toJSON(), peek);
     const sub = api.onDidLayoutChange(() => save.schedule());
     detach.current = () => { sub.dispose(); save.flush(); };

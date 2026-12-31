@@ -22,6 +22,8 @@ import { server } from "../test/server";
 vi.mock("../work/parts", () => ({
   ItemPart: ({ param }: { param: string }) => <div className="dock-stub">Item · {param}</div>,
   BooksPart: ({ param }: { param: string }) => <div className="dock-stub">Books · {param}</div>,
+  LogPart: ({ param }: { param: string }) => <div className="dock-stub">Log · {param}</div>,
+  WorkDetailsPart: ({ param }: { param: string }) => <div className="dock-stub">Details · {param}</div>,
 }));
 
 let stage: StageValue;
