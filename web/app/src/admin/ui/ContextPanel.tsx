@@ -1,6 +1,7 @@
 import { ActionIcon, Alert, Badge, Box, Button, Code, CopyButton, Group, Stack, Text, Textarea, TextInput } from "@mantine/core";
 import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../../api/client";
+import { CloseIcon, FoldedIcon, UnfoldedIcon } from "../../icons";
 import type { ContextPanel as Panel, ContextSave } from "../api/types";
 import { useConfigEditable } from "../branch/branch";
 import { Cancelled } from "./cancelled";
@@ -197,7 +198,7 @@ export function ContextPanel({ panel, onSave, onClear }: { panel: Panel; onSave:
   );
 }
 
-// LeafRow is one progressive instruction: a summary row that ▸ expands in
+// LeafRow is one progressive instruction: a summary row that expands in
 // place to its name, read-when and body (rendered while viewing).
 function LeafRow({ leaf: l, i, editing, problems, maxReadWhen, autoFocus, onToggle, onChange, onRemove }: {
   leaf: LeafDraft; i: number; editing: boolean; problems: Problems; maxReadWhen: number; autoFocus: boolean;
@@ -215,12 +216,12 @@ function LeafRow({ leaf: l, i, editing, problems, maxReadWhen, autoFocus, onTogg
     <div className={`row${l.open ? " open" : ""}`} data-leaf={l.name}>
       <div className="cols head">
         <button type="button" className="toggle" aria-expanded={l.open} onClick={onToggle}>
-          <span className="chev" aria-hidden="true">{l.open ? "▾" : "▸"}</span>
+          <span className="chev">{l.open ? <UnfoldedIcon /> : <FoldedIcon />}</span>
           <span className="name">{l.name || <span className="unnamed">unnamed</span>}{any && <span className="dot" aria-label="has problems">●</span>}</span>
           <span className="when">{l.readWhen}</span>
           <span>{kib(bytes(l.body)).toFixed(1)} KiB</span>
         </button>
-        {editing && <ActionIcon variant="subtle" color="gray" aria-label={`Remove ${label}`} onClick={onRemove}>✕</ActionIcon>}
+        {editing && <ActionIcon variant="subtle" color="gray" aria-label={`Remove ${label}`} onClick={onRemove}><CloseIcon size={20} /></ActionIcon>}
       </div>
       {l.open && (
         <div className="body">
