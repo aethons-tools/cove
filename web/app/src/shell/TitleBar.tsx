@@ -1,4 +1,4 @@
-import { ActionIcon, Anchor, Avatar, Badge, Group, Menu, Text, useMantineColorScheme } from "@mantine/core";
+import { ActionIcon, Anchor, Avatar, Badge, Group, Menu, Text, Tooltip, useMantineColorScheme } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -16,6 +16,7 @@ import { useRail } from "../rail/useRail";
 import { inScope, scoped } from "../scope/scope";
 import { useScope } from "../scope/useScope";
 import "../rail/rail.css";
+import { MenuIcon, ThemeAutoIcon, ThemeDarkIcon, ThemeLightIcon } from "../icons";
 
 export type TitleBarProps = {
   brand: string;
@@ -67,9 +68,11 @@ export function TitleBar({ brand, tabs, mount, current, name, initial, roles, me
       </Group>
       <Group gap="sm" wrap="nowrap">
         {search}
-        <ActionIcon variant="subtle" aria-label={`Theme: ${colorScheme} (switch to ${next})`} onClick={() => setColorScheme(next)}>
-          {colorScheme === "dark" ? "☾" : colorScheme === "light" ? "☀" : "◐"}
-        </ActionIcon>
+        <Tooltip label={`Switch the theme to ${next}`}>
+          <ActionIcon variant="subtle" aria-label={`Theme: ${colorScheme} (switch to ${next})`} onClick={() => setColorScheme(next)}>
+            {colorScheme === "dark" ? <ThemeDarkIcon size={20} /> : colorScheme === "light" ? <ThemeLightIcon size={20} /> : <ThemeAutoIcon size={20} />}
+          </ActionIcon>
+        </Tooltip>
         {manual && (
           <ActionIcon variant="subtle" component="a" href="/app/manual/" target="_blank" rel="noopener" aria-label="Manual">?</ActionIcon>
         )}
@@ -146,13 +149,15 @@ export function UserTitleBar({ boot, stage, drawer }: { boot: Bootstrap; stage?:
   return (
     <>
       <TitleBar brand={boot.brand} tabs={boot.tabs} mount={APP} home={APP} start={drawer && (
-        <ActionIcon variant="subtle" color="gray" aria-label="Lists" aria-expanded={drawer.opened} onClick={drawer.toggle} style={{ position: "relative", overflow: "visible" }}>
-          <span aria-hidden>☰</span>
-          {(workDot || commsDot) && (
-            <span role="img" aria-label="Needs you" title="Needs you"
-              style={{ position: "absolute", top: 2, right: 2, width: 8, height: 8, borderRadius: 4, background: "var(--mantine-color-orange-6)" }} />
-          )}
-        </ActionIcon>
+        <Tooltip label={drawer.opened ? "Hide the lists" : "Show the lists"}>
+          <ActionIcon variant="subtle" color="gray" aria-label="Lists" aria-expanded={drawer.opened} onClick={drawer.toggle} style={{ position: "relative", overflow: "visible" }}>
+            <MenuIcon size={20} />
+            {(workDot || commsDot) && (
+              <span role="img" aria-label="Needs you" title="Needs you"
+                style={{ position: "absolute", top: 2, right: 2, width: 8, height: 8, borderRadius: 4, background: "var(--mantine-color-orange-6)" }} />
+            )}
+          </ActionIcon>
+        </Tooltip>
       )} name={boot.user.name} initial={boot.user.initial} roles={boot.roles} manual={boot.manual} scope={<ScopePicker />} menu={
         <>
           <PushToggle push={push} />
