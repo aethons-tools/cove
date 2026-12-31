@@ -17,8 +17,8 @@ const routeOf: Record<TabKind, (param: string) => string> = {
   work: workPath,
 };
 
-// DrawerLists are the drawer's three lists, as tabs, each with its
-// needs-you dot. Whatever a list opens, it opens at its route, and
+// DrawerLists are the drawer's three lists, as tabs, each with its icon
+// and its needs-you dot. Whatever a list opens, it opens at its route, and
 // onOpened closes the drawer; the conversations' rows follow their own
 // links (FlyoutLists' follow), and a plain click on a link closes it too,
 // one to the page already open included.
@@ -39,8 +39,8 @@ export default function DrawerLists({ list, setList, onOpened }: {
     <Tabs value={list} onChange={(v) => v && setList(v as FlyoutList)} keepMounted={false}
       style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
       <Tabs.List grow>
-        {LISTS.map(({ list: l, label }) => (
-          <Tabs.Tab key={l} value={l}
+        {LISTS.map(({ list: l, label, icon: Icon }) => (
+          <Tabs.Tab key={l} value={l} leftSection={<Icon />}
             rightSection={dots[l] ? <span className="rail-needs" role="img" title="Needs you" aria-label="Needs you">●</span> : undefined}>
             {label}
           </Tabs.Tab>
