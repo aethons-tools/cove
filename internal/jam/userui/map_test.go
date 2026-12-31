@@ -1,8 +1,11 @@
 package userui
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -137,6 +140,35 @@ func TestMapSaveStaleWithNoVersion(t *testing.T) {
 	r := mapRefused(t, putMap(Handler(e.Deps, nil), alice, "proj", mapApp, 0), http.StatusConflict, "conflict")
 	if !r.Stale || r.Version != nil {
 		t.Errorf("409 = %+v; want stale, with no version", r)
+	}
+}
+
+// failingCheckTrees is a TreeStore whose reads for Check fail.
+type failingCheckTrees struct{ books.TreeStore }
+
+func (failingCheckTrees) ViewTree(context.Context, string, func(books.TreeReader) error) error {
+	return errors.New("the tree is unreadable")
+}
+
+// A map that stored but whose Check failed is a 500 naming the new version,
+// and the log still names the user that changed it; a stale save stored
+// nothing and logs nothing.
+func TestMapSaveLogsTheUserWhenCheckFails(t *testing.T) {
+	e, alice, _ := mapEnv(t)
+	e.Deps.Maps = &jam.MapSaver{Books: e.Deps.Books, Trees: failingCheckTrees{e.Deps.Trees}}
+	var logs bytes.Buffer
+	h := Handler(e.Deps, slog.New(slog.NewTextHandler(&logs, nil)))
+	r := mapRefused(t, putMap(h, alice, "proj", mapApp, 0), http.StatusInternalServerError, "internal")
+	if !strings.Contains(r.Error, "to version 1, but storing its Check failed") {
+		t.Errorf("500 = %+v; want it to name version 1", r)
+	}
+	if out := logs.String(); !strings.Contains(out, `msg="books map changed" project=proj user=alice version=1`) {
+		t.Errorf("log = %q; want the change logged with its user", out)
+	}
+	logs.Reset()
+	mapRefused(t, putMap(h, alice, "proj", mapApp, 0), http.StatusConflict, "conflict")
+	if out := logs.String(); strings.Contains(out, "books map changed") {
+		t.Errorf("log = %q; want no change logged for a stale save", out)
 	}
 }
 

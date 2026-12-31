@@ -25,7 +25,7 @@ function storedFolds(): Record<string, boolean> {
 
 const foldKey = (group: Grouping, id: string) => `${group}:${id}`;
 
-// WorkTree is the Work tab's tree (member-tabs.md, "The work tree"; manual
+// WorkTree is the Work tab's tree (the architecture book's stage page, "The work tree"; manual
 // concepts/work.md, "The tree"): the units of projects, the member's in
 // scope (undefined until the scope loads), searched, grouped, and sorted; by
 // state, as the map's lists group them, with Done, Needs planning, and

@@ -74,6 +74,10 @@ func (h *handler) apiMapSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m, err := h.d.Maps.SaveMap(r.Context(), proj, []byte(req.YAML), req.Version)
+	if m.Version > 0 {
+		// Stored, even when its Check failed after.
+		h.lg.Info("books map changed", "project", proj.Name, "user", p.Name, "version", m.Version)
+	}
 	if mr, ok := errors.AsType[*jam.MapRefusal](err); ok {
 		out := ProjectMapRefusal{Error: mr.Msg, Code: refusalCode(mr.Status), Version: mr.Version, Findings: bookFindings(mr.Findings)}
 		if errors.Is(err, books.ErrVersion) {
@@ -87,6 +91,5 @@ func (h *handler) apiMapSave(w http.ResponseWriter, r *http.Request) {
 		h.bookRefused(w, r, err)
 		return
 	}
-	h.lg.Info("books map changed", "project", proj.Name, "user", p.Name, "version", m.Version)
 	h.writeJSON(w, r, http.StatusOK, ProjectMapSaved{Version: m.Version})
 }

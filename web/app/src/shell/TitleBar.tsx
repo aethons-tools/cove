@@ -88,7 +88,7 @@ export function TitleBar({ brand, tabs, mount, current, name, initial, roles, me
 }
 
 // useWorkNeedsYou reports whether a row of the work tree of projects needs
-// the viewer (GET api/work, as the Work tab reads it). Until the scope has
+// the viewer (GET api/work, as the stage's flyout reads it for its Work list). Until the scope has
 // loaded there are no projects, and none ask for no tree. Its key starts
 // with "work", so a `changed` event refetches it.
 function useWorkNeedsYou(projects: string[]): boolean {

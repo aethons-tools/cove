@@ -416,6 +416,9 @@ func TestSpecEditAddFileLocalPath(t *testing.T) {
 		}
 		t.Fatalf("spec_edit with a FIFO: %v (did opening it hang?)", err)
 	}
+	if len(res.Content) == 0 {
+		t.Fatalf("spec_edit with a FIFO → %+v; want a result with content", res)
+	}
 	if tc, ok := res.Content[0].(*mcp.TextContent); !res.IsError || !ok || !strings.Contains(tc.Text, "not a regular file") {
 		t.Errorf("spec_edit with a FIFO → %+v; want not a regular file", res.Content)
 	}

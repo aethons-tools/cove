@@ -44,7 +44,7 @@ export function useTreeProjects(): string[] | undefined {
 }
 
 // WorkTab is the Work tab (/app/user/work, /app/user/work/<key>;
-// member-tabs.md, "The Work tab"): the work tree of the member's projects in
+// the architecture book's stage page, "Narrow screens"): the work tree of the member's projects in
 // scope, the work item pane of the unit the route names, and the books pane
 // of its project. Under (max-width: 900px) the unit alone shows, as the
 // tabs Item and Books, the drawer holding the tree (the architecture book's
@@ -132,7 +132,7 @@ function Frame({ narrow, children }: { narrow?: boolean; children: ReactNode }) 
   );
 }
 
-// BooksSide is the books pane (member-tabs.md, "The books pane"): a
+// BooksSide is the books pane (the architecture book's stage page, "The books part"): a
 // BookPane of the unit's project, in its spec's version while the spec is
 // open, at page when the item's list of changes picked one. Affected pages
 // only, on at first, limits its table of contents to the pages the spec

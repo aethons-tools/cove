@@ -11,14 +11,14 @@ import { useStatus } from "../status/view";
 import { BooksLink } from "./where";
 
 // usePageHistory is GET …/books/pages/{page}/history: the applied specs that
-// touched the page, newest first (member-tabs.md, "Page details").
+// touched the page, newest first (the architecture book's stage page, "Page details").
 export const usePageHistory = (project: string, page: string) => useQuery<BookPageHistory, ApiError>({
   queryKey: ["books", project, "history", page],
   queryFn: () => apiGet<BookPageHistory>(`projects/${encodeURIComponent(project)}/books/pages/${encodeURIComponent(page)}/history`),
 });
 
-// PageDetails is the page's details, under the page (member-tabs.md, "Page
-// details"), in this order: its front matter, its district on the map, the
+// PageDetails is the page's details, under the page (the architecture book's stage page,
+// "Page details"), in this order: its front matter, its district on the map, the
 // units whose pages name it and their statuses (from the status API), the
 // open requests that change it with their states and Check, and its history.
 // The district opens the status page with its window open. A unit or a spec
