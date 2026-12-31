@@ -1,7 +1,9 @@
 import type { WorkTreeRow } from "../../api/types";
+import { unitStatus } from "../../panes/look";
+import { MORNING, STATUS, type Status } from "../../status/statuses";
 
 // The Work tab's tree, as the client shapes it from GET api/work
-// (member-tabs.md, "The work tree"): searching, grouping, sorting, and
+// (the architecture book's stage page, "The work tree"): searching, grouping, sorting, and
 // folding are the client's.
 
 export type Grouping = "state" | "project" | "none";
@@ -17,30 +19,45 @@ export const SORTINGS: { value: Sorting; label: string }[] = [
 export const isGrouping = (v: unknown): v is Grouping => GROUPINGS.some((g) => g.value === v);
 export const isSorting = (v: unknown): v is Sorting => SORTINGS.some((s) => s.value === v);
 
-// STATES are a unit's statuses in the tree's order, by state: what needs a
-// person first, the closed ones last (manual concepts/work.md, "The tree").
-const STATES: { id: string; label: string }[] = [
-  { id: "needs-input", label: "Needs input" },
-  { id: "in-progress", label: "In progress" },
-  { id: "in-review", label: "In review" },
-  { id: "blocked", label: "Blocked" },
-  { id: "ready", label: "Ready" },
-  { id: "todo", label: "Todo" },
-  { id: "backlog", label: "Backlog" },
-  { id: "done", label: "Done" },
+// Place is where a row shows, grouped by state: its status on the map, or
+// canceled.
+export type Place = Status | "canceled";
+
+// STATES are the places in the tree's order, by state: the map's status
+// lists' order and headings (status-view.md), but that Done holds every
+// done unit, not only the last 48 hours', then Canceled.
+const STATES: { id: Place; label: string }[] = [
+  ...MORNING.map((s) => ({ id: s, label: s === "done" ? STATUS.done.meter : STATUS[s].list })),
   { id: "canceled", label: "Canceled" },
 ];
 
-// CLOSED are the statuses GET api/work leaves out without closed=1: their
-// groups start folded, and unfolding one asks for them.
-export const CLOSED = new Set(["done", "canceled"]);
+// CLOSED are the places GET api/work leaves out without closed=1: unfolding
+// one asks for them.
+export const CLOSED = new Set<string>(["done", "canceled"]);
+
+// FOLDED are the places whose groups start folded, as the map's lists fold
+// Done and Needs planning.
+const FOLDED = new Set<string>(["done", "plan", "canceled"]);
+
+// placeOf is where row shows by state: its mapStatus, else, for a unit its
+// project's board doesn't list, where its status and lane put it
+// (unitStatus), and canceled for a canceled unit.
+export function placeOf(row: WorkTreeRow): Place {
+  if (row.mapStatus && row.mapStatus in STATUS) return row.mapStatus as Status;
+  return unitStatus(row.status, row.lane) ?? "canceled";
+}
+
+// placeColor is a place's color: its status's on the map; a canceled unit
+// is dim.
+export const placeColor = (place: string): string => place in STATUS ? STATUS[place as Status].color : "var(--sv-dim)";
 
 // Node is a row with the rows under it: its children in the same group.
 export type Node = { row: WorkTreeRow; children: Node[] };
 
 // Group is a heading of the tree and its rows; id "" is the one group of
-// grouping none, which has no heading. closed marks Done and Canceled.
-export type Group = { id: string; label: string; nodes: Node[]; count: number; closed: boolean };
+// grouping none, which has no heading. closed marks Done and Canceled, and
+// folded the groups that start folded.
+export type Group = { id: string; label: string; nodes: Node[]; count: number; closed: boolean; folded: boolean };
 
 // matches reports whether row's key or title holds query, in any case.
 export function matches(row: WorkTreeRow, query: string): boolean {
@@ -88,29 +105,19 @@ export function nest(rows: WorkTreeRow[], sort: Sorting): Node[] {
 }
 
 // groups is the tree of rows that match query, grouped and sorted. By state,
-// every state with a row shows, in STATES' order (a status Jam doesn't know
-// after Backlog), and Done and Canceled always do, so they can be unfolded.
+// rows group by their place (placeOf), in STATES' order; every place with a
+// row shows, and Done and Canceled always do, so they can be unfolded.
 export function groups(rows: WorkTreeRow[], group: Grouping, sort: Sorting, query = ""): Group[] {
   const shown = rows.filter((r) => matches(r, query));
+  const byState = group === "state";
   const make = (id: string, label: string, rs: WorkTreeRow[]): Group =>
-    ({ id, label, nodes: nest(rs, sort), count: rs.length, closed: group === "state" && CLOSED.has(id) });
+    ({ id, label, nodes: nest(rs, sort), count: rs.length, closed: byState && CLOSED.has(id), folded: byState && FOLDED.has(id) });
   if (group === "none") return [make("", "", shown)];
   const by = new Map<string, WorkTreeRow[]>();
   for (const r of shown) {
-    const id = group === "state" ? r.status : r.project;
+    const id = byState ? placeOf(r) : r.project;
     by.set(id, [...(by.get(id) ?? []), r]);
   }
   if (group === "project") return [...by.keys()].sort().map((p) => make(p, p, by.get(p)!));
-  const known = STATES.map((s) => s.id);
-  const other = [...by.keys()].filter((s) => !known.includes(s)).sort();
-  const order = [...STATES.filter((s) => !CLOSED.has(s.id)), ...other.map((id) => ({ id, label: stateLabel(id) })), ...STATES.filter((s) => CLOSED.has(s.id))];
-  return order.filter((s) => by.has(s.id) || CLOSED.has(s.id)).map((s) => make(s.id, s.label, by.get(s.id) ?? []));
-}
-
-// stateLabel is a status as a heading: in-review is In review.
-export function stateLabel(status: string): string {
-  const s = STATES.find((x) => x.id === status);
-  if (s) return s.label;
-  const words = status.replace(/-/g, " ");
-  return words.charAt(0).toUpperCase() + words.slice(1);
+  return STATES.filter((s) => by.has(s.id) || CLOSED.has(s.id)).map((s) => make(s.id, s.label, by.get(s.id) ?? []));
 }

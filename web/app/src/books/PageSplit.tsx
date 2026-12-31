@@ -3,7 +3,7 @@ import { Split } from "../panes/Split";
 
 // PageSplit is the open page over what shows under it, the page details or
 // the spec panel, with a bar between them the person drags and Hide, which
-// folds what is under the page away (member-tabs.md, "The shared panes"):
+// folds what is under the page away (the architecture book's stage page, "The shared panes"):
 // the browser keeps both for the pane named split. With nothing under it,
 // the page alone.
 export function PageSplit({ split, page, under, editing }: { split: string; page: ReactNode; under?: ReactNode; editing?: boolean }) {

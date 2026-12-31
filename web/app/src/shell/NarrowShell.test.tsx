@@ -6,6 +6,8 @@ import { server } from "../test/server";
 import { boot, renderApp } from "../test/render";
 import { card } from "../test/card";
 import { NARROW } from "../session/layout";
+import * as sounds from "../sounds/sounds";
+import { QueryClient } from "@tanstack/react-query";
 import type { AgentItem, Bootstrap, ChannelRow, RailResponse, TreeBooksView, WorkTreeRow, WorkUnit } from "../api/types";
 
 // The user area on a narrow screen (the architecture book's stage page,
@@ -124,6 +126,22 @@ describe("the narrow shell", () => {
       expect(drawer()).toBeNull();
     } finally {
       delete (navigator as { setAppBadge?: unknown }).setAppBadge;
+    }
+  });
+
+  it("chimes for a new message while the drawer is closed", async () => {
+    const play = vi.spyOn(sounds, "play").mockReturnValue(true);
+    try {
+      serve();
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      renderApp(member, "/app/user/work", client);
+      await waitFor(() => expect(client.getQueryData(["rail", ""])).toBeDefined());
+      server.use(http.get("/app/user/api/rail", () => HttpResponse.json({ ...railOf([chan("chn_ops", "ops", "room", { unread: 2 })]), unreadTotal: 2 })));
+      await client.invalidateQueries({ queryKey: ["rail"] });
+      await waitFor(() => expect(play).toHaveBeenCalledWith("messages"));
+      expect(drawer()).toBeNull();
+    } finally {
+      play.mockRestore();
     }
   });
 

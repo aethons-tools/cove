@@ -24,7 +24,6 @@ import (
 	cdplog "github.com/chromedp/cdproto/log"
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
-	"github.com/chromedp/chromedp/kb"
 
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam"
@@ -331,9 +330,12 @@ func TestBrowserAppAnswersAnAsk(t *testing.T) {
 	}
 }
 
-// A session's home channel shows its header; Status opens the pane beside
-// the messages, the keyboard widens it, ⇄ moves it below, and a session
-// never opened starts from that layout — under the app's CSP.
+// A conversation tab's session parts (the stage page, Tab kinds and
+// Session status), under the CSP: ?tab=status brings Session status
+// forward, with the picked session's facts under its card; Thinking,
+// Previews, and Artifacts share one group, beside the conversation's;
+// ?tab=previews brings Previews forward; and a conversation tab's title is
+// the conversation's name, not its id.
 func TestBrowserAppSessionPane(t *testing.T) {
 	if !uiassets.AppBuilt() {
 		t.Skip("the Jam app bundle isn't built (just app)")
@@ -347,59 +349,52 @@ func TestBrowserAppSessionPane(t *testing.T) {
 	}))
 	t.Cleanup(func() { srv.CloseClientConnections(); srv.Close() })
 
-	type layout struct {
-		Open  bool   `json:"open"`
-		Place string `json:"place"`
-		Body  string `json:"body"`
-		Size  int    `json:"size"`
+	home, other := e.homeOf(t, personal), e.homeOf(t, standing)
+	front := func(part string) string {
+		return `!!part(` + strconv.Quote(part) + `) && part(` + strconv.Quote(part) + `).classList.contains('dv-active-tab')`
 	}
-	var l layout
-	read := into(&l, chromedp.Evaluate[layout](`(function(){
-		var a=document.querySelector('aside[aria-label="Session pane"]'), s=a&&a.closest('[data-place]');
-		if(!a) return {open:false, place:'', body:'', size:0};
-		var r=a.getBoundingClientRect();
-		return {open:true, place:s.dataset.place, body:a.textContent, size:Math.round(s.dataset.place==='right'?r.width:r.height)};
-	})()`))
-	waitBody := func(text string) step {
-		return chromedp.Poll[chromedp.Void](`(document.getElementById('session-pane-body')||{textContent:''}).textContent.includes(`+"`"+text+"`"+`)`, chromedp.WithPollingTimeout(5*time.Second))
-	}
+	group := func(part string) string { return `part(` + strconv.Quote(part) + `).closest('.dv-groupview')` }
+	facts := func(text string) string { return `inner().textContent.includes(` + strconv.Quote(text) + `)` }
 	var problems pageProblems
-	tab := chromedp.CSS(`[role="tab"][data-tab="status"]`)
+	var together bool
+	var title string
 	err := chromedp.Do(ctx,
 		problems.watch(ctx),
 		call(cdplog.Enable, cdp.Empty{}),
 		call(runtime.Enable, cdp.Empty{}),
 		chromedp.EmulateViewport(1400, 900),
-		chromedp.Navigate(srv.URL+"/app/user/c/"+e.homeOf(t, personal)),
-		chromedp.WaitVisible(tab),
-		chromedp.Click(tab),
-		waitBody("Turns"),
-		read,
+		chromedp.Navigate(srv.URL+"/app/user/c/"+home+"?tab=status"),
+		waitJS(`!!document.querySelector('.jam-stage-box .dv-tab')`),
+		js(new(bool), stageJS),
+		waitJS(`!!tab(`+strconv.Quote(home)+`) && !!inner()`),
+		waitJS(front("Session status")),
+		waitJS(facts("Turns")+` && `+facts("$0.42")),
+		waitJS(`!!part('Thinking') && !!part('Previews') && !!part('Artifacts') && !!part('Conversation')`),
+		js(&together, group("Thinking")+` === `+group("Previews")+` && `+group("Previews")+` === `+group("Artifacts")+` && `+group("Thinking")+` !== `+group("Conversation")),
+		waitJS(`title(`+strconv.Quote(home)+`) !== `+strconv.Quote(home)),
+		js(&title, `title(`+strconv.Quote(home)+`)`),
+
+		// ?tab=previews brings Previews forward.
+		chromedp.Navigate(srv.URL+"/app/user/c/"+home+"?tab=previews"),
+		waitJS(`!!document.querySelector('.jam-stage-box .dv-tab')`),
+		js(new(bool), stageJS),
+		waitJS(front("Previews")),
+
+		// Another conversation's tab is titled with its name, its
+		// session's label in a dm.
+		chromedp.Navigate(srv.URL+"/app/user/c/"+other),
+		waitJS(`!!document.querySelector('.jam-stage-box .dv-tab')`),
+		js(new(bool), stageJS),
+		waitJS(`title(`+strconv.Quote(other)+`) === 'spider'`),
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !l.Open || l.Place != "right" || !strings.Contains(l.Body, "$0.42") || l.Size != 380 {
-		t.Fatalf("after Status: %+v", l)
+	if !together {
+		t.Error("Thinking, Previews, and Artifacts aren't one group beside the conversation's")
 	}
-	if err := chromedp.Do(ctx, chromedp.Focus(chromedp.CSS(`[role="separator"]`)), chromedp.KeyEvent(kb.ArrowLeft), read); err != nil {
-		t.Fatal(err)
-	}
-	if l.Size != 404 {
-		t.Fatalf("resize: 380 → %d, want 404", l.Size)
-	}
-	if err := chromedp.Do(ctx, chromedp.Click(chromedp.CSS(`[aria-label="Move the pane right or below"]`)), read); err != nil {
-		t.Fatal(err)
-	}
-	if l.Place != "below" {
-		t.Fatalf("after ⇄: %+v", l)
-	}
-	// A session never opened starts from that layout.
-	if err := chromedp.Do(ctx, chromedp.Navigate(srv.URL+"/app/user/c/"+e.homeOf(t, standing)), waitBody("Up"), read); err != nil {
-		t.Fatal(err)
-	}
-	if !l.Open || l.Place != "below" {
-		t.Fatalf("new session: %+v", l)
+	if title == "" || title == home {
+		t.Errorf("the conversation tab's title = %q, want the conversation's name", title)
 	}
 	for _, pr := range problems.all() {
 		t.Errorf("page problem: %s", pr)
@@ -974,15 +969,19 @@ func stageApp(t *testing.T) (context.Context, string) {
 }
 
 // stageJS defines, in the page, the stage's helpers the tests' scripts use:
-// tabs(), the stage's tab titles; tab(title), the stage's tab titled title;
-// part(title), the part's tab titled title in the inner dock on screen;
+// tabs(), the params of the stage's tabs (a tab's id is <kind>:<param>);
+// tab(param), the stage's tab of param; title(param), its title (the
+// thing's name, once known); part(title), the part's tab titled title in
+// the inner dock on screen;
 // row(label), the flyout's row whose text starts with label; history0, the
 // history's length when it ran; and drag(src, dst), an element dragged
 // onto another (dockview's tabs are HTML5 drag sources).
 const stageJS = `
 window.stageTabs = () => [...document.querySelectorAll('.jam-stage-box .dv-tab')].filter((t) => !t.closest('.jam-inner'));
-window.tabs = () => stageTabs().map((t) => t.querySelector('.jam-stage-tab-title')?.textContent ?? '');
-window.tab = (title) => stageTabs().find((t) => t.querySelector('.jam-stage-tab-title')?.textContent === title) ?? null;
+window.paramOf = (t) => { const id = t.dataset.tabPanelId ?? ''; return id.slice(id.indexOf(':') + 1); };
+window.tabs = () => stageTabs().map(paramOf);
+window.tab = (param) => stageTabs().find((t) => paramOf(t) === param) ?? null;
+window.title = (param) => tab(param)?.querySelector('.jam-stage-tab-title')?.textContent ?? '';
 window.inner = () => [...document.querySelectorAll('.jam-inner')].find((d) => d.offsetParent !== null && !d.closest('.dv-resize-container')) ?? null;
 window.part = (title) => [...(inner()?.querySelectorAll('.dv-tab') ?? [])].find((t) => t.textContent.trim().startsWith(title)) ?? null;
 window.row = (label) => [...document.querySelectorAll('.jam-flyout section a, .jam-flyout section button')].find((e) => e.textContent.trim().startsWith(label)) ?? null;
@@ -1022,10 +1021,10 @@ func mark(src string) step {
 	)
 }
 
-// clickTab clicks the stage's tab titled title, with the mouse: dockview
+// clickTab clicks the stage's tab of param, with the mouse: dockview
 // activates a tab on its pointer events.
-func clickTab(title string) step {
-	return chromedp.Steps(mark(`tab(`+strconv.Quote(title)+`)`), chromedp.Click(chromedp.CSS(`[data-click]`)))
+func clickTab(param string) step {
+	return chromedp.Steps(mark(`tab(`+strconv.Quote(param)+`)`), chromedp.Click(chromedp.CSS(`[data-click]`)))
 }
 
 // clickRow and twiceRow click and double-click the flyout's row label.

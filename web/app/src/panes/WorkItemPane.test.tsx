@@ -82,13 +82,26 @@ describe("the work item pane", () => {
     expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
   });
 
-  it("leaves its work log out with log false", async () => {
+  it("leaves its work log out with log false, keeping the log's actions in its header", async () => {
     serve();
+    server.use(http.get("/app/user/api/conversations/:c", () => HttpResponse.json({ ...log, canJoin: true })));
     draw(<WorkItemPane unitKey="ACME-42" mode="pane" log={false} />);
-    expect(await screen.findByRole("banner", { name: "Unit of work" })).toHaveTextContent("Fix the flaky login test");
+    const head = await screen.findByRole("banner", { name: "Unit of work" });
+    expect(head).toHaveTextContent("Fix the flaky login test");
     expect(screen.getByRole("region", { name: "Item" })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Work log" })).toBeNull();
     expect(screen.queryByRole("separator")).toBeNull();
+    expect(await within(head).findByRole("button", { name: "Join" })).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Message ACME-42" })).toBeNull();
+  });
+
+  it("doesn't link its header to the tracker's old issue", async () => {
+    serve(unit({ imported: { key: "OLD-7", url: "https://linear.app/acme/issue/OLD-7" } }));
+    draw(<WorkItemPane unitKey="ACME-42" mode="pane" />);
+    const head = await screen.findByRole("banner", { name: "Unit of work" });
+    expect(head).toHaveTextContent("ACME-42");
+    expect(within(head).queryByRole("link")).toBeNull();
+    expect(head).not.toHaveTextContent("Linear");
   });
 
   it("in the dock, is the panel's, with Open in Work and Close, and Escape closes it only from inside", async () => {

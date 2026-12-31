@@ -10,16 +10,38 @@ const row = (key: string, more: Partial<WorkTreeRow> = {}): WorkTreeRow => ({
 const shape = (ns: Node[]): string => ns.map((n) => n.row.key + (n.children.length ? `[${shape(n.children)}]` : "")).join(" ");
 
 describe("the work tree's grouping", () => {
-  it("groups by state, what needs a person first, and always offers Done and Canceled", () => {
-    const gs = groups([row("A-1", { status: "backlog" }), row("A-2", { status: "in-progress" }), row("A-3", { status: "needs-input" })], "state", "key");
-    expect(gs.map((g) => [g.label, g.count, g.closed])).toEqual([
-      ["Needs input", 1, false], ["In progress", 1, false], ["Backlog", 1, false], ["Done", 0, true], ["Canceled", 0, true],
+  it("groups by state as the map's lists do, in their order and with their headings, then Canceled", () => {
+    const gs = groups([
+      row("A-1", { status: "backlog", mapStatus: "plan" }), row("A-2", { status: "in-progress", mapStatus: "progress" }),
+      row("A-3", { status: "needs-input", mapStatus: "blocked" }), row("A-4", { status: "todo", lane: "autonomous", mapStatus: "waiting" }),
+      row("A-5", { status: "todo", lane: "autonomous", mapStatus: "ready" }), row("A-6", { status: "in-review", mapStatus: "review" }),
+      row("A-7", { status: "done", mapStatus: "done" }), row("A-8", { status: "canceled" }),
+    ], "state", "key");
+    expect(gs.map((g) => [g.id, g.label, g.count])).toEqual([
+      ["done", "Done", 1], ["review", "In review", 1], ["progress", "In progress", 1], ["ready", "Ready, not blocked", 1],
+      ["waiting", "Ready, blocked", 1], ["blocked", "Blocked", 1], ["plan", "Needs planning", 1], ["canceled", "Canceled", 1],
     ]);
   });
 
-  it("puts a status it doesn't know after Backlog", () => {
-    const gs = groups([row("A-1", { status: "triage" }), row("A-2", { status: "backlog" }), row("A-3", { status: "ready" }), row("A-4")], "state", "key");
-    expect(gs.map((g) => g.label)).toEqual(["Ready", "Todo", "Backlog", "Triage", "Done", "Canceled"]);
+  it("groups by mapStatus, not the unit's status", () => {
+    const gs = groups([row("A-1", { status: "in-progress", mapStatus: "blocked" }), row("A-2", { status: "todo", lane: "autonomous", mapStatus: "waiting" })], "state", "key");
+    expect(gs.map((g) => [g.id, shape(g.nodes)])).toEqual([["done", ""], ["waiting", "A-2"], ["blocked", "A-1"], ["canceled", ""]]);
+  });
+
+  it("starts Done, Needs planning, and Canceled folded, and always offers Done and Canceled", () => {
+    const gs = groups([row("A-1", { status: "backlog", mapStatus: "plan" }), row("A-2", { status: "in-progress", mapStatus: "progress" })], "state", "key");
+    expect(gs.map((g) => [g.label, g.count, g.folded, g.closed])).toEqual([
+      ["Done", 0, true, true], ["In progress", 1, false, false], ["Needs planning", 1, true, false], ["Canceled", 0, true, true],
+    ]);
+  });
+
+  it("places a row with no mapStatus by its status and lane", () => {
+    const gs = groups([row("A-1", { status: "todo" }), row("A-2", { status: "todo", lane: "attended" }), row("A-3", { status: "in-review" })], "state", "key");
+    expect(gs.map((g) => [g.id, shape(g.nodes)])).toEqual([["done", ""], ["review", "A-3"], ["ready", "A-2"], ["plan", "A-1"], ["canceled", ""]]);
+  });
+
+  it("folds no group by project", () => {
+    expect(groups([row("A-1", { status: "done", mapStatus: "done" })], "project", "key").map((g) => [g.id, g.folded, g.closed])).toEqual([["acme", false, false]]);
   });
 
   it("groups by project by name, or not at all", () => {
@@ -31,10 +53,10 @@ describe("the work tree's grouping", () => {
   });
 
   it("shows a child under its parent in the same group, and at the top of its own otherwise", () => {
-    const rs = [row("A-1"), row("A-2", { parent: { key: "A-1", title: "", status: "" } }), row("A-3", { status: "backlog", parent: { key: "A-1", title: "", status: "" } })];
+    const rs = [row("A-1"), row("A-2", { parent: { key: "A-1", title: "", status: "" } }), row("A-3", { mapStatus: "waiting", parent: { key: "A-1", title: "", status: "" } })];
     const gs = groups(rs, "state", "key");
-    expect(shape(gs.find((g) => g.id === "todo")!.nodes)).toBe("A-1[A-2]");
-    expect(shape(gs.find((g) => g.id === "backlog")!.nodes)).toBe("A-3");
+    expect(shape(gs.find((g) => g.id === "plan")!.nodes)).toBe("A-1[A-2]");
+    expect(shape(gs.find((g) => g.id === "waiting")!.nodes)).toBe("A-3");
   });
 
   it("searches by key or title, in any case", () => {

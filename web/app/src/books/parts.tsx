@@ -1,9 +1,10 @@
 import { Loader } from "@mantine/core";
 import { lazy, Suspense, useCallback } from "react";
 import { useInRouterContext, useLocation, useNavigate } from "react-router";
-import { splitBook, type PartProps } from "../dock/kinds";
-import { useTab, type TabParams } from "../dock/tab";
+import type { PartProps } from "../dock/kinds";
+import { splitBook, useTab, type TabParams } from "../dock/tab";
 import { APP, booksPath } from "../paths";
+import { useBooks } from "./api";
 import { NEXT, whereOf } from "./where";
 
 // A book's parts of a stage tab (the architecture book's stage page, Tab
@@ -64,13 +65,29 @@ export function bookRoute(param: string, params: BookParams): string {
   return booksPath(project, book) + path + (params.spec ? `?v=${encodeURIComponent(params.spec)}` : "") + (params.hash ?? "");
 }
 
-// isTabsRoute is whether pathname is a route of the book tab of param: of
-// its book, or for a tab that names none, of its project's books.
-function isTabsRoute(param: string, pathname: string): boolean {
+// useBookName is the name of the book a book tab of param shows: its own,
+// or for a tab that names none, the one its params hold, once the view has
+// found it; undefined until the project's books load.
+export function useBookName(param: string, params: Partial<TabParams>): string | undefined {
+  const { project, book } = splitBook(param);
+  const shown = paramsOf(params).book;
+  const folder = book ?? (shown !== "-" ? shown : undefined);
+  const { data } = useBooks(folder ? project : "", { poll: false });
+  const b = data?.books.find((b) => b.folder === folder);
+  return b && (b.title || b.name || b.folder);
+}
+
+// isTabsRoute is whether pathname is a route of the book tab of param at
+// the location at: of its book, or for a tab that names none, of its
+// project's books, of the book it shows (at.book; none or "-" before the
+// view has found it).
+export function isTabsRoute(param: string, at: BookParams, pathname: string): boolean {
   const b = bookAt(pathname);
   if (!b) return false;
   const { project, book } = splitBook(param);
-  return book ? b.param === param : splitBook(b.param).project === project;
+  if (book) return b.param === param;
+  const there = splitBook(b.param);
+  return there.project === project && (there.book ?? b.params.book) === at.book;
 }
 
 // withItem is to with ?item=item, the unit open in the floating work item.
@@ -100,7 +117,7 @@ function BookTabPart({ param, peek, part }: PartProps & { part: "toc" | "page" |
   const route = bookRoute(param, at);
   // ?item= stays while the address is one of the project's Books routes.
   const item = whereOf(project, here.pathname) ? new URLSearchParams(here.search).get("item") : null;
-  const front = !peek && (isTabsRoute(param, here.pathname) || here.pathname === route.split(/[?#]/)[0]);
+  const front = !peek && (isTabsRoute(param, at, here.pathname) || here.pathname === route.split(/[?#]/)[0]);
   const go = useCallback((to: string, opts: { replace?: boolean } = {}) => {
     const w = whereOf(project, to);
     if (!w || (named && w.book && w.book !== "-" && w.book !== named)) {

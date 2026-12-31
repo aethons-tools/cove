@@ -1611,6 +1611,17 @@ export interface WorkTreeRow {
   lane: string;
   parent?: WorkRef; // as WorkUnit.Parent
   /**
+   * MapStatus is where the status view puts the unit's ticket (done,
+   * review, progress, ready, waiting, blocked, or plan), as StatusTicket's
+   * Status; "" for a canceled unit, or one its project's board doesn't list.
+   */
+  mapStatus?: string;
+  /**
+   * WaitsOn is what it waits on, as StatusTicket's; empty unless MapStatus
+   * is blocked or waiting.
+   */
+  waitsOn?: string[];
+  /**
    * Changed is the time of the unit's last event.
    */
   changed: string;

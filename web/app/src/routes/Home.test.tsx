@@ -38,7 +38,7 @@ describe("old Inbox links", () => {
     serve();
     renderApp(boot, "/app/user/rail");
     expect(await screen.findByText("Nothing here.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Back to Comms" })).toHaveAttribute("href", "/app/user/");
+    expect(screen.getByRole("link", { name: "Back to Jam" })).toHaveAttribute("href", "/app/user/");
   });
   it("with neither, shows the map of the first of the member's projects in scope", async () => {
     serve();

@@ -4,14 +4,14 @@ import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import type { TreeBooksView } from "../api/types";
 import { useBooks } from "../books/api";
 import { TreeView, type BookPart } from "../books/tree/TreeView";
-import { EmbedProvider, NEXT, useEmbed, whereOf, useWhere, type Where } from "../books/where";
+import { EmbedProvider, NEXT, routeOf, useEmbed, whereOf, useWhere, type Where } from "../books/where";
 import { booksPath } from "../paths";
 import { Problem } from "../Problem";
 import { NotFound } from "../routes/NotFound";
 import { WorkItemPane } from "./WorkItemPane";
 import "../books/books.css";
 
-// BookPaneProps are the book pane's (member-tabs.md, "The shared panes"):
+// BookPaneProps are the book pane's (the architecture book's stage page, "The shared panes"):
 // the project, and where it opens, its book's folder, a page's id, and a
 // spec's id, whose version it draws (?v=<spec>); with none of them it is
 // where the route (or the status page's Board) says. affectedOnly limits the
@@ -47,7 +47,7 @@ export type BookPaneProps = {
 // Given go, it is where its props say (Held). Given where to open, it
 // keeps where it is itself, so its links move it and not the route, and it
 // offers Open in Books. A unit or a spec in the details opens the floating
-// work item dialog (member-tabs.md, "The floating work item dialog"); on the
+// work item dialog (the architecture book's stage page, "The floating work item"); on the
 // Books view's routes, ?item=<key> carries it, so a link or a reload opens
 // it again. In the status page's Board, a unit links to its card on the
 // map instead, and a spec to the page in its version.
@@ -78,11 +78,6 @@ function Held(props: BookPaneProps & { go: NonNullable<BookPaneProps["go"]> }) {
   const embed = useMemo(() => ({ where: { book: book ?? (page ? "-" : undefined), path: page ?? "", version: spec ?? NEXT, hash }, go }), [book, page, spec, hash, go]);
   return <EmbedProvider value={embed}><Pane {...props} held /></EmbedProvider>;
 }
-
-// routeOf is the Books view's route of where.
-const routeOf = (project: string, w: Where) =>
-  booksPath(project, w.book) + (w.book && w.path ? `/${w.path.split("/").map(encodeURIComponent).join("/")}` : "") +
-  (w.version !== NEXT ? `?v=${encodeURIComponent(w.version)}` : "") + w.hash;
 
 // Pane is the pane once where it opens is settled: placed is its route in
 // the Books view, for a pane that keeps where it is itself; held, for one

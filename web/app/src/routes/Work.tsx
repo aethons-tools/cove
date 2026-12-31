@@ -5,7 +5,7 @@ import { lazy, Suspense } from "react";
 const Tab = lazy(() => import("../work/tree/WorkTab"));
 
 // WorkTab is the Work tab (/app/user/work and /app/user/work/:key;
-// member-tabs.md, "The Work tab"): the work tree, the work item pane of the
+// the architecture book's stage page, "Narrow screens"): the work tree, the work item pane of the
 // unit :key names, and its books pane.
 export function WorkTab() {
   return (

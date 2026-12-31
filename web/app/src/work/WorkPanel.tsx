@@ -97,7 +97,7 @@ function Units({ label, units }: { label: string; units: WorkRef[] }) {
 }
 
 // StatusChip is a unit's status as a chip, in its status's color on the
-// status view (member-tabs.md, "The look"); lane and waits are the unit's,
+// status view (the architecture book's stage page, "The look"); lane and waits are the unit's,
 // when known.
 export function StatusChip({ status, lane, waits }: { status: string; lane?: string; waits?: boolean }) {
   return (

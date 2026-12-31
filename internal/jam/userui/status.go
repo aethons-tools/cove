@@ -335,6 +335,76 @@ func (c *specCache) Request(ctx context.Context, project, id string) (books.Requ
 	return rq, err
 }
 
+// ticketPlace is where the status view puts a ticket, and what it waits on.
+type ticketPlace struct {
+	status  string
+	waitsOn []string
+}
+
+// boardStatuses is, by ticket identifier, where the status view puts each
+// ticket of proj's board, listed with those done since doneSince, and what
+// it waits on: classified as statusView classifies it, with proj's
+// requests, its tickets' parents' requests, and the specs that hold them.
+// A project with no board is ErrNoBoard.
+func (h *handler) boardStatuses(ctx context.Context, proj jam.Project, doneSince, now time.Time) (map[string]ticketPlace, error) {
+	board, _, err := h.d.Status.Board(ctx, string(proj.ID))
+	if err != nil {
+		return nil, err
+	}
+	issues, err := board.ListBoard(ctx, doneSince)
+	if err != nil {
+		return nil, err
+	}
+	reqs, err := h.statusRequests(ctx, proj)
+	if err != nil {
+		return nil, err
+	}
+	parents, err := h.parentRequests(ctx, proj, issues)
+	if err != nil {
+		return nil, err
+	}
+	held, err := h.heldBySpecs(ctx, proj, issues, now)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]status.BoardIssue, len(issues))
+	for _, i := range issues {
+		byID[i.Identifier] = i
+	}
+	out := make(map[string]ticketPlace, len(issues))
+	for _, i := range issues {
+		if i.Role == status.RoleCanceled {
+			continue
+		}
+		req := ticketRequest(proj, i, reqs, parents, held, byID)
+		out[i.Identifier] = ticketPlace{status: string(status.Classify(i, req)), waitsOn: status.WaitsOn(i, req)}
+	}
+	return out, nil
+}
+
+// statusRequests is proj's requests by request id, as statusBooks reads
+// them, without its map or its pages: none with no books store, or for a
+// project still on marks.
+func (h *handler) statusRequests(ctx context.Context, proj jam.Project) (map[string]books.Request, error) {
+	out := map[string]books.Request{}
+	if h.d.Books == nil {
+		return out, nil
+	}
+	id := string(proj.ID)
+	model, err := jam.BooksModel(ctx, h.d.Trees, id)
+	if err != nil || model != books.ModelTree {
+		return out, err
+	}
+	all, err := h.d.Trees.TreeRequests(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	for _, q := range all {
+		out[q.ID] = jam.TreeRequestAsRequest(q)
+	}
+	return out, nil
+}
+
 // foreignParent reports whether i's parent unit is in another project than
 // proj.
 func foreignParent(proj jam.Project, i status.BoardIssue) bool {

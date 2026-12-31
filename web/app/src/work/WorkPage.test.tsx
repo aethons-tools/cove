@@ -122,13 +122,12 @@ Element.prototype.scrollIntoView ??= () => {};
 afterEach(() => { vi.restoreAllMocks(); localStorage.clear(); });
 
 describe("a unit of work's page", () => {
-  it("heads the page with the ticket, linked to the tracker, and its state", async () => {
+  it("heads the page with the ticket, linked to its issue, and its state", async () => {
     serve();
     renderApp(boot, "/app/user/work/ACME-42");
     const head = await screen.findByRole("banner", { name: "Unit of work" });
     expect(within(head).getByRole("link", { name: "ACME-42" })).toHaveAttribute("href", "https://linear.app/acme/issue/ACME-42");
     expect(within(head).getByRole("link", { name: "Fix the flaky login test" })).toHaveAttribute("href", "https://linear.app/acme/issue/ACME-42");
-    expect(within(head).getByRole("link", { name: /Linear/ })).toHaveAttribute("href", "https://linear.app/acme/issue/ACME-42");
     // Its status, in its status's color on the status view, and its state.
     expect(within(head).getAllByText("in review")).toHaveLength(2);
     expect(within(head).getByTitle("Its reported state")).toHaveTextContent("in review");
@@ -293,7 +292,6 @@ describe("a unit of work's page", () => {
     renderApp(boot, `/app/user/work/${encodeURIComponent("acme/web#12")}`);
     const head = await screen.findByRole("banner", { name: "Unit of work" });
     expect(within(head).getByRole("link", { name: "acme/web#12" })).toBeInTheDocument();
-    expect(within(head).getByRole("link", { name: /GitHub/ })).toBeInTheDocument();
     expect(asked).toBe("/app/user/api/work/acme%2Fweb%2312");
   });
 
@@ -321,7 +319,7 @@ describe("a unit of work's page", () => {
     expect(within(head).queryByRole("button", { name: "Edit" })).toBeNull();
   });
 
-  it("shows a unit of Jam's own: its status as a menu, Edit, and the issue it came from", async () => {
+  it("shows a unit of Jam's own: its status as a menu and Edit, with no link to the issue it came from", async () => {
     serve(native());
     renderApp(boot, "/app/user/work/ACME-42");
     const head = await screen.findByRole("banner", { name: "Unit of work" });
@@ -329,7 +327,9 @@ describe("a unit of work's page", () => {
     expect(within(head).queryByRole("link", { name: "ACME-42" })).toBeNull();
     expect(within(head).getByRole("button", { name: "Status: todo" })).toBeInTheDocument();
     expect(within(head).getByRole("button", { name: "Edit" })).toBeInTheDocument();
-    expect(within(head).getByRole("link", { name: /Linear/ })).toHaveAttribute("href", "https://linear.app/acme/issue/OLD-7");
+    // The tracker's old issue isn't linked.
+    expect(within(head).queryByRole("link")).toBeNull();
+    expect(head).not.toHaveTextContent("Linear");
   });
 
   it("shows the item: its body, fields, blockers with their statuses, and children", async () => {

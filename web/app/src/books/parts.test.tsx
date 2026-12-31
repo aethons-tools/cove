@@ -14,7 +14,7 @@ import { server } from "../test/server";
 import { theme } from "../theme";
 import { treePages, treeView } from "./tree/fixtures";
 import { serveTree } from "./tree/serve";
-import { bookAt, bookRoute, DetailsPart, PagePart, TocPart } from "./parts";
+import { bookAt, bookRoute, DetailsPart, isTabsRoute, PagePart, TocPart } from "./parts";
 
 // Tab stands in for a book tab's inner dock: the three parts side by side,
 // under the tab's params, which setParams merges into as the stage's does.
@@ -171,6 +171,27 @@ describe("a book tab's parts", () => {
     expect(at(router)).toBe("/app/user/p/jam/status");
   });
 
+  it("of no book leave the address alone while another book's tab is in front", async () => {
+    serveTree();
+    const user = userEvent.setup();
+    const router = draw("jam", { book: "help", page: "p2/start" }, "/app/user/p/jam/books/architecture/p4/overview");
+    await part("Page").findByText("Old words.");
+    await user.click(within(await part("Contents").findByRole("navigation", { name: "Pages" })).getByRole("link", { name: "Books" }));
+    expect(await part("Page").findByText("About books.")).toBeInTheDocument();
+    expect(seen.params).toMatchObject({ book: "help", page: "p3/books" });
+    expect(at(router)).toBe("/app/user/p/jam/books/architecture/p4/overview");
+  });
+
+  it("of no book move the address while their own book's route is in front", async () => {
+    serveTree();
+    const user = userEvent.setup();
+    const router = draw("jam", { book: "help", page: "p2/start" }, "/app/user/p/jam/books/help/p2/start");
+    await part("Page").findByText("Old words.");
+    await user.click(within(await part("Contents").findByRole("navigation", { name: "Pages" })).getByRole("link", { name: "Books" }));
+    expect(await part("Page").findByText("About books.")).toBeInTheDocument();
+    expect(at(router)).toBe("/app/user/p/jam/books/help/p3/books");
+  });
+
   it("in a peek, move without the address, and link a unit to its card on the map", async () => {
     serveMap();
     const user = userEvent.setup();
@@ -194,6 +215,18 @@ describe("a book tab's routes", () => {
     expect(bookAt("/app/user/p/jam/books/-/p2")).toEqual({ param: "jam", params: { book: "-", page: "p2" } });
     expect(bookAt("/app/user/p/jam/status")).toBeNull();
     expect(bookAt("/app/user/work/COV-1")).toBeNull();
+  });
+
+  it("are the tab's own: its book's, or for a tab of no book, the book it shows", () => {
+    expect(isTabsRoute("jam/help", {}, "/app/user/p/jam/books/help/p2/start")).toBe(true);
+    expect(isTabsRoute("jam/help", {}, "/app/user/p/jam/books/architecture")).toBe(false);
+    expect(isTabsRoute("jam", { book: "help" }, "/app/user/p/jam/books/help/p2/start")).toBe(true);
+    expect(isTabsRoute("jam", { book: "help" }, "/app/user/p/jam/books/architecture/p4")).toBe(false);
+    expect(isTabsRoute("jam", { book: "help" }, "/app/user/p/jam/books")).toBe(false);
+    expect(isTabsRoute("jam", {}, "/app/user/p/jam/books")).toBe(true);
+    expect(isTabsRoute("jam", { book: "-", page: "p2" }, "/app/user/p/jam/books/-/p2")).toBe(true);
+    expect(isTabsRoute("jam", { book: "help" }, "/app/user/p/other/books/help")).toBe(false);
+    expect(isTabsRoute("jam", { book: "help" }, "/app/user/p/jam/status")).toBe(false);
   });
 
   it("are the tab's route again", () => {
