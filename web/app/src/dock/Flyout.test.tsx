@@ -37,7 +37,7 @@ const found: LookupResponse = {
     { row: chan("chn_old", "old-dm", "dm"), finished: "2026-11-12T16:00:00Z", why: "ended", match: null },
     { row: chan("chn_oldlog", "COV-3", "work"), title: "An old unit", finished: "2026-11-12T16:00:00Z", why: "done", match: null },
   ],
-  sessions: [],
+  sessions: [{ session: "ses_old", label: "old-agent", kind: "ticket", mission: "An old mission", ended: "2026-11-12T16:05:00Z", match: null }],
 };
 const unit = (key: string, more: Partial<WorkTreeRow> = {}): WorkTreeRow => ({
   key, project: "jam", title: `Title of ${key}`, status: "todo", priority: 0, lane: "", changed: "2026-12-01T00:00:00Z", unread: 0, needsYou: false, ...more,
@@ -87,6 +87,8 @@ function serve(opts: { rail?: RailResponse; units?: WorkTreeRow[] } = {}) {
     http.get("/app/user/api/prefs/work-tree", () => HttpResponse.json({ group: "none", sort: "key" })),
     http.get("/app/user/api/projects/jam/books", () => HttpResponse.json(booksOf("jam", ["help", "architecture"]))),
     http.get("/app/user/api/projects/acme/books", () => HttpResponse.json(booksOf("acme", ["guide"]))),
+    http.get("/app/user/api/projects/:p/work", () => HttpResponse.json([])),
+    http.post("/app/user/api/projects/:p/work", () => HttpResponse.json({ key: "COV-8", project: "jam", title: "Retry once" })),
   );
 }
 
@@ -124,6 +126,14 @@ describe("Flyout", () => {
     await user.click(portal);
     expect(list("Books")).toBeInTheDocument();
     portal.remove();
+
+    // Escape in the flyout closes it, and not the peek.
+    await user.click(button("Work"));
+    await user.click(await within(list("Work")!).findByText("COV-1"));
+    expect(peek()).toBeDefined();
+    await user.keyboard("{Escape}");
+    expect(list("Work")).toBeNull();
+    expect(peek()).toBeDefined();
   });
 
   it("lists the books grouped by project: a click selects one, a double-click opens its tab and closes the flyout", async () => {
@@ -147,6 +157,13 @@ describe("Flyout", () => {
     expect(ids()).toEqual(["book:jam/architecture", "map:jam"]);
     expect(stage.api!.activePanel?.id).toBe("book:jam/architecture");
     expect(list("Books")).toBeNull();
+
+    // Enter opens the book that has the focus.
+    await user.click(button("Books"));
+    within(list("Books")!).getByText("The guide book").closest("button")!.focus();
+    await user.keyboard("{Enter}");
+    expect(stage.api!.activePanel?.id).toBe("book:acme/guide");
+    expect(list("Books")).toBeNull();
   });
 
   it("lists the work tree: a click peeks at a unit and keeps the flyout open, a double-click opens its tab", async () => {
@@ -159,6 +176,8 @@ describe("Flyout", () => {
     await user.click(await within(work).findByText("COV-1"));
     expect(peek()).toMatchObject({ kind: "work", param: "COV-1", peek: true });
     expect(list("Work")).toBeInTheDocument();
+    // The peek opens to the flyout's right, not over its list.
+    expect(stage.api!.toJSON().floatingGroups?.[0]?.position).toMatchObject({ left: 356 });
     await user.click(within(work).getByText("COV-2"));
     expect(peek()).toMatchObject({ kind: "work", param: "COV-2" });
     expect(within(work).getByRole("button", { name: "New work item…" })).toBeInTheDocument();
@@ -166,6 +185,15 @@ describe("Flyout", () => {
     await user.dblClick(within(work).getByText("COV-1"));
     expect(ids()).toEqual(["map:jam", "work:COV-1"]);
     expect(peek()).toBeUndefined();
+    expect(list("Work")).toBeNull();
+
+    // Create opens the new unit in a tab.
+    await user.click(button("Work"));
+    await user.click(within(list("Work")!).getByRole("button", { name: "New work item…" }));
+    const form = await screen.findByRole("dialog", { name: "New item" });
+    await user.type(within(form).getByRole("textbox", { name: "Title" }), "Retry once");
+    await user.click(within(form).getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(stage.api!.activePanel?.id).toBe("work:COV-8"));
     expect(list("Work")).toBeNull();
   });
 
@@ -204,6 +232,25 @@ describe("Flyout", () => {
     expect(within(finished).queryByRole("link", { name: /COV-3/ })).toBeNull();
     await user.dblClick(within(finished).getByRole("link", { name: /dm/ }));
     expect(stage.api!.activePanel?.id).toBe("conversation:chn_old");
+
+    await user.click(button("Conversations"));
+    await user.type(within(list("Conversations")!).getByRole("textbox", { name: "Look up conversations and sessions" }), "old");
+    const ended = await within(list("Conversations")!).findByRole("list", { name: "Ended sessions" });
+    await user.dblClick(within(ended).getByRole("link", { name: /agent/ }));
+    expect(stage.api!.activePanel?.id).toBe("session:ses_old");
+  });
+
+  it("opens an agent's session in a tab on a double-click on its card", async () => {
+    serve();
+    const user = userEvent.setup();
+    mount();
+    await waitFor(() => expect(stage?.api).toBeTruthy());
+    await user.click(button("Conversations"));
+    const agents = await within(list("Conversations")!).findByRole("list", { name: "Agents" });
+    await user.dblClick(within(agents).getByRole("link", { name: "editor" }));
+    expect(stage.api!.activePanel?.id).toBe("session:ses_ed");
+    expect(peek()).toBeUndefined();
+    expect(list("Conversations")).toBeNull();
   });
 
   it("shows no dot while nothing needs the viewer, nor for a work log that does", async () => {

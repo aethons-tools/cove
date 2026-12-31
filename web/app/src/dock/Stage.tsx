@@ -103,7 +103,10 @@ export function StageProvider({ home, children }: { home?: string; children: Rea
       const p = api.addPanel({
         id: PEEK, component: "tab", title: KIND_DEFS[kind].title(param),
         params: { kind, param, peek: true, session: !!opts.session } satisfies TabParams,
-        floating: { width: 560, height: 640, ...(box && box.width > 0 ? { x: box.left + 48, y: box.top + 48 } : {}) },
+        floating: {
+          width: 560, height: 640,
+          ...(box && box.width > 0 ? { x: Math.max(box.left + 48, opts.left ?? 0), y: box.top + 48 } : opts.left ? { x: opts.left, y: 48 } : {}),
+        },
       });
       p.group.locked = "no-drop-target";
       return;

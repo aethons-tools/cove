@@ -12,6 +12,9 @@ export type How = "tab" | "peek";
 export interface OpenOptions {
   // session is whether a conversation has a session (its peek's parts).
   session?: boolean;
+  // left is how far from the stage's left edge a peek starts at least, so
+  // it clears what's over that edge (the flyout).
+  left?: number;
 }
 
 export interface StageValue {

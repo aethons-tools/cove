@@ -1,6 +1,6 @@
 import { ActionIcon, Loader, NavLink, Paper, Stack, Text, Tooltip } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useLocation } from "react-router";
 import type { WorkUnit } from "../api/types";
 import { useBooks } from "../books/api";
@@ -31,6 +31,12 @@ import "../work/dock.css";
 // while a Me row does.
 
 export type FlyoutList = "books" | "work" | "conversations";
+
+// WIDTH is the flyout's; a peek opens to its right, so the list stays in
+// view. Z sits above the dock's floating groups (dockview's overlay
+// z-index, 999, less 2), the peek among them.
+const WIDTH = 340;
+const Z = 1000;
 
 const LISTS: { list: FlyoutList; label: string; icon: string }[] = [
   { list: "books", label: "Books", icon: "▤" },
@@ -70,7 +76,7 @@ export function Flyout() {
 
   const { open, closePeek } = stage;
   const opener = useMemo<Opener>(() => ({
-    peek: (kind, param, opts) => open(kind, param, "peek", opts),
+    peek: (kind, param, opts) => open(kind, param, "peek", { ...opts, left: WIDTH + 16 }),
     tab: (kind, param, opts) => {
       closePeek();
       open(kind, param, "tab", opts);
@@ -78,9 +84,19 @@ export function Flyout() {
     },
   }), [open, closePeek]);
 
+  // Escape in the flyout closes it, and not the peek too (the stage's
+  // listener is on the document, under this one), unless what has the focus
+  // took it: an open select's list, the lookup box's text.
+  const onKeyDown = (e: ReactKeyboardEvent) => {
+    const t = e.target;
+    if (e.key !== "Escape" || !shown || e.defaultPrevented) return;
+    if (t instanceof HTMLElement && (t.getAttribute("aria-expanded") === "true" || (t instanceof HTMLInputElement && t.value))) return;
+    e.preventDefault();
+    setShown(null);
+  };
   const title = LISTS.find((l) => l.list === shown)?.label;
   return (
-    <div ref={root} className="jam-flyout" style={{ position: "relative", height: "100%", display: "flex" }}>
+    <div ref={root} className="jam-flyout" onKeyDown={onKeyDown} style={{ position: "relative", height: "100%", display: "flex" }}>
       <Stack gap={4} p={4} role="toolbar" aria-orientation="vertical" aria-label="Lists"
         style={{ borderRight: "1px solid var(--mantine-color-default-border)" }}>
         {LISTS.map(({ list, label, icon }) => (
@@ -99,7 +115,7 @@ export function Flyout() {
       </Stack>
       {shown && (
         <Paper component="section" aria-label={title} shadow="md" withBorder radius={0}
-          style={{ position: "absolute", left: "100%", top: 0, bottom: 0, width: 340, zIndex: 200, display: "flex", flexDirection: "column", minHeight: 0 }}>
+          style={{ position: "absolute", left: "100%", top: 0, bottom: 0, width: WIDTH, zIndex: Z, display: "flex", flexDirection: "column", minHeight: 0 }}>
           <div style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column" }}>
             {shown === "books" && <BooksList projects={projects} opener={opener} />}
             {shown === "work" && <WorkList projects={projects} opener={opener} />}
@@ -112,7 +128,8 @@ export function Flyout() {
 }
 
 // BooksList is the books of each of the member's projects in scope, grouped
-// by project. A click selects a book; a double-click opens it in a tab.
+// by project. A click (or Space) selects a book; a double-click, or Enter,
+// opens it in a tab.
 function BooksList({ projects, opener }: { projects?: string[]; opener: Opener }) {
   const [picked, setPicked] = useState<string>();
   if (!projects) return <Loader m="md" size="sm" />;
@@ -141,7 +158,8 @@ function ProjectBooks({ project, picked, pick, opener }: { project: string; pick
           return (
             <li key={b.folder}>
               <NavLink component="button" py={4} label={b.title || b.name || b.folder} active={picked === id}
-                onClick={() => pick(id)} onDoubleClick={() => opener.tab("book", id)} />
+                onClick={() => pick(id)} onDoubleClick={() => opener.tab("book", id)}
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); opener.tab("book", id); } }} />
             </li>
           );
         })}
