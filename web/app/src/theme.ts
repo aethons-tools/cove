@@ -2,8 +2,7 @@ import { createTheme, defaultVariantColorsResolver, type CSSVariablesResolver } 
 import { jam } from "./look/jam";
 
 // The primary palette is Jam magenta (look/jam.ts). The app's primary color
-// reads the chosen accent's tokens instead (cssVariables); the VS Code
-// webview, which keeps Jam magenta, reads the palette.
+// reads the chosen accent's tokens instead (cssVariables).
 export const theme = createTheme({
   primaryColor: "jam",
   colors: { jam },

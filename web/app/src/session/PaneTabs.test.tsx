@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MantineProvider } from "@mantine/core";
@@ -7,7 +7,6 @@ import { MemoryRouter } from "react-router";
 import { http, HttpResponse } from "msw";
 import { server } from "../test/server";
 import { theme } from "../theme";
-import { setBlobResolver } from "../blobs";
 import { HostContext, type Host } from "../host";
 import type { SessionPane } from "../api/types";
 import { PaneBody } from "./PaneTabs";
@@ -31,15 +30,13 @@ const show = (tab: "previews" | "artifacts", p: SessionPane, host: Host = {}) =>
 };
 const view = { name: "web", url: "https://x.test/p", port: 8080, frame: true };
 
-afterEach(() => setBlobResolver());
-
 describe("PaneBody", () => {
-  it("artifacts images resolve through the blob resolver", async () => {
-    setBlobResolver(() => Promise.resolve("blob:1"));
+  it("artifacts show board thumbnails and image files", async () => {
     const { container } = show("artifacts", pane("artifacts", {
       boards: [{ id: "brd_1", title: "Plan" }], files: [{ id: "blb_1", name: "pic.png", size: "1 KB", image: true }],
     } as Partial<SessionPane>));
-    await waitFor(() => expect(container.querySelectorAll('img[src="blob:1"]').length).toBe(2));
+    await waitFor(() => expect([...container.querySelectorAll("img")].map((i) => i.getAttribute("src")))
+      .toEqual(["/app/user/boards/brd_1/thumb.png", "/app/user/blobs/blb_1"]));
   });
 
   it("previews call openPreview when the host offers it", async () => {

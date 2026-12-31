@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { http, HttpResponse } from "msw";
 import { server } from "../test/server";
-import { ApiError, apiAt, apiGet, apiPost, interpret, setTransport, shouldRetry, type Raw, type TransportRequest } from "./client";
+import { ApiError, apiAt, apiGet, apiPost, interpret, shouldRetry, type Raw } from "./client";
 
 describe("apiGet", () => {
   it("returns the JSON body", async () => {
@@ -101,25 +101,26 @@ describe("interpret", () => {
   });
 });
 
-describe("setTransport", () => {
-  it("routes apiAt calls and restores fetch", async () => {
-    const seen: TransportRequest[] = [];
-    setTransport(async (r) => { seen.push(r); return { status: 204, contentType: "", redirected: false }; });
-    try {
-      await apiAt("/app/user/api/").post("messages", { x: 1 });
-      expect(seen).toEqual([{ method: "POST", url: "/app/user/api/messages", json: { x: 1 } }]);
-    } finally { setTransport(); }
-    server.use(http.get("/app/user/api/rail", () => HttpResponse.json({ ok: true })));
-    await expect(apiGet("rail")).resolves.toEqual({ ok: true });
-    expect(seen).toHaveLength(1);
+describe("apiAt", () => {
+  it("sends a body as JSON", async () => {
+    let seen: { method: string; type: string | null; body: unknown } | undefined;
+    server.use(http.post("/app/user/api/messages", async ({ request }) => {
+      seen = { method: request.method, type: request.headers.get("Content-Type"), body: await request.json() };
+      return new HttpResponse(null, { status: 204 });
+    }));
+    await apiAt("/app/user/api/").post("messages", { x: 1 });
+    expect(seen).toEqual({ method: "POST", type: "application/json", body: { x: 1 } });
   });
-  it("postForm passes FormData as form", async () => {
-    const seen: TransportRequest[] = [];
-    setTransport(async (r) => { seen.push(r); return { status: 204, contentType: "", redirected: false }; });
-    try {
-      const form = new FormData();
-      await apiAt("/app/user/api/").postForm("upload", form);
-      expect(seen[0]).toEqual({ method: "POST", url: "/app/user/api/upload", form });
-    } finally { setTransport(); }
+  it("postForm sends FormData as multipart", async () => {
+    let seen: { type: string | null; name: unknown } | undefined;
+    server.use(http.post("/app/user/api/upload", async ({ request }) => {
+      seen = { type: request.headers.get("Content-Type"), name: (await request.formData()).get("name") };
+      return new HttpResponse(null, { status: 204 });
+    }));
+    const form = new FormData();
+    form.set("name", "a.txt");
+    await apiAt("/app/user/api/").postForm("upload", form);
+    expect(seen?.type).toMatch(/^multipart\/form-data/);
+    expect(seen?.name).toBe("a.txt");
   });
 });

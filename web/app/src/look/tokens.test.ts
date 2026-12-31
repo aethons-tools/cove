@@ -71,9 +71,8 @@ describe("tokens.css", () => {
 });
 
 // HOLDERS are the files that may hold hex colors: the tokens, Mantine's Jam
-// magenta palette (jam.ts), this test, which pins token values, and the VS
-// Code webview, which keeps VS Code's colors.
-const holders = (path: string) => ["./tokens.css", "./jam.ts", "./tokens.test.ts"].includes(path) || path.startsWith("../vscode/");
+// magenta palette (jam.ts), and this test, which pins token values.
+const holders = (path: string) => ["./tokens.css", "./jam.ts", "./tokens.test.ts"].includes(path);
 
 // PULL_REQUESTS are the pull request numbers the mock data's prose names,
 // which read as digit-only hex colors.
@@ -104,7 +103,7 @@ describe("the app's colors", () => {
     expect(hexColors("../shots/mocks.ts", 'text: "Merge PR #212?", color: "#333"')).toEqual(["#333"]);
   });
 
-  it("are tokens: no file holds a hex color but tokens.css, jam.ts, and src/vscode/", () => {
+  it("are tokens: no file holds a hex color but tokens.css and jam.ts", () => {
     const paths = Object.keys(sources);
     // The test config hands over a CSS file's raw text, not an empty module.
     expect(sources["../panes/look.css"]).toContain(".jam-look");

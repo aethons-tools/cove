@@ -10,7 +10,7 @@ import { AssistantMark } from "./AssistantMark";
 import { MessageBody } from "./MessageBody";
 import { copyText } from "./copy";
 import { timeOf } from "./days";
-import { useBlobUrl } from "../blobs";
+import { blobUrl } from "../blobs";
 
 const CARD_NAME: Record<string, string> = { ask: "ask", board: "whiteboard" };
 
@@ -68,6 +68,5 @@ export function Message({ m, channel, onDiscuss }: { m: MessageRow; channel: str
 }
 
 function FileImage({ id, name }: { id: string; name: string }) {
-  const src = useBlobUrl(`/app/user/blobs/${id}`);
-  return <Image src={src} alt={name} h={120} w="auto" radius="sm" loading="lazy" />;
+  return <Image src={blobUrl(id)} alt={name} h={120} w="auto" radius="sm" loading="lazy" />;
 }
