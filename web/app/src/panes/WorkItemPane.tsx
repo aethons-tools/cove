@@ -7,6 +7,7 @@ import { Link, useLocation } from "react-router";
 import { apiGet, apiPost, POLL_MS, type ApiError } from "../api/client";
 import type { Conversation, WorkMove, WorkUnit } from "../api/types";
 import { ConversationActions } from "../conversation/ConversationHeader";
+import { useConversation } from "../conversation/useConversation";
 import { FloatWindow } from "../FloatWindow";
 import { workPath } from "../paths";
 import { Problem } from "../Problem";
@@ -16,7 +17,6 @@ import { EditItem } from "../work/EditItem";
 import { ItemPanel, StatusChip, WorkPanel } from "../work/WorkPanel";
 import { ConversationPane } from "./ConversationPane";
 import { statusColor } from "./look";
-import { trackerName } from "./tracker";
 import { Split } from "./Split";
 import "./look.css";
 
@@ -37,7 +37,8 @@ export const InDock = createContext(false);
 // spec's list of changes calling onPage, its agents and its pull requests,
 // over a ConversationPane of its work log (with no log yet, a note saying
 // so), with a bar between them the person drags; log false leaves the work
-// log out. In mode "dialog" it is the
+// log out (a stage work tab's log part shows it), its actions kept in the
+// header. In mode "dialog" it is the
 // status view's floating window (on the stage, its floating group), with Open in Work
 // and Close (onClose; so does Escape); given onOpen, Open in tab calls it in
 // place of Open in Work (the stage's floating work item). A unit the viewer
@@ -104,7 +105,7 @@ export function WorkItemPane({ unitKey, mode, onPage, onClose, onOpen, log = tru
     if (!log) {
       body = (
         <>
-          <WorkHeader u={u} took={took} edit={edit.open} />
+          {u.log ? <LogHeader u={u} took={took} edit={edit.open} /> : <WorkHeader u={u} took={took} edit={edit.open} />}
           {item}
           {u.own && <EditItem unit={u} project={u.project} opened={editing} onClose={edit.close} onSaved={took} />}
         </>
@@ -188,15 +189,13 @@ const waits = (u: WorkUnit) => u.blockers.some((b) => b.status !== "done" && b.s
 // WorkHeader is the pane's header, a top bar as the status view's: the
 // unit's key and title (linked to its issue, for a unit its tracker backs);
 // its status in its status's color, for a unit of Jam's own as a menu that
-// moves it (item_move); its state; the tracker's issue, for a unit its
-// tracker backs or one imported from it; Edit, for a unit of Jam's own; and
-// the actions of its log c, when it has one (Join, Leave, Call in). took has
+// moves it (item_move); its state; Edit, for a unit of Jam's own; and the
+// actions of its log c, when it has one (Join, Leave, Call in). took has
 // a write's answer.
 function WorkHeader({ u, c, took, edit }: { u: WorkUnit; c?: Conversation; took: (u: WorkUnit) => void; edit: () => void }) {
   const issue = (text: string) => (u.url
     ? <a href={u.url} target="_blank" rel="noreferrer" title="Open the issue on the tracker">{text}</a>
     : text);
-  const tracker = u.url || u.imported?.url || "";
   const color = statusColor(u.status, u.lane, waits(u));
   return (
     <header className="topbar" aria-label="Unit of work" style={{ height: "auto", minHeight: 52, flexWrap: "wrap", paddingBlock: 6 }}>
@@ -207,14 +206,17 @@ function WorkHeader({ u, c, took, edit }: { u: WorkUnit; c?: Conversation; took:
         ? <StatusMenu u={u} color={color} took={took} />
         : <StatusChip status={u.status} lane={u.lane} waits={waits(u)} />}
       {u.state && <span className="chip" title="Its reported state">{u.state.replace("-", " ")}</span>}
-      {tracker && (
-        <a href={tracker} target="_blank" rel="noreferrer" className="dim" style={{ fontSize: 12 }}
-          title={u.url ? "Open the issue on the tracker" : "Open the issue it came from, for its history"}>{trackerName(tracker)} ↗</a>
-      )}
       {u.own && <button type="button" className="btn" onClick={edit}>Edit</button>}
       {c && <ConversationActions c={c} />}
     </header>
   );
+}
+
+// LogHeader is the header of a pane that leaves its work log out, with the
+// actions of the log all the same.
+function LogHeader({ u, took, edit }: { u: WorkUnit; took: (u: WorkUnit) => void; edit: () => void }) {
+  const c = useConversation(u.log).data?.pages[0];
+  return <WorkHeader u={u} c={c} took={took} edit={edit} />;
 }
 
 // StatusMenu is a unit's status as a menu: picking another moves it there.

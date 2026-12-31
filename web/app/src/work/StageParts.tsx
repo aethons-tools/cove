@@ -1,29 +1,34 @@
-import { Checkbox, Loader } from "@mantine/core";
+import { Anchor, Checkbox, Loader, Text } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useCallback, useEffect, useSyncExternalStore, type ReactNode } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useSyncExternalStore, type ReactNode } from "react";
+import { Link, useLocation, useNavigate } from "react-router";
 import type { WorkUnit } from "../api/types";
+import { NEXT, routeOf, whereOf, type Where } from "../books/where";
 import { Seen } from "../conversation/seen";
-import { tabId, type PartProps } from "../dock/kinds";
-import { PEEK } from "../dock/open";
+import { useDropPart } from "../dock/Inner";
+import type { PartProps } from "../dock/kinds";
 import { useStage } from "../dock/Stage";
 import { useTab } from "../dock/tab";
+import { ConversationPane } from "../panes/ConversationPane";
 import { InDock, useWork, WorkItemPane } from "../panes/WorkItemPane";
 import { booksPagePath, workPath } from "../paths";
+import { usePartSeen } from "../session/stage";
 import { itemFloat, withItem, withoutItem, type FloatProps } from "./float";
 import { OPEN_SPEC } from "./tree/WorkTab";
 import "../panes/look.css";
 import "./tree/tree.css";
 import "./dock.css";
 
-// A work tab's parts on the stage, which parts.tsx loads (the architecture book's stage page, Tab
-// kinds, The books part, and The floating work item): item, the work item
-// pane over its work log, and books, the books part. They share the tab's
-// params (tab.ts): page, the page the item's list of changes picked last,
-// which books shows, with pick counting the picks so picking the same page
-// again brings books back to it; and books, "all" while Affected pages only
-// is off. A work peek shows item alone. ItemFloat is the floating work
-// item's dialog, which float.tsx defines.
+// A work tab's parts on the stage, which parts.tsx loads (the architecture
+// book's stage page, Tab kinds, The books part, and The floating work item):
+// item, the work item pane without its work log; log, the work log; books,
+// the books part; and details, the details of the page books shows. They
+// share the tab's params (tab.ts): page, the page the item's list of changes
+// picked last, which books shows, with pick counting the picks so picking
+// the same page again brings books back to it; at, where books and details
+// are since (a Where); and books, "all" while Affected pages only is off. A
+// work peek shows item, with log under it when the unit has a work log.
+// ItemFloat is the floating work item's dialog, which float.tsx defines.
 
 // The book pane draws pages with unified and its plugins: a chunk of its
 // own, loaded when a books part opens.
@@ -56,15 +61,42 @@ function useOpenPage(key: string, keep: boolean): (id: string) => void {
   };
 }
 
-// ItemPart is the work item pane of the unit param names, over its work
-// log. In a tab, a page its list of changes picks shows in the books part;
-// in a peek, in the page's book.
-export function ItemPart({ kind, param, peek }: PartProps) {
+// ItemPart is the work item pane of the unit param names, without its work
+// log (the log part). In a tab, a page its list of changes picks shows in
+// the books part, and its details in details; in a peek, in the page's book.
+export function ItemPart({ param, peek }: PartProps) {
   const { params, setParams } = useTab();
-  const seen = usePanelSeen(peek ? PEEK : tabId(kind, param));
   const openPage = useOpenPage(param, false);
-  const onPage = peek ? openPage : (id: string) => setParams({ page: id, pick: (Number(params.pick) || 0) + 1 });
-  return <Seen value={seen}><WorkItemPane key={param} unitKey={param} mode="pane" onPage={onPage} /></Seen>;
+  const onPage = peek ? openPage : (id: string) => setParams({ page: id, pick: (Number(params.pick) || 0) + 1, at: undefined });
+  return <WorkItemPane key={param} unitKey={param} mode="pane" onPage={onPage} log={false} />;
+}
+
+// LogPart is the work log of the unit param names, with no header of its
+// own: its actions are in the item's. It marks the log read only while it's
+// on screen. A unit with no work log yet says so; in a peek, the part
+// closes instead, and the peek's + no longer offers it.
+export function LogPart({ param, peek, dock }: PartProps) {
+  const q = useWork(param);
+  const seen = usePartSeen(dock, "log");
+  const drop = useDropPart();
+  const u = q.data;
+  const none = !!u && !u.log;
+  useEffect(() => {
+    if (!peek || !none) return;
+    drop("log");
+    dock?.getPanel("log")?.api.close();
+  }, [peek, none, dock, drop]);
+  let body: ReactNode;
+  if (!u) body = q.isPending ? <Loader m="md" size="sm" /> : null;
+  else if (!u.log) body = <Text c="dimmed" size="sm" p="md">No work log yet.</Text>;
+  else body = <ConversationPane channel={u.log} h="100%" frame={(_c, log) => log} />;
+  return (
+    <Seen value={seen}>
+      <div className="jam-look jam-pane work-pane" data-mantine-color-scheme="dark">
+        <section aria-label="Work log" style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>{body}</section>
+      </div>
+    </Seen>
+  );
 }
 
 // ItemFloat is the floating work item: the work item pane in its dialog
@@ -103,19 +135,60 @@ export function ItemFloat({ param: unitKey, close: closeFloat }: FloatProps) {
   );
 }
 
+// HeldWhere is a place held in a work tab's params: where, and of, the
+// unit's open spec it was held under ("" for none).
+type HeldWhere = Where & { of: string };
+
+// useBooksPlace is where a work tab's books and details parts are: the
+// unit's project, its spec while the spec is open (whose version they
+// draw), Affected pages only's pages, and the place they show, held in the
+// tab's params (at) once a link moves it, else the page the item's list of
+// changes picked; go moves it, and a link out of the project's books goes
+// to its route. A held place keeps the open spec it was held under (of),
+// and is dropped once the unit's open spec is another, so the parts draw
+// the new spec's version (or, with none, the books as they are). With no
+// page picked and no spec, they open at the first page the unit names,
+// else the first book's start.
+function useBooksPlace(param: string) {
+  const { params, setParams } = useTab();
+  const q = useWork(param);
+  const navigate = useNavigate();
+  const u = q.data;
+  const project = u?.project ?? "";
+  const spec = u?.spec && OPEN_SPEC.has(u.spec.state) ? u.spec.id : undefined;
+  const go = useCallback((to: string) => {
+    const w = whereOf(project, to);
+    if (w) setParams({ at: { ...w, of: spec ?? "" } satisfies HeldWhere });
+    else void navigate(to);
+  }, [project, spec, setParams, navigate]);
+  const place = useMemo(() => {
+    if (!u) return undefined;
+    const named = u.pages.map((p) => p.id);
+    const affectedOnly = params.books === "all" ? false : spec ? true : named;
+    const held = params.at as HeldWhere | undefined;
+    if (held && typeof held === "object" && held.of === (spec ?? "")) {
+      const where: Where = { book: held.book, path: held.path, version: held.version, hash: held.hash };
+      return { project, spec, affectedOnly, where };
+    }
+    const picked = typeof params.page === "string" ? params.page : undefined;
+    const at = picked ?? (spec ? undefined : named[0]);
+    // A page by its id alone is in book "-"; "" places it at the first book's start.
+    const book = at ? "-" : spec ? undefined : "";
+    return { project, spec, affectedOnly, where: { book, path: at ?? "", version: spec ?? NEXT, hash: "" } satisfies Where };
+  }, [u, project, spec, params.books, params.at, params.page]);
+  return { q, place, go, pick: Number(params.pick) || 0 };
+}
+
 // BooksPart is the books part (The books part): a BookPane of the unit's
-// project with its table of contents, page, and details, in its spec's
-// version while the spec is open, at the page the item's list of changes
-// picked. Affected pages only, on at first, limits the table of contents to
-// the pages the spec changes, or with no open spec to the pages the unit
-// names; while it's off, the tab's route keeps ?books=all. Open in Books
-// opens the page's book in a tab. A unit or a spec in the details opens
-// in the floating work item, over the stage.
+// project with its table of contents and page, in its spec's version while
+// the spec is open, at the page the item's list of changes picked, its
+// details in the details part. Affected pages only, on at first, limits the
+// table of contents to the pages the spec changes, or with no open spec to
+// the pages the unit names; while it's off, the tab's route keeps
+// ?books=all. Open in Books opens the page's book in a tab.
 export function BooksPart({ param }: PartProps) {
   const { params, setParams } = useTab();
-  const stage = useStage();
-  const onItem = useCallback((key: string) => stage.float("item", key), [stage]);
-  const q = useWork(param);
+  const { q, place, go, pick } = useBooksPlace(param);
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const route = pathname === workPath(param);
@@ -135,20 +208,13 @@ export function BooksPart({ param }: PartProps) {
     void navigate(pathname + (next.size ? `?${next}` : ""), { replace: true });
   };
   let body: ReactNode;
-  const u = q.data;
-  if (!u) body = q.isPending ? <Loader m="md" size="sm" /> : null;
+  if (!place) body = q.isPending ? <Loader m="md" size="sm" /> : null;
   else {
-    const spec = u.spec && OPEN_SPEC.has(u.spec.state) ? u.spec.id : undefined;
-    const named = u.pages.map((p) => p.id);
-    const affectedOnly = all ? false : spec ? true : named;
-    const picked = typeof params.page === "string" ? params.page : undefined;
-    // With no page picked and no spec, it opens at the first page the unit
-    // names, else the first book's start ("" places the pane all the same).
-    const at = picked ?? (spec ? undefined : named[0]);
+    const { where } = place;
     body = (
       <Suspense fallback={<Loader m="md" size="sm" />}>
-        <BookPane key={Number(params.pick) || 0} project={u.project} spec={spec} page={at} book={at || spec ? undefined : ""}
-          affectedOnly={affectedOnly} details onItem={onItem} />
+        <BookPane key={pick} project={place.project} spec={where.version === NEXT ? undefined : where.version} book={where.book} page={where.path}
+          hash={where.hash} affectedOnly={place.affectedOnly} go={go} />
       </Suspense>
     );
   }
@@ -158,7 +224,35 @@ export function BooksPart({ param }: PartProps) {
         <header className="topbar">
           <b>Books</b>
           <Checkbox size="xs" label="Affected pages only" checked={!all} onChange={(e) => setAll(!e.currentTarget.checked)} />
+          {place && <Anchor component={Link} to={routeOf(place.project, place.where)} size="xs" ml="auto">Open in Books</Anchor>}
         </header>
+        <div className="wt-book">{body}</div>
+      </section>
+    </div>
+  );
+}
+
+// WorkDetailsPart is a work tab's details part: the page details of the
+// page its books part shows. A unit or a spec in them opens in the
+// floating work item, over the stage.
+export function WorkDetailsPart({ param }: PartProps) {
+  const stage = useStage();
+  const onItem = useCallback((key: string) => stage.float("item", key), [stage]);
+  const { q, place, go, pick } = useBooksPlace(param);
+  let body: ReactNode;
+  if (!place) body = q.isPending ? <Loader m="md" size="sm" /> : null;
+  else {
+    const { where } = place;
+    body = (
+      <Suspense fallback={<Loader m="md" size="sm" />}>
+        <BookPane key={pick} project={place.project} spec={where.version === NEXT ? undefined : where.version} book={where.book} page={where.path}
+          hash={where.hash} affectedOnly={place.affectedOnly} part="details" go={go} onItem={onItem} />
+      </Suspense>
+    );
+  }
+  return (
+    <div className="jam-look jam-pane work-tab work-dock" data-mantine-color-scheme="dark">
+      <section className="wt-col wt-books" aria-label="Details">
         <div className="wt-book">{body}</div>
       </section>
     </div>

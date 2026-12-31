@@ -4,7 +4,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import type { TreeBooksView } from "../api/types";
 import { useBooks } from "../books/api";
 import { TreeView, type BookPart } from "../books/tree/TreeView";
-import { EmbedProvider, NEXT, useEmbed, whereOf, useWhere, type Where } from "../books/where";
+import { EmbedProvider, NEXT, routeOf, useEmbed, whereOf, useWhere, type Where } from "../books/where";
 import { booksPath } from "../paths";
 import { Problem } from "../Problem";
 import { NotFound } from "../routes/NotFound";
@@ -78,11 +78,6 @@ function Held(props: BookPaneProps & { go: NonNullable<BookPaneProps["go"]> }) {
   const embed = useMemo(() => ({ where: { book: book ?? (page ? "-" : undefined), path: page ?? "", version: spec ?? NEXT, hash }, go }), [book, page, spec, hash, go]);
   return <EmbedProvider value={embed}><Pane {...props} held /></EmbedProvider>;
 }
-
-// routeOf is the Books view's route of where.
-const routeOf = (project: string, w: Where) =>
-  booksPath(project, w.book) + (w.book && w.path ? `/${w.path.split("/").map(encodeURIComponent).join("/")}` : "") +
-  (w.version !== NEXT ? `?v=${encodeURIComponent(w.version)}` : "") + w.hash;
 
 // Pane is the pane once where it opens is settled: placed is its route in
 // the Books view, for a pane that keeps where it is itself; held, for one

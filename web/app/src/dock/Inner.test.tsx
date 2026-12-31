@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -16,6 +16,8 @@ import { boot } from "../test/render";
 vi.mock("../work/parts", () => ({
   ItemPart: ({ param }: { param: string }) => <div className="dock-stub">Item · {param}</div>,
   BooksPart: ({ param }: { param: string }) => <div className="dock-stub">Books · {param}</div>,
+  LogPart: ({ param }: { param: string }) => <div className="dock-stub">Log · {param}</div>,
+  WorkDetailsPart: ({ param }: { param: string }) => <div className="dock-stub">Details · {param}</div>,
 }));
 
 let api: DockviewApi;
@@ -33,6 +35,12 @@ const mount = (props: Omit<InnerProps, "onReady">) => render(
 );
 const ids = () => api.panels.map((p) => p.id).sort();
 
+// columns is the inner dock's columns, left to right, each its groups'
+// parts, top to bottom.
+type Node = { type: "leaf"; data: { views: string[] } } | { type: "branch"; data: Node[] };
+const views = (n: Node): string[] => (n.type === "leaf" ? n.data.views : n.data.flatMap(views));
+const columns = () => (api.toJSON().grid.root as Node as { data: Node[] }).data.map(views);
+
 // dragging says whether group takes a part dragged from the dock with id
 // view (its drag data carries that dock's id).
 const dragging = (view: string, group = api.groups[0]!) => {
@@ -49,9 +57,12 @@ describe("Inner", () => {
   it("lays out its kind's parts in the default arrangement", async () => {
     mount({ kind: "work", param: "COV-1" });
     await waitFor(() => expect(api).toBeDefined());
-    expect(ids()).toEqual(["books", "item"]);
-    expect(api.getPanel("books")!.group).not.toBe(api.getPanel("item")!.group);
+    expect(ids()).toEqual(["books", "details", "item", "log"]);
+    // The log under the item, the details under the books on its right.
+    expect(columns()).toEqual([["item", "log"], ["books", "details"]]);
     expect(await screen.findByText("Item · COV-1")).toBeInTheDocument();
+    expect(await screen.findByText("Log · COV-1")).toBeInTheDocument();
+    expect(await screen.findByText("Details · COV-1")).toBeInTheDocument();
     expect(document.querySelector(".jam-inner")?.closest(".dockview-theme-jam")).toBeInTheDocument();
   });
 
@@ -72,7 +83,7 @@ describe("Inner", () => {
     await waitFor(() => expect(api).toBeDefined());
     act(() => api.getPanel("books")!.api.close());
     const item = api.getPanel("item")!.group;
-    await user.click(screen.getByRole("button", { name: "Open a part" }));
+    await user.click(within(item.element).getByRole("button", { name: "Open a part" }));
     expect(screen.queryByRole("menuitem", { name: "Item" })).toBeNull();
     await user.click(await screen.findByRole("menuitem", { name: "Books" }));
     expect(api.getPanel("books")!.group).toBe(item);
@@ -90,11 +101,11 @@ describe("Inner", () => {
     await waitFor(() => expect(api).toBeDefined());
     act(() => api.getPanel("books")!.api.close());
     await waitFor(() => expect(JSON.parse(localStorage.getItem(kindLayoutKey("work")) ?? "{}").v).toBe(2), { timeout: 2000 });
-    expect(Object.keys(JSON.parse(localStorage.getItem(kindLayoutKey("work"))!).layout.panels)).toEqual(["item"]);
+    expect(Object.keys(JSON.parse(localStorage.getItem(kindLayoutKey("work"))!).layout.panels).sort()).toEqual(["details", "item", "log"]);
     first.unmount();
     mount({ kind: "work", param: "COV-2" });
     await waitFor(() => expect(api.getPanel("item")).toBeDefined());
-    expect(ids()).toEqual(["item"]);
+    expect(ids()).toEqual(["details", "item", "log"]);
     expect(await screen.findByText("Item · COV-2")).toBeInTheDocument();
   });
 
@@ -102,12 +113,11 @@ describe("Inner", () => {
     const user = userEvent.setup();
     mount({ kind: "work", param: "COV-1" });
     await waitFor(() => expect(api).toBeDefined());
-    act(() => api.getPanel("books")!.api.close());
-    act(() => api.getPanel("item")!.api.close());
+    for (const p of ["books", "details", "item", "log"]) act(() => api.getPanel(p)!.api.close());
     await new Promise((r) => setTimeout(r, 700));
     expect(ids()).toEqual([]);
     expect(localStorage.getItem(kindLayoutKey("work"))).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Open a part" }));
+    await user.click(screen.getAllByRole("button", { name: "Open a part" })[0]!);
     await user.click(await screen.findByRole("menuitem", { name: "Books" }));
     expect(ids()).toEqual(["books"]);
   });
@@ -116,14 +126,84 @@ describe("Inner", () => {
     saveAt(kindLayoutKey("work"), { grid: { root: { type: "branch", data: [] }, height: 1, width: 1, orientation: "HORIZONTAL" }, panels: {} } as never);
     mount({ kind: "work", param: "COV-1" });
     await waitFor(() => expect(api).toBeDefined());
+    expect(ids()).toEqual(["books", "details", "item", "log"]);
+  });
+
+  it("adds the parts a saved work arrangement predates, the log and the details, in their default places", async () => {
+    // An arrangement saved before the work tab had a log and details: its
+    // parts' params name no later parts.
+    const first = mount({ kind: "work", param: "COV-1" });
+    await waitFor(() => expect(api).toBeDefined());
+    act(() => api.getPanel("log")!.api.close());
+    act(() => api.getPanel("details")!.api.close());
+    await waitFor(() => expect(Object.keys(JSON.parse(localStorage.getItem(kindLayoutKey("work")) ?? "{}").layout?.panels ?? {}).sort()).toEqual(["books", "item"]), { timeout: 2000 });
+    first.unmount();
+    const old = JSON.parse(localStorage.getItem(kindLayoutKey("work"))!) as { layout: { panels: Record<string, { params?: unknown }> } };
+    for (const p of Object.values(old.layout.panels)) p.params = {};
+    saveAt(kindLayoutKey("work"), old.layout as never);
+
+    mount({ kind: "work", param: "COV-2" });
+    await waitFor(() => expect(api.getPanel("log")).toBeDefined());
+    expect(ids()).toEqual(["books", "details", "item", "log"]);
+    expect(columns()).toEqual([["item", "log"], ["books", "details"]]);
+  });
+
+  it("keeps the log and the details closed once the person closed both", async () => {
+    const first = mount({ kind: "work", param: "COV-1" });
+    await waitFor(() => expect(api).toBeDefined());
+    act(() => api.getPanel("log")!.api.close());
+    act(() => api.getPanel("details")!.api.close());
+    await waitFor(() => expect(Object.keys(JSON.parse(localStorage.getItem(kindLayoutKey("work")) ?? "{}").layout?.panels ?? {}).sort()).toEqual(["books", "item"]), { timeout: 2000 });
+    first.unmount();
+
+    mount({ kind: "work", param: "COV-2" });
+    await waitFor(() => expect(api.getPanel("item")).toBeDefined());
     expect(ids()).toEqual(["books", "item"]);
+  });
+
+  it("keeps the log and the details closed once the person closed both in an arrangement saved before them", async () => {
+    const first = mount({ kind: "work", param: "COV-1" });
+    await waitFor(() => expect(api).toBeDefined());
+    act(() => api.getPanel("log")!.api.close());
+    act(() => api.getPanel("details")!.api.close());
+    await waitFor(() => expect(Object.keys(JSON.parse(localStorage.getItem(kindLayoutKey("work")) ?? "{}").layout?.panels ?? {}).sort()).toEqual(["books", "item"]), { timeout: 2000 });
+    first.unmount();
+    // Saved before the log and the details: its parts' params name neither.
+    const old = JSON.parse(localStorage.getItem(kindLayoutKey("work"))!) as { layout: { panels: Record<string, { params?: unknown }> } };
+    for (const p of Object.values(old.layout.panels)) p.params = {};
+    saveAt(kindLayoutKey("work"), old.layout as never);
+
+    // Restored, it takes them; the person closes both, and they stay closed.
+    const second = mount({ kind: "work", param: "COV-2" });
+    await waitFor(() => expect(api.getPanel("log")).toBeDefined());
+    expect(ids()).toEqual(["books", "details", "item", "log"]);
+    act(() => api.getPanel("log")!.api.close());
+    act(() => api.getPanel("details")!.api.close());
+    await waitFor(() => expect(Object.keys(JSON.parse(localStorage.getItem(kindLayoutKey("work")) ?? "{}").layout?.panels ?? {}).sort()).toEqual(["books", "item"]), { timeout: 2000 });
+    second.unmount();
+
+    mount({ kind: "work", param: "COV-3" });
+    await waitFor(() => expect(api.getPanel("item")).toBeDefined());
+    expect(ids()).toEqual(["books", "item"]);
+  });
+
+  it("keeps the log closed in a saved work arrangement that has the details", async () => {
+    const first = mount({ kind: "work", param: "COV-1" });
+    await waitFor(() => expect(api).toBeDefined());
+    act(() => api.getPanel("log")!.api.close());
+    await waitFor(() => expect(Object.keys(JSON.parse(localStorage.getItem(kindLayoutKey("work")) ?? "{}").layout?.panels ?? {}).sort()).toEqual(["books", "details", "item"]), { timeout: 2000 });
+    first.unmount();
+
+    mount({ kind: "work", param: "COV-2" });
+    await waitFor(() => expect(api.getPanel("item")).toBeDefined());
+    expect(ids()).toEqual(["books", "details", "item"]);
   });
 
   it("falls back to the default on a bad saved arrangement", async () => {
     saveAt(kindLayoutKey("work"), { grid: "nope" } as never);
     mount({ kind: "work", param: "COV-1" });
     await waitFor(() => expect(api).toBeDefined());
-    expect(ids()).toEqual(["books", "item"]);
+    expect(ids()).toEqual(["books", "details", "item", "log"]);
   });
 
   it("shows a peek's parts only, offers only them, and saves nothing", async () => {
@@ -143,8 +223,10 @@ describe("Inner", () => {
     await new Promise((r) => setTimeout(r, 700));
     expect(JSON.parse(localStorage.getItem(kindLayoutKey("conversation"))!).layout).toEqual({ grid: "kept" });
 
+    // A work peek shows the item, with its log under it.
     mount({ kind: "work", param: "COV-1", peek: true });
     await waitFor(() => expect(api.getPanel("item")).toBeDefined());
-    expect(ids()).toEqual(["item"]);
+    expect(ids()).toEqual(["item", "log"]);
+    expect(api.getPanel("log")!.group).not.toBe(api.getPanel("item")!.group);
   });
 });

@@ -1,4 +1,4 @@
-// trackerName is the tracker an issue URL is on, for the header's link.
+// trackerName is the tracker an issue URL is on, for a ticket card's link.
 export function trackerName(url: string): string {
   try {
     const host = new URL(url).hostname;
