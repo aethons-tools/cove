@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DockviewApi, SerializedDockview } from "dockview-react";
 import {
+  fitBox, floatAt, floatBoxes, FLOATS_KEY, FLOATS_MAX, saveFloat,
   kindLayoutKey, kindSaver, LAYOUT_KEY, loadKind, loadStage, resetLayout, restoreFrom, saveAt, saver, stageSaver, withoutPeek,
 } from "./layout";
 
@@ -11,17 +12,98 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe("the floating windows' boxes", () => {
+  const box = { x: 10, y: 20, width: 300, height: 400 };
+
+  it("saves a box and a layout for each window, each keeping the other", () => {
+    saveFloat("item:COV-1", { box }, 1);
+    saveFloat("work:COV-2", { layout }, 2);
+    saveFloat("work:COV-2", { box }, 3);
+    expect(floatAt("item:COV-1")).toEqual({ box, at: 1 });
+    expect(floatAt("work:COV-2")).toEqual({ box, layout, at: 3 });
+    expect(floatAt("ticket:jam/COV-3")).toBeNull();
+    expect(JSON.parse(localStorage.getItem(FLOATS_KEY)!)).toEqual({
+      v: 1, floats: { "item:COV-1": { box, at: 1 }, "work:COV-2": { box, layout, at: 3 } },
+    });
+  });
+
+  it("keeps the 100 most recently saved", () => {
+    for (let i = 0; i < FLOATS_MAX; i++) saveFloat(`item:COV-${i}`, { box }, 1000 + i);
+    // Saving the oldest again makes it the newest.
+    saveFloat("item:COV-0", { box }, 5000);
+    saveFloat("item:COV-new", { box }, 5001);
+    const floats = JSON.parse(localStorage.getItem(FLOATS_KEY)!).floats;
+    expect(Object.keys(floats)).toHaveLength(FLOATS_MAX);
+    expect(floats["item:COV-1"]).toBeUndefined();
+    expect(floats["item:COV-0"].at).toBe(5000);
+    expect(floats["item:COV-new"]).toBeDefined();
+  });
+
+  it("reads none from a bad stored value, and drops what it can't read", () => {
+    for (const bad of ["{", "null", "[]", JSON.stringify({ v: 2, floats: { "item:COV-1": { box, at: 1 } } }), JSON.stringify({ v: 1, floats: "x" })]) {
+      localStorage.setItem(FLOATS_KEY, bad);
+      expect(floatAt("item:COV-1")).toBeNull();
+    }
+    localStorage.setItem(FLOATS_KEY, JSON.stringify({ v: 1, floats: {
+      "item:COV-1": { box: { x: 1, y: 2, width: "wide", height: 3 }, at: 1 },
+      "item:COV-2": { box: { ...box, width: 0 }, layout, at: 2 },
+      "item:COV-3": 7,
+    } }));
+    expect(floatAt("item:COV-1")).toBeNull();
+    expect(floatAt("item:COV-2")).toEqual({ layout, at: 2 });
+    expect(floatAt("item:COV-3")).toBeNull();
+    // Saving over a bad value starts afresh.
+    localStorage.setItem(FLOATS_KEY, "{");
+    saveFloat("item:COV-4", { box }, 4);
+    expect(floatAt("item:COV-4")).toEqual({ box, at: 4 });
+  });
+
+  it("saves nothing, without throwing, when storage refuses", () => {
+    const set = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("full"); });
+    expect(() => saveFloat("item:COV-1", { box })).not.toThrow();
+    set.mockRestore();
+    expect(floatAt("item:COV-1")).toBeNull();
+  });
+
+  it("fits a box inside a smaller stage, moving it, then shrinking it", () => {
+    const stage = { width: 800, height: 600 };
+    expect(fitBox(box, stage)).toEqual(box);
+    expect(fitBox({ x: 700, y: 500, width: 300, height: 400 }, stage)).toEqual({ x: 500, y: 200, width: 300, height: 400 });
+    expect(fitBox({ x: -50, y: -10, width: 300, height: 400 }, stage)).toEqual({ x: 0, y: 0, width: 300, height: 400 });
+    expect(fitBox({ x: 100, y: 100, width: 1000, height: 900 }, stage)).toEqual({ x: 0, y: 0, width: 800, height: 600 });
+    // A stage not yet sized fits nothing.
+    expect(fitBox({ x: 700, y: 500, width: 300, height: 400 }, { width: 0, height: 0 })).toEqual({ x: 700, y: 500, width: 300, height: 400 });
+  });
+
+  it("reads each floating panel's box from a stage layout, whatever its anchors", () => {
+    const l = {
+      ...layout,
+      floatingGroups: [
+        { data: { views: ["peek"] }, position: { left: 10, top: 20, width: 300, height: 400 } },
+        { data: { views: ["item:COV-1"] }, position: { right: 50, bottom: 60, width: 200, height: 100 } },
+        { grid: { root: { type: "branch", data: [{ type: "leaf", data: { views: ["ticket:jam/COV-3"] } }] } }, position: { left: 0, top: 0, width: 100, height: 100 } },
+      ],
+    } as unknown as SerializedDockview;
+    const boxes = floatBoxes(l, { width: 1000, height: 800 });
+    expect(boxes.get("peek")).toEqual({ x: 10, y: 20, width: 300, height: 400 });
+    expect(boxes.get("item:COV-1")).toEqual({ x: 750, y: 640, width: 200, height: 100 });
+    expect(boxes.get("ticket:jam/COV-3")).toEqual({ x: 0, y: 0, width: 100, height: 100 });
+  });
+});
+
 describe("the saved layouts", () => {
-  it("resets by removing the key and each kind's", () => {
+  it("resets by removing the key, each kind's, and the floating windows'", () => {
     saveAt(LAYOUT_KEY, layout);
     saveAt(kindLayoutKey("work"), layout);
     saveAt(kindLayoutKey("map"), layout);
+    saveFloat("item:COV-1", { box: { x: 0, y: 0, width: 1, height: 1 } });
     localStorage.setItem("jam-pane:last", "kept");
     localStorage.setItem("jam-docker", "kept");
     resetLayout();
     expect(localStorage.getItem(LAYOUT_KEY)).toBeNull();
     expect(localStorage.getItem("jam-dock:work")).toBeNull();
     expect(localStorage.getItem("jam-dock:map")).toBeNull();
+    expect(localStorage.getItem(FLOATS_KEY)).toBeNull();
     expect(localStorage.getItem("jam-pane:last")).toBe("kept");
     expect(localStorage.getItem("jam-docker")).toBe("kept");
   });

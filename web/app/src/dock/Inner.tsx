@@ -3,8 +3,8 @@ import "./dock.css";
 import { ActionIcon, Menu } from "@mantine/core";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type FunctionComponent } from "react";
 import { DockviewReact, type DockviewApi, type DockviewReadyEvent, type IDockviewHeaderActionsProps, type IDockviewPanelProps } from "dockview-react";
-import { arrange, KIND_DEFS, knowsLater, PART_DEFS, partParams, PARTS, partsOfKind, type Part, type TabKind } from "./kinds";
-import { kindSaver, loadKind, restoreFrom } from "./layout";
+import { arrange, KIND_DEFS, knowsLater, PART_DEFS, partParams, PARTS, partsOfKind, tabId, type Part, type TabKind } from "./kinds";
+import { floatAt, kindSaver, loadKind, peekSaver, restoreFrom } from "./layout";
 
 // A stage tab's inner dock (the architecture book's stage page, The stage and
 // Tab kinds): a second DockviewReact of the tab's parts, with no floating or
@@ -12,8 +12,11 @@ import { kindSaver, loadKind, restoreFrom } from "./layout";
 // another dock (no onUnhandledDragOverEvent), so a part never leaves its
 // tab. A tab lays out its kind's saved arrangement, else the default, and
 // saves its own (one saved before the kind gained parts, whose parts' params
-// don't name them, takes them in their default places); a peek lays out its peek's parts and saves nothing. With
-// every part closed, an empty group keeps its + to open one again.
+// don't name them, takes them in their default places); a peek lays out the
+// arrangement saved for its thing, without the parts its peek doesn't show,
+// else its peek's parts, and saves its own for its thing (layout.ts,
+// jam-floats). With every part closed, an empty group keeps its + to open
+// one again.
 
 export interface InnerProps {
   kind: TabKind;
@@ -39,20 +42,30 @@ export function Inner({ kind, param, peek = false, session = false, onReady }: I
   const ready = useCallback((e: DockviewReadyEvent) => {
     detach.current?.();
     const { api } = e;
-    // A peek's parts are its peek's, laid out afresh: only a tab takes the
-    // kind's arrangement, and only one with parts, all of them the kind's.
-    const saved = peek ? null : loadKind(kind);
-    const ids = Object.keys(saved?.panels ?? {});
-    const fits = ids.length > 0 && ids.every((id) => (parts as string[]).includes(id));
-    const stood = restoreFrom(api, fits ? saved : null, (a) => arrange(a, kind, peek ? parts : undefined));
-    // An arrangement saved before the kind gained parts takes them in their
-    // default places, and its parts then know them, so closing them sticks.
-    const later = KIND_DEFS[kind].later ?? [];
-    if (stood && later.length && !knowsLater(saved?.panels ?? {})) {
-      for (const p of api.panels) p.api.updateParameters(partParams(kind));
-      arrange(api, kind, later.filter((p) => !api.getPanel(p)));
+    if (peek) {
+      // A peek takes its thing's arrangement, without the parts its peek
+      // doesn't show; with none of them left, its peek's parts.
+      const saved = floatAt(tabId(kind, param))?.layout ?? null;
+      const own = Object.keys(saved?.panels ?? {}).some((id) => (parts as string[]).includes(id));
+      if (restoreFrom(api, own ? saved : null, (a) => arrange(a, kind, parts))) {
+        for (const p of api.panels.filter((p) => !(parts as string[]).includes(p.id))) p.api.close();
+      }
+    } else {
+      // A tab takes the kind's arrangement, only one with parts, all of
+      // them the kind's.
+      const saved = loadKind(kind);
+      const ids = Object.keys(saved?.panels ?? {});
+      const fits = ids.length > 0 && ids.every((id) => (parts as string[]).includes(id));
+      const stood = restoreFrom(api, fits ? saved : null, (a) => arrange(a, kind));
+      // An arrangement saved before the kind gained parts takes them in their
+      // default places, and its parts then know them, so closing them sticks.
+      const later = KIND_DEFS[kind].later ?? [];
+      if (stood && later.length && !knowsLater(saved?.panels ?? {})) {
+        for (const p of api.panels) p.api.updateParameters(partParams(kind));
+        arrange(api, kind, later.filter((p) => !api.getPanel(p)));
+      }
     }
-    const save = kindSaver(kind, () => api.toJSON(), peek);
+    const save = peek ? peekSaver(tabId(kind, param), () => api.toJSON()) : kindSaver(kind, () => api.toJSON());
     const sub = api.onDidLayoutChange(() => save.schedule());
     detach.current = () => { sub.dispose(); save.flush(); };
     onReady?.(api);
