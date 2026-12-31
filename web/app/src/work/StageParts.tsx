@@ -10,7 +10,7 @@ import { useStage } from "../dock/Stage";
 import { useTab } from "../dock/tab";
 import { InDock, useWork, WorkItemPane } from "../panes/WorkItemPane";
 import { booksPagePath, workPath } from "../paths";
-import { closeItem, itemId, openItem, withItem } from "./float";
+import { itemFloat, withItem, type FloatProps } from "./float";
 import { OPEN_SPEC } from "./tree/WorkTab";
 import "../panes/look.css";
 import "./tree/tree.css";
@@ -22,16 +22,15 @@ import "./dock.css";
 // params (tab.ts): page, the page the item's list of changes picked last,
 // which books shows, with pick counting the picks so picking the same page
 // again brings books back to it; and books, "all" while Affected pages only
-// is off. A work peek shows item alone. The floating work item (float.ts) is
-// a work peek's item too, its params marked item: the dialog with Open in
-// tab and Close.
+// is off. A work peek shows item alone. ItemFloat is the floating work
+// item's dialog, which float.tsx defines.
 
 // The book pane draws pages with unified and its plugins: a chunk of its
 // own, loaded when a books part opens.
 const BookPane = lazy(() => import("../panes/BookPane").then((m) => ({ default: m.BookPane })));
 
 // usePanelSeen says whether the stage panel with id is on screen; with no
-// stage yet, it is.
+// stage or no such panel yet, it is.
 function usePanelSeen(id: string): boolean {
   const { api } = useStage();
   const subscribe = useCallback((f: () => void) => {
@@ -39,7 +38,7 @@ function usePanelSeen(id: string): boolean {
     const subs = [api.onDidLayoutChange(f), api.onDidActivePanelChange(f), api.onDidAddPanel(f), api.onDidRemovePanel(f)];
     return () => { for (const s of subs) s.dispose(); };
   }, [api]);
-  return useSyncExternalStore(subscribe, () => (api ? api.getPanel(id)?.api.isVisible ?? false : true));
+  return useSyncExternalStore(subscribe, () => (api ? api.getPanel(id)?.api.isVisible ?? true : true));
 }
 
 // useOpenPage is what a page the item's list of changes picks does outside
@@ -62,10 +61,8 @@ function useOpenPage(key: string, keep: boolean): (id: string) => void {
 // in a peek, in the page's book.
 export function ItemPart({ kind, param, peek }: PartProps) {
   const { params, setParams } = useTab();
-  const float = !!params.item;
-  const seen = usePanelSeen(float ? itemId(param) : peek ? PEEK : tabId(kind, param));
-  const openPage = useOpenPage(param, float);
-  if (float) return <Seen value={seen}><ItemFloat unitKey={param} onPage={openPage} /></Seen>;
+  const seen = usePanelSeen(peek ? PEEK : tabId(kind, param));
+  const openPage = useOpenPage(param, false);
   const onPage = peek ? openPage : (id: string) => setParams({ page: id, pick: (Number(params.pick) || 0) + 1 });
   return <Seen value={seen}><WorkItemPane key={param} unitKey={param} mode="pane" onPage={onPage} /></Seen>;
 }
@@ -75,11 +72,14 @@ export function ItemPart({ kind, param, peek }: PartProps) {
 // work tab, and Close (so does Escape, from inside it, but not while a
 // menu, a select's list, or the Edit form is open). While it's open, a
 // book's route carries ?item=<key>, so a link or a reload opens it again;
-// the book's own routes drop it, and it puts it back.
-function ItemFloat({ unitKey, onPage }: { unitKey: string; onPage: (id: string) => void }) {
+// the book's own routes drop it, and it puts it back. A page its list of
+// changes picks opens in its book, the floating work item kept open.
+export function ItemFloat({ param: unitKey, close: closeFloat }: FloatProps) {
   const stage = useStage();
   const { pathname, search, hash } = useLocation();
   const navigate = useNavigate();
+  const seen = usePanelSeen(itemFloat.id(unitKey));
+  const onPage = useOpenPage(unitKey, true);
   useEffect(() => {
     const to = withItem(pathname + search, unitKey);
     if (to !== pathname + search) void navigate(to + hash, { replace: true });
@@ -87,16 +87,18 @@ function ItemFloat({ unitKey, onPage }: { unitKey: string; onPage: (id: string) 
   const close = () => {
     const to = withItem(pathname + search, undefined);
     if (to !== pathname + search) void navigate(to + hash, { replace: true });
-    if (stage.api) closeItem(stage.api, unitKey);
+    closeFloat();
   };
   const open = () => {
     close();
     stage.open("work", unitKey, "tab");
   };
   return (
-    <InDock.Provider value>
-      <WorkItemPane key={unitKey} unitKey={unitKey} mode="dialog" onClose={close} onOpen={open} onPage={onPage} />
-    </InDock.Provider>
+    <Seen value={seen}>
+      <InDock.Provider value>
+        <WorkItemPane key={unitKey} unitKey={unitKey} mode="dialog" onClose={close} onOpen={open} onPage={onPage} />
+      </InDock.Provider>
+    </Seen>
   );
 }
 
@@ -106,11 +108,11 @@ function ItemFloat({ unitKey, onPage }: { unitKey: string; onPage: (id: string) 
 // picked. Affected pages only, on at first, limits the table of contents to
 // the pages the spec changes, or with no open spec to the pages the unit
 // names; while it's off, the tab's route keeps ?books=all. Open in Books
-// opens the page's book in a tab; a unit or a spec in the details opens the
-// floating work item.
+// opens the page's book in a tab. A unit or a spec in the details opens
+// the book pane's own item dialog until the stage registers the floating
+// work item (COV-1178).
 export function BooksPart({ param }: PartProps) {
   const { params, setParams } = useTab();
-  const stage = useStage();
   const q = useWork(param);
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
@@ -144,7 +146,7 @@ export function BooksPart({ param }: PartProps) {
     body = (
       <Suspense fallback={<Loader m="md" size="sm" />}>
         <BookPane key={Number(params.pick) || 0} project={u.project} spec={spec} page={at} book={at || spec ? undefined : ""}
-          affectedOnly={affectedOnly} part="all" onItem={(key) => { if (stage.api) openItem(stage.api, key); }} />
+          affectedOnly={affectedOnly} part="all" />
       </Suspense>
     );
   }

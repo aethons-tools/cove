@@ -3,7 +3,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { http, HttpResponse } from "msw";
 import { server } from "../test/server";
@@ -15,7 +15,7 @@ import { treeView } from "../books/tree/fixtures";
 import { serveTree } from "../books/tree/serve";
 import { Stage, StageProvider, useStage, type StageValue } from "../dock/Stage";
 import { PEEK } from "../dock/open";
-import { itemId, openItem, withItem } from "./float";
+import { itemFloat, withItem } from "./float";
 
 // jsdom has no scrollIntoView, which a Select's dropdown calls.
 Element.prototype.scrollIntoView ??= () => {};
@@ -55,12 +55,22 @@ function Grab() {
   return null;
 }
 
+// Floats stands in for the stage's float registry (COV-1178): float(key)
+// draws the floating work item of key, and its close takes it away.
+let float: (key: string | undefined) => void;
+function Floats() {
+  const [key, setKey] = useState<string>();
+  useEffect(() => { float = setKey; }, []);
+  return <div data-testid="floats">{key && <itemFloat.Float param={key} close={() => setKey(undefined)} />}</div>;
+}
+
 function mount(at = "/app/user/") {
   const router = createMemoryRouter([{
     path: "*",
     element: (
       <StageProvider home="jam">
         <Grab />
+        <Floats />
         <div style={{ width: 1200, height: 800 }}><Stage /></div>
       </StageProvider>
     ),
@@ -199,27 +209,28 @@ describe("a work tab's books part", () => {
 
 describe("the floating work item", () => {
   const BOOK = "/app/user/p/jam/books/help/p2/start";
+  const win = () => within(screen.getByTestId("floats")).findByRole("dialog", { name: "COV-2" });
+  const gone = () => waitFor(() => expect(within(screen.getByTestId("floats")).queryByRole("dialog")).toBeNull());
 
-  it("floats over the stage with its work log, and keeps ?item= on the book's routes", async () => {
+  it("is defined for the stage's float registry", () => {
+    expect(itemFloat.id("COV-2")).toBe("item:COV-2");
+    expect(itemFloat.title("COV-2")).toBe("COV-2");
+    expect(itemFloat.search).toBe("item");
+  });
+
+  it("draws the work item pane with its work log, and keeps ?item= on the book's routes", async () => {
     serve();
     const router = mount(BOOK);
     await ready();
-    act(() => openItem(stage.api!, "COV-2"));
-    const p = () => stage.api!.getPanel(itemId("COV-2"))!;
-    expect(p().group.api.location.type).toBe("floating");
-    const win = await within(panel(itemId("COV-2"))).findByRole("dialog", { name: "COV-2" });
-    expect(await within(win).findByRole("region", { name: "Work log" })).toBeInTheDocument();
-    expect(within(win).queryByRole("link", { name: "Open in Work" })).toBeNull();
+    act(() => float("COV-2"));
+    const w = await win();
+    expect(await within(w).findByRole("region", { name: "Work log" })).toBeInTheDocument();
+    expect(within(w).queryByRole("link", { name: "Open in Work" })).toBeNull();
     await waitFor(() => expect(router.state.location.search).toBe("?item=COV-2"));
 
     // The book's own route drops it, and it comes back.
     await act(() => router.navigate("/app/user/p/jam/books/help/p3/books?v=COV-1"));
     await waitFor(() => expect(router.state.location.search).toBe("?v=COV-1&item=COV-2"));
-
-    // Another replaces it.
-    act(() => openItem(stage.api!, "COV-3"));
-    expect(stage.api!.getPanel(itemId("COV-2"))).toBeUndefined();
-    await waitFor(() => expect(router.state.location.search).toBe("?v=COV-1&item=COV-3"));
   });
 
   it("opens the unit in a work tab with Open in tab, and closes", async () => {
@@ -227,11 +238,10 @@ describe("the floating work item", () => {
     const user = userEvent.setup();
     const router = mount(BOOK);
     await ready();
-    act(() => openItem(stage.api!, "COV-2"));
-    const win = await within(panel(itemId("COV-2"))).findByRole("dialog", { name: "COV-2" });
-    await user.click(within(win).getByRole("button", { name: "Open in tab" }));
-    await waitFor(() => expect(stage.api!.getPanel(itemId("COV-2"))).toBeUndefined());
-    expect(stage.api!.activePanel?.id).toBe("work:COV-2");
+    act(() => float("COV-2"));
+    await user.click(within(await win()).getByRole("button", { name: "Open in tab" }));
+    await gone();
+    await waitFor(() => expect(stage.api!.activePanel?.id).toBe("work:COV-2"));
     expect(router.state.location.search).toBe("");
   });
 
@@ -240,11 +250,11 @@ describe("the floating work item", () => {
     const user = userEvent.setup();
     const router = mount(BOOK);
     await ready();
-    act(() => openItem(stage.api!, "COV-2"));
-    const win = await within(panel(itemId("COV-2"))).findByRole("dialog", { name: "COV-2" });
+    act(() => float("COV-2"));
+    const w = await win();
     await waitFor(() => expect(router.state.location.search).toBe("?item=COV-2"));
-    await user.click(within(win).getByRole("button", { name: "Close" }));
-    await waitFor(() => expect(stage.api!.getPanel(itemId("COV-2"))).toBeUndefined());
+    await user.click(within(w).getByRole("button", { name: "Close" }));
+    await gone();
     expect(router.state.location.search).toBe("");
   });
 
@@ -253,17 +263,17 @@ describe("the floating work item", () => {
     const user = userEvent.setup();
     mount(BOOK);
     await ready();
-    act(() => openItem(stage.api!, "COV-2"));
-    const win = await within(panel(itemId("COV-2"))).findByRole("dialog", { name: "COV-2" });
-    await user.click(await within(win).findByRole("button", { name: /^Status:/ }));
+    act(() => float("COV-2"));
+    const w = await win();
+    await user.click(await within(w).findByRole("button", { name: /^Status:/ }));
     expect(await screen.findByRole("menu")).toBeInTheDocument();
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-    expect(stage.api!.getPanel(itemId("COV-2"))).toBeDefined();
+    expect(within(screen.getByTestId("floats")).getByRole("dialog", { name: "COV-2" })).toBeInTheDocument();
 
-    await user.click(within(win).getByRole("banner", { name: "Unit of work" }));
+    await user.click(within(w).getByRole("banner", { name: "Unit of work" }));
     await user.keyboard("{Escape}");
-    await waitFor(() => expect(stage.api!.getPanel(itemId("COV-2"))).toBeUndefined());
+    await gone();
   });
 
   it("puts ?item= on a book's route only", () => {
