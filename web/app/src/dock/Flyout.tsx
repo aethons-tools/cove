@@ -1,0 +1,190 @@
+import { ActionIcon, Loader, NavLink, Paper, Stack, Text, Tooltip } from "@mantine/core";
+import { useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation } from "react-router";
+import type { WorkUnit } from "../api/types";
+import { useBooks } from "../books/api";
+import { Problem } from "../Problem";
+import { Rail } from "../rail/Rail";
+import { Heading, List, needsYou } from "../rail/RailSections";
+import { useRail } from "../rail/useRail";
+import type { RailOpen } from "../rail/open";
+import { NothingInScope } from "../scope/NothingInScope";
+import { useScope } from "../scope/useScope";
+import { useWorkNeedsYou } from "../work/tree/api";
+import { useTreeProjects } from "../work/tree/WorkTab";
+import { WorkTree } from "../work/tree/WorkTree";
+import type { TabKind } from "./kinds";
+import { useStage, type OpenOptions } from "./Stage";
+import "../panes/look.css";
+import "../work/dock.css";
+
+// The flyout (the architecture book's stage page, The flyout): a strip at
+// the stage's left edge with Books, Work, and Conversations, each of which
+// opens the flyout over the stage at its list of what's in the scope. A
+// click on the open list's button, or anywhere outside the flyout, closes
+// it; what Mantine portals out of it (a select's list, the New item form)
+// counts as inside. A click on a Work or Conversations row, or an agent's
+// card, peeks at it, and the flyout stays open; a click on a book selects
+// it; a double-click opens a tab and closes the flyout. Work carries an
+// orange dot while a row of the work tree needs the viewer, Conversations
+// while a Me row does.
+
+export type FlyoutList = "books" | "work" | "conversations";
+
+const LISTS: { list: FlyoutList; label: string; icon: string }[] = [
+  { list: "books", label: "Books", icon: "▤" },
+  { list: "work", label: "Work", icon: "◆" },
+  { list: "conversations", label: "Conversations", icon: "✉" },
+];
+
+// Opener is how a list opens things: peek at one, or open one in a tab,
+// which closes the peek and the flyout.
+interface Opener {
+  peek(kind: TabKind, param: string, opts?: OpenOptions): void;
+  tab(kind: TabKind, param: string, opts?: OpenOptions): void;
+}
+
+export function Flyout() {
+  const [shown, setShown] = useState<FlyoutList | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const stage = useStage();
+  const projects = useTreeProjects();
+  const { data: rail } = useRail();
+  const { data: scope } = useScope();
+  const dots: Partial<Record<FlyoutList, boolean>> = {
+    work: useWorkNeedsYou(projects ?? []),
+    conversations: !!rail && needsYou(rail, scope),
+  };
+
+  useEffect(() => {
+    if (!shown) return;
+    const onDown = (e: PointerEvent) => {
+      const t = e.target;
+      if (!(t instanceof Element) || root.current?.contains(t) || t.closest("[data-portal]")) return;
+      setShown(null);
+    };
+    document.addEventListener("pointerdown", onDown, true);
+    return () => document.removeEventListener("pointerdown", onDown, true);
+  }, [shown]);
+
+  const { open, closePeek } = stage;
+  const opener = useMemo<Opener>(() => ({
+    peek: (kind, param, opts) => open(kind, param, "peek", opts),
+    tab: (kind, param, opts) => {
+      closePeek();
+      open(kind, param, "tab", opts);
+      setShown(null);
+    },
+  }), [open, closePeek]);
+
+  const title = LISTS.find((l) => l.list === shown)?.label;
+  return (
+    <div ref={root} className="jam-flyout" style={{ position: "relative", height: "100%", display: "flex" }}>
+      <Stack gap={4} p={4} role="toolbar" aria-orientation="vertical" aria-label="Lists"
+        style={{ borderRight: "1px solid var(--mantine-color-default-border)" }}>
+        {LISTS.map(({ list, label, icon }) => (
+          <Tooltip key={list} label={label} position="right">
+            <ActionIcon size="lg" variant={shown === list ? "light" : "subtle"} color="gray" aria-label={label}
+              aria-pressed={shown === list} onClick={() => setShown((s) => (s === list ? null : list))}
+              style={{ position: "relative", overflow: "visible" }}>
+              <span aria-hidden>{icon}</span>
+              {dots[list] && (
+                <span role="img" aria-label="Needs you" title="Needs you"
+                  style={{ position: "absolute", top: 2, right: 2, width: 8, height: 8, borderRadius: 4, background: "var(--mantine-color-orange-6)" }} />
+              )}
+            </ActionIcon>
+          </Tooltip>
+        ))}
+      </Stack>
+      {shown && (
+        <Paper component="section" aria-label={title} shadow="md" withBorder radius={0}
+          style={{ position: "absolute", left: "100%", top: 0, bottom: 0, width: 340, zIndex: 200, display: "flex", flexDirection: "column", minHeight: 0 }}>
+          <div style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column" }}>
+            {shown === "books" && <BooksList projects={projects} opener={opener} />}
+            {shown === "work" && <WorkList projects={projects} opener={opener} />}
+            {shown === "conversations" && <ConversationsList opener={opener} />}
+          </div>
+        </Paper>
+      )}
+    </div>
+  );
+}
+
+// BooksList is the books of each of the member's projects in scope, grouped
+// by project. A click selects a book; a double-click opens it in a tab.
+function BooksList({ projects, opener }: { projects?: string[]; opener: Opener }) {
+  const [picked, setPicked] = useState<string>();
+  if (!projects) return <Loader m="md" size="sm" />;
+  if (projects.length === 0) return <NothingInScope />;
+  return (
+    <Stack gap="xs" p="xs">
+      {projects.map((p) => <ProjectBooks key={p} project={p} picked={picked} pick={setPicked} opener={opener} />)}
+    </Stack>
+  );
+}
+
+function ProjectBooks({ project, picked, pick, opener }: { project: string; picked?: string; pick: (id: string) => void; opener: Opener }) {
+  const q = useBooks(project);
+  const here = useLocation();
+  // A project with no books (or none on the block model) says so.
+  const none = <Text c="dimmed" size="sm" px="sm">No books.</Text>;
+  let body;
+  if (q.isPending) body = <Loader m="sm" size="xs" />;
+  else if (!q.data) body = q.error?.status === 404 ? none : <Problem error={q.error!} here={here.pathname + here.search} />;
+  else if (q.data.books.length === 0) body = none;
+  else {
+    body = (
+      <List label={`${project} books`}>
+        {q.data.books.map((b) => {
+          const id = `${project}/${b.folder}`;
+          return (
+            <li key={b.folder}>
+              <NavLink component="button" py={4} label={b.title || b.name || b.folder} active={picked === id}
+                onClick={() => pick(id)} onDoubleClick={() => opener.tab("book", id)} />
+            </li>
+          );
+        })}
+      </List>
+    );
+  }
+  return (
+    <section aria-label={project}>
+      <Heading>{project}</Heading>
+      {body}
+    </section>
+  );
+}
+
+// WorkList is the work tree, in the panes' look: a click on a row peeks at
+// its unit, a double-click opens it in a tab, and Create opens the new unit
+// in a tab.
+function WorkList({ projects, opener }: { projects?: string[]; opener: Opener }) {
+  const client = useQueryClient();
+  const onCreated = useCallback((u: WorkUnit) => {
+    void client.invalidateQueries({ queryKey: ["work"] });
+    opener.tab("work", u.key);
+  }, [client, opener]);
+  return (
+    <div className="jam-look jam-pane work-tab work-dock" data-mantine-color-scheme="dark" style={{ flex: 1, minHeight: 0 }}>
+      <div className="wt-col wt-list">
+        <WorkTree projects={projects} onOpen={(key, how) => opener[how]("work", key)} onCreated={onCreated} />
+      </div>
+    </div>
+  );
+}
+
+// ConversationsList is the rail's Me and Agents and its looking up, without
+// work logs: a click on a row or a card peeks at it, a double-click opens
+// it in a tab.
+function ConversationsList({ opener }: { opener: Opener }) {
+  const open = useMemo<RailOpen>(() => ({
+    conversation: (id, session) => opener.peek("conversation", id, { session }),
+    session: (id) => opener.peek("session", id),
+    twice: {
+      conversation: (id, session) => opener.tab("conversation", id, { session }),
+      session: (id) => opener.tab("session", id),
+    },
+  }), [opener]);
+  return <Rail open={open} />;
+}

@@ -142,6 +142,12 @@ export function RailSections({ rail, scope, active, activeSession, activeWork, r
 export const withoutWork = (rail: RailResponse): RailResponse =>
   ({ ...rail, me: rail.me.filter((r) => r.kind !== "work"), work: [] });
 
+// needsYou is whether a Me row in scope, other than a work log, needs the
+// viewer: the stage's Conversations dot (the architecture book's stage
+// page, The flyout).
+export const needsYou = (rail: RailResponse, scope?: ScopeResponse) =>
+  scoped(withoutWork(rail), scope).me.some((r) => r.needsYou);
+
 // stateColor is a card state's colour (as the status card's pill).
 const stateColor: Record<CardState, string> = { thinking: "blue", working: "green", waiting: "yellow", idle: "gray", sleeping: "dark" };
 

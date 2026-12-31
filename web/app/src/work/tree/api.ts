@@ -27,6 +27,14 @@ export function useWorkTree(projects: string[], closed: boolean, enabled = true)
   });
 }
 
+// useWorkNeedsYou is whether a row of the work tree of projects needs the
+// viewer: the stage's Work dot (the architecture book's stage page, The
+// flyout). It shares the open tree's key; none ask for no tree.
+export function useWorkNeedsYou(projects: string[]): boolean {
+  const { data } = useWorkTree(projects, false, projects.length > 0);
+  return !!data?.units.some((u) => u.needsYou);
+}
+
 export type TreePrefs = { group: Grouping; sort: Sorting };
 
 // DEFAULT_PREFS are a user's with none saved: by state, by priority.
