@@ -40,11 +40,13 @@ const screenIs = (wide: boolean) => {
   })) as typeof window.matchMedia;
 };
 
-// stageTab is the stage's tab titled title (an inner dock's tabs are the
-// parts').
+// stageTab is the stage's tab of param, whose id is <kind>:<param>: its
+// title turns from the id to the thing's name as that loads (an inner
+// dock's tabs are the parts').
 const stageTabs = () => [...document.querySelectorAll<HTMLElement>(".jam-stage .dv-tab")].filter((t) => !t.closest(".jam-inner"));
-const titles = () => stageTabs().map((t) => t.querySelector(".jam-stage-tab-title")?.textContent ?? "");
-const stageTab = (title: string) => stageTabs().find((t) => t.querySelector(".jam-stage-tab-title")?.textContent === title);
+const paramOf = (t: HTMLElement) => { const id = t.dataset.tabPanelId ?? ""; return id.slice(id.indexOf(":") + 1); };
+const params = () => stageTabs().map(paramOf);
+const stageTab = (param: string) => stageTabs().find((t) => paramOf(t) === param);
 
 beforeEach(() => {
   localStorage.clear();
@@ -77,7 +79,7 @@ describe("the wide shell", () => {
   it("opens the route's thing in a tab, beside the map", async () => {
     screenIs(true);
     const { router } = renderApp(boot, "/app/user/c/chn_a");
-    await waitFor(() => expect(titles()).toEqual(expect.arrayContaining(["jam", "chn_a"])));
+    await waitFor(() => expect(params()).toEqual(expect.arrayContaining(["jam", "chn_a"])));
     expect(stageTab("chn_a")).toHaveClass("dv-active-tab");
     expect(router.state.location.pathname).toBe("/app/user/c/chn_a");
   });
@@ -123,7 +125,7 @@ describe("the wide shell", () => {
     localStorage.setItem(kindLayoutKey("conversation"), "saved");
     await user.click(screen.getByRole("button", { name: "Account" }));
     await user.click(await screen.findByRole("menuitem", { name: "Reset layout" }));
-    await waitFor(() => expect(titles().sort()).toEqual(["chn_a", "jam"]));
+    await waitFor(() => expect(params().sort()).toEqual(["chn_a", "jam"]));
     expect(localStorage.getItem(LAYOUT_KEY)).not.toBe("saved");
     expect(localStorage.getItem(kindLayoutKey("conversation"))).not.toBe("saved");
     expect(stageTab("chn_a")).toHaveClass("dv-active-tab");
