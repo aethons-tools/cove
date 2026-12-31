@@ -4,7 +4,7 @@ import { EmbedProvider, type Embed } from "./where";
 import "./books.css";
 
 // BooksPage is a project's Books view (the architecture book's books-view.md):
-// a BookPane with the page's details (member-tabs.md, "The shared panes"),
+// a BookPane with the page's details (its stage page, "The shared panes"),
 // where the route says. The route names the book and the page
 // (p/<project>/books/<book>/<id>/<slug>); ?v= names the version: Next (none),
 // goal, or a request's id; ?item= the unit open in the floating work item

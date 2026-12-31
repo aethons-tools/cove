@@ -11,7 +11,7 @@ import { NotFound } from "../routes/NotFound";
 import { WorkItemPane } from "./WorkItemPane";
 import "../books/books.css";
 
-// BookPaneProps are the book pane's (member-tabs.md, "The shared panes"):
+// BookPaneProps are the book pane's (the architecture book's stage page, "The shared panes"):
 // the project, and where it opens, its book's folder, a page's id, and a
 // spec's id, whose version it draws (?v=<spec>); with none of them it is
 // where the route (or the status page's Board) says. affectedOnly limits the
@@ -47,7 +47,7 @@ export type BookPaneProps = {
 // Given go, it is where its props say (Held). Given where to open, it
 // keeps where it is itself, so its links move it and not the route, and it
 // offers Open in Books. A unit or a spec in the details opens the floating
-// work item dialog (member-tabs.md, "The floating work item dialog"); on the
+// work item dialog (the architecture book's stage page, "The floating work item"); on the
 // Books view's routes, ?item=<key> carries it, so a link or a reload opens
 // it again. In the status page's Board, a unit links to its card on the
 // map instead, and a spec to the page in its version.

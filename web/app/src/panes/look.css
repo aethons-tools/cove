@@ -1,5 +1,5 @@
 /* The look of the status view, which the member tabs' panes share
-   (the architecture book's member-tabs.md, "The look"): its palette, type,
+   (the architecture book's stage page, "The look"): its palette, type,
    top bar, chips, rows and floating windows. A root with .jam-look takes it;
    the status view's own layout is in status/status.css. */
 .jam-look {

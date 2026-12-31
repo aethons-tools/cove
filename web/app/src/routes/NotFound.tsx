@@ -8,7 +8,7 @@ export function NotFound() {
   return (
     <Stack gap={4}>
       <Text c="dimmed">Nothing here.</Text>
-      <Anchor component={Link} to={APP} size="sm">Back to Comms</Anchor>
+      <Anchor component={Link} to={APP} size="sm">Back to Jam</Anchor>
     </Stack>
   );
 }

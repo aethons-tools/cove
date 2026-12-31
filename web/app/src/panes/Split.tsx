@@ -28,7 +28,7 @@ const isBool = (v: unknown): v is boolean => typeof v === "boolean";
 // Split is a pane's space split in two, first over second, with a bar
 // between them that the person drags (or moves with the arrow keys), and
 // Hide, which folds the first away, or with fold "second" the second
-// (member-tabs.md, "The shared panes").
+// (the architecture book's stage page, "The shared panes").
 // The browser keeps each split's share and Hide under its name, in
 // localStorage "jam-split:<name>" and "jam-hide:<name>"; the server doesn't.
 export function Split({ name, label, first, second, initial = 45, fold = "first" }: {

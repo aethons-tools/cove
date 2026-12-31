@@ -37,8 +37,8 @@ export function routes(boot: Bootstrap): RouteObject[] {
 }
 
 // OldWork sends an old link to a unit's page, /app/user/w/<key>, to the Work
-// tab with that unit open, its query and fragment kept (member-tabs.md, The
-// tabs). The server redirects a page load (userui.workRedirect); this covers
+// tab with that unit open, its query and fragment kept (the architecture
+// book's stage page, The address). The server redirects a page load (userui.workRedirect); this covers
 // a link the app follows itself.
 function OldWork() {
   const { key = "" } = useParams();

@@ -46,8 +46,8 @@ func (h *handler) apiRoutes(mux *http.ServeMux) {
 }
 
 // workRedirect sends an old link to a unit's page, /app/user/w/<key>, to the
-// Work tab with that unit open, keeping the query (the architecture book's
-// member-tabs.md, The tabs). The key stays escaped: a GitHub key,
+// unit's work tab on the stage, keeping the query (the architecture book's
+// stage page, The address). The key stays escaped: a GitHub key,
 // owner/repo#<n>, is one segment.
 func workRedirect(w http.ResponseWriter, r *http.Request) {
 	u := "/app/user/work/" + strings.TrimPrefix(r.URL.EscapedPath(), "/app/user/w/")

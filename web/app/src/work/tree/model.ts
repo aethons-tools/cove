@@ -1,7 +1,7 @@
 import type { WorkTreeRow } from "../../api/types";
 
 // The Work tab's tree, as the client shapes it from GET api/work
-// (member-tabs.md, "The work tree"): searching, grouping, sorting, and
+// (the architecture book's stage page, "The work tree"): searching, grouping, sorting, and
 // folding are the client's.
 
 export type Grouping = "state" | "project" | "none";

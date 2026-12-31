@@ -32,7 +32,7 @@ export const useWork = (key: string) => useQuery<WorkUnit, ApiError>({
 // window of its own, and Escape closes it only from inside it.
 export const InDock = createContext(false);
 
-// WorkItemPane is a unit of work (member-tabs.md, "The shared panes";
+// WorkItemPane is a unit of work (the architecture book's stage page, "The shared panes";
 // work-units.md, "The work item pane"): its header, then the item, with its
 // spec's list of changes calling onPage, its agents and its pull requests,
 // over a ConversationPane of its work log (with no log yet, a note saying
