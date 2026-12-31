@@ -104,7 +104,7 @@ export function TreeView({ project, view, details, affectedOnly, onItem, bar, sp
   // own, keeping ?v=, ?item= and #.
   const canonical = routed && (bookParam !== routed.book || splat !== [routed.id, pageSlug(routed.title)].filter(Boolean).join("/"))
     ? pageTo(routed, version, hash) : undefined;
-  const canonize = useEffectEvent((url: string) => (embed ? embed.go(url) : void redirect(url, { replace: true })));
+  const canonize = useEffectEvent((url: string) => (embed ? embed.go(url, { replace: true }) : void redirect(url, { replace: true })));
   useEffect(() => {
     if (canonical) canonize(canonical);
   }, [canonical]);

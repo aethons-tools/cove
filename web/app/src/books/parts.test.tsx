@@ -20,7 +20,7 @@ import { bookAt, bookRoute, DetailsPart, PagePart, TocPart } from "./parts";
 // under the tab's params, which setParams merges into as the stage's does.
 // seen.params is the tab's params as they are now, for the test to read.
 const seen: { params: TabParams } = { params: { kind: "book", param: "" } };
-function Tab({ param, initial }: { param: string; initial: Record<string, unknown> }) {
+function Tab({ param, initial, peek = false }: { param: string; initial: Record<string, unknown>; peek?: boolean }) {
   const [p, setP] = useState<TabParams>({ kind: "book", param, pinned: true, ...initial });
   useEffect(() => { seen.params = p; });
   const tab = useMemo(() => ({
@@ -33,15 +33,15 @@ function Tab({ param, initial }: { param: string; initial: Record<string, unknow
   }), [p]);
   return (
     <TabContext.Provider value={tab}>
-      <section aria-label="Contents"><TocPart kind="book" param={param} peek={false} /></section>
-      <section aria-label="Page"><PagePart kind="book" param={param} peek={false} /></section>
-      <section aria-label="Details"><DetailsPart kind="book" param={param} peek={false} /></section>
+      <section aria-label="Contents"><TocPart kind="book" param={param} peek={peek} /></section>
+      <section aria-label="Page"><PagePart kind="book" param={param} peek={peek} /></section>
+      <section aria-label="Details"><DetailsPart kind="book" param={param} peek={peek} /></section>
     </TabContext.Provider>
   );
 }
 
-const draw = (param: string, initial: Record<string, unknown> = {}, at = "/app/user/p/jam/books/help") => {
-  const router = createMemoryRouter([{ path: "*", element: <Tab param={param} initial={initial} /> }], { initialEntries: [at] });
+const draw = (param: string, initial: Record<string, unknown> = {}, at = "/app/user/p/jam/books/help", peek = false) => {
+  const router = createMemoryRouter([{ path: "*", element: <Tab param={param} initial={initial} peek={peek} /> }], { initialEntries: [at] });
   render(
     <MantineProvider theme={theme} env="test">
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -144,6 +144,44 @@ describe("a book tab's parts", () => {
     const d = await details();
     await user.click(within(d.getByRole("list", { name: "Open specs" })).getByRole("button", { name: "COV-1" }));
     expect(at(router)).toBe("/app/user/p/jam/books/help/p2/start?v=goal&item=COV-1");
+  });
+
+  it("leave the address alone while the tab is behind another, and still follow their own rewrite", async () => {
+    serveTree();
+    const router = draw("jam/help", { page: "p3/stale" }, "/app/user/p/jam/status");
+    expect(await part("Page").findByText("About books.")).toBeInTheDocument();
+    await waitFor(() => expect(seen.params.page).toBe("p3/books"));
+    expect(at(router)).toBe("/app/user/p/jam/status");
+  });
+
+  it("open a page that turns out to be in another book in that book's tab, and go back to their book's start", async () => {
+    serveTree();
+    const router = draw("jam/help", { book: "-", page: "p4" }, "/app/user/p/jam/books/-/p4");
+    await waitFor(() => expect(at(router)).toBe("/app/user/p/jam/books/architecture/p4/overview"));
+    expect(router.state.historyAction).toBe("REPLACE");
+    expect(await part("Page").findByText("Old words.")).toBeInTheDocument();
+    expect(seen.params.book).toBeUndefined();
+    expect(seen.params.page).toBeUndefined();
+  });
+
+  it("go back to their book's start behind another tab, leaving the address alone", async () => {
+    serveTree();
+    const router = draw("jam/help", { book: "-", page: "p4" }, "/app/user/p/jam/status");
+    expect(await part("Page").findByText("Old words.")).toBeInTheDocument();
+    expect(at(router)).toBe("/app/user/p/jam/status");
+  });
+
+  it("in a peek, move without the address, and link a unit to its card on the map", async () => {
+    serveMap();
+    const user = userEvent.setup();
+    const router = draw("jam/help", { page: "p2/start" }, "/app/user/p/jam/books/help/p2/start", true);
+    await part("Page").findByText("Old words.");
+    await user.click(within(await part("Contents").findByRole("navigation", { name: "Pages" })).getByRole("link", { name: "Books" }));
+    expect(await part("Page").findByText("About books.")).toBeInTheDocument();
+    expect(at(router)).toBe("/app/user/p/jam/books/help/p2/start");
+    const d = await details();
+    await user.click(await d.findByRole("link", { name: "COV-2" }));
+    expect(at(router)).toBe("/app/user/p/jam/status?ticket=COV-2");
   });
 });
 

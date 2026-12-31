@@ -25,7 +25,8 @@ import "../books/books.css";
 // go holds where the pane is outside it, as a book tab's params do for its
 // three parts: book, page (the rest of the page's route, its id and slug),
 // spec (the version shown, ?v=), and hash are the place shown, the pane
-// keeps none itself, and its links to the project's Books routes call go.
+// keeps none itself, and its links to the project's Books routes call go
+// (with replace for its own rewrite of a route to the page's).
 // With go, onItem opens a unit or a spec from the details, in place of the
 // floating work item dialog.
 export type BookPaneProps = {
@@ -37,7 +38,7 @@ export type BookPaneProps = {
   affectedOnly?: boolean | string[];
   details?: boolean;
   part?: BookPart;
-  go?: (to: string) => void;
+  go?: (to: string, opts?: { replace?: boolean }) => void;
   onItem?: (key: string) => void;
 };
 
@@ -72,7 +73,7 @@ function Placed(props: BookPaneProps) {
 }
 
 // Held is a pane whose place is held outside it, in its props.
-function Held(props: BookPaneProps & { go: (to: string) => void }) {
+function Held(props: BookPaneProps & { go: NonNullable<BookPaneProps["go"]> }) {
   const { book, page, spec, hash = "", go } = props;
   const embed = useMemo(() => ({ where: { book: book ?? (page ? "-" : undefined), path: page ?? "", version: spec ?? NEXT, hash }, go }), [book, page, spec, hash, go]);
   return <EmbedProvider value={embed}><Pane {...props} held /></EmbedProvider>;

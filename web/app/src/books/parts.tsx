@@ -64,6 +64,15 @@ export function bookRoute(param: string, params: BookParams): string {
   return booksPath(project, book) + path + (params.spec ? `?v=${encodeURIComponent(params.spec)}` : "") + (params.hash ?? "");
 }
 
+// isTabsRoute is whether pathname is a route of the book tab of param: of
+// its book, or for a tab that names none, of its project's books.
+function isTabsRoute(param: string, pathname: string): boolean {
+  const b = bookAt(pathname);
+  if (!b) return false;
+  const { project, book } = splitBook(param);
+  return book ? b.param === param : splitBook(b.param).project === project;
+}
+
 // withItem is to with ?item=item, the unit open in the floating work item.
 const withItem = (to: string, item: string | null) => {
   if (!item) return to;
@@ -75,8 +84,13 @@ const withItem = (to: string, item: string | null) => {
 // BookTabPart is one part of the book tab of param. A link to a page of its
 // book moves the tab's location, and the address with it, keeping ?item=;
 // a link to another book, or anywhere else, goes to its route, which opens
-// its own tab. A unit or a spec in the details opens the floating work
-// item, by ?item= on the tab's route; the district opens the map tab there.
+// its own tab. The address moves only while it is the tab's own (the tab is
+// in front: dockview keeps a tab behind another drawn) and never from a
+// peek. The view's own rewrite of the tab's page to another book's (replace)
+// opens that book from a tab in front, and sets this tab back to its book's
+// start. A unit or a spec in the details opens the floating work item, by
+// ?item= on the tab's route; in a peek, a unit links to its card on the map
+// instead. The district opens the map tab there.
 function BookTabPart({ param, peek, part }: PartProps & { part: "toc" | "page" | "details" }) {
   const { params, setParams } = useTab();
   const navigate = useNavigate();
@@ -86,21 +100,22 @@ function BookTabPart({ param, peek, part }: PartProps & { part: "toc" | "page" |
   const route = bookRoute(param, at);
   // ?item= stays while the address is one of the project's Books routes.
   const item = whereOf(project, here.pathname) ? new URLSearchParams(here.search).get("item") : null;
-  const go = useCallback((to: string) => {
+  const front = !peek && (isTabsRoute(param, here.pathname) || here.pathname === route.split(/[?#]/)[0]);
+  const go = useCallback((to: string, opts: { replace?: boolean } = {}) => {
     const w = whereOf(project, to);
     if (!w || (named && w.book && w.book !== "-" && w.book !== named)) {
-      void navigate(to);
+      if (opts.replace) setParams({ book: undefined, page: undefined, hash: undefined });
+      if (!opts.replace || front) void navigate(to, { replace: !!opts.replace });
       return;
     }
-    const next = { book: w.book === named ? undefined : w.book, page: w.path || undefined, spec: w.version === NEXT ? undefined : w.version, hash: w.hash || undefined };
-    setParams(next);
-    if (!peek) void navigate(withItem(to, item), { replace: true });
-  }, [project, named, navigate, setParams, peek, item]);
+    setParams({ book: w.book === named ? undefined : w.book, page: w.path || undefined, spec: w.version === NEXT ? undefined : w.version, hash: w.hash || undefined });
+    if (front) void navigate(withItem(to, item), { replace: true });
+  }, [project, named, navigate, setParams, front, item]);
   const onItem = useCallback((key: string) => void navigate(withItem(route, key)), [navigate, route]);
   return (
     <div className="books-tab-part">
       <Suspense fallback={<Loader m="md" size="sm" />}>
-        <BookPane project={project} book={at.book ?? named} page={at.page} spec={at.spec} hash={at.hash} part={part} go={go} onItem={onItem} />
+        <BookPane project={project} book={at.book ?? named} page={at.page} spec={at.spec} hash={at.hash} part={part} go={go} onItem={peek ? undefined : onItem} />
       </Suspense>
     </div>
   );

@@ -16,8 +16,10 @@ export type Where = { book?: string; path: string; version: string; hash: string
 // Embed is the Books view shown in another page, as the status page's
 // Board shows it (status-page.md, "Board"): it keeps where it is itself, in
 // where, and go is where its links and moves go, in place of the app's
-// routes; onPoint hears what the viewer points at.
-export type Embed = { where: Where; go: (to: string) => void; onPoint?: (p: Point) => void };
+// routes; onPoint hears what the viewer points at. The view's own rewrite
+// of a route to the page's (a stale slug, an old path, a page by its id
+// alone) calls go with replace.
+export type Embed = { where: Where; go: (to: string, opts?: { replace?: boolean }) => void; onPoint?: (p: Point) => void };
 
 const EmbedContext = createContext<Embed | null>(null);
 
