@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -272,6 +273,48 @@ func (s *BookRequests) askReviewWith(p Project, w BookWriter, id, body string) {
 	if err := s.Talk.PostToUnit(u, m); err != nil {
 		s.log().Warn("books requests: asking for a review failed", "project", p.Name, "request", id, "error", err.Error())
 	}
+}
+
+// tellAuthor posts body, a move w made on request rq, to its conversation
+// for its author. An author that is a running session of p's is called in
+// and named, which wakes it; a person, or a session that has ended, reads
+// the post. A failure is logged.
+func (s *BookRequests) tellAuthor(p Project, w BookWriter, rq books.TreeRequest, body string) {
+	if s.Talk == nil || rq.Author == "" {
+		return
+	}
+	u, ok := s.unit(p, rq.ID)
+	if !ok {
+		return
+	}
+	m := intercom.Squawk{ID: fmt.Sprintf("books:%s:author:%d", rq.ID, time.Now().UnixNano()), From: w.ID, Body: body, ContentType: intercom.ContentMarkdown}
+	if label, ok := strings.CutPrefix(rq.Author, "session:"); ok {
+		if author := s.runningSession(p, label); author != "" {
+			if err := s.Talk.CallIntoUnit(u, w.ID, author); err != nil {
+				s.log().Warn("books requests: calling the author in failed", "project", p.Name, "request", rq.ID, "error", err.Error())
+			} else {
+				m.Parts = []intercom.Part{intercom.MentionsPart([]ident.ID{author})}
+			}
+		}
+	}
+	if err := s.Talk.PostToUnit(u, m); err != nil {
+		s.log().Warn("books requests: telling the author failed", "project", p.Name, "request", rq.ID, "error", err.Error())
+	}
+}
+
+// runningSession is the id of p's session labelled label that is still
+// running ("" when none is).
+func (s *BookRequests) runningSession(p Project, label string) ident.ID {
+	for _, inst := range s.Store.ListInstances() {
+		switch inst.Phase {
+		case PhaseGone, PhaseTerminating, PhaseLost:
+			continue
+		}
+		if sessionLabel(inst) == label && SameProject(s.Store, inst.Project, string(p.ID)) {
+			return ident.ID(inst.ActorID)
+		}
+	}
+	return ""
 }
 
 // reviewer is the project's books.reviewer role's standing session: its

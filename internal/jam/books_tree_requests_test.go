@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -350,5 +351,114 @@ func TestTreeWritesNeedWriters(t *testing.T) {
 	}
 	if _, err := f.books.TreeRequest(context.Background(), string(f.project.ID), "ACME-7"); !errors.Is(err, books.ErrNotFound) {
 		t.Errorf("a refused write stored a request: %v", err)
+	}
+}
+
+// authorTold is ACME-7's work log's entry with body, and whether it has one.
+func (f *reqFixture) authorTold(body string) (intercom.Squawk, bool) {
+	i := slices.IndexFunc(f.log(), func(m intercom.Squawk) bool { return m.Body == body })
+	if i < 0 {
+		return intercom.Squawk{}, false
+	}
+	return f.log()[i], true
+}
+
+// otherWrites makes ACME-7 as f.other, a running session on no unit, and
+// proposes it.
+func (f *reqFixture) otherWrites() {
+	f.t.Helper()
+	ctx := context.Background()
+	if err := f.store.PutInstance(f.other); err != nil {
+		f.t.Fatal(err)
+	}
+	if _, err := f.rq.TreeCreate(ctx, f.project, SessionWriter(f.other), "ACME-7", "Seven", "Says hi"); err != nil {
+		f.t.Fatal(err)
+	}
+	if _, err := f.rq.TreePropose(ctx, f.project, SessionWriter(f.other), "ACME-7"); err != nil {
+		f.t.Fatal(err)
+	}
+	f.rq.recheck(ctx, f.project)
+}
+
+func TestTreeApproveWakesSessionAuthor(t *testing.T) {
+	f := newTreeFixture(t)
+	f.otherWrites()
+	if _, err := f.approveSeven(); err != nil {
+		t.Fatal(err)
+	}
+	want := fmt.Sprintf("Request ACME-7 is approved at version %d: plan its build.", f.treeRequest("ACME-7").Version)
+	m, ok := f.authorTold(want)
+	if !ok || !slices.Equal(intercom.Mentions(m), []ident.ID{ident.ID(f.other.ActorID)}) {
+		t.Fatalf("work log = %+v; want %q naming the author", f.log(), want)
+	}
+	u, _ := f.units.Unit(f.unit.ID)
+	if !isMember(f.store, u.Log, ident.ID(f.other.ActorID)) {
+		t.Error("the author wasn't called in")
+	}
+}
+
+func TestTreeRemoveByAnotherWakesSessionAuthor(t *testing.T) {
+	f := newTreeFixture(t)
+	f.otherWrites()
+	if _, err := f.rq.TreeRemove(context.Background(), f.project, f.alicePerson(), "ACME-7"); err != nil {
+		t.Fatal(err)
+	}
+	m, ok := f.authorTold("Request ACME-7 was removed by user:" + f.alice.Name + ": its edits are gone.")
+	if !ok || !slices.Equal(intercom.Mentions(m), []ident.ID{ident.ID(f.other.ActorID)}) {
+		t.Fatalf("work log = %+v; want the removal naming the author", f.log())
+	}
+}
+
+func TestTreeRemoveByAuthorWakesNoOne(t *testing.T) {
+	f := newTreeFixture(t)
+	f.create()
+	if _, err := f.rq.TreeRemove(context.Background(), f.project, SessionWriter(f.ticket), "ACME-7"); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range f.log() {
+		if strings.Contains(m.Body, "was removed by") || len(intercom.Mentions(m)) > 0 {
+			t.Errorf("work log has %+v; want no word to the author", m)
+		}
+	}
+}
+
+func TestTreeApproveEndedAuthorNotCalledIn(t *testing.T) {
+	f := newTreeFixture(t)
+	f.otherWrites()
+	f.other.Phase = PhaseGone
+	if err := f.store.PutInstance(f.other); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.approveSeven(); err != nil {
+		t.Fatal(err)
+	}
+	want := fmt.Sprintf("Request ACME-7 is approved at version %d: plan its build.", f.treeRequest("ACME-7").Version)
+	m, ok := f.authorTold(want)
+	if !ok || len(intercom.Mentions(m)) > 0 {
+		t.Fatalf("work log = %+v; want %q naming no one", f.log(), want)
+	}
+	u, _ := f.units.Unit(f.unit.ID)
+	if isMember(f.store, u.Log, ident.ID(f.other.ActorID)) {
+		t.Error("the ended author was called in")
+	}
+}
+
+func TestTreeApproveTellsPersonAuthor(t *testing.T) {
+	f := newTreeFixture(t)
+	ctx := context.Background()
+	if _, err := f.rq.TreeCreate(ctx, f.project, f.alicePerson(), "ACME-7", "Seven", "Says hi"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.rq.TreePropose(ctx, f.project, f.alicePerson(), "ACME-7"); err != nil {
+		t.Fatal(err)
+	}
+	f.rq.recheck(ctx, f.project)
+	if _, err := f.approveSeven(); err != nil {
+		t.Fatal(err)
+	}
+	want := fmt.Sprintf("Request ACME-7 is approved at version %d: plan its build.", f.treeRequest("ACME-7").Version)
+	m, ok := f.authorTold(want)
+	if !ok || len(intercom.Mentions(m)) > 0 {
+		t.Fatalf("work log = %+v; want %q naming no one", f.log(), want)
 	}
 }

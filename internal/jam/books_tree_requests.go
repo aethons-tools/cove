@@ -474,7 +474,11 @@ func (s *BookRequests) TreeRemove(ctx context.Context, p Project, w BookWriter, 
 	if err != nil {
 		return books.TreeRequest{}, err
 	}
-	return s.changedTree(ctx, p, w, id, fmt.Sprintf("removed request %s: the books stay as they were", id))
+	rq, err := s.changedTree(ctx, p, w, id, fmt.Sprintf("removed request %s: the books stay as they were", id))
+	if err == nil && rq.Author != w.Name {
+		s.tellAuthor(p, w, rq, fmt.Sprintf("Request %s was removed by %s: its edits are gone.", id, w.Name))
+	}
+	return rq, err
 }
 
 // TreeSpec is item's spec on a project on the block model, a 404 when item
@@ -686,6 +690,7 @@ func (s *BookRequests) TreeApprove(ctx context.Context, p Project, w BookWriter,
 	if err != nil {
 		return rq, err
 	}
+	s.tellAuthor(p, w, rq, fmt.Sprintf("Request %s is approved at version %d: plan its build.", id, rq.Version))
 	// A spec whose unit is already done lands at once (decision 5).
 	s.landDoneUnit(ctx, p, rq)
 	return s.treeRequest(ctx, p, id)
