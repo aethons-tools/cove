@@ -267,7 +267,7 @@ function PlacementForm({ d, onSave }: { d: RoleDetail; onSave: (b: PlacementSave
             <ManagerBadge name={m} n={i + 1} registered={d.registeredManagers.includes(m)} />
             <ActionIcon size="sm" variant="subtle" color="gray" aria-label={`Move ${m} up`} disabled={i === 0} onClick={() => move(i, -1)}>↑</ActionIcon>
             <ActionIcon size="sm" variant="subtle" color="gray" aria-label={`Move ${m} down`} disabled={i === managers.length - 1} onClick={() => move(i, 1)}>↓</ActionIcon>
-            <ActionIcon size="sm" variant="subtle" color="gray" aria-label={`Remove ${m}`} onClick={() => setManagers(managers.filter((x) => x !== m))}><CloseIcon size={16} /></ActionIcon>
+            <ActionIcon size="sm" variant="subtle" color="gray" aria-label={`Remove ${m}`} onClick={() => setManagers(managers.filter((x) => x !== m))}><CloseIcon size={20} /></ActionIcon>
           </Group>
         ))}
         {left.length > 0 && (

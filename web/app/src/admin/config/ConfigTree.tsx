@@ -42,7 +42,7 @@ export function ConfigTree() {
       <Box key={n.path}>
         <Group gap={0} wrap="nowrap" pl={depth * 14}>
           {n.group
-            ? <ActionIcon variant="subtle" size="sm" color="gray" aria-label={`${expanded ? "Collapse" : "Expand"} ${n.label}`} aria-expanded={expanded} onClick={() => toggle(n.path)}>{expanded ? <UnfoldedIcon size={16} /> : <FoldedIcon size={16} />}</ActionIcon>
+            ? <ActionIcon variant="subtle" size="sm" color="gray" aria-label={`${expanded ? "Collapse" : "Expand"} ${n.label}`} aria-expanded={expanded} onClick={() => toggle(n.path)}>{expanded ? <UnfoldedIcon size={20} /> : <FoldedIcon size={20} />}</ActionIcon>
             : <Box w={22} />}
           <NavLink component={RouterLink} to={nodeHref(n.path)} end caseSensitive active={here} label={n.label} py={4}
             rightSection={n.badge > 0 ? <Badge size="sm" color={n.badgeRed ? "red" : "yellow"} aria-label={n.badgeTitle || `${n.badge}`}>{n.badge}</Badge> : null} />
