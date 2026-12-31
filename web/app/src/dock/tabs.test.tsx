@@ -25,7 +25,7 @@ vi.mock("../rail/parts", async () => {
   };
 });
 vi.mock("../session/parts", () => ({ ActivityPart: () => null, ThinkingPart: () => null, PreviewsPart: () => null, ArtifactsPart: () => null }));
-vi.mock("../work/parts", () => ({ ItemPart: () => null, BooksPart: () => null }));
+vi.mock("../work/parts", () => ({ ItemPart: () => null, BooksPart: () => null, LogPart: () => null, WorkDetailsPart: () => null }));
 vi.mock("../panes/BookPane", () => ({ BookPane: () => null }));
 
 const FULL = "chn_01m4bc9ffp1qfb6n7etm099k4k";
