@@ -37,7 +37,7 @@ const tokens: Record<string, string> = {
   "--mantine-primary-color-contrast": "var(--on-accent)",
   "--mantine-color-jam-text": "var(--accent-text)",
   "--mantine-color-jam-filled": "var(--accent)",
-  "--mantine-color-jam-filled-hover": "color-mix(in srgb, var(--accent) 85%, var(--on-accent))",
+  "--mantine-color-jam-filled-hover": "color-mix(in srgb, var(--accent) 85%, black)",
   "--mantine-color-jam-light": "var(--accent-soft)",
   "--mantine-color-jam-light-hover": "color-mix(in srgb, var(--accent) 8%, var(--accent-soft))",
   "--mantine-color-jam-light-color": "var(--accent-text)",

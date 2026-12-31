@@ -2,14 +2,13 @@
    Each token is light-dark(<light>, <dark>), resolved by color-scheme, which
    follows Mantine's data-mantine-color-scheme on <html>. */
 
-/* Also on an element that forces a scheme with the attribute. */
 :root {
   color-scheme: light dark;
 }
-[data-mantine-color-scheme="light"] {
+:root[data-mantine-color-scheme="light"] {
   color-scheme: light;
 }
-[data-mantine-color-scheme="dark"] {
+:root[data-mantine-color-scheme="dark"] {
   color-scheme: dark;
 }
 

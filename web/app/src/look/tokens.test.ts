@@ -15,12 +15,13 @@ function declarations(body: string): Map<string, Pair> {
   return out;
 }
 
-// rule is the body of the rule whose selector list includes selector.
+// rule is the bodies of the rules whose selector lists include selector.
 function rule(selector: string): string {
-  for (const m of css.matchAll(/([^{}]+)\{([^}]*)\}/g)) {
-    if (m[1]!.split(",").some((s) => s.replace(/\/\*[\s\S]*?\*\//g, "").trim() === selector)) return m[2]!;
-  }
-  throw new Error(`tokens.css has no rule for ${selector}`);
+  const bodies = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^}]*)\}/g)]
+    .filter((m) => m[1]!.split(",").some((s) => s.trim() === selector))
+    .map((m) => m[2]!);
+  if (!bodies.length) throw new Error(`tokens.css has no rule for ${selector}`);
+  return bodies.join("\n");
 }
 
 // luminance is a #rrggbb color's WCAG relative luminance.
