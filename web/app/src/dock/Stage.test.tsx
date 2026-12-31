@@ -7,6 +7,7 @@ import { LocalSelectionTransfer, PanelTransfer } from "dockview-react";
 import { Stage, StageProvider, useStage, type StageValue } from "./Stage";
 import { kindLayoutKey, LAYOUT_KEY, saveAt } from "./layout";
 import { PEEK } from "./open";
+import { FLOAT_DEFS } from "./kinds";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { theme } from "../theme";
@@ -191,6 +192,41 @@ describe("Stage", () => {
     act(() => stage.float("ticket", "jam/COV-3"));
     await userEvent.setup().click(within(tabOf("ticket:jam/COV-3")).getByRole("button", { name: "Close tab" }));
     expect(api().getPanel("ticket:jam/COV-3")).toBeUndefined();
+  });
+
+  it("keeps the saved tabs when a docked window's kind is gone, closing the window", async () => {
+    const first = mount();
+    await ready();
+    act(() => stage.open("work", "COV-1"));
+    act(() => api().getPanel("work:COV-1")!.api.updateParameters({ pinned: true }));
+    act(() => stage.float("district", "jam/intercom"));
+    act(() => api().getPanel("district:jam/intercom")!.api.moveTo({ group: api().getPanel("work:COV-1")!.group }));
+    await waitFor(() => expect(Object.keys(JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? "{}").layout?.panels ?? {})).toContain("district:jam/intercom"), { timeout: 2000 });
+    first.unmount();
+    // A later release drops the district kind, say.
+    const saved = JSON.parse(localStorage.getItem(LAYOUT_KEY)!);
+    saved.layout.panels["district:jam/intercom"].params.float = "gone";
+    localStorage.setItem(LAYOUT_KEY, JSON.stringify(saved));
+    mount();
+    await waitFor(() => expect(stage.api?.getPanel("work:COV-1")).toBeDefined());
+    expect(ids()).not.toContain("district:jam/intercom");
+  });
+
+  it("opens a window at its kind's size, and gives it close", async () => {
+    const was = FLOAT_DEFS.ticket;
+    FLOAT_DEFS.ticket = { ...was, size: { width: 560, height: 640 }, component: ({ close }) => <button onClick={close}>Done</button> };
+    try {
+      mount();
+      await ready();
+      act(() => stage.float("ticket", "jam/COV-3"));
+      act(() => stage.float("district", "jam/intercom"));
+      const sizes = (api().toJSON().floatingGroups ?? []).map((f) => [f.data?.views[0], f.position.width, f.position.height]);
+      expect(sizes).toEqual([["ticket:jam/COV-3", 560, 640], ["district:jam/intercom", 420, 520]]);
+      await userEvent.setup().click(within(api().getPanel("ticket:jam/COV-3")!.view.content.element).getByRole("button", { name: "Done" }));
+      expect(api().getPanel("ticket:jam/COV-3")).toBeUndefined();
+    } finally {
+      FLOAT_DEFS.ticket = was;
+    }
   });
 
   it("falls back to the map tab on a bad layout, and resets every saved layout", async () => {

@@ -47,7 +47,7 @@ function useStageView(v: StatusView): View {
 }
 
 // StatusRoot is a status part's root, with the status view's look.
-export const StatusRoot = ({ children }: { children: ReactNode }) => (
+const StatusRoot = ({ children }: { children: ReactNode }) => (
   <div className="status-view jam-look docked">{children}</div>
 );
 
@@ -158,8 +158,8 @@ function useClearOnClose(kind: "district" | "ticket", project: string, id: strin
   }, [api, kind, project, id, navigate]);
 }
 
-// Window is a floating window's body, as a FloatWindow's.
-export const Window = ({ children }: { children: ReactNode }) => <div className="win docked"><div className="body">{children}</div></div>;
+// FloatBody is a floating window's body, as a FloatWindow's.
+const FloatBody = ({ children }: { children: ReactNode }) => <div className="win docked"><div className="body">{children}</div></div>;
 
 // DistrictFloat is the district:<project>/<id> window. While it's open, the
 // map outlines the district.
@@ -193,7 +193,7 @@ export function DistrictView({ x, id }: { x: View; id: string }) {
   useEffect(() => set((s) => ({ drillId: id, ...(s.target ? {} : { target: { kind: "district", id } }) })), [set, id]);
   const d = x.districts.find((d) => d.id === id);
   if (!d) return <p className="dim pad">The map has no district {id}.</p>;
-  return <Window><DistrictBody d={d} tickets={x.tickets} onTicket={x.openTicket} /></Window>;
+  return <FloatBody><DistrictBody d={d} tickets={x.tickets} onTicket={x.openTicket} /></FloatBody>;
 }
 
 // TicketView is ticket id's card in view x, or an outside blocker's. A card
@@ -205,10 +205,10 @@ export function TicketView({ x, id }: { x: View; id: string }) {
   const b = t ? undefined : v.outside.find((b) => b.identifier === id);
   const kind = b ? "blocker" : "ticket";
   useEffect(() => set((s) => (s.target && s.target.kind !== "district" ? {} : { target: { kind, id } })), [set, kind, id]);
-  if (t) return <Window><TicketBody t={t} district={x.nameOf(t.district)} onAsk={x.ask} /></Window>;
+  if (t) return <FloatBody><TicketBody t={t} district={x.nameOf(t.district)} onAsk={x.ask} /></FloatBody>;
   if (b) {
     const blocks = x.tickets.filter((t) => t.blockers.some((bl) => bl.identifier === b.identifier));
-    return <Window><BlockerBody b={b} district={x.nameOf(b.district)} blocks={blocks} onTicket={x.openTicket} /></Window>;
+    return <FloatBody><BlockerBody b={b} district={x.nameOf(b.district)} blocks={blocks} onTicket={x.openTicket} /></FloatBody>;
   }
   return <p className="dim pad">{id} is no longer on the board.</p>;
 }

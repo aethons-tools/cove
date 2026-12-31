@@ -7,7 +7,7 @@ import {
   type IDockviewHeaderActionsProps, type IDockviewPanelHeaderProps, type IDockviewPanelProps, type SerializedDockview,
 } from "dockview-react";
 import { Inner } from "./Inner";
-import { FLOAT_DEFS, floatId, isFloatKind, isTabKind, KIND_DEFS, parseFloatId, parseTabId, tabId, type FloatKind, type TabKind } from "./kinds";
+import { FLOAT_DEFS, FLOAT_SIZE, floatId, isFloatKind, isTabKind, KIND_DEFS, parseFloatId, parseTabId, tabId, type FloatKind, type TabKind } from "./kinds";
 import { loadStage, resetLayout as forgetLayouts, restoreFrom, stageSaver } from "./layout";
 import { mainGroup, PEEK, pinnedAt, planOpen, planPeek, togglePin, type StageSnap } from "./open";
 import { StageContext, type How, type OpenOptions, type StageState, type StageValue } from "./context";
@@ -40,21 +40,27 @@ function snapshot(api: DockviewApi, recent: string[]): StageSnap {
   };
 }
 
-// holdsTabs is whether every panel of a saved stage layout is a tab, or a
-// floating window docked in a group with tabs, of a kind this release has,
+// holdsTabs is whether every panel of a saved stage layout is a tab of a
+// kind this release has, or a floating window docked in a group with tabs,
 // with a param: a layout with another (a kind renamed or removed since) is
-// refused, as one fromJSON refuses is.
+// refused, as one fromJSON refuses is. A floating window of a kind this
+// release lacks doesn't refuse it: restoring closes every floating window.
 export const holdsTabs = (layout: SerializedDockview) =>
   Object.values(layout.panels ?? {}).every((p) => {
     const params = p.params as Partial<TabParams & FloatParams> | undefined;
-    return (isTabKind(params?.kind) || isFloatKind(params?.float)) && typeof params?.param === "string" && params.param !== "";
+    return (isTabKind(params?.kind) || isFloatParams(params)) && typeof params?.param === "string" && params.param !== "";
   });
+
+// isFloatParams is whether a panel's params are a floating window's, of
+// any kind.
+const isFloatParams = (params: unknown) =>
+  typeof (params as Partial<FloatParams> | undefined)?.float === "string";
 
 // withoutFloats is the stage's layout without its floating groups of
 // floating windows alone: a route names each, and opens it again. One
 // docked in a group with tabs is saved, and closed when it's restored.
 export function withoutFloats(layout: SerializedDockview): SerializedDockview {
-  const gone = (layout.floatingGroups ?? []).filter((f) => f.data?.views.length && f.data.views.every((v) => parseFloatId(v)));
+  const gone = (layout.floatingGroups ?? []).filter((f) => f.data?.views.length && f.data.views.every((v) => isFloatParams(layout.panels?.[v]?.params)));
   if (gone.length === 0) return layout;
   const panels = { ...layout.panels };
   for (const f of gone) for (const v of f.data?.views ?? []) delete panels[v];
@@ -125,7 +131,7 @@ export function StageProvider({ home, children }: { home?: string; children: Rea
     const box = api.activeGroup?.api.boundingBox;
     api.addPanel({
       id, component: "float", title: FLOAT_DEFS[kind].title(param), params: { float: kind, param } satisfies FloatParams,
-      floating: { width: 420, height: 520, ...(box && box.width > 0 ? { x: box.left + 24, y: box.top + 24 } : {}) },
+      floating: { ...(FLOAT_DEFS[kind].size ?? FLOAT_SIZE), ...(box && box.width > 0 ? { x: box.left + 24, y: box.top + 24 } : {}) },
     });
   }, []);
 
@@ -137,7 +143,7 @@ export function StageProvider({ home, children }: { home?: string; children: Rea
     // A peek isn't saved, but an old layout may hold one; a floating window
     // docked with tabs is, and its route opens it again.
     api.getPanel(PEEK)?.api.close();
-    for (const p of api.panels.filter((p) => parseFloatId(p.id))) p.api.close();
+    for (const p of api.panels.filter((p) => isFloatParams(p.params))) p.api.close();
     ensureMap(api);
     // A restored layout keeps no order: each group's front tab counts as
     // active, then the active tab last.
@@ -216,10 +222,10 @@ function TabPanel({ params, api }: IDockviewPanelProps<TabParams>) {
 }
 
 // FloatPanel is a floating window's content: its float kind's component.
-function FloatPanel({ params }: IDockviewPanelProps<FloatParams>) {
+function FloatPanel({ params, api }: IDockviewPanelProps<FloatParams>) {
   if (!isFloatKind(params.float) || !params.param) return null;
   const C = FLOAT_DEFS[params.float].component;
-  return <C param={params.param} />;
+  return <C param={params.param} close={() => api.close()} />;
 }
 
 const components = { tab: TabPanel, float: FloatPanel };

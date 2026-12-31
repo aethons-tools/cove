@@ -205,8 +205,24 @@ describe("the map's floating windows", () => {
     mount();
     await ready();
     act(() => stage.float("ticket", "jam/COV-3"));
+    act(() => stage.float("ticket", "jam/COV-4"));
+    expect(api().activePanel?.id).toBe("ticket:jam/COV-4");
     act(() => stage.float("ticket", "jam/COV-3"));
-    expect(ids()).toEqual(["map:jam", "ticket:jam/COV-3"]);
+    expect(api().activePanel?.id).toBe("ticket:jam/COV-3");
+    expect(ids()).toEqual(["map:jam", "ticket:jam/COV-3", "ticket:jam/COV-4"]);
+  });
+
+  it("outlines a district while its window is open", async () => {
+    serve();
+    const user = userEvent.setup();
+    mount();
+    await ready();
+    await content("map:jam").findByRole("group", { name: "Jam map" });
+    const slab = () => content("map:jam").getByRole("button", { name: "Intercom & sessions" });
+    await user.click(slab());
+    await waitFor(() => expect(slab()).toHaveClass("sel"));
+    await user.click(tabOf("district:jam/intercom").getByRole("button", { name: "Close tab" }));
+    await waitFor(() => expect(slab()).not.toHaveClass("sel"));
   });
 });
 

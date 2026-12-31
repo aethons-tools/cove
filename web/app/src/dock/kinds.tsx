@@ -147,10 +147,24 @@ export const FLOAT_KINDS = ["district", "ticket"] as const;
 export type FloatKind = (typeof FLOAT_KINDS)[number];
 export const isFloatKind = (v: unknown): v is FloatKind => typeof v === "string" && (FLOAT_KINDS as readonly string[]).includes(v);
 
-// FloatProps are what a floating window's component gets: its param.
-export interface FloatProps { param: string }
+// FloatProps are what a floating window's component gets: its param, and
+// close, which closes it.
+export interface FloatProps {
+  param: string;
+  close(): void;
+}
 
-export const FLOAT_DEFS: Record<FloatKind, { title(param: string): string; component: ComponentType<FloatProps> }> = {
+// FloatDef is a float kind's: its title for a param, its component, and the
+// size it opens at (FLOAT_SIZE when it has none).
+export interface FloatDef {
+  title(param: string): string;
+  component: ComponentType<FloatProps>;
+  size?: { width: number; height: number };
+}
+
+export const FLOAT_SIZE = { width: 420, height: 520 };
+
+export const FLOAT_DEFS: Record<FloatKind, FloatDef> = {
   district: { title: (p) => p.slice(p.indexOf("/") + 1), component: DistrictFloat },
   ticket: { title: (p) => p.slice(p.indexOf("/") + 1), component: TicketFloat },
 };
