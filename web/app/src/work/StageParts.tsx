@@ -110,10 +110,11 @@ export function ItemFloat({ param: unitKey, close: closeFloat }: FloatProps) {
 // the pages the spec changes, or with no open spec to the pages the unit
 // names; while it's off, the tab's route keeps ?books=all. Open in Books
 // opens the page's book in a tab. A unit or a spec in the details opens
-// the book pane's own item dialog until the stage registers the floating
-// work item (COV-1178).
+// in the floating work item, over the stage.
 export function BooksPart({ param }: PartProps) {
   const { params, setParams } = useTab();
+  const stage = useStage();
+  const onItem = useCallback((key: string) => stage.float("item", key), [stage]);
   const q = useWork(param);
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
@@ -147,7 +148,7 @@ export function BooksPart({ param }: PartProps) {
     body = (
       <Suspense fallback={<Loader m="md" size="sm" />}>
         <BookPane key={Number(params.pick) || 0} project={u.project} spec={spec} page={at} book={at || spec ? undefined : ""}
-          affectedOnly={affectedOnly} details />
+          affectedOnly={affectedOnly} details onItem={onItem} />
       </Suspense>
     );
   }

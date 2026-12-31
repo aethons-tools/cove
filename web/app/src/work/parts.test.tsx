@@ -211,6 +211,23 @@ describe("a work tab's books part", () => {
     expect(titles(books("COV-1"))).toEqual(["Books"]);
   });
 
+  it("opens a unit from the details in the floating work item, which Escape closes, not the tab", async () => {
+    serve({ "COV-1": unit("COV-1", { spec: undefined, pages: [{ id: "p2", title: "Start", url: "" }] }) });
+    const user = userEvent.setup();
+    mount();
+    await openWork("COV-1");
+    const specs = await within(books("COV-1")).findByRole("list", { name: "Open specs" });
+    await user.click(within(specs).getByRole("button", { name: "COV-1" }));
+    await waitFor(() => expect(stage.api!.getPanel("item:COV-1")?.group.api.location.type).toBe("floating"));
+    const w = within(panel("item:COV-1"));
+    await user.click(await w.findByRole("banner", { name: "Unit of work" }));
+    // The only work item dialog is the stage's float's, not the book pane's own.
+    expect(screen.getAllByRole("dialog", { name: "COV-1" }).every((d) => d.contains(panel("item:COV-1")) || panel("item:COV-1").contains(d))).toBe(true);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(stage.api!.getPanel("item:COV-1")).toBeUndefined());
+    expect(stage.api!.getPanel("work:COV-1")).toBeDefined();
+  });
+
   it("says so for a spec that changes no page", async () => {
     const view = structuredClone(treeView);
     view.requests[0]!.changes = [];

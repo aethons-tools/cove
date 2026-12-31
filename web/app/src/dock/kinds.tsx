@@ -4,6 +4,7 @@ import { booksPath, conversationPath, sessionPath, statusPath, workPath } from "
 import { ConversationPart, SessionStatusPart } from "../rail/parts";
 import { ActivityPart, ArtifactsPart, PreviewsPart, ThinkingPart } from "../session/parts";
 import { BooksPart, ItemPart } from "../work/parts";
+import { itemFloat } from "../work/float";
 import { DetailsPart, PagePart, TocPart } from "../books/parts";
 import { AgentChatsPart, DistrictFloat, MapMenu, MapPart, StatusListsPart, TicketFloat } from "../status/parts";
 
@@ -143,7 +144,7 @@ export const KIND_DEFS: Record<TabKind, KindDef> = {
 // from its own folder's parts.tsx. The stage saves none: a route names
 // each, and opens it again.
 
-export const FLOAT_KINDS = ["district", "ticket"] as const;
+export const FLOAT_KINDS = ["district", "ticket", "item"] as const;
 export type FloatKind = (typeof FLOAT_KINDS)[number];
 export const isFloatKind = (v: unknown): v is FloatKind => typeof v === "string" && (FLOAT_KINDS as readonly string[]).includes(v);
 
@@ -167,6 +168,7 @@ export const FLOAT_SIZE = { width: 420, height: 520 };
 export const FLOAT_DEFS: Record<FloatKind, FloatDef> = {
   district: { title: (p) => p.slice(p.indexOf("/") + 1), component: DistrictFloat },
   ticket: { title: (p) => p.slice(p.indexOf("/") + 1), component: TicketFloat },
+  item: { title: itemFloat.title, component: itemFloat.Float, size: itemFloat.size },
 };
 
 // floatId is the id of the floating window float for param; parseFloatId

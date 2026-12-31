@@ -27,8 +27,8 @@ import "../books/books.css";
 // spec (the version shown, ?v=), and hash are the place shown, the pane
 // keeps none itself, and its links to the project's Books routes call go
 // (with replace for its own rewrite of a route to the page's).
-// With go, onItem opens a unit or a spec from the details, in place of the
-// floating work item dialog.
+// onItem, when given, opens a unit or a spec from the details, in place of
+// the floating work item dialog.
 export type BookPaneProps = {
   project: string;
   book?: string;
@@ -110,9 +110,9 @@ function Pane({ project, affectedOnly, details, part, onItem, placed, held }: Bo
   return (
     <>
       <TreeView key={project} project={project} view={q.data} details={details} affectedOnly={affectedOnly} part={part}
-        onItem={held ? onItem : board ? undefined : setItem} split={held ? "book-tab" : details ? "book-details" : "book-pane"}
+        onItem={onItem ?? (held || board ? undefined : setItem)} split={held ? "book-tab" : details ? "book-details" : "book-pane"}
         bar={placed && <Anchor component={Link} to={placed} size="xs" ml="auto">Open in Books</Anchor>} />
-      {details && !board && !held && item && <ItemDialog project={project} view={q.data} item={item} onClose={() => setItem(undefined)} />}
+      {details && !board && !held && !onItem && item && <ItemDialog project={project} view={q.data} item={item} onClose={() => setItem(undefined)} />}
     </>
   );
 }
