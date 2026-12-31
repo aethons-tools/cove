@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, waitFor, within } from "@testing-library/react";
 import { MantineProvider } from "@mantine/core";
 import { useEffect } from "react";
 import { http, HttpResponse } from "msw";
@@ -15,11 +15,15 @@ import { DockRoute } from "./DockRoute";
 import { Stage, StageProvider, useStage, type StageValue } from "./Stage";
 
 // A stage tab's title and its key: these tests are the tab's header's and
-// the address's, so the parts are placeholders.
-vi.mock("../rail/parts", () => ({
-  ConversationPart: ({ param }: { param: string }) => <div>Conversation · {param}</div>,
-  SessionStatusPart: () => null,
-}));
+// the address's, so the parts are placeholders. The conversation's reads
+// the conversation, as the real one does.
+vi.mock("../rail/parts", async () => {
+  const { useConversation } = await import("../conversation/useConversation");
+  return {
+    ConversationPart: ({ param }: { param: string }) => { useConversation(param); return <div>Conversation · {param}</div>; },
+    SessionStatusPart: () => null,
+  };
+});
 vi.mock("../session/parts", () => ({ ActivityPart: () => null, ThinkingPart: () => null, PreviewsPart: () => null, ArtifactsPart: () => null }));
 vi.mock("../work/parts", () => ({ ItemPart: () => null, BooksPart: () => null }));
 vi.mock("../panes/BookPane", () => ({ BookPane: () => null }));
@@ -94,6 +98,8 @@ describe("a stage tab's title", () => {
     expect(title(`conversation:${FULL}`)).toBe(FULL);
     await waitFor(() => expect(title(`conversation:${FULL}`)).toBe("ops"));
     expect(within(api().getPanel(`conversation:${FULL}`)!.view.tab.element).getByText("ops")).toBeInTheDocument();
+    // The header and the conversation share one request.
+    expect(conversations).toEqual([FULL]);
   });
 
   it("is the session's name", async () => {
@@ -153,6 +159,36 @@ describe("a stage tab's key", () => {
     await act(() => router.navigate("/app/user/s/ses_aa0003"));
     await waitFor(() => expect(api().activePanel?.id).toBe(`session:${head.id}`));
     expect(ids()).toEqual(["map:jam", `session:${head.id}`]);
+  });
+
+  it("is the short id as written in a layout saved before: a short id's link focuses that tab", async () => {
+    const router = mount();
+    await ready();
+    act(() => stage.open("conversation", "chn_aa0042"));
+    act(() => api().getPanel("conversation:chn_aa0042")!.api.updateParameters({ pinned: true }));
+    act(() => stage.open("work", "COV-1"));
+    await waitFor(() => expect(where).toBe("/app/user/work/COV-1"));
+    await act(() => router.navigate("/app/user/c/chn_aa0042"));
+    await waitFor(() => expect(api().activePanel?.id).toBe("conversation:chn_aa0042"));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(ids()).toEqual(["conversation:chn_aa0042", "map:jam", "work:COV-1"]);
+    expect(where).toBe("/app/user/c/chn_aa0042");
+  });
+
+  it("is the short id as written in a layout saved before, on a reload too", async () => {
+    mount();
+    await ready();
+    act(() => stage.open("session", "ses_aa0003"));
+    act(() => stage.open("work", "COV-1"));
+    await waitFor(() => expect(where).toBe("/app/user/work/COV-1"));
+    // The layout as saved, drawn again at the session's short-id route.
+    await new Promise((r) => setTimeout(r, 600));
+    cleanup();
+    mount("/app/user/s/ses_aa0003");
+    await ready();
+    await waitFor(() => expect(api().activePanel?.id).toBe("session:ses_aa0003"));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(ids()).toEqual(["map:jam", "session:ses_aa0003", "work:COV-1"]);
   });
 
   it("is the short id as written when it doesn't resolve", async () => {

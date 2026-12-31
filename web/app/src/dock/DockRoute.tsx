@@ -169,6 +169,13 @@ function useFullId(ref: StageRef | null): FullId {
   };
 }
 
+// writtenRef is the ref a location names by a short id, as written, when
+// the stage holds a tab of it (one a layout saved before the stage keyed
+// tabs by full id may hold), which the location brings forward; else ref.
+export function writtenRef(api: Pick<DockviewApi, "getPanel">, named: StageRef | null, ref: StageRef | null): StageRef | null {
+  return named?.param && named.param !== ref?.param && api.getPanel(tabId(named.kind, named.param)) ? named : ref;
+}
+
 // openRef opens the location's ref on the stage: its tab (the map tab, of
 // home when there's none, for /app/user/; the board's channel's for a
 // board), with the location in its params, and its floating windows.
@@ -222,13 +229,14 @@ export function DockRoute({ home, epoch = 0 }: { home?: string; epoch?: number }
   const ours = useRef<string | null>(null);
   const now = useRef(here);
   useEffect(() => { now.current = here; }, [here]);
-  const latest = useRef({ stage, ref, home, channel });
-  useEffect(() => { latest.current = { stage, ref, home, channel }; });
+  const latest = useRef({ stage, named, ref, home, channel });
+  useEffect(() => { latest.current = { stage, named, ref, home, channel }; });
   useEffect(() => {
     if (isWorkList(pathname)) void navigate(APP + search + hash, { replace: true });
   }, [pathname, search, hash, navigate]);
   useEffect(() => {
-    const { stage, ref, home, channel } = latest.current;
+    const { stage, home, channel } = latest.current;
+    const ref = api && writtenRef(api, latest.current.named, latest.current.ref);
     if (!api || !ref || isWorkList(pathname)) return;
     if (ours.current === here) return;
     ours.current = null;
@@ -245,10 +253,11 @@ export function DockRoute({ home, epoch = 0 }: { home?: string; epoch?: number }
         const params = p.params as TabParams | undefined;
         if (!params || !isTabKind(params.kind) || params.peek) return;
         const u = new URL(now.current, "http://x");
-        const at = fullRef(tabAt({ pathname: u.pathname, search: u.search, hash: u.hash }), cachedFullId(client));
+        const written = tabAt({ pathname: u.pathname, search: u.search, hash: u.hash });
+        const at = fullRef(written, cachedFullId(client));
         // Under a page the stage doesn't hold, the stage is hidden: the
         // address is the page's.
-        if (!at || namesTab(at, params)) return;
+        if (!at || namesTab(at, params) || (written && namesTab(written, params))) return;
         const to = tabRoute(tabRef(params));
         ours.current = to;
         void navigate(to, { replace: true });
