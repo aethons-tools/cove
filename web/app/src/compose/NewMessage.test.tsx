@@ -3,7 +3,7 @@ import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { server } from "../test/server";
-import { boot, renderApp } from "../test/render";
+import { boot, openRail, renderApp } from "../test/render";
 import type { Conversation, RecipientsResponse } from "../api/types";
 
 const recipients: RecipientsResponse = { options: [
@@ -29,7 +29,9 @@ describe("New message", () => {
       http.get("/app/user/api/conversations/chn_new/presence", () => HttpResponse.json({ sessions: [] })),
       http.post("/app/user/api/conversations/chn_new/read", () => new HttpResponse(null, { status: 204 })),
     );
+    const user = userEvent.setup();
     renderApp(boot);
+    await openRail(user);
     await userEvent.click(await screen.findByRole("button", { name: "New message" }));
     await userEvent.type(await screen.findByPlaceholderText("Search people, agents, work, rooms…"), "bo");
     expect(screen.queryByText("eng")).toBeNull();
@@ -51,7 +53,9 @@ describe("New message", () => {
         return HttpResponse.json({ error: "stop here", code: "internal" }, { status: 500 });
       }),
     );
+    const user = userEvent.setup();
     renderApp(boot);
+    await openRail(user);
     await userEvent.click(await screen.findByRole("button", { name: "New message" }));
     await userEvent.click(await screen.findByRole("checkbox", { name: "Add bob to a group DM" }));
     await userEvent.click(screen.getByRole("checkbox", { name: "Add carol to a group DM" }));
@@ -69,7 +73,9 @@ describe("New message", () => {
       http.get("/app/user/api/rail", () => HttpResponse.json({ unreadTotal: 0, me: [], work: [], agents: [], history: [] })),
       http.get("/app/user/api/recipients", () => HttpResponse.json(recipients)),
     );
+    const user = userEvent.setup();
     const { router } = renderApp(boot);
+    await openRail(user);
     await userEvent.click(await screen.findByRole("button", { name: "New message" }));
     await userEvent.click(await screen.findByRole("button", { name: "Log of COV-1" }));
     expect(router.state.location.search).toContain("to=chn_cov1");
@@ -82,7 +88,9 @@ describe("New message", () => {
       http.get("/app/user/api/rail", () => HttpResponse.json({ unreadTotal: 0, me: [], work: [], agents: [], history: [] })),
       http.get("/app/user/api/recipients", () => HttpResponse.json(recipients)),
     );
+    const user = userEvent.setup();
     const { router } = renderApp(boot);
+    await openRail(user);
     await userEvent.click(await screen.findByRole("button", { name: "New message" }));
     await userEvent.click(await screen.findByRole("button", { name: "Worker of COV-2" }));
     expect(router.state.location.search).toContain(`to=${encodeURIComponent("worker:COV-2")}`);

@@ -3,7 +3,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { server } from "../test/server";
-import { boot, renderApp } from "../test/render";
+import { boot, openRail, renderApp } from "../test/render";
 import { card } from "../test/card";
 import type { AgentItem, ChannelRow, Conversation, RailResponse } from "../api/types";
 
@@ -36,7 +36,9 @@ describe("Comms", () => {
 
   it("leaves the work logs out of the rail", async () => {
     serve(conv());
+    const user = userEvent.setup();
     renderApp(boot, "/app/user/");
+    await openRail(user);
     const me = await screen.findByRole("list", { name: "Me" });
     expect(within(me).getByText("ops")).toBeInTheDocument();
     expect(within(me).queryByText("ACME-42")).toBeNull();

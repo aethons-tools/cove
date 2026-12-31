@@ -98,13 +98,14 @@ describe("the wide shell", () => {
 });
 
 describe("the narrow shell", () => {
-  it("keeps the routed page and the rail as the navbar, without Reset layout", async () => {
+  it("keeps the routed page, with ☰ and no navbar, without Reset layout", async () => {
     screenIs(false);
     const user = userEvent.setup();
     renderApp(boot, "/app/user/");
-    expect(await screen.findByText("Pick a conversation.")).toBeInTheDocument();
+    expect(await screen.findByText("Open a conversation, a book, or a work item from ☰.")).toBeInTheDocument();
     expect(document.querySelector(".jam-dock")).toBeNull();
-    expect(document.querySelector(".mantine-AppShell-navbar")).not.toBeNull();
+    expect(document.querySelector(".mantine-AppShell-navbar")).toBeNull();
+    expect(screen.getByRole("button", { name: "Lists" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Account" }));
     await screen.findByRole("menuitem", { name: "Sounds…" });
     expect(screen.queryByRole("menuitem", { name: "Reset layout" })).toBeNull();

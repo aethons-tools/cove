@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { server } from "./test/server";
-import { boot, renderApp } from "./test/render";
+import userEvent from "@testing-library/user-event";
+import { boot, openRail, renderApp } from "./test/render";
 import type { ChannelRow, RailResponse } from "./api/types";
 import { card } from "./test/card";
 
@@ -22,7 +23,9 @@ const rail: RailResponse = {
 describe("the app shell", () => {
   it("shows the brand, the user and the rail's Me and Agents, without Work", async () => {
     server.use(http.get("/app/user/api/rail", () => HttpResponse.json(rail)));
+    const user = userEvent.setup();
     renderApp(boot);
+    await openRail(user);
     expect(screen.getByText("Acme Jam")).toBeInTheDocument();
     const me = await screen.findByRole("list", { name: "Me" });
     expect(within(me).getByRole("link", { name: /eng/ })).toHaveAttribute("href", "/app/user/c/chn_b");
@@ -50,7 +53,9 @@ describe("the app shell", () => {
         return new HttpResponse(null, { status: 204 });
       }),
     );
+    const user = userEvent.setup();
     renderApp(boot);
+    await openRail(user);
     const section = await screen.findByRole("list", { name: "Me" });
     const hrefs = () => within(section).getAllByRole("link").map((a) => a.getAttribute("href"));
     fireEvent.keyDown(within(within(section).getByRole("link", { name: /eng/ }).closest("li")!).getByRole("button", { name: "Reorder" }), { key: "ArrowUp" });
@@ -62,13 +67,17 @@ describe("the app shell", () => {
 
   it("shows an empty state for a member with no channels", async () => {
     server.use(http.get("/app/user/api/rail", () => HttpResponse.json({ me: [], work: [], agents: [], history: [], unreadTotal: 0 })));
+    const user = userEvent.setup();
     renderApp(boot);
+    await openRail(user);
     expect(await screen.findByText(/No conversations yet/)).toBeInTheDocument();
   });
 
   it("asks to sign in again when the sign-in has expired", async () => {
     server.use(http.get("/app/user/api/rail", () => new HttpResponse("<html/>", { status: 403, headers: { "Content-Type": "text/html" } })));
+    const user = userEvent.setup();
     renderApp(boot);
+    await openRail(user);
     expect(await screen.findByText("Your sign-in has expired.")).toBeInTheDocument();
     // Back through the gate at the same page: it sends a login redirect with
     // return_to, or its own "Sign in again" (via logout) when only one token expired.

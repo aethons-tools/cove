@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import type { ChannelRow, RailResponse, ScopeRequest, ScopeResponse } from "../api/types";
 import { server } from "../test/server";
-import { boot, renderApp } from "../test/render";
+import { boot, openRail, renderApp } from "../test/render";
 import { setLiveSource } from "../live/useLiveEvents";
 
 const row = (id: string, label: string, project: string, over: Partial<ChannelRow> = {}): ChannelRow => ({
@@ -52,6 +52,7 @@ describe("the scope picker", () => {
     const { puts } = serve(rail(), scope());
     const user = userEvent.setup();
     renderApp(boot);
+    await openRail(user);
     await user.click(await picker("All projects"));
     const list = await screen.findByRole("group", { name: "Scope" });
     await user.click(within(list).getByRole("checkbox", { name: "jam" }));
@@ -79,6 +80,7 @@ describe("the scope picker", () => {
     const { puts } = serve(rail(), scope(), 500);
     const user = userEvent.setup();
     renderApp(boot);
+    await openRail(user);
     await user.click(await picker("All projects"));
     await user.click(within(await screen.findByRole("group", { name: "Scope" })).getByRole("checkbox", { name: "Common" }));
     expect(await screen.findByText(/Couldn't save your scope: the store is down/)).toBeInTheDocument();
@@ -92,7 +94,9 @@ describe("the scope picker", () => {
     let emit: (e: string, d: string) => void = () => {};
     setLiveSource((on) => { emit = on; return () => {}; });
     const { set } = serve(rail(), scope());
+    const user = userEvent.setup();
     renderApp(boot);
+    await openRail(user);
     await picker("All projects");
     set(scope({ hidden: ["cove", "jam"] }));
     emit("changed", "");
@@ -125,6 +129,7 @@ describe("the rail in a scope", () => {
     serve(rail(), scope({ common: false, hidden: ["cove", "jam"] }));
     const user = userEvent.setup();
     renderApp(boot);
+    await openRail(user);
     expect(await screen.findByText(/Nothing in your scope/)).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "Me" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Choose projects" }));
@@ -133,7 +138,9 @@ describe("the rail in a scope", () => {
 
   it("says Nothing in your scope though the History has rows", async () => {
     serve(rail({ history: [row("chn_old", "old-room", "jam")] }), scope({ common: false, hidden: ["cove", "jam"] }));
+    const user = userEvent.setup();
     renderApp(boot);
+    await openRail(user);
     expect(await screen.findByText(/Nothing in your scope/)).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "Me" })).toBeNull();
   });
@@ -146,7 +153,9 @@ describe("the rail in a scope", () => {
       await loaded;
       return HttpResponse.json(scope({ hidden: ["jam"] }));
     }));
+    const user = userEvent.setup();
     renderApp(boot);
+    await openRail(user);
     expect(await screen.findByRole("button", { name: "New message" })).toBeInTheDocument();
     await new Promise((r) => setTimeout(r, 100));
     expect(screen.queryByText("jam-room")).toBeNull();
@@ -157,14 +166,18 @@ describe("the rail in a scope", () => {
 
   it("still says No conversations yet with no rows at all", async () => {
     serve(rail({ me: [] }), scope({ common: false }));
+    const user = userEvent.setup();
     renderApp(boot);
+    await openRail(user);
     expect(await screen.findByText(/No conversations yet/)).toBeInTheDocument();
     expect(screen.queryByText(/Nothing in your scope/)).toBeNull();
   });
 
   it("doesn't filter the History", async () => {
     serve(rail({ me: [], history: [row("chn_old", "old-room", "jam")] }), scope({ hidden: ["jam"] }));
+    const user = userEvent.setup();
     renderApp(boot);
+    await openRail(user);
     expect(await screen.findByRole("button", { name: /History/ })).toBeInTheDocument();
     expect(screen.queryByText(/Nothing in your scope/)).toBeNull();
   });

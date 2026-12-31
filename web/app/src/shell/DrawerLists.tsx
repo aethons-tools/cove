@@ -1,0 +1,51 @@
+import { Tabs } from "@mantine/core";
+import { useMemo } from "react";
+import { useNavigate } from "react-router";
+import { FlyoutLists, LISTS, useListDots, type FlyoutList, type Opener } from "../dock/Flyout";
+import type { TabKind } from "../dock/kinds";
+import { booksPath, conversationPath, sessionPath, statusPath, workPath } from "../paths";
+import { useTreeProjects } from "../work/tree/WorkTab";
+
+// routeOf is the route of kind's param, as the stage's tab kinds have it
+// (dock/kinds.tsx, which brings every area's parts with it).
+const routeOf: Record<TabKind, (param: string) => string> = {
+  map: statusPath,
+  conversation: (p) => conversationPath(p),
+  session: (p) => sessionPath(p),
+  book: (p) => { const i = p.indexOf("/"); return i < 0 ? booksPath(p) : booksPath(p.slice(0, i), p.slice(i + 1) || undefined); },
+  work: workPath,
+};
+
+// DrawerLists are the drawer's three lists, as tabs, each with its
+// needs-you dot. Whatever a list opens, it opens at its route, and
+// onOpened closes the drawer.
+export default function DrawerLists({ list, setList, onOpened }: {
+  list: FlyoutList; setList: (l: FlyoutList) => void; onOpened: () => void;
+}) {
+  const navigate = useNavigate();
+  const projects = useTreeProjects();
+  const dots = useListDots(projects);
+  const opener = useMemo<Opener>(() => {
+    const go = (kind: TabKind, param: string) => {
+      void navigate(routeOf[kind](param));
+      onOpened();
+    };
+    return { peek: go, tab: go, once: true };
+  }, [navigate, onOpened]);
+  return (
+    <Tabs value={list} onChange={(v) => v && setList(v as FlyoutList)} keepMounted={false}
+      style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+      <Tabs.List grow>
+        {LISTS.map(({ list: l, label }) => (
+          <Tabs.Tab key={l} value={l}
+            rightSection={dots[l] ? <span className="rail-needs" role="img" title="Needs you" aria-label="Needs you">●</span> : undefined}>
+            {label}
+          </Tabs.Tab>
+        ))}
+      </Tabs.List>
+      <Tabs.Panel value={list} style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column" }}>
+        <FlyoutLists list={list} projects={projects} opener={opener} />
+      </Tabs.Panel>
+    </Tabs>
+  );
+}

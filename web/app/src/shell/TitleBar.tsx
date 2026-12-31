@@ -34,7 +34,8 @@ export type TitleBarProps = {
   initial: string;
   roles: string;
   menu: ReactNode; // the principal menu's items
-  start?: ReactNode; // before the brand (a narrow screen's navbar toggle)
+  start?: ReactNode; // before the brand (a narrow screen's ☰)
+  home?: string; // the brand links here, a client-side link under mount
   search?: ReactNode; // before the theme toggle
   scope?: ReactNode; // after the brand (the user area's scope picker)
   manual?: boolean; // the ? button: the Jam serves the manual at /app/manual/
@@ -42,14 +43,16 @@ export type TitleBarProps = {
 
 // TitleBar is both areas' header: brand, scope picker, tabs, theme toggle,
 // manual link, principal menu.
-export function TitleBar({ brand, tabs, mount, current, name, initial, roles, menu, start, search, scope, manual }: TitleBarProps) {
+export function TitleBar({ brand, tabs, mount, current, name, initial, roles, menu, start, home, search, scope, manual }: TitleBarProps) {
   const { colorScheme, setColorScheme } = useMantineColorScheme();
   const next = colorScheme === "dark" ? "light" : colorScheme === "light" ? "auto" : "dark";
   return (
     <Group h="100%" px="md" justify="space-between" wrap="nowrap">
       <Group gap="lg" wrap="nowrap">
         {start}
-        <Text fw={600}>{brand}</Text>
+        {home
+          ? <Anchor component={Link} to={home} fw={600} c="inherit" underline="never">{brand}</Anchor>
+          : <Text fw={600}>{brand}</Text>}
         {scope}
         <Group gap="xs" component="nav" aria-label="Tabs" wrap="nowrap">
           {tabs.map((t) => {
@@ -141,14 +144,27 @@ export interface DockBar {
   reset(): void;
 }
 
+// MEMBER_TABS are the member tabs, which a narrow screen's title bar leaves
+// out: its ☰ opens the drawer instead (the architecture book's stage page,
+// Narrow screens).
+const MEMBER_TABS = new Set(["map", "books", "work", "comms"]);
+
+// DrawerToggle is a narrow screen's drawer, as the title bar's ☰ toggles it.
+export interface DrawerToggle {
+  opened: boolean;
+  toggle(): void;
+}
+
 // UserTitleBar is the user area's: it has the scope picker, and its menu has this device's Notifications
 // and Sounds, and Sign out unsubscribes the device from push first. Its
 // Map and Books tabs follow the scope: a picker change moves them at once,
 // and with more than one of the member's projects in scope a menu on each
 // opens another. Work carries a dot while a row of the work tree in scope
 // needs the viewer, Comms while a conversation of the rail's Me in scope
-// does (member-tabs.md, The tabs); work logs are Work's.
-export function UserTitleBar({ boot, dock }: { boot: Bootstrap; dock?: DockBar }) {
+// does (member-tabs.md, The tabs); work logs are Work's. With drawer,
+// on a narrow screen, ☰ takes the member tabs' place, carrying either dot,
+// and the brand opens the user area.
+export function UserTitleBar({ boot, dock, drawer }: { boot: Bootstrap; dock?: DockBar; drawer?: DrawerToggle }) {
   const { pathname } = useLocation();
   const { channel } = useParams();
   const { data: scope } = useScope();
@@ -159,7 +175,7 @@ export function UserTitleBar({ boot, dock }: { boot: Bootstrap; dock?: DockBar }
   const workDot = useWorkNeedsYou(theirs);
   const commsDot = !!rail && scoped(rail, scope).me.some((r) => r.needsYou && r.kind !== "work");
   // Map and Books open the same project.
-  const tabs = boot.tabs.map((t): BarTab => {
+  const tabs = boot.tabs.filter((t) => !drawer || !MEMBER_TABS.has(t.key)).map((t): BarTab => {
     const at = t.key === "map" ? statusPath : t.key === "books" ? booksPath : undefined;
     if (at) {
       return {
@@ -195,7 +211,15 @@ export function UserTitleBar({ boot, dock }: { boot: Bootstrap; dock?: DockBar }
   };
   return (
     <>
-      <TitleBar brand={boot.brand} tabs={tabs} mount={APP} current={dock?.current ?? currentTab(pathname)} name={boot.user.name} initial={boot.user.initial} roles={boot.roles} manual={boot.manual} scope={<ScopePicker />} menu={
+      <TitleBar brand={boot.brand} tabs={tabs} mount={APP} home={drawer ? APP : undefined} start={drawer && (
+        <ActionIcon variant="subtle" color="gray" aria-label="Lists" aria-expanded={drawer.opened} onClick={drawer.toggle} style={{ position: "relative", overflow: "visible" }}>
+          <span aria-hidden>☰</span>
+          {(workDot || commsDot) && (
+            <span role="img" aria-label="Needs you" title="Needs you"
+              style={{ position: "absolute", top: 2, right: 2, width: 8, height: 8, borderRadius: 4, background: "var(--mantine-color-orange-6)" }} />
+          )}
+        </ActionIcon>
+      )} current={dock?.current ?? currentTab(pathname)} name={boot.user.name} initial={boot.user.initial} roles={boot.roles} manual={boot.manual} scope={<ScopePicker />} menu={
         <>
           <PushToggle push={push} />
           <Menu.Item onClick={soundsDialog.open}>Sounds…</Menu.Item>

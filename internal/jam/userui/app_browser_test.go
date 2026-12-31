@@ -97,16 +97,20 @@ func TestBrowserAppShowsRail(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	var problems pageProblems
-	rail := chromedp.CSS(`a[href="/app/user/c/` + engID + `"]`)
+	// The rail links a conversation by its short id.
+	rail := chromedp.CSS(`[role="dialog"][aria-label="Lists"] a[href^="/app/user/c/"]`)
 	var label string
 	err := chromedp.Do(ctx,
 		problems.watch(ctx),
 		call(cdplog.Enable, cdp.Empty{}),
 		call(runtime.Enable, cdp.Empty{}),
+		chromedp.EmulateViewport(800, 900),
 		chromedp.Navigate(srv.URL+"/app/user/c/"+engID),
+		chromedp.WaitVisible(chromedp.CSS(`h2`)), // the conversation opened from the deep link
+		// A narrow screen's ☰ opens the rail, in the drawer's Conversations.
+		chromedp.Click(chromedp.CSS(`button[aria-label="Lists"]`)),
 		chromedp.WaitVisible(rail),
 		into(&label, chromedp.Text(rail)),
-		chromedp.WaitVisible(chromedp.CSS(`h2`)), // the conversation opened from the deep link
 	)
 	if err != nil {
 		t.Fatal(err)
