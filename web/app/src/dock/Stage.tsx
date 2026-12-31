@@ -1,15 +1,16 @@
 import "dockview-react/dist/styles/dockview.css";
 import "./dock.css";
 import { ActionIcon, Button, Tooltip } from "@mantine/core";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   DockviewReact, getPanelData, type AddPanelOptions, type DockviewApi, type DockviewReadyEvent,
   type IDockviewHeaderActionsProps, type IDockviewPanelHeaderProps, type IDockviewPanelProps, type SerializedDockview,
 } from "dockview-react";
 import { Inner } from "./Inner";
-import { isTabKind, KIND_DEFS, parseTabId, tabId, type TabKind } from "./kinds";
+import { FLOAT_DEFS, FLOAT_SIZE, floatId, isFloatKind, isTabKind, KIND_DEFS, parseFloatId, parseTabId, tabId, type FloatKind, type TabKind } from "./kinds";
 import { loadStage, resetLayout as forgetLayouts, restoreFrom, stageSaver } from "./layout";
 import { mainGroup, PEEK, pinnedAt, planOpen, planPeek, togglePin, type StageSnap } from "./open";
+import { StageContext, type How, type OpenOptions, type StageState, type StageValue } from "./context";
 import { TabContext, type TabParams } from "./tab";
 
 // The stage (the architecture book's stage page, The stage): the user area's
@@ -17,42 +18,20 @@ import { TabContext, type TabParams } from "./tab";
 // content an inner dock of its parts (Inner.tsx). StageProvider holds it,
 // Stage draws it, and useStage opens its tabs and its peek.
 
-export type How = "tab" | "peek";
-
-export interface OpenOptions {
-  // session is whether a conversation has a session (its peek's parts).
-  session?: boolean;
-}
-
-export interface StageValue {
-  // open opens kind's param in a tab or the peek (open.ts has the rules).
-  open(kind: TabKind, param: string, how?: How, opts?: OpenOptions): void;
-  // closePeek closes the peek, if there is one.
-  closePeek(): void;
-  // resetLayout forgets the saved layouts and lays out the default.
-  resetLayout(): void;
-  api: DockviewApi | null;
-}
-
-interface StageState extends StageValue {
-  attach(api: DockviewApi): () => void;
-}
-
-const StageContext = createContext<StageState | null>(null);
-
-export function useStage(): StageValue {
-  const s = useContext(StageContext);
-  if (!s) throw new Error("useStage outside StageProvider");
-  return s;
-}
+export { useStage, type How, type OpenOptions, type StageValue } from "./context";
 
 const paramsOf = (api: DockviewApi, id: string) => api.getPanel(id)?.params as TabParams | undefined;
 
-// snapshot is the stage as open.ts's rules see it.
+// FloatParams are a floating window's dockview params: its float kind and
+// param.
+interface FloatParams { float: FloatKind; param: string }
+
+// snapshot is the stage as open.ts's rules see it: its tabs, without the
+// peek or the floating windows.
 function snapshot(api: DockviewApi, recent: string[]): StageSnap {
   const peek = paramsOf(api, PEEK);
   return {
-    tabs: api.panels.filter((p) => p.id !== PEEK).map((p) => ({
+    tabs: api.panels.filter((p) => p.id !== PEEK && !parseFloatId(p.id)).map((p) => ({
       id: p.id, pinned: !!(p.params as TabParams | undefined)?.pinned, group: p.group.id, index: p.group.panels.indexOf(p),
     })),
     groups: api.groups.map((g) => ({ id: g.id, grid: g.api.location.type === "grid", area: g.width * g.height })),
@@ -62,13 +41,33 @@ function snapshot(api: DockviewApi, recent: string[]): StageSnap {
 }
 
 // holdsTabs is whether every panel of a saved stage layout is a tab of a
-// kind this release has, with a param: a layout with another (a kind
-// renamed or removed since) is refused, as one fromJSON refuses is.
+// kind this release has, or a floating window docked in a group with tabs,
+// with a param: a layout with another (a kind renamed or removed since) is
+// refused, as one fromJSON refuses is. A floating window of a kind this
+// release lacks doesn't refuse it: restoring closes every floating window.
 export const holdsTabs = (layout: SerializedDockview) =>
   Object.values(layout.panels ?? {}).every((p) => {
-    const params = p.params as Partial<TabParams> | undefined;
-    return isTabKind(params?.kind) && typeof params?.param === "string" && params.param !== "";
+    const params = p.params as Partial<TabParams & FloatParams> | undefined;
+    return (isTabKind(params?.kind) || isFloatParams(params)) && typeof params?.param === "string" && params.param !== "";
   });
+
+// isFloatParams is whether a panel's params are a floating window's, of
+// any kind.
+const isFloatParams = (params: unknown) =>
+  typeof (params as Partial<FloatParams> | undefined)?.float === "string";
+
+// withoutFloats is the stage's layout without its floating groups of
+// floating windows alone: a route names each, and opens it again. One
+// docked in a group with tabs is saved, and closed when it's restored.
+export function withoutFloats(layout: SerializedDockview): SerializedDockview {
+  const gone = (layout.floatingGroups ?? []).filter((f) => f.data?.views.length && f.data.views.every((v) => isFloatParams(layout.panels?.[v]?.params)));
+  if (gone.length === 0) return layout;
+  const panels = { ...layout.panels };
+  for (const f of gone) for (const v of f.data?.views ?? []) delete panels[v];
+  const out: SerializedDockview = { ...layout, panels, floatingGroups: layout.floatingGroups!.filter((f) => !gone.includes(f)) };
+  if (gone.some((f) => f.data?.id === out.activeGroup)) delete out.activeGroup;
+  return out;
+}
 
 const tabOptions = (kind: TabKind, param: string): Pick<AddPanelOptions, "id" | "component" | "title" | "params"> => ({
   id: tabId(kind, param), component: "tab", title: KIND_DEFS[kind].title(param),
@@ -81,7 +80,8 @@ export function StageProvider({ home, children }: { home?: string; children: Rea
   // recent is the tabs' ids, the last active first.
   const recent = useRef<string[]>([]);
   const homeRef = useRef(home);
-  const pending = useRef<Parameters<StageValue["open"]>[]>([]);
+  // pending is what asks to open before the stage is drawn.
+  const pending = useRef<((api: DockviewApi) => void)[]>([]);
 
   // ensureMap adds the home project's map tab, first in the main group,
   // when the stage has none.
@@ -120,20 +120,37 @@ export function StageProvider({ home, children }: { home?: string; children: Rea
     if (plan.op === "replace") api.getPanel(plan.old)?.api.close();
   }, []);
 
+  const floatIn = useCallback((api: DockviewApi, kind: FloatKind, param: string) => {
+    if (!param) return;
+    const id = floatId(kind, param);
+    const open = api.getPanel(id);
+    if (open) {
+      open.api.setActive();
+      return;
+    }
+    const box = api.activeGroup?.api.boundingBox;
+    api.addPanel({
+      id, component: "float", title: FLOAT_DEFS[kind].title(param), params: { float: kind, param } satisfies FloatParams,
+      floating: { ...(FLOAT_DEFS[kind].size ?? FLOAT_SIZE), ...(box && box.width > 0 ? { x: box.left + 24, y: box.top + 24 } : {}) },
+    });
+  }, []);
+
   const defaultLayout = useCallback((api: DockviewApi) => ensureMap(api), [ensureMap]);
 
   const attach = useCallback((api: DockviewApi) => {
     const saved = loadStage();
     restoreFrom(api, saved && holdsTabs(saved) ? saved : null, defaultLayout);
-    // A peek isn't saved, but an old layout may hold one.
+    // A peek isn't saved, but an old layout may hold one; a floating window
+    // docked with tabs is, and its route opens it again.
     api.getPanel(PEEK)?.api.close();
+    for (const p of api.panels.filter((p) => isFloatParams(p.params))) p.api.close();
     ensureMap(api);
     // A restored layout keeps no order: each group's front tab counts as
     // active, then the active tab last.
     const front = api.groups.map((g) => g.activePanel?.id);
     recent.current = [api.activePanel?.id, ...front.reverse()].filter((id): id is string => !!id && id !== PEEK)
       .filter((id, i, all) => all.indexOf(id) === i);
-    const save = stageSaver(() => api.toJSON(), PEEK);
+    const save = stageSaver(() => withoutFloats(api.toJSON()), PEEK);
     const subs = [
       api.onDidLayoutChange(() => save.schedule()),
       api.onDidActivePanelChange((e) => {
@@ -153,25 +170,29 @@ export function StageProvider({ home, children }: { home?: string; children: Rea
     ];
     attached.current = api;
     setApi(api);
-    for (const args of pending.current.splice(0)) openIn(api, ...args);
+    for (const f of pending.current.splice(0)) f(api);
     return () => {
       for (const s of subs) s.dispose();
       save.flush();
       attached.current = null;
       setApi(null);
     };
-  }, [defaultLayout, ensureMap, openIn]);
+  }, [defaultLayout, ensureMap]);
 
   useEffect(() => {
     homeRef.current = home;
     if (attached.current) ensureMap(attached.current);
   }, [home, ensureMap]);
 
-  const open = useCallback<StageValue["open"]>((...args) => {
+  const whenAttached = useCallback((f: (api: DockviewApi) => void) => {
     const api = attached.current;
-    if (api) openIn(api, ...args);
-    else pending.current.push(args);
-  }, [openIn]);
+    if (api) f(api);
+    else pending.current.push(f);
+  }, []);
+
+  const open = useCallback<StageValue["open"]>((...args) => whenAttached((api) => openIn(api, ...args)), [whenAttached, openIn]);
+
+  const float = useCallback<StageValue["float"]>((...args) => whenAttached((api) => floatIn(api, ...args)), [whenAttached, floatIn]);
 
   const closePeek = useCallback(() => { attached.current?.getPanel(PEEK)?.api.close(); }, []);
 
@@ -184,7 +205,7 @@ export function StageProvider({ home, children }: { home?: string; children: Rea
     defaultLayout(api);
   }, [defaultLayout]);
 
-  const value = useMemo<StageState>(() => ({ api, attach, open, closePeek, resetLayout }), [api, attach, open, closePeek, resetLayout]);
+  const value = useMemo<StageState>(() => ({ api, attach, open, closePeek, float, resetLayout }), [api, attach, open, closePeek, float, resetLayout]);
   return <StageContext.Provider value={value}>{children}</StageContext.Provider>;
 }
 
@@ -200,15 +221,33 @@ function TabPanel({ params, api }: IDockviewPanelProps<TabParams>) {
   );
 }
 
-const components = { tab: TabPanel };
+// FloatPanel is a floating window's content: its float kind's component.
+function FloatPanel({ params, api }: IDockviewPanelProps<FloatParams>) {
+  if (!isFloatKind(params.float) || !params.param) return null;
+  const C = FLOAT_DEFS[params.float].component;
+  return <C param={params.param} close={() => api.close()} />;
+}
+
+const components = { tab: TabPanel, float: FloatPanel };
 
 // StageTab is a tab's header: the kind's icon, the title (in italics when
-// unpinned), the pin button, and ×. A map tab is always pinned, with
-// neither; the peek has neither, its group's header having its own.
-function StageTab({ api, params }: IDockviewPanelHeaderProps<TabParams>) {
+// unpinned), the kind's menu when it has one, the pin button, and ×. A map
+// tab is always pinned, with neither; the peek has neither, its group's
+// header having its own. A floating window's has its title and ×.
+function StageTab({ api, params }: IDockviewPanelHeaderProps<TabParams & Partial<FloatParams>>) {
   const subscribe = useCallback((f: () => void) => { const sub = api.onDidTitleChange(f); return () => sub.dispose(); }, [api]);
   const title = useSyncExternalStore(subscribe, () => api.title);
   const def = KIND_DEFS[params.kind];
+  const close = (
+    <ActionIcon
+      variant="subtle" size="xs" aria-label="Close tab"
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => { e.stopPropagation(); api.close(); }}
+    >
+      ×
+    </ActionIcon>
+  );
+  if (isFloatKind(params.float)) return <div className="jam-stage-tab"><span className="jam-stage-tab-title">{title}</span>{close}</div>;
   if (!def) return <div className="jam-stage-tab">{title}</div>;
   const map = params.kind === "map";
   const fixed = map || params.peek;
@@ -216,6 +255,7 @@ function StageTab({ api, params }: IDockviewPanelHeaderProps<TabParams>) {
     <div className="jam-stage-tab" data-unpinned={params.pinned || params.peek ? undefined : ""}>
       <span className="jam-stage-tab-icon" aria-hidden>{def.icon}</span>
       <span className="jam-stage-tab-title">{title}</span>
+      {def.menu && !params.peek && <def.menu param={params.param} />}
       {!fixed && (
         <ActionIcon
           variant="subtle" size="xs" aria-label={params.pinned ? "Unpin" : "Pin"} aria-pressed={!!params.pinned}
@@ -225,15 +265,7 @@ function StageTab({ api, params }: IDockviewPanelHeaderProps<TabParams>) {
           {params.pinned ? "●" : "○"}
         </ActionIcon>
       )}
-      {!fixed && (
-        <ActionIcon
-          variant="subtle" size="xs" aria-label="Close tab"
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => { e.stopPropagation(); api.close(); }}
-        >
-          ×
-        </ActionIcon>
-      )}
+      {!fixed && close}
     </div>
   );
 }

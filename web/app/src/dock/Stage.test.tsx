@@ -2,12 +2,18 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MantineProvider } from "@mantine/core";
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 import { LocalSelectionTransfer, PanelTransfer } from "dockview-react";
 import { Stage, StageProvider, useStage, type StageValue } from "./Stage";
 import { kindLayoutKey, LAYOUT_KEY, saveAt } from "./layout";
 import { PEEK } from "./open";
+import { FLOAT_DEFS } from "./kinds";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryRouter, RouterProvider } from "react-router";
 import { theme } from "../theme";
+import { BootContext } from "../BootContext";
+import { boot } from "../test/render";
+import { serve } from "../status/serve";
 
 let stage: StageValue;
 function Grab() {
@@ -16,14 +22,26 @@ function Grab() {
   return null;
 }
 
-const mount = (home = "jam") => render(
-  <MantineProvider theme={theme} env="test">
-    <StageProvider home={home}>
-      <Grab />
-      <div style={{ width: 1200, height: 800 }}><Stage /></div>
-    </StageProvider>
-  </MantineProvider>,
-);
+// mount draws the stage under what its parts need: the bootstrap, the
+// query client, and a router.
+const mount = (home = "jam", before?: ReactNode) => {
+  const router = createMemoryRouter([{
+    path: "*",
+    element: (
+      <StageProvider home={home}>
+        {before}
+        <Grab />
+        <div style={{ width: 1200, height: 800 }}><Stage /></div>
+      </StageProvider>
+    ),
+  }], { initialEntries: ["/app/user/"] });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <MantineProvider theme={theme} env="test">
+      <QueryClientProvider client={client}><BootContext value={boot}><RouterProvider router={router} /></BootContext></QueryClientProvider>
+    </MantineProvider>,
+  );
+};
 
 const api = () => stage.api!;
 const ids = () => api().panels.map((p) => p.id).sort();
@@ -31,6 +49,7 @@ const tabOf = (id: string) => api().getPanel(id)!.view.tab.element;
 const ready = () => waitFor(() => expect(stage?.api).toBeTruthy());
 
 beforeEach(() => {
+  serve();
   localStorage.clear();
   LocalSelectionTransfer.getInstance<PanelTransfer>().clearData(PanelTransfer.prototype);
 });
@@ -46,7 +65,7 @@ describe("Stage", () => {
     expect(tab.queryByRole("button", { name: "Pin" })).toBeNull();
     expect(tab.queryByRole("button", { name: "Close tab" })).toBeNull();
     expect(tabOf("map:jam").querySelector("[data-unpinned]")).toBeNull();
-    expect(await screen.findByText("Map · jam")).toBeInTheDocument();
+    expect(await screen.findByRole("group", { name: "Jam map" })).toBeInTheDocument();
   });
 
   it("opens a thing in an unpinned tab, which the next of its kind reuses", async () => {
@@ -149,6 +168,67 @@ describe("Stage", () => {
     expect(api().getPanel("book:jam/help")!.params).toMatchObject({ kind: "book", param: "jam/help", pinned: false });
   });
 
+  it("floats a window over the stage, with its title and ×, and saves none", async () => {
+    const first = mount();
+    await ready();
+    act(() => stage.open("book", "jam/help"));
+    act(() => stage.float("ticket", "jam/COV-3"));
+    act(() => stage.float("district", "jam/intercom"));
+    const card = api().getPanel("ticket:jam/COV-3")!;
+    expect(card.group.api.location.type).toBe("floating");
+    expect(within(tabOf("ticket:jam/COV-3")).getByText("COV-3")).toBeInTheDocument();
+    expect(within(tabOf("ticket:jam/COV-3")).queryByRole("button", { name: "Pin" })).toBeNull();
+    // Docked in a group with tabs, a window is saved, and closed when it's
+    // restored: its route opens it again.
+    act(() => api().getPanel("district:jam/intercom")!.api.moveTo({ group: api().getPanel("book:jam/help")!.group }));
+    await waitFor(() => expect(Object.keys(JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? "{}").layout?.panels ?? {})).toContain("book:jam/help"), { timeout: 2000 });
+    const saved = JSON.parse(localStorage.getItem(LAYOUT_KEY)!);
+    expect(Object.keys(saved.layout.panels).sort()).toEqual(["book:jam/help", "district:jam/intercom", "map:jam"]);
+    expect(saved.layout.floatingGroups ?? []).toEqual([]);
+    first.unmount();
+    mount();
+    await waitFor(() => expect(stage.api?.getPanel("book:jam/help")).toBeDefined());
+    expect(ids()).toEqual(["book:jam/help", "map:jam"]);
+    act(() => stage.float("ticket", "jam/COV-3"));
+    await userEvent.setup().click(within(tabOf("ticket:jam/COV-3")).getByRole("button", { name: "Close tab" }));
+    expect(api().getPanel("ticket:jam/COV-3")).toBeUndefined();
+  });
+
+  it("keeps the saved tabs when a docked window's kind is gone, closing the window", async () => {
+    const first = mount();
+    await ready();
+    act(() => stage.open("work", "COV-1"));
+    act(() => api().getPanel("work:COV-1")!.api.updateParameters({ pinned: true }));
+    act(() => stage.float("district", "jam/intercom"));
+    act(() => api().getPanel("district:jam/intercom")!.api.moveTo({ group: api().getPanel("work:COV-1")!.group }));
+    await waitFor(() => expect(Object.keys(JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? "{}").layout?.panels ?? {})).toContain("district:jam/intercom"), { timeout: 2000 });
+    first.unmount();
+    // A later release drops the district kind, say.
+    const saved = JSON.parse(localStorage.getItem(LAYOUT_KEY)!);
+    saved.layout.panels["district:jam/intercom"].params.float = "gone";
+    localStorage.setItem(LAYOUT_KEY, JSON.stringify(saved));
+    mount();
+    await waitFor(() => expect(stage.api?.getPanel("work:COV-1")).toBeDefined());
+    expect(ids()).not.toContain("district:jam/intercom");
+  });
+
+  it("opens a window at its kind's size, and gives it close", async () => {
+    const was = FLOAT_DEFS.ticket;
+    FLOAT_DEFS.ticket = { ...was, size: { width: 560, height: 640 }, component: ({ close }) => <button onClick={close}>Done</button> };
+    try {
+      mount();
+      await ready();
+      act(() => stage.float("ticket", "jam/COV-3"));
+      act(() => stage.float("district", "jam/intercom"));
+      const sizes = (api().toJSON().floatingGroups ?? []).map((f) => [f.data?.views[0], f.position.width, f.position.height]);
+      expect(sizes).toEqual([["ticket:jam/COV-3", 560, 640], ["district:jam/intercom", 420, 520]]);
+      await userEvent.setup().click(within(api().getPanel("ticket:jam/COV-3")!.view.content.element).getByRole("button", { name: "Done" }));
+      expect(api().getPanel("ticket:jam/COV-3")).toBeUndefined();
+    } finally {
+      FLOAT_DEFS.ticket = was;
+    }
+  });
+
   it("falls back to the map tab on a bad layout, and resets every saved layout", async () => {
     localStorage.setItem(LAYOUT_KEY, JSON.stringify({ v: 2, layout: { grid: "nope" } }));
     saveAt(kindLayoutKey("work"), { grid: "nope" } as never);
@@ -206,15 +286,7 @@ describe("Stage", () => {
       useEffect(() => { if (!early) { early = s; s.open("work", "COV-9"); } });
       return null;
     }
-    render(
-      <MantineProvider theme={theme} env="test">
-        <StageProvider home="jam">
-          <Early />
-          <Grab />
-          <div style={{ width: 1200, height: 800 }}><Stage /></div>
-        </StageProvider>
-      </MantineProvider>,
-    );
+    mount("jam", <Early />);
     await ready();
     expect(ids()).toEqual(["map:jam", "work:COV-9"]);
   });

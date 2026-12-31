@@ -5,7 +5,7 @@ import { ConversationPart, SessionStatusPart } from "../rail/parts";
 import { ActivityPart, ArtifactsPart, PreviewsPart, ThinkingPart } from "../session/parts";
 import { BooksPart, ItemPart } from "../work/parts";
 import { DetailsPart, PagePart, TocPart } from "../books/parts";
-import { AgentChatsPart, MapPart, StatusListsPart } from "../status/parts";
+import { AgentChatsPart, DistrictFloat, MapMenu, MapPart, StatusListsPart, TicketFloat } from "../status/parts";
 
 // The stage's tab kinds (the architecture book's stage page, Tab kinds): each
 // names its icon, its title, its route, its parts in their default
@@ -56,8 +56,14 @@ export interface Place { part: Part; of?: Part; direction?: "left" | "right" | "
 // has a session.
 export interface PeekOptions { session?: boolean }
 
+// MenuProps are what a kind's tab menu gets: its tab's param.
+export interface MenuProps { param: string }
+
 export interface KindDef {
   icon: string;
+  // menu, when the kind has one, is drawn on its tab's header, after the
+  // title (a map tab's project menu).
+  menu?: ComponentType<MenuProps>;
   // title is the tab's title until its thing's name is known.
   title(param: string): string;
   route(param: string): string;
@@ -87,6 +93,7 @@ const partsOf = (places: Place[]) => places.map((p) => p.part);
 export const KIND_DEFS: Record<TabKind, KindDef> = {
   map: {
     icon: "◈",
+    menu: MapMenu,
     title: (p) => p,
     route: statusPath,
     arrangement: [
@@ -129,6 +136,48 @@ export const KIND_DEFS: Record<TabKind, KindDef> = {
     peek: () => ["item"],
   },
 };
+
+// The stage's floating windows (the architecture book's stage page, The
+// floating work item): a thing a tab opens over the stage, as a floating
+// group of the stage's own, whose id is <float>:<param>. Each area's come
+// from its own folder's parts.tsx. The stage saves none: a route names
+// each, and opens it again.
+
+export const FLOAT_KINDS = ["district", "ticket"] as const;
+export type FloatKind = (typeof FLOAT_KINDS)[number];
+export const isFloatKind = (v: unknown): v is FloatKind => typeof v === "string" && (FLOAT_KINDS as readonly string[]).includes(v);
+
+// FloatProps are what a floating window's component gets: its param, and
+// close, which closes it.
+export interface FloatProps {
+  param: string;
+  close(): void;
+}
+
+// FloatDef is a float kind's: its title for a param, its component, and the
+// size it opens at (FLOAT_SIZE when it has none).
+export interface FloatDef {
+  title(param: string): string;
+  component: ComponentType<FloatProps>;
+  size?: { width: number; height: number };
+}
+
+export const FLOAT_SIZE = { width: 420, height: 520 };
+
+export const FLOAT_DEFS: Record<FloatKind, FloatDef> = {
+  district: { title: (p) => p.slice(p.indexOf("/") + 1), component: DistrictFloat },
+  ticket: { title: (p) => p.slice(p.indexOf("/") + 1), component: TicketFloat },
+};
+
+// floatId is the id of the floating window float for param; parseFloatId
+// is its inverse, null for an id of no float kind or with no param.
+export const floatId = (float: FloatKind, param: string) => `${float}:${param}`;
+
+export function parseFloatId(id: string): { float: FloatKind; param: string } | null {
+  const i = id.indexOf(":");
+  const float = id.slice(0, i);
+  return i > 0 && i < id.length - 1 && isFloatKind(float) ? { float, param: id.slice(i + 1) } : null;
+}
 
 // partsOfKind is the kind's parts; a peek's are its peek's.
 export const partsOfKind = (kind: TabKind, peek?: PeekOptions): Part[] =>
