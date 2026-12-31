@@ -19,14 +19,30 @@ export type FeedSource = {
   addEventListener(type: string, fn: (e: { data: string }) => void): void;
   close(): void;
 };
-export type FeedOpener = (url: string) => FeedSource;
-export const eventSourceFeed: FeedOpener = (u) => new EventSource(u);
+// status, when an opener has it, is what a refused feed's URL answers now
+// (EventSource can't say why it was refused).
+export type FeedOpener = ((url: string) => FeedSource) & { status?: (url: string) => Promise<number> };
+// feedStatus reads the feed URL's status from its headers alone: a 200's
+// stream is dropped at once, so the probe never holds one of the viewer's
+// feeds. 0: no answer.
+async function feedStatus(url: string): Promise<number> {
+  const ac = new AbortController();
+  try {
+    return (await fetch(url, { signal: ac.signal, headers: { Accept: "text/event-stream" }, credentials: "same-origin" })).status;
+  } catch {
+    return 0;
+  } finally {
+    ac.abort();
+  }
+}
+export const eventSourceFeed: FeedOpener = Object.assign((u: string) => new EventSource(u), { status: feedStatus });
 export const FEED_CLOSED = 2;
 let opener: FeedOpener = eventSourceFeed;
 // setFeedOpener swaps how feeds open; no argument restores eventSourceFeed.
 export function setFeedOpener(o?: FeedOpener): void { opener = o ?? eventSourceFeed; }
 
 export const BACKOFF = [2000, 5000, 15000];
+export const TOO_MANY = "Too many Thinking views open — close one, or reload";
 export const MAX_ROWS = 2000;
 
 // Conn is one tab's feed connection; gen counts its connections, so a
@@ -59,7 +75,8 @@ function open(c: Conn, stream: string, clear: boolean) {
   const gen = ++c.gen;
   c.setPinned(stream);
   if (clear) c.dispatch({ type: "reset" });
-  const es = opener(c.src.events(stream));
+  const url = c.src.events(stream), status = opener.status;
+  const es = opener(url);
   c.es = es;
   const on = (name: string, fn: (e: { data: string }) => void) =>
     es.addEventListener(name, (e) => { if (c.gen === gen) fn(e); });
@@ -88,11 +105,14 @@ function open(c: Conn, stream: string, clear: boolean) {
     if (es.readyState !== FEED_CLOSED) return; // EventSource retries by itself
     es.close();
     c.es = null;
-    void c.src.check()
+    // The feed's own answer first: a 429 (the viewer's feeds are at the
+    // cap) is said at once, not after the backoff.
+    void (status ? status(url) : Promise.resolve(0))
+      .then((st) => (st === 429 || st === 404 ? st : c.src.check()))
       .then((st) => {
         if (c.gen !== gen) return;
         if (st === 404) { c.dispatch({ type: "note", text: "This session is no longer available to you" }); return; }
-        if (c.tries >= c.backoff.length) { c.dispatch({ type: "note", text: "Too many Thinking views open — close one, or reload" }); return; }
+        if (st === 429 || c.tries >= c.backoff.length) { c.dispatch({ type: "note", text: TOO_MANY }); return; }
         const wait = c.backoff[c.tries++]!;
         c.retry = setTimeout(() => { if (c.gen === gen) open(c, stream, true); }, wait);
       });
@@ -102,8 +122,9 @@ function open(c: Conn, stream: string, clear: boolean) {
 // useThinkingFeed is a session's Thinking feed: the JSON form of
 // the source's events (signals and rows; each row is data, rendered as
 // text) and older pages. A feed the server refuses (EventSource can't say
-// why) is checked against the source: 404 means the
-// viewer lost the session; anything else (429 too many feeds, a 502)
+// why) is asked again through the opener's status, when it has one: 429
+// (too many feeds) says so at once. Otherwise it is checked against the
+// source: 404 means the viewer lost the session; anything else (a 502)
 // retries after each backoff delay, then says so — never looping.
 export function useThinkingFeed(src: ThinkingSource, opts: { max?: number; backoff?: number[]; following: () => boolean } & FeedCallbacks): ThinkingFeed {
   const [feed, dispatch] = useReducer(feedReducer(opts.max ?? MAX_ROWS), emptyFeed);

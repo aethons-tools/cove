@@ -5,7 +5,7 @@ import { http, HttpResponse } from "msw";
 import { server } from "../../test/server";
 import { tev } from "./testing";
 import { adminSessionSource, userThinkingSource, type ThinkingSource } from "./source";
-import { setFeedOpener, useThinkingFeed, type ThinkingFeed } from "./useThinkingFeed";
+import { setFeedOpener, TOO_MANY, useThinkingFeed, type ThinkingFeed } from "./useThinkingFeed";
 
 class FakeES {
   static CLOSED = 2;
@@ -118,16 +118,40 @@ describe("useThinkingFeed", () => {
     expect(FakeES.all).toHaveLength(1);
   });
 
+  it("a refused feed whose URL answers 429 says so at once: no backoff, no retry", async () => {
+    vi.stubGlobal("EventSource", FakeES);
+    const check = vi.fn(() => Promise.resolve(200));
+    server.use(http.get("/app/user/session/:id/thinking/events", () => new HttpResponse("too many open Thinking feeds; close one", { status: 429 })));
+    render(<Probe src={{ ...userThinkingSource("ses_1"), check }} backoff={[100000]} />);
+    act(() => FakeES.last.fail());
+    await waitFor(() => expect(feed.feed.note).toBe(TOO_MANY));
+    expect(check).not.toHaveBeenCalled();
+    expect(FakeES.all).toHaveLength(1);
+  });
+
+  it("an opener without a status (the VS Code pane's) goes straight to the source's check", async () => {
+    const fake = new FakeES("");
+    setFeedOpener(() => fake);
+    const check = vi.fn(() => Promise.resolve(404));
+    render(<Probe src={{ ...userThinkingSource("ses_1"), check }} backoff={[100000]} />);
+    act(() => fake.fail());
+    await waitFor(() => expect(feed.feed.note).toBe("This session is no longer available to you"));
+    expect(check).toHaveBeenCalledTimes(1);
+  });
+
   it("a refused feed otherwise retries on the backoff, then says so, and stops", async () => {
     vi.stubGlobal("EventSource", FakeES);
-    server.use(http.get("/app/user/api/sessions/:id/pane/thinking", () => HttpResponse.json({ id: "ses_1", tab: "thinking" })));
+    server.use(
+      http.get("/app/user/session/:id/thinking/events", () => new HttpResponse("bad gateway", { status: 502 })),
+      http.get("/app/user/api/sessions/:id/pane/thinking", () => HttpResponse.json({ id: "ses_1", tab: "thinking" })),
+    );
     render(<Probe backoff={BACKOFF_FAST} />);
     act(() => FakeES.last.fail());
     await waitFor(() => expect(FakeES.all).toHaveLength(2));
     act(() => FakeES.last.fail());
     await waitFor(() => expect(FakeES.all).toHaveLength(3));
     act(() => FakeES.last.fail());
-    await waitFor(() => expect(feed.feed.note).toBe("Too many Thinking views open — close one, or reload"));
+    await waitFor(() => expect(feed.feed.note).toBe(TOO_MANY));
     await new Promise((r) => setTimeout(r, 20));
     expect(FakeES.all).toHaveLength(3);
   });

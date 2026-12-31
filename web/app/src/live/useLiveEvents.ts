@@ -16,13 +16,45 @@ export const eventSourceLive: LiveSource = (on) => {
   return () => es.close();
 };
 
-let source: LiveSource = eventSourceLive;
-export function setLiveSource(s?: LiveSource): void { source = s ?? eventSourceLive; }
+// LIVE_KEY names the shared stream's lock and its channel.
+const LIVE_KEY = "jam-live-events";
+
+// sharedLive is one stream (open's) for all of the browser's tabs on this
+// origin: the subscriber holding the lock opens it and passes each event on
+// over a BroadcastChannel, where every other subscriber, in this tab or
+// another, hears it; when that one goes (its tab closed), the next takes the
+// lock and opens its own. Over HTTP/1.1 the browser allows 6 connections per
+// origin, shared by all its tabs: a stream per tab, beside the Thinking
+// feeds, held them all, and every other request waited.
+export function sharedLive(open: LiveSource, locks: Pick<LockManager, "request">, channel: (name: string) => BroadcastChannel): LiveSource {
+  return (on) => {
+    const bc = channel(LIVE_KEY);
+    bc.onmessage = (m: MessageEvent<{ event: string; data: string }>) => on(m.data.event, m.data.data);
+    const ac = new AbortController();
+    let close = () => {}, release = () => {};
+    locks.request(LIVE_KEY, { signal: ac.signal }, () => {
+      if (ac.signal.aborted) return;
+      close = open((event, data) => { on(event, data); bc.postMessage({ event, data }); });
+      return new Promise<void>((r) => { release = r; });
+    }).catch(() => {}); // given up while waiting
+    return () => { ac.abort(); close(); release(); bc.close(); };
+  };
+}
+
+// browserLive is the browser's stream, shared by its tabs where it has Web
+// Locks and BroadcastChannel, else the tab's own.
+export const browserLive: LiveSource = (on) =>
+  typeof navigator !== "undefined" && typeof navigator.locks?.request === "function" && typeof BroadcastChannel === "function"
+    ? sharedLive(eventSourceLive, navigator.locks, (n) => new BroadcastChannel(n))(on)
+    : eventSourceLive(on);
+
+let source: LiveSource = browserLive;
+export function setLiveSource(s?: LiveSource): void { source = s ?? browserLive; }
 
 export function useLiveEvents(): void {
   const client = useQueryClient();
   useEffect(() => {
-    if (source === eventSourceLive && typeof EventSource === "undefined") return;
+    if (source === browserLive && typeof EventSource === "undefined") return;
     const changed = () => {
       void client.invalidateQueries({ queryKey: ["rail"] });
       void client.invalidateQueries({ queryKey: ["conversation"] });
@@ -69,7 +101,7 @@ export function useLiveEvents(): void {
 // to nothing. For a page outside the Inbox, such as the admin console.
 export function useLiveChanged(changed: () => void, enabled = true): void {
   useEffect(() => {
-    if (!enabled || (source === eventSourceLive && typeof EventSource === "undefined")) return;
+    if (!enabled || (source === browserLive && typeof EventSource === "undefined")) return;
     let opened = false;
     return source((event) => {
       if (event === "changed" || (event === "open" && opened)) changed();

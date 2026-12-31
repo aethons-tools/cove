@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render } from "@testing-library/react";
+import { render, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { setLiveSource, useLiveChanged, useLiveEvents } from "./useLiveEvents";
+import { setLiveSource, sharedLive, useLiveChanged, useLiveEvents } from "./useLiveEvents";
 
 class FakeEventSource {
   static last: FakeEventSource | undefined;
@@ -131,5 +131,63 @@ describe("useLiveChanged", () => {
     setLiveSource(source);
     render(<ChangedProbe fn={() => {}} enabled={false} />);
     expect(source).not.toHaveBeenCalled();
+  });
+});
+
+// fakeLocks is an exclusive Web Lock per name, as navigator.locks grants it:
+// waiters in turn, each until its callback's promise settles; an abort
+// drops a waiter.
+function fakeLocks() {
+  type Waiter = { cb: () => unknown; done: () => void };
+  const queue: Waiter[] = [];
+  let held = false;
+  const next = () => {
+    const w = held ? undefined : queue.shift();
+    if (!w) return;
+    held = true;
+    void Promise.resolve(w.cb()).then(() => { held = false; w.done(); next(); });
+  };
+  return {
+    request: ((_name: string, opts: { signal?: AbortSignal }, cb: () => unknown) => new Promise<void>((resolve, reject) => {
+      const w: Waiter = { cb, done: resolve };
+      opts.signal?.addEventListener("abort", () => {
+        const i = queue.indexOf(w);
+        if (i >= 0) { queue.splice(i, 1); reject(new DOMException("aborted", "AbortError")); }
+      });
+      queue.push(w);
+      queueMicrotask(next);
+    })) as unknown as LockManager["request"],
+  };
+}
+
+describe("sharedLive", () => {
+  it("opens one stream for every tab, passes its events to all, and hands it on when its tab goes", async () => {
+    const streams: { emit: (e: string, d: string) => void; closed: boolean }[] = [];
+    const open = (on: (e: string, d: string) => void) => {
+      const s = { emit: on, closed: false };
+      streams.push(s);
+      return () => { s.closed = true; };
+    };
+    const live = sharedLive(open, fakeLocks(), (n) => new BroadcastChannel(n));
+    const a: string[] = [], b: string[] = [], c: string[] = [];
+    const offA = live((e, d) => a.push(`${e}:${d}`));
+    const offB = live((e, d) => b.push(`${e}:${d}`));
+    const offC = live((e, d) => c.push(`${e}:${d}`));
+    await waitFor(() => expect(streams).toHaveLength(1));
+    streams[0]!.emit("changed", "");
+    streams[0]!.emit("board", "brd_1");
+    await waitFor(() => expect(b).toEqual(["changed:", "board:brd_1"]));
+    expect(a).toEqual(["changed:", "board:brd_1"]);
+    await waitFor(() => expect(c).toEqual(["changed:", "board:brd_1"]));
+    offA();
+    expect(streams[0]!.closed).toBe(true);
+    await waitFor(() => expect(streams).toHaveLength(2));
+    streams[1]!.emit("open", "");
+    await waitFor(() => expect(b.concat(c).filter((x) => x === "open:")).toHaveLength(2));
+    expect(a).toHaveLength(2); // gone: hears nothing more
+    offB(); offC();
+    expect(streams[1]!.closed).toBe(true);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(streams).toHaveLength(2);
   });
 });
