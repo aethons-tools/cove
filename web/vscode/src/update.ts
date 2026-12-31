@@ -32,7 +32,7 @@ export function offers(mine: string, jams: string): boolean {
 
 export type UpdateDeps = {
   version: string; // this extension's
-  // The current sign-in for jam.url (undefined: signed out, no check).
+  // The sign-in to check with (extension.ts picks the Jam; undefined: none, no check).
   session: () => Promise<{ url: string; token: string } | undefined>;
   fetch: typeof globalThis.fetch;
   // claim reports whether this window makes the offer (one window per id).
