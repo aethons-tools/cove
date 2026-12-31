@@ -190,6 +190,12 @@ describe("Flyout", () => {
     // Create opens the new unit in a tab.
     await user.click(button("Work"));
     await user.click(within(list("Work")!).getByRole("button", { name: "New work item…" }));
+    // Escape in the form closes the form, not the flyout.
+    await user.click(within(await screen.findByRole("dialog", { name: "New item" })).getByRole("textbox", { name: "Title" }));
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "New item" })).toBeNull());
+    expect(list("Work")).toBeInTheDocument();
+    await user.click(within(list("Work")!).getByRole("button", { name: "New work item…" }));
     const form = await screen.findByRole("dialog", { name: "New item" });
     await user.type(within(form).getByRole("textbox", { name: "Title" }), "Retry once");
     await user.click(within(form).getByRole("button", { name: "Create" }));

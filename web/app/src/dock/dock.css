@@ -87,6 +87,9 @@
 /* The stage's tabs (Stage.tsx): the kind's icon, the title, pin, and ×.
    An inner dock's tabs are smaller than the stage's, so the two levels read
    apart. */
+/* The stage keeps its floating groups (dockview's 997-999) in a stacking
+   context of its own, under the flyout (Flyout.tsx) and Mantine's portals. */
+.jam-stage { isolation: isolate; }
 .jam-stage-tab { display: flex; align-items: center; gap: 4px; height: 100%; padding: 0 6px 0 10px; white-space: nowrap; }
 .jam-stage-tab-icon { color: var(--mantine-color-dimmed); }
 .jam-stage-tab[data-unpinned] .jam-stage-tab-title { font-style: italic; }

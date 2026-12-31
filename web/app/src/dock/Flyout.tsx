@@ -33,10 +33,11 @@ import "../work/dock.css";
 export type FlyoutList = "books" | "work" | "conversations";
 
 // WIDTH is the flyout's; a peek opens to its right, so the list stays in
-// view. Z sits above the dock's floating groups (dockview's overlay
-// z-index, 999, less 2), the peek among them.
+// view. Z is above the stage, which keeps its floating groups (the peek)
+// in a stacking context of its own (dock.css), and under Mantine's modals
+// and popovers (200, 300), so what the lists portal out shows over it.
 const WIDTH = 340;
-const Z = 1000;
+const Z = 150;
 
 const LISTS: { list: FlyoutList; label: string; icon: string }[] = [
   { list: "books", label: "Books", icon: "▤" },
@@ -89,7 +90,9 @@ export function Flyout() {
   // took it: an open select's list, the lookup box's text.
   const onKeyDown = (e: ReactKeyboardEvent) => {
     const t = e.target;
-    if (e.key !== "Escape" || !shown || e.defaultPrevented) return;
+    // A key from a dialog (the New item form, which closes itself), or from
+    // what's portaled out of the flyout, isn't its.
+    if (e.key !== "Escape" || !shown || e.defaultPrevented || !(t instanceof Element) || !root.current?.contains(t) || t.closest("[role=dialog]")) return;
     if (t instanceof HTMLElement && (t.getAttribute("aria-expanded") === "true" || (t instanceof HTMLInputElement && t.value))) return;
     e.preventDefault();
     setShown(null);
