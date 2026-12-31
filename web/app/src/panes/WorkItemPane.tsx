@@ -2,7 +2,7 @@ import { Loader, MantineThemeProvider, Menu, Text } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import { notifications } from "@mantine/notifications";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 import { apiGet, apiPost, POLL_MS, type ApiError } from "../api/client";
 import type { Conversation, WorkMove, WorkUnit } from "../api/types";
@@ -39,12 +39,13 @@ export const InDock = createContext(false);
 // so), with a bar between them the person drags; log false leaves the work
 // log out, for the dock's work-item panel. In mode "dialog" it is the
 // status view's floating window (in the dock, the panel), with Open in Work
-// and Close (onClose; so does Escape). A unit the viewer may not read is not
-// found.
+// and Close (onClose; so does Escape); given onOpen, Open in tab calls it in
+// place of Open in Work (the stage's floating work item). A unit the viewer
+// may not read is not found.
 //
 // unitKey is the pane's key: React keeps the prop name key for itself.
-export function WorkItemPane({ unitKey, mode, onPage, onClose, log = true }: {
-  unitKey: string; mode: "pane" | "dialog"; onPage?: (pageID: string) => void; onClose?: () => void; log?: boolean;
+export function WorkItemPane({ unitKey, mode, onPage, onClose, onOpen, log = true }: {
+  unitKey: string; mode: "pane" | "dialog"; onPage?: (pageID: string) => void; onClose?: () => void; onOpen?: () => void; log?: boolean;
 }) {
   const q = useWork(unitKey);
   const rail = useRail();
@@ -54,15 +55,21 @@ export function WorkItemPane({ unitKey, mode, onPage, onClose, log = true }: {
   const dialog = mode === "dialog";
   const portal = usePanePortal();
   const docked = useContext(InDock) && dialog;
-  const root = useRef<HTMLDivElement>(null);
   // Escape closes the dialog, but not while the Edit form, its own
   // dialog, is open, nor when it dismisses a menu or a select's list; in
-  // the dock, only from inside the panel.
+  // the dock, only from inside the panel. It takes the key, so a stage
+  // around it doesn't close its peek too: from inside, the dialog hears it
+  // (onKeyDown) before any listener on the document.
+  const onKeyDown = (e: { nativeEvent: KeyboardEvent }) => {
+    if (!onClose || !escCloses(e.nativeEvent, editing)) return;
+    e.nativeEvent.preventDefault();
+    onClose();
+  };
   useEffect(() => {
-    if (!dialog || !onClose) return;
+    if (!dialog || docked || !onClose) return;
     const esc = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || editing || e.defaultPrevented || inDropdown(e.target)) return;
-      if (docked && !(e.target instanceof Node && root.current?.contains(e.target))) return;
+      if (!escCloses(e, editing)) return;
+      e.preventDefault();
       onClose();
     };
     document.addEventListener("keydown", esc);
@@ -111,12 +118,14 @@ export function WorkItemPane({ unitKey, mode, onPage, onClose, log = true }: {
 
   // What the pane portals out of it (a menu, the Edit form) takes its look.
   body = <MantineThemeProvider theme={portal}>{body}</MantineThemeProvider>;
-  const openInWork = <Link to={workPath(unitKey)} title="Open it in the Work tab" style={{ fontSize: 12 }}>Open in Work</Link>;
+  const openInWork = onOpen
+    ? <button type="button" className="btn" onClick={onOpen} title="Open it in a tab">Open in tab</button>
+    : <Link to={workPath(unitKey)} title="Open it in the Work tab" style={{ fontSize: 12 }}>Open in Work</Link>;
   if (!dialog) return <div className="jam-look jam-pane work-pane" data-mantine-color-scheme="dark">{body}</div>;
   // In the dock, the panel is the window: the dialog's bar heads it.
   if (docked) {
     return (
-      <div ref={root} tabIndex={-1} className="jam-look jam-pane work-pane" data-mantine-color-scheme="dark" role="dialog" aria-label={unitKey}>
+      <div tabIndex={-1} onKeyDown={onKeyDown} className="jam-look jam-pane work-pane" data-mantine-color-scheme="dark" role="dialog" aria-label={unitKey}>
         <div className="topbar" style={{ height: 36 }}>
           <b>{unitKey}</b>{openInWork}
           <span style={{ flex: 1 }} />
@@ -129,7 +138,7 @@ export function WorkItemPane({ unitKey, mode, onPage, onClose, log = true }: {
   // The dialog's root takes the look without a box of its own, so its
   // window floats over the view as the status view's do.
   return (
-    <div className="jam-look jam-pane" data-mantine-color-scheme="dark" style={{ display: "contents" }}>
+    <div className="jam-look jam-pane" data-mantine-color-scheme="dark" style={{ display: "contents" }} onKeyDown={onKeyDown}>
       <FloatWindow className="item-win" at={dialogAt()} onClose={() => onClose?.()}
         title={<><span>{unitKey}</span>{openInWork}</>}>
         {body}
@@ -137,6 +146,11 @@ export function WorkItemPane({ unitKey, mode, onPage, onClose, log = true }: {
     </div>
   );
 }
+
+// escCloses is whether e closes a dialog: an Escape nothing took, not
+// while editing nor in a dropdown.
+const escCloses = (e: KeyboardEvent, editing: boolean) =>
+  e.key === "Escape" && !editing && !e.defaultPrevented && !inDropdown(e.target);
 
 // inDropdown is whether t is in a menu or a Mantine dropdown, or is the
 // target of an open one (a select's input), whose Escape closes only it. A

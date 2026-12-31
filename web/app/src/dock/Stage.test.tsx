@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MantineProvider } from "@mantine/core";
@@ -14,6 +14,13 @@ import { theme } from "../theme";
 import { BootContext } from "../BootContext";
 import { boot } from "../test/render";
 import { serve } from "../status/serve";
+
+// The work tab's parts as placeholders: these tests are the stage's, not
+// the parts' (src/work/parts.test.tsx).
+vi.mock("../work/parts", () => ({
+  ItemPart: ({ param }: { param: string }) => <div className="dock-stub">Item · {param}</div>,
+  BooksPart: ({ param }: { param: string }) => <div className="dock-stub">Books · {param}</div>,
+}));
 
 let stage: StageValue;
 function Grab() {
