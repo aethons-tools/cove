@@ -14,6 +14,15 @@ export default tseslint.config(
         selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']",
         message: "Only the squawkrender message body may set inner HTML (the architecture book's web-app.md).",
       }],
+      // Icons come only through src/icons.tsx (the Jam app page's Icons).
+      "no-restricted-imports": ["error", {
+        paths: [{ name: "@tabler/icons-react", message: "Import icons from src/icons.tsx." }],
+        patterns: [{ group: ["@tabler/icons-react/*"], message: "Import icons from src/icons.tsx." }],
+      }],
     },
+  },
+  {
+    files: ["src/icons.tsx"],
+    rules: { "no-restricted-imports": "off" },
   },
 );
