@@ -14,6 +14,7 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam/gitsource"
 	"github.com/aethons-tools/cove/internal/kittree/kittreetest"
+	"github.com/aethons-tools/cove/internal/secretstore"
 )
 
 var allCreds = ConfigEnv{CredExists: func(string) bool { return true }}
@@ -983,22 +984,30 @@ func TestPlanRefusesCredentialAStoreFailedOn(t *testing.T) {
 			t.Errorf("lookup of %s has no deadline", n)
 		}
 		deadlines = append(deadlines, d)
-		if n == "down" {
-			return false, errors.New(`secret store "managed": credential "down": 503 UNAVAILABLE`)
+		switch n {
+		case "down":
+			return false, &secretstore.StoreError{Store: "managed", Credential: n, Err: errors.New("503 UNAVAILABLE: hunter2")}
+		case "odd":
+			return false, errors.New("503 UNAVAILABLE: hunter2")
 		}
 		return n == "stored", nil
 	}}
 	files := map[string]string{
 		"destinations/gh.yml":  ghDest + "cred_name: down\n",
 		"destinations/lin.yml": "kind: destination\nversion: 1\nroute: /lin/\nupstream: https://api.linear.app\ncred_name: stored\n",
+		"destinations/odd.yml": "kind: destination\nversion: 1\nroute: /odd/\nupstream: https://odd.example.com\ncred_name: odd\n",
 	}
 	p := planWith(t, NewMemStore(), treeOf(t, files), env)
-	want := `destinations/gh.yml: credential down: a secret store failed to answer: secret store "managed": credential "down": 503 UNAVAILABLE`
-	if !slices.Equal(p.Refusals, []string{want}) {
-		t.Fatalf("refusals = %v, want [%q]", p.Refusals, want)
+	// The refusal names the store that failed, never its error text.
+	want := []string{
+		"destinations/gh.yml: credential down: secret store managed failed to answer (see the serve log)",
+		"destinations/odd.yml: credential odd: a secret store failed to answer (see the serve log)",
 	}
-	if len(deadlines) != 2 || !deadlines[0].Equal(deadlines[1]) {
-		t.Fatalf("deadlines = %v, want one shared by both lookups", deadlines)
+	if !slices.Equal(p.Refusals, want) {
+		t.Fatalf("refusals = %q, want %q", p.Refusals, want)
+	}
+	if len(deadlines) != 3 || !deadlines[0].Equal(deadlines[1]) || !deadlines[0].Equal(deadlines[2]) {
+		t.Fatalf("deadlines = %v, want one shared by every lookup", deadlines)
 	}
 }
 

@@ -416,6 +416,63 @@ func TestGCPKeepsValueOnFailure(t *testing.T) {
 	}
 }
 
+// Once one lookup has used up a shared deadline, the store still answers the
+// names it holds, and those it found missing, from memory.
+func TestGCPAnswersFromMemoryPastTheDeadline(t *testing.T) {
+	g, fake, _, _ := newTestGCP(t, Config{})
+	fake.set("jam-pat", "v1")
+	lookup(t, g, "pat")
+	lookup(t, g, "missing")
+	before := fake.count()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if sec, ok, err := g.Lookup(ctx, "pat"); err != nil || !ok || string(sec.Value) != "v1" {
+		t.Fatalf("Lookup(pat) = %q, %v, %v; want v1 from memory", sec.Value, ok, err)
+	}
+	if _, ok, err := g.Lookup(ctx, "missing"); err != nil || ok {
+		t.Fatalf("Lookup(missing) = %v, %v; want not found from memory", ok, err)
+	}
+	if ok, err := g.Exists(ctx, "pat"); err != nil || !ok {
+		t.Fatalf("Exists(pat) = %v, %v; want true from memory", ok, err)
+	}
+	if ok, err := g.Exists(ctx, "missing"); err != nil || ok {
+		t.Fatalf("Exists(missing) = %v, %v; want false from memory", ok, err)
+	}
+	if _, _, err := g.Lookup(ctx, "other"); err == nil {
+		t.Fatal("Lookup(other) past the deadline: want ctx's error")
+	}
+	if _, err := g.Exists(ctx, "other"); err == nil {
+		t.Fatal("Exists(other) past the deadline: want ctx's error")
+	}
+	if fake.count() != before {
+		t.Fatalf("%d requests past the deadline; want none", fake.count()-before)
+	}
+}
+
+// Past the deadline, a held value whose refresh has passed is returned as a
+// failed read would, without a read, and is read again on the next lookup.
+func TestGCPStaleValuePastTheDeadline(t *testing.T) {
+	g, fake, clk, rep := newTestGCP(t, Config{})
+	fake.set("jam-pat", "v1")
+	lookup(t, g, "pat")
+	fake.set("jam-pat", "v2")
+	clk.advance(DefaultRefresh)
+	before := fake.count()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if sec, ok, err := g.Lookup(ctx, "pat"); err != nil || !ok || string(sec.Value) != "v1" {
+		t.Fatalf("Lookup = %q, %v, %v; want the held v1", sec.Value, ok, err)
+	}
+	if fake.count() != before || slices.ContainsFunc(rep.errs, func(err error) bool { return err != nil }) {
+		t.Fatalf("%d requests, reports %v; want no read and no failure", fake.count()-before, rep.errs)
+	}
+	if v, _ := lookup(t, g, "pat"); v != "v2" {
+		t.Fatalf("got %q; want v2 read on the next lookup", v)
+	}
+}
+
 func TestGCPDeletedIsNotFound(t *testing.T) {
 	g, fake, clk, _ := newTestGCP(t, Config{})
 	fake.set("jam-pat", "v1")

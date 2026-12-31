@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
@@ -195,7 +196,7 @@ func TestConfigPlanAsksSecretStores(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := jam.ConfigEnv{CredExists: cfg.credSupplied(storeHas(chain, slog.Default())), CredLookup: cfg.credLookup(storeLookup(chain))}
+	env := jam.ConfigEnv{CredExists: cfg.credSupplied(storeHas(chain, slog.Default())), CredLookup: cfg.credLookup(storeLookup(chain, slog.Default()))}
 	plan := func(files map[string]string) jam.ConfigPlan {
 		t.Helper()
 		dir := t.TempDir()
@@ -290,15 +291,22 @@ func (p *probeStore) Exists(_ context.Context, name string) (bool, error) {
 func TestConfigPlanProbesGCPStore(t *testing.T) {
 	ps := &probeStore{has: map[string]bool{"found": true}}
 	chain := jam.WatchStores(secretstore.Chain{ps}, jam.NewStoreHealth(nil))
-	lookup := storeLookup(chain)
+	var logged bytes.Buffer
+	lookup := storeLookup(chain, slog.New(slog.NewTextHandler(&logged, nil)))
 	if ok, err := lookup(context.Background(), "found"); err != nil || !ok {
 		t.Fatalf("found = %v, %v; want true", ok, err)
 	}
 	if ok, err := lookup(context.Background(), "gone"); err != nil || ok {
 		t.Fatalf("gone = %v, %v; want false", ok, err)
 	}
-	if _, err := lookup(context.Background(), "broken"); err == nil || !strings.Contains(err.Error(), "UNAVAILABLE") {
-		t.Fatalf("broken: err = %v; want the store's error", err)
+	_, err := lookup(context.Background(), "broken")
+	var se *secretstore.StoreError
+	if !errors.As(err, &se) || se.Store != ps.Name() || se.Credential != "broken" || !strings.Contains(err.Error(), "UNAVAILABLE") {
+		t.Fatalf("broken: err = %#v; want a *secretstore.StoreError with the store's error", err)
+	}
+	// The plan's refusal names only the store, so the error text is logged.
+	if !strings.Contains(logged.String(), "UNAVAILABLE") || !strings.Contains(logged.String(), "credential=broken") {
+		t.Fatalf("log = %q; want the failure with its error", logged.String())
 	}
 	if len(ps.lookups) != 0 || !slices.Equal(ps.probes, []string{"found", "gone", "broken"}) {
 		t.Fatalf("lookups %v, probes %v; want only probes", ps.lookups, ps.probes)

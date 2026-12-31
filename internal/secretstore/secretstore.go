@@ -3,7 +3,11 @@
 // implements Store, and Writer too when it can be writable; it registers its
 // constructor with Register. Chain asks the stores in order.
 //
-// Values stay in memory: no error or report from this package carries one.
+// Values stay in memory: this package never puts one in an error or a report.
+// A store's error may still quote text from its source, such as Secret
+// Manager's message, that this package can't vouch for. So that text goes to
+// the log only: a refusal names the store that failed (StoreError) and says it
+// failed, and never copies its error text.
 package secretstore
 
 import (
@@ -63,7 +67,8 @@ type Deps struct {
 	Mint func(globals map[string]usersecret.Source) usersecret.MintExpander
 	// Report receives a store's load or read error, and nil once the store
 	// loads or reads again, so serve can raise and clear secret-store:<store>.
-	// The error never carries a value. Nil drops reports.
+	// The error is the store's own, as the package comment says. Nil drops
+	// reports.
 	Report func(store string, err error)
 	// Now is the clock. Nil means time.Now.
 	Now func() time.Time
@@ -90,6 +95,20 @@ func (d Deps) report(store string, err error) {
 		d.Report(store, err)
 	}
 }
+
+// StoreError is a store's failure to answer for a credential. Its Error quotes
+// the store's error text, for the log; a refusal names only Store.
+type StoreError struct {
+	Store      string // the store's name
+	Credential string
+	Err        error
+}
+
+func (e *StoreError) Error() string {
+	return fmt.Sprintf("secret store %q: credential %q: %v", e.Store, e.Credential, e.Err)
+}
+
+func (e *StoreError) Unwrap() error { return e.Err }
 
 // Factory builds a store of one kind from a validated Config.
 type Factory func(Config, Deps) (Store, error)

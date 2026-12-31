@@ -20,6 +20,7 @@ import (
 	"github.com/aethons-tools/cove/internal/jam/gitsource"
 	"github.com/aethons-tools/cove/internal/jam/sessionctx"
 	"github.com/aethons-tools/cove/internal/kittree"
+	"github.com/aethons-tools/cove/internal/secretstore"
 )
 
 // The plan actions (spec §3).
@@ -98,9 +99,10 @@ type ConfigEnv struct {
 	CredExists func(string) bool
 	// CredLookup, when set, is CredExists with a failing store's error: ok
 	// says a secret store has the name (or it is the pool's cred-name), and
-	// err that a store failed to answer. The plan asks it in place of
-	// CredExists, every lookup of one plan under one StoreLookupTimeout, and
-	// refuses a name a store failed on with that store's error.
+	// err that a store failed to answer, a *secretstore.StoreError that
+	// CredLookup has logged. The plan asks it in place of CredExists, every
+	// lookup of one plan under one StoreLookupTimeout, and refuses a name a
+	// store failed on naming that store, never quoting its error.
 	CredLookup     func(ctx context.Context, name string) (bool, error)
 	PoolConfigured bool
 	// PoolCredName is the pool's cred-name ("" = no pool), which an
@@ -319,9 +321,15 @@ func credMissing(name string) string {
 }
 
 // credFailed is the refusal for a credential the config names that a secret
-// store failed to answer for; err is the store's (it never carries a value).
+// store failed to answer for. It names the store, from err's
+// *secretstore.StoreError, and never quotes err: a store's error text goes to
+// the log only (package secretstore).
 func credFailed(name string, err error) string {
-	return fmt.Sprintf("credential %s: a secret store failed to answer: %s", name, err)
+	var se *secretstore.StoreError
+	if errors.As(err, &se) && se.Store != "" {
+		return fmt.Sprintf("credential %s: secret store %s failed to answer (see the serve log)", name, se.Store)
+	}
+	return fmt.Sprintf("credential %s: a secret store failed to answer (see the serve log)", name)
 }
 
 // classify is §3's table for an object the repo holds. The repo always
@@ -947,6 +955,7 @@ func (p *planner) reqRefs() requisitionerRefs {
 		},
 		connNamed:  p.m.liveConnectionNamed,
 		credExists: p.credExists,
+		credErr:    func(name string) error { return p.lookupCred(name).err },
 	}
 }
 

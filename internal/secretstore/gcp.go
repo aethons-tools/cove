@@ -179,26 +179,30 @@ func (g *GCP) secretID(name string) (string, bool) {
 // when refresh has passed. A failed read keeps the value it holds, and the store
 // answers from it for GCPFailRetry before it reads again. A name it doesn't hold
 // is read now, unless it wasn't found in the last GCPMissRetry.
+//
+// It answers from memory before it looks at ctx, so a lookup that used up a
+// shared deadline doesn't fail later names the store holds. With ctx done, a
+// held value whose refresh has passed is returned as a failed read would.
 func (g *GCP) Lookup(ctx context.Context, name string) (Secret, bool, error) {
-	if err := ctx.Err(); err != nil {
-		return Secret{}, false, err
-	}
 	id, ok := g.secretID(name)
 	if !ok {
 		return Secret{}, false, nil
 	}
 	now := g.deps.now()
 	g.mu.Lock()
+	if sec, ok, known := g.memoryLocked(name, now); known {
+		g.mu.Unlock()
+		return sec, ok, nil
+	}
 	e, held := g.held[name]
-	missedAt, missed := g.missed[name]
-	switch {
-	case held && now.Before(e.due):
+	if err := ctx.Err(); err != nil {
 		g.mu.Unlock()
-		return e.sec.clone(), true, nil
-	case !held && missed && now.Before(missedAt.Add(GCPMissRetry)):
-		g.mu.Unlock()
-		return Secret{}, false, nil
-	case held:
+		if held {
+			return e.sec.clone(), true, nil
+		}
+		return Secret{}, false, err
+	}
+	if held {
 		g.claimLocked(name, now)
 	}
 	g.mu.Unlock()
@@ -220,13 +224,20 @@ func (g *GCP) Lookup(ctx context.Context, name string) (Secret, bool, error) {
 // needs secretmanager.versions.get. It neither holds nor remembers what it
 // learns, so the name is not read again on refresh, and a miss doesn't make
 // Lookup answer "not found" from memory. A failure is returned, not reported.
+// Like Lookup, it answers from memory before it looks at ctx.
 func (g *GCP) Exists(ctx context.Context, name string) (bool, error) {
-	if err := ctx.Err(); err != nil {
-		return false, err
-	}
 	id, ok := g.secretID(name)
 	if !ok {
 		return false, nil
+	}
+	g.mu.Lock()
+	_, ok, known := g.memoryLocked(name, g.deps.now())
+	g.mu.Unlock()
+	if known {
+		return ok, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
 	}
 	var resp struct {
 		State string `json:"state"`
@@ -242,6 +253,21 @@ func (g *GCP) Exists(ctx context.Context, name string) (bool, error) {
 		return false, fmt.Errorf("secret %q: latest version is not enabled (state %q)", id, resp.State)
 	}
 	return true, nil
+}
+
+// memoryLocked is what the store answers for name from memory at now: the
+// value it holds until its refresh passes, or "not found" for GCPMissRetry
+// after a miss. known is false when it must ask Secret Manager.
+func (g *GCP) memoryLocked(name string, now time.Time) (sec Secret, ok, known bool) {
+	e, held := g.held[name]
+	missedAt, missed := g.missed[name]
+	switch {
+	case held && now.Before(e.due):
+		return e.sec.clone(), true, true
+	case !held && missed && now.Before(missedAt.Add(GCPMissRetry)):
+		return Secret{}, false, true
+	}
+	return Secret{}, false, false
 }
 
 // claimLocked pushes back the next read of name's held value while one is in

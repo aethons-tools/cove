@@ -205,6 +205,9 @@ type requisitionerRefs struct {
 	conn       func(id ident.ID) (Connection, bool)
 	connNamed  func(name string) (Connection, bool) // a live connection
 	credExists func(name string) bool
+	// credErr is why a store failed to answer for a name credExists denies;
+	// nil (or a nil error) means no store has it.
+	credErr func(name string) error
 }
 
 // resolve turns a file's requisitioner block into the stored one, its
@@ -275,11 +278,22 @@ func (e requisitionerRefs) checkConnection(field string, id ident.ID, kinds ...s
 	case c.CredName == "":
 		return fmt.Errorf("requisitioner.%s: %s has no cred", field, c.Name)
 	case !cred(c.CredName):
-		return fmt.Errorf("requisitioner.%s: %s's cred: %s", field, c.Name, credMissing(c.CredName))
+		return fmt.Errorf("requisitioner.%s: %s's cred: %s", field, c.Name, e.credRefusal(c.CredName))
 	case c.WebhookCred != "" && !cred(c.WebhookCred):
-		return fmt.Errorf("requisitioner.%s: %s's webhook-cred: %s", field, c.Name, credMissing(c.WebhookCred))
+		return fmt.Errorf("requisitioner.%s: %s's webhook-cred: %s", field, c.Name, e.credRefusal(c.WebhookCred))
 	}
 	return nil
+}
+
+// credRefusal is the refusal for a credential credExists denies: the store
+// that failed to answer for it, or that no store has it.
+func (e requisitionerRefs) credRefusal(name string) string {
+	if e.credErr != nil {
+		if err := e.credErr(name); err != nil {
+			return credFailed(name, err)
+		}
+	}
+	return credMissing(name)
 }
 
 // gitlabInstance is a GitLab instance's URL (raw, the default applied) as
