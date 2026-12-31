@@ -8,7 +8,7 @@ import {
 } from "dockview-react";
 import { Inner } from "./Inner";
 import { FLOAT_DEFS, FLOAT_SIZE, floatId, isFloatKind, isTabKind, KIND_DEFS, parseFloatId, parseTabId, tabId, type FloatKind, type TabKind } from "./kinds";
-import { loadStage, resetLayout as forgetLayouts, restoreFrom, stageSaver } from "./layout";
+import { fitBox, floatAt, floatBoxes, loadStage, resetLayout as forgetLayouts, restoreFrom, saveFloat, saver, stageSaver, type Box, type Saver } from "./layout";
 import { mainGroup, PEEK, pinnedAt, planOpen, planPeek, togglePin, type StageSnap } from "./open";
 import { StageContext, type How, type OpenOptions, type StageState, type StageValue } from "./context";
 import { TabContext, type TabParams } from "./tab";
@@ -69,6 +69,26 @@ export function withoutFloats(layout: SerializedDockview): SerializedDockview {
   return out;
 }
 
+// windowId is the id a floating window's box is saved by (layout.ts,
+// jam-floats): the peek's thing's tab id, or a floating window's own id;
+// undefined for a tab.
+function windowId(id: string, params: unknown): string | undefined {
+  if (id === PEEK) {
+    const p = params as Partial<TabParams> | undefined;
+    return isTabKind(p?.kind) && p.param ? tabId(p.kind, p.param) : undefined;
+  }
+  return isFloatParams(params) ? id : undefined;
+}
+
+// openBox is where the floating window id opens on api's stage: at its
+// saved box, fitted inside the stage, else at fallback.
+function openBox(api: DockviewApi, id: string, fallback: Partial<Box>): Partial<Box> {
+  const box = floatAt(id)?.box;
+  return box ? fitBox(box, { width: api.width, height: api.height }) : fallback;
+}
+
+const sameBox = (a: Box | undefined, b: Box) => !!a && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+
 const tabOptions = (kind: TabKind, param: string): Pick<AddPanelOptions, "id" | "component" | "title" | "params"> => ({
   id: tabId(kind, param), component: "tab", title: KIND_DEFS[kind].title(param),
   params: { kind, param, pinned: pinnedAt(kind) } satisfies TabParams,
@@ -105,10 +125,10 @@ export function StageProvider({ home, children }: { home?: string; children: Rea
       const p = api.addPanel({
         id: PEEK, component: "tab", title: KIND_DEFS[kind].title(param),
         params: { kind, param, peek: true, session: !!opts.session } satisfies TabParams,
-        floating: {
+        floating: openBox(api, tabId(kind, param), {
           width: 560, height: 640,
           ...(box && box.width > 0 ? { x: Math.max(box.left + 48, opts.left ?? 0), y: box.top + 48 } : opts.left ? { x: opts.left, y: 48 } : {}),
-        },
+        }),
       });
       p.group.locked = "no-drop-target";
       return;
@@ -136,7 +156,7 @@ export function StageProvider({ home, children }: { home?: string; children: Rea
     const box = api.activeGroup?.api.boundingBox;
     api.addPanel({
       id, component: "float", title: FLOAT_DEFS[kind].title(param), params: { float: kind, param } satisfies FloatParams,
-      floating: { ...(FLOAT_DEFS[kind].size ?? FLOAT_SIZE), ...(box && box.width > 0 ? { x: box.left + 24, y: box.top + 24 } : {}) },
+      floating: openBox(api, id, { ...(FLOAT_DEFS[kind].size ?? FLOAT_SIZE), ...(box && box.width > 0 ? { x: box.left + 24, y: box.top + 24 } : {}) }),
     });
   }, []);
 
@@ -156,13 +176,16 @@ export function StageProvider({ home, children }: { home?: string; children: Rea
     recent.current = [api.activePanel?.id, ...front.reverse()].filter((id): id is string => !!id && id !== PEEK)
       .filter((id, i, all) => all.indexOf(id) === i);
     const save = stageSaver(() => withoutFloats(api.toJSON()), PEEK);
+    const boxes = boxSavers(api);
     const subs = [
-      api.onDidLayoutChange(() => save.schedule()),
+      api.onDidLayoutChange(() => { save.schedule(); boxes.changed(); }),
       api.onDidActivePanelChange((e) => {
         const id = e.panel?.id;
         if (id && id !== PEEK) recent.current = [id, ...recent.current.filter((r) => r !== id)];
       }),
+      api.onDidAddPanel((p) => boxes.added(p.id)),
       api.onDidRemovePanel((p) => {
+        boxes.closed(p.id);
         queueMicrotask(() => { if (!api.getPanel(p.id)) recent.current = recent.current.filter((r) => r !== p.id); });
       }),
       // The peek stays a peek: it's dropped nowhere, and nothing is dropped
@@ -179,6 +202,7 @@ export function StageProvider({ home, children }: { home?: string; children: Rea
     return () => {
       for (const s of subs) s.dispose();
       save.flush();
+      boxes.flush();
       attached.current = null;
       setApi(null);
     };
@@ -212,6 +236,50 @@ export function StageProvider({ home, children }: { home?: string; children: Rea
 
   const value = useMemo<StageState>(() => ({ api, attach, open, closePeek, float, resetLayout }), [api, attach, open, closePeek, float, resetLayout]);
   return <StageContext.Provider value={value}>{children}</StageContext.Provider>;
+}
+
+// boxSavers saves the box of each floating window on api's stage when it
+// moves or resizes, each at most once every SAVE_MS (layout.ts, jam-floats):
+// changed reads the floating windows' boxes after a layout change, closed
+// saves a closing window's pending box now, and flush every pending one.
+function boxSavers(api: DockviewApi) {
+  // seen is each open window's last box, by its panel's id; savers its
+  // saver, and its saved id.
+  const seen = new Map<string, Box>();
+  const savers = new Map<string, { id: string; save: Saver }>();
+  const read = () => {
+    const open = api.panels.filter((p) => p.group.api.location.type === "floating" && windowId(p.id, p.params));
+    const boxes = open.length ? floatBoxes(api.toJSON(), { width: api.width, height: api.height }) : new Map<string, Box>();
+    return open.flatMap((p) => { const box = boxes.get(p.id); return box ? [{ p, box }] : []; });
+  };
+  return {
+    // added notes the box a window opened at, which isn't saved.
+    added(panel: string) {
+      const at = read().find(({ p }) => p.id === panel);
+      if (at) seen.set(panel, at.box);
+    },
+    changed() {
+      for (const { p, box } of read()) {
+        const id = windowId(p.id, p.params)!;
+        const was = seen.get(p.id);
+        seen.set(p.id, box);
+        if (!was || sameBox(was, box)) continue;
+        let s = savers.get(p.id);
+        if (s?.id !== id) {
+          s?.save.flush();
+          s = { id, save: saver(() => seen.get(p.id), (b) => { if (b) saveFloat(id, { box: b }); }) };
+          savers.set(p.id, s);
+        }
+        s.save.schedule();
+      }
+    },
+    closed(panel: string) {
+      savers.get(panel)?.save.flush();
+      savers.delete(panel);
+      seen.delete(panel);
+    },
+    flush() { for (const s of savers.values()) s.save.flush(); },
+  };
 }
 
 // TabPanel is a stage panel's content: the tab's (or the peek's) inner

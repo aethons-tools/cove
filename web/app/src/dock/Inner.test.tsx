@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
 import { LocalSelectionTransfer, PanelTransfer, type DockviewApi } from "dockview-react";
 import { Inner, type InnerProps } from "./Inner";
-import { kindLayoutKey, saveAt } from "./layout";
+import { floatAt, FLOATS_KEY, kindLayoutKey, saveAt } from "./layout";
 import { theme } from "../theme";
 import { BootContext } from "../BootContext";
 import { boot } from "../test/render";
@@ -206,7 +206,7 @@ describe("Inner", () => {
     expect(ids()).toEqual(["books", "details", "item", "log"]);
   });
 
-  it("shows a peek's parts only, offers only them, and saves nothing", async () => {
+  it("shows a peek's parts only, offers only them, and saves no kind's arrangement", async () => {
     const user = userEvent.setup();
     saveAt(kindLayoutKey("conversation"), { grid: "kept" } as never);
     const first = mount({ kind: "conversation", param: "chn_a", peek: true });
@@ -228,5 +228,40 @@ describe("Inner", () => {
     await waitFor(() => expect(api.getPanel("item")).toBeDefined());
     expect(ids()).toEqual(["item", "log"]);
     expect(api.getPanel("log")!.group).not.toBe(api.getPanel("item")!.group);
+  });
+
+  it("keeps a peek's arrangement for its thing, without the parts its peek doesn't show", async () => {
+    const first = mount({ kind: "conversation", param: "chn_a", peek: true, session: true });
+    await waitFor(() => expect(api.getPanel("session-status")).toBeDefined());
+    // Session status moves beside the conversation, which is saved for
+    // chn_a alone.
+    act(() => api.getPanel("session-status")!.api.moveTo({ group: api.getPanel("conversation")!.group, position: "right" }));
+    await waitFor(() => expect(floatAt("conversation:chn_a")?.layout).toBeDefined(), { timeout: 2000 });
+    expect(Object.keys(floatAt("conversation:chn_a")!.layout!.panels).sort()).toEqual(["conversation", "session-status"]);
+    expect(floatAt("conversation:chn_a")!.box).toBeUndefined();
+    first.unmount();
+
+    const again = mount({ kind: "conversation", param: "chn_a", peek: true, session: true });
+    await waitFor(() => expect(api.getPanel("session-status")).toBeDefined());
+    expect(columns()).toEqual([["conversation"], ["session-status"]]);
+    again.unmount();
+
+    // Without a session, the peek shows no session status.
+    const bare = mount({ kind: "conversation", param: "chn_a", peek: true });
+    await waitFor(() => expect(api.getPanel("conversation")).toBeDefined());
+    expect(ids()).toEqual(["conversation"]);
+    bare.unmount();
+
+    // Another conversation's peek has its own: the default.
+    mount({ kind: "conversation", param: "chn_b", peek: true, session: true });
+    await waitFor(() => expect(api.getPanel("session-status")).toBeDefined());
+    expect(columns()).toEqual([["conversation", "session-status"]]);
+  });
+
+  it("lays a peek out afresh on an unreadable saved value", async () => {
+    localStorage.setItem(FLOATS_KEY, JSON.stringify({ v: 1, floats: { "work:COV-1": { layout: { grid: "nope" }, at: 1 } } }));
+    mount({ kind: "work", param: "COV-1", peek: true });
+    await waitFor(() => expect(api.getPanel("item")).toBeDefined());
+    expect(ids()).toEqual(["item", "log"]);
   });
 });
