@@ -58,7 +58,7 @@ func apiKitDraftBuild(api *http.ServeMux, store jam.Store, builds *jam.KitDraftB
 			buildFail(w, r, log, err)
 			return
 		}
-		log.Info("ui kit draft build", "operator", jam.OperatorID(r), "kit", name, "branch", branchOf(r), "build", v.ID)
+		log.Info("ui kit draft build-started", "operator", jam.OperatorID(r), "kit", name, "tree", shortDigest(v.Tree), "build", v.ID)
 		writeJSON(w, http.StatusOK, v)
 	})
 	api.HandleFunc("GET "+base, func(w http.ResponseWriter, r *http.Request) {
@@ -92,6 +92,7 @@ func apiKitDraftBuild(api *http.ServeMux, store jam.Store, builds *jam.KitDraftB
 			buildFail(w, r, log, err)
 			return
 		}
+		log.Info("ui kit draft build-cancelled", "operator", jam.OperatorID(r), "kit", v.Kit, "tree", shortDigest(v.Tree), "build", v.ID)
 		writeJSON(w, http.StatusOK, v)
 	})
 }
