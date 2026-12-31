@@ -8,6 +8,7 @@ import { useBoot } from "../../BootContext";
 import { useWork, WorkItemPane } from "../../panes/WorkItemPane";
 import { inScope } from "../../scope/scope";
 import { useScope } from "../../scope/useScope";
+import { OPEN_SPEC } from "../edit";
 import { workTabPath } from "./api";
 import { WorkTree } from "./WorkTree";
 import "../../panes/look.css";
@@ -16,9 +17,6 @@ import "./tree.css";
 // The book pane draws pages with unified and its plugins: a chunk of its
 // own, loaded when a unit opens.
 const BookPane = lazy(() => import("../../panes/BookPane").then((m) => ({ default: m.BookPane })));
-
-// OPEN_SPEC are a spec's states while the books pane draws its version.
-export const OPEN_SPEC = new Set(["draft", "proposed", "approved", "building"]);
 
 // HIDE_BOOKS is where the browser keeps the books pane's Hide.
 const HIDE_BOOKS = "jam-hide:work-books";

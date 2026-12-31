@@ -284,17 +284,15 @@ function boxSavers(api: DockviewApi) {
 }
 
 // TabPanel is a stage panel's content: the tab's (or the peek's) inner
-// dock, under its tab state.
+// dock, under its tab state and its kind's wrap.
 function TabPanel({ params, api }: IDockviewPanelProps<TabParams>) {
   const subscribe = useCallback((f: () => void) => { const sub = api.onDidVisibilityChange(f); return () => sub.dispose(); }, [api]);
   const visible = useSyncExternalStore(subscribe, () => api.isVisible);
   const tab = useMemo(() => ({ params, visible, setParams: (patch: Record<string, unknown>) => api.updateParameters(patch) }), [params, visible, api]);
   if (!isTabKind(params.kind) || !params.param) return null;
-  return (
-    <TabContext.Provider value={tab}>
-      <Inner kind={params.kind} param={params.param} peek={!!params.peek} session={!!params.session} />
-    </TabContext.Provider>
-  );
+  const inner = <Inner kind={params.kind} param={params.param} peek={!!params.peek} session={!!params.session} />;
+  const Wrap = KIND_DEFS[params.kind].wrap;
+  return <TabContext.Provider value={tab}>{Wrap ? <Wrap param={params.param}>{inner}</Wrap> : inner}</TabContext.Provider>;
 }
 
 // FloatPanel is a floating window's content: its float kind's component.
