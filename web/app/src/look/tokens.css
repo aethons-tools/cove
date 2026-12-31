@@ -1,0 +1,112 @@
+/* Every color the app draws, in light and dark (the web/app page's "The look").
+   Each token is light-dark(<light>, <dark>), resolved by color-scheme, which
+   follows Mantine's data-mantine-color-scheme on <html>. */
+
+:root {
+  color-scheme: light dark;
+}
+:root[data-mantine-color-scheme="light"] {
+  color-scheme: light;
+}
+:root[data-mantine-color-scheme="dark"] {
+  color-scheme: dark;
+}
+
+:root {
+  --bg: light-dark(#f4f2f6, #17121a);
+  --panel: light-dark(#fbfafc, #1d1a22);
+  --raised: light-dark(#ece9f0, #24212b);
+  --surface: light-dark(#ffffff, #17121a);
+  --input: light-dark(#ffffff, #121015);
+  --control: light-dark(#e9e6ed, #2a2731);
+  --control-hover: light-dark(#dedae4, #363240);
+  --line: light-dark(#dfdbe5, #34303d);
+  --edge: light-dark(#cfc9d8, #000000);
+  --text: light-dark(#1f1a24, #e9e6ef);
+  --dim: light-dark(#6b6577, #9a94a6);
+  --link: light-dark(#1d5fb8, #9cc8ff);
+  --focus: light-dark(#2f7de1, #5aa9ff);
+  --mine: light-dark(#e3ecf8, #2c3a52);
+  --chip: light-dark(#ebe7ef, #302c39);
+  --chip-text: light-dark(#4a4454, #cfc9da);
+  --ins-bg: light-dark(#dff3e5, #1d3a28);
+  --ins-fg: light-dark(#14532d, #a7f0c0);
+  --chg-bg: light-dark(#fdebd3, #3d2a14);
+  --del-fg: light-dark(#9b2c2c, #ff9a9a);
+  --blocker: light-dark(#a39cae, #cfc9da);
+
+  /* light-dark() takes only colors, so it wraps the shadow's color. */
+  --shadow: 0 10px 30px light-dark(#2a1f3a26, #000a);
+
+  --st-done: light-dark(#2f9e5b, #5fd38a);
+  --st-done-text: light-dark(#1d7a42, #5fd38a);
+  --st-review: light-dark(#16a39a, #3fd1c7);
+  --st-review-text: light-dark(#0b7a73, #3fd1c7);
+  --st-progress: light-dark(#2f7de1, #5aa9ff);
+  --st-progress-text: light-dark(#1d5fb8, #5aa9ff);
+  --st-ready: light-dark(#e0b000, #ffd23f);
+  --st-ready-text: light-dark(#8a6a00, #ffd23f);
+  --st-waiting: light-dark(#e67e22, #ff9f43);
+  --st-waiting-text: light-dark(#a8530a, #ff9f43);
+  --st-blocked: light-dark(#e03c3c, #ff5a5a);
+  --st-blocked-text: light-dark(#b32525, #ff6b6b);
+  --st-plan: light-dark(#8e62e6, #b48cff);
+  --st-plan-text: light-dark(#6a3fc8, #b48cff);
+}
+
+/* The accents, by <html data-accent>; jam is the default, so a page without
+   the attribute (or with an unknown one) gets it too. */
+
+:root {
+  --accent-soft: light-dark(
+    color-mix(in srgb, var(--accent) 10%, var(--surface)),
+    color-mix(in srgb, var(--accent) 22%, var(--surface))
+  );
+}
+
+:root,
+:root[data-accent="jam"] {
+  --accent: light-dark(#b5306a, #b5306a);
+  --on-accent: light-dark(#ffffff, #ffffff);
+  --accent-text: light-dark(#9f2a5d, #f08fb8);
+}
+
+:root[data-accent="indigo"] {
+  --accent: light-dark(#4f46e5, #5b57e6);
+  --on-accent: light-dark(#ffffff, #ffffff);
+  --accent-text: light-dark(#4338ca, #a5b4fc);
+}
+
+:root[data-accent="ink"] {
+  --accent: light-dark(#1f2328, #e6edf3);
+  --on-accent: light-dark(#ffffff, #0d1117);
+  --accent-text: light-dark(#1f2328, #e6edf3);
+  --accent-soft: light-dark(
+    color-mix(in srgb, var(--text) 7%, var(--surface)),
+    color-mix(in srgb, var(--text) 12%, var(--surface))
+  );
+}
+
+:root[data-accent="green"] {
+  --accent: light-dark(#1f883d, #238636);
+  --on-accent: light-dark(#ffffff, #ffffff);
+  --accent-text: light-dark(#1a7f37, #3fb950);
+}
+
+:root[data-accent="ocean"] {
+  --accent: light-dark(#0969da, #1f6feb);
+  --on-accent: light-dark(#ffffff, #ffffff);
+  --accent-text: light-dark(#0969da, #4493f8);
+}
+
+:root[data-accent="petrol"] {
+  --accent: light-dark(#0e7c86, #13838d);
+  --on-accent: light-dark(#ffffff, #ffffff);
+  --accent-text: light-dark(#0b6e77, #4fd1d9);
+}
+
+:root[data-accent="tomato"] {
+  --accent: light-dark(#c4381c, #c94127);
+  --on-accent: light-dark(#ffffff, #ffffff);
+  --accent-text: light-dark(#b3321a, #ff8a6b);
+}
