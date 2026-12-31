@@ -5,7 +5,7 @@ import { APP } from "../paths";
 // The floating work item (the architecture book's stage page, The floating
 // work item): a unit's work item pane over the stage, as a floating group
 // of its own, item:<key>, which ⧉ docks like any group. itemFloat is its
-// definition, for the stage's float registry (COV-1178) to register: the
+// definition, which the stage's float registry (FLOAT_DEFS) registers: the
 // stage draws Float for a float's param, and opens it for ?item= on a
 // book's route, and a page's details for a unit or a spec.
 
