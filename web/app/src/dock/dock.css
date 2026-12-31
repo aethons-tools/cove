@@ -99,3 +99,8 @@
 .jam-stage-main { display: flex; }
 .jam-stage-main[hidden] { display: none; }
 .jam-stage-box { flex: 1; min-width: 0; height: 100%; }
+/* The flyout's handle (Flyout.tsx): a thin hit area on its right edge that
+   resizes it, with a focus ring while it has the focus. */
+.jam-flyout-handle { position: absolute; top: 0; bottom: 0; right: -4px; width: 8px; cursor: col-resize; touch-action: none; z-index: 1; }
+.jam-flyout-handle:hover, .jam-flyout-handle:active { background: color-mix(in srgb, var(--mantine-primary-color-filled) 40%, transparent); }
+.jam-flyout-handle:focus-visible { outline: 2px solid var(--mantine-primary-color-filled); outline-offset: -2px; }
