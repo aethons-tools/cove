@@ -75,8 +75,6 @@ func TestBadgeSourceTitlebar(t *testing.T) {
 		got[tab.Key] = tab.Badge
 	}
 	want := map[string]appui.Badge{
-		"work":      {}, // the member tabs carry no admin badge
-		"comms":     {},
 		"config":    {N: 1, Title: "1 config"},
 		"agents":    {N: 1, Red: true, Title: "1 broken"},
 		"health":    {N: 1, Red: true, Title: "1 broken"},

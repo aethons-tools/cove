@@ -2,10 +2,10 @@ import { ActionIcon, Anchor, Avatar, Badge, Group, Menu, Text, useMantineColorSc
 import { useDisclosure } from "@mantine/hooks";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { Link, useLocation, useParams } from "react-router";
+import { Link, useParams } from "react-router";
 import { apiGet, POLL_MS, type ApiError } from "../api/client";
 import type { Bootstrap, NavTab, WorkTree } from "../api/types";
-import { APP, booksPath, statusPath } from "../paths";
+import { APP } from "../paths";
 import { ConnectedApps } from "../account/ConnectedApps";
 import { SoundsSettings } from "../sounds/SoundsSettings";
 import { PushToggle } from "../push/PushToggle";
@@ -13,20 +13,13 @@ import { usePush } from "../push/usePush";
 import { realEnv, signOutDevice } from "../push/push";
 import { ScopePicker } from "./ScopePicker";
 import { useRail } from "../rail/useRail";
-import { inScope, scoped, statusProject } from "../scope/scope";
+import { inScope, scoped } from "../scope/scope";
 import { useScope } from "../scope/useScope";
 import "../rail/rail.css";
 
-// BarTab is a title-bar tab: the server's, with the user area's needs-you
-// dot and project menu.
-export type BarTab = NavTab & {
-  dot?: boolean; // an orange dot: something under the tab needs the viewer
-  projects?: { name: string; href: string }[]; // a menu opening another project
-};
-
 export type TitleBarProps = {
   brand: string;
-  tabs: BarTab[];
+  tabs: NavTab[];
   mount: string; // the area's mount: a tab under it is a client-side link
   current?: string; // the open tab's key
   name: string;
@@ -34,7 +27,7 @@ export type TitleBarProps = {
   roles: string;
   menu: ReactNode; // the principal menu's items
   start?: ReactNode; // before the brand (a narrow screen's ☰)
-  home?: string; // the brand links here, a client-side link under mount
+  home?: string; // the brand links here (a client-side link under mount)
   search?: ReactNode; // before the theme toggle
   scope?: ReactNode; // after the brand (the user area's scope picker)
   manual?: boolean; // the ? button: the Jam serves the manual at /app/manual/
@@ -49,39 +42,26 @@ export function TitleBar({ brand, tabs, mount, current, name, initial, roles, me
     <Group h="100%" px="md" justify="space-between" wrap="nowrap">
       <Group gap="lg" wrap="nowrap">
         {start}
-        {home
-          ? <Anchor component={Link} to={home} fw={600} c="inherit" underline="never">{brand}</Anchor>
-          : <Text fw={600}>{brand}</Text>}
+        {home === undefined
+          ? <Text fw={600}>{brand}</Text>
+          : home.startsWith(mount)
+            ? <Anchor component={Link} to={home} fw={600} c="inherit" underline="never">{brand}</Anchor>
+            : <Anchor href={home} fw={600} c="inherit" underline="never">{brand}</Anchor>}
         {scope}
         <Group gap="xs" component="nav" aria-label="Tabs" wrap="nowrap">
           {tabs.map((t) => {
             const inner = (
               <>
                 {t.label}
-                {t.dot && <span className="rail-needs" style={{ marginLeft: 6 }} role="img" title="Needs you" aria-label="Needs you">●</span>}
                 {t.badge > 0 && (
                   <Badge ml={6} size="sm" color={t.badgeRed ? "red" : "yellow"} aria-label={t.badgeTitle || `${t.badge}`}>{t.badge}</Badge>
                 )}
               </>
             );
             const here = t.key === current ? "page" : undefined;
-            const link = t.href.startsWith(mount)
+            return t.href.startsWith(mount)
               ? <Anchor key={t.key} component={Link} to={t.href} size="sm" underline="never" fw={here ? 600 : undefined} aria-current={here}>{inner}</Anchor>
               : <Anchor key={t.key} href={t.href} size="sm" underline="never" aria-current={here}>{inner}</Anchor>;
-            if (!t.projects?.length) return link;
-            return (
-              <Group key={t.key} gap={2} wrap="nowrap">
-                {link}
-                <Menu position="bottom-start">
-                  <Menu.Target>
-                    <ActionIcon variant="subtle" size="xs" aria-label={`${t.label}: open another project`}>▾</ActionIcon>
-                  </Menu.Target>
-                  <Menu.Dropdown>
-                    {t.projects.map((p) => <Menu.Item key={p.name} component={Link} to={p.href}>{p.name}</Menu.Item>)}
-                  </Menu.Dropdown>
-                </Menu>
-              </Group>
-            );
           })}
         </Group>
       </Group>
@@ -107,17 +87,6 @@ export function TitleBar({ brand, tabs, mount, current, name, initial, roles, me
   );
 }
 
-// currentTab is the user area's tab open at pathname: a project's Books view
-// (p/<project>/books…), its Map (any other page under p/), Work (work…, and
-// an old w/<key> link), or Comms.
-export function currentTab(pathname: string): string {
-  const path = pathname.slice(APP.length);
-  if (/^p\/[^/]+\/books(\/|$)/.test(path)) return "books";
-  if (path.startsWith("p/")) return "map";
-  if (/^(work|w)(\/|$)/.test(path)) return "work";
-  return "comms";
-}
-
 // useWorkNeedsYou reports whether a row of the work tree of projects needs
 // the viewer (GET api/work, as the Work tab reads it). Until the scope has
 // loaded there are no projects, and none ask for no tree. Its key starts
@@ -139,53 +108,26 @@ export interface StageBar {
   reset(): void;
 }
 
-// MEMBER_TABS are the member tabs, which the title bar leaves out: the stage
-// replaces them on a wide screen, and a narrow screen's ☰ opens the drawer
-// instead (the architecture book's stage page, The stage and Narrow
-// screens).
-const MEMBER_TABS = new Set(["map", "books", "work", "comms"]);
-
 // DrawerToggle is a narrow screen's drawer, as the title bar's ☰ toggles it.
 export interface DrawerToggle {
   opened: boolean;
   toggle(): void;
 }
 
-// UserTitleBar is the user area's: it has the scope picker, and its menu has this device's Notifications
-// and Sounds, and Sign out unsubscribes the device from push first. Its
-// Map and Books tabs follow the scope: a picker change moves them at once,
-// and with more than one of the member's projects in scope a menu on each
-// opens another. Work carries a dot while a row of the work tree in scope
-// needs the viewer, Comms while a conversation of the rail's Me in scope
-// does (member-tabs.md, The tabs); work logs are Work's. With drawer,
-// on a narrow screen, ☰ takes the member tabs' place, carrying either dot,
-// and the brand opens the user area. With stage, on a wide screen, it draws
-// no member tabs either: the brand opens the stage (/app/user/), and the
-// menu has Reset layout.
+// UserTitleBar is the user area's: it has the scope picker, and its menu has
+// this device's Notifications and Sounds, and Sign out unsubscribes the device
+// from push first. A member has no tabs in it, only an admin's (the stage
+// page, The stage): the brand opens the stage (/app/user/). With drawer, on a
+// narrow screen, it has ☰ before the brand, carrying a dot while a row of the
+// work tree in scope or a conversation of the rail's Me in scope needs the
+// viewer. With stage, on a wide screen, the menu has Reset layout.
 export function UserTitleBar({ boot, stage, drawer }: { boot: Bootstrap; stage?: StageBar; drawer?: DrawerToggle }) {
-  const { pathname } = useLocation();
   const { channel } = useParams();
   const { data: scope } = useScope();
   const { data: rail } = useRail(channel);
-  // Until the scope has loaded (or if it fails), the server's link stands.
-  const status = scope ? statusProject(boot.projects, scope) : "";
   const theirs = scope ? boot.projects.filter((p) => inScope(scope, p)) : [];
-  const workDot = useWorkNeedsYou(stage ? [] : theirs);
+  const workDot = useWorkNeedsYou(drawer ? theirs : []);
   const commsDot = !!rail && scoped(rail, scope).me.some((r) => r.needsYou && r.kind !== "work");
-  // Map and Books open the same project.
-  const tabs = boot.tabs.filter((t) => !(drawer || stage) || !MEMBER_TABS.has(t.key)).map((t): BarTab => {
-    const at = t.key === "map" ? statusPath : t.key === "books" ? booksPath : undefined;
-    if (at) {
-      return {
-        ...t,
-        href: status !== "" ? at(status) : t.href,
-        projects: theirs.length > 1 ? theirs.map((p) => ({ name: p, href: at(p) })) : undefined,
-      };
-    }
-    if (t.key === "work") return { ...t, dot: workDot };
-    if (t.key === "comms") return { ...t, dot: commsDot };
-    return t;
-  });
   const [sounds, soundsDialog] = useDisclosure(false);
   const [apps, appsDialog] = useDisclosure(false);
   const push = usePush(boot);
@@ -203,7 +145,7 @@ export function UserTitleBar({ boot, stage, drawer }: { boot: Bootstrap; stage?:
   };
   return (
     <>
-      <TitleBar brand={boot.brand} tabs={tabs} mount={APP} home={drawer || stage ? APP : undefined} start={drawer && (
+      <TitleBar brand={boot.brand} tabs={boot.tabs} mount={APP} home={APP} start={drawer && (
         <ActionIcon variant="subtle" color="gray" aria-label="Lists" aria-expanded={drawer.opened} onClick={drawer.toggle} style={{ position: "relative", overflow: "visible" }}>
           <span aria-hidden>☰</span>
           {(workDot || commsDot) && (
@@ -211,7 +153,7 @@ export function UserTitleBar({ boot, stage, drawer }: { boot: Bootstrap; stage?:
               style={{ position: "absolute", top: 2, right: 2, width: 8, height: 8, borderRadius: 4, background: "var(--mantine-color-orange-6)" }} />
           )}
         </ActionIcon>
-      )} current={stage ? undefined : currentTab(pathname)} name={boot.user.name} initial={boot.user.initial} roles={boot.roles} manual={boot.manual} scope={<ScopePicker />} menu={
+      )} name={boot.user.name} initial={boot.user.initial} roles={boot.roles} manual={boot.manual} scope={<ScopePicker />} menu={
         <>
           <PushToggle push={push} />
           <Menu.Item onClick={soundsDialog.open}>Sounds…</Menu.Item>

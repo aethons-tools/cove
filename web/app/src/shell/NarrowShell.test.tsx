@@ -43,8 +43,6 @@ const books: TreeBooksView = {
 const member: Bootstrap = {
   ...boot, projects: ["jam"],
   tabs: [
-    { key: "map", label: "Map", href: "/app/user/p/jam/status", badge: 0, badgeRed: false, badgeTitle: "" },
-    ...boot.tabs,
     { key: "config", label: "Config", href: "/app/admin/config", badge: 0, badgeRed: false, badgeTitle: "" },
   ],
 };
@@ -71,7 +69,7 @@ const opens = async (user: ReturnType<typeof userEvent.setup>, list: string) => 
 };
 
 describe("the narrow shell", () => {
-  it("has ☰ in the member tabs' place, and keeps an admin's", async () => {
+  it("has ☰ and no member tabs, and keeps an admin's", async () => {
     serve();
     renderApp(member, "/app/user/work");
     expect(await screen.findByText("Open a work item from ☰.")).toBeInTheDocument();

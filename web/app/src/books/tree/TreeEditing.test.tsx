@@ -12,8 +12,7 @@ import { server } from "../../test/server";
 // The tree view's editor: edit a request, save whole goal pages with ids kept,
 // the 409 and the refusals, pages added and removed, and Keep the page as shown.
 
-const tabs = [...boot.tabs, { key: "books", label: "Books", href: "/app/user/p/jam/books", badge: 0, badgeRed: false, badgeTitle: "" }];
-const open = (path: string) => renderApp({ ...boot, tabs, projects: ["jam"] }, path);
+const open = (path: string) => renderApp({ ...boot, projects: ["jam"] }, path);
 const url = "/app/user/p/jam/books/help/start?v=COV-1";
 const panel = () => within(screen.getByRole("complementary", { name: "Spec" }));
 const stale = { level: "decision", code: "stale", file: "", line: 0, page: "p2", node: "n7", message: "Another change landed on n7." };

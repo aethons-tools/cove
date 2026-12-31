@@ -27,8 +27,6 @@ const boot: Bootstrap = {
   ...memberBoot,
   projects: ["jam"],
   tabs: [
-    { key: "map", label: "Map", href: "/app/user/p/jam/status", badge: 0, badgeRed: false, badgeTitle: "" },
-    ...memberBoot.tabs,
     { key: "config", label: "Config", href: "/app/admin/config", badge: 0, badgeRed: false, badgeTitle: "" },
   ],
 };

@@ -47,6 +47,26 @@ func TestWorkRedirect(t *testing.T) {
 	}
 }
 
+// An old link to the Work tab opens the stage, its query kept; a unit's
+// page, /app/user/work/<key>, stays.
+func TestWorkTreeRedirect(t *testing.T) {
+	e, p := fixture()
+	h := Handler(e.Deps, nil)
+	cases := []struct{ path, want string }{
+		{"/app/user/work", "/app/user/"},
+		{"/app/user/work?books=all", "/app/user/?books=all"},
+	}
+	for _, c := range cases {
+		rec := apiGet(t, h, &p, c.path)
+		if rec.Code != http.StatusPermanentRedirect || rec.Header().Get("Location") != c.want {
+			t.Errorf("%s: %d to %q, want 308 to %q", c.path, rec.Code, rec.Header().Get("Location"), c.want)
+		}
+	}
+	if rec := apiGet(t, h, &p, "/app/user/work/ACME-42"); rec.Code == http.StatusPermanentRedirect {
+		t.Errorf("/app/user/work/ACME-42: 308 to %q, want the app", rec.Header().Get("Location"))
+	}
+}
+
 func checkJSONHeaders(t *testing.T, rec *httptest.ResponseRecorder) {
 	t.Helper()
 	h := rec.Header()
@@ -167,12 +187,11 @@ func TestAPIBootstrap(t *testing.T) {
 	if b.PushKey != "vapid-key" || b.Admin || b.Boards || b.AttachMax != 0 {
 		t.Errorf("bootstrap = %+v", b)
 	}
-	if len(b.Tabs) != 4 || b.Tabs[0].Href != "/app/user/p/proj/status" || b.Tabs[1].Href != "/app/user/p/proj/books" ||
-		b.Tabs[2].Href != "/app/user/work" || b.Tabs[3].Key != "comms" || b.Tabs[3].Href != "/app/user/" {
-		t.Errorf("tabs = %+v, want proj's Map and Books, Work, and Comms at /app/user/", b.Tabs)
+	if !strings.Contains(rec.Body.String(), `"tabs":[]`) {
+		t.Errorf("tabs = %+v, want []: a member has no tabs in the title bar", b.Tabs)
 	}
 	if len(b.Projects) != 1 || b.Projects[0] != "proj" {
-		t.Errorf("projects = %v, want [proj] (the Map tab picks from them)", b.Projects)
+		t.Errorf("projects = %v, want [proj] (the stage picks from them)", b.Projects)
 	}
 	if b.PushFocus {
 		t.Error("pushFocus without WithPushFocus")
