@@ -226,6 +226,22 @@ describe("Inner", () => {
     expect(ids()).toEqual(["books", "details", "item", "log"]);
   });
 
+  it("adds the spec under the books to a saved work arrangement from before it with the details closed", async () => {
+    const first = mount({ kind: "work", param: "COV-1" });
+    await waitFor(() => expect(api).toBeDefined());
+    act(() => api.getPanel("details")!.api.close());
+    act(() => api.getPanel("spec")!.api.close());
+    await waitFor(() => expect(Object.keys(JSON.parse(localStorage.getItem(kindLayoutKey("work")) ?? "{}").layout?.panels ?? {}).sort()).toEqual(["books", "item", "log"]), { timeout: 2000 });
+    first.unmount();
+    const old = JSON.parse(localStorage.getItem(kindLayoutKey("work"))!) as { layout: { panels: Record<string, { params?: unknown }> } };
+    for (const p of Object.values(old.layout.panels)) p.params = { later: ["log", "details"] };
+    saveAt(kindLayoutKey("work"), old.layout as never);
+
+    mount({ kind: "work", param: "COV-2" });
+    await waitFor(() => expect(api.getPanel("spec")).toBeDefined());
+    expect(columns()).toEqual([["item", "log"], ["books", "spec"]]);
+  });
+
   it("falls back to the default on a bad saved arrangement", async () => {
     saveAt(kindLayoutKey("work"), { grid: "nope" } as never);
     mount({ kind: "work", param: "COV-1" });

@@ -64,9 +64,9 @@ export const PART_DEFS: Record<Part, { title: string; component: ComponentType<P
 
 // Place is where a part goes in its kind's default arrangement: the first
 // part fills the dock; each other goes beside (left, right, below) or with
-// (within) the part named by of, or, when that one isn't laid out, the
-// first part laid out.
-export interface Place { part: Part; of?: Part; direction?: "left" | "right" | "below" | "within"; size?: number }
+// (within) the part named by of, or, when that one isn't laid out, the part
+// named by or, else the first part laid out.
+export interface Place { part: Part; of?: Part; or?: Part; direction?: "left" | "right" | "below" | "within"; size?: number }
 
 // PeekOptions say what a peek's parts depend on: whether its conversation
 // has a session.
@@ -168,7 +168,7 @@ export const KIND_DEFS: Record<TabKind, KindDef> = {
       { part: "books", direction: "right", size: 420 },
       { part: "log", of: "item", direction: "below", size: 280 },
       { part: "details", of: "books", direction: "below", size: 220 },
-      { part: "spec", of: "details", direction: "below", size: 260 },
+      { part: "spec", of: "details", or: "books", direction: "below", size: 260 },
     ],
     later: ["log", "details", "spec"],
     // The log hides itself in a peek of a unit with no work log (LogPart).
@@ -256,9 +256,9 @@ export function knownLater(panels: Record<string, { params?: unknown }>): Set<st
 // only the parts in only (a peek's) when it's given.
 export function arrange(api: DockviewApi, kind: TabKind, only?: Part[]): void {
   const first = (): string | undefined => api.panels[0]?.id;
-  for (const { part, of, direction, size } of KIND_DEFS[kind].arrangement) {
+  for (const { part, of, or, direction, size } of KIND_DEFS[kind].arrangement) {
     if (only && !only.includes(part)) continue;
-    const ref = (of && api.getPanel(of) ? of : undefined) ?? first();
+    const ref = [of, or].find((p) => p && api.getPanel(p)) ?? first();
     const sizing = size === undefined ? {} : direction === "below" ? { initialHeight: size } : { initialWidth: size };
     api.addPanel({
       id: part, component: part, title: PART_DEFS[part].title, params: partParams(kind),

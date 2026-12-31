@@ -23,7 +23,9 @@ export const useWorkEdit = () => useContext(WorkEdit);
 // WorkEditProvider keeps the edit session of the open spec of the unit
 // param names (the kind's wrap, kinds.tsx).
 export function WorkEditProvider({ param, children }: { param: string; children: ReactNode }) {
-  // The unit, as useWork (WorkItemPane) reads it.
+  // The unit, as useWork (WorkItemPane) reads it, under the same query key:
+  // keep the two alike. It isn't imported, so this stays out of the work
+  // item pane's chunk; useWork's poll refreshes both.
   const u = useQuery<WorkUnit, ApiError>({ queryKey: ["work", param], queryFn: () => apiGet<WorkUnit>(`work/${encodeURIComponent(param)}`) }).data;
   const project = u?.project ?? "";
   const spec = u?.spec && OPEN_SPEC.has(u.spec.state) ? u.spec.id : undefined;

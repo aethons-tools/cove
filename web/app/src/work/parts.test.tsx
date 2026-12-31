@@ -328,7 +328,7 @@ describe("a work tab's books part", () => {
 // specOf is the spec part of the work tab of key, and specPanelIn the spec
 // panel in el.
 const specOf = (key: string) => {
-  const el = panel(`work:${key}`).querySelector<HTMLElement>("section[aria-label='Spec']");
+  const el = panel(`work:${key}`).querySelector<HTMLElement>("section.wt-spec");
   if (!el) throw new Error(`no spec part in work:${key}`);
   return el;
 };
@@ -346,7 +346,7 @@ describe("a work tab's spec part", () => {
     // The spec part's tab's ×, in the inner dock.
     const tab = [...panel("work:COV-1").querySelectorAll<HTMLElement>(".dv-tab")].find((t) => t.querySelector(".dv-default-tab-content")?.textContent === "Spec");
     fireEvent.click(tab!.querySelector(".dv-default-tab-action")!);
-    await waitFor(() => expect(panel("work:COV-1").querySelector("section[aria-label='Spec']")).toBeNull());
+    await waitFor(() => expect(panel("work:COV-1").querySelector("section.wt-spec")).toBeNull());
     await waitFor(() => expect(specPanelIn(books("COV-1"))).toBeInTheDocument());
   });
 

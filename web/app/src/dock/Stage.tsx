@@ -284,14 +284,15 @@ function boxSavers(api: DockviewApi) {
 }
 
 // TabPanel is a stage panel's content: the tab's (or the peek's) inner
-// dock, under its tab state and its kind's wrap.
+// dock, under its tab state and, in a tab, its kind's wrap.
 function TabPanel({ params, api }: IDockviewPanelProps<TabParams>) {
   const subscribe = useCallback((f: () => void) => { const sub = api.onDidVisibilityChange(f); return () => sub.dispose(); }, [api]);
   const visible = useSyncExternalStore(subscribe, () => api.isVisible);
   const tab = useMemo(() => ({ params, visible, setParams: (patch: Record<string, unknown>) => api.updateParameters(patch) }), [params, visible, api]);
   if (!isTabKind(params.kind) || !params.param) return null;
   const inner = <Inner kind={params.kind} param={params.param} peek={!!params.peek} session={!!params.session} />;
-  const Wrap = KIND_DEFS[params.kind].wrap;
+  // A peek shows none of the parts a wrap is for (a work peek's item and log).
+  const Wrap = params.peek ? undefined : KIND_DEFS[params.kind].wrap;
   return <TabContext.Provider value={tab}>{Wrap ? <Wrap param={params.param}>{inner}</Wrap> : inner}</TabContext.Provider>;
 }
 

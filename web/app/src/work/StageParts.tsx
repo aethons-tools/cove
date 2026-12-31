@@ -304,7 +304,7 @@ export function WorkSpecPart({ param }: PartProps) {
   }
   return (
     <div className="jam-look jam-pane work-tab work-dock" data-mantine-color-scheme="dark">
-      <section className="wt-col wt-books" aria-label="Spec">
+      <section className="wt-col wt-books wt-spec">
         <div className="wt-book">{body}</div>
       </section>
     </div>
