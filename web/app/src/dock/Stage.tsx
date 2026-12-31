@@ -237,14 +237,22 @@ function FloatPanel({ params, api }: IDockviewPanelProps<FloatParams>) {
 
 const components = { tab: TabPanel, float: FloatPanel };
 
+const noName = (): string | undefined => undefined;
+
 // StageTab is a tab's header: the kind's icon, the title (in italics when
 // unpinned), the kind's menu when it has one, the pin button, and ×. A map
 // tab is always pinned, with neither; the peek has neither, its group's
-// header having its own. A floating window's has its title and ×.
+// header having its own. A floating window's has its title and ×. The
+// title is the thing's name once its kind's useName knows it, else the
+// kind's title of its id.
 function StageTab({ api, params }: IDockviewPanelHeaderProps<TabParams & Partial<FloatParams>>) {
   const subscribe = useCallback((f: () => void) => { const sub = api.onDidTitleChange(f); return () => sub.dispose(); }, [api]);
   const title = useSyncExternalStore(subscribe, () => api.title);
-  const def = KIND_DEFS[params.kind];
+  const def = isFloatKind(params.float) ? undefined : KIND_DEFS[params.kind];
+  // A panel's header is its own: its kind, and so the hook, never changes.
+  const useName = def?.useName ?? noName;
+  const name = useName(params.param, params);
+  useEffect(() => { if (name && name !== api.title) api.setTitle(name); }, [api, name]);
   const close = (
     <ActionIcon
       variant="subtle" size="xs" aria-label="Close tab"

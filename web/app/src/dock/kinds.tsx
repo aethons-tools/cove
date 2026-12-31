@@ -5,7 +5,10 @@ import { ConversationPart, SessionStatusPart } from "../rail/parts";
 import { ActivityPart, ArtifactsPart, PreviewsPart, ThinkingPart } from "../session/parts";
 import { BooksPart, ItemPart } from "../work/parts";
 import { itemFloat } from "../work/float";
-import { DetailsPart, PagePart, TocPart } from "../books/parts";
+import { DetailsPart, PagePart, TocPart, useBookName } from "../books/parts";
+import { useConversationHead } from "../conversation/useConversation";
+import { useSessionHead } from "../session/useSession";
+import { splitBook, type TabParams } from "./tab";
 import { AgentChatsPart, DistrictFloat, MapMenu, MapPart, StatusListsPart, TicketFloat } from "../status/parts";
 
 // The stage's tab kinds (the architecture book's stage page, Tab kinds): each
@@ -67,19 +70,15 @@ export interface KindDef {
   // menu, when the kind has one, is drawn on its tab's header, after the
   // title (a map tab's project menu).
   menu?: ComponentType<MenuProps>;
-  // title is the tab's title until its thing's name is known.
+  // title is the tab's title until its thing's name is known; useName, when
+  // the kind has one, is the name, once it is (a hook: the tab's header
+  // calls it).
   title(param: string): string;
+  useName?(param: string, params: TabParams): string | undefined;
   route(param: string): string;
   // arrangement is the kind's parts, in the default arrangement, in order.
   arrangement: Place[];
   peek(o: PeekOptions): Part[];
-}
-
-// splitBook splits a book tab's param, <project>/<book>; a param with no
-// book (a Books route that names none) is the project alone.
-export function splitBook(param: string): { project: string; book?: string } {
-  const i = param.indexOf("/");
-  return i < 0 ? { project: param } : { project: param.slice(0, i), book: param.slice(i + 1) || undefined };
 }
 
 // A session's parts beside its conversation or activity: the session pane's
@@ -92,6 +91,14 @@ const SESSION_PARTS: Place[] = [
 ];
 
 const partsOf = (places: Place[]) => places.map((p) => p.part);
+
+// A conversation's name is its label; a session's, its label, else its
+// short id.
+const useConversationName = (param: string) => useConversationHead(param).data?.label || undefined;
+const useSessionName = (param: string) => {
+  const h = useSessionHead(param).data;
+  return h?.label || h?.short_id || undefined;
+};
 
 export const KIND_DEFS: Record<TabKind, KindDef> = {
   map: {
@@ -109,6 +116,7 @@ export const KIND_DEFS: Record<TabKind, KindDef> = {
   conversation: {
     icon: "✉",
     title: (p) => p,
+    useName: useConversationName,
     route: (p) => conversationPath(p),
     arrangement: [{ part: "conversation" }, ...SESSION_PARTS],
     peek: (o) => (o.session ? ["conversation", "session-status"] : ["conversation"]),
@@ -116,6 +124,7 @@ export const KIND_DEFS: Record<TabKind, KindDef> = {
   session: {
     icon: "◉",
     title: (p) => p,
+    useName: useSessionName,
     route: (p) => sessionPath(p),
     arrangement: [{ part: "activity" }, ...SESSION_PARTS],
     peek: () => ["activity", ...partsOf(SESSION_PARTS)],
@@ -123,6 +132,7 @@ export const KIND_DEFS: Record<TabKind, KindDef> = {
   book: {
     icon: "▤",
     title: (p) => splitBook(p).book ?? splitBook(p).project,
+    useName: useBookName,
     route: (p) => { const { project, book } = splitBook(p); return booksPath(project, book); },
     arrangement: [
       { part: "toc", size: 260 },

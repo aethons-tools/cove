@@ -1,4 +1,4 @@
-import { useInfiniteQuery, type QueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
 import { apiGet, POLL_MS, type ApiError } from "../api/client";
 import type { Conversation, MessageRow } from "../api/types";
 import { sameId } from "../paths";
@@ -13,6 +13,33 @@ export const useConversation = (id: string) => useInfiniteQuery<Conversation, Ap
   getNextPageParam: (last) => (last.earlier && last.messages.length > 0 ? last.messages[0]!.seq : undefined),
   refetchInterval: POLL_MS,
 });
+
+// ConversationHead is what names a conversation: its channel's id, its
+// short id, and its label.
+export interface ConversationHead { id: string; short?: string; label: string }
+
+// headKey is the key of useConversationHead's query, outside the
+// conversation's own: a live change doesn't refetch it.
+export const headKey = (id: string) => ["conversation-head", id];
+
+// useConversationHead is the head of the conversation with channel id
+// (full or short; none read for undefined), read once, or taken from the
+// conversation when it's loaded: a stage tab's title, and the full id of a
+// route's short id.
+export function useConversationHead(id: string | undefined) {
+  const client = useQueryClient();
+  const headOf = (c: Conversation): ConversationHead => ({ id: c.channelId, short: c.short_channelId, label: c.label });
+  return useQuery<ConversationHead, ApiError>({
+    queryKey: headKey(id ?? ""),
+    queryFn: async () => headOf(await apiGet<Conversation>(`conversations/${encodeURIComponent(id!)}`)),
+    initialData: () => {
+      const c = client.getQueryData<InfiniteData<Conversation>>(["conversation", id])?.pages[0];
+      return c && headOf(c);
+    },
+    enabled: !!id,
+    staleTime: Infinity,
+  });
+}
 
 // invalidateConversation refetches the conversation with channel id (short
 // its short id), whichever of the two its route named it by.

@@ -1,10 +1,12 @@
 import { useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { DockviewApi } from "dockview-react";
 import { apiGet, type ApiError } from "../api/client";
-import type { BoardInfo } from "../api/types";
-import { bookAt, bookRoute, paramsOf } from "../books/parts";
+import type { BoardInfo, SessionHead } from "../api/types";
+import { bookAt, bookRoute, paramsOf, type BookParams } from "../books/parts";
+import { headKey, useConversationHead, type ConversationHead } from "../conversation/useConversation";
+import { useSessionHead } from "../session/useSession";
 import { APP, boardPath, statusPath, workPath } from "../paths";
 import { isTabKind, KIND_DEFS, parseTabId, tabId, type Part, type TabKind } from "./kinds";
 import { PEEK } from "./open";
@@ -34,10 +36,11 @@ export interface FloatRef { kind: "item" | "district" | "ticket"; param: string 
 
 // StageRef is what a location opens: a tab of kind for param (a map with
 // none is the home project's), the part its ?tab= brings forward, its
-// floating windows, and the location a map or book tab shows, which keeps
-// its page and search. board is a whiteboard's id, whose conversation the
-// tab shows with the board in place of its messages.
-export interface StageRef { kind: TabKind; param?: string; part?: Part; floats?: FloatRef[]; at?: string; board?: string }
+// floating windows, the location a map tab shows, which keeps its search,
+// and the location a book tab shows (bookAt's params). board is a
+// whiteboard's id, whose conversation the tab shows with the board in place
+// of its messages.
+export interface StageRef { kind: TabKind; param?: string; part?: Part; floats?: FloatRef[]; at?: string; params?: BookParams; board?: string }
 
 const TAB_PARTS: Record<string, Part> = { thinking: "thinking", previews: "previews", artifacts: "artifacts", status: "session-status" };
 const partTab = (part: Part) => Object.keys(TAB_PARTS).find((k) => TAB_PARTS[k] === part);
@@ -70,27 +73,23 @@ export function tabAt({ pathname, search = "", hash = "" }: Where): StageRef | n
       return { kind: "map", param: project, at: statusPath(project) + (q.size ? `?${q}` : "") + hash, ...(floats.length ? { floats } : {}) };
     }
     if (b === "books") {
+      const at = bookAt(pathname, search, hash);
+      if (!at) return null;
       const item = q.get("item");
-      const rest = new URLSearchParams(q);
-      rest.delete("item");
-      // books/-/<id> names no book: the book tab finds it.
-      const book = seg(parts[3]);
-      const param = book && book !== "-" ? `${project}/${book}` : project;
-      return {
-        kind: "book", param, at: pathname + (rest.size ? `?${rest}` : "") + hash,
-        ...(item ? { floats: [{ kind: "item", param: item }] } : {}),
-      };
+      return { kind: "book", param: at.param, params: at.params, ...(item ? { floats: [{ kind: "item", param: item }] } : {}) };
     }
   }
   return null;
 }
 
-// tabRoute is the address of the tab ref names: its location (at), else its
-// kind's route, with its floating windows' and its part's search
-// parameters. A map tab with no param is the stage's home: /app/user/.
+// tabRoute is the address of the tab ref names: its location (at, or a
+// book's bookRoute), else its kind's route, with its floating windows' and
+// its part's search parameters. A map tab with no param is the stage's
+// home: /app/user/.
 export function tabRoute(ref: StageRef): string {
   if (ref.board) return boardPath(ref.board);
-  const base = ref.at ?? (ref.param ? KIND_DEFS[ref.kind].route(ref.param) : APP);
+  const book = ref.kind === "book" && ref.param ? bookRoute(ref.param, ref.params ?? {}) : undefined;
+  const base = ref.at ?? book ?? (ref.param ? KIND_DEFS[ref.kind].route(ref.param) : APP);
   const u = new URL(base, "http://x");
   for (const f of ref.floats ?? []) u.searchParams.set(f.kind, f.kind === "item" ? f.param : f.param.slice(f.param.indexOf("/") + 1));
   const tab = ref.part && partTab(ref.part);
@@ -109,7 +108,7 @@ const isWorkList = (pathname: string) => pathname === `${APP}work` || pathname =
 export function tabRef(p: TabParams): StageRef {
   const { kind, param } = p;
   if (kind === "conversation" && typeof p.board === "string" && p.board) return { kind, param, board: p.board };
-  if (kind === "book") return { kind, param, at: bookRoute(param, paramsOf(p)) };
+  if (kind === "book") return { kind, param, params: paramsOf(p) };
   if (kind === "work" && p.books === "all") return { kind, param, at: `${workPath(param)}?books=all` };
   return { kind, param };
 }
@@ -127,12 +126,47 @@ export function namesTab(ref: StageRef, p: TabParams): boolean {
 // (bookAt), a conversation's board. A key set to undefined is dropped.
 function tabPatch(ref: StageRef): Record<string, unknown> {
   if (ref.kind === "conversation") return { board: ref.board };
-  if (ref.kind === "book" && ref.at) {
-    const u = new URL(ref.at, "http://x");
-    const at = bookAt(u.pathname, u.search, u.hash)?.params ?? {};
-    return { book: at.book, page: at.page, spec: at.spec, hash: at.hash };
+  if (ref.kind === "book" && ref.params) {
+    const { book, page, spec, hash } = ref.params;
+    return { book, page, spec, hash };
   }
   return {};
+}
+
+// isShortId is whether s reads as a short id (the architecture book's ids
+// page): a kind's prefix, _, letters, and four digits, such as chn_aa0042.
+export const isShortId = (s: string) => /^[a-z]{3}_[a-z]{2,}[0-9]{4}$/i.test(s);
+
+// FullId is the full id of a conversation's or a session's short id, once
+// known; undefined while it isn't.
+export type FullId = (kind: TabKind, short: string) => string | undefined;
+
+// fullRef is ref with the full id of its conversation or session in place
+// of the short id its route named it by, so the tab is the one a full id
+// opens; null while the full id isn't known.
+export function fullRef(ref: StageRef | null, full: FullId): StageRef | null {
+  if (!ref?.param || (ref.kind !== "conversation" && ref.kind !== "session") || !isShortId(ref.param)) return ref;
+  const id = full(ref.kind, ref.param);
+  return id ? { ...ref, param: id } : null;
+}
+
+// cachedFullId is the full id a conversation's or a session's head, as
+// useFullId fetched it, gives a short id.
+const cachedFullId = (client: QueryClient): FullId => (kind, short) => kind === "conversation"
+  ? client.getQueryData<ConversationHead>(headKey(short))?.id
+  : client.getQueryData<SessionHead>(["session", short])?.id;
+
+// useFullId fetches the head of the conversation or session ref names by a
+// short id, whose full id fullRef reads; a head that fails to load (one
+// that isn't the person's) leaves the id as written, and its tab says so.
+function useFullId(ref: StageRef | null): FullId {
+  const short = !!ref?.param && isShortId(ref.param) ? ref.param : undefined;
+  const c = useConversationHead(ref?.kind === "conversation" ? short : undefined);
+  const s = useSessionHead(ref?.kind === "session" && short ? short : null);
+  return (kind) => {
+    const q = kind === "conversation" ? c : s;
+    return q.data?.id ?? (q.isError ? short : undefined);
+  };
 }
 
 // openRef opens the location's ref on the stage: its tab (the map tab, of
@@ -180,7 +214,10 @@ export function DockRoute({ home, epoch = 0 }: { home?: string; epoch?: number }
   const { pathname, search, hash } = useLocation();
   const navigate = useNavigate();
   const here = pathname + search + hash;
-  const ref = tabAt({ pathname, search, hash });
+  const client = useQueryClient();
+  const named = tabAt({ pathname, search, hash });
+  const ref = fullRef(named, useFullId(named));
+  const opened = ref?.param;
   const { channel } = useBoardChannel(ref?.board);
   const ours = useRef<string | null>(null);
   const now = useRef(here);
@@ -196,7 +233,7 @@ export function DockRoute({ home, epoch = 0 }: { home?: string; epoch?: number }
     if (ours.current === here) return;
     ours.current = null;
     openRef(stage, api, ref, { home, channel });
-  }, [api, here, pathname, home, channel, epoch]);
+  }, [api, here, pathname, home, channel, epoch, opened]);
   useEffect(() => { ours.current = null; }, [epoch]);
   useEffect(() => {
     if (!api) return;
@@ -208,7 +245,7 @@ export function DockRoute({ home, epoch = 0 }: { home?: string; epoch?: number }
         const params = p.params as TabParams | undefined;
         if (!params || !isTabKind(params.kind) || params.peek) return;
         const u = new URL(now.current, "http://x");
-        const at = tabAt({ pathname: u.pathname, search: u.search, hash: u.hash });
+        const at = fullRef(tabAt({ pathname: u.pathname, search: u.search, hash: u.hash }), cachedFullId(client));
         // Under a page the stage doesn't hold, the stage is hidden: the
         // address is the page's.
         if (!at || namesTab(at, params)) return;
@@ -218,6 +255,6 @@ export function DockRoute({ home, epoch = 0 }: { home?: string; epoch?: number }
       });
     });
     return () => sub.dispose();
-  }, [api, navigate]);
+  }, [api, navigate, client]);
   return null;
 }
