@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MantineProvider } from "@mantine/core";
 import { useEffect, type ReactNode } from "react";
 import { LocalSelectionTransfer, PanelTransfer } from "dockview-react";
+import { http, HttpResponse } from "msw";
 import { Stage, StageProvider, useStage, type StageValue } from "./Stage";
 import { kindLayoutKey, LAYOUT_KEY, saveAt } from "./layout";
 import { PEEK } from "./open";
@@ -14,6 +15,7 @@ import { theme } from "../theme";
 import { BootContext } from "../BootContext";
 import { boot } from "../test/render";
 import { serve } from "../status/serve";
+import { server } from "../test/server";
 
 let stage: StageValue;
 function Grab() {
@@ -139,6 +141,33 @@ describe("Stage", () => {
     expect(ids()).toContain(PEEK);
     fireEvent.keyDown(document, { key: "Escape" });
     expect(ids()).not.toContain(PEEK);
+  });
+
+  it("marks a conversation read only while its tab is in front", async () => {
+    const reads: string[] = [];
+    const rail = { unreadTotal: 0, history: [], me: [], work: [], agents: [] };
+    const conv = {
+      channelId: "chn_a", label: "chn_a", kind: "room", project: "jam", phase: "live", needsYou: false, sendTo: "chn_a", finished: "",
+      messages: [], lastSeq: 5, earlier: false, sessionIds: [], sessions: [], canJoin: false, canLeave: false, callIn: [], openAsks: [], session: "", newBoard: false,
+    };
+    server.use(
+      http.get("/app/user/api/rail", () => HttpResponse.json(rail)),
+      http.get("/app/user/api/conversations/:c", () => HttpResponse.json(conv)),
+      http.post("/app/user/api/conversations/:c/read", ({ params }) => { reads.push(params.c as string); return new HttpResponse(null, { status: 204 }); }),
+    );
+    mount();
+    await ready();
+    act(() => stage.open("conversation", "chn_a"));
+    await waitFor(() => expect(reads).toEqual(["chn_a"]));
+
+    act(() => stage.open("work", "COV-1"));
+    expect(api().getPanel("conversation:chn_a")!.api.isVisible).toBe(false);
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(reads).toEqual(["chn_a"]);
+
+    act(() => api().getPanel("conversation:chn_a")!.api.setActive());
+    await waitFor(() => expect(reads).toEqual(["chn_a", "chn_a"]));
   });
 
   it("takes no drag from an inner dock, so a part can't leave its tab", async () => {

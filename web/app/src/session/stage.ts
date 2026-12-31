@@ -7,6 +7,7 @@ import type { Part, TabKind } from "../dock/kinds";
 import { TabContext } from "../dock/tab";
 import { useSessionCards } from "../panes/SessionInfo";
 import { APP } from "../paths";
+import { useRail } from "../rail/useRail";
 import { isTab, PANE_TABS, type PaneTab } from "./layout";
 
 // A stage tab's session parts (the architecture book's stage page, Tab kinds
@@ -48,7 +49,7 @@ function usePicked(): [string | undefined, (sid: string) => void] {
 
 export interface ConversationSession {
   // sid is the session picked; null with none, or before the conversation
-  // loads (ready).
+  // and the rail load (ready).
   sid: string | null;
   ready: boolean;
   cards: AgentItem[];
@@ -59,23 +60,23 @@ export interface ConversationSession {
 export function useConversationSession(channel: string): ConversationSession {
   const c = useConversation(channel).data?.pages[0];
   const cards = useSessionCards(channel);
+  const rail = useRail(channel);
   const [picked, pick] = usePicked();
-  const sid = c ? pickedSession(cards.map((a) => a.session), c.session, picked) : null;
-  return { sid, ready: !!c, cards, pick };
+  const ready = !!c && !rail.isPending;
+  const sid = ready ? pickedSession(cards.map((a) => a.session), c.session, picked) : null;
+  return { sid, ready, cards, pick };
 }
 
 // bringForward brings part forward in the inner dock, or opens it again when
 // the person closed it: one of the pane's three with another of them open
 // goes in its group; else beside main, the tab's main part (session-status
-// below it, the others on its right). In a peek, only a part of its peek's
-// (only) opens.
-export function bringForward(dock: DockviewApi, part: SessionPart, main: Part, only?: readonly string[]): void {
+// below it, the others on its right).
+export function bringForward(dock: DockviewApi, part: SessionPart, main: Part): void {
   const open = dock.getPanel(part);
   if (open) {
     open.api.setActive();
     return;
   }
-  if (only && !only.includes(part)) return;
   const sibling = PANE_PARTS.includes(part) ? dock.panels.find((p) => PANE_PARTS.includes(p.id)) : undefined;
   const ref = dock.getPanel(main) ?? dock.panels[0];
   dock.addPanel({
@@ -85,12 +86,28 @@ export function bringForward(dock: DockviewApi, part: SessionPart, main: Part, o
 }
 
 // showSessionParts shows or hides the groups of the inner dock that hold
-// session parts only: a conversation with no session shows none.
+// session parts only: a conversation with no session shows none. The
+// layout saved keeps them hidden, so useSessionParts shows them again when
+// the conversation closes.
 export function showSessionParts(dock: DockviewApi, on: boolean): void {
   for (const g of dock.groups) {
     if (g.panels.length === 0 || !g.panels.every((p) => (SESSION_PARTS as readonly string[]).includes(p.id))) continue;
     if (g.api.isVisible !== on) g.api.setVisible(on);
   }
+}
+
+// useSessionParts shows the inner dock's session parts while the
+// conversation has a session (on, once ready), and all of them again when
+// the person closes the conversation, which alone would show them.
+export function useSessionParts(dock: DockviewApi | undefined, ready: boolean, on: boolean): void {
+  useEffect(() => {
+    if (dock && ready) showSessionParts(dock, on);
+  }, [dock, ready, on]);
+  useEffect(() => {
+    if (!dock) return;
+    const sub = dock.onDidRemovePanel((p) => { if (p.id === "conversation") showSessionParts(dock, true); });
+    return () => sub.dispose();
+  }, [dock]);
 }
 
 // routePart is the session part a location's ?tab= brings forward in
@@ -128,11 +145,13 @@ const subscriber = (dock: DockviewApi | undefined) => (f: () => void) => {
   return () => { for (const s of subs) s.dispose(); };
 };
 
-// usePartSeen says whether part is in front of its group in the inner dock
-// (true outside one).
+// usePartSeen says whether part is on screen: in front of its group in the
+// inner dock (true outside one), with its stage tab in front of its own.
 export function usePartSeen(dock: DockviewApi | undefined, part: Part): boolean {
+  const tab = useContext(TabContext);
   const subscribe = useCallback((f: () => void) => subscriber(dock)(f), [dock]);
-  return useSyncExternalStore(subscribe, () => (dock ? dock.getPanel(part)?.api.isVisible ?? false : true));
+  const front = useSyncExternalStore(subscribe, () => (dock ? dock.getPanel(part)?.api.isVisible ?? false : true));
+  return front && (tab?.visible ?? true);
 }
 
 // useShownTab is the session pane tab whose part is in front, the first of

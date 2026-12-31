@@ -212,7 +212,9 @@ export function StageProvider({ home, children }: { home?: string; children: Rea
 // TabPanel is a stage panel's content: the tab's (or the peek's) inner
 // dock, under its tab state.
 function TabPanel({ params, api }: IDockviewPanelProps<TabParams>) {
-  const tab = useMemo(() => ({ params, setParams: (patch: Record<string, unknown>) => api.updateParameters(patch) }), [params, api]);
+  const subscribe = useCallback((f: () => void) => { const sub = api.onDidVisibilityChange(f); return () => sub.dispose(); }, [api]);
+  const visible = useSyncExternalStore(subscribe, () => api.isVisible);
+  const tab = useMemo(() => ({ params, visible, setParams: (patch: Record<string, unknown>) => api.updateParameters(patch) }), [params, visible, api]);
   if (!isTabKind(params.kind) || !params.param) return null;
   return (
     <TabContext.Provider value={tab}>

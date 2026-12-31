@@ -50,14 +50,16 @@ const CONVS: Record<string, Conversation> = {
   chn_ops: conv("chn_ops", "room", ["ses_ed", "ses_rb"]),
   chn_quiet: conv("chn_quiet", "room", []),
   chn_out: conv("chn_out", "dm", ["ses_out"], "ses_out"),
+  chn_new: { ...conv("chn_new", "room", ["ses_ed"]), lastSeq: 5 },
 };
+let reads: string[] = [];
 
 function serve() {
   server.use(
     http.get("/app/user/api/rail", () => HttpResponse.json(rail)),
     http.get("/app/user/api/conversations/:c", ({ params }) => HttpResponse.json(CONVS[params.c as string])),
     http.get("/app/user/api/conversations/:c/presence", () => HttpResponse.json({ sessions: [] })),
-    http.post("/app/user/api/conversations/:c/read", () => new HttpResponse(null, { status: 204 })),
+    http.post("/app/user/api/conversations/:c/read", ({ params }) => { reads.push(params.c as string); return new HttpResponse(null, { status: 204 }); }),
     http.get("/app/user/api/sessions/:id", ({ params }) => HttpResponse.json(head(params.id as string))),
     http.get("/app/user/api/sessions/:id/activity", ({ params }) => HttpResponse.json(activity(LIVE[params.id as string]!))),
     http.get("/app/user/api/sessions/:id/pane/:tab", ({ params }) => HttpResponse.json(pane(params.id as string, params.tab as string))),
@@ -67,6 +69,7 @@ function serve() {
 let api: DockviewApi;
 let params: TabParams;
 let where = "";
+let showTab: (on: boolean) => void;
 
 function Where() {
   const l = useLocation();
@@ -74,11 +77,13 @@ function Where() {
   return null;
 }
 
-// Tab holds a tab's params, as the stage's tab panel does.
-function Tab({ kind, param, peek, session }: { kind: TabKind; param: string; peek?: boolean; session?: boolean }) {
+// Tab holds a tab's params and whether it's in front, as the stage's tab
+// panel does.
+function Tab({ kind, param, peek, session, hidden }: { kind: TabKind; param: string; peek?: boolean; session?: boolean; hidden?: boolean }) {
   const [p, setP] = useState<TabParams>({ kind, param });
-  useEffect(() => { params = p; });
-  const tab = useMemo(() => ({ params: p, setParams: (patch: Record<string, unknown>) => setP((o) => ({ ...o, ...patch })) }), [p]);
+  const [visible, setVisible] = useState(!hidden);
+  useEffect(() => { params = p; showTab = setVisible; });
+  const tab = useMemo(() => ({ params: p, visible, setParams: (patch: Record<string, unknown>) => setP((o) => ({ ...o, ...patch })) }), [p, visible]);
   return (
     <TabContext.Provider value={tab}>
       <Inner kind={kind} param={param} peek={peek} session={session} onReady={(a) => { api = a; }} />
@@ -86,7 +91,7 @@ function Tab({ kind, param, peek, session }: { kind: TabKind; param: string; pee
   );
 }
 
-const mount = (kind: TabKind, param: string, at = "/app/user/", o: { peek?: boolean; session?: boolean } = {}) => render(
+const mount = (kind: TabKind, param: string, at = "/app/user/", o: { peek?: boolean; session?: boolean; hidden?: boolean } = {}) => render(
   <MantineProvider theme={theme} env="test">
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <BootContext.Provider value={boot}>
@@ -108,6 +113,7 @@ const pressed = async () => (await within(await status()).findAllByRole("button"
 
 beforeEach(() => {
   localStorage.clear();
+  reads = [];
   vi.stubGlobal("EventSource", class { static CLOSED = 2; readyState = 1; addEventListener() {} close() {} });
   serve();
 });
@@ -170,6 +176,34 @@ describe("a conversation tab's parts", () => {
     expect(api.getPanel("session-status")!.group.api.isVisible).toBe(false);
     expect(api.getPanel("conversation")!.group.api.isVisible).toBe(true);
     expect(within(front("previews")).getByText("No session you may see is in this conversation.")).toBeInTheDocument();
+  });
+
+  it("marks the conversation read only while it's on screen", async () => {
+    mount("conversation", "chn_new", "/app/user/", { hidden: true });
+    await ready();
+    await within(part("conversation")).findByText("chn_new");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(reads).toEqual([]);
+
+    act(() => showTab(true));
+    await waitFor(() => expect(reads).toEqual(["chn_new"]));
+
+    // Behind another part of its group, it isn't seen either.
+    reads = [];
+    act(() => showTab(false));
+    act(() => api.addPanel({ id: "thinking-2", component: "thinking", title: "x", params: {}, position: { referencePanel: "conversation", direction: "within" } }));
+    act(() => showTab(true));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(reads).toEqual([]);
+  });
+
+  it("shows the session parts again when the conversation closes", async () => {
+    mount("conversation", "chn_quiet");
+    await ready();
+    await waitFor(() => expect(api.getPanel("thinking")!.group.api.isVisible).toBe(false));
+    act(() => api.getPanel("conversation")!.api.close());
+    expect(api.getPanel("thinking")!.group.api.isVisible).toBe(true);
+    expect(api.getPanel("session-status")!.group.api.isVisible).toBe(true);
   });
 
   it("brings forward the part ?tab= names on its route", async () => {

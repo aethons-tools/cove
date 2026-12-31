@@ -1,5 +1,5 @@
 import { Loader, Stack } from "@mantine/core";
-import { useEffect, useMemo, type ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import type { AgentItem } from "../api/types";
 import type { PartProps } from "../dock/kinds";
 import { ConversationHeader } from "../conversation/ConversationHeader";
@@ -7,7 +7,7 @@ import { Seen } from "../conversation/seen";
 import { ConversationPane } from "../panes/ConversationPane";
 import { SessionCards, type Pick } from "../panes/SessionInfo";
 import { PaneBox } from "../session/SessionView";
-import { showSessionParts, useConversationSession, usePartSeen, useRoutePart } from "../session/stage";
+import { useConversationSession, usePartSeen, useRoutePart, useSessionParts } from "../session/stage";
 import { useRail } from "./useRail";
 
 // The rail's parts of a stage tab (the architecture book's stage page, Tab
@@ -18,14 +18,12 @@ import { useRail } from "./useRail";
 
 // ConversationPart is the tab's conversation. It hides the tab's session
 // parts while the conversation has no session, and marks itself read only
-// while it's in front of its group.
+// while it's on screen.
 export function ConversationPart({ param, peek, dock }: PartProps) {
   const { sid, ready } = useConversationSession(param);
   const seen = usePartSeen(dock, "conversation");
   useRoutePart("conversation", param, peek, dock, "conversation");
-  useEffect(() => {
-    if (dock && ready) showSessionParts(dock, !!sid);
-  }, [dock, ready, sid]);
+  useSessionParts(dock, ready, !!sid);
   return (
     <Seen value={seen}>
       <Stack gap={0} h="100%">
