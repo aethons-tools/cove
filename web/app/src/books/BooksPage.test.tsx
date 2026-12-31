@@ -5,8 +5,7 @@ import { server } from "../test/server";
 import { boot, renderApp } from "../test/render";
 import { serveTree } from "./tree/serve";
 
-const tabs = [...boot.tabs, { key: "books", label: "Books", href: "/app/user/p/jam/books", badge: 0, badgeRed: false, badgeTitle: "" }];
-const open = (path: string) => renderApp({ ...boot, tabs, projects: ["jam"] }, path);
+const open = (path: string) => renderApp({ ...boot, projects: ["jam"] }, path);
 
 describe("the Books view", () => {
   it("renders a book with no marks-model code path", async () => {

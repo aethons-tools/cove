@@ -218,12 +218,7 @@ const assistantList: AssistantSpecsResponse = { specs: [assistantRow(haikuAssist
 // with the ops room open, and whom she may start a conversation with.
 const userBoot: Bootstrap = {
   brand: "Acme Jam", user: { id: "usr_1", name: "alice", initial: "A" }, roles: "member", admin: false, signOut: true, manual: true,
-  tabs: [
-    { key: "map", label: "Map", href: "/app/user/p/acme/status", badge: 0, badgeRed: false, badgeTitle: "" },
-    { key: "books", label: "Books", href: "/app/user/p/acme/books", badge: 0, badgeRed: false, badgeTitle: "" },
-    { key: "work", label: "Work", href: "/app/user/work", badge: 0, badgeRed: false, badgeTitle: "" },
-    { key: "comms", label: "Comms", href: "/app/user/", badge: 0, badgeRed: false, badgeTitle: "" },
-  ],
+  tabs: [],
   attachMax: 25 << 20, pushKey: "BKmanual-shot-vapid-key", boards: true, pushFocus: false, newSession: false, projects: ["acme"],
 };
 const row = (over: Partial<ChannelRow>): ChannelRow => ({

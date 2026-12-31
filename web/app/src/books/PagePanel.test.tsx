@@ -8,8 +8,7 @@ import type { Conversation, StatusView, WorkUnit } from "../api/types";
 import { treePages } from "./tree/fixtures";
 import { serveTree } from "./tree/serve";
 
-const tabs = [...boot.tabs, { key: "books", label: "Books", href: "/app/user/p/jam/books", badge: 0, badgeRed: false, badgeTitle: "" }];
-const open = (path: string) => renderApp({ ...boot, tabs, projects: ["jam"] }, path);
+const open = (path: string) => renderApp({ ...boot, projects: ["jam"] }, path);
 const details = () => screen.findByRole("complementary", { name: "Page details" });
 
 // withFront is p2 on Next with front matter.

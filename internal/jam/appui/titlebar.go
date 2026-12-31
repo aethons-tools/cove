@@ -3,13 +3,8 @@ package appui
 import (
 	"context"
 	"net/http"
-	"net/url"
-	"slices"
 	"strings"
 	"unicode/utf8"
-
-	"github.com/aethons-tools/cove/internal/ident"
-	"github.com/aethons-tools/cove/internal/jam"
 )
 
 // Badge is a count pill on a tab; N == 0 renders nothing.
@@ -43,9 +38,6 @@ type Shell struct {
 	SignOut     bool                                 // browser login configured
 	Manual      bool                                 // set by Handler: /app/manual/ serves a manual
 	AdminBadges func(*http.Request) map[string]Badge // nil = none
-	// Scope is a user's app scope, for the Map tab; nil = everything
-	// in scope (the architecture book's app-scope.md).
-	Scope func(user ident.ID) jam.AppScope
 }
 
 type shellKey struct{}
@@ -57,14 +49,9 @@ func WithShell(next http.Handler, s Shell) http.Handler {
 	})
 }
 
-// workTab and commsTab follow a member's Map and Books tabs, which open a
-// project (the architecture book's member-tabs.md, The tabs).
-var (
-	workTab  = Tab{Key: "work", Label: "Work", Href: "/app/user/work"}
-	commsTab = Tab{Key: "comms", Label: "Comms", Href: "/app/user/"}
-)
-
-// adminTabs are the admin app's title-bar tabs, in both areas.
+// adminTabs are the admin app's title-bar tabs, in both areas. A member has
+// no tabs: what they open is a tab of the stage (the architecture book's
+// stage page).
 var adminTabs = []Tab{
 	{Key: "dashboard", Label: "Dashboard", Href: "/app/admin/"},
 	{Key: "config", Label: "Config", Href: "/app/admin/config/tracking"},
@@ -85,12 +72,6 @@ func TitlebarFor(r *http.Request, current string) Titlebar {
 	var roles []string
 	if p.User != nil {
 		roles = append(roles, "member")
-		// Map (the status view) and Books open the same project.
-		if project := statusProject(*p.User, sh.Scope); project != "" {
-			at := "/app/user/p/" + url.PathEscape(project)
-			tb.Tabs = append(tb.Tabs, Tab{Key: "map", Label: "Map", Href: at + "/status"}, Tab{Key: "books", Label: "Books", Href: at + "/books"})
-		}
-		tb.Tabs = append(tb.Tabs, workTab, commsTab)
 	}
 	if p.Admin {
 		roles = append(roles, "admin")
@@ -108,22 +89,4 @@ func TitlebarFor(r *http.Request, current string) Titlebar {
 		tb.Tabs[i].Current = tb.Tabs[i].Key == current
 	}
 	return tb
-}
-
-// statusProject is the project the Map and Books tabs open: the user's first
-// project in their scope, else their first project; "" with none.
-func statusProject(u jam.Participant, scope func(ident.ID) jam.AppScope) string {
-	if len(u.Projects) == 0 {
-		return ""
-	}
-	if scope == nil {
-		return u.Projects[0]
-	}
-	hidden := scope(u.UserID).Hidden
-	for _, name := range u.Projects {
-		if !slices.Contains(hidden, name) {
-			return name
-		}
-	}
-	return u.Projects[0]
 }
