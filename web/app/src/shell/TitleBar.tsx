@@ -1,4 +1,4 @@
-import { ActionIcon, Anchor, Avatar, Badge, Group, Menu, Text, Tooltip, useMantineColorScheme } from "@mantine/core";
+import { ActionIcon, Anchor, Avatar, Badge, Group, Menu, Text, Tooltip } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -16,7 +16,8 @@ import { useRail } from "../rail/useRail";
 import { inScope, scoped } from "../scope/scope";
 import { useScope } from "../scope/useScope";
 import "../rail/rail.css";
-import { MenuIcon, ThemeAutoIcon, ThemeDarkIcon, ThemeLightIcon } from "../icons";
+import { MenuIcon } from "../icons";
+import { ThemeMenu } from "../look/ThemeMenu";
 
 export type TitleBarProps = {
   brand: string;
@@ -29,16 +30,14 @@ export type TitleBarProps = {
   menu: ReactNode; // the principal menu's items
   start?: ReactNode; // before the brand (a narrow screen's ☰)
   home?: string; // the brand links here (a client-side link under mount)
-  search?: ReactNode; // before the theme toggle
+  search?: ReactNode; // before the Theme menu
   scope?: ReactNode; // after the brand (the user area's scope picker)
   manual?: boolean; // the ? button: the Jam serves the manual at /app/manual/
 };
 
-// TitleBar is both areas' header: brand, scope picker, tabs, theme toggle,
+// TitleBar is both areas' header: brand, scope picker, tabs, Theme menu,
 // manual link, principal menu.
 export function TitleBar({ brand, tabs, mount, current, name, initial, roles, menu, start, home, search, scope, manual }: TitleBarProps) {
-  const { colorScheme, setColorScheme } = useMantineColorScheme();
-  const next = colorScheme === "dark" ? "light" : colorScheme === "light" ? "auto" : "dark";
   return (
     <Group h="100%" px="md" justify="space-between" wrap="nowrap">
       <Group gap="lg" wrap="nowrap">
@@ -68,11 +67,7 @@ export function TitleBar({ brand, tabs, mount, current, name, initial, roles, me
       </Group>
       <Group gap="sm" wrap="nowrap">
         {search}
-        <Tooltip label={`Switch the theme to ${next}`}>
-          <ActionIcon variant="subtle" aria-label={`Theme: ${colorScheme} (switch to ${next})`} onClick={() => setColorScheme(next)}>
-            {colorScheme === "dark" ? <ThemeDarkIcon size={20} /> : colorScheme === "light" ? <ThemeLightIcon size={20} /> : <ThemeAutoIcon size={20} />}
-          </ActionIcon>
-        </Tooltip>
+        <ThemeMenu />
         {manual && (
           <ActionIcon variant="subtle" component="a" href="/app/manual/" target="_blank" rel="noopener" aria-label="Manual">?</ActionIcon>
         )}

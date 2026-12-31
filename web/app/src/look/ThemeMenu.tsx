@@ -1,0 +1,49 @@
+import { ActionIcon, Menu, Tooltip, useMantineColorScheme, type MantineColorScheme } from "@mantine/core";
+import { useState } from "react";
+import { CheckIcon, ThemeAutoIcon, ThemeDarkIcon, ThemeLightIcon } from "../icons";
+import { ACCENTS, accentSwatch, saveAccent, savedAccent } from "./accent";
+
+const SCHEMES: { id: MantineColorScheme; name: string }[] = [
+  { id: "auto", name: "Auto" },
+  { id: "light", name: "Light" },
+  { id: "dark", name: "Dark" },
+];
+
+// ThemeMenu is the title bar's Theme button: its menu picks the color scheme
+// (kept where Mantine saves it) and the accent (accent.ts). A pick applies at
+// once and the menu stays open, so accents can be compared.
+export function ThemeMenu() {
+  const { colorScheme, setColorScheme } = useMantineColorScheme();
+  const [accent, setAccent] = useState(savedAccent);
+  const check = (on: boolean) => on ? <CheckIcon /> : null;
+  return (
+    <Menu position="bottom-end" closeOnItemClick={false}>
+      <Menu.Target>
+        <Tooltip label="Theme">
+          <ActionIcon variant="subtle" aria-label="Theme">
+            {colorScheme === "dark" ? <ThemeDarkIcon size={20} /> : colorScheme === "light" ? <ThemeLightIcon size={20} /> : <ThemeAutoIcon size={20} />}
+          </ActionIcon>
+        </Tooltip>
+      </Menu.Target>
+      <Menu.Dropdown>
+        <Menu.Label>Scheme</Menu.Label>
+        {SCHEMES.map((s) => (
+          <Menu.Item key={s.id}
+            rightSection={check(colorScheme === s.id)} onClick={() => setColorScheme(s.id)}>
+            {s.name}
+          </Menu.Item>
+        ))}
+        <Menu.Divider />
+        <Menu.Label>Accent</Menu.Label>
+        {ACCENTS.map((a) => (
+          <Menu.Item key={a.id}
+            leftSection={<span aria-hidden style={{ display: "inline-block", width: 14, height: 14, borderRadius: 7, background: accentSwatch(a.id) }} />}
+            rightSection={check(accent === a.id)}
+            onClick={() => { saveAccent(a.id); setAccent(a.id); }}>
+            {a.name}
+          </Menu.Item>
+        ))}
+      </Menu.Dropdown>
+    </Menu>
+  );
+}
