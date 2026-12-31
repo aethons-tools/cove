@@ -1,8 +1,9 @@
 // The Jam API client: bearer auth, no redirects, and a 401 means signed out.
-import type { Conversation, RailResponse, SessionActivity, SessionHead } from "../../app/src/api/types.js" with { "resolution-mode": "import" };
+import type { RailResponse, SessionHead } from "../../app/src/api/types.js" with { "resolution-mode": "import" };
 
+// SignedOutError is a 401: jam is the Jam that refused the token ("" = not known).
 export class SignedOutError extends Error {
-  constructor() {
+  constructor(public jam = "") {
     super("Your Jam sign-in expired or was revoked.");
     this.name = "SignedOutError";
   }
@@ -31,20 +32,8 @@ export class JamApi {
   sessionHead(id: string): Promise<SessionHead> {
     return this.req("GET", `/app/user/api/sessions/${seg(id)}`);
   }
-  // activity is the newest message of a session's activity: a 404 means the
-  // viewer may not open the session's view.
-  activity(id: string): Promise<SessionActivity> {
-    return this.req("GET", `/app/user/api/sessions/${seg(id)}/activity?limit=1`);
-  }
   rail(): Promise<RailResponse> {
     return this.req("GET", "/app/user/api/rail");
-  }
-  conversation(c: string): Promise<Conversation> {
-    return this.req("GET", `/app/user/api/conversations/${seg(c)}`);
-  }
-  // pushFocus reports the conversation open in a focused pane (null: none).
-  async pushFocus(channel: string | null): Promise<void> {
-    await this.req<void>("POST", "/app/user/push/focus", { channel });
   }
   async issueCert(studio: string, publicKey: string): Promise<{ certificate: string; expiresAt: string }> {
     const r = await this.req<{ certificate: string; expires_at: string }>(
@@ -64,7 +53,7 @@ export class JamApi {
       redirect: "error",
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-    if (res.status === 401) throw new SignedOutError();
+    if (res.status === 401) throw new SignedOutError(this.base);
     if (!res.ok) {
       const text = (await res.text()).trim();
       let msg = text;

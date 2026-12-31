@@ -15,17 +15,10 @@ describe("JamApi", () => {
     expect(init.headers).toMatchObject({ Authorization: "Bearer tok", Accept: "application/json" });
     expect(init.redirect).toBe("error");
   });
-  it("pushFocus posts the channel and accepts 204", async () => {
-    const { f, api } = mk(new Response(null, { status: 204 }));
-    await api.pushFocus("chn_x");
-    await api.pushFocus(null).catch(() => undefined);
-    const [url, init] = f.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe("https://j/app/user/push/focus");
-    expect(init.method).toBe("POST");
-    expect(JSON.parse(String(init.body))).toEqual({ channel: "chn_x" });
-  });
-  it("401 throws SignedOutError", async () => {
-    await expect(mk(new Response("no", { status: 401 })).api.rail()).rejects.toBeInstanceOf(SignedOutError);
+  it("401 throws SignedOutError naming the Jam", async () => {
+    const e = await mk(new Response("no", { status: 401 })).api.rail().catch((x) => x);
+    expect(e).toBeInstanceOf(SignedOutError);
+    expect(e.jam).toBe("https://j");
   });
   it("404 ApiError carries a JSON message", async () => {
     const e = await mk(Response.json({ error: "no such session", code: "not_found" }, { status: 404 })).api.sessionHead("ses_a").catch((x) => x);
@@ -46,7 +39,7 @@ describe("JamApi", () => {
   });
   it("encodes path segments", async () => {
     const { f, api } = mk(Response.json({}));
-    await api.conversation("a/b c");
-    expect((f.mock.calls[0] as [string])[0]).toBe("https://j/app/user/api/conversations/a%2Fb%20c");
+    await api.sessionHead("a/b c");
+    expect((f.mock.calls[0] as [string])[0]).toBe("https://j/app/user/api/sessions/a%2Fb%20c");
   });
 });

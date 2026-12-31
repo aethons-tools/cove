@@ -2,8 +2,8 @@ import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { NOTIFY_LOCK_TTL_MS, NOTIFY_SWEEP_MS, NOTIFY_UNFOCUSED_DELAY_MS, NotifyLock } from "../src/notify/lock";
-import type { LockDeps } from "../src/notify/lock";
+import { LOCK_TTL_MS, LOCK_SWEEP_MS, LOCK_UNFOCUSED_DELAY_MS, Lock } from "../src/lock";
+import type { LockDeps } from "../src/lock";
 
 let dir: string;
 let t = 1_000_000;
@@ -15,9 +15,9 @@ afterEach(async () => {
   await fs.rm(dir, { recursive: true, force: true });
 });
 const mk = (over: Partial<LockDeps> = {}) =>
-  new NotifyLock({ dir: join(dir, "locks"), sleep: async () => {}, now: () => t, fs, ...over });
+  new Lock({ dir: join(dir, "locks"), sleep: async () => {}, now: () => t, fs, ...over });
 
-describe("NotifyLock", () => {
+describe("Lock", () => {
   it("the first claim of an id wins and the second loses", async () => {
     const a = mk();
     const b = mk();
@@ -35,7 +35,7 @@ describe("NotifyLock", () => {
     expect(await mk().claim("sqk_2", true)).toBe(true);
     release();
     expect(await un).toBe(false);
-    expect(waits).toEqual([NOTIFY_UNFOCUSED_DELAY_MS]);
+    expect(waits).toEqual([LOCK_UNFOCUSED_DELAY_MS]);
   });
 
   it("focused claims do not sleep", async () => {
@@ -84,7 +84,7 @@ describe("NotifyLock", () => {
     await a.claim("sqk_old", true);
     const locks = join(dir, "locks");
     const [name] = await fs.readdir(locks);
-    const old = new Date(Date.now() - NOTIFY_LOCK_TTL_MS - 60_000);
+    const old = new Date(Date.now() - LOCK_TTL_MS - 60_000);
     await fs.utimes(join(locks, name!), old, old);
     t += 10;
     // real mtime is far from the fake clock; sweep compares mtimeMs against now()
@@ -92,7 +92,7 @@ describe("NotifyLock", () => {
     await a.claim("sqk_new", true);
     expect(await fs.readdir(locks)).toHaveLength(1); // old swept
     await fs.utimes(join(locks, (await fs.readdir(locks))[0]!), old, old);
-    t += NOTIFY_SWEEP_MS - 1;
+    t += LOCK_SWEEP_MS - 1;
     await a.claim("sqk_new2", true);
     expect(await fs.readdir(locks)).toHaveLength(2); // within a minute: not swept
     t += 2;

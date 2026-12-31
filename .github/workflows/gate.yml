@@ -207,8 +207,7 @@ jobs:
             web/app/package-lock.json
             web/vscode/package-lock.json
       # The Jam app (web/app): API types current, typecheck, lint and unit
-      # tests. scripts/npm-ci.sh installs web/app once for this and the
-      # extension's webview build below.
+      # tests.
       - name: app checks
         run: ./scripts/app-types-check.sh && (cd web/app && ../../scripts/npm-ci.sh && npm run check)
       # internal/books/tree's slug fixture is what slugs.mjs generates with
