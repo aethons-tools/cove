@@ -17,6 +17,13 @@ export interface TabParams {
   [key: string]: unknown;
 }
 
+// splitBook splits a book tab's param, <project>/<book>; a param with no
+// book (a Books route that names none) is the project alone.
+export function splitBook(param: string): { project: string; book?: string } {
+  const i = param.indexOf("/");
+  return i < 0 ? { project: param } : { project: param.slice(0, i), book: param.slice(i + 1) || undefined };
+}
+
 export interface TabValue {
   params: TabParams;
   // visible is whether the tab is in front of its stage group (true when
