@@ -323,13 +323,15 @@ function StageTab({ api, params }: IDockviewPanelHeaderProps<TabParams & Partial
   const name = useName(params.param, params);
   useEffect(() => { if (name && name !== api.title) api.setTitle(name); }, [api, name]);
   const close = (
-    <ActionIcon
-      variant="subtle" size="xs" aria-label="Close tab"
-      onPointerDown={(e) => e.stopPropagation()}
-      onClick={(e) => { e.stopPropagation(); api.close(); }}
-    >
-      <CloseIcon />
-    </ActionIcon>
+    <Tooltip label="Close tab">
+      <ActionIcon
+        variant="subtle" size="sm" aria-label="Close tab"
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={(e) => { e.stopPropagation(); api.close(); }}
+      >
+        <CloseIcon size={20} />
+      </ActionIcon>
+    </Tooltip>
   );
   if (isFloatKind(params.float)) return <div className="jam-stage-tab"><span className="jam-stage-tab-title">{title}</span>{close}</div>;
   if (!def) return <div className="jam-stage-tab">{title}</div>;
@@ -341,13 +343,15 @@ function StageTab({ api, params }: IDockviewPanelHeaderProps<TabParams & Partial
       <span className="jam-stage-tab-title">{title}</span>
       {def.menu && !params.peek && <def.menu param={params.param} />}
       {!fixed && (
-        <ActionIcon
-          variant="subtle" size="xs" aria-label={params.pinned ? "Unpin" : "Pin"} aria-pressed={!!params.pinned}
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => { e.stopPropagation(); api.updateParameters({ pinned: togglePin(params.kind, !!params.pinned) }); }}
-        >
-          {params.pinned ? <PinnedIcon /> : <PinIcon />}
-        </ActionIcon>
+        <Tooltip label={params.pinned ? "Unpin" : "Pin"}>
+          <ActionIcon
+            variant="subtle" size="sm" aria-label={params.pinned ? "Unpin" : "Pin"} aria-pressed={!!params.pinned}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => { e.stopPropagation(); api.updateParameters({ pinned: togglePin(params.kind, !!params.pinned) }); }}
+          >
+            {params.pinned ? <PinnedIcon size={20} /> : <PinIcon size={20} />}
+          </ActionIcon>
+        </Tooltip>
       )}
       {!fixed && close}
     </div>
@@ -365,7 +369,9 @@ function StageActions({ group, containerApi }: IDockviewHeaderActionsProps) {
     return (
       <div className="jam-dock-actions">
         <Button variant="subtle" size="compact-xs" onClick={() => { s?.closePeek(); s?.open(kind, param, "tab"); }}>Open in tab</Button>
-        <ActionIcon variant="subtle" size="sm" aria-label="Close peek" onClick={() => s?.closePeek()}><CloseIcon size={16} /></ActionIcon>
+        <Tooltip label="Close peek">
+          <ActionIcon variant="subtle" size="sm" aria-label="Close peek" onClick={() => s?.closePeek()}><CloseIcon size={20} /></ActionIcon>
+        </Tooltip>
       </div>
     );
   }
@@ -383,7 +389,7 @@ function StageActions({ group, containerApi }: IDockviewHeaderActionsProps) {
     <div className="jam-dock-actions">
       <Tooltip label={floating ? "Dock" : "Float"}>
         <ActionIcon variant="subtle" size="sm" aria-label={floating ? "Dock" : "Float"} onClick={toggleFloat}>
-          {floating ? <DockIcon size={16} /> : <FloatIcon size={16} />}
+          {floating ? <DockIcon size={20} /> : <FloatIcon size={20} />}
         </ActionIcon>
       </Tooltip>
     </div>

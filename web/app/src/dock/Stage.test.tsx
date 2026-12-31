@@ -87,7 +87,7 @@ describe("Stage", () => {
     expect(api().activePanel?.id).toBe("work:COV-1");
     expect(tabOf("work:COV-1").querySelector("[data-unpinned]")).toBeInTheDocument();
     expect(tabOf("work:COV-1").querySelector(".jam-stage-tab-icon .tabler-icon-square-check")).toBeInTheDocument();
-    expect(within(tabOf("work:COV-1")).getByRole("button", { name: "Pin" }).querySelector(".tabler-icon-pin")).toBeInTheDocument();
+    expect(within(tabOf("work:COV-1")).getByRole("button", { name: "Pin" }).querySelector(".tabler-icon-pin")).toHaveAttribute("width", "20");
     expect(await screen.findByText("Item · COV-1")).toBeInTheDocument();
 
     act(() => stage.open("work", "COV-2"));

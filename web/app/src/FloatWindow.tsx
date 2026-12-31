@@ -24,7 +24,7 @@ export function FloatWindow({ title, at, className, onClose, children }: {
       onPointerDown={() => setZ(++top)}>
       <div className="bar" onPointerDown={down} onPointerMove={move} onPointerUp={() => { drag.current = null; }}>
         {title}
-        <button type="button" className="x" aria-label="Close" onClick={onClose}><CloseIcon style={{ display: "block" }} /></button>
+        <button type="button" className="x" aria-label="Close" title="Close" onClick={onClose}><CloseIcon size={20} style={{ display: "block" }} /></button>
       </div>
       <div className="body">{children}</div>
     </section>
