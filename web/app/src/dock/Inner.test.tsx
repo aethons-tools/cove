@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MantineProvider } from "@mantine/core";
@@ -6,6 +6,13 @@ import { LocalSelectionTransfer, PanelTransfer, type DockviewApi } from "dockvie
 import { Inner, type InnerProps } from "./Inner";
 import { kindLayoutKey, saveAt } from "./layout";
 import { theme } from "../theme";
+
+// The work tab's parts as placeholders: these tests are the stage's, not
+// the parts' (src/work/parts.test.tsx).
+vi.mock("../work/parts", () => ({
+  ItemPart: ({ param }: { param: string }) => <div className="dock-stub">Item · {param}</div>,
+  BooksPart: ({ param }: { param: string }) => <div className="dock-stub">Books · {param}</div>,
+}));
 
 let api: DockviewApi;
 const mount = (props: Omit<InnerProps, "onReady">) => render(

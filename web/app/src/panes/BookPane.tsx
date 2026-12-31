@@ -17,7 +17,10 @@ import "../books/books.css";
 // where the route (or the status page's Board) says. affectedOnly limits the
 // table of contents to the pages the spec changes (true), or to the pages
 // listed, as the Work tab's books pane does for a unit with no open spec.
-// details shows the page's details under the page.
+// details shows the page's details under the page; so does part "all",
+// the table of contents, the page, and its details, as a stage work tab's
+// books part has them. onItem, given, is what a unit or a spec in the
+// details opens, in place of the pane's floating work item dialog.
 export type BookPaneProps = {
   project: string;
   book?: string;
@@ -25,6 +28,8 @@ export type BookPaneProps = {
   spec?: string;
   affectedOnly?: boolean | string[];
   details?: boolean;
+  part?: "all";
+  onItem?: (key: string) => void;
 };
 
 // BookPane is the Books view's table of contents and page (books-view.md),
@@ -62,7 +67,8 @@ const routeOf = (project: string, w: Where) =>
 
 // Pane is the pane once where it opens is settled: placed is its route in
 // the Books view, for a pane that keeps where it is itself.
-function Pane({ project, affectedOnly, details, placed }: BookPaneProps & { placed?: string }) {
+function Pane({ project, affectedOnly, details: withDetails, part, onItem, placed }: BookPaneProps & { placed?: string }) {
+  const details = withDetails || part === "all";
   // The status page's Board opens a unit on its own map, not in the dialog.
   const board = !!useEmbed() && !placed;
   const q = useBooks(project);
@@ -84,10 +90,10 @@ function Pane({ project, affectedOnly, details, placed }: BookPaneProps & { plac
   }
   return (
     <>
-      <TreeView key={project} project={project} view={q.data} details={details} affectedOnly={affectedOnly} onItem={board ? undefined : setItem}
+      <TreeView key={project} project={project} view={q.data} details={details} affectedOnly={affectedOnly} onItem={board ? undefined : onItem ?? setItem}
         split={details ? "book-details" : "book-pane"}
         bar={placed && <Anchor component={Link} to={placed} size="xs" ml="auto">Open in Books</Anchor>} />
-      {details && !board && item && <ItemDialog project={project} view={q.data} item={item} onClose={() => setItem(undefined)} />}
+      {details && !board && !onItem && item && <ItemDialog project={project} view={q.data} item={item} onClose={() => setItem(undefined)} />}
     </>
   );
 }

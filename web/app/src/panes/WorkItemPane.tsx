@@ -39,12 +39,13 @@ export const InDock = createContext(false);
 // so), with a bar between them the person drags; log false leaves the work
 // log out, for the dock's work-item panel. In mode "dialog" it is the
 // status view's floating window (in the dock, the panel), with Open in Work
-// and Close (onClose; so does Escape). A unit the viewer may not read is not
-// found.
+// and Close (onClose; so does Escape); given onOpen, Open in tab calls it in
+// place of Open in Work (the stage's floating work item). A unit the viewer
+// may not read is not found.
 //
 // unitKey is the pane's key: React keeps the prop name key for itself.
-export function WorkItemPane({ unitKey, mode, onPage, onClose, log = true }: {
-  unitKey: string; mode: "pane" | "dialog"; onPage?: (pageID: string) => void; onClose?: () => void; log?: boolean;
+export function WorkItemPane({ unitKey, mode, onPage, onClose, onOpen, log = true }: {
+  unitKey: string; mode: "pane" | "dialog"; onPage?: (pageID: string) => void; onClose?: () => void; onOpen?: () => void; log?: boolean;
 }) {
   const q = useWork(unitKey);
   const rail = useRail();
@@ -111,7 +112,9 @@ export function WorkItemPane({ unitKey, mode, onPage, onClose, log = true }: {
 
   // What the pane portals out of it (a menu, the Edit form) takes its look.
   body = <MantineThemeProvider theme={portal}>{body}</MantineThemeProvider>;
-  const openInWork = <Link to={workPath(unitKey)} title="Open it in the Work tab" style={{ fontSize: 12 }}>Open in Work</Link>;
+  const openInWork = onOpen
+    ? <button type="button" className="btn" onClick={onOpen} title="Open it in a tab">Open in tab</button>
+    : <Link to={workPath(unitKey)} title="Open it in the Work tab" style={{ fontSize: 12 }}>Open in Work</Link>;
   if (!dialog) return <div className="jam-look jam-pane work-pane" data-mantine-color-scheme="dark">{body}</div>;
   // In the dock, the panel is the window: the dialog's bar heads it.
   if (docked) {

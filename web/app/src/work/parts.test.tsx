@@ -1,0 +1,276 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MantineProvider } from "@mantine/core";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useEffect } from "react";
+import { createMemoryRouter, RouterProvider } from "react-router";
+import { http, HttpResponse } from "msw";
+import { server } from "../test/server";
+import { boot } from "../test/render";
+import { BootContext } from "../BootContext";
+import { theme } from "../theme";
+import type { Conversation, WorkUnit } from "../api/types";
+import { treeView } from "../books/tree/fixtures";
+import { serveTree } from "../books/tree/serve";
+import { Stage, StageProvider, useStage, type StageValue } from "../dock/Stage";
+import { PEEK } from "../dock/open";
+import { itemId, openItem, withItem } from "./float";
+
+// jsdom has no scrollIntoView, which a Select's dropdown calls.
+Element.prototype.scrollIntoView ??= () => {};
+
+const unit = (key: string, over: Partial<WorkUnit> = {}): WorkUnit => ({
+  id: `wrk_${key}`, key, title: `Title of ${key}`, url: "", log: `chn_${key}`, project: "jam", state: "", status: "in-progress", gone: "", seq: 1,
+  body: "", own: true, priority: 0, labels: [], owner: "", lane: "", blockers: [], children: [], workers: [], pullRequests: [],
+  pages: [{ id: "p3", title: "Books", url: "" }],
+  spec: { id: "COV-1", title: "Say more", state: "building", version: 3, url: "", changes: [
+    { page: "p2", node: "n3", kind: "changed", line: "reworded" },
+    { page: "p9", kind: "new-page", line: "new page" },
+  ] },
+  ...over,
+});
+const log = (key: string): Conversation => ({
+  channelId: `chn_${key}`, label: key, kind: "work", project: "jam", phase: "live", needsYou: false, sendTo: `chn_${key}`, finished: "",
+  messages: [], lastSeq: 0, earlier: false, sessionIds: [], sessions: [],
+  canJoin: true, canLeave: false, callIn: [], openAsks: [], session: "", newBoard: false,
+});
+
+// serve answers the books of jam (serveTree, view) and the units, each as
+// units has it, else unit(key).
+function serve(units: Record<string, WorkUnit> = {}, view = treeView) {
+  serveTree({ view });
+  server.use(
+    http.get("/app/user/api/work/:key", ({ params }) => HttpResponse.json(units[String(params.key)] ?? unit(String(params.key)))),
+    http.get("/app/user/api/conversations/:c", ({ params }) => HttpResponse.json(log(String(params.c).replace(/^chn_/, "")))),
+    http.get("/app/user/api/conversations/:c/presence", () => HttpResponse.json({ sessions: [] })),
+    http.post("/app/user/api/conversations/:c/read", () => new HttpResponse(null, { status: 204 })),
+  );
+}
+
+let stage: StageValue;
+function Grab() {
+  const s = useStage();
+  useEffect(() => { stage = s; });
+  return null;
+}
+
+function mount(at = "/app/user/") {
+  const router = createMemoryRouter([{
+    path: "*",
+    element: (
+      <StageProvider home="jam">
+        <Grab />
+        <div style={{ width: 1200, height: 800 }}><Stage /></div>
+      </StageProvider>
+    ),
+  }], { initialEntries: [at] });
+  render(
+    <MantineProvider theme={theme} env="test">
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <BootContext.Provider value={{ ...boot, projects: ["jam"] }}>
+          <RouterProvider router={router} />
+        </BootContext.Provider>
+      </QueryClientProvider>
+    </MantineProvider>,
+  );
+  return router;
+}
+
+const ready = () => waitFor(() => expect(stage?.api).toBeTruthy());
+const panel = (id: string) => {
+  const p = stage.api!.getPanel(id);
+  if (!p) throw new Error(`no panel ${id}`);
+  return p.view.content.element;
+};
+// books is the books part of the work tab of key.
+const books = (key: string) => {
+  const el = panel(`work:${key}`).querySelector<HTMLElement>("section.wt-books");
+  if (!el) throw new Error(`no books part in work:${key}`);
+  return el;
+};
+const tocOf = (el: HTMLElement) => within(el).getByRole("navigation", { name: "Pages" });
+const titles = (el: HTMLElement) => within(tocOf(el)).queryAllByRole("link").map((a) => a.textContent);
+
+async function openWork(key: string) {
+  await ready();
+  act(() => stage.open("work", key));
+  await waitFor(() => expect(books(key)).toBeInTheDocument());
+}
+
+beforeEach(() => { localStorage.clear(); });
+
+describe("a work tab's item part", () => {
+  it("draws the work item pane over its work log", async () => {
+    serve();
+    mount();
+    await openWork("COV-1");
+    const item = within(panel("work:COV-1"));
+    expect(await item.findByRole("banner", { name: "Unit of work" })).toHaveTextContent("Title of COV-1");
+    expect(await item.findByRole("region", { name: "Work log" })).toBeInTheDocument();
+  });
+
+  it("shows a page its list of changes picks in the books part", async () => {
+    serve({ "COV-1": unit("COV-1", { spec: { ...unit("COV-1").spec!, state: "applied" }, pages: [{ id: "p3", title: "Books", url: "" }] }) });
+    const user = userEvent.setup();
+    mount();
+    await openWork("COV-1");
+    expect(await within(books("COV-1")).findByText("About books.")).toBeInTheDocument();
+    const changes = await within(panel("work:COV-1")).findByRole("list", { name: "Spec changes" });
+    await user.click(within(changes).getAllByRole("button")[0]!);
+    expect(await within(books("COV-1")).findByText("Old words.")).toBeInTheDocument();
+    expect(stage.api!.getPanel("work:COV-1")!.params).toMatchObject({ page: "p2", pick: 1 });
+  });
+
+  it("shows the item alone in a work peek", async () => {
+    serve();
+    mount();
+    await ready();
+    act(() => stage.open("work", "COV-1", "peek"));
+    const peek = within(panel(PEEK));
+    expect(await peek.findByRole("banner", { name: "Unit of work" })).toHaveTextContent("Title of COV-1");
+    expect(panel(PEEK).querySelector("section.wt-books")).toBeNull();
+  });
+});
+
+describe("a work tab's books part", () => {
+  it("draws the spec's version with the pages it changes, and all of them while Affected pages only is off, on the route too", async () => {
+    serve();
+    const user = userEvent.setup();
+    const router = mount("/app/user/work/COV-1");
+    await openWork("COV-1");
+    await waitFor(() => expect(titles(books("COV-1"))).toEqual(["Start", "New page"]));
+    expect(await within(books("COV-1")).findByText("New words.")).toBeInTheDocument();
+    await user.click(within(tocOf(books("COV-1"))).getByRole("link", { name: "Start" }));
+    await waitFor(() => expect(within(books("COV-1")).getByRole("link", { name: "Open in Books" })).toHaveAttribute("href", "/app/user/p/jam/books/help/p2/start?v=COV-1"));
+
+    await user.click(within(books("COV-1")).getByRole("checkbox", { name: "Affected pages only" }));
+    await waitFor(() => expect(titles(books("COV-1"))).toEqual(["Start", "Books", "New page"]));
+    expect(router.state.location.search).toBe("?books=all");
+    expect(stage.api!.getPanel("work:COV-1")!.params).toMatchObject({ books: "all" });
+
+    await user.click(within(books("COV-1")).getByRole("checkbox", { name: "Affected pages only" }));
+    await waitFor(() => expect(titles(books("COV-1"))).toEqual(["Start", "New page"]));
+    expect(router.state.location.search).toBe("");
+  });
+
+  it("opens with Affected pages only off on a route with ?books=all", async () => {
+    serve();
+    mount("/app/user/work/COV-1?books=all");
+    await openWork("COV-1");
+    await waitFor(() => expect(within(books("COV-1")).getByRole("checkbox", { name: "Affected pages only" })).not.toBeChecked());
+    await waitFor(() => expect(titles(books("COV-1"))).toEqual(["Start", "Books", "New page"]));
+  });
+
+  it("lists the unit's pages for a unit with no open spec", async () => {
+    serve({ "COV-1": unit("COV-1", { spec: undefined }) });
+    mount();
+    await openWork("COV-1");
+    expect(await within(books("COV-1")).findByText("About books.")).toBeInTheDocument();
+    expect(titles(books("COV-1"))).toEqual(["Books"]);
+  });
+
+  it("says so for a spec that changes no page", async () => {
+    const view = structuredClone(treeView);
+    view.requests[0]!.changes = [];
+    view.requests[0]!.added = [];
+    serve({}, view);
+    mount();
+    await openWork("COV-1");
+    expect(await within(books("COV-1")).findByText("This spec changes no pages yet.")).toBeInTheDocument();
+  });
+
+  it("says so for a unit with no pages and no open spec", async () => {
+    serve({ "COV-1": unit("COV-1", { spec: undefined, pages: [] }) });
+    mount();
+    await openWork("COV-1");
+    expect(await within(books("COV-1")).findByText("No pages to show.")).toBeInTheDocument();
+  });
+
+  it("says so for a book with none of the pages", async () => {
+    serve({ "COV-1": unit("COV-1", { spec: undefined, pages: [{ id: "p4", title: "Overview", url: "" }] }) });
+    mount();
+    await openWork("COV-1");
+    expect(await within(books("COV-1")).findByText("The start.")).toBeInTheDocument();
+    await userEvent.setup().selectOptions(within(books("COV-1")).getByRole("combobox", { name: "Book" }), "help");
+    expect(await within(books("COV-1")).findByText("None of these pages are in this book.")).toBeInTheDocument();
+  });
+});
+
+describe("the floating work item", () => {
+  const BOOK = "/app/user/p/jam/books/help/p2/start";
+
+  it("floats over the stage with its work log, and keeps ?item= on the book's routes", async () => {
+    serve();
+    const router = mount(BOOK);
+    await ready();
+    act(() => openItem(stage.api!, "COV-2"));
+    const p = () => stage.api!.getPanel(itemId("COV-2"))!;
+    expect(p().group.api.location.type).toBe("floating");
+    const win = await within(panel(itemId("COV-2"))).findByRole("dialog", { name: "COV-2" });
+    expect(await within(win).findByRole("region", { name: "Work log" })).toBeInTheDocument();
+    expect(within(win).queryByRole("link", { name: "Open in Work" })).toBeNull();
+    await waitFor(() => expect(router.state.location.search).toBe("?item=COV-2"));
+
+    // The book's own route drops it, and it comes back.
+    await act(() => router.navigate("/app/user/p/jam/books/help/p3/books?v=COV-1"));
+    await waitFor(() => expect(router.state.location.search).toBe("?v=COV-1&item=COV-2"));
+
+    // Another replaces it.
+    act(() => openItem(stage.api!, "COV-3"));
+    expect(stage.api!.getPanel(itemId("COV-2"))).toBeUndefined();
+    await waitFor(() => expect(router.state.location.search).toBe("?v=COV-1&item=COV-3"));
+  });
+
+  it("opens the unit in a work tab with Open in tab, and closes", async () => {
+    serve();
+    const user = userEvent.setup();
+    const router = mount(BOOK);
+    await ready();
+    act(() => openItem(stage.api!, "COV-2"));
+    const win = await within(panel(itemId("COV-2"))).findByRole("dialog", { name: "COV-2" });
+    await user.click(within(win).getByRole("button", { name: "Open in tab" }));
+    await waitFor(() => expect(stage.api!.getPanel(itemId("COV-2"))).toBeUndefined());
+    expect(stage.api!.activePanel?.id).toBe("work:COV-2");
+    expect(router.state.location.search).toBe("");
+  });
+
+  it("closes with Close, taking ?item= off the route", async () => {
+    serve();
+    const user = userEvent.setup();
+    const router = mount(BOOK);
+    await ready();
+    act(() => openItem(stage.api!, "COV-2"));
+    const win = await within(panel(itemId("COV-2"))).findByRole("dialog", { name: "COV-2" });
+    await waitFor(() => expect(router.state.location.search).toBe("?item=COV-2"));
+    await user.click(within(win).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(stage.api!.getPanel(itemId("COV-2"))).toBeUndefined());
+    expect(router.state.location.search).toBe("");
+  });
+
+  it("closes with Escape, but not while its status menu is open", async () => {
+    serve();
+    const user = userEvent.setup();
+    mount(BOOK);
+    await ready();
+    act(() => openItem(stage.api!, "COV-2"));
+    const win = await within(panel(itemId("COV-2"))).findByRole("dialog", { name: "COV-2" });
+    await user.click(await within(win).findByRole("button", { name: /^Status:/ }));
+    expect(await screen.findByRole("menu")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    expect(stage.api!.getPanel(itemId("COV-2"))).toBeDefined();
+
+    await user.click(within(win).getByRole("banner", { name: "Unit of work" }));
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(stage.api!.getPanel(itemId("COV-2"))).toBeUndefined());
+  });
+
+  it("puts ?item= on a book's route only", () => {
+    expect(withItem("/app/user/p/jam/books/help/p2/start?v=COV-1#n3", "COV-2")).toBe("/app/user/p/jam/books/help/p2/start?v=COV-1&item=COV-2#n3");
+    expect(withItem("/app/user/p/jam/books?item=COV-2", undefined)).toBe("/app/user/p/jam/books");
+    expect(withItem("/app/user/p/jam/books?item=COV-2", "COV-2")).toBe("/app/user/p/jam/books?item=COV-2");
+    expect(withItem("/app/user/work/COV-1", "COV-2")).toBe("/app/user/work/COV-1");
+    expect(withItem("/app/user/p/jam/status", "COV-2")).toBe("/app/user/p/jam/status");
+  });
+});
