@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/jam"
-	"github.com/aethons-tools/cove/internal/jam/notify"
+	"github.com/aethons-tools/cove/internal/signal/signaltest"
 )
 
 // The viewer's app scope (the architecture book's app-scope.md#the-api).
@@ -102,7 +102,7 @@ func TestScopePutSendsChanged(t *testing.T) {
 	e, p := scopeEnv(t)
 	bob := p
 	bob.UserID, bob.Name = "usr_01j9q3bbbbbbbbbbbbbbbbbbbb", "bob"
-	h := Handler(e.Deps, nil, WithNotify(notify.NewHub(nil))) // a stream with no other change source
+	h := Handler(e.Deps, nil, WithSignals(signaltest.Bus(t))) // a stream no signal is published on
 	// A stream subscribes before its 200, so each is listening once open.
 	mine, _ := openStream(t, eventsServer(t, h, p).URL)
 	other, _ := openStream(t, eventsServer(t, h, p).URL)
