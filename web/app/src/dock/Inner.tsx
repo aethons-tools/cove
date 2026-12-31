@@ -72,12 +72,12 @@ interface InnerValue { kind: TabKind; param: string; peek: boolean; parts: Part[
 const InnerContext = createContext<InnerValue | null>(null);
 
 // components are dockview's, one per part: the part's component with its
-// tab's kind and param.
+// tab's kind and param, and its inner dock.
 const components: Record<string, FunctionComponent<IDockviewPanelProps>> = Object.fromEntries(PARTS.map((p) => {
   const C = PART_DEFS[p].component;
-  const Part = () => {
+  const Part = ({ containerApi }: IDockviewPanelProps) => {
     const t = useContext(InnerContext);
-    return t ? <C kind={t.kind} param={t.param} peek={t.peek} /> : null;
+    return t ? <C kind={t.kind} param={t.param} peek={t.peek} dock={containerApi} /> : null;
   };
   Part.displayName = `Part(${p})`;
   return [p, Part];
