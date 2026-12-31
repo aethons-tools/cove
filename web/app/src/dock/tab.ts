@@ -19,8 +19,9 @@ export interface TabParams {
 
 export interface TabValue {
   params: TabParams;
-  // visible is whether the tab is in front of its stage group.
-  visible: boolean;
+  // visible is whether the tab is in front of its stage group (true when
+  // left out).
+  visible?: boolean;
   // setParams merges patch into the tab's params (a key set to undefined is
   // dropped).
   setParams(patch: Record<string, unknown>): void;

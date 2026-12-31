@@ -82,7 +82,8 @@ function Where() {
 function Tab({ kind, param, peek, session, hidden }: { kind: TabKind; param: string; peek?: boolean; session?: boolean; hidden?: boolean }) {
   const [p, setP] = useState<TabParams>({ kind, param });
   const [visible, setVisible] = useState(!hidden);
-  useEffect(() => { params = p; showTab = setVisible; });
+  useEffect(() => { params = p; });
+  useEffect(() => { showTab = setVisible; }, []);
   const tab = useMemo(() => ({ params: p, visible, setParams: (patch: Record<string, unknown>) => setP((o) => ({ ...o, ...patch })) }), [p, visible]);
   return (
     <TabContext.Provider value={tab}>
