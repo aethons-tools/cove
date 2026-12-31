@@ -1,6 +1,6 @@
 import { Button, Group, SimpleGrid, Text, UnstyledButton } from "@mantine/core";
 import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import type { AgentItem } from "../api/types";
 import { useConversation } from "../conversation/useConversation";
 import { useRail } from "../rail/useRail";
@@ -45,7 +45,7 @@ const clamp = (px: number, total: number) => Math.round(Math.max(MIN_INFO, Math.
 const sessionsIn = (agents: AgentItem[], ids: string[]) => agents.filter((a) => ids.includes(a.session));
 
 // useSessionCards is the rail's Agents cards of the sessions in channel.
-function useSessionCards(channel: string): AgentItem[] {
+export function useSessionCards(channel: string): AgentItem[] {
   const conv = useConversation(channel);
   const rail = useRail(channel);
   return sessionsIn(rail.data?.agents ?? [], conv.data?.pages[0]?.sessionIds ?? []);
@@ -64,13 +64,46 @@ function CardGrid({ cards }: { cards: AgentItem[] }) {
   );
 }
 
+// Pick makes the cards pick a session (the stage's Session status, pl5s): a
+// click on a card picks its session, its name opens the session's view, and
+// under shows under the picked card, across the grid.
+export interface Pick { picked: string | null; onPick(session: string): void; under?: ReactNode }
+
+// PickGrid is the cards of a Pick.
+function PickGrid({ cards, pick }: { cards: AgentItem[]; pick: Pick }) {
+  const navigate = useNavigate();
+  return (
+    <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="xs" p="xs" style={{ overflowY: "auto" }}>
+      {cards.flatMap((a) => {
+        const on = a.session === pick.picked;
+        const card = (
+          <UnstyledButton key={a.session} aria-label={a.card.name} aria-pressed={on} data-picked={on || undefined} className="rail-card"
+            onClick={() => pick.onPick(a.session)}>
+            <SessionCard card={a.card} compact onName={() => void navigate(sessionPath(a.session, a.short_session))} />
+          </UnstyledButton>
+        );
+        return on && pick.under ? [card, <div key="under" style={{ gridColumn: "1 / -1" }}>{pick.under}</div>] : [card];
+      })}
+    </SimpleGrid>
+  );
+}
+
 // SessionInfoCards is Session info without the split: the dock's
 // session-info panel, which the person closes from its tab in place of
 // Hide.
 export function SessionInfoCards({ channel }: { channel: string }) {
-  const cards = useSessionCards(channel);
+  return <SessionCards cards={useSessionCards(channel)} />;
+}
+
+// SessionCards is cards as SessionInfoCards draws them, under label; with
+// pick, they pick a session.
+export function SessionCards({ cards, pick, label = "Session info" }: { cards: AgentItem[]; pick?: Pick; label?: string }) {
   if (cards.length === 0) return <Text c="dimmed" size="sm" p="sm">No session you may see is in this conversation.</Text>;
-  return <section aria-label="Session info" style={{ height: "100%", overflowY: "auto" }}><CardGrid cards={cards} /></section>;
+  return (
+    <section aria-label={label} style={{ height: "100%", overflowY: "auto" }}>
+      {pick ? <PickGrid cards={cards} pick={pick} /> : <CardGrid cards={cards} />}
+    </section>
+  );
 }
 
 // SessionInfo lays out the open conversation (children) over the channel's

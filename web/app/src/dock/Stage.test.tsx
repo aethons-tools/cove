@@ -120,7 +120,8 @@ describe("Stage", () => {
     act(() => stage.open("conversation", "chn_a", "peek", { session: true }));
     expect(api().panels.filter((p) => p.id === PEEK)).toHaveLength(1);
     expect(peek().params).toMatchObject({ kind: "conversation", param: "chn_a", session: true });
-    expect(await screen.findByText("Session status · chn_a")).toBeInTheDocument();
+    // Its inner dock has session-status's tab under the conversation.
+    expect(await within(peek().view.content.element).findByText("Session status")).toBeInTheDocument();
 
     await user.click(within(peek().group.element).getByRole("button", { name: "Open in tab" }));
     expect(ids()).toEqual(["conversation:chn_a", "map:jam"]);

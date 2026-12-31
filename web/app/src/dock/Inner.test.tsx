@@ -2,15 +2,26 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MantineProvider } from "@mantine/core";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router";
 import { LocalSelectionTransfer, PanelTransfer, type DockviewApi } from "dockview-react";
 import { Inner, type InnerProps } from "./Inner";
 import { kindLayoutKey, saveAt } from "./layout";
 import { theme } from "../theme";
+import { BootContext } from "../BootContext";
+import { boot } from "../test/render";
 
 let api: DockviewApi;
 const mount = (props: Omit<InnerProps, "onReady">) => render(
   <MantineProvider theme={theme} env="test">
-    <div style={{ width: 1000, height: 700 }}><Inner {...props} onReady={(a) => { api = a; }} /></div>
+    {/* A conversation's parts fetch their data and read the location. */}
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <BootContext.Provider value={boot}>
+        <MemoryRouter>
+          <div style={{ width: 1000, height: 700 }}><Inner {...props} onReady={(a) => { api = a; }} /></div>
+        </MemoryRouter>
+      </BootContext.Provider>
+    </QueryClientProvider>
   </MantineProvider>,
 );
 const ids = () => api.panels.map((p) => p.id).sort();

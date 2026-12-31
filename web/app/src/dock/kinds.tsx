@@ -25,9 +25,11 @@ export const PARTS = [
 export type Part = (typeof PARTS)[number];
 export const isPart = (v: unknown): v is Part => typeof v === "string" && (PARTS as readonly string[]).includes(v);
 
-// PartProps are what a part's component gets: its tab's kind and param, and
-// whether the tab is a peek. The tab's params are useTab's (tab.ts).
-export interface PartProps { kind: TabKind; param: string; peek: boolean }
+// PartProps are what a part's component gets: its tab's kind and param,
+// whether the tab is a peek, and the tab's inner dock, in which a part
+// brings another forward (absent outside one). The tab's params are useTab's
+// (tab.ts).
+export interface PartProps { kind: TabKind; param: string; peek: boolean; dock?: DockviewApi }
 
 export const PART_DEFS: Record<Part, { title: string; component: ComponentType<PartProps> }> = {
   map: { title: "Map", component: MapPart },
