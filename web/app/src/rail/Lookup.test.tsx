@@ -3,7 +3,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { server } from "../test/server";
-import { boot, renderApp } from "../test/render";
+import { boot, openRail, renderApp } from "../test/render";
 import type { ChannelRow, Conversation, LookupResponse, RailResponse } from "../api/types";
 
 const row = (id: string, label: string, kind: string): ChannelRow => ({
@@ -38,7 +38,9 @@ function serve(asked: string[] = []) {
 describe("the rail's lookup", () => {
   it("replaces the sections with the results while the box has text", async () => {
     const asked = serve();
+    const user = userEvent.setup();
     renderApp(boot, "/app/user/");
+    await openRail(user);
     const box = await screen.findByRole("textbox", { name: "Look up conversations and sessions" });
     expect(await screen.findByRole("list", { name: "Me" })).toBeInTheDocument();
     await userEvent.type(box, "login");
@@ -67,13 +69,21 @@ describe("the rail's lookup", () => {
 
   it("opens a finished conversation read-only", async () => {
     serve();
+    const user = userEvent.setup();
     renderApp(boot, "/app/user/");
+    await openRail(user);
     await userEvent.type(await screen.findByRole("textbox", { name: "Look up conversations and sessions" }), "login");
     const convs = await screen.findByRole("list", { name: "Finished conversations" });
     await userEvent.click(within(convs).getAllByRole("link")[0]!);
     expect(await screen.findByText("This conversation has finished. You can read it but not post to it.")).toBeInTheDocument();
     expect(screen.getByText("Finished · read only")).toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: /^Message / })).not.toBeInTheDocument();
-    await waitFor(() => expect(within(convs).getAllByRole("link")[0]).toHaveAttribute("aria-current", "page"));
+    // Opening it closes the drawer the rail is in; opened again, the rail
+    // marks it, looked up again.
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Lists" })).toBeNull());
+    await openRail(user);
+    await user.type(await screen.findByRole("textbox", { name: "Look up conversations and sessions" }), "login");
+    const again = await screen.findByRole("list", { name: "Finished conversations" });
+    await waitFor(() => expect(within(again).getAllByRole("link")[0]).toHaveAttribute("aria-current", "page"));
   });
 });

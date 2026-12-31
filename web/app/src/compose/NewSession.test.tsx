@@ -3,7 +3,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { server } from "../test/server";
-import { boot, renderApp } from "../test/render";
+import { boot, openRail, renderApp } from "../test/render";
 import type { Conversation, SessionRolesResponse, StartProgress, StartSessionRequest } from "../api/types";
 
 const roles: SessionRolesResponse = { roles: [
@@ -14,7 +14,9 @@ const roles: SessionRolesResponse = { roles: [
 describe("New session", () => {
   it("is hidden when the viewer may not start sessions", async () => {
     server.use(http.get("/app/user/api/rail", () => HttpResponse.json({ unreadTotal: 0, me: [], work: [], agents: [], history: [] })));
+    const user = userEvent.setup();
     renderApp(boot);
+    await openRail(user);
     expect(await screen.findByRole("button", { name: "New message" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "New session" })).toBeNull();
   });
@@ -35,7 +37,9 @@ describe("New session", () => {
       http.get("/app/user/api/conversations/chn_ses/presence", () => HttpResponse.json({ sessions: [] })),
       http.get("/app/user/api/sessions/start-progress", () => HttpResponse.json({})),
     );
+    const user = userEvent.setup();
     renderApp({ ...boot, newSession: true });
+    await openRail(user);
     await userEvent.click(await screen.findByRole("button", { name: "New session" }));
     expect(await screen.findByRole("radio", { name: /ops/ })).toBeDisabled();
     expect(screen.getByText("Full: all 1 running")).toBeInTheDocument();
@@ -64,7 +68,9 @@ describe("New session", () => {
         return HttpResponse.json({ error: { code: "conflict", message: "at capacity" } }, { status: 409 });
       }),
     );
+    const user = userEvent.setup();
     renderApp({ ...boot, newSession: true });
+    await openRail(user);
     await userEvent.click(await screen.findByRole("button", { name: "New session" }));
     await userEvent.click(await screen.findByRole("radio", { name: "pair" }));
     expect(screen.queryByText(/Preparing the kit image/)).toBeNull();

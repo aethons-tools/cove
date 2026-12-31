@@ -15,7 +15,7 @@ import { useWorkNeedsYou } from "../work/tree/api";
 import { useTreeProjects } from "../work/tree/WorkTab";
 import { WorkTree } from "../work/tree/WorkTree";
 import type { TabKind } from "./kinds";
-import { useStage, type OpenOptions } from "./Stage";
+import { useStage, type OpenOptions } from "./context";
 import "../panes/look.css";
 import "../work/dock.css";
 
@@ -28,7 +28,8 @@ import "../work/dock.css";
 // card, peeks at it, and the flyout stays open; a click on a book selects
 // it; a double-click opens a tab and closes the flyout. Work carries an
 // orange dot while a row of the work tree needs the viewer, Conversations
-// while a Me row does.
+// while a Me row does. A narrow screen's drawer (shell/Drawer.tsx) shows the
+// same lists, through FlyoutLists and useListDots.
 
 export type FlyoutList = "books" | "work" | "conversations";
 
@@ -39,17 +40,30 @@ export type FlyoutList = "books" | "work" | "conversations";
 const WIDTH = 340;
 const Z = 150;
 
-const LISTS: { list: FlyoutList; label: string; icon: string }[] = [
+export const LISTS: { list: FlyoutList; label: string; icon: string }[] = [
   { list: "books", label: "Books", icon: "▤" },
   { list: "work", label: "Work", icon: "◆" },
   { list: "conversations", label: "Conversations", icon: "✉" },
 ];
 
 // Opener is how a list opens things: peek at one, or open one in a tab,
-// which closes the peek and the flyout.
-interface Opener {
+// which closes the peek and the flyout. once, in the drawer, makes a single
+// click on a book open it, as a double-click does, where the flyout's
+// selects it.
+export interface Opener {
   peek(kind: TabKind, param: string, opts?: OpenOptions): void;
   tab(kind: TabKind, param: string, opts?: OpenOptions): void;
+  once?: boolean;
+}
+
+// useListDots is which lists carry the needs-you dot.
+export function useListDots(projects: string[] | undefined): Partial<Record<FlyoutList, boolean>> {
+  const { data: rail } = useRail();
+  const { data: scope } = useScope();
+  return {
+    work: useWorkNeedsYou(projects ?? []),
+    conversations: !!rail && needsYou(rail, scope),
+  };
 }
 
 export function Flyout() {
@@ -57,12 +71,7 @@ export function Flyout() {
   const root = useRef<HTMLDivElement>(null);
   const stage = useStage();
   const projects = useTreeProjects();
-  const { data: rail } = useRail();
-  const { data: scope } = useScope();
-  const dots: Partial<Record<FlyoutList, boolean>> = {
-    work: useWorkNeedsYou(projects ?? []),
-    conversations: !!rail && needsYou(rail, scope),
-  };
+  const dots = useListDots(projects);
 
   useEffect(() => {
     if (!shown) return;
@@ -120,9 +129,7 @@ export function Flyout() {
         <Paper component="section" aria-label={title} shadow="md" withBorder radius={0}
           style={{ position: "absolute", left: "100%", top: 0, bottom: 0, width: WIDTH, zIndex: Z, display: "flex", flexDirection: "column", minHeight: 0 }}>
           <div style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column" }}>
-            {shown === "books" && <BooksList projects={projects} opener={opener} />}
-            {shown === "work" && <WorkList projects={projects} opener={opener} />}
-            {shown === "conversations" && <ConversationsList opener={opener} />}
+            <FlyoutLists list={shown} projects={projects} opener={opener} />
           </div>
         </Paper>
       )}
@@ -130,9 +137,20 @@ export function Flyout() {
   );
 }
 
+// FlyoutLists is the list named, opening things with opener. With follow
+// (the drawer), the conversations' rows and cards follow their own links,
+// which name a conversation or a session by its short id and mark the one
+// open, and the rail is quiet: the narrow shell's RailSignals chimes.
+export function FlyoutLists({ list, projects, opener, follow = false }: { list: FlyoutList; projects?: string[]; opener: Opener; follow?: boolean }) {
+  if (list === "books") return <BooksList projects={projects} opener={opener} />;
+  if (list === "work") return <WorkList projects={projects} opener={opener} />;
+  if (follow) return <Rail quiet />;
+  return <ConversationsList opener={opener} />;
+}
+
 // BooksList is the books of each of the member's projects in scope, grouped
-// by project. A click (or Space) selects a book; a double-click, or Enter,
-// opens it in a tab.
+// by project. A click (or Space) selects a book, or opens it with
+// opener.once; a double-click, or Enter, opens it in a tab.
 function BooksList({ projects, opener }: { projects?: string[]; opener: Opener }) {
   const [picked, setPicked] = useState<string>();
   if (!projects) return <Loader m="md" size="sm" />;
@@ -161,7 +179,7 @@ function ProjectBooks({ project, picked, pick, opener }: { project: string; pick
           return (
             <li key={b.folder}>
               <NavLink component="button" py={4} label={b.title || b.name || b.folder} active={picked === id}
-                onClick={() => pick(id)} onDoubleClick={() => opener.tab("book", id)}
+                onClick={() => (opener.once ? opener.tab("book", id) : pick(id))} onDoubleClick={() => opener.tab("book", id)}
                 onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); opener.tab("book", id); } }} />
             </li>
           );

@@ -3,8 +3,16 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { server } from "../test/server";
+import { render } from "@testing-library/react";
+import { MantineProvider } from "@mantine/core";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryRouter, Outlet, RouterProvider, type RouteObject } from "react-router";
 import { boot, renderApp } from "../test/render";
-import { currentTab } from "./TitleBar";
+import { BootContext } from "../BootContext";
+import { routes } from "../App";
+import { theme } from "../theme";
+import type { Bootstrap } from "../api/types";
+import { currentTab, UserTitleBar } from "./TitleBar";
 
 const turnOn = vi.fn(async () => true);
 const syncOnLoad = vi.fn(async () => false);
@@ -70,6 +78,24 @@ describe("the principal menu", () => {
   });
 });
 
+// renderBar draws the title bar with the member tabs, as the wide shell's
+// is, over the routes' pages, where /app/user/ is the dock's and draws
+// nothing: a narrow screen's has ☰ in their place (NarrowShell.test.tsx).
+function renderBar(b: Bootstrap, path = "/app/user/") {
+  const app = routes(b)[0]!;
+  const children: RouteObject[] = app.children!.map((r) => (r.index ? { index: true, element: null } : r));
+  const router = createMemoryRouter([{
+    path: app.path, element: <BootContext value={b}><UserTitleBar boot={b} /><Outlet /></BootContext>, children,
+  }], { initialEntries: [path] });
+  return Object.assign(render(
+    <MantineProvider theme={theme} env="test">
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    </MantineProvider>,
+  ), { router });
+}
+
 // tab is a member tab as the server sends it.
 const tab = (key: string, label: string, href: string) => ({ key, label, href, badge: 0, badgeRed: false, badgeTitle: "" });
 const mapTab = (project: string) => tab("map", "Map", `/app/user/p/${project}/status`);
@@ -78,7 +104,7 @@ const booksTab = (project: string) => tab("books", "Books", `/app/user/p/${proje
 describe("the member tabs", () => {
   it("are Map, Books, Work, and Comms, in that order, and a member lands on Comms", async () => {
     rail();
-    renderApp({ ...boot, tabs: [mapTab("app"), booksTab("app"), ...boot.tabs], projects: ["app"] });
+    renderBar({ ...boot, tabs: [mapTab("app"), booksTab("app"), ...boot.tabs], projects: ["app"] });
     const nav = await screen.findByRole("navigation", { name: "Tabs" });
     const links = within(nav).getAllByRole("link");
     expect(links.map((l) => l.textContent)).toEqual(["Map", "Books", "Work", "Comms"]);
@@ -89,7 +115,7 @@ describe("the member tabs", () => {
   it("Map opens a project's status view, which p/<project> redirects to, and is the current tab there", async () => {
     rail();
     server.use(http.get("/app/user/api/projects/app/status", () => HttpResponse.json({ error: "tracker: down" }, { status: 502 })));
-    const { router } = renderApp({ ...boot, tabs: [mapTab("app"), ...boot.tabs] }, "/app/user/p/app");
+    const { router } = renderBar({ ...boot, tabs: [mapTab("app"), ...boot.tabs] }, "/app/user/p/app");
     await waitFor(() => expect(router.state.location.pathname).toBe("/app/user/p/app/status"));
     expect(await screen.findByRole("link", { name: "Map" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "Comms" })).not.toHaveAttribute("aria-current");
@@ -124,7 +150,7 @@ describe("the needs-you dots", () => {
         return HttpResponse.json({ units: [unit("ACME-1", "acme", false), unit("COV-2", "cove", true)] });
       }),
     );
-    renderApp({ ...boot, projects: ["acme", "cove", "jam"] });
+    renderBar({ ...boot, projects: ["acme", "cove", "jam"] });
     await waitFor(() => expect(dot("Work")).not.toBeNull());
     expect(asked).toBe("?project=acme&project=cove");
     // A work log needing the viewer is Work's, not Comms'.
@@ -135,7 +161,7 @@ describe("the needs-you dots", () => {
     rail();
     let asked = 0;
     server.use(http.get("/app/user/api/work", () => { asked++; return HttpResponse.json({ units: [unit("ACME-1", "acme", false)] }); }));
-    renderApp({ ...boot, projects: ["acme"] });
+    renderBar({ ...boot, projects: ["acme"] });
     await waitFor(() => expect(asked).toBeGreaterThan(0));
     expect(dot("Work")).toBeNull();
   });
@@ -147,7 +173,7 @@ describe("the needs-you dots", () => {
       http.get("/app/user/api/scope", () => new Promise<Response>(() => {})),
       http.get("/app/user/api/work", () => { asked++; return HttpResponse.json({ units: [] }); }),
     );
-    renderApp({ ...boot, projects: ["acme"] });
+    renderBar({ ...boot, projects: ["acme"] });
     await screen.findByRole("link", { name: "Work" });
     await new Promise((r) => setTimeout(r, 50));
     expect(asked).toBe(0);
@@ -157,7 +183,7 @@ describe("the needs-you dots", () => {
     server.use(
       http.get("/app/user/api/rail", () => HttpResponse.json({ unreadTotal: 0, me: [me("chn_dm", "", "dm", true)], work: [], agents: [], history: [] })),
     );
-    renderApp(boot);
+    renderBar(boot);
     await waitFor(() => expect(dot("Comms")).not.toBeNull());
     expect(dot("Work")).toBeNull();
   });
@@ -168,7 +194,7 @@ describe("the needs-you dots", () => {
       http.get("/app/user/api/rail", () => { asked++; return HttpResponse.json({ unreadTotal: 0, me: [me("chn_r", "jam", "room", true)], work: [], agents: [], history: [] }); }),
       http.get("/app/user/api/scope", () => HttpResponse.json({ common: true, hidden: ["jam"], projects: ["jam"] })),
     );
-    renderApp(boot);
+    renderBar(boot);
     await screen.findByRole("img", { name: "Something outside your scope needs you" });
     expect(asked).toBeGreaterThan(0);
     expect(dot("Comms")).toBeNull();
@@ -180,7 +206,7 @@ describe("the project menu on Map and Books", () => {
     rail();
     server.use(http.get("/app/user/api/scope", () => HttpResponse.json({ common: true, hidden: ["cove"], projects: ["acme", "cove", "jam"] })));
     const user = userEvent.setup();
-    renderApp({ ...boot, tabs: [mapTab("acme"), booksTab("acme"), ...boot.tabs], projects: ["acme", "cove", "jam"] });
+    renderBar({ ...boot, tabs: [mapTab("acme"), booksTab("acme"), ...boot.tabs], projects: ["acme", "cove", "jam"] });
     await user.click(await screen.findByRole("button", { name: "Map: open another project" }));
     expect((await screen.findAllByRole("menuitem")).map((m) => m.textContent)).toEqual(["acme", "jam"]);
     expect(screen.getByRole("menuitem", { name: "jam" })).toHaveAttribute("href", "/app/user/p/jam/status");
@@ -192,7 +218,7 @@ describe("the project menu on Map and Books", () => {
   it("is absent with one of the member's projects in scope", async () => {
     rail();
     server.use(http.get("/app/user/api/scope", () => HttpResponse.json({ common: true, hidden: ["jam"], projects: ["acme", "jam"] })));
-    renderApp({ ...boot, tabs: [mapTab("acme"), booksTab("acme"), ...boot.tabs], projects: ["acme", "jam"] });
+    renderBar({ ...boot, tabs: [mapTab("acme"), booksTab("acme"), ...boot.tabs], projects: ["acme", "jam"] });
     await waitFor(() => expect(screen.getByRole("link", { name: "Map" })).toHaveAttribute("href", "/app/user/p/acme/status"));
     expect(screen.queryByRole("button", { name: /open another project/ })).toBeNull();
   });
@@ -211,7 +237,7 @@ describe("the Map tab after a scope change", () => {
     );
     const user = userEvent.setup();
     const tabs = [mapTab("acme"), ...boot.tabs];
-    renderApp({ ...boot, tabs, projects: ["acme", "jam"] });
+    renderBar({ ...boot, tabs, projects: ["acme", "jam"] });
     const status = () => screen.getByRole("link", { name: "Map" });
     await user.click(await screen.findByRole("button", { name: /All projects/ }));
     await user.click(await screen.findByRole("checkbox", { name: "acme" }));
@@ -229,7 +255,7 @@ describe("the Map tab before the scope loads", () => {
   it("keeps the server's link while the scope is pending", async () => {
     rail();
     server.use(http.get("/app/user/api/scope", () => new Promise<Response>(() => {})));
-    renderApp({ ...boot, tabs, projects: ["acme", "jam"] });
+    renderBar({ ...boot, tabs, projects: ["acme", "jam"] });
     expect(await screen.findByRole("link", { name: "Map" })).toHaveAttribute("href", "/app/user/p/jam/status");
   });
 
@@ -237,7 +263,7 @@ describe("the Map tab before the scope loads", () => {
     rail();
     let asked = 0;
     server.use(http.get("/app/user/api/scope", () => { asked++; return HttpResponse.json({ error: "down", code: "internal" }, { status: 500 }); }));
-    renderApp({ ...boot, tabs, projects: ["acme", "jam"] });
+    renderBar({ ...boot, tabs, projects: ["acme", "jam"] });
     await waitFor(() => expect(asked).toBeGreaterThan(0));
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.getByRole("link", { name: "Map" })).toHaveAttribute("href", "/app/user/p/jam/status");

@@ -257,24 +257,39 @@ describe("the Work tab's New work item…", () => {
 });
 
 describe("the Work tab on a narrow screen", () => {
-  it("is the tabs List, Item, and Books; a unit opens Item, and a page from its changes Books", async () => {
+  const narrow = () => {
     const was = window.matchMedia;
     window.matchMedia = ((query: string) => ({ ...was(query), matches: query === "(max-width: 900px)" })) as typeof window.matchMedia;
+    return () => { window.matchMedia = was; };
+  };
+
+  it("is the unit alone, as the tabs Item and Books; a page from its changes shows Books", async () => {
+    const restore = narrow();
     try {
       serve();
       const user = userEvent.setup();
-      draw();
-      await shown();
-      expect(screen.getByRole("tab", { name: "List" })).toHaveAttribute("aria-selected", "true");
-      expect(screen.getByRole("tab", { name: "Item" })).toBeDisabled();
-      await user.click(await within(tree()).findByRole("link", { name: /COV-1/ }));
-      await waitFor(() => expect(screen.getByRole("tab", { name: "Item" })).toHaveAttribute("aria-selected", "true"));
+      draw("/app/user/work/COV-1");
+      expect(await screen.findByRole("tab", { name: "Item" })).toHaveAttribute("aria-selected", "true");
+      expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Item", "Books"]);
+      expect(screen.queryByRole("navigation", { name: "Work" })).toBeNull();
       const changes = await screen.findByRole("list", { name: "Spec changes" });
       await user.click(within(changes).getAllByRole("button")[0]!);
       expect(screen.getByRole("tab", { name: "Books" })).toHaveAttribute("aria-selected", "true");
       expect(await screen.findByText("New words.")).toBeInTheDocument();
     } finally {
-      window.matchMedia = was;
+      restore();
+    }
+  });
+
+  it("with no unit, points at the drawer", async () => {
+    const restore = narrow();
+    try {
+      serve();
+      draw();
+      expect(await screen.findByText("Open a work item from ☰.")).toBeInTheDocument();
+      expect(screen.queryByRole("tab")).toBeNull();
+    } finally {
+      restore();
     }
   });
 });
