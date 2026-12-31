@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -91,5 +91,29 @@ describe("the book pane", () => {
     await screen.findByText("About books.");
     expect(within(tree()).getAllByRole("link").map((a) => a.textContent)).toEqual(["Books"]);
     expect(within(tree()).getByText("Usage")).toBeInTheDocument();
+  });
+
+  it("draws the piece part names, where its props hold it, and moves by go", async () => {
+    serveTree();
+    const user = userEvent.setup();
+    const gone: string[] = [];
+    const go = (to: string) => void gone.push(to);
+    draw({ project: "jam", book: "help", page: "p2/start", part: "toc", go });
+    await user.click(within(await screen.findByRole("navigation", { name: "Pages" })).getByRole("link", { name: "Books" }));
+    expect(gone).toEqual(["/app/user/p/jam/books/help/p3/books"]);
+    expect(screen.queryByText("Old words.")).toBeNull();
+    cleanup();
+    draw({ project: "jam", book: "help", page: "p2/start", spec: "goal", part: "page", go });
+    expect(await screen.findByText("New words.")).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Pages" })).toBeNull();
+    expect(screen.queryByRole("complementary", { name: "Page details" })).toBeNull();
+    cleanup();
+    const items: string[] = [];
+    draw({ project: "jam", book: "help", page: "p2/start", part: "details", go, onItem: (k) => void items.push(k) });
+    const d = within(await screen.findByRole("complementary", { name: "Page details" }));
+    await user.click(within(d.getByRole("list", { name: "Open specs" })).getByRole("button", { name: "COV-1" }));
+    expect(items).toEqual(["COV-1"]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText("Old words.")).toBeNull();
   });
 });
