@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/aethons-tools/cove/internal/ident"
 )
 
 // On Postgres, an append that re-keys a unit and moves it to another
@@ -90,7 +92,7 @@ func TestPgUnitLogFollowsItsUnit(t *testing.T) {
 	if err := s.Pool().QueryRow(ctx, `SELECT project_id FROM channels WHERE id = $1`, log.ID).Scan(&project); err != nil || project != string(ops.ID) {
 		t.Fatalf("channels.project_id = %q, %v; want %s", project, err, ops.ID)
 	}
-	if st, ok := units.UnitByKey("ACME-7"); !ok || st.ID != u.ID || st.Log != log.ID || st.Project != ops.ID {
+	if st, ok := units.UnitByKey([]ident.ID{ops.ID}, "ACME-7"); !ok || st.ID != u.ID || st.Log != log.ID || st.Project != ops.ID {
 		t.Fatalf("by the old key: %+v %v", st, ok)
 	}
 

@@ -17,8 +17,8 @@ func statusAdapterFixture(t *testing.T) (statusBoards, ident.ID) {
 	st := jam.NewMemStore()
 	pid := ident.New(ident.Project)
 	if err := st.ApplyConfig(jam.ConfigWrite{
-		Projects: []jam.Project{{ID: pid, Name: "app",
-			Requisitioner: &jam.ProjectRequisitioner{Role: "worker", Linear: &jam.LinearBlock{Team: "COV"}}}},
+		Projects: []jam.Project{{ID: pid, Name: "app", Work: jam.ProjectWork{KeyPrefix: "COV"},
+			Requisitioner: &jam.ProjectRequisitioner{Role: "worker"}}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestStatusAdapterBoard(t *testing.T) {
 func TestStatusAdapterNoBoard(t *testing.T) {
 	b, pid := statusAdapterFixture(t)
 	p, _ := b.st.GetProject(string(pid))
-	p.Requisitioner = nil
+	p.Requisitioner, p.Work = nil, jam.ProjectWork{}
 	if err := b.st.ApplyConfig(jam.ConfigWrite{Projects: []jam.Project{p}}); err != nil {
 		t.Fatal(err)
 	}

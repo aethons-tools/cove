@@ -124,7 +124,7 @@ func (s *unitsServe) pass(project ident.ID) {
 // unit is the unit key names.
 func (s *unitsServe) unit(key string) jam.UnitState {
 	s.t.Helper()
-	u, ok := s.units.UnitByKey(key)
+	u, ok := s.units.UnitByKey([]ident.ID{s.acme, s.ops}, key)
 	if !ok {
 		s.t.Fatalf("no unit for %s", key)
 	}

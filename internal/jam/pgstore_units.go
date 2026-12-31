@@ -372,13 +372,13 @@ func checkUnitRefTx(ctx context.Context, tx pgx.Tx, unit ident.ID, ref *UnitRef)
 }
 
 // checkUnitKeyTx reports whether unit may hold key as Jam's own: no other
-// unit holds it, as its key or its issue's, or as an alias ("" = no key).
+// unit holds it, as its key or as an alias ("" = no key).
 func checkUnitKeyTx(ctx context.Context, tx pgx.Tx, unit ident.ID, key string) error {
 	if key == "" {
 		return nil
 	}
 	var n int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM units WHERE (key = $1 OR (key IS NULL AND ref_key = $1)) AND id <> $2`, key, unit).Scan(&n); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM units WHERE key = $1 AND id <> $2`, key, unit).Scan(&n); err != nil {
 		return err
 	}
 	if n > 0 {
@@ -723,13 +723,22 @@ func (s *PgUnitStore) KeyPrefixUse(prefix string) KeyPrefixUse {
 	return use
 }
 
-// UnitByKey implements UnitStore: by a unit's key, then by a key a unit's
-// ref held before (the newest unit's, should two connections hold it).
-func (s *PgUnitStore) UnitByKey(key string) (UnitState, bool) {
-	if st, ok := s.unitWhere("UnitByKey", `u.key = $1`, key); ok {
+// UnitByKey implements UnitStore: among the units of projects, by a
+// unit's key, then by a key a unit's ref held before (the newest unit's,
+// should two connections hold it).
+func (s *PgUnitStore) UnitByKey(projects []ident.ID, key string) (UnitState, bool) {
+	if len(projects) == 0 {
+		return UnitState{}, false
+	}
+	ids := make([]string, len(projects))
+	for i, p := range projects {
+		ids[i] = string(p)
+	}
+	if st, ok := s.unitWhere("UnitByKey", `u.key = $1 AND u.project_id = ANY($2)`, key, ids); ok {
 		return st, true
 	}
-	return s.unitWhere("UnitByKey", `u.id = (SELECT a.unit_id FROM unit_aliases a JOIN units x ON x.id = a.unit_id WHERE a.key = $1 ORDER BY x.n DESC LIMIT 1)`, key)
+	return s.unitWhere("UnitByKey", `u.id = (SELECT a.unit_id FROM unit_aliases a JOIN units x ON x.id = a.unit_id
+		WHERE a.key = $1 AND x.project_id = ANY($2) ORDER BY x.n DESC LIMIT 1)`, key, ids)
 }
 
 // UnitByLog implements UnitStore.

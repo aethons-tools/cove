@@ -31,10 +31,13 @@ type workCaller struct {
 	p     jam.Participant // a member's; zero for a session
 	actor string          // the events' actor: user:<name> or session:<label>
 	from  ident.ID        // a move's note's author in the work log
-	// sees reports whether the caller may name a unit of project as a
+	// projects are the projects whose units the caller may name as a
 	// parent, a blocker or a filter: a member's projects, a session's own.
-	sees func(project ident.ID) bool
+	projects []ident.ID
 }
+
+// sees reports whether c may name a unit of project (c.projects).
+func (c workCaller) sees(project ident.ID) bool { return slices.Contains(c.projects, project) }
 
 // workRetries is how many times a write without a seq reads the unit again
 // when another write lands between its read and its append.
@@ -56,8 +59,7 @@ func (h *handler) workMember(w http.ResponseWriter, r *http.Request) (workCaller
 		writeAPIError(w, http.StatusForbidden, "forbidden", "sign in as a project member")
 		return workCaller{}, jam.Project{}, false
 	}
-	c := workCaller{p: p, actor: "user:" + p.Name, from: p.UserID}
-	c.sees = func(project ident.ID) bool { return h.inProjects(p, project) }
+	c := workCaller{p: p, actor: "user:" + p.Name, from: p.UserID, projects: h.projectIDs(p)}
 	name := r.PathValue("project")
 	if name == "" {
 		return c, jam.Project{}, true
@@ -155,7 +157,7 @@ func (s sessionWork) ServeWork(w http.ResponseWriter, r *http.Request, inst jam.
 		return
 	}
 	c := workCaller{actor: "session:" + cmp.Or(inst.Name, inst.ActorID), from: ident.ID(inst.ActorID),
-		sees: func(project ident.ID) bool { return project == p.ID }}
+		projects: []ident.ID{p.ID}}
 	if rest == "" || rest == "/" {
 		switch r.Method {
 		case http.MethodGet:
@@ -171,7 +173,7 @@ func (s sessionWork) ServeWork(w http.ResponseWriter, r *http.Request, inst jam.
 		return
 	}
 	key, move := strings.CutSuffix(strings.TrimPrefix(rest, "/"), "/status")
-	u, ok := h.unitByKey(key)
+	u, ok := h.unitByKey([]ident.ID{p.ID}, key)
 	if !ok || u.Project != p.ID {
 		u, ok = jam.ItemUnit(h.d.Units, p.ID, key) // a tracker-backed unit, by its issue key
 	}
@@ -197,9 +199,9 @@ func (s sessionWork) ServeWork(w http.ResponseWriter, r *http.Request, inst jam.
 	}
 }
 
-// unitByKey is the unit key names: by its wrk_ id, else by its key or an
-// alias (UnitStore.UnitByKey), in any project.
-func (h *handler) unitByKey(key string) (jam.UnitState, bool) {
+// unitByKey is the unit key names: by its wrk_ id, in any project, else by
+// its key or an alias among the units of projects (UnitStore.UnitByKey).
+func (h *handler) unitByKey(projects []ident.ID, key string) (jam.UnitState, bool) {
 	if h.d.Units == nil || key == "" {
 		return jam.UnitState{}, false
 	}
@@ -209,12 +211,12 @@ func (h *handler) unitByKey(key string) (jam.UnitState, bool) {
 	if c, err := ticketkey.Canonical(key); err == nil {
 		key = c
 	}
-	return h.d.Units.UnitByKey(key)
+	return h.d.Units.UnitByKey(projects, key)
 }
 
 // seenUnit is the unit key names in a project c sees.
 func (h *handler) seenUnit(c workCaller, key string) (jam.UnitState, bool) {
-	u, ok := h.unitByKey(strings.TrimSpace(key))
+	u, ok := h.unitByKey(c.projects, strings.TrimSpace(key))
 	return u, ok && u.Project != "" && c.sees(u.Project)
 }
 

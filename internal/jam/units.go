@@ -966,23 +966,15 @@ func (s *UnitState) stopWorker(session ident.ID, at time.Time) {
 }
 
 // BlockerSatisfied reports whether blocker no longer holds up the units it
-// blocks: it is done, or canceled when canceledSatisfies (GitHub, where a
-// not-planned close is canceled and any closed issue satisfies; a canceled
-// Linear issue still blocks). A blocker gone as deleted or unreadable never
-// is; one gone as out-of-scope is judged by its status.
-func BlockerSatisfied(blocker UnitState, canceledSatisfies bool) bool {
+// blocks: only when it is done. A canceled blocker still blocks, until a
+// person removes it from a unit's blockers or reopens it
+// (work-unit-stream.md#the-state); one gone as deleted or unreadable never
+// is satisfied, and one gone as out-of-scope is judged by its status.
+func BlockerSatisfied(blocker UnitState) bool {
 	if blocker.Gone == GoneDeleted || blocker.Gone == GoneUnreadable {
 		return false
 	}
-	return blocker.Status == UnitDone || canceledSatisfies && blocker.Status == UnitCanceled
-}
-
-// UnitBlockerSatisfied reports whether blocker no longer holds up unit: as
-// BlockerSatisfied, but when either is Jam's own, only when blocker is done:
-// a canceled blocker still blocks, until a person removes it from unit's
-// blockers or reopens it (work-unit-stream.md#the-state).
-func UnitBlockerSatisfied(unit, blocker UnitState, canceledSatisfies bool) bool {
-	return BlockerSatisfied(blocker, canceledSatisfies && !unit.Own() && !blocker.Own())
+	return blocker.Status == UnitDone
 }
 
 // CutoverOf is the unit.cutover that makes s, a tracker-backed unit as the
@@ -1294,7 +1286,8 @@ type UnitStore interface {
 	// the live unit that already holds it. The adapters' create, until the removal release.
 	CreateRef(ctx context.Context, project ident.ID, ref *UnitRef, reference bool) (UnitState, error)
 	Unit(id ident.ID) (UnitState, bool)
-	UnitByKey(key string) (UnitState, bool)   // by its key or an alias
+	// UnitByKey finds a unit of projects by its key, then by an alias (none: no unit).
+	UnitByKey(projects []ident.ID, key string) (UnitState, bool)
 	KeyPrefixUse(prefix string) KeyPrefixUse  // the units whose keys have prefix
 	UnitByLog(log ident.ID) (UnitState, bool) // by its work log's channel id (the newest unit's, should two hold it)
 	// List selects by project, connection, statuses, dispatch, reference, gone, lane, parent,

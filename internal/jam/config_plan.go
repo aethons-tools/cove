@@ -140,10 +140,6 @@ type ConfigEnv struct {
 	// is a cutover, or refused, by them, and a cutover's plan line counts
 	// them. nil = none.
 	ProjectUnits func(project ident.ID) ProjectUnitCounts
-	// CutoverReady says why the last resync on a tracker connection would
-	// fail now: a rate limit in force, or its last read failed (nil = it
-	// wouldn't). nil = it never would.
-	CutoverReady func(conn ident.ID) error
 }
 
 // ConfigPlanInput is one PlanConfig run's input.

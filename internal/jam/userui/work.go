@@ -113,10 +113,7 @@ func (h *handler) heldUnit(p jam.Participant, key string) (jam.UnitState, bool) 
 	if id, err := ident.Parse(key); err == nil && id.Kind() == ident.WorkUnit {
 		return h.d.Units.Unit(id)
 	}
-	if u, ok := h.unitByKey(key); ok && h.inProjects(p, u.Project) {
-		return u, true
-	}
-	return jam.UnitState{}, false
+	return h.unitByKey(h.projectIDs(p), key)
 }
 
 // mayReadUnit reports whether p may read unit st: as p may read its work
@@ -132,6 +129,17 @@ func (h *handler) mayReadUnit(p jam.Participant, st jam.UnitState) bool {
 	}
 	ch, ok := h.d.Store.GetChannel(st.Log)
 	return ok && ch.Status == jam.StatusLive && h.inProjects(p, ch.ProjectID) && h.d.Intercom.CanSee(p.UserID, ch)
+}
+
+// projectIDs are the ids of p's projects, as inProjects reads them.
+func (h *handler) projectIDs(p jam.Participant) []ident.ID {
+	var ids []ident.ID
+	for _, name := range p.Projects {
+		if proj, ok := h.d.Store.GetProject(name); ok {
+			ids = append(ids, proj.ID)
+		}
+	}
+	return ids
 }
 
 // inProjects reports whether project id is one of p's projects.

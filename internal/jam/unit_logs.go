@@ -200,28 +200,28 @@ func channelEqual(a, b Channel) bool {
 
 // ---- the intercom's side: finding a log through its unit ----
 
-// unitByKey is the unit that key names (conn is the tracker connection the
-// key was read on, which no longer narrows it): its key, a key it held
-// before, or its wrk_ id. ok=false when the intercom has
-// no units, or none answers to key.
-func (ic *Intercom) unitByKey(conn ident.ID, key string) (UnitState, bool) {
+// unitByKey is the unit of project that key names: its key, a key it held
+// before, or its wrk_ id. ok=false when the intercom has no units, or none
+// of project's answers to key.
+func (ic *Intercom) unitByKey(project ident.ID, key string) (UnitState, bool) {
 	if ic.units == nil || key == "" {
 		return UnitState{}, false
 	}
 	if id, err := ident.Parse(key); err == nil && id.Kind() == ident.WorkUnit {
-		return ic.units.Unit(id)
+		u, ok := ic.units.Unit(id)
+		return u, ok && u.Project == project
 	}
-	return ic.units.UnitByKey(key)
+	return ic.units.UnitByKey([]ident.ID{project}, key)
 }
 
 // unitsByKey is the part of UnitStore a unit of Jam's own is found by.
 type unitsByKey interface {
 	Unit(id ident.ID) (UnitState, bool)
-	UnitByKey(key string) (UnitState, bool)
+	UnitByKey(projects []ident.ID, key string) (UnitState, bool)
 }
 
 // ownUnitByKey is the unit of Jam's own (UnitState.Own) in project that key
-// names: its key or an alias (UnitByKey; a GitHub or GitLab key from before
+// names: its key or an alias among project's units (UnitByKey; a GitHub or GitLab key from before
 // the cutover in its canonical spelling), or its wrk_ id. This is a cut-over
 // project's lookup (work-unit-stream.md#identity): a tracker project has no
 // unit of Jam's own, so ok=false there, and its lookups stay the tracker's.
@@ -237,7 +237,7 @@ func ownUnitByKey(units unitsByKey, project ident.ID, key string) (UnitState, bo
 		if c, err := ticketkey.Canonical(key); err == nil {
 			key = c
 		}
-		u, ok = units.UnitByKey(key)
+		u, ok = units.UnitByKey([]ident.ID{project}, key)
 	}
 	return u, ok && u.Own() && u.Project == project
 }
@@ -263,7 +263,7 @@ func (ic *Intercom) unitLog(u UnitState) (Channel, bool) {
 // through the unit when the intercom has units and one answers to key,
 // else by the log's key, as before units.
 func (ic *Intercom) logByKey(project, conn ident.ID, key string) (Channel, bool) {
-	if u, ok := ic.unitByKey(conn, key); ok {
+	if u, ok := ic.unitByKey(project, key); ok {
 		ch, ok := ic.unitLog(u)
 		return ch, ok && ch.ProjectID == project
 	}
@@ -275,7 +275,7 @@ func (ic *Intercom) logByKey(project, conn ident.ID, key string) (Channel, bool)
 // new keys both do), else inst's ticket key as written.
 func (ic *Intercom) isOwnKey(inst Instance, conn ident.ID, key string) bool {
 	if own, ok := ic.unitOf(inst); ok {
-		u, ok := ic.unitByKey(conn, key)
+		u, ok := ic.unitByKey(own.Project, key)
 		return ok && u.ID == own.ID
 	}
 	own, ok := TicketUnit(ic.store, conn, inst.Unit)

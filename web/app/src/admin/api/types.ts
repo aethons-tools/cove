@@ -475,26 +475,10 @@ export interface ProjectDetail {
    */
   keyPrefix: string;
   nextKey: string;
-  /**
-   * Tracker is the tracker the project's requisitioner block still
-   * names, which Cut over leaves (work-cutover.md); null once it names
-   * none.
-   */
-  tracker?: WorkTracker;
 }
 /**
- * WorkTracker is the tracker a project's block names, with the units Jam
- * holds for it.
- */
-export interface WorkTracker {
-  name: string; // its kind and scope: "linear COV", "github acme/web"
-  units: number /* int */; // the project's units an issue of it backs
-  open: number /* int */; // of those, the ones neither done nor canceled
-}
-/**
- * ProjectWorkSave is PUT .../work's body: the key prefix ("" clears it);
- * and POST .../work/cutover's, the key prefix the cutover sets. A refusal
- * names the problem at keyPrefix.
+ * ProjectWorkSave is PUT .../work's body: the key prefix ("" clears it).
+ * A refusal names the problem at keyPrefix.
  */
 export interface ProjectWorkSave {
   keyPrefix: string;

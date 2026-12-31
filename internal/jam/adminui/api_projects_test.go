@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -469,57 +468,4 @@ func TestProjectWorkAPI(t *testing.T) {
 	mustCreateProject(t, store, "acme")
 	rec = apiDo(t, live, "PUT", path, adminui.ProjectWorkSave{KeyPrefix: "COV"}, nil)
 	wantNoRepo(t, rec.Code, rec.Body.Bytes())
-}
-
-// The Work page shows the tracker a project's block still names, with its
-// units.
-func TestProjectWorkCutoverAPI(t *testing.T) {
-	unitKeys := func(prefix string) []string { // other's units have keys OTH-<n>
-		if prefix == "OTH" {
-			return []string{"other"}
-		}
-		return nil
-	}
-	units := jam.NewMemUnitStore(nil, nil)
-	e := editOn(t, editSetup{seed: dispatchSeed(t), unitKeys: unitKeys, opts: []adminui.Option{adminui.WithUnits(units)}})
-	h := e.H
-	var d adminui.ProjectDetail
-	if rec := apiDo(t, h, "GET", "/app/admin/api/projects/donuts", nil, &d); rec.Code != 200 || d.Tracker != nil {
-		t.Fatalf("no block: %d tracker %+v", rec.Code, d.Tracker)
-	}
-	if rec := apiDo(t, h, "POST", "/app/admin/api/projects/donuts/work/cutover", adminui.ProjectWorkSave{KeyPrefix: "DON"}, nil); rec.Code != 409 {
-		t.Errorf("cutover with no tracker = %d %s; want 409", rec.Code, rec.Body)
-	}
-	// The config plan refuses a tracker block now, so the branch's store
-	// is given one as an older Jam left it.
-	if c, ok := liveConnection(e.Store(), "gh-donuts"); !ok {
-		t.Fatal("no gh-donuts")
-	} else if err := e.Store().SetProjectRequisitioner("donuts", &jam.ProjectRequisitioner{Role: "jam-go", MaxConcurrent: 3, Connection: c.ID,
-		GitHub: &jam.GitHubBlock{Repo: "acme/donuts"}}); err != nil {
-		t.Fatal(err)
-	}
-	// The units are the live Jam's, keyed by the live project's id: the
-	// branch's scratch store gives donuts an id of its own.
-	mustCreateProject(t, e.Live, "donuts")
-	donuts, _ := e.Live.GetProject("donuts")
-	if b, _ := e.Store().GetProject("donuts"); b.ID == donuts.ID {
-		t.Fatalf("the branch's project has the live id %s; the test needs them apart", b.ID)
-	}
-	gh, _ := liveConnection(e.Store(), "gh-donuts")
-	for i, done := range []bool{false, false, true} {
-		u, err := units.CreateRef(t.Context(), donuts.ID, &jam.UnitRef{Connection: string(gh.ID), Key: fmt.Sprintf("acme/donuts#%d", i+1), Issue: fmt.Sprint(i + 1)}, false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if done {
-			if _, err := units.Append(t.Context(), u.ID, jam.NewUnitEvent(string(gh.ID), time.Now(), jam.IssueObservedData{Updated: time.Now(), Status: ptr(jam.UnitDone)})); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	apiDo(t, h, "GET", "/app/admin/api/projects/donuts", nil, &d)
-	if want := (adminui.WorkTracker{Name: "github acme/donuts", Units: 3, Open: 2}); d.Tracker == nil || *d.Tracker != want {
-		t.Fatalf("tracker = %+v; want %+v", d.Tracker, want)
-	}
-
 }
