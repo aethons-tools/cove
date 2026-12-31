@@ -1,4 +1,4 @@
-import { ActionIcon, Menu } from "@mantine/core";
+import { ActionIcon, Menu, Tooltip } from "@mantine/core";
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router";
 import type { ApiError } from "../api/client";
@@ -15,6 +15,7 @@ import { BlockerBody, TicketBody } from "./TicketCard";
 import { Chats, Lists, Loaded, Stage, TopBar, useView, type View, type Windows } from "./view";
 import "../panes/look.css";
 import "./status.css";
+import { DropdownIcon } from "../icons";
 
 // A map tab's parts (the architecture book's stage page, Tab kinds;
 // status-page.md, The page): the map with its top bar and Map | Board, the
@@ -109,7 +110,9 @@ export function MapMenu({ param }: MenuProps) {
   return (
     <Menu position="bottom-start" withinPortal>
       <Menu.Target>
-        <ActionIcon variant="subtle" size="xs" aria-label="Open another project" onPointerDown={(e) => e.stopPropagation()}>▾</ActionIcon>
+        <Tooltip label="Open another project">
+          <ActionIcon variant="subtle" size="sm" aria-label="Open another project" onPointerDown={(e) => e.stopPropagation()}><DropdownIcon size={20} /></ActionIcon>
+        </Tooltip>
       </Menu.Target>
       <Menu.Dropdown>
         {theirs.map((p) => (

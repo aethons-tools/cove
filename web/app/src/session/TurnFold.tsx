@@ -7,6 +7,7 @@ import { clock } from "./thinking/format";
 import { defaultPrefs } from "./thinking/prefs";
 import { deriveRows } from "./thinking/rows";
 import "./thinking/thinking.css";
+import { FoldedIcon, UnfoldedIcon } from "../icons";
 
 // TurnFold is one turn's thinking in the activity: a line, collapsed, that
 // opens to the turn's events (GET api/sessions/{id}/thinking between its
@@ -17,7 +18,7 @@ export function TurnFold({ id, f }: { id: string; f: Fold }) {
   return (
     <div>
       <UnstyledButton aria-expanded={open} aria-label={label} onClick={() => setOpen(!open)} fz="xs" c="dimmed" my={2}>
-        {open ? "▾" : "▸"} 💭 {label} · {f.events} events
+        {open ? <UnfoldedIcon style={{ verticalAlign: "-0.125em" }} /> : <FoldedIcon style={{ verticalAlign: "-0.125em" }} />} 💭 {label} · {f.events} events
       </UnstyledButton>
       {open && <TurnEvents id={id} f={f} />}
     </div>

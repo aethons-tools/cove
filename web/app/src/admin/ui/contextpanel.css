@@ -7,7 +7,7 @@
 .jam-ctx-rows .head { padding: 0; }
 .jam-ctx-rows .toggle { grid-column: 1 / 5; display: grid; grid-template-columns: subgrid; align-items: center; min-height: 36px; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .jam-ctx-rows .toggle:hover { background: var(--mantine-color-default-hover); }
-.jam-ctx-rows .chev { color: var(--mantine-color-dimmed); text-align: center; font-size: 0.8em; }
+.jam-ctx-rows .chev { color: var(--mantine-color-dimmed); display: flex; justify-content: center; }
 .jam-ctx-rows .name { font-family: var(--mantine-font-family-monospace); font-size: 0.93em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .jam-ctx-rows .name .unnamed { font-family: inherit; color: var(--mantine-color-placeholder); font-style: italic; }
 .jam-ctx-rows .dot { color: var(--mantine-color-error); margin-left: 6px; font-size: 0.8em; }

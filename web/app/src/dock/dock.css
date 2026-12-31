@@ -83,7 +83,7 @@
 .jam-dock { height: 100%; }
 .jam-dock-main { height: calc(100dvh - var(--app-shell-header-height, 48px)); }
 .jam-dock-actions { display: flex; align-items: center; gap: 2px; height: 100%; padding: 0 4px; }
-/* The stage's tabs (Stage.tsx): the kind's icon, the title, pin, and ×.
+/* The stage's tabs (Stage.tsx): the kind's icon, the title, pin, and close.
    An inner dock's tabs are smaller than the stage's, so the two levels read
    apart. */
 /* The stage keeps its floating groups (dockview's 997-999), which dockview
@@ -91,7 +91,7 @@
    flyout (Flyout.tsx) and Mantine's portals. */
 .jam-stage, .jam-stage-box { isolation: isolate; }
 .jam-stage-tab { display: flex; align-items: center; gap: 4px; height: 100%; padding: 0 6px 0 10px; white-space: nowrap; }
-.jam-stage-tab-icon { color: var(--mantine-color-dimmed); }
+.jam-stage-tab-icon { display: inline-flex; align-items: center; font-size: 16px; color: var(--mantine-color-dimmed); }
 .jam-stage-tab[data-unpinned] .jam-stage-tab-title { font-style: italic; }
 .jam-inner { --dv-tabs-and-actions-container-height: 26px; --dv-tabs-and-actions-container-font-size: var(--mantine-font-size-xs); }
 /* The user area's main on a wide screen (WideShell.tsx): the flyout's strip

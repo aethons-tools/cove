@@ -125,9 +125,9 @@ describe("QuietGrid", () => {
     expect(box).toHaveAccessibleDescription("Not a repo or URL");
   });
 
-  it("shows a fixed-choice column's ▾, and an empty cell's placeholder", () => {
+  it("shows a fixed-choice column's caret, and an empty cell's placeholder", () => {
     show(<Grid initial={[{ name: "x", kind: "doc", ref: "" }]} />);
-    expect(cell("Kind, row 1").querySelector(".caret")).toHaveTextContent("▾");
+    expect(cell("Kind, row 1").querySelector(".caret svg")).toHaveAttribute("aria-hidden", "true");
     expect(cell("Name, row 1").querySelector(".caret")).toBeNull();
     expect(cell("Ref, row 1")).toHaveTextContent("owner/repo, URL, …");
   });

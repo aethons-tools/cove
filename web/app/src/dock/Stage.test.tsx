@@ -6,7 +6,7 @@ import { useEffect, type ReactNode } from "react";
 import { LocalSelectionTransfer, PanelTransfer } from "dockview-react";
 import { http, HttpResponse } from "msw";
 import { Stage, StageProvider, useStage, type StageValue } from "./Stage";
-import { kindLayoutKey, LAYOUT_KEY, saveAt } from "./layout";
+import { floatAt, FLOATS_KEY, kindLayoutKey, LAYOUT_KEY, saveAt, saveFloat } from "./layout";
 import { PEEK } from "./open";
 import { FLOAT_DEFS } from "./kinds";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -66,12 +66,12 @@ beforeEach(() => {
 });
 
 describe("Stage", () => {
-  it("lays out the map tab alone, always pinned, with no pin button or ×", async () => {
+  it("lays out the map tab alone, always pinned, with no pin button or close", async () => {
     mount();
     await ready();
     expect(ids()).toEqual(["map:jam"]);
     const tab = within(tabOf("map:jam"));
-    expect(tab.getByText("◈")).toBeInTheDocument();
+    expect(tabOf("map:jam").querySelector(".jam-stage-tab-icon .tabler-icon-map")).toBeInTheDocument();
     expect(tab.getByText("jam")).toBeInTheDocument();
     expect(tab.queryByRole("button", { name: "Pin" })).toBeNull();
     expect(tab.queryByRole("button", { name: "Close tab" })).toBeNull();
@@ -86,7 +86,8 @@ describe("Stage", () => {
     expect(ids()).toEqual(["map:jam", "work:COV-1"]);
     expect(api().activePanel?.id).toBe("work:COV-1");
     expect(tabOf("work:COV-1").querySelector("[data-unpinned]")).toBeInTheDocument();
-    expect(within(tabOf("work:COV-1")).getByRole("button", { name: "Pin" })).toBeInTheDocument();
+    expect(tabOf("work:COV-1").querySelector(".jam-stage-tab-icon .tabler-icon-square-check")).toBeInTheDocument();
+    expect(within(tabOf("work:COV-1")).getByRole("button", { name: "Pin" }).querySelector(".tabler-icon-pin")).toHaveAttribute("width", "20");
     expect(await screen.findByText("Item · COV-1")).toBeInTheDocument();
 
     act(() => stage.open("work", "COV-2"));
@@ -108,14 +109,14 @@ describe("Stage", () => {
     await user.click(within(tabOf("work:COV-1")).getByRole("button", { name: "Pin" }));
     expect(api().getPanel("work:COV-1")!.params).toMatchObject({ pinned: true });
     expect(tabOf("work:COV-1").querySelector("[data-unpinned]")).toBeNull();
-    expect(within(tabOf("work:COV-1")).getByRole("button", { name: "Unpin" })).toBeInTheDocument();
+    expect(within(tabOf("work:COV-1")).getByRole("button", { name: "Unpin" }).querySelector(".tabler-icon-pinned")).toBeInTheDocument();
     act(() => stage.open("work", "COV-2"));
     expect(ids()).toEqual(["map:jam", "work:COV-1", "work:COV-2"]);
     await user.click(within(tabOf("work:COV-2")).getByRole("button", { name: "Close tab" }));
     expect(ids()).toEqual(["map:jam", "work:COV-1"]);
   });
 
-  it("shows one peek, in a floating group with Open in tab and ×", async () => {
+  it("shows one peek, in a floating group with Open in tab and close", async () => {
     const user = userEvent.setup();
     mount();
     await ready();
@@ -207,7 +208,7 @@ describe("Stage", () => {
     expect(api().getPanel("book:jam/help")!.params).toMatchObject({ kind: "book", param: "jam/help", pinned: false });
   });
 
-  it("floats a window over the stage, with its title and ×, and saves none", async () => {
+  it("floats a window over the stage, with its title and close, and saves none in the stage's layout", async () => {
     const first = mount();
     await ready();
     act(() => stage.open("book", "jam/help"));
@@ -268,6 +269,47 @@ describe("Stage", () => {
     }
   });
 
+  it("opens each window at the box saved for its thing, fitted inside the stage", async () => {
+    saveFloat("ticket:jam/COV-3", { box: { x: 900, y: 500, width: 500, height: 900 } });
+    saveFloat("work:COV-1", { box: { x: 30, y: 40, width: 300, height: 200 } });
+    mount();
+    await ready();
+    act(() => api().layout(800, 600));
+    act(() => stage.float("ticket", "jam/COV-3"));
+    act(() => stage.float("district", "jam/intercom"));
+    act(() => stage.open("work", "COV-1", "peek"));
+    const at = (id: string) => (api().toJSON().floatingGroups ?? []).find((f) => f.data?.views.includes(id))?.position;
+    expect(at("ticket:jam/COV-3")).toMatchObject({ left: 300, top: 0, width: 500, height: 600 });
+    expect(at("district:jam/intercom")).toMatchObject({ width: 420, height: 520 });
+    expect(at(PEEK)).toMatchObject({ left: 30, top: 40, width: 300, height: 200 });
+    // Another thing's peek opens at the default.
+    act(() => stage.open("work", "COV-2", "peek"));
+    expect(at(PEEK)).toMatchObject({ width: 560, height: 640 });
+  });
+
+  it("saves a window's box for its thing when it moves, and not where it opened", async () => {
+    mount();
+    await ready();
+    act(() => api().layout(1200, 800));
+    act(() => stage.float("ticket", "jam/COV-3"));
+    act(() => stage.open("work", "COV-1", "peek"));
+    await new Promise((r) => setTimeout(r, 700));
+    expect(localStorage.getItem(FLOATS_KEY)).toBeNull();
+    // Moved, each is saved by its own id: the peek by its thing's.
+    act(() => api().addFloatingGroup(api().getPanel("ticket:jam/COV-3")!.group, { x: 100, y: 50, width: 400, height: 300 }));
+    act(() => api().addFloatingGroup(api().getPanel(PEEK)!.group, { x: 200, y: 60, width: 500, height: 350 }));
+    await waitFor(() => expect(floatAt("work:COV-1")?.box).toEqual({ x: 200, y: 60, width: 500, height: 350 }), { timeout: 2000 });
+    expect(floatAt("ticket:jam/COV-3")?.box).toEqual({ x: 100, y: 50, width: 400, height: 300 });
+    expect(floatAt(PEEK)).toBeNull();
+    // A window closed straight after it moves, before its save is due,
+    // keeps its new box.
+    act(() => api().addFloatingGroup(api().getPanel("ticket:jam/COV-3")!.group, { x: 10, y: 20, width: 400, height: 300 }));
+    await act(async () => {}); // dockview's layout change, a microtask
+    expect(floatAt("ticket:jam/COV-3")?.box).toEqual({ x: 100, y: 50, width: 400, height: 300 });
+    act(() => api().getPanel("ticket:jam/COV-3")!.api.close());
+    expect(floatAt("ticket:jam/COV-3")?.box).toEqual({ x: 10, y: 20, width: 400, height: 300 });
+  });
+
   it("falls back to the map tab on a bad layout, and resets every saved layout", async () => {
     localStorage.setItem(LAYOUT_KEY, JSON.stringify({ v: 2, layout: { grid: "nope" } }));
     saveAt(kindLayoutKey("work"), { grid: "nope" } as never);
@@ -275,8 +317,10 @@ describe("Stage", () => {
     await ready();
     expect(ids()).toEqual(["map:jam"]);
     act(() => stage.open("work", "COV-1"));
+    saveFloat("item:COV-1", { box: { x: 0, y: 0, width: 100, height: 100 } });
     act(() => stage.resetLayout());
     expect(localStorage.getItem(LAYOUT_KEY)).toBeNull();
+    expect(localStorage.getItem(FLOATS_KEY)).toBeNull();
     expect(localStorage.getItem(kindLayoutKey("work"))).toBeNull();
     expect(ids()).toEqual(["map:jam"]);
   });

@@ -9,6 +9,7 @@ import { DetailsPart, PagePart, TocPart, useBookName } from "../books/parts";
 import { useConversationHead } from "../conversation/useConversation";
 import { useSessionHead } from "../session/useSession";
 import { splitBook, type TabParams } from "./tab";
+import { BookIcon, ConversationIcon, MapIcon, SessionIcon, WorkItemIcon, type IconProps } from "../icons";
 import { AgentChatsPart, DistrictFloat, MapMenu, MapPart, StatusListsPart, TicketFloat } from "../status/parts";
 
 // The stage's tab kinds (the architecture book's stage page, Tab kinds): each
@@ -73,7 +74,7 @@ export interface PeekOptions { session?: boolean }
 export interface MenuProps { param: string }
 
 export interface KindDef {
-  icon: string;
+  icon: ComponentType<IconProps>;
   // menu, when the kind has one, is drawn on its tab's header, after the
   // title (a map tab's project menu).
   menu?: ComponentType<MenuProps>;
@@ -114,7 +115,7 @@ const useSessionName = (param: string) => {
 
 export const KIND_DEFS: Record<TabKind, KindDef> = {
   map: {
-    icon: "◈",
+    icon: MapIcon,
     menu: MapMenu,
     title: (p) => p,
     route: statusPath,
@@ -126,7 +127,7 @@ export const KIND_DEFS: Record<TabKind, KindDef> = {
     peek: () => ["map", "status-lists", "agent-chats"],
   },
   conversation: {
-    icon: "✉",
+    icon: ConversationIcon,
     title: (p) => p,
     useName: useConversationName,
     route: (p) => conversationPath(p),
@@ -134,7 +135,7 @@ export const KIND_DEFS: Record<TabKind, KindDef> = {
     peek: (o) => (o.session ? ["conversation", "session-status"] : ["conversation"]),
   },
   session: {
-    icon: "◉",
+    icon: SessionIcon,
     title: (p) => p,
     useName: useSessionName,
     route: (p) => sessionPath(p),
@@ -142,7 +143,7 @@ export const KIND_DEFS: Record<TabKind, KindDef> = {
     peek: () => ["activity", ...partsOf(SESSION_PARTS)],
   },
   book: {
-    icon: "▤",
+    icon: BookIcon,
     title: (p) => splitBook(p).book ?? splitBook(p).project,
     useName: useBookName,
     route: (p) => { const { project, book } = splitBook(p); return booksPath(project, book); },
@@ -154,7 +155,7 @@ export const KIND_DEFS: Record<TabKind, KindDef> = {
     peek: () => ["toc", "page", "details"],
   },
   work: {
-    icon: "◆",
+    icon: WorkItemIcon,
     title: (p) => p,
     route: workPath,
     arrangement: [
