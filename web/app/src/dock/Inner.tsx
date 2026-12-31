@@ -1,0 +1,109 @@
+import "dockview-react/dist/styles/dockview.css";
+import "./dock.css";
+import { ActionIcon, Menu } from "@mantine/core";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, type FunctionComponent } from "react";
+import { DockviewReact, type DockviewApi, type DockviewReadyEvent, type IDockviewHeaderActionsProps, type IDockviewPanelProps } from "dockview-react";
+import { arrange, PART_DEFS, PARTS, partsOfKind, type Part, type TabKind } from "./kinds";
+import { kindSaver, loadKind, restoreFrom } from "./layout";
+
+// A stage tab's inner dock (the architecture book's stage page, The stage and
+// Tab kinds): a second DockviewReact of the tab's parts, with no floating or
+// popout groups. Its drags carry its own dock's id, and it takes none from
+// another dock (no onUnhandledDragOverEvent), so a part never leaves its
+// tab. A tab lays out its kind's saved arrangement, else the default, and
+// saves its own; a peek lays out its peek's parts and saves nothing. With
+// every part closed, an empty group keeps its + to open one again.
+
+export interface InnerProps {
+  kind: TabKind;
+  param: string;
+  // peek makes the inner dock a peek's, of its peek's parts; session is
+  // whether its conversation has a session.
+  peek?: boolean;
+  session?: boolean;
+  // onReady hands over the inner dock's api (tests, and the stage to bring a
+  // part forward).
+  onReady?(api: DockviewApi): void;
+}
+
+const theme = { name: "jam", className: "dockview-theme-jam" };
+
+export function Inner({ kind, param, peek = false, session = false, onReady }: InnerProps) {
+  const parts = useMemo(() => partsOfKind(kind, peek ? { session } : undefined), [kind, peek, session]);
+  const inner = useMemo(() => ({ kind, param, peek, parts }), [kind, param, peek, parts]);
+  const detach = useRef<(() => void) | null>(null);
+  const ready = useCallback((e: DockviewReadyEvent) => {
+    detach.current?.();
+    const { api } = e;
+    // A peek's parts are its peek's, laid out afresh: only a tab takes the
+    // kind's arrangement, and only one with parts, all of them the kind's.
+    const saved = peek ? null : loadKind(kind);
+    const ids = Object.keys(saved?.panels ?? {});
+    const fits = ids.length > 0 && ids.every((id) => (parts as string[]).includes(id));
+    restoreFrom(api, fits ? saved : null, (a) => arrange(a, kind, peek ? parts : undefined));
+    const save = kindSaver(kind, () => api.toJSON(), peek);
+    const sub = api.onDidLayoutChange(() => save.schedule());
+    detach.current = () => { sub.dispose(); save.flush(); };
+    onReady?.(api);
+    // The kind, its parts, and peek are the tab's for its life: a tab shows
+    // another thing as a new panel (open.ts).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => () => { detach.current?.(); detach.current = null; }, []);
+
+  return (
+    <InnerContext.Provider value={inner}>
+      <DockviewReact
+        className="jam-dock jam-inner"
+        theme={theme}
+        components={components}
+        onReady={ready}
+        disableFloatingGroups
+        noPanelsOverlay="emptyGroup"
+        rightHeaderActionsComponent={PartMenu}
+      />
+    </InnerContext.Provider>
+  );
+}
+
+// InnerContext is the inner dock's tab, which its parts and its headers'
+// menus read (dockview draws them under the DockviewReact).
+interface InnerValue { kind: TabKind; param: string; peek: boolean; parts: Part[] }
+const InnerContext = createContext<InnerValue | null>(null);
+
+// components are dockview's, one per part: the part's component with its
+// tab's kind and param.
+const components: Record<string, FunctionComponent<IDockviewPanelProps>> = Object.fromEntries(PARTS.map((p) => {
+  const C = PART_DEFS[p].component;
+  const Part = () => {
+    const t = useContext(InnerContext);
+    return t ? <C kind={t.kind} param={t.param} peek={t.peek} /> : null;
+  };
+  Part.displayName = `Part(${p})`;
+  return [p, Part];
+}));
+
+// PartMenu is an inner group header's +: the tab's parts that aren't open,
+// one of which opens in this group. It's worked out as it opens: dockview
+// redraws a header only when its own group changes.
+function PartMenu({ group, containerApi }: IDockviewHeaderActionsProps) {
+  const parts = useContext(InnerContext)?.parts ?? [];
+  return (
+    <div className="jam-dock-actions">
+      <Menu position="bottom-end" withinPortal>
+        <Menu.Target>
+          <ActionIcon variant="subtle" size="xs" aria-label="Open a part">+</ActionIcon>
+        </Menu.Target>
+        <Menu.Dropdown>
+          <ClosedParts parts={parts} open={(p) => containerApi.addPanel({ id: p, component: p, title: PART_DEFS[p].title, params: {}, position: { referenceGroup: group } })} has={(p) => !!containerApi.getPanel(p)} />
+        </Menu.Dropdown>
+      </Menu>
+    </div>
+  );
+}
+
+function ClosedParts({ parts, open, has }: { parts: Part[]; open(p: Part): void; has(p: Part): boolean }) {
+  const closed = parts.filter((p) => !has(p));
+  if (closed.length === 0) return <Menu.Label>Every part is open</Menu.Label>;
+  return closed.map((p) => <Menu.Item key={p} onClick={() => open(p)}>{PART_DEFS[p].title}</Menu.Item>);
+}

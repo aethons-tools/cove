@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { useLocation, useNavigate } from "react-router";
 import type { DockviewApi } from "dockview-react";
-import { APP, booksPath, conversationPath, sessionPath, statusPath, workPath } from "../paths";
+import { APP, boardPath, booksPath, conversationPath, sessionPath, statusPath, workPath } from "../paths";
 import { useDock, type DockValue } from "./Dock";
 import { leaderOf, type Follow } from "./follow";
 import { isKind, PANELS, panelId, parsePanelId, SESSION_TABS, type Kind, type Tab } from "./panels";
+import { KIND_DEFS, type Part, type TabKind } from "./kinds";
 
 // The address (the architecture book's member-tabs.md, The address): the
 // routes stay the app's addresses, and DockRoute maps between a location and
@@ -205,4 +206,80 @@ export function usePanelSeen(id: string): boolean {
   }, [api]);
   const visible = useSyncExternalStore(subscribe, () => api?.getPanel(id)?.api.isVisible ?? false);
   return shown && visible;
+}
+
+// The stage's address (the architecture book's stage page, The address): a
+// location names one thing to open in a tab, with the parts and floating
+// windows its search names, and a tab's route is its address back. tabAt
+// and tabRoute are the two directions, pure.
+
+// FloatRef is a floating window a route's search names: ?item= on a book
+// route, ?district= and ?ticket= on a map route. A district's or ticket's
+// param is <project>/<id>.
+export interface FloatRef { kind: "item" | "district" | "ticket"; param: string }
+
+// StageRef is what a location opens: a tab of kind for param (a map with
+// none is the home project's), the part its ?tab= brings forward, its
+// floating windows, and the location a map or book tab shows, which keeps
+// its page and search. board is a whiteboard's id, whose conversation the
+// tab shows with the board in place of its messages.
+export interface StageRef { kind: TabKind; param?: string; part?: Part; floats?: FloatRef[]; at?: string; board?: string }
+
+const TAB_PARTS: Record<string, Part> = { thinking: "thinking", previews: "previews", artifacts: "artifacts", status: "session-status" };
+const partTab = (part: Part) => Object.keys(TAB_PARTS).find((k) => TAB_PARTS[k] === part);
+
+// tabAt is the tab the location opens; null for a route the stage doesn't
+// hold (new, an unknown path, an old Inbox link, which Home redirects).
+export function tabAt({ pathname, search = "", hash = "" }: Where): StageRef | null {
+  if (!pathname.startsWith(APP)) return null;
+  const parts = pathname.slice(APP.length).split("/");
+  if (parts[parts.length - 1] === "") parts.pop();
+  const q = new URLSearchParams(search);
+  const [head, a, b] = parts;
+  if (parts.length === 0) return q.has("c") || q.has("board") ? null : { kind: "map" };
+  // /app/user/work redirects to /app/user/.
+  if (head === "work" && parts.length === 1) return { kind: "map" };
+  if ((head === "c" || head === "s") && parts.length === 2 && seg(a)) {
+    const part = TAB_PARTS[q.get("tab") ?? ""];
+    return { kind: head === "c" ? "conversation" : "session", param: seg(a), ...(part ? { part } : {}) };
+  }
+  if (head === "boards" && parts.length === 2 && seg(a)) return { kind: "conversation", board: seg(a) };
+  if ((head === "work" || head === "w") && parts.length === 2 && seg(a)) return { kind: "work", param: seg(a) };
+  if (head === "p" && seg(a)) {
+    const project = seg(a)!;
+    if (parts.length === 2 || (parts.length === 3 && b === "status")) {
+      const floats: FloatRef[] = [];
+      for (const kind of ["district", "ticket"] as const) {
+        const id = q.get(kind);
+        if (id) floats.push({ kind, param: `${project}/${id}` });
+      }
+      return { kind: "map", param: project, at: statusPath(project) + (q.size ? `?${q}` : "") + hash, ...(floats.length ? { floats } : {}) };
+    }
+    if (b === "books") {
+      const item = q.get("item");
+      const rest = new URLSearchParams(q);
+      rest.delete("item");
+      // books/-/<id> names no book: the book tab finds it.
+      const book = seg(parts[3]);
+      const param = book && book !== "-" ? `${project}/${book}` : project;
+      return {
+        kind: "book", param, at: pathname + (rest.size ? `?${rest}` : "") + hash,
+        ...(item ? { floats: [{ kind: "item", param: item }] } : {}),
+      };
+    }
+  }
+  return null;
+}
+
+// tabRoute is the address of the tab ref names: its location (at), else its
+// kind's route, with its floating windows' and its part's search
+// parameters. A map tab with no param is the stage's home: /app/user/.
+export function tabRoute(ref: StageRef): string {
+  if (ref.board) return boardPath(ref.board);
+  const base = ref.at ?? (ref.param ? KIND_DEFS[ref.kind].route(ref.param) : APP);
+  const u = new URL(base, "http://x");
+  for (const f of ref.floats ?? []) u.searchParams.set(f.kind, f.kind === "item" ? f.param : f.param.slice(f.param.indexOf("/") + 1));
+  const tab = ref.part && partTab(ref.part);
+  if (tab && (ref.kind === "conversation" || ref.kind === "session")) u.searchParams.set("tab", tab);
+  return u.pathname + u.search + u.hash;
 }
