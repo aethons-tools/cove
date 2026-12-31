@@ -6,8 +6,8 @@ import type { Status } from "./statuses";
 // statuses hidden, the row hovered, what they point at on the map and in the
 // Books view, the open chat and its draft, the Map | Board switch, and the
 // district window and card on screen. The parts of the view share one store:
-// the narrow page keeps its own, and the dock's panels of a project share
-// that project's (storeOf).
+// the narrow page keeps its own, and the stage's parts and windows of a
+// project share that project's (storeOf).
 export interface MapState {
   hidden: Set<Status>;
   hover: string; // a row's identifier ("" = none)
@@ -70,7 +70,7 @@ export function fromSearch(search: URLSearchParams): Partial<MapState> {
 
 const stores = new Map<string, MapStore>();
 
-// storeOf is the store a project's panels in the dock share.
+// storeOf is the store a project's parts and windows on the stage share.
 export function storeOf(project: string): MapStore {
   let s = stores.get(project);
   if (!s) stores.set(project, (s = createMapStore()));

@@ -30,7 +30,7 @@ export function DrillWindow({ onClose, ...props }: Props & { onClose: () => void
 }
 
 // DistrictBody is what a district's window shows, in its floating window or
-// its panel in the dock.
+// its floating group on the stage.
 export function DistrictBody({ d, tickets, onTicket }: Props) {
   const mine = tickets.filter((t) => t.district === d.id);
   const pages = pagesOf(mine);

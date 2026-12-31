@@ -88,15 +88,8 @@ function PickGrid({ cards, pick }: { cards: AgentItem[]; pick: Pick }) {
   );
 }
 
-// SessionInfoCards is Session info without the split: the dock's
-// session-info panel, which the person closes from its tab in place of
-// Hide.
-export function SessionInfoCards({ channel }: { channel: string }) {
-  return <SessionCards cards={useSessionCards(channel)} />;
-}
-
-// SessionCards is cards as SessionInfoCards draws them, under label; with
-// pick, they pick a session.
+// SessionCards is a conversation's session cards, under label; with pick,
+// they pick a session.
 export function SessionCards({ cards, pick, label = "Session info" }: { cards: AgentItem[]; pick?: Pick; label?: string }) {
   if (cards.length === 0) return <Text c="dimmed" size="sm" p="sm">No session you may see is in this conversation.</Text>;
   return (

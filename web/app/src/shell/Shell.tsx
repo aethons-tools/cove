@@ -11,16 +11,16 @@ import { useLiveEvents } from "../live/useLiveEvents";
 import { BootContext } from "../BootContext";
 import { NARROW } from "../session/layout";
 
-// The dock and its panels load with the first wide screen, which keeps them
+// The stage and its parts load with the first wide screen, which keeps them
 // out of the initial load.
 const WideShell = lazy(() => import("./WideShell"));
 
-// WIDE is a screen the dock is drawn on: one NARROW doesn't match.
+// WIDE is a screen the stage is drawn on: one NARROW doesn't match.
 export const WIDE = `not all and ${NARROW}`;
 
-// Shell is the user area's frame: the title bar over the open tab. On a wide
-// screen the tabs are views of one dock, the rail one of its panels
-// (member-tabs.md, The dock: WideShell); in a narrower window, the route's
+// Shell is the user area's frame: on a wide screen, the title bar over the
+// flyout and the stage (the architecture book's stage page, The stage:
+// WideShell); in a narrower window, the route's
 // page fills the main, and ☰ opens the flyout's lists as a drawer (the
 // architecture book's stage page, Narrow screens).
 export function Shell({ boot }: { boot: Bootstrap }) {

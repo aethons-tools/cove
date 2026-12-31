@@ -84,13 +84,15 @@ export function StageProvider({ home, children }: { home?: string; children: Rea
   const pending = useRef<((api: DockviewApi) => void)[]>([]);
 
   // ensureMap adds the home project's map tab, first in the main group,
-  // when the stage has none.
+  // when the stage has none; behind the tab in front, when there is one.
   const ensureMap = useCallback((api: DockviewApi) => {
     const project = homeRef.current;
     if (!project || api.panels.some((p) => parseTabId(p.id)?.kind === "map")) return;
     const main = mainGroup(snapshot(api, recent.current));
     const group = main ? api.getGroup(main) : undefined;
-    api.addPanel({ ...tabOptions("map", project), ...(group ? { position: { referenceGroup: group, index: 0 } } : {}) } as AddPanelOptions);
+    api.addPanel({
+      ...tabOptions("map", project), ...(group ? { position: { referenceGroup: group, index: 0 } } : {}), ...(api.activePanel ? { inactive: true } : {}),
+    } as AddPanelOptions);
   }, []);
 
   const openIn = useCallback((api: DockviewApi, kind: TabKind, param: string, how: How = "tab", opts: OpenOptions = {}) => {

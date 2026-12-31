@@ -18,7 +18,7 @@ import "./status.css";
 // where what the viewer points at points the chats. Each keeps its own
 // target, and once shown stays mounted while hidden, so the map keeps its
 // zoom and windows and the Books view its page and scroll. On a wide screen
-// the dock shows the same parts as panels (dock.tsx).
+// the stage's map tab shows the same parts (parts.tsx).
 export function StatusPage({ project }: { project: string }) {
   return <Loaded project={project}>{(v, stale) => <Page v={v} stale={stale} />}</Loaded>;
 }

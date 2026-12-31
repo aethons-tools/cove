@@ -1,7 +1,8 @@
 import { Loader, Stack } from "@mantine/core";
-import { useMemo, type ReactNode } from "react";
+import { lazy, Suspense, useContext, useMemo, type ReactNode } from "react";
 import type { AgentItem } from "../api/types";
 import type { PartProps } from "../dock/kinds";
+import { TabContext } from "../dock/tab";
 import { ConversationHeader } from "../conversation/ConversationHeader";
 import { Seen } from "../conversation/seen";
 import { ConversationPane } from "../panes/ConversationPane";
@@ -16,10 +17,15 @@ import { useRail } from "./useRail";
 // session the tab's session parts show, with the picked one's facts under
 // its card.
 
-// ConversationPart is the tab's conversation. It hides the tab's session
-// parts while the conversation has no session, and marks itself read only
-// while it's on screen.
+// Board is a whiteboard, which the app's main chunk holds (BoardPage).
+const Board = lazy(() => import("../boards/BoardPage").then((m) => ({ default: m.Board })));
+
+// ConversationPart is the tab's conversation, or the board its params name
+// in place of its messages (/app/user/boards/<id>). It hides the tab's
+// session parts while the conversation has no session, and marks itself
+// read only while it's on screen.
 export function ConversationPart({ param, peek, dock }: PartProps) {
+  const board = useContext(TabContext)?.params.board;
   const { sid, ready } = useConversationSession(param);
   const seen = usePartSeen(dock, "conversation");
   useRoutePart("conversation", param, peek, dock, "conversation");
@@ -27,7 +33,9 @@ export function ConversationPart({ param, peek, dock }: PartProps) {
   return (
     <Seen value={seen}>
       <Stack gap={0} h="100%">
-        <ConversationPane channel={param} h="100%" frame={(c, log) => <><ConversationHeader c={c} />{log}</>} />
+        {typeof board === "string" && board && !peek
+          ? <Suspense fallback={<Loader m="md" size="sm" />}><Board id={board} height="100%" /></Suspense>
+          : <ConversationPane channel={param} h="100%" frame={(c, log) => <><ConversationHeader c={c} />{log}</>} />}
       </Stack>
     </Seen>
   );

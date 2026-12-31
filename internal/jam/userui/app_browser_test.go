@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -56,6 +57,9 @@ func (p *pageProblems) all() []string {
 	return append([]string(nil), p.list...)
 }
 
+// noBoard is the status API's URL, which answers 404 with no status board.
+var noBoard = regexp.MustCompile(`/app/user/api/projects/[^/]+/status$`)
+
 func (p *pageProblems) watch(ctx context.Context) step {
 	return chromedp.Func(func(_ context.Context, tg *chromedp.Target) error {
 		// Subscribe before enabling, so the entries Enable replays arrive too.
@@ -63,6 +67,11 @@ func (p *pageProblems) watch(ctx context.Context) step {
 			for e, err := range cdp.Events(ctx, tg, cdplog.EntryAdded) {
 				if err != nil {
 					return
+				}
+				// The test servers have no status board, which a wide
+				// screen's map tab asks for.
+				if e.Entry.Source == cdplog.EntrySourceNetwork && noBoard.MatchString(e.Entry.URL) {
+					continue
 				}
 				if e.Entry.Source == cdplog.EntrySourceSecurity || e.Entry.Level == cdplog.EntryLevelError {
 					p.add(string(e.Entry.Source) + ": " + e.Entry.Text)
@@ -634,8 +643,8 @@ func TestBrowserAppFrame(t *testing.T) {
 		call(cdplog.Enable, cdp.Empty{}),
 		call(runtime.Enable, cdp.Empty{}),
 		chromedp.EmulateViewport(1400, 900),
-		chromedp.Navigate(srv.URL+"/app/user/c/"+e.homeOf(t, personal)),
-		chromedp.Click(chromedp.CSS(`[role="tab"][data-tab="previews"]`)),
+		// On a wide screen, ?tab= brings the stage tab's Previews part forward.
+		chromedp.Navigate(srv.URL+"/app/user/c/"+e.homeOf(t, personal)+"?tab=previews"),
 		chromedp.Click(chromedp.CSS(`.pv-here`)),
 		has(`!!document.querySelector('.pv-framed iframe.st-iframe') && `+st+`===''`), // loaded
 		chromedp.Evaluate[chromedp.Void](`window.postMessage({jam:'frame-error',status:403},'*')`),
@@ -932,15 +941,26 @@ func toolResultBlock(tid, text string, isErr bool) []byte {
 		map[string]any{"type": "tool_result", "tool_use_id": tid, "content": text, "is_error": isErr}}}})
 }
 
-// dockApp serves the Jam app to the fixture's member and returns a browser
-// at a wide screen, which draws the dock (member-tabs.md, The dock).
-func dockApp(t *testing.T) (context.Context, string) {
+// opsID is the second room stageApp adds, for a tab to reuse.
+const opsID = "chn_01j9q3dddddddddddddddddddd"
+
+// stageApp serves the Jam app to the fixture's member, with a second room,
+// ops, and returns a browser at a wide screen, which draws the stage (the
+// architecture book's stage page, The stage).
+func stageApp(t *testing.T) (context.Context, string) {
 	t.Helper()
 	if !uiassets.AppBuilt() {
 		t.Skip("the Jam app bundle isn't built (just app)")
 	}
 	ctx := browserCtx(t)
 	e, p := fixture()
+	ops, err := e.st.CreateChannel(jam.Channel{ID: opsID, ProjectID: e.room.ProjectID, Kind: jam.SourceRoom, Key: "ops", Label: "ops"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Intercom.PostTrusted(ops, intercom.Squawk{From: e.alice.ID, Body: "hi from ops", At: fixtureAt}); err != nil {
+		t.Fatal(err)
+	}
 	api := Handler(e.Deps, nil)
 	srv := httptest.NewServer(withPWA(func(w http.ResponseWriter, r *http.Request) {
 		r = appui.WithPrincipal(jam.WithParticipant(r, p), appui.Principal{User: &p})
@@ -953,16 +973,23 @@ func dockApp(t *testing.T) (context.Context, string) {
 	return ctx, srv.URL
 }
 
-// dockJS defines, in the page, the dock's helpers the tests' scripts use:
-// tab(title), the tab whose title starts with title; group(title), its
-// group; float(title), whether that group floats; and drag(src, dst), a
-// tab dragged onto another tab (dockview's tabs are HTML5 drag sources).
-const dockJS = `
-window.tab = (title) => [...document.querySelectorAll('.dv-tab')].find((t) => t.textContent.trim().startsWith(title)) ?? null;
-window.group = (title) => tab(title)?.closest('.dv-groupview') ?? null;
-window.float = (title) => !!tab(title)?.closest('.dv-resize-container');
-window.drag = async (src, dst) => {
-  const s = tab(src), d = tab(dst), dt = new DataTransfer();
+// stageJS defines, in the page, the stage's helpers the tests' scripts use:
+// tabs(), the stage's tab titles; tab(title), the stage's tab titled title;
+// part(title), the part's tab titled title in the inner dock on screen;
+// row(label), the flyout's row whose text starts with label; history0, the
+// history's length when it ran; and drag(src, dst), an element dragged
+// onto another (dockview's tabs are HTML5 drag sources).
+const stageJS = `
+window.stageTabs = () => [...document.querySelectorAll('.jam-stage-box .dv-tab')].filter((t) => !t.closest('.jam-inner'));
+window.tabs = () => stageTabs().map((t) => t.querySelector('.jam-stage-tab-title')?.textContent ?? '');
+window.tab = (title) => stageTabs().find((t) => t.querySelector('.jam-stage-tab-title')?.textContent === title) ?? null;
+window.inner = () => [...document.querySelectorAll('.jam-inner')].find((d) => d.offsetParent !== null && !d.closest('.dv-resize-container')) ?? null;
+window.part = (title) => [...(inner()?.querySelectorAll('.dv-tab') ?? [])].find((t) => t.textContent.trim().startsWith(title)) ?? null;
+window.row = (label) => [...document.querySelectorAll('.jam-flyout section a, .jam-flyout section button')].find((e) => e.textContent.trim().startsWith(label)) ?? null;
+window.peekOpen = () => [...document.querySelectorAll('.jam-stage-box button')].some((b) => b.textContent.trim() === 'Open in tab');
+window.saved = (key) => Object.keys(JSON.parse(localStorage.getItem(key) ?? 'null')?.layout?.panels ?? {});
+window.drag = async (s, d) => {
+  const dt = new DataTransfer();
   const fire = (el, type) => {
     const r = el.getBoundingClientRect();
     el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
@@ -987,14 +1014,27 @@ func waitJS(src string) step {
 	return into(new(chromedp.Void), chromedp.Poll[chromedp.Void](src))
 }
 
-// clickTab clicks the dock tab whose title starts with title, with the
-// mouse: dockview activates a tab on its pointer events.
-func clickTab(title string) step {
+// mark marks the element the script finds, for a mouse action on [data-click].
+func mark(src string) step {
 	return chromedp.Steps(
-		waitJS(`!!tab(`+strconv.Quote(title)+`)`),
-		js(new(bool), `(document.querySelectorAll('[data-click]').forEach((e) => e.removeAttribute('data-click')), tab(`+strconv.Quote(title)+`).setAttribute('data-click', ''), true)`),
-		chromedp.Click(chromedp.CSS(`[data-click]`)),
+		waitJS(`!!(`+src+`)`),
+		js(new(bool), `(document.querySelectorAll('[data-click]').forEach((e) => e.removeAttribute('data-click')), (`+src+`).setAttribute('data-click', ''), true)`),
 	)
+}
+
+// clickTab clicks the stage's tab titled title, with the mouse: dockview
+// activates a tab on its pointer events.
+func clickTab(title string) step {
+	return chromedp.Steps(mark(`tab(`+strconv.Quote(title)+`)`), chromedp.Click(chromedp.CSS(`[data-click]`)))
+}
+
+// clickRow and twiceRow click and double-click the flyout's row label.
+func clickRow(label string) step {
+	return chromedp.Steps(mark(`row(`+strconv.Quote(label)+`)`), chromedp.Click(chromedp.CSS(`[data-click]`)))
+}
+
+func twiceRow(label string) step {
+	return chromedp.Steps(mark(`row(`+strconv.Quote(label)+`)`), chromedp.DoubleClick(chromedp.CSS(`[data-click]`)))
 }
 
 // clickMenu waits for, then clicks, the open menu's item label.
@@ -1003,126 +1043,161 @@ func clickMenu(label string) step {
 	return chromedp.Steps(waitJS(`!!`+item), js(new(bool), `(`+item+`.click(), true)`))
 }
 
-// clickIn clicks the sel element inside the group of the tab title.
-func clickIn(title, sel string) step {
-	return js(new(bool), `(group(`+strconv.Quote(title)+`).querySelector(`+strconv.Quote(sel)+`).click(), true)`)
-}
-
-// On a wide screen the member tabs are one dock: a tab dragged onto another
-// group moves its panel there, ⧉ floats a group and docks it back, × closes
-// a panel and + opens it again, the layout survives a reload, and Reset
-// layout lays out the default again (member-tabs.md, The dock).
-func TestBrowserAppDockArranges(t *testing.T) {
-	ctx, base := dockApp(t)
-	conv := "/app/user/c/" + engID
-	var problems pageProblems
-	var inRail, under, reset bool
-	err := chromedp.Do(ctx,
-		problems.watch(ctx),
-		call(cdplog.Enable, cdp.Empty{}),
-		call(runtime.Enable, cdp.Empty{}),
-		chromedp.Navigate(base+conv),
-		waitJS(`!!document.querySelector('.dv-tab')`),
-		js(new(bool), dockJS),
-		// The default layout: the rail, then the conversation with Session
-		// info under it.
-		waitJS(`!!tab('Rail') && !!tab('Conversation') && !!tab('Session info')`),
-		js(&under, `group('Session info') !== group('Rail') && group('Session info') !== group('Conversation') && group('Conversation') !== group('Rail')`),
-		js(new(bool), `drag('Session info', 'Rail')`),
-		waitJS(`group('Session info') === group('Rail')`),
-
-		clickIn("Conversation", `[aria-label="Float"]`),
-		waitJS(`float('Conversation')`),
-		clickIn("Conversation", `[aria-label="Dock"]`),
-		waitJS(`!float('Conversation') && !!tab('Conversation')`),
-
-		js(new(bool), `(tab('Session info').querySelector('.dv-default-tab-action').click(), true)`),
-		waitJS(`!tab('Session info')`),
-		clickIn("Rail", `[aria-label="Open a panel"]`),
-		clickMenu("Session info"),
-		waitJS(`group('Session info') === group('Rail')`),
-
-		// The layout is saved at most every 500 ms; a reload restores it.
-		waitJS(`(JSON.parse(localStorage.getItem('jam-dock') ?? 'null')?.layout?.panels ?? {})['session-info'] !== undefined`),
-		chromedp.Sleep(700*time.Millisecond),
-		chromedp.Reload(),
-		waitJS(`!!document.querySelector('.dv-tab')`),
-		js(new(bool), dockJS),
-		waitJS(`!!tab('Session info') && !!tab('Conversation')`),
-		js(&inRail, `group('Session info') === group('Rail')`),
-
-		// Reset layout lays out the default, with the address's panel.
-		clickTab("Conversation"),
-		waitJS(`location.pathname === `+strconv.Quote(conv)),
-		chromedp.Click(chromedp.CSS(`button[aria-label="Account"]`)),
-		clickMenu("Reset layout"),
-		waitJS(`!!tab('Conversation') && !!tab('Session info') && location.pathname === `+strconv.Quote(conv)),
-		js(&reset, `group('Session info') !== group('Rail') && group('Session info') !== group('Conversation') && group('Conversation') !== group('Rail')`),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !under {
-		t.Error("the default layout isn't the rail, then the conversation over Session info")
-	}
-	if !inRail {
-		t.Error("a reload didn't restore Session info in the rail's group")
-	}
-	if !reset {
-		t.Error("Reset layout didn't lay out the rail, then the conversation over Session info")
-	}
-	for _, pr := range problems.all() {
-		t.Errorf("page problem: %s", pr)
-	}
-}
-
-// The address follows the active panel: a tab's route opens its panel, a
-// click on a dock tab puts that panel's route in the address bar (replacing
-// it), a follower leaves its leader's, and a title-bar tab brings its open
-// panel forward instead of opening its route again (member-tabs.md, The
-// address).
-func TestBrowserAppDockAddress(t *testing.T) {
-	ctx, base := dockApp(t)
-	conv := "/app/user/c/" + engID
+// The flyout opens things on the stage: a click on a conversation peeks at
+// it, and Open in tab opens it in an unpinned tab; a double-click opens one
+// in a tab and closes the flyout, the next showing in the unpinned tab in
+// place of the last, but beside a pinned one; and the address follows the
+// active tab, replacing the location (the stage page, Opening, peeking, and
+// pinning, and The address).
+func TestBrowserAppStageOpens(t *testing.T) {
+	ctx, base := stageApp(t)
+	eng, ops := "/app/user/c/"+engID, "/app/user/c/"+opsID
 	var problems pageProblems
 	var before, after int
-	var current string
+	var reused, beside []string
 	err := chromedp.Do(ctx,
 		problems.watch(ctx),
 		call(cdplog.Enable, cdp.Empty{}),
 		call(runtime.Enable, cdp.Empty{}),
-		chromedp.Navigate(base+conv),
-		waitJS(`!!document.querySelector('.dv-tab')`),
-		js(new(bool), dockJS),
-		waitJS(`!!tab('Conversation')`),
-
-		chromedp.Click(chromedp.CSS(`nav[aria-label="Tabs"] a[href="/app/user/work"]`)),
-		waitJS(`location.pathname === '/app/user/work' && !!tab('Work')`),
-		waitJS(`document.querySelector('nav[aria-label="Tabs"] [aria-current="page"]')?.textContent.trim().startsWith('Work')`),
-
+		chromedp.Navigate(base+"/app/user/"),
+		waitJS(`!!document.querySelector('.jam-stage-box .dv-tab')`),
+		js(new(bool), stageJS),
+		waitJS(`tabs().join() === 'proj'`),
 		js(&before, `history.length`),
-		clickTab("Conversation"),
-		waitJS(`location.pathname === `+strconv.Quote(conv)),
-		waitJS(`document.querySelector('nav[aria-label="Tabs"] [aria-current="page"]')?.textContent.trim().startsWith('Comms')`),
-		clickTab("Session info"),
-		chromedp.Sleep(200*time.Millisecond),
-		waitJS(`location.pathname === `+strconv.Quote(conv)),
 
-		chromedp.Click(chromedp.CSS(`nav[aria-label="Tabs"] a[href="/app/user/work"]`)),
-		waitJS(`location.pathname === '/app/user/work' && tab('Work').classList.contains('dv-active-tab')`),
+		// A click peeks, and the flyout stays open.
+		chromedp.Click(chromedp.CSS(`button[aria-label="Conversations"]`)),
+		clickRow("eng"),
+		waitJS(`peekOpen() && !!document.querySelector('.jam-flyout section')`),
+		waitJS(`location.pathname === '/app/user/'`),
+		// Open in tab, with the mouse: a click outside the flyout closes it.
+		mark(`[...document.querySelectorAll('.jam-stage-box button')].find((b) => b.textContent.trim() === 'Open in tab')`),
+		chromedp.Click(chromedp.CSS(`[data-click]`)),
+		waitJS(`!document.querySelector('.jam-flyout section')`),
+		waitJS(`!peekOpen() && !!tab(`+strconv.Quote(engID)+`) && tab(`+strconv.Quote(engID)+`).classList.contains('dv-active-tab')`),
+		waitJS(`location.pathname === `+strconv.Quote(eng)),
+
+		// A double-click opens a tab, in the unpinned tab's place.
+		chromedp.Click(chromedp.CSS(`button[aria-label="Conversations"]`)),
+		twiceRow("ops"),
+		waitJS(`!!tab(`+strconv.Quote(opsID)+`) && !document.querySelector('.jam-flyout section')`),
+		waitJS(`location.pathname === `+strconv.Quote(ops)),
+		js(&reused, `tabs()`),
+
+		// Pinned, it stays, and the next opens beside it.
+		js(new(bool), `(tab(`+strconv.Quote(opsID)+`).querySelector('[aria-label="Pin"]').click(), true)`),
+		waitJS(`!!tab(`+strconv.Quote(opsID)+`).querySelector('[aria-label="Unpin"]')`),
+		chromedp.Click(chromedp.CSS(`button[aria-label="Conversations"]`)),
+		twiceRow("eng"),
+		waitJS(`!!tab(`+strconv.Quote(engID)+`) && location.pathname === `+strconv.Quote(eng)),
+		js(&beside, `tabs()`),
+
+		// The address follows the active tab.
+		clickTab(opsID),
+		waitJS(`location.pathname === `+strconv.Quote(ops)),
+		clickTab("proj"),
+		waitJS(`location.pathname === '/app/user/p/proj/status'`),
 		js(&after, `history.length`),
-		js(&current, `[...document.querySelectorAll('.dv-tab')].filter((t) => t.textContent.trim().startsWith('Work')).length + ''`),
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after != before {
-		t.Errorf("history grew from %d to %d: the active panel's route should replace the address", before, after)
+	if strings.Join(reused, ",") != "proj,"+opsID {
+		t.Errorf("tabs after a double-click = %v, want the map and ops in eng's place", reused)
 	}
-	if current != "1" {
-		t.Errorf("%s Work panels, want 1: the tab should bring its open panel forward", current)
+	if strings.Join(beside, ",") != "proj,"+opsID+","+engID {
+		t.Errorf("tabs after a pin = %v, want eng beside the pinned ops", beside)
+	}
+	if after != before {
+		t.Errorf("history grew from %d to %d: the active tab's route should replace the address", before, after)
 	}
 	for _, pr := range problems.all() {
 		t.Errorf("page problem: %s", pr)
 	}
+}
+
+// Each tab's parts stay in it: a part dragged onto the stage's tabs stays
+// in its tab. A kind's arrangement is saved, and the next tab of the kind
+// takes it; the layout survives a reload; and Reset layout removes every
+// saved layout, lays out the default, and opens the address's thing (the
+// stage page, The stage and The saved layouts).
+func TestBrowserAppStageArranges(t *testing.T) {
+	ctx, base := stageApp(t)
+	ops := "/app/user/c/" + opsID
+	var problems pageProblems
+	var stayed, taken, restored, reset bool
+	var kept []string
+	err := chromedp.Do(ctx,
+		problems.watch(ctx),
+		call(cdplog.Enable, cdp.Empty{}),
+		call(runtime.Enable, cdp.Empty{}),
+		chromedp.Navigate(base+"/app/user/c/"+engID),
+		waitJS(`!!document.querySelector('.jam-stage-box .dv-tab')`),
+		js(new(bool), stageJS),
+		waitJS(`!!tab(`+strconv.Quote(engID)+`) && !!part('Conversation') && !!part('Session status')`),
+
+		// A part dragged onto the map's tab stays in its own.
+		waitJS(`!!part('Conversation') && !!tab('proj')`),
+		js(new(bool), `drag(part('Conversation'), tab('proj'))`),
+		chromedp.Sleep(200*time.Millisecond),
+		js(&stayed, `!!part('Conversation') && tabs().length === 2`),
+
+		// Session status closed is saved in the kind's arrangement.
+		js(new(bool), `(part('Session status').querySelector('.dv-default-tab-action').click(), true)`),
+		waitJS(`!part('Session status')`),
+		waitJS(`saved('jam-dock:conversation').length > 0 && !saved('jam-dock:conversation').includes('session-status')`),
+		// The next conversation tab takes it.
+		chromedp.Navigate(base+ops),
+		waitJS(`!!document.querySelector('.jam-stage-box .dv-tab')`),
+		js(new(bool), stageJS),
+		waitJS(`!!tab(`+strconv.Quote(opsID)+`) && !!part('Conversation')`),
+		js(&taken, `!part('Session status')`),
+
+		// A reload restores the stage and the arrangement.
+		waitJS(`saved('jam-dock').includes('conversation:`+opsID+`')`),
+		chromedp.Sleep(700*time.Millisecond),
+		chromedp.Reload(),
+		waitJS(`!!document.querySelector('.jam-stage-box .dv-tab')`),
+		js(new(bool), stageJS),
+		waitJS(`!!tab(`+strconv.Quote(opsID)+`) && !!part('Conversation')`),
+		js(&restored, `!part('Session status') && tabs().includes('proj')`),
+
+		// Reset layout lays out the default, with the address's thing.
+		chromedp.Click(chromedp.CSS(`button[aria-label="Account"]`)),
+		clickMenu("Reset layout"),
+		waitJS(`!!tab(`+strconv.Quote(opsID)+`) && !!part('Session status')`),
+		js(&reset, `location.pathname === `+strconv.Quote(ops)+` && tab(`+strconv.Quote(opsID)+`).classList.contains('dv-active-tab')`),
+		chromedp.Sleep(700*time.Millisecond),
+		js(&kept, `saved('jam-dock:conversation')`),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !stayed {
+		t.Error("a part dragged onto the stage's tabs left its tab")
+	}
+	if !taken {
+		t.Error("the next conversation tab didn't take the arrangement without Session status")
+	}
+	if !restored {
+		t.Error("a reload didn't restore the stage's tabs and the arrangement")
+	}
+	if !reset {
+		t.Error("Reset layout didn't open the address's conversation, in front")
+	}
+	if len(kept) > 0 && !containsStr(kept, "session-status") {
+		t.Errorf("after Reset layout, the saved arrangement = %v, without Session status", kept)
+	}
+	for _, pr := range problems.all() {
+		t.Errorf("page problem: %s", pr)
+	}
+}
+
+func containsStr(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
 }

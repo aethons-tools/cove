@@ -20,7 +20,7 @@ import { StatusLists } from "./StatusLists";
 import { MORNING, STATUS, statusOf, type Pointer, type Status } from "./statuses";
 
 // The parts of the status view that the narrow page (StatusPage.tsx) and the
-// dock's panels (dock.tsx) share: the status API's query, the view's model,
+// stage's map tab (parts.tsx) share: the status API's query, the view's model,
 // its actions over a MapStore, and the top bar, the stage, the lists and the
 // chats drawn from them.
 

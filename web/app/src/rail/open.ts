@@ -2,9 +2,7 @@ import type { ElementType, MouseEvent } from "react";
 import type { ChannelRow } from "../api/types";
 
 // RailOpen opens a row's conversation or a card's session in place of
-// following its link: the dock's rail panel brings forward, or adds, that
-// conversation's or session's panel (the architecture book's member-tabs.md,
-// Opening a panel). Ids are full ids; session is whether the conversation
+// following its link (the architecture book's stage page, The flyout). Ids are full ids; session is whether the conversation
 // has a session. twice, when given, is what a double-click does: the
 // stage's flyout peeks on a click and opens a tab on a double-click (the
 // architecture book's stage page, The flyout).
