@@ -6,6 +6,7 @@ import type { Bootstrap } from "../api/types";
 import type { FlyoutList } from "../dock/Flyout";
 import { UserTitleBar } from "./TitleBar";
 import { NavDrawer } from "./Drawer";
+import { RailSignals } from "../rail/signals";
 import { useLiveEvents } from "../live/useLiveEvents";
 import { BootContext } from "../BootContext";
 import { NARROW } from "../session/layout";
@@ -36,6 +37,8 @@ export function Shell({ boot }: { boot: Bootstrap }) {
 // NarrowShell is the title bar over the route's page, with the drawer,
 // which keeps the list it showed last, and closes when the page changes
 // (what a list opens, a new conversation the drawer's New message lands in).
+// RailSignals keeps the app badge and the chimes going while the drawer,
+// and the rail in it, is closed.
 function NarrowShell({ boot }: { boot: Bootstrap }) {
   const { pathname } = useLocation();
   const [opened, setOpened] = useState(false);
@@ -49,6 +52,7 @@ function NarrowShell({ boot }: { boot: Bootstrap }) {
   return (
     <AppShell header={{ height: 48 }} padding="md">
       <AppShell.Header><UserTitleBar boot={boot} drawer={{ opened, toggle: () => setOpened((o) => !o) }} /></AppShell.Header>
+      <RailSignals />
       <NavDrawer opened={opened} onClose={close} list={list} setList={setList} />
       <AppShell.Main><Outlet /></AppShell.Main>
     </AppShell>

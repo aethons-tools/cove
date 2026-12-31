@@ -4,6 +4,7 @@ import { useNavigate } from "react-router";
 import { FlyoutLists, LISTS, useListDots, type FlyoutList, type Opener } from "../dock/Flyout";
 import type { TabKind } from "../dock/kinds";
 import { booksPath, conversationPath, sessionPath, statusPath, workPath } from "../paths";
+import type { MouseEvent } from "react";
 import { useTreeProjects } from "../work/tree/WorkTab";
 
 // routeOf is the route of kind's param, as the stage's tab kinds have it
@@ -18,7 +19,9 @@ const routeOf: Record<TabKind, (param: string) => string> = {
 
 // DrawerLists are the drawer's three lists, as tabs, each with its
 // needs-you dot. Whatever a list opens, it opens at its route, and
-// onOpened closes the drawer.
+// onOpened closes the drawer; the conversations' rows follow their own
+// links (FlyoutLists' follow), and a plain click on a link closes it too,
+// one to the page already open included.
 export default function DrawerLists({ list, setList, onOpened }: {
   list: FlyoutList; setList: (l: FlyoutList) => void; onOpened: () => void;
 }) {
@@ -43,8 +46,11 @@ export default function DrawerLists({ list, setList, onOpened }: {
           </Tabs.Tab>
         ))}
       </Tabs.List>
-      <Tabs.Panel value={list} style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column" }}>
-        <FlyoutLists list={list} projects={projects} opener={opener} />
+      <Tabs.Panel value={list} style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column" }} onClick={(e: MouseEvent) => {
+        if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // a new tab: the drawer stays
+        if (e.target instanceof Element && e.target.closest("a[href]")) onOpened();
+      }}>
+        <FlyoutLists list={list} projects={projects} opener={opener} follow />
       </Tabs.Panel>
     </Tabs>
   );

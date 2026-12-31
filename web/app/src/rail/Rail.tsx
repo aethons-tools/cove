@@ -22,20 +22,21 @@ import { hasSession, linkProps, type RailOpen } from "./open";
 // marks the route's conversation or session and its rows link there; as the
 // dock's rail panel, open opens them in panels, and active and activeSession
 // mark the dock's. In the stage's flyout (dock/Flyout.tsx), open peeks and
-// its twice opens a tab.
-export function Rail({ open, active, activeSession }: { open?: RailOpen; active?: string; activeSession?: string } = {}) {
+// its twice opens a tab. quiet leaves the app badge and the chimes to
+// RailSignals, where the rail comes and goes (a narrow screen's drawer).
+export function Rail({ open, active, activeSession, quiet = false }: { open?: RailOpen; active?: string; activeSession?: string; quiet?: boolean } = {}) {
   const params = useParams();
   const channel = open ? active : params.channel;
   const session = open ? activeSession : params.session;
   const { data, error, isPending, dataUpdatedAt } = useRail(channel);
   const { data: scope, isLoading: scopeLoading } = useScope();
-  useAppBadge(data?.unreadTotal);
+  useAppBadge(quiet ? undefined : data?.unreadTotal);
   const here = useLocation();
   const [picking, picker] = useDisclosure(false);
   const [starting, starter] = useDisclosure(false);
   const boot = useBoot();
   const [q, setQ] = useState("");
-  useChimes(data, dataUpdatedAt, channel);
+  useChimes(quiet ? undefined : data, dataUpdatedAt, channel);
   // The lookup box and the New message (and New session) buttons head every
   // state of the rail, so a member with no conversations yet can start one.
   // While the box has text, its results take the sections' place.

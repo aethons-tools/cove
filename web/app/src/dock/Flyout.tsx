@@ -137,10 +137,14 @@ export function Flyout() {
   );
 }
 
-// FlyoutLists is the list named, opening things with opener.
-export function FlyoutLists({ list, projects, opener }: { list: FlyoutList; projects?: string[]; opener: Opener }) {
+// FlyoutLists is the list named, opening things with opener. With follow
+// (the drawer), the conversations' rows and cards follow their own links,
+// which name a conversation or a session by its short id and mark the one
+// open, and the rail is quiet: the narrow shell's RailSignals chimes.
+export function FlyoutLists({ list, projects, opener, follow = false }: { list: FlyoutList; projects?: string[]; opener: Opener; follow?: boolean }) {
   if (list === "books") return <BooksList projects={projects} opener={opener} />;
   if (list === "work") return <WorkList projects={projects} opener={opener} />;
+  if (follow) return <Rail quiet />;
   return <ConversationsList opener={opener} />;
 }
 

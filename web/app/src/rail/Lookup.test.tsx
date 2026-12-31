@@ -78,7 +78,12 @@ describe("the rail's lookup", () => {
     expect(await screen.findByText("This conversation has finished. You can read it but not post to it.")).toBeInTheDocument();
     expect(screen.getByText("Finished · read only")).toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: /^Message / })).not.toBeInTheDocument();
-    // Opening it closes the drawer the rail is in.
+    // Opening it closes the drawer the rail is in; opened again, the rail
+    // marks it, looked up again.
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Lists" })).toBeNull());
+    await openRail(user);
+    await user.type(await screen.findByRole("textbox", { name: "Look up conversations and sessions" }), "login");
+    const again = await screen.findByRole("list", { name: "Finished conversations" });
+    await waitFor(() => expect(within(again).getAllByRole("link")[0]).toHaveAttribute("aria-current", "page"));
   });
 });

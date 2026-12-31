@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
@@ -97,6 +97,36 @@ describe("the narrow shell", () => {
     await user.click(await within(d).findByText("editor"));
     await waitFor(() => expect(router.state.location.pathname).toBe("/app/user/s/ses_ed"));
     await waitFor(() => expect(drawer()).toBeNull());
+  });
+
+  it("follows a row's short link, closes, and marks the row open when the drawer opens again", async () => {
+    serve({ rail: railOf([chan("chn_ops", "ops", "room", { short_id: "ops1" })]) });
+    const user = userEvent.setup();
+    const { router } = renderApp(member, "/app/user/work");
+    let d = await opens(user, "Conversations");
+    const row = await within(d).findByRole("link", { name: /ops/ });
+    expect(row).toHaveAttribute("href", "/app/user/c/ops1");
+    await user.click(row);
+    await waitFor(() => expect(router.state.location.pathname).toBe("/app/user/c/ops1"));
+    await waitFor(() => expect(drawer()).toBeNull());
+    d = await opens(user, "Conversations");
+    await waitFor(() => expect(within(d).getByRole("link", { name: /ops/ })).toHaveAttribute("aria-current", "page"));
+    // A link to the page already open closes the drawer too.
+    await user.click(within(d).getByRole("link", { name: /ops/ }));
+    await waitFor(() => expect(drawer()).toBeNull());
+  });
+
+  it("keeps the app badge current while the drawer is closed", async () => {
+    const setAppBadge = vi.fn(async () => {});
+    Object.defineProperty(navigator, "setAppBadge", { value: setAppBadge, configurable: true });
+    try {
+      serve({ rail: { ...railOf([chan("chn_ops", "ops", "room", { unread: 3 })]), unreadTotal: 3 } });
+      renderApp(member, "/app/user/work");
+      await waitFor(() => expect(setAppBadge).toHaveBeenCalledWith(3));
+      expect(drawer()).toBeNull();
+    } finally {
+      delete (navigator as { setAppBadge?: unknown }).setAppBadge;
+    }
   });
 
   it("opens a book at a single click", async () => {

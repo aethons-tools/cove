@@ -1,19 +1,34 @@
 import { notifications } from "@mantine/notifications";
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { apiGet, apiPut, POLL_MS, type ApiError } from "../api/client";
 import type { RailOrderRequest, RailResponse } from "../api/types";
 import { ordered, type RailSection } from "./order";
 
 // useRail is the rail, counting the open conversation (selected) as read.
 // Keys start with "rail", so a `changed` event refetches every one.
-export const useRail = (selected?: string) => useQuery<RailResponse, ApiError>({
-  queryKey: ["rail", selected ?? ""],
-  queryFn: () => apiGet<RailResponse>(selected ? `rail?c=${encodeURIComponent(selected)}` : "rail"),
-  refetchInterval: POLL_MS,
-  // A new selection is a new key: keep showing the last rail meanwhile, so
-  // the rail neither blinks to a spinner nor loses its scroll on a switch.
-  placeholderData: keepPreviousData,
-});
+export function useRail(selected?: string) {
+  const client = useQueryClient();
+  return useQuery<RailResponse, ApiError>({
+    queryKey: ["rail", selected ?? ""],
+    queryFn: () => apiGet<RailResponse>(selected ? `rail?c=${encodeURIComponent(selected)}` : "rail"),
+    refetchInterval: POLL_MS,
+    // A new selection is a new key: keep showing the last rail meanwhile, so
+    // the rail neither blinks to a spinner nor loses its scroll on a switch.
+    // A rail drawn afresh (a narrow screen's drawer, opened again) starts
+    // from the newest rail fetched for any selection.
+    placeholderData: (prev) => keepPreviousData(prev) ?? latestRail(client),
+  });
+}
+
+// latestRail is the newest rail in the cache, of any selection.
+function latestRail(client: QueryClient): RailResponse | undefined {
+  let best: { at: number; data: RailResponse } | undefined;
+  for (const q of client.getQueryCache().findAll({ queryKey: ["rail"] })) {
+    const data = q.state.data as RailResponse | undefined;
+    if (data && (!best || q.state.dataUpdatedAt > best.at)) best = { at: q.state.dataUpdatedAt, data };
+  }
+  return best?.data;
+}
 
 // reordered is rail with a section in the order of ids.
 export function reordered(rail: RailResponse, section: RailSection, ids: string[]): RailResponse {

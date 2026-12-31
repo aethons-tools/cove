@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { server } from "../test/server";
@@ -41,6 +41,8 @@ describe("New message", () => {
     await userEvent.click(screen.getByRole("button", { name: /Send/ }));
     expect(await screen.findByRole("heading", { name: "bob" })).toBeInTheDocument(); // the conversation view
     expect(screen.getByText("hello bob")).toBeInTheDocument();
+    // Landing in it closes the drawer the New message started from.
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Lists" })).toBeNull());
   });
 
   it("ticks several people for a group DM", async () => {
