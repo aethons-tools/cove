@@ -139,7 +139,7 @@ func apiUsers(api *http.ServeMux, src frameSource, log *slog.Logger) {
 		if err != nil || acc.Kind() != ident.Account {
 			return &jam.WriteError{Status: http.StatusNotFound, Msg: "no such account"}
 		}
-		if a, ok := store.GetAccount(acc); !ok || a.UserID != user || jam.OnDiscord(store, a) {
+		if a, ok := store.GetAccount(acc); !ok || a.UserID != user {
 			return &jam.WriteError{Status: http.StatusNotFound, Msg: "no such account on this user"}
 		}
 		return store.LinkAccount(acc, "")

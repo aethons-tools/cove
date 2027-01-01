@@ -101,46 +101,6 @@ func TestIntercomReconcileArchivesSessionChannels(t *testing.T) {
 	}
 }
 
-// A room an older Jam bound to the same issue as a unit's log gives the log
-// the issue's replies and gives up its bindings (a room binds nothing),
-// keeping its history, both for a log that already exists and for one made
-// now.
-func TestIntercomLogTakesARoomsIssueBinding(t *testing.T) {
-	f := newICFixture(t)
-	bind := Binding{ConnectionID: f.tracker.ID, Ref: "ACME-7", Mode: BindBoth}
-	bindStoredRoom(f.store, f.room.ID, bind)
-	if err := f.ic.SetUp(f.ticket); err != nil {
-		t.Fatal(err)
-	}
-	log, _ := f.ic.TicketChannelOf(f.ticket)
-	if holder, ok := f.store.ChannelByBinding(f.tracker.ID, "ACME-7"); !ok || holder.ID != log.ID {
-		t.Fatalf("the issue's replies go to %+v, want the log %s", holder, log.ID)
-	}
-	if room, _ := f.store.GetChannel(f.room.ID); len(room.Bindings) != 0 {
-		t.Fatalf("room bindings = %+v, want none", room.Bindings)
-	}
-
-	// A log an older Jam left unbound takes the binding at serve start.
-	g := newICFixture(t)
-	unbound, err := g.store.CreateChannel(Channel{ProjectID: g.project.ID, Kind: SourceWork, Key: string(g.tracker.ID) + "/ACME-9", Label: "ACME-9"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	bindStoredRoom(g.store, g.room.ID, Binding{ConnectionID: g.tracker.ID, Ref: "ACME-9", Mode: BindBoth})
-	if _, err := g.ic.PostTrusted(g.room, intercom.Squawk{From: g.bob.ID, Body: "room history"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := g.ic.Reconcile(); err != nil {
-		t.Fatal(err)
-	}
-	if holder, ok := g.store.ChannelByBinding(g.tracker.ID, "ACME-9"); !ok || holder.ID != unbound.ID {
-		t.Fatalf("after Reconcile the issue's replies go to %+v, want the log", holder)
-	}
-	if h := g.log.ChannelSince(g.room.ID, 0, 0); len(h) != 1 {
-		t.Fatalf("the room's history = %+v", h)
-	}
-}
-
 // session:<label|id> goes to the dm between the sender and that session,
 // within the sender's addressing.
 func TestIntercomSessionAddressIsADM(t *testing.T) {

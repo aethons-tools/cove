@@ -113,8 +113,7 @@ func (p ProjectMembers) Members(project string) []Member {
 // terms — a convenience for tests and tooling with a pre-registry shape:
 // the user named h.Name (created if new) gains h's login and OIDC bindings,
 // becomes a member, and has h's tracker handle as their linked account (a
-// handle another user holds is ErrAccountLinked). h's delivery, which only
-// Discord used, is ignored. It never strips identity the user already has.
+// handle another user holds is ErrAccountLinked). It never strips identity the user already has.
 func AddPerson(store Store, project string, h Human) error {
 	p, ok := store.GetProject(orDefaultProject(project))
 	if !ok {

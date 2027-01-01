@@ -187,39 +187,6 @@ func accountOn(name string) func(t *testing.T, st *MemStore) {
 	}
 }
 
-// Deleting a discord connection an older Jam stored takes its accounts with
-// it, and the bindings of the channels it bound.
-func TestPlanDeletesDiscordConnectionWithAccounts(t *testing.T) {
-	st := appliedFull(t)
-	proj, _ := st.GetProject("app")
-	c, _ := st.liveConnectionNamed("acme")
-	ops, _ := st.ChannelByKey(proj.ID, SourceRoom, "ops")
-	st.mu.Lock()
-	c.Kind = DiscordKind // as an older Jam stored it
-	st.applyPutConnection(c)
-	ops.Bindings = []Binding{{ConnectionID: c.ID, Ref: "42", Mode: BindBoth}}
-	st.applyPutChannel(ops)
-	st.mu.Unlock()
-	a, err := st.UpsertAccount(Account{ConnectionID: c.ID, ServiceUID: "111"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := planOn(t, st, treeOf(t, without(fullTreeFiles, "connections/acme.yml")))
-	if len(p.Refusals) > 0 || opOf(p, ConfigKindConnection, "acme").Action != ConfigDelete {
-		t.Fatalf("%v %+v", p.Refusals, opOf(p, ConfigKindConnection, "acme"))
-	}
-	applyPlan(t, st, p)
-	if got, _ := st.GetConnection(c.ID); got.Status != StatusRemoved {
-		t.Fatalf("connection = %+v, want removed", got)
-	}
-	if got, _ := st.GetAccount(a.ID); got.Status != StatusRemoved {
-		t.Fatalf("account = %+v, want removed", got)
-	}
-	if got, _ := st.GetChannel(ops.ID); got.Status != StatusLive || len(got.Bindings) != 0 {
-		t.Fatalf("room = %+v, want live and unbound", got)
-	}
-}
-
 func TestPlanForgetsMarkOfVanishedObject(t *testing.T) {
 	st := appliedFull(t)
 	_ = st.RemoveDestination("gh")

@@ -494,6 +494,9 @@ func NewAdminHandler(store Store, sup *Supervisor, alloc SessionAllocator, auth 
 		for _, w := range MigrateSnapshotModelSpecs(&snap) {
 			log.Warn("admin config import: model-spec migrated with a loss", "detail", w)
 		}
+		// A backup an older Jam took may hold what it stored for Discord:
+		// dropped, as a store upgrade drops it.
+		DropSnapshotDiscord(&snap, log)
 		err := importConfigMigrated(store, snap, importConds, log)
 		if err != nil {
 			switch {

@@ -660,11 +660,17 @@ type ProjectFile struct {
 }
 
 // ignoredKey is a retired key, whatever its value holds: Present says the
-// file has it (with a value other than null).
+// file (or a JSON document an older Jam wrote) has it, with a value other
+// than null.
 type ignoredKey struct{ Present bool }
 
 func (k *ignoredKey) UnmarshalYAML(*yaml.Node) error {
 	k.Present = true
+	return nil
+}
+
+func (k *ignoredKey) UnmarshalJSON(b []byte) error {
+	k.Present = string(b) != "null"
 	return nil
 }
 

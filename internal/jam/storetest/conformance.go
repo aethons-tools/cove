@@ -814,17 +814,13 @@ func RunConformance(t *testing.T, newStore func(t *testing.T) jam.Store) {
 		if err := jam.RemovePerson(s, "absent", "x"); err == nil {
 			t.Fatal("RemovePerson on an absent project must error")
 		}
-		// login and OIDC identity round-trip through AddPerson; delivery,
-		// which only Discord used, is ignored
-		if err := jam.AddPerson(s, "acme", jam.Human{Name: "dave", Handle: "@dave", Login: "auth0|dave", Delivery: []jam.DeliveryProfile{{Service: "discord", Address: "chan-9", UserID: "123456789"}}, Identity: []jam.OIDCIdentity{{Issuer: "https://accounts.google.com", Subject: "dave-sub"}}}); err != nil {
-			t.Fatalf("AddPerson with delivery: %v", err)
+		// login and OIDC identity round-trip through AddPerson
+		if err := jam.AddPerson(s, "acme", jam.Human{Name: "dave", Handle: "@dave", Login: "auth0|dave", Identity: []jam.OIDCIdentity{{Issuer: "https://accounts.google.com", Subject: "dave-sub"}}}); err != nil {
+			t.Fatalf("AddPerson: %v", err)
 		}
 		dave := memberNamed(t, s, "acme", "dave")
-		if ms, _ := s.GetMembership(acme.ID, dave.User.ID); dave.Handle != "@dave" || len(ms.Delivery) != 0 {
-			t.Fatalf("dave = %+v, membership %+v", dave, ms)
-		}
-		if _, ok := s.ConnectionOfKind(jam.DiscordKind); ok {
-			t.Fatal("AddPerson links no discord account")
+		if dave.Handle != "@dave" {
+			t.Fatalf("dave = %+v", dave)
 		}
 		if !slices.Equal(dave.User.Logins, []string{"auth0|dave"}) {
 			t.Fatalf("dave logins = %q, want auth0|dave", dave.User.Logins)
@@ -981,34 +977,6 @@ func RunConformance(t *testing.T, newStore func(t *testing.T) jam.Store) {
 }
 
 // memberNamed is the member of project named name (fatal: none).
-// discordUID is the service uid of user's account on the discord connection
-// an older Jam stored ("" = none).
-func discordUID(s jam.Store, user ident.ID) string {
-	c, ok := s.ConnectionOfKind(jam.DiscordKind)
-	if !ok {
-		return ""
-	}
-	for _, a := range s.ListAccounts(c.ID) {
-		if a.UserID == user {
-			return a.ServiceUID
-		}
-	}
-	return ""
-}
-
-// storedInbox is user's delivery address on service in project, as an older
-// Jam stored it ("" = none).
-func storedInbox(s jam.Store, project string, user ident.ID, service string) string {
-	p, _ := s.GetProject(project)
-	ms, _ := s.GetMembership(p.ID, user)
-	for _, d := range ms.Delivery {
-		if d.Service == service {
-			return d.Address
-		}
-	}
-	return ""
-}
-
 func memberNamed(t *testing.T, s jam.Store, project, name string) jam.Member {
 	t.Helper()
 	p, ok := s.GetProject(project)

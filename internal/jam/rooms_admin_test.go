@@ -27,8 +27,8 @@ func TestAddRoom(t *testing.T) {
 	if v.ID.Kind() != ident.Channel || v.Name != "eng" {
 		t.Fatalf("view = %+v", v)
 	}
-	if ch, _ := s.GetChannel(v.ID); ch.Kind != SourceRoom || len(ch.Bindings) != 0 {
-		t.Fatalf("room = %+v, want an unbound room", ch)
+	if ch, _ := s.GetChannel(v.ID); ch.Kind != SourceRoom {
+		t.Fatalf("room = %+v, want a room", ch)
 	}
 	again, created, err := AddRoom(s, "acme", "eng")
 	if err != nil || created || again.ID != v.ID {

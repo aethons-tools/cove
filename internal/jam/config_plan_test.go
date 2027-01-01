@@ -355,10 +355,8 @@ func TestPlanConnectionServiceCannotChange(t *testing.T) {
 	}
 }
 
-// A project update leaves an unchanged member as stored (a delivery an older
-// Jam stored included, until the store upgrade drops it), archives the rooms
-// it drops and relabels the ones it keeps, dropping a binding an older Jam
-// stored on them.
+// A project update leaves an unchanged member as stored, archives the rooms
+// it drops and relabels the ones it keeps.
 func TestPlanProjectUpdateKeepsMembersAndArchivesRooms(t *testing.T) {
 	st := NewMemStore()
 	base := map[string]string{
@@ -371,15 +369,6 @@ rooms: [{key: ops}, {key: old}]
 	}
 	applyPlan(t, st, planOn(t, st, treeOf(t, base)))
 	proj, _ := st.GetProject("app")
-	bob, _ := st.liveUserNamed("bob")
-	old := Connection{ID: ident.New(ident.Connection), Kind: DiscordKind, Name: "discord", Status: StatusLive}
-	ops, _ := st.ChannelByKey(proj.ID, SourceRoom, "ops")
-	st.mu.Lock()
-	st.applyPutMembership(Membership{ProjectID: proj.ID, UserID: bob.ID, Delivery: []DeliveryProfile{{Service: DiscordKind, Address: "111"}}})
-	st.applyPutConnection(old)
-	ops.Bindings = []Binding{{ConnectionID: old.ID, Ref: "c1", Mode: BindBoth}}
-	st.applyPutChannel(ops)
-	st.mu.Unlock()
 	base["projects/app/project.yml"] = `kind: project
 version: 1
 members: [{user: bob}]
@@ -394,7 +383,7 @@ rooms: [{key: ops, label: Ops}]
 	}
 	applyPlan(t, st, p)
 	rooms := st.ListChannels(proj.ID, SourceRoom)
-	if len(rooms) != 1 || rooms[0].Key != "ops" || rooms[0].Label != "Ops" || len(rooms[0].Bindings) != 0 {
+	if len(rooms) != 1 || rooms[0].Key != "ops" || rooms[0].Label != "Ops" {
 		t.Fatalf("rooms %+v", rooms)
 	}
 }

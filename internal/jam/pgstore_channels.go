@@ -26,15 +26,11 @@ func (s *PostgresStore) CreateChannel(c Channel) (Channel, error) {
 		return Channel{}, err
 	}
 	s.applyPutChannel(c)
-	return copyChannel(c), nil
+	return c, nil
 }
 
 func (s *PostgresStore) RenameChannel(id ident.ID, key, label string) error {
 	return s.putChannelWith("RenameChannel", func() (Channel, error) { return s.prepareRenameChannel(id, key, label) })
-}
-
-func (s *PostgresStore) SetChannelBindings(id ident.ID, bs []Binding) error {
-	return s.putChannelWith("SetChannelBindings", func() (Channel, error) { return s.prepareSetChannelBindings(id, bs) })
 }
 
 func (s *PostgresStore) SetChannelWorker(id, worker ident.ID) error {
@@ -150,7 +146,7 @@ func participantKind(p ident.ID) string {
 	return string(ident.Session)
 }
 
-// putChannelTx upserts c and replaces its bindings. Its project changes only
+// putChannelTx upserts c. Its project changes only
 // when its unit moves (unit_logs.go).
 func putChannelTx(ctx context.Context, tx pgx.Tx, c Channel) error {
 	if err := insertParticipantTx(ctx, tx, c.ID); err != nil {
@@ -160,23 +156,11 @@ func putChannelTx(ctx context.Context, tx pgx.Tx, c Channel) error {
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx,
+	_, err = tx.Exec(ctx,
 		`INSERT INTO channels (id, project_id, kind, key, status, doc) VALUES ($1,$2,$3,$4,$5,$6)
 		 ON CONFLICT (id) DO UPDATE SET project_id = EXCLUDED.project_id, key = EXCLUDED.key, status = EXCLUDED.status, doc = EXCLUDED.doc, updated_at = now()`,
-		c.ID, c.ProjectID, string(c.Kind), c.Key, string(c.Status), doc); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `DELETE FROM channel_bindings WHERE channel_id = $1`, c.ID); err != nil {
-		return err
-	}
-	for _, b := range c.Bindings {
-		if _, err := tx.Exec(ctx,
-			`INSERT INTO channel_bindings (channel_id, connection_id, ref, mode, live) VALUES ($1,$2,$3,$4,$5)`,
-			c.ID, b.ConnectionID, b.Ref, string(b.Mode), c.Status == StatusLive); err != nil {
-			return err
-		}
-	}
-	return nil
+		c.ID, c.ProjectID, string(c.Kind), c.Key, string(c.Status), doc)
+	return err
 }
 
 // loadChannels fills the channel registry and its memberships. load's part;

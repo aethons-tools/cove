@@ -85,7 +85,7 @@ func TestAdminProjectMembersList(t *testing.T) {
 	mustCreateProject(t, store, "acme")
 	alice, _ := store.CreateUser(User{Name: "alice"})
 	acme, _ := store.GetProject("acme")
-	if err := store.PutMembership(Membership{ProjectID: acme.ID, UserID: alice.ID, Delivery: []DeliveryProfile{{Service: "discord", Address: "inbox-a"}}}); err != nil {
+	if err := store.PutMembership(Membership{ProjectID: acme.ID, UserID: alice.ID}); err != nil {
 		t.Fatal(err)
 	}
 	var members []MemberView
@@ -99,9 +99,6 @@ func TestAdminProjectMembersList(t *testing.T) {
 	}
 	if rec := doReq(t, h, "GET", "/admin/projects/ghost/members", nil); rec.Code != http.StatusNotFound {
 		t.Fatalf("unknown project = %d, want 404", rec.Code)
-	}
-	if err := store.PutMembership(Membership{ProjectID: acme.ID, UserID: alice.ID, Delivery: []DeliveryProfile{{Service: "discord"}}}); err == nil {
-		t.Fatal("delivery without an address was accepted")
 	}
 }
 
@@ -198,7 +195,7 @@ func TestAdminConnectionsListAndInUse(t *testing.T) {
 	for name, bad := range map[string]Connection{
 		"duplicate":    {Kind: "github", Name: "github-main"},
 		"unknown kind": {Kind: "slack", Name: "s"},
-		"discord":      {Kind: DiscordKind, Name: "discord"},
+		"discord":      {Kind: "discord", Name: "discord"},
 		"bad name":     {Kind: "linear", Name: "a b"},
 	} {
 		if _, err := store.CreateConnection(bad); err == nil {
@@ -217,12 +214,12 @@ func TestAdminConnectionsListAndInUse(t *testing.T) {
 	}
 }
 
-// The admin plane neither reads nor writes an account on a discord
-// connection an older Jam stored.
-func TestAdminDiscordAccountsHidden(t *testing.T) {
+// An account on a discord connection an older backup holds is dropped on
+// import: the admin plane neither lists nor finds it.
+func TestAdminDiscordAccountsDropped(t *testing.T) {
 	h, store := newTestAdmin(t)
 	uid := ident.New(ident.User)
-	c := Connection{ID: ident.New(ident.Connection), Kind: DiscordKind, Name: "discord", Status: StatusLive}
+	c := Connection{ID: ident.New(ident.Connection), Kind: "discord", Name: "discord", Status: StatusLive}
 	acc := Account{ID: ident.New(ident.Account), ConnectionID: c.ID, ServiceUID: "111", UserID: uid, Status: StatusLive}
 	if err := store.ImportConfig(ConfigSnapshot{Version: ConfigSnapshotVersion, Users: []User{{ID: uid, Name: "alice", Status: StatusLive}},
 		Connections: []Connection{c}, Accounts: []Account{acc}}); err != nil {
@@ -247,12 +244,12 @@ func TestAdminDiscordAccountsHidden(t *testing.T) {
 		{"PUT", "/admin/accounts/" + string(acc.ID) + "/user", LinkBody{User: "alice"}},
 		{"DELETE", "/admin/accounts/" + string(acc.ID) + "/user", nil},
 	} {
-		if rec := doJSON(t, h, r.method, r.path, r.body); rec.Code != http.StatusBadRequest {
-			t.Errorf("%s %s = %d %s, want 400", r.method, r.path, rec.Code, rec.Body)
+		if rec := doJSON(t, h, r.method, r.path, r.body); rec.Code != http.StatusNotFound {
+			t.Errorf("%s %s = %d %s, want 404", r.method, r.path, rec.Code, rec.Body)
 		}
 	}
-	if got, _ := store.GetAccount(acc.ID); got.UserID != uid {
-		t.Fatalf("account = %+v, want it untouched", got)
+	if a, ok := store.GetAccount(acc.ID); !ok || a.Status != StatusRemoved || a.UserID != uid {
+		t.Fatalf("account = %+v, %v; want it removed, still naming alice", a, ok)
 	}
 }
 

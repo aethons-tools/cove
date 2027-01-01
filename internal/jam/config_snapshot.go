@@ -19,7 +19,7 @@ import (
 // ConfigSnapshotVersion is the on-the-wire/on-disk schema version of a config
 // backup this build writes. 2 carries the identity registry (users,
 // connections, accounts, memberships, legacy aliases) with their ids; import
-// also reads 1, whose roster humans and kind-named chat services it migrates.
+// also reads 1, whose roster humans it migrates.
 // 4 names projects by id in roles (the map's key) and grants; import also
 // reads 1–3's names. 5 carries kit trees and blobs (kit_trees, kit_blobs); import
 // also reads 1–4, whose kits are config text that the import route migrates
@@ -28,7 +28,7 @@ const ConfigSnapshotVersion = 5
 
 // ConfigSnapshot is a backup of the jam control-plane CONFIG aggregates only:
 // actors (with their token hashes and grants), roles, kits (all versions + the
-// pin), destinations, model-specs, assistant specs, projects (roster, escalation, chat service, session context) and the
+// pin), destinations, model-specs, assistant specs, projects (roster, escalation, session context) and the
 // Jam-wide session context. It never
 // carries runtime/studio state (instances) or the intercom's read cursors and channel memberships — those
 // aggregates simply have no field here.
@@ -66,8 +66,8 @@ type ConfigSnapshot struct {
 	// StandingSessions maps declared standing sessions to their sessions, so
 	// a restore keeps them on their state.
 	StandingSessions []StandingSessionRef `json:"standing_sessions,omitempty"`
-	// Channels (v3) is the channel registry — rooms, live and archived, with
-	// their bindings — so a restore keeps channel ids. Membership is runtime
+	// Channels (v3) is the channel registry — rooms, live and archived — so a
+	// restore keeps channel ids. Membership is runtime
 	// state and is not exported.
 	Channels []Channel `json:"channels,omitempty"`
 }
@@ -631,7 +631,7 @@ func (m *memState) exportRegistry(snap *ConfigSnapshot) {
 	}
 	for _, pid := range slices.Sorted(maps.Keys(m.members)) {
 		for _, uid := range slices.Sorted(maps.Keys(m.members[pid])) {
-			snap.Memberships = append(snap.Memberships, copyMembership(m.members[pid][uid]))
+			snap.Memberships = append(snap.Memberships, m.members[pid][uid])
 		}
 	}
 	for _, project := range slices.Sorted(maps.Keys(m.aliases)) {
@@ -647,7 +647,7 @@ func (m *memState) exportRegistry(snap *ConfigSnapshot) {
 		if m.channels[id].Kind == SourceSession {
 			continue // an older Jam's, archived at serve start (Reconcile); an older Jam can't import the kind
 		}
-		snap.Channels = append(snap.Channels, copyChannel(m.channels[id]))
+		snap.Channels = append(snap.Channels, m.channels[id])
 	}
 }
 
@@ -655,12 +655,14 @@ func (m *memState) exportRegistry(snap *ConfigSnapshot) {
 // returns it normalized (withReferencedProjects) together with the registry
 // writes the import makes: the snapshot's own registry (v2), then every
 // registry migration step its config still needs (a v1 snapshot's roster
-// humans and kind-named chat services). Caller holds the write lock.
+// humans). What an older Jam stored for Discord is dropped
+// (dropSnapshotDiscord). Caller holds the write lock.
 func importPlan(m *memState, s ConfigSnapshot) (ConfigSnapshot, humanPlan, error) {
 	if err := checkImport(m, s); err != nil {
 		return ConfigSnapshot{}, humanPlan{}, err
 	}
 	s = withReferencedProjects(deepCopySnapshot(s))
+	dropSnapshotDiscord(&s)
 	for i, c := range s.Channels { // an older Jam's chats and ticket channels
 		s.Channels[i] = upgradeKind(c)
 	}
@@ -732,11 +734,7 @@ func planSnapshotRegistry(s ConfigSnapshot, existing []Connection) (humanPlan, *
 				return bad("connection %q: %v", c.Name, err)
 			}
 		} else {
-			prepare := m.prepareCreateConnection
-			if c.Kind == DiscordKind {
-				prepare = m.prepareNewConnection
-			}
-			created, err := prepare(c)
+			created, err := m.prepareCreateConnection(c)
 			if err != nil || created.ID != c.ID {
 				return bad("connection %q: %v", c.Name, err)
 			}
@@ -815,19 +813,14 @@ func planSnapshotRegistry(s ConfigSnapshot, existing []Connection) (humanPlan, *
 			if _, ok := m.projectByID(c.ProjectID); !ok || !slices.Contains(sourceKinds, c.Kind) {
 				return bad("channel %q: unknown project %s or kind %q", c.Key, c.ProjectID, c.Kind)
 			}
-			for _, b := range c.Bindings {
-				if _, ok := m.connections[b.ConnectionID]; !ok {
-					return bad("channel %q: no connection %s", c.Key, b.ConnectionID)
-				}
-			}
 		} else {
-			created, err := m.prepareRestoreChannel(c)
+			created, err := m.prepareCreateChannel(c)
 			if err != nil || created.ID != c.ID {
 				return bad("channel %q: %v", c.Key, err)
 			}
 		}
 		m.applyPutChannel(c)
-		plan.channels = append(plan.channels, copyChannel(c))
+		plan.channels = append(plan.channels, c)
 	}
 	return plan, m, nil
 }

@@ -480,7 +480,7 @@ func (p *planner) planConnections() {
 	for _, n := range slices.Sorted(maps.Keys(p.in.Tree.Connections)) {
 		f := p.in.Tree.Connections[n]
 		o := newConfigObject(f)
-		if f.Service == DiscordKind {
+		if f.Service == discordService {
 			p.refuse("%s: service: discord: Jam no longer connects to Discord; remove the file", o.Key.Path())
 			continue
 		}
@@ -1068,8 +1068,7 @@ func (p *planner) writeMembers(pid ident.ID, members []MemberFile) error {
 }
 
 // writeRooms makes pid's live rooms the file's: it archives the rooms the
-// file drops, then creates and relabels. A room binds nothing, so a room it
-// writes drops any binding an older Jam stored.
+// file drops, then creates and relabels.
 func (p *planner) writeRooms(pid ident.ID, rooms []RoomFile) error {
 	put := func(c Channel) {
 		p.m.applyPutChannel(c)
@@ -1094,8 +1093,8 @@ func (p *planner) writeRooms(pid ident.ID, rooms []RoomFile) error {
 			if cur.Label == label {
 				continue
 			}
-			ch := copyChannel(cur)
-			ch.Label, ch.Bindings = label, nil
+			ch := cur
+			ch.Label = label
 			put(ch)
 			continue
 		}
