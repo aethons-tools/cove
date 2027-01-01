@@ -42,3 +42,18 @@ export function saveAccent(id: AccentId): void {
     // Storage blocked: this page only.
   }
 }
+
+// watchAccent applies the accent another tab saves (a storage event: it never
+// fires in the tab that saved it) and passes it to onChange. It answers the
+// function that stops watching.
+export function watchAccent(onChange?: (id: AccentId) => void): () => void {
+  const listener = (e: StorageEvent) => {
+    // A null key is the other tab clearing storage: back to the default.
+    if (e.key !== ACCENT_KEY && e.key !== null) return;
+    const id = savedAccent();
+    applyAccent(id);
+    onChange?.(id);
+  };
+  window.addEventListener("storage", listener);
+  return () => window.removeEventListener("storage", listener);
+}
