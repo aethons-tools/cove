@@ -123,11 +123,11 @@ export function WorkItemPane({ unitKey, mode, onPage, onClose, onOpen, log = tru
   const openInWork = onOpen
     ? <button type="button" className="btn" onClick={onOpen} title="Open it in a tab">Open in tab</button>
     : <Link to={workPath(unitKey)} title="Open it in the Work tab" style={{ fontSize: 12 }}>Open in Work</Link>;
-  if (!dialog) return <div className="jam-look jam-pane work-pane" data-mantine-color-scheme="dark">{body}</div>;
+  if (!dialog) return <div className="jam-look jam-pane work-pane">{body}</div>;
   // In the dock, the panel is the window: the dialog's bar heads it.
   if (docked) {
     return (
-      <div tabIndex={-1} onKeyDown={onKeyDown} className="jam-look jam-pane work-pane" data-mantine-color-scheme="dark" role="dialog" aria-label={unitKey}>
+      <div tabIndex={-1} onKeyDown={onKeyDown} className="jam-look jam-pane work-pane" role="dialog" aria-label={unitKey}>
         <div className="topbar" style={{ height: 36 }}>
           <b>{unitKey}</b>{openInWork}
           <span style={{ flex: 1 }} />
@@ -140,7 +140,7 @@ export function WorkItemPane({ unitKey, mode, onPage, onClose, onOpen, log = tru
   // The dialog's root takes the look without a box of its own, so its
   // window floats over the view as the status view's do.
   return (
-    <div className="jam-look jam-pane" data-mantine-color-scheme="dark" style={{ display: "contents" }} onKeyDown={onKeyDown}>
+    <div className="jam-look jam-pane" style={{ display: "contents" }} onKeyDown={onKeyDown}>
       <FloatWindow className="item-win" at={dialogAt()} onClose={() => onClose?.()}
         title={<><span>{unitKey}</span>{openInWork}</>}>
         {body}
@@ -161,13 +161,12 @@ export const inDropdown = (t: EventTarget | null) => t instanceof Element &&
   t.closest('[role="menu"], [role="listbox"], .mantine-Popover-dropdown, [aria-haspopup]:not([aria-haspopup="false"])[aria-expanded="true"], [role="combobox"][aria-expanded="true"]') !== null;
 
 // usePanePortal is a theme whose portals render into a node of the pane's
-// own, in the body, with its look and Mantine's dark scheme: portaled out
-// of the pane, a menu or a modal would otherwise take the page's scheme.
+// own, in the body, with its look: portaled out of the pane, a menu or a
+// modal would otherwise lose the look's classes.
 function usePanePortal() {
   const [node] = useState(() => {
     const n = document.createElement("div");
     n.className = "jam-look jam-pane";
-    n.setAttribute("data-mantine-color-scheme", "dark");
     return n;
   });
   useEffect(() => {

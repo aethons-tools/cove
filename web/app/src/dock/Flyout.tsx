@@ -185,7 +185,7 @@ export function Flyout() {
               <Icon size={20} />
               {dots[list] && (
                 <span role="img" aria-label="Needs you" title="Needs you"
-                  style={{ position: "absolute", top: 2, right: 2, width: 8, height: 8, borderRadius: 4, background: "var(--mantine-color-orange-6)" }} />
+                  style={{ position: "absolute", top: 2, right: 2, width: 8, height: 8, borderRadius: 4, background: "var(--st-waiting)" }} />
               )}
             </ActionIcon>
           </Tooltip>
@@ -286,7 +286,7 @@ function WorkList({ projects, opener }: { projects?: string[]; opener: Opener })
     opener.tab("work", u.key);
   }, [client, opener]);
   return (
-    <div className="jam-look jam-pane work-tab work-dock" data-mantine-color-scheme="dark" style={{ flex: 1, minHeight: 0 }}>
+    <div className="jam-look jam-pane work-tab work-dock" style={{ flex: 1, minHeight: 0 }}>
       <div className="wt-col wt-list">
         <WorkTree projects={projects} onOpen={(key, how) => opener[how]("work", key)} onCreated={onCreated} />
       </div>

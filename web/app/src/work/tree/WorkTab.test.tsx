@@ -104,7 +104,7 @@ describe("the Work tab's tree", () => {
     expect(within(cov1).getByLabelText("3 unread")).toHaveTextContent("3");
     // A child in another group shows at the top of its own.
     expect(keys(group("Blocked"))).toEqual(["COV-3"]);
-    expect(within(group("Blocked")).getByText("waits on AET-7 (In Review)")).toHaveStyle({ color: STATUS.blocked.color });
+    expect(within(group("Blocked")).getByText("waits on AET-7 (In Review)").style.color).toBe(STATUS.blocked.text);
     // Needs planning starts folded.
     expect(within(group("Needs planning")).getByRole("button", { name: /Needs planning/ })).toHaveAttribute("aria-expanded", "false");
     expect(keys(group("Needs planning"))).toEqual([]);

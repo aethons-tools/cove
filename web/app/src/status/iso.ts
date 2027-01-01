@@ -7,11 +7,9 @@ import type { StatusDistrict } from "../api/types";
 // whether or not the map has one.
 export const UNPLACED = "_unplaced";
 
-// shade is colour hex (#rrggbb) darkened to f of its brightness.
-export function shade(hex: string, f: number): string {
-  const n = parseInt(hex.slice(1), 16);
-  return `rgb(${((n >> 16) * f) | 0},${(((n >> 8) & 255) * f) | 0},${((n & 255) * f) | 0})`;
-}
+// shade is colour, any CSS colour (a token's var() too), darkened to f of
+// its brightness.
+export const shade = (colour: string, f: number): string => `color-mix(in srgb, ${colour} ${Math.round(f * 100)}%, black)`;
 
 // Box is a district's footprint: its back corner, width, depth and height.
 export type Box = { x: number; y: number; w: number; d: number; h: number };

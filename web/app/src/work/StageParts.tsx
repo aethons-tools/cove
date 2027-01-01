@@ -113,7 +113,7 @@ export function LogPart({ param, peek, dock }: PartProps) {
   else body = <ConversationPane channel={u.log} h="100%" frame={(_c, log) => log} />;
   return (
     <Seen value={seen}>
-      <div className="jam-look jam-pane work-pane" data-mantine-color-scheme="dark">
+      <div className="jam-look jam-pane work-pane">
         <section aria-label="Work log" style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>{body}</section>
       </div>
     </Seen>
@@ -243,7 +243,7 @@ export function BooksPart({ param, dock }: PartProps) {
     );
   }
   return (
-    <div className="jam-look jam-pane work-tab work-dock" data-mantine-color-scheme="dark">
+    <div className="jam-look jam-pane work-tab work-dock">
       <section className="wt-col wt-books" aria-label="Books">
         <header className="topbar">
           <b>Books</b>
@@ -275,7 +275,7 @@ export function WorkDetailsPart({ param }: PartProps) {
     );
   }
   return (
-    <div className="jam-look jam-pane work-tab work-dock" data-mantine-color-scheme="dark">
+    <div className="jam-look jam-pane work-tab work-dock">
       <section className="wt-col wt-books" aria-label="Details">
         <div className="wt-book">{body}</div>
       </section>
@@ -303,7 +303,7 @@ export function WorkSpecPart({ param }: PartProps) {
     );
   }
   return (
-    <div className="jam-look jam-pane work-tab work-dock" data-mantine-color-scheme="dark">
+    <div className="jam-look jam-pane work-tab work-dock">
       <section className="wt-col wt-books wt-spec">
         <div className="wt-book">{body}</div>
       </section>

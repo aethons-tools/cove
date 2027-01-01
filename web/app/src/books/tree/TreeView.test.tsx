@@ -313,7 +313,7 @@ describe("the Books view on a tree project", () => {
     const panel = await screen.findByRole("complementary", { name: "Page details" });
     const work = await within(panel).findByRole("list", { name: "Work" });
     const unit1 = within(work).getByRole("button", { name: "COV-1" });
-    expect(unit1.closest("li")!.querySelector(".dot")).toHaveStyle({ background: STATUS.progress.color });
+    expect(unit1.closest("li")!.querySelector<HTMLElement>(".dot")!.style.background).toBe(STATUS.progress.color);
     expect(within(work).queryByRole("button", { name: "COV-2" })).toBeNull();
     expect(within(work).queryByRole("button", { name: "COV-3" })).toBeNull();
     expect(within(panel).queryByText("Label")).toBeNull();

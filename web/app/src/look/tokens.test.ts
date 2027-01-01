@@ -3,6 +3,9 @@ import { describe, expect, it } from "vitest";
 import css from "./tokens.css?raw";
 import { ACCENTS } from "./accent";
 
+// sources is every CSS and TypeScript file under src/, by its path from here.
+const sources = import.meta.glob<string>("../**/*.{css,ts,tsx}", { query: "?raw", import: "default", eager: true });
+
 // pair is a token's light and dark values, from its light-dark(<light>, <dark>).
 type Pair = { light: string; dark: string };
 
@@ -64,5 +67,51 @@ describe("tokens.css", () => {
         expect(contrast(fg, bg), `${id} ${scheme}: ${what}`).toBeGreaterThanOrEqual(4.5);
       }
     });
+  });
+});
+
+// HOLDERS are the files that may hold hex colors: the tokens, Mantine's Jam
+// magenta palette (jam.ts), this test, which pins token values, and the VS
+// Code webview, which keeps VS Code's colors.
+const holders = (path: string) => ["./tokens.css", "./jam.ts", "./tokens.test.ts"].includes(path) || path.startsWith("../vscode/");
+
+// PULL_REQUESTS are the pull request numbers the mock data's prose names,
+// which read as digit-only hex colors.
+const PULL_REQUESTS: Record<string, string[]> = { "../shots/mocks.ts": ["#212", "#218", "#231", "#318"] };
+
+// hexColors is the hex colors in a file's text: # and 3, 4, 6, or 8 hex
+// digits, not after a word, a path, or an entity (vscode#343489, &#039;).
+// In CSS, only declarations count, outside url(): not an id selector or a
+// fragment. A test may name a pull request (#741), so digits alone count
+// there only at 6 or 8.
+function hexColors(path: string, text: string): string[] {
+  const scanned = path.endsWith(".css")
+    ? [...text.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/\{([^{}]*)\}/g)].map((m) => m[1]!.replace(/url\([^)]*\)/g, "")).join("\n")
+    : text;
+  const found = [...scanned.matchAll(/(?<![\w&/#-])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w-])/gi)].map((m) => m[0]);
+  const prose = PULL_REQUESTS[path] ?? [];
+  return found.filter((h) => !prose.includes(h) && !(/\.test\.tsx?$/.test(path) && /^#\d{3,4}$/.test(h)));
+}
+
+describe("the app's colors", () => {
+  it("finds hex colors", () => {
+    expect(hexColors("a.css", "a { color: #000; border: 1px solid #12345678 }")).toEqual(["#000", "#12345678"]);
+    expect(hexColors("a.css", "#add { fill: url(#fade); } /* #fff */")).toEqual([]);
+    expect(hexColors("a.ts", 'const c = "#fff", d = "#2f9e44", e = "#000000", f = "#333", g = `1px solid #999`;'))
+      .toEqual(["#fff", "#2f9e44", "#000000", "#333", "#999"]);
+    expect(hexColors("a.ts", 'url: "x/pull/218#review", vscode#343489, &#039;')).toEqual([]);
+    expect(hexColors("a.test.tsx", 'name: "#741", color: "#333333"')).toEqual(["#333333"]);
+    expect(hexColors("../shots/mocks.ts", 'text: "Merge PR #212?", color: "#333"')).toEqual(["#333"]);
+  });
+
+  it("are tokens: no file holds a hex color but tokens.css, jam.ts, and src/vscode/", () => {
+    const paths = Object.keys(sources);
+    // The test config hands over a CSS file's raw text, not an empty module.
+    expect(sources["../panes/look.css"]).toContain(".jam-look");
+    expect(sources["../status/statuses.ts"]).toContain("STATUS");
+    const held = paths
+      .filter((p) => !holders(p))
+      .flatMap((p) => hexColors(p, sources[p]!).map((h) => `${p}: ${h}`));
+    expect(held).toEqual([]);
   });
 });

@@ -187,7 +187,7 @@ describe("the work item pane", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("portals its menus into a node with its look and dark scheme", async () => {
+  it("portals its menus into a node with its look, in the page's scheme", async () => {
     serve();
     const user = userEvent.setup();
     const { unmount } = draw(<WorkItemPane unitKey="ACME-42" mode="dialog" onClose={() => {}} />, true);
@@ -195,7 +195,7 @@ describe("the work item pane", () => {
     const menu = await screen.findByRole("menu");
     const node = menu.closest(".jam-pane");
     expect(node).toHaveClass("jam-look");
-    expect(node).toHaveAttribute("data-mantine-color-scheme", "dark");
+    expect(node).not.toHaveAttribute("data-mantine-color-scheme");
     expect(node?.parentElement).toBe(document.body);
     expect(screen.getByRole("dialog")).not.toContainElement(menu);
     unmount();
@@ -246,7 +246,7 @@ describe("a unit's status color", () => {
     expect(unitStatus("todo", "attended", true)).toBe("waiting");
     expect(unitStatus("backlog", "autonomous")).toBe("plan");
     expect(unitStatus("canceled")).toBeUndefined();
-    expect(statusColor("in-review")).toBe("#3fd1c7");
-    expect(statusColor("canceled")).toBe("var(--sv-dim)");
+    expect(statusColor("in-review")).toBe("var(--st-review)");
+    expect(statusColor("canceled")).toBe("var(--dim)");
   });
 });

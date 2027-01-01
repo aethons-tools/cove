@@ -40,7 +40,7 @@ export function Message({ m, channel, onDiscuss }: { m: MessageRow; channel: str
     notifications.show({ message: ok ? `Copied the message as ${as}` : "Couldn't copy the message", color: ok ? undefined : "red" }));
   return (
     <Paper className="jam-msg" data-seq={m.seq} data-by={m.by || undefined} p="xs" my={4} maw="80%" ml={m.mine ? "auto" : 0}
-      bg={m.mine ? "var(--mantine-primary-color-light)" : byAssistant && m.color ? `color-mix(in srgb, ${m.color} 6%, var(--mantine-color-body))` : "var(--mantine-color-default-hover)"}
+      bg={m.mine ? "var(--mine)" : byAssistant && m.color ? `color-mix(in srgb, ${m.color} 6%, var(--bg))` : "var(--control-hover)"}
       c={byAssistant ? "dimmed" : undefined}
       // A session's bubble carries its color (metafore/books/architecture/usage/jam/session-colors.md).
       style={edge ? { borderLeft: `3px solid ${edge}` } : undefined}>

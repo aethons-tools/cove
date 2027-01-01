@@ -14,48 +14,48 @@
 .book-tree > ul { padding-left: 0; }
 .book-tree li { margin: 3px 0; }
 .book-tree a { color: inherit; text-decoration: none; }
-.book-tree a.on { color: var(--mantine-primary-color-filled); font-weight: 600; }
-.book-tree-head { font-weight: 600; color: var(--mantine-color-dimmed); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
-.book-tree li.mark-new > a, .book-tree li.mark-new > span, .book-tree li.mark-new > .book-tree-row > a, .book-tree li.mark-new > .book-tree-row > span { color: var(--mantine-color-green-7); }
-.book-tree li.mark-old > a, .book-tree li.mark-old > span, .book-tree li.mark-old > .book-tree-row > a, .book-tree li.mark-old > .book-tree-row > span { color: var(--mantine-color-red-7); text-decoration: line-through; }
+.book-tree a.on { color: var(--accent-text); font-weight: 600; }
+.book-tree-head { font-weight: 600; color: var(--dim); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+.book-tree li.mark-new > a, .book-tree li.mark-new > span, .book-tree li.mark-new > .book-tree-row > a, .book-tree li.mark-new > .book-tree-row > span { color: var(--ins-fg); }
+.book-tree li.mark-old > a, .book-tree li.mark-old > span, .book-tree li.mark-old > .book-tree-row > a, .book-tree li.mark-old > .book-tree-row > span { color: var(--del-fg); text-decoration: line-through; }
 /* In edit mode a row drags (PageTree): a line before or after the entry it lands by, or the heading it lands in, highlighted. */
 .book-tree-row { cursor: grab; border-radius: 4px; }
-.book-tree li.drop-before { box-shadow: 0 -2px 0 var(--mantine-primary-color-filled); }
-.book-tree li.drop-after { box-shadow: 0 2px 0 var(--mantine-primary-color-filled); }
-.book-tree li.drop-into > .book-tree-row { background: var(--mantine-primary-color-light); outline: 1px solid var(--mantine-primary-color-filled); }
+.book-tree li.drop-before { box-shadow: 0 -2px 0 var(--accent); }
+.book-tree li.drop-after { box-shadow: 0 2px 0 var(--accent); }
+.book-tree li.drop-into > .book-tree-row { background: var(--accent-soft); outline: 1px solid var(--accent); }
 
 /* The page. */
 .book-doc { flex: 1; min-width: 0; max-width: 820px; line-height: 1.55; }
-.book-doc img { max-width: 100%; border: 1px solid var(--mantine-color-default-border); border-radius: 8px; }
-.book-doc pre { background: var(--mantine-color-default-hover); border-radius: 6px; padding: 10px 12px; overflow: auto; font-size: 13px; }
+.book-doc img { max-width: 100%; border: 1px solid var(--line); border-radius: 8px; }
+.book-doc pre { background: var(--control-hover); border-radius: 6px; padding: 10px 12px; overflow: auto; font-size: 13px; }
 .book-doc table { border-collapse: collapse; margin: 12px 0; }
-.book-doc th, .book-doc td { border: 1px solid var(--mantine-color-default-border); padding: 6px 10px; text-align: left; vertical-align: top; }
-.book-doc .note { border-left: 3px solid var(--mantine-primary-color-filled); background: var(--mantine-primary-color-light); padding: 6px 12px; margin: 12px 0; border-radius: 0 6px 6px 0; }
+.book-doc th, .book-doc td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; }
+.book-doc .note { border-left: 3px solid var(--accent); background: var(--accent-soft); padding: 6px 12px; margin: 12px 0; border-radius: 0 6px 6px 0; }
 .book-doc dt { font-weight: 600; }
 .book-doc dd { margin: 0 0 8px 20px; }
 
 /* Team-only content: a dashed "Team" box around a container, a dotted underline under a phrase. */
-.book-doc div.internal { position: relative; border: 1px dashed var(--mantine-primary-color-filled); border-radius: 6px; padding: 18px 12px 4px; margin: 12px 0; }
-.book-doc div.internal::before { content: "Team"; position: absolute; top: -9px; left: 10px; background: var(--mantine-color-body); padding: 0 6px; color: var(--mantine-primary-color-filled); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
-.book-doc span.internal { text-decoration: underline dotted var(--mantine-primary-color-filled); text-underline-offset: 3px; }
+.book-doc div.internal { position: relative; border: 1px dashed var(--accent); border-radius: 6px; padding: 18px 12px 4px; margin: 12px 0; }
+.book-doc div.internal::before { content: "Team"; position: absolute; top: -9px; left: 10px; background: var(--bg); padding: 0 6px; color: var(--accent-text); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.book-doc span.internal { text-decoration: underline dotted var(--accent); text-underline-offset: 3px; }
 
 /* A link that names no page, and a file to download. */
-.book-doc .broken-link { color: var(--mantine-color-red-7); text-decoration: underline wavy var(--mantine-color-red-5); cursor: help; }
+.book-doc .broken-link { color: var(--del-fg); text-decoration: underline wavy var(--st-blocked); cursor: help; }
 .book-doc .book-download::after { content: " ⤓"; }
 .book-doc .book-diagram-source pre { opacity: .7; }
 .book-doc figure { margin: 12px 0; }
 
 /* A request's changes: changed text in orange, added text in green, removed text struck through in red, each named by its request. */
-.book-doc div.overlay-new, .book-doc div.overlay-changed, .book-doc div.overlay-old { border-left: 3px solid var(--mantine-color-green-6); background: var(--mantine-color-green-light); border-radius: 0 6px 6px 0; padding: 6px 12px; margin: 12px 0; }
-.book-doc div.overlay-changed { border-left-color: var(--mantine-color-orange-6); background: var(--mantine-color-orange-light); }
-.book-doc div.overlay-old { border-left-color: var(--mantine-color-red-6); background: var(--mantine-color-red-light); }
+.book-doc div.overlay-new, .book-doc div.overlay-changed, .book-doc div.overlay-old { border-left: 3px solid var(--st-done); background: var(--ins-bg); border-radius: 0 6px 6px 0; padding: 6px 12px; margin: 12px 0; }
+.book-doc div.overlay-changed { border-left-color: var(--st-waiting); background: var(--chg-bg); }
+.book-doc div.overlay-old { border-left-color: var(--st-blocked); background: color-mix(in srgb, var(--del-fg) 15%, transparent); }
 .book-doc div.overlay-new > ins, .book-doc div.overlay-changed > ins { display: block; text-decoration: none; }
 .book-doc div.overlay-old > del { display: block; text-decoration: line-through; }
-.book-doc .change-nav { font-size: 11px; font-weight: 700; letter-spacing: .02em; color: var(--mantine-color-green-8); }
-.book-doc div.overlay-changed > .change-nav { color: var(--mantine-color-orange-8); }
-.book-doc div.overlay-old > .change-nav { color: var(--mantine-color-red-8); }
-.book-doc ins.overlay-new, .book-doc ins.overlay-changed { text-decoration: none; background: var(--mantine-color-green-light); border-radius: 3px; padding: 0 2px; }
-.book-doc ins.overlay-changed { background: var(--mantine-color-orange-light); }
+.book-doc .change-nav { font-size: 11px; font-weight: 700; letter-spacing: .02em; color: var(--ins-fg); }
+.book-doc div.overlay-changed > .change-nav { color: var(--st-waiting-text); }
+.book-doc div.overlay-old > .change-nav { color: var(--del-fg); }
+.book-doc ins.overlay-new, .book-doc ins.overlay-changed { text-decoration: none; background: var(--ins-bg); border-radius: 3px; padding: 0 2px; }
+.book-doc ins.overlay-changed { background: var(--chg-bg); }
 
 /* The page editor (books-view.md, "Editing"): the block editor and its document. */
 .book-bar { align-items: center; }
@@ -68,37 +68,37 @@
 .books-editing .book-editor-scroll { flex: 1; min-height: 0; overflow: auto; }
 .book-editor { position: relative; }
 .book-editor-page { position: relative; padding-right: 64px; }
-.book-editor-doc { outline: 2px solid var(--mantine-primary-color-light); outline-offset: 6px; border-radius: 4px; margin: 12px 0 12px 16px; min-height: 160px; max-width: none; }
-.book-locked, .book-team-only { position: relative; border: 1px dashed var(--mantine-primary-color-filled); border-radius: 6px; padding: 18px 12px 8px; margin: 14px 0; }
-.book-locked-other { border-color: var(--mantine-color-orange-6); }
-.book-locked[data-refused] { border-color: var(--mantine-color-red-6); }
-.book-team-only { border-color: var(--mantine-color-dimmed); padding-bottom: 4px; }
-.book-locked-label, .book-team-only-label { position: absolute; top: -9px; left: 10px; background: var(--mantine-color-body); padding: 0 6px; color: var(--mantine-primary-color-filled); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
-.book-locked-other > .book-locked-label { color: var(--mantine-color-orange-7); }
-.book-team-only-label { color: var(--mantine-color-dimmed); }
+.book-editor-doc { outline: 2px solid var(--accent-soft); outline-offset: 6px; border-radius: 4px; margin: 12px 0 12px 16px; min-height: 160px; max-width: none; }
+.book-locked, .book-team-only { position: relative; border: 1px dashed var(--accent); border-radius: 6px; padding: 18px 12px 8px; margin: 14px 0; }
+.book-locked-other { border-color: var(--st-waiting); }
+.book-locked[data-refused] { border-color: var(--st-blocked); }
+.book-team-only { border-color: var(--dim); padding-bottom: 4px; }
+.book-locked-label, .book-team-only-label { position: absolute; top: -9px; left: 10px; background: var(--bg); padding: 0 6px; color: var(--accent-text); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.book-locked-other > .book-locked-label { color: var(--st-waiting-text); }
+.book-team-only-label { color: var(--dim); }
 .book-locked .book-doc { max-width: none; }
-.book-team-only-inline { text-decoration: underline dotted var(--mantine-primary-color-filled); text-underline-offset: 3px; }
+.book-team-only-inline { text-decoration: underline dotted var(--accent); text-underline-offset: 3px; }
 .book-code { margin: 8px 0; }
-.book-code-lang { font-size: 11px; color: var(--mantine-color-dimmed); }
+.book-code-lang { font-size: 11px; color: var(--dim); }
 .book-tree-menu { display: inline-flex; margin-left: 4px; vertical-align: middle; }
 .book-tree-top { display: flex; justify-content: flex-end; margin-bottom: 2px; }
 
 /* Tree changes: a block a request adds, changes, removes or moves, drawn from the overlay's attrs.change (TreeDoc). */
-.book-doc .change-new, .book-doc .change-changed, .book-doc .change-old, .book-doc .change-moved { border-left: 3px solid var(--mantine-color-green-6); padding-left: 9px; }
-.book-doc .change-changed { border-left-color: var(--mantine-color-orange-6); }
-.book-doc .change-moved { border-left-color: var(--mantine-color-blue-6); }
-.book-doc .change-old { border-left-color: var(--mantine-color-red-6); color: var(--mantine-color-dimmed); text-decoration: line-through; }
-.book-doc tr.change-new, .book-doc li.change-new { background: var(--mantine-color-green-light); }
-.book-doc tr.change-changed, .book-doc li.change-changed { background: var(--mantine-color-orange-light); }
-.book-doc tr.change-old, .book-doc li.change-old { background: var(--mantine-color-red-light); }
-.book-doc tr.change-moved, .book-doc li.change-moved { background: var(--mantine-color-blue-light); }
-.book-doc ins.change-ins { text-decoration: none; background: var(--mantine-color-green-light); border-radius: 3px; padding: 0 2px; }
-.book-doc del.change-del { text-decoration: line-through; background: var(--mantine-color-red-light); border-radius: 3px; padding: 0 2px; }
+.book-doc .change-new, .book-doc .change-changed, .book-doc .change-old, .book-doc .change-moved { border-left: 3px solid var(--st-done); padding-left: 9px; }
+.book-doc .change-changed { border-left-color: var(--st-waiting); }
+.book-doc .change-moved { border-left-color: var(--st-progress); }
+.book-doc .change-old { border-left-color: var(--st-blocked); color: var(--dim); text-decoration: line-through; }
+.book-doc tr.change-new, .book-doc li.change-new { background: var(--ins-bg); }
+.book-doc tr.change-changed, .book-doc li.change-changed { background: var(--chg-bg); }
+.book-doc tr.change-old, .book-doc li.change-old { background: color-mix(in srgb, var(--del-fg) 15%, transparent); }
+.book-doc tr.change-moved, .book-doc li.change-moved { background: color-mix(in srgb, var(--st-progress) 15%, transparent); }
+.book-doc ins.change-ins { text-decoration: none; background: var(--ins-bg); border-radius: 3px; padding: 0 2px; }
+.book-doc del.change-del { text-decoration: line-through; background: color-mix(in srgb, var(--del-fg) 15%, transparent); border-radius: 3px; padding: 0 2px; }
 
 /* A page as a request will leave it (TreeDoc, the editor): added text green, changed text orange, a removed block only a place for its mark. */
-.book-doc ins.change-chg { text-decoration: none; background: var(--mantine-color-orange-light); border-radius: 3px; padding: 0 2px; }
-.book-marked > .book-doc .change-new, .book-editor-doc .change-new { border-left: 0; padding-left: 0; background: var(--mantine-color-green-light); border-radius: 3px; }
-article.book-doc.change-old { border-left: 3px solid var(--mantine-color-red-6); padding-left: 12px; color: var(--mantine-color-dimmed); text-decoration: line-through; }
+.book-doc ins.change-chg { text-decoration: none; background: var(--chg-bg); border-radius: 3px; padding: 0 2px; }
+.book-marked > .book-doc .change-new, .book-editor-doc .change-new { border-left: 0; padding-left: 0; background: var(--ins-bg); border-radius: 3px; }
+article.book-doc.change-old { border-left: 3px solid var(--st-blocked); padding-left: 12px; color: var(--dim); text-decoration: line-through; }
 .book-doc .change-gone { display: block; height: 0; margin: 0; padding: 0; border: 0; list-style: none; }
 .book-doc tr.change-gone { display: table-row; }
 
@@ -110,36 +110,36 @@ article.book-doc.change-old { border-left: 3px solid var(--mantine-color-red-6);
 .book-gutter-bar { position: absolute; left: 0; top: 0; bottom: 0; width: 4px; border-radius: 2px; background: var(--gutter-color); }
 .gutter-delete .book-gutter-bar { height: 3px; width: 14px; top: -1px; bottom: auto; }
 .book-gutter-icon { position: absolute; left: 8px; top: 0; width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; line-height: 1;
-  color: var(--gutter-color); border: 1px solid var(--gutter-color); border-radius: 50%; background: var(--mantine-color-body); padding: 0; }
+  color: var(--gutter-color); border: 1px solid var(--gutter-color); border-radius: 50%; background: var(--bg); padding: 0; }
 .gutter-delete .book-gutter-icon { top: -9px; }
 button.book-gutter-icon { cursor: pointer; }
-button.book-gutter-icon:hover { background: var(--gutter-color); color: var(--mantine-color-white); }
-.gutter-insert { --gutter-color: var(--mantine-color-green-6); }
-.gutter-change { --gutter-color: var(--mantine-color-orange-6); }
-.gutter-delete { --gutter-color: var(--mantine-color-red-6); }
-.gutter-move { --gutter-color: var(--mantine-color-blue-6); }
+button.book-gutter-icon:hover { background: var(--gutter-color); color: var(--surface); }
+.gutter-insert { --gutter-color: var(--st-done); }
+.gutter-change { --gutter-color: var(--st-waiting); }
+.gutter-delete { --gutter-color: var(--st-blocked); }
+.gutter-move { --gutter-color: var(--st-progress); }
 
 /* A change's diff, in a window floating over the page (FloatWindow). */
-section.win.book-win { position: absolute; width: 460px; max-width: calc(100vw - 16px); max-height: 70vh; display: flex; flex-direction: column; background: var(--mantine-color-body);
-  border: 1px solid var(--mantine-color-default-border); border-radius: 6px; box-shadow: 0 10px 30px rgb(0 0 0 / .25); font-size: 14px; }
-section.win.book-win .bar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: var(--mantine-color-default-hover); border-radius: 6px 6px 0 0; cursor: move; font-weight: 600; touch-action: none; user-select: none; }
+section.win.book-win { position: absolute; width: 460px; max-width: calc(100vw - 16px); max-height: 70vh; display: flex; flex-direction: column; background: var(--bg);
+  border: 1px solid var(--line); border-radius: 6px; box-shadow: var(--shadow); font-size: 14px; }
+section.win.book-win .bar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: var(--control-hover); border-radius: 6px 6px 0 0; cursor: move; font-weight: 600; touch-action: none; user-select: none; }
 section.win.book-win .bar .x { margin-left: auto; padding: 2px 8px; border: 0; background: none; cursor: pointer; font-size: 16px; color: inherit; }
 section.win.book-win .body { padding: 10px 12px; overflow: auto; }
 .book-diff { max-width: none; }
 .book-win-acts { margin-top: 10px; display: flex; gap: 6px; justify-content: flex-end; }
-.book-win-note { margin: 8px 0 0; font-size: 12px; color: var(--mantine-color-dimmed); }
+.book-win-note { margin: 8px 0 0; font-size: 12px; color: var(--dim); }
 .book-doc pre.book-raw { white-space: pre-wrap; opacity: .8; }
 
 /* The tree page editor (tree/editor/TreeEditor.tsx). */
 .book-editor-doc .soft-break { white-space: normal; }
-.book-editor-doc .book-refused { outline: 2px solid var(--mantine-color-red-6); outline-offset: 2px; border-radius: 3px; }
+.book-editor-doc .book-refused { outline: 2px solid var(--st-blocked); outline-offset: 2px; border-radius: 3px; }
 .book-editor-doc .book-image img { max-width: 100%; display: block; }
-.book-editor-doc input.book-alt { width: 100%; font-size: 12px; border: 1px solid var(--mantine-color-default-border); border-radius: 3px; padding: 2px 6px; margin-top: 2px; }
+.book-editor-doc input.book-alt { width: 100%; font-size: 12px; border: 1px solid var(--line); border-radius: 3px; padding: 2px 6px; margin-top: 2px; }
 .book-editor-doc .book-diagram pre { margin-bottom: 0; }
 .book-editor-doc table { border-collapse: collapse; }
-.book-editor-doc td, .book-editor-doc th { border: 1px solid var(--mantine-color-default-border); padding: 2px 6px; min-width: 3em; }
-.book-editor .book-toolbar { flex: none; background: var(--mantine-color-body); border-bottom: 1px solid var(--mantine-color-default-border); flex-wrap: wrap; }
-.book-editor-doc .ProseMirror-selectednode { outline: 2px solid var(--mantine-primary-color-filled); }
+.book-editor-doc td, .book-editor-doc th { border: 1px solid var(--line); padding: 2px 6px; min-width: 3em; }
+.book-editor .book-toolbar { flex: none; background: var(--bg); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.book-editor-doc .ProseMirror-selectednode { outline: 2px solid var(--accent); }
 
 /* The page over its details or the spec panel (PageSplit): the bar between them drags, and Hide folds what is under the page. */
 .books-split { display: flex; flex-direction: column; overflow: hidden; }
@@ -148,11 +148,11 @@ section.win.book-win .body { padding: 10px 12px; overflow: auto; }
 .books-split .split > .part.first { flex: none; }
 .books-split .split > .part.first.rest, .books-split .split > .part.second { flex: 1; }
 .books-split .split > .part.second { padding: 8px 4px; }
-.books-split .split-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 2px 4px; border-block: 1px solid var(--mantine-color-default-border); cursor: row-resize; touch-action: none; user-select: none; }
+.books-split .split-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 2px 4px; border-block: 1px solid var(--line); cursor: row-resize; touch-action: none; user-select: none; }
 .books-split .split-bar.folded { cursor: default; }
-.books-split .split-bar:focus-visible { outline: 2px solid var(--mantine-primary-color-filled); outline-offset: -2px; }
-.books-split .split-bar .grip { flex: 1; height: 4px; border-radius: 2px; background: var(--mantine-color-default-border); }
-.books-split .split-bar .btn { font: inherit; font-size: 12px; padding: 1px 8px; border: 0; border-radius: 4px; background: var(--mantine-color-default-hover); color: inherit; cursor: pointer; }
+.books-split .split-bar:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.books-split .split-bar .grip { flex: 1; height: 4px; border-radius: 2px; background: var(--line); }
+.books-split .split-bar .btn { font: inherit; font-size: 12px; padding: 1px 8px; border: 0; border-radius: 4px; background: var(--control-hover); color: inherit; cursor: pointer; }
 .book-details .mantine-Anchor-root[type="button"] { vertical-align: baseline; }
 
 /* A book tab's parts on the stage (the stage page, Tab kinds): each fills its part, and the table of contents its width. */

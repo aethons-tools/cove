@@ -31,5 +31,5 @@ export function unitStatus(status: string, lane = "", waits = false): Status | u
 // "The look"); a canceled unit is dim.
 export function statusColor(status: string, lane = "", waits = false): string {
   const s = unitStatus(status, lane, waits);
-  return s ? STATUS[s].color : "var(--sv-dim)";
+  return s ? STATUS[s].color : "var(--dim)";
 }

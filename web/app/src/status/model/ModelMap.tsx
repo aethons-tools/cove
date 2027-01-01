@@ -25,7 +25,7 @@ const activate = (f: () => void) => ({
   onKeyDown: (e: KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); f(); } },
 });
 
-// ModelMap is the status view's map as a white study model
+// ModelMap is the status view's map as a study model
 // (docs/superpowers/specs/2026-12-23-status-map-3d-design.md), drawn in SVG:
 // the scene (scene.ts) projected through a perspective camera (camera.ts) by
 // hand, with soft shadows and shaded balls for lighting. It draws only when
@@ -65,9 +65,9 @@ export function ModelMap(p: MapProps) {
       const f = faces(c, s);
       return (
         <g key={key}>
-          <polygon points={pts(P, f.z)} fill={shade(color, SIDE.z)} />
-          <polygon points={pts(P, f.x)} fill={shade(color, SIDE.x)} />
-          <polygon className="top" points={pts(P, f.top)} fill={color} />
+          <polygon points={pts(P, f.z)} style={{ fill: shade(color, SIDE.z) }} />
+          <polygon points={pts(P, f.x)} style={{ fill: shade(color, SIDE.x) }} />
+          <polygon className="top" points={pts(P, f.top)} style={{ fill: color }} />
           {extra}
         </g>
       );
@@ -78,18 +78,18 @@ export function ModelMap(p: MapProps) {
           <filter id="model-soft" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation={0.12 * blur} /></filter>
           <filter id="model-ao" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation={0.05 * blur} /></filter>
           {[...new Set(shown.map((q) => colorOf(q.marker)))].map((c) => (
-            <radialGradient key={c} id={`model-${c.slice(1)}`} cx="38%" cy="32%" r="70%">
-              <stop offset="0" stopColor={tint(c, 0.55)} /><stop offset="0.55" stopColor={c} /><stop offset="1" stopColor={shade(c, 0.72)} />
+            <radialGradient key={c} id={gradientId(c)} cx="38%" cy="32%" r="70%">
+              <stop offset="0" style={{ stopColor: tint(c, 0.55) }} /><stop offset="0.55" style={{ stopColor: c }} /><stop offset="1" style={{ stopColor: shade(c, 0.72) }} />
             </radialGradient>
           ))}
         </defs>
-        <rect width={size.w} height={size.h} fill={GROUND} onClick={() => { zoom.set(1); p.onGround(); }} />
+        <rect width={size.w} height={size.h} style={{ fill: GROUND }} onClick={() => { zoom.set(1); p.onGround(); }} />
         <g opacity={0.22} filter="url(#model-soft)">
           {scene.plinth && <polygon points={pts(P, faces(scene.plinth.center, scene.plinth.size).shadow)} />}
           {slabs.map((b) => <polygon key={b.id} points={pts(P, faces(b.center, b.size).shadow)} />)}
         </g>
         {scene.plinth && solid("plinth", scene.plinth.center, scene.plinth.size, WHITE)}
-        {scene.strips.map((l) => <line key={`${l.from}-${l.to}`} {...line(P, l.start, l.end)} stroke={shade(WHITE, 0.9)} strokeWidth={0.08 * blur} />)}
+        {scene.strips.map((l) => <line key={`${l.from}-${l.to}`} {...line(P, l.start, l.end)} style={{ stroke: shade(WHITE, 0.9) }} strokeWidth={0.08 * blur} />)}
         <g opacity={0.3} filter="url(#model-ao)">
           {slabs.map((b) => <polygon key={b.id} points={pts(P, faces(b.center, b.size).foot)} transform={`translate(0 ${0.02 * blur})`} />)}
         </g>
@@ -122,12 +122,11 @@ export function ModelMap(p: MapProps) {
 
 const done = (m: Marker) => m.kind === "ticket" && statusOf(m.t) === "done";
 
-// tint is colour hex lightened toward white by f.
-function tint(hex: string, f: number): string {
-  const n = parseInt(hex.slice(1), 16);
-  const c = (v: number) => Math.round(v + (255 - v) * f);
-  return `rgb(${c(n >> 16)},${c((n >> 8) & 255)},${c(n & 255)})`;
-}
+// tint is colour, a token's var() too, lightened toward white by f.
+const tint = (colour: string, f: number): string => `color-mix(in srgb, ${colour} ${Math.round((1 - f) * 100)}%, white)`;
+
+// gradientId is the id of the ball gradient in colour, a token's var().
+const gradientId = (colour: string) => `model-${colour.replace(/[^\w-]+/g, "")}`;
 
 const line = (P: Projector, a: Vec3, b: Vec3) => {
   const s = P(a), e = P(b);
@@ -144,7 +143,7 @@ function Printed({ P, label, selected }: { P: Projector; label: Label; selected:
   const m = [along.x - c.x, along.y - c.y, c.x - up.x, c.y - up.y, c.x, c.y].map((v) => v.toFixed(4)).join(" ");
   return (
     <text transform={`matrix(${m})`} fontSize={size} fontWeight={600} fontFamily="system-ui, sans-serif" textAnchor="middle"
-      dominantBaseline="central" fill={selected ? INK.selected : INK[label.tone]} pointerEvents="none">{label.name}</text>
+      dominantBaseline="central" style={{ fill: selected ? INK.selected : INK[label.tone] }} pointerEvents="none">{label.name}</text>
   );
 }
 
@@ -159,10 +158,10 @@ function Ball({ P, pin, r, highlight, onMarker }: { P: Projector; pin: Pin; r: n
   return (
     <g className="pin" data-district={pin.district} data-marker={id} aria-label={m.kind === "ticket" ? `${id} ${title}` : `${id} ${title} (blocker)`} {...activate(() => onMarker(m))}>
       <title>{`${id} · ${title}`}</title>
-      {highlight && <ellipse cx={g.x} cy={g.y} rx={r * 1.5 * g.scale} ry={r * 1.5 * g.scale * squash} fill="none" stroke="#5aa9ff" strokeWidth={r * 0.3 * g.scale} />}
+      {highlight && <ellipse cx={g.x} cy={g.y} rx={r * 1.5 * g.scale} ry={r * 1.5 * g.scale * squash} fill="none" style={{ stroke: "var(--focus)" }} strokeWidth={r * 0.3 * g.scale} />}
       {done(m)
-        ? <ellipse cx={g.x} cy={g.y} rx={r * 0.7 * g.scale} ry={r * 0.7 * g.scale * squash} fill={color} />
-        : <circle className={progress ? "pulse" : undefined} cx={c.x} cy={c.y} r={r * c.scale} fill={`url(#model-${color.slice(1)})`} />}
+        ? <ellipse cx={g.x} cy={g.y} rx={r * 0.7 * g.scale} ry={r * 0.7 * g.scale * squash} style={{ fill: color }} />
+        : <circle className={progress ? "pulse" : undefined} cx={c.x} cy={c.y} r={r * c.scale} fill={`url(#${gradientId(color)})`} />}
     </g>
   );
 }
