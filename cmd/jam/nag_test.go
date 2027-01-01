@@ -31,10 +31,11 @@ var nagInst = jam.Instance{
 
 // Nag and NotifyReclaimed append a squawk from the cove to its owner, stamped
 // with the project, through the log's normal append path (id, time and Seq
-// assigned like any squawk).
+// assigned like any squawk). The nag offers keep/release: the dm has only its
+// owner and the session.
 func TestIntercomNaggerAppendsSquawks(t *testing.T) {
 	lg := &recNotifier{}
-	n := intercomNagger{log: lg, roster: nil}
+	n := intercomNagger{log: lg}
 	ctx := context.Background()
 	if err := n.Nag(ctx, nagInst, 4*time.Hour+29*time.Second); err != nil {
 		t.Fatal(err)
@@ -46,7 +47,7 @@ func TestIntercomNaggerAppendsSquawks(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("posted %d notices, want 2: %+v", len(got), got)
 	}
-	if want := "Your personal session pers-1 (pair) has been idle for 4h. Reply to this message to pick it back up, or release it with: jam session release pers-1"; got[0].Body != want {
+	if want := `Your personal session pers-1 (pair) has been idle for 4h. Reply to this message to pick it back up, or release it with: jam session release pers-1. Reply "keep" to keep it, or "release" to end it.`; got[0].Body != want {
 		t.Fatalf("nag body = %q\nwant       %q", got[0].Body, want)
 	}
 	if want := "Reclaimed your personal session pers-1 (pair) after 3d 0h 30m without a reply."; got[1].Body != want {
@@ -59,7 +60,7 @@ func TestIntercomNaggerAppendsSquawks(t *testing.T) {
 func TestNagCarriesNagID(t *testing.T) {
 	lg := &recNotifier{}
 	at := time.Date(2026, 9, 27, 10, 0, 0, 0, time.UTC)
-	n := intercomNagger{log: lg, roster: nil, now: func() time.Time { return at }}
+	n := intercomNagger{log: lg, now: func() time.Time { return at }}
 	if err := n.Nag(context.Background(), nagInst, 5*time.Hour); err != nil {
 		t.Fatal(err)
 	}
@@ -69,56 +70,10 @@ func TestNagCarriesNagID(t *testing.T) {
 	}
 }
 
-// The nag offers keep/release only when a reply can prove the owner: the
-// project chats over discord and the owner is bound to their Discord user id,
-// or (unbound) their discord inbox is theirs alone.
-func TestNagOffersKeepReleaseOnlyForUniqueInbox(t *testing.T) {
-	const base = "Your personal session pers-1 (pair) has been idle for 5h. Reply to this message to pick it back up, or release it with: jam session release pers-1"
-	const hint = ` Reply "keep" to keep it, or "release" to end it.`
-	disc := func(addr, uid string) []jam.DeliveryProfile {
-		return []jam.DeliveryProfile{{Service: "discord", Address: addr, UserID: uid}}
-	}
-	for name, tc := range map[string]struct {
-		discord bool
-		people  []jam.Human
-		want    string
-	}{
-		"unique inbox":              {true, []jam.Human{{Name: "alice", Delivery: disc("inbox-A", "")}, {Name: "bob", Delivery: disc("inbox-B", "")}}, base + hint},
-		"shared inbox":              {true, []jam.Human{{Name: "alice", Delivery: disc("shared", "")}, {Name: "bob", Delivery: disc("shared", "")}}, base},
-		"no discord profile":        {true, []jam.Human{{Name: "alice"}}, base},
-		"not a discord project":     {false, []jam.Human{{Name: "alice", Delivery: disc("inbox-A", "")}}, base},
-		"not a member":              {true, nil, base},
-		"bound owner, shared inbox": {true, []jam.Human{{Name: "alice", Delivery: disc("shared", "111")}, {Name: "bob", Delivery: disc("shared", "")}}, base + hint},
-		"bound owner, own inbox":    {true, []jam.Human{{Name: "alice", Delivery: disc("inbox-A", "111")}}, base + hint},
-	} {
-		t.Run(name, func(t *testing.T) {
-			st := jam.NewMemStore()
-			mustCreateProject(t, st, "acme")
-			for _, h := range tc.people {
-				if err := jam.AddPerson(st, "acme", h); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if tc.discord {
-				if err := st.SetChatService("acme", "discord"); err != nil {
-					t.Fatal(err)
-				}
-			}
-			lg := &recNotifier{}
-			if err := (intercomNagger{log: lg, roster: st}).Nag(context.Background(), nagInst, 5*time.Hour); err != nil {
-				t.Fatal(err)
-			}
-			if got := lg.got[0].Body; got != tc.want {
-				t.Fatalf("nag body = %q\nwant       %q", got, tc.want)
-			}
-		})
-	}
-}
-
 // The keep/release confirmations are sent as the cove to its owner, like nags.
 func TestNaggerConfirmations(t *testing.T) {
 	lg := &recNotifier{}
-	n := intercomNagger{log: lg, roster: nil}
+	n := intercomNagger{log: lg}
 	ctx := context.Background()
 	if err := n.NotifyKept(ctx, nagInst, 4*time.Hour); err != nil {
 		t.Fatal(err)
@@ -165,7 +120,7 @@ func TestFormatIdle(t *testing.T) {
 // session (standing, ticket) gets no notice.
 func TestIntercomNaggerNotifyEnded(t *testing.T) {
 	lg := &recNotifier{}
-	n := intercomNagger{log: lg, roster: nil}
+	n := intercomNagger{log: lg}
 	if err := n.NotifyEnded(context.Background(), nagInst, "wrapped up"); err != nil {
 		t.Fatal(err)
 	}

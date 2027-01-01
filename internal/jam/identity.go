@@ -364,9 +364,8 @@ type DeliveryProfile struct {
 	Service string `json:"service"`
 	Address string `json:"address"`
 	// UserID binds the human to their account on the service: for "discord",
-	// the human's Discord user id (a snowflake). "" = unbound. A bound human's
-	// Discord replies are attributed by this id alone (see DiscordAuthorOf). At
-	// most one human per project may hold a given id.
+	// the human's Discord user id (a snowflake). "" = unbound. At most one
+	// human per project may hold a given id.
 	UserID string `json:"user_id,omitempty"`
 }
 

@@ -562,7 +562,7 @@ func (w *prWatcher) githubAuthor(ch jam.Channel, by codehost.GitHubUser) (ident.
 	if by.ID == 0 {
 		by = ghost
 	}
-	from, ok := w.dir.author(codehost.KindGitHub, ch, "", strconv.FormatInt(by.ID, 10), by.Login)
+	from, ok := w.dir.author(codehost.KindGitHub, ch, strconv.FormatInt(by.ID, 10), by.Login)
 	if !ok {
 		return "", fmt.Errorf("record the author %s", by.Login)
 	}

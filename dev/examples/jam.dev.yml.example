@@ -77,8 +77,6 @@ credentials:
     value: "<your-linear-api-token>"
   cove-collab-github-token:
     value: "<your-cove-collaborator-github-pat>"
-  discord-bot-token:
-    value: "<your-discord-bot-token>"
 
 # Subscription-OAuth account pool (dev). Runs coves as a pooled subscription
 # principal instead of the federated `anthropic-key` above. See

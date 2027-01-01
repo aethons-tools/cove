@@ -464,20 +464,41 @@ func TestValidateStorePostgres(t *testing.T) {
 	}
 }
 
-func TestValidateDiscord(t *testing.T) {
-	var c serveConfig
-	c.Runtime.Discord = &discordConfig{} // no bot-token-cred
-	if err := c.validateDiscord(); err == nil {
-		t.Fatal("expected error for missing bot-token-cred")
+// A set runtime.discord, in any of its old forms, is ignored with one warning
+// at start: it doesn't fail the config, isn't reported as an unknown key, and
+// warns nothing when unset.
+func TestIgnoredDiscordWarnsOnce(t *testing.T) {
+	for name, yml := range map[string]string{
+		"connection":       "runtime:\n  discord:\n    connection: discord-main\n",
+		"bot-token-cred":   "credentials:\n  discord-bot:\nruntime:\n  discord:\n    bot-token-cred: discord-bot\n",
+		"undemanded cred":  "runtime:\n  discord:\n    bot-token-cred: nope\n",
+		"inline bot-token": "runtime:\n  discord:\n    bot-token: { value: \"x\" }\n",
+		"empty block":      "runtime:\n  discord: {}\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg, err := parseServeConfig([]byte(yml))
+			if err != nil {
+				t.Fatalf("parse: %v", err)
+			}
+			if len(cfg.deprecated) != 0 {
+				t.Errorf("deprecated = %v, want none", cfg.deprecated)
+			}
+			var out strings.Builder
+			warnIgnoredServeKeys(&out, cfg, []byte(yml))
+			if got := out.String(); strings.Count(got, "\n") != 1 || !strings.HasPrefix(got, "jam: warning: ignoring runtime.discord:") {
+				t.Errorf("warnings = %q, want one for runtime.discord", got)
+			}
+		})
 	}
-	c.Credentials = map[string]credSpec{"discord-bot": {}}
-	c.Runtime.Discord = &discordConfig{BotTokenCred: "discord-bot"}
-	if err := c.validateDiscord(); err != nil {
-		t.Fatalf("valid discord: %v", err)
+	yml := "state-dir: /var/lib/jam\n"
+	cfg, err := parseServeConfig([]byte(yml))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
 	}
-	var empty serveConfig // Discord unset → no-op
-	if err := empty.validateDiscord(); err != nil {
-		t.Fatalf("unset discord must be a no-op: %v", err)
+	var out strings.Builder
+	warnIgnoredServeKeys(&out, cfg, []byte(yml))
+	if strings.Contains(out.String(), "discord") {
+		t.Errorf("warnings = %q, want none for an unset runtime.discord", out.String())
 	}
 }
 
@@ -738,61 +759,6 @@ func TestCredentialsFilePath_DefaultUnderXDG(t *testing.T) {
 	cfg.CredentialsFile = "/etc/jam/creds.yml"
 	if got := cfg.credentialsFilePath(); got != "/etc/jam/creds.yml" {
 		t.Fatalf("explicit path = %q", got)
-	}
-}
-
-func TestValidateDiscord_InlineBotTokenRejected(t *testing.T) {
-	cfg, err := parseServeConfig([]byte(`
-credentials:
-  discord-bot:
-runtime:
-  discord:
-    bot-token: { value: "x" }
-`))
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	if err := cfg.validateDiscord(); err == nil {
-		t.Fatal("want error for inline runtime.discord.bot-token, got nil")
-	}
-}
-
-func TestValidateDiscord_CredReferenceOK(t *testing.T) {
-	cfg, err := parseServeConfig([]byte(`
-credentials:
-  discord-bot:
-runtime:
-  discord:
-    bot-token-cred: discord-bot
-`))
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	if err := cfg.validateDiscord(); err != nil {
-		t.Fatalf("bot-token-cred reference should validate: %v", err)
-	}
-}
-
-func TestValidateDiscord_CredMustBeDemanded(t *testing.T) {
-	cfg, err := parseServeConfig([]byte(`
-runtime:
-  discord:
-    bot-token-cred: nope
-`))
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	if err := cfg.validateDiscord(); err == nil {
-		t.Fatal("want error: bot-token-cred names an undemanded credential")
-	}
-}
-
-func TestValidateDiscord_PoolCredNotAccepted(t *testing.T) {
-	cfg := serveConfig{}
-	cfg.Pool = &poolConfig{CredName: "anthropic-sub"}
-	cfg.Runtime.Discord = &discordConfig{BotTokenCred: "anthropic-sub"}
-	if err := cfg.validateDiscord(); err == nil {
-		t.Fatal("want error: the pool cred is not a demanded credentials: key")
 	}
 }
 
