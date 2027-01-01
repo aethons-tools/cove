@@ -134,6 +134,10 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 			if b.presence && presenceDue() {
 				sendPresence()
 			}
+			// p.Projects is the membership read when the stream opened: a
+			// membership change takes effect here only after a reconnect.
+			// That is fine: the event carries no data, and the API checks
+			// access again when the client fetches.
 			if slices.ContainsFunc(b.books, func(id string) bool {
 				proj, ok := h.d.Store.GetProject(id)
 				return ok && slices.Contains(p.Projects, proj.Name)
