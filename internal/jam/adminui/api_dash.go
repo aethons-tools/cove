@@ -146,7 +146,7 @@ func apiDash(api *http.ServeMux, src frameSource, msgs SquawkReader, da dashAPI,
 		d := Dashboard{
 			Stats: DashStats{Studios: s.Studios, Running: s.Running, Waiting: s.Waiting, SettingUp: s.SettingUp, Idled: s.Idled, Attention: s.Attention,
 				Projects: s.Projects, Agents: s.Agents, Users: s.Users, Specs: s.Specs},
-			Attention: attnRowsOf(inScope(items, "", "")), JamContext: jamContext(), JamNotes: operatorNotesOf(store.GetJamNotes()),
+			Attention: attnRowsOf(inScope(items, "", "")), JamNotes: operatorNotesOf(store.GetJamNotes()),
 			HasManagers: da.managers != nil, Managers: []ManagerRow{}, Coves: coveRows(newShortIDs(r.Context(), store), jam.CoveSummaries(store, da.sup), items),
 		}
 		if da.managers != nil {
@@ -181,6 +181,11 @@ func apiDash(api *http.ServeMux, src frameSource, msgs SquawkReader, da dashAPI,
 	})
 	api.HandleFunc("GET "+apiPrefix+"search", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, searchResultOf(search(r.Context(), store, msgs, r.URL.Query().Get("q"))))
+	})
+	// The Jam context card reads here, not from the dashboard: jam/context is
+	// a config path, served from the tab's branch, where its writes go.
+	api.HandleFunc("GET "+apiPrefix+"jam/context", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, jamContext())
 	})
 	api.HandleFunc("POST "+apiPrefix+"jam/context", func(w http.ResponseWriter, r *http.Request) {
 		var f ContextSave
