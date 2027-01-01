@@ -1,7 +1,7 @@
 import { ActionIcon, Menu, Tooltip, useMantineColorScheme, type MantineColorScheme } from "@mantine/core";
 import { useState } from "react";
 import { CheckIcon, ThemeAutoIcon, ThemeDarkIcon, ThemeLightIcon } from "../icons";
-import { ACCENTS, accentSwatch, saveAccent, savedAccent } from "./accent";
+import { ACCENTS, saveAccent, savedAccent } from "./accent";
 
 const SCHEMES: { id: MantineColorScheme; name: string }[] = [
   { id: "auto", name: "Auto" },
@@ -37,7 +37,7 @@ export function ThemeMenu() {
         <Menu.Label>Accent</Menu.Label>
         {ACCENTS.map((a) => (
           <Menu.Item key={a.id}
-            leftSection={<span aria-hidden style={{ display: "inline-block", width: 14, height: 14, borderRadius: 7, background: accentSwatch(a.id) }} />}
+            leftSection={<span aria-hidden data-accent={a.id} style={{ display: "inline-block", width: 14, height: 14, borderRadius: 7, background: "var(--accent)" }} />}
             rightSection={check(accent === a.id)}
             onClick={() => { saveAccent(a.id); setAccent(a.id); }}>
             {a.name}

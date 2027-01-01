@@ -55,7 +55,8 @@
 }
 
 /* The accents, by <html data-accent>; jam is the default, so a page without
-   the attribute (or with an unknown one) gets it too. */
+   the attribute (or with an unknown one) gets it too. An element with
+   data-accent takes that accent (the Theme menu's swatches). */
 
 :root {
   --accent-soft: light-dark(
@@ -65,19 +66,22 @@
 }
 
 :root,
-:root[data-accent="jam"] {
+:root[data-accent="jam"],
+[data-accent="jam"] {
   --accent: light-dark(#b5306a, #b5306a);
   --on-accent: light-dark(#ffffff, #ffffff);
   --accent-text: light-dark(#9f2a5d, #f08fb8);
 }
 
-:root[data-accent="indigo"] {
+:root[data-accent="indigo"],
+[data-accent="indigo"] {
   --accent: light-dark(#4f46e5, #5b57e6);
   --on-accent: light-dark(#ffffff, #ffffff);
   --accent-text: light-dark(#4338ca, #a5b4fc);
 }
 
-:root[data-accent="ink"] {
+:root[data-accent="ink"],
+[data-accent="ink"] {
   --accent: light-dark(#1f2328, #e6edf3);
   --on-accent: light-dark(#ffffff, #0d1117);
   --accent-text: light-dark(#1f2328, #e6edf3);
@@ -87,25 +91,29 @@
   );
 }
 
-:root[data-accent="green"] {
+:root[data-accent="green"],
+[data-accent="green"] {
   --accent: light-dark(#1f883d, #238636);
   --on-accent: light-dark(#ffffff, #ffffff);
   --accent-text: light-dark(#1a7f37, #3fb950);
 }
 
-:root[data-accent="ocean"] {
+:root[data-accent="ocean"],
+[data-accent="ocean"] {
   --accent: light-dark(#0969da, #1f6feb);
   --on-accent: light-dark(#ffffff, #ffffff);
   --accent-text: light-dark(#0969da, #4493f8);
 }
 
-:root[data-accent="petrol"] {
+:root[data-accent="petrol"],
+[data-accent="petrol"] {
   --accent: light-dark(#0e7c86, #13838d);
   --on-accent: light-dark(#ffffff, #ffffff);
   --accent-text: light-dark(#0b6e77, #4fd1d9);
 }
 
-:root[data-accent="tomato"] {
+:root[data-accent="tomato"],
+[data-accent="tomato"] {
   --accent: light-dark(#c4381c, #c94127);
   --on-accent: light-dark(#ffffff, #ffffff);
   --accent-text: light-dark(#b3321a, #ff8a6b);

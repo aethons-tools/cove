@@ -51,6 +51,10 @@ describe("tokens.css", () => {
 
   describe.each(ACCENTS.map((a) => a.id))("accent %s", (id) => {
     const accent = declarations(rule(`:root[data-accent="${id}"]`));
+
+    it("applies to an element with data-accent too (a swatch)", () => {
+      expect(declarations(rule(`[data-accent="${id}"]`))).toEqual(accent);
+    });
     const get = (name: string): Pair => {
       const v = accent.get(name);
       if (!v) throw new Error(`${id} has no ${name}`);

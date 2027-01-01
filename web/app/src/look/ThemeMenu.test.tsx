@@ -37,6 +37,10 @@ describe("the Theme menu", () => {
     expect(screen.getByRole("menuitem", { name: "Jam magenta" })).toSatisfy(checked);
     expect(screen.getAllByRole("menuitem")).toHaveLength(10);
     expect(screen.getAllByRole("menuitem").filter(checked)).toHaveLength(2);
+    // Each accent's swatch takes its accent's --accent from tokens.css.
+    const swatch = screen.getByRole("menuitem", { name: "Petrol" }).querySelector("[data-accent]");
+    expect(swatch).toHaveAttribute("data-accent", "petrol");
+    expect(swatch?.getAttribute("style")).toContain("background: var(--accent)");
 
     await user.click(screen.getByRole("menuitem", { name: "Dark" }));
     expect(document.documentElement).toHaveAttribute("data-mantine-color-scheme", "dark");
