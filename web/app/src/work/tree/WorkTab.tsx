@@ -41,13 +41,13 @@ export function useTreeProjects(): string[] | undefined {
   return scoping ? undefined : boot.projects.filter((p) => inScope(scope, p));
 }
 
-// WorkTab is the Work tab (/app/user/work, /app/user/work/<key>;
-// the architecture book's stage page, "Narrow screens"): the work tree of the member's projects in
-// scope, the work item pane of the unit the route names, and the books pane
-// of its project. Under (max-width: 900px) the unit alone shows, as the
-// tabs Item and Books, the drawer holding the tree (the architecture book's
-// stage page, Narrow screens); opening a unit shows Item, and a page from
-// its list of changes shows Books.
+// WorkTab is the Work tab (/app/user/work, /app/user/work/<key>; the
+// architecture book's stage page, "Narrow screens"): the work tree of the
+// member's projects in scope, the work item pane of the unit the route names,
+// and the books pane of its project. Under (max-width: 900px) the unit alone
+// shows, as the tabs Item and Books, the drawer holding the tree (the
+// architecture book's stage page, Narrow screens); opening a unit shows Item,
+// and a page from its list of changes shows Books.
 export default function WorkTab() {
   const { key = "" } = useParams();
   const { search } = useLocation();
@@ -130,10 +130,10 @@ function Frame({ narrow, children }: { narrow?: boolean; children: ReactNode }) 
   );
 }
 
-// BooksSide is the books pane (the architecture book's stage page, "The books part"): a
-// BookPane of the unit's project, in its spec's version while the spec is
-// open, at page when the item's list of changes picked one. Affected pages
-// only, on at first, limits its table of contents to the pages the spec
+// BooksSide is the books pane (the architecture book's stage page, "The books
+// part"): a BookPane of the unit's project, in its spec's version while the
+// spec is open, at page when the item's list of changes picked one. Affected
+// pages only, on at first, limits its table of contents to the pages the spec
 // changes, or with no open spec to the pages the unit names; the route keeps
 // ?books=all while it's off. pick counts the pages picked, so each pick
 // starts the pane at page. Hide (hide) folds it away, which the browser

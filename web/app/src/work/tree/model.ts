@@ -2,9 +2,9 @@ import type { WorkTreeRow } from "../../api/types";
 import { unitStatus } from "../../panes/look";
 import { MORNING, STATUS, type Status } from "../../status/statuses";
 
-// The Work tab's tree, as the client shapes it from GET api/work
-// (the architecture book's stage page, "The work tree"): searching, grouping, sorting, and
-// folding are the client's.
+// The Work tab's tree, as the client shapes it from GET api/work (the
+// architecture book's stage page, "The work tree"): searching, grouping,
+// sorting, and folding are the client's.
 
 export type Grouping = "state" | "project" | "none";
 export type Sorting = "priority" | "key" | "changed";

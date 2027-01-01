@@ -33,17 +33,17 @@ export const useWork = (key: string) => useQuery<WorkUnit, ApiError>({
 // window of its own, and Escape closes it only from inside it.
 export const InDock = createContext(false);
 
-// WorkItemPane is a unit of work (the architecture book's stage page, "The shared panes";
-// work-units.md, "The work item pane"): its header, then the item, with its
-// spec's list of changes calling onPage, its agents and its pull requests,
-// over a ConversationPane of its work log (with no log yet, a note saying
-// so), with a bar between them the person drags; log false leaves the work
-// log out (a stage work tab's log part shows it), its actions kept in the
-// header. In mode "dialog" it is the
-// status view's floating window (on the stage, its floating group), with Open in Work
-// and Close (onClose; so does Escape); given onOpen, Open in tab calls it in
-// place of Open in Work (the stage's floating work item). A unit the viewer
-// may not read is not found.
+// WorkItemPane is a unit of work (the architecture book's stage page, "The
+// shared panes"; work-units.md, "The work item pane"): its header, then the
+// item, with its spec's list of changes calling onPage, its agents and its
+// pull requests, over a ConversationPane of its work log (with no log yet, a
+// note saying so), with a bar between them the person drags; log false leaves
+// the work log out (a stage work tab's log part shows it), its actions kept
+// in the header. In mode "dialog" it is the status view's floating window (on
+// the stage, its floating group), with Open in Work and Close (onClose; so
+// does Escape); given onOpen, Open in tab calls it in place of Open in Work
+// (the stage's floating work item). A unit the viewer may not read is not
+// found.
 //
 // unitKey is the pane's key: React keeps the prop name key for itself.
 export function WorkItemPane({ unitKey, mode, onPage, onClose, onOpen, log = true }: {
