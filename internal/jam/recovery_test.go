@@ -370,6 +370,25 @@ func TestRestartRecoversAtOnce(t *testing.T) {
 	}
 }
 
+// Restart of a recovering session clears why it was held or deferred, so a
+// stale reason neither shows it held nor suppresses the next deferral's log.
+func TestRestartClearsHeldAndDeferred(t *testing.T) {
+	f := &fakeLauncher{liveness: LivenessAlive}
+	sup, store, clk := supTestKit(t, f)
+	raiseWorker(t, sup)
+	sup.patchInstance("w1", func(i *Instance) {
+		i.Phase = PhaseRecovering
+		i.Recovery = &Recovery{Since: *clk, Next: clk.Add(time.Hour), Held: "m1 is not in role dev's placement", Deferred: "restart would move the session"}
+	})
+	if err := sup.Restart(context.Background(), "w1"); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := store.GetInstance("w1")
+	if got.Recovery == nil || got.Recovery.Held != "" || got.Recovery.Deferred != "" || !got.Recovery.Next.Equal(*clk) {
+		t.Fatalf("after restart = %+v", got.Recovery)
+	}
+}
+
 // raceLauncher runs during a Raise whatever onRaise does (say, an operator's
 // End landing while a re-raise is in flight).
 type raceLauncher struct {
