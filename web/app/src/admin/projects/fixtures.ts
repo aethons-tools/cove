@@ -4,9 +4,9 @@ export const emptyContext: ContextPanel = { scope: "project", core: "", coreByte
   limits: { coreBudget: 4096, maxReadWhen: 160, maxLeaves: 20, maxLeafBytes: 65536, maxResources: 50 }, leafBytes: 0, deliveredBytes: 0 };
 
 export const project = (p: Partial<ProjectDetail> = {}): ProjectDetail => ({
-  name: "acme", inUseBy: "", renamable: true, chatService: "", chatServices: ["", "disc"],
-  members: [{ userId: "usr_1", name: "alice", handle: "ali", delivery: [{ service: "discord", address: "chan-1" }], deliverySpec: "discord:chan-1" }],
-  rooms: [{ name: "eng", connection: "disc", kind: "discord", ref: "123", postOnly: false }],
+  name: "acme", inUseBy: "", renamable: true, chatService: "", chatServices: [""],
+  members: [{ userId: "usr_1", name: "alice", handle: "ali", delivery: [], deliverySpec: "" }],
+  rooms: [{ name: "eng", connection: "", kind: "", ref: "", postOnly: false }],
   roles: 2, agents: 3, liveAgents: 1, escalation: [], defaultChain: { category: "", tiers: [], spec: "" },
   context: emptyContext, logConfigured: true, squawks: [], notes: { markdown: "", html: "" },
   acceptSessionsFrom: [], otherProjects: ["executive", "ops"], writers: [], reviewer: "", approvers: [], roleNames: ["coder", "editor"], keyPrefix: "", nextKey: "", ...p,

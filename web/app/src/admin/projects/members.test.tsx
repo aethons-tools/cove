@@ -31,27 +31,12 @@ describe("project members", () => {
     expect(await screen.findByText("No members.")).toBeInTheDocument();
     await user.click(screen.getByText("Add member", { selector: "summary" }));
     await user.type(screen.getByLabelText(/^User/), "alice");
-    await user.type(screen.getByLabelText(/^Delivery/), "discord:chan-1");
+    expect(screen.queryByLabelText(/^Delivery/)).toBeNull();
     await user.click(screen.getByRole("button", { name: "Add member" }));
-    await waitFor(() => expect(sent).toEqual({ user: "alice", delivery: "discord:chan-1", add: true }));
+    await waitFor(() => expect(sent).toEqual({ user: "alice" }));
     expect(await screen.findByRole("link", { name: "alice" })).toHaveAttribute("href", at + "/usr_1");
-  });
-
-  it("edits a member's delivery", async () => {
-    tree();
-    let sent: unknown;
-    server.use(
-      http.get("/app/admin/api/projects/acme", () => HttpResponse.json(project())),
-      http.post("/app/admin/api/projects/acme/members", async ({ request }) => { sent = await request.json(); return HttpResponse.json(project()); }),
-    );
-    const user = userEvent.setup();
-    renderAdmin(adminBoot, at);
-    await user.click(await screen.findByText("Edit"));
-    const box = screen.getByDisplayValue("discord:chan-1");
-    await user.clear(box);
-    await user.type(box, "discord:chan-2");
-    await user.click(screen.getByRole("button", { name: "Save alice" }));
-    await waitFor(() => expect(sent).toEqual({ user: "usr_1", delivery: "discord:chan-2", add: false }));
+    expect(screen.queryByRole("columnheader", { name: "Delivery" })).toBeNull();
+    expect(screen.queryByText("Edit")).toBeNull();
   });
 
   it("switches to Project not found when a write finds the project gone", async () => {
@@ -59,30 +44,15 @@ describe("project members", () => {
     let gets = 0;
     server.use(
       http.get("/app/admin/api/projects/acme", () => (++gets === 1 ? HttpResponse.json(project()) : HttpResponse.json({ error: "no such project", code: "not_found" }, { status: 404 }))),
+      http.get("/app/admin/suggest", () => HttpResponse.json([])),
       http.post("/app/admin/api/projects/acme/members", () => HttpResponse.json({ error: 'project "acme" not found', code: "not_found" }, { status: 404 })),
     );
     const user = userEvent.setup();
     renderAdmin(adminBoot, at);
-    await user.click(await screen.findByText("Edit"));
-    await user.click(screen.getByRole("button", { name: "Save alice" }));
-    expect(await screen.findByText("Project not found")).toBeInTheDocument();
-  });
-
-  it("refreshes a member's edit box when their delivery changes", async () => {
-    tree();
-    server.use(
-      http.get("/app/admin/api/projects/acme", () => HttpResponse.json(project())),
-      http.get("/app/admin/suggest", () => HttpResponse.json([])),
-      http.post("/app/admin/api/projects/acme/members", () => HttpResponse.json(project({ members: [{ ...project().members[0]!, deliverySpec: "discord:new", delivery: [{ service: "discord", address: "new" }] }] }))),
-    );
-    const user = userEvent.setup();
-    renderAdmin(adminBoot, at);
     await user.click(await screen.findByText("Add member", { selector: "summary" }));
-    await user.type(screen.getByLabelText(/^User/), "alice");
+    await user.type(screen.getByLabelText(/^User/), "bob");
     await user.click(screen.getByRole("button", { name: "Add member" }));
-    await screen.findByText("new");
-    await user.click(screen.getByText("Edit"));
-    expect(screen.getByDisplayValue("discord:new")).toBeInTheDocument();
+    expect(await screen.findByText("Project not found")).toBeInTheDocument();
   });
 
   it("removes a member after confirming", async () => {
