@@ -636,6 +636,36 @@ func TestTeardownIsIdempotent(t *testing.T) {
 	}
 }
 
+// removerLauncher is a fakeLauncher that can remove a studio by actor id.
+type removerLauncher struct {
+	*fakeLauncher
+	removed []string
+	err     error
+}
+
+func (r *removerLauncher) RemoveStudio(_ context.Context, actorID string) error {
+	r.removed = append(r.removed, actorID)
+	return r.err
+}
+
+// A teardown that finds no instance still removes any studio container
+// carrying the id (StudioRemover), and fails while that removal does, so a
+// container that outlived its record is not left running (COV-1305).
+func TestTeardownWithoutRecordRemovesStudio(t *testing.T) {
+	rl := &removerLauncher{fakeLauncher: &fakeLauncher{}}
+	sup, _, _ := supTestKit(t, rl)
+	if err := sup.Teardown(context.Background(), "w1"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(rl.removed, []string{"w1"}) || len(rl.tornDown) != 0 {
+		t.Fatalf("removed=%v tornDown=%v; want only RemoveStudio(w1)", rl.removed, rl.tornDown)
+	}
+	rl.err = errors.New("manager m1: docker down")
+	if err := sup.Teardown(context.Background(), "w1"); err == nil {
+		t.Fatal("want the removal's error")
+	}
+}
+
 // Teardown keeps the ended session's record, gone, as it removes its
 // instance: the rail's lookup and the session view read it (COV-446).
 func TestTeardownKeepsEndedSession(t *testing.T) {

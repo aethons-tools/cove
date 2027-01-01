@@ -199,6 +199,25 @@ func TestPurgeStateFailsWithManagerUnavailable(t *testing.T) {
 	}
 }
 
+// RemoveStudio tears the actor's studio down by its name on each available
+// manager that holds its state, and on no other (COV-1305).
+func TestRemoveStudioTearsDownOnOwners(t *testing.T) {
+	r := newRouter()
+	owner, other, away := newFake("m0"), newFake("m1"), newFake("m2")
+	owner.owners, other.owners, away.owners = []string{"w1"}, []string{"w2"}, []string{"w1"}
+	mustAdd(t, r, owner, other, away)
+	away.avail.Store(false)
+	if err := r.RemoveStudio(context.Background(), "w1"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(owner.get(&owner.tornDown), []string{"w1"}) || len(other.get(&other.tornDown)) != 0 || len(away.get(&away.tornDown)) != 0 {
+		t.Fatalf("owner=%v other=%v away=%v", owner.get(&owner.tornDown), other.get(&other.tornDown), away.get(&away.tornDown))
+	}
+	if got, want := owner.lastTeardown().Location, "jam-studio.m0.w1"; got != want {
+		t.Fatalf("location = %q, want %q", got, want)
+	}
+}
+
 func TestNewNilLoggerDiscards(t *testing.T) {
 	r := New(nil)
 	if err := r.Teardown(context.Background(), jam.Instance{ActorID: "i1", Manager: "gone"}); err != nil {

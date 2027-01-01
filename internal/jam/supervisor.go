@@ -207,6 +207,15 @@ type StateKeeper interface {
 	StateOwners(ctx context.Context) ([]string, error)
 }
 
+// StudioRemover is the optional launcher surface that removes actorID's
+// studio container by the actor id alone, wherever it runs, for a teardown
+// that finds no instance record: a container that outlived its record would
+// otherwise keep running unowned, holding its state. An absent container is
+// not an error.
+type StudioRemover interface {
+	RemoveStudio(ctx context.Context, actorID string) error
+}
+
 // StandingResetter resets a declared standing session — tears its cove down
 // and deletes its state, the declaration kept — serialized with the standing
 // reconciler so it can't re-raise the session on the old state mid-reset.
@@ -2171,10 +2180,16 @@ func (s *Supervisor) Resume(ctx context.Context, actorID string) error {
 // session: EndedSessionStore). Revoke-before-deregister so a
 // failed revoke leaves the Instance in place and the whole teardown is
 // retryable — a dangling identity is never left behind silently. Idempotent —
-// an absent instance, or an already-revoked identity, is a no-op.
+// an already-revoked identity is a no-op, and an absent instance only has any
+// studio container still carrying its id removed (StudioRemover).
 func (s *Supervisor) Teardown(ctx context.Context, actorID string) error {
 	inst, ok := s.store.GetInstance(actorID)
 	if !ok {
+		if sr, ok := s.launcher.(StudioRemover); ok {
+			if err := sr.RemoveStudio(ctx, actorID); err != nil {
+				return fmt.Errorf("teardown unrecorded studio: %w", err)
+			}
+		}
 		return nil
 	}
 	if s.sink != nil {
