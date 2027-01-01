@@ -139,9 +139,6 @@ func suggestKinds(store jam.Store, credNames func(context.Context) []string) map
 			}
 			return out
 		},
-		"services": func(context.Context, string) []string {
-			return slices.Clone(jam.ChatKinds)
-		},
 	}
 }
 

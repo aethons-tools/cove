@@ -97,7 +97,7 @@ func TestListTargets(t *testing.T) {
 	if err := s.PutRole("acme", Role{Name: "impl", Scope: Scope{Addressing: []string{"human:*"}}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := PutRoom(s, "acme", RoomBody{Name: "eng", Ref: "R"}); err != nil {
+	if _, _, err := AddRoom(s, "acme", "eng"); err != nil {
 		t.Fatal(err)
 	}
 	a := Actor{ID: "a", Grants: []Grant{{Project: "acme", Role: "impl"}}}

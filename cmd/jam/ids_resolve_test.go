@@ -88,7 +88,7 @@ func (f *shortIDJam) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusCreated)
 		reply(acc)
 	case p == "GET /admin/projects/acme/rooms":
-		reply([]jam.RoomView{{ID: "rom_full1", Name: "general", Connection: "discord", Ref: "c1"}})
+		reply([]jam.RoomView{{ID: "rom_full1", Name: "general"}})
 	case p == "GET /admin/connections":
 		reply([]jam.Connection{{ID: "con_full1", Kind: "discord", Name: "discord"}})
 	default:
@@ -168,7 +168,7 @@ func TestShortIDResolution(t *testing.T) {
 	})
 	t.Run("room list", func(t *testing.T) {
 		out, _ := exec(0, "room", "list", "acme")
-		if out != "room\tgeneral\trom_aa0001\tdiscord\tref=c1\n" {
+		if out != "room\tgeneral\trom_aa0001\n" {
 			t.Errorf("room list = %q", out)
 		}
 	})

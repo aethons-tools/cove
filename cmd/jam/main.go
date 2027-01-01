@@ -138,7 +138,7 @@ func runWith(argv []string, getenv func(string) string, stdout, stderr io.Writer
 			{Name: "model-spec", Brief: "show model-specs — how a cove runs its agent: harness, version, principal, model, policy (list|show) via the admin API", Run: cmdModelSpec},
 			{Name: "assistant-spec", Brief: "show assistant specs — the session assistant a model-spec names: model, provider, duties (list|show) via the admin API", Run: cmdAssistantSpec},
 			{Name: "role", Brief: "list and inspect roles (list|inspect|images) via the admin API", Run: cmdRole},
-			{Name: "project", Brief: "list projects (list), or show a project's members (member list), escalation policy (escalation list), or chat service (chat-service show) via the admin API", Run: cmdProject},
+			{Name: "project", Brief: "list projects (list), or show a project's members (member list) or escalation policy (escalation list) via the admin API", Run: cmdProject},
 			{Name: "user", Brief: "manage users — the people agents talk to (list|show|oidc) via the admin API", Run: cmdUser},
 			{Name: "account", Brief: "manage users' accounts on connected services (list|add|link|unlink) via the admin API", Run: cmdAccount},
 			{Name: "room", Brief: "list a project's rooms — named channels on a Discord channel (list) via the admin API", Run: cmdRoom},
@@ -583,17 +583,15 @@ func cmdRole(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// cmdProject lists projects, and shows a project's members, escalation policy
-// and chat service via the admin API. Member subcommands nest under "member"
+// cmdProject lists projects, and shows a project's members and escalation
+// policy via the admin API. Member subcommands nest under "member"
 // (cmdProjectMember): `project member list`. (A project's channels
 // are rooms: cmdRoom.)
 // Escalation subcommands nest under "escalation" and are handled by
-// cmdProjectEscalation: `project escalation list`. Chat-service
-// subcommands nest under "chat-service" and are handled by
-// cmdProjectChatService: `project chat-service show`.
+// cmdProjectEscalation: `project escalation list`.
 func cmdProject(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "jam project: expected list, member list, escalation list, or chat-service show (a project's channels are rooms: jam room)")
+		fmt.Fprintln(stderr, "jam project: expected list, member list or escalation list (a project's channels are rooms: jam room)")
 		return 2
 	}
 	switch args[0] {
@@ -601,12 +599,10 @@ func cmdProject(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 		return cmdProjectLifecycle(args[0], args[1:], stdout, stderr)
 	case "escalation":
 		return cmdProjectEscalation(args[1:], stdout, stderr)
-	case "chat-service":
-		return cmdProjectChatService(args[1:], stdout, stderr)
 	case "member":
 		return cmdProjectMember(args[1:], g, stdout, stderr)
 	}
-	fmt.Fprintf(stderr, "jam project: unknown subcommand %q (want list|member|escalation|chat-service)\n", args[0])
+	fmt.Fprintf(stderr, "jam project: unknown subcommand %q (want list|member|escalation)\n", args[0])
 	return 2
 }
 
@@ -697,55 +693,6 @@ func cmdProjectLifecycle(sub string, rest []string, stdout, stderr io.Writer) in
 	return 0
 }
 
-// cmdProjectChatService manages a project's chat service (the service backing
-// its humans' DMs) via the admin API: `project chat-service show`.
-func cmdProjectChatService(args []string, stdout, stderr io.Writer) int {
-	if len(args) < 1 {
-		fmt.Fprintln(stderr, "jam project chat-service: expected show")
-		return 2
-	}
-	sub, rest := args[0], args[1:]
-	fs := flag.NewFlagSet("project chat-service "+sub, flag.ContinueOnError)
-	app := fs.String("app", defaultApp, "settings/token profile")
-	adminURLFlag := fs.String("admin-url", "", "Jam admin API URL")
-	token := fs.String("token", adminTokenEnv(stderr), "operator token (env: JAM_ADMIN_TOKEN)")
-	project := fs.String("project", "", "project name")
-	pos, code, ok := cli.ParseFlags(fs, rest, stdout, stderr)
-	if !ok {
-		return code
-	}
-	if len(pos) != 0 {
-		fmt.Fprintln(stderr, "jam project chat-service: unexpected arguments")
-		return 2
-	}
-	if err := validateApp(*app); err != nil {
-		fmt.Fprintln(stderr, "jam project chat-service:", err)
-		return 2
-	}
-	adminURL := firstNonEmpty(*adminURLFlag, loadSettings(*app).AdminURL, defaultAdminURL)
-	c := adminclient.New(adminURL, resolveToken(*app, *token, stderr))
-	switch sub {
-	case "show":
-		if *project == "" {
-			fmt.Fprintln(stderr, "jam project chat-service show: expected --project")
-			return 2
-		}
-		svc, err := c.GetChatService(*project)
-		if err != nil {
-			fmt.Fprintln(stderr, "jam:", err)
-			return 1
-		}
-		if svc == "" {
-			svc = "(none)"
-		}
-		fmt.Fprintln(stdout, svc)
-	default:
-		fmt.Fprintln(stderr, "jam project chat-service: unknown subcommand", sub)
-		return 2
-	}
-	return 0
-}
-
 // upgradeCol is a studio's pending upgrade column for `studio list` ("" when none is pending).
 func upgradeCol(state string) string {
 	if state == "" {
@@ -763,8 +710,8 @@ func managerCol(m string) string {
 	return "\tmanager=" + m
 }
 
-// multiFlag collects repeatable string flag values (e.g. --delivery
-// service:address, repeatable).
+// multiFlag collects repeatable string flag values (e.g. inspect's
+// --section).
 type multiFlag []string
 
 func (m *multiFlag) String() string { return strings.Join(*m, ",") }
@@ -2256,9 +2203,6 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// Sessions follow their tickets' channels (intercom slice 2a).
 	ic := jam.NewIntercom(st, nil, chlog, nil, log)
 	sup.SetSessionChannels(ic)
-	for _, b := range jam.RoomBindingsIgnored(st) {
-		log.Warn("room binding ignored: a room binds only a discord channel", "binding", b)
-	}
 	// The units of work (work-unit-stream.md): each append publishes a unit
 	// signal, which the Requisitioners and the app's live refresh take;
 	// their work logs are kept in step with them. Jam's own operations

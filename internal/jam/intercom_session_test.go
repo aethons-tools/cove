@@ -101,15 +101,14 @@ func TestIntercomReconcileArchivesSessionChannels(t *testing.T) {
 	}
 }
 
-// A room bound to the same issue as a unit's log gives the log the issue's
-// replies (the room only posts to it from then on, keeping its history),
-// both for a log that already exists and for one made now.
+// A room an older Jam bound to the same issue as a unit's log gives the log
+// the issue's replies and gives up its bindings (a room binds nothing),
+// keeping its history, both for a log that already exists and for one made
+// now.
 func TestIntercomLogTakesARoomsIssueBinding(t *testing.T) {
 	f := newICFixture(t)
 	bind := Binding{ConnectionID: f.tracker.ID, Ref: "ACME-7", Mode: BindBoth}
-	if err := f.store.SetChannelBindings(f.room.ID, []Binding{bind}); err != nil {
-		t.Fatal(err)
-	}
+	bindStoredRoom(f.store, f.room.ID, bind)
 	if err := f.ic.SetUp(f.ticket); err != nil {
 		t.Fatal(err)
 	}
@@ -117,8 +116,8 @@ func TestIntercomLogTakesARoomsIssueBinding(t *testing.T) {
 	if holder, ok := f.store.ChannelByBinding(f.tracker.ID, "ACME-7"); !ok || holder.ID != log.ID {
 		t.Fatalf("the issue's replies go to %+v, want the log %s", holder, log.ID)
 	}
-	if room, _ := f.store.GetChannel(f.room.ID); !slices.Equal(room.Bindings, []Binding{{ConnectionID: f.tracker.ID, Ref: "ACME-7", Mode: BindEgress}}) {
-		t.Fatalf("room bindings = %+v, want post-only", room.Bindings)
+	if room, _ := f.store.GetChannel(f.room.ID); len(room.Bindings) != 0 {
+		t.Fatalf("room bindings = %+v, want none", room.Bindings)
 	}
 
 	// A log an older Jam left unbound takes the binding at serve start.
@@ -127,9 +126,7 @@ func TestIntercomLogTakesARoomsIssueBinding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := g.store.SetChannelBindings(g.room.ID, []Binding{{ConnectionID: g.tracker.ID, Ref: "ACME-9", Mode: BindBoth}}); err != nil {
-		t.Fatal(err)
-	}
+	bindStoredRoom(g.store, g.room.ID, Binding{ConnectionID: g.tracker.ID, Ref: "ACME-9", Mode: BindBoth})
 	if _, err := g.ic.PostTrusted(g.room, intercom.Squawk{From: g.bob.ID, Body: "room history"}); err != nil {
 		t.Fatal(err)
 	}

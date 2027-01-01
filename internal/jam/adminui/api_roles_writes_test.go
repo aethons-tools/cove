@@ -106,11 +106,7 @@ func requestFixture(t *testing.T) (jam.Store, *promptLauncher, *grantingAlloc, h
 	if err := store.PutRole("acme", jam.Role{Name: "pair"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := jam.AddPerson(store, "acme", jam.Human{Name: "alice", Handle: "@alice", Login: "auth0|alice",
-		Delivery: []jam.DeliveryProfile{{Service: "discord", Address: "111"}}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.SetChatService("acme", "discord"); err != nil {
+	if err := jam.AddPerson(store, "acme", jam.Human{Name: "alice", Handle: "@alice", Login: "auth0|alice"}); err != nil {
 		t.Fatal(err)
 	}
 	l := &promptLauncher{}

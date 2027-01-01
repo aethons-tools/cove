@@ -7,14 +7,11 @@ import (
 	"github.com/aethons-tools/cove/internal/jam"
 )
 
-// memberRow is a project member: their user, their tracker handle,
-// and their delivery here in the edit form's line syntax.
+// memberRow is a project member: their user and their tracker handle.
 type memberRow struct {
-	UserID       ident.ID
-	Name         string
-	Handle       string
-	Delivery     []jam.DeliveryProfile
-	DeliverySpec string
+	UserID ident.ID
+	Name   string
+	Handle string
 }
 
 // targetView is one escalation target; Unknown marks one that names nobody on
@@ -80,42 +77,19 @@ func splitSpecLines(s string) []string {
 	return out
 }
 
-// deliveryFromSpec parses a member's delivery lines (service:address; a
-// Discord user id is an account, bound on the user's page).
-func deliveryFromSpec(spec string) ([]jam.DeliveryProfile, error) {
-	var out []jam.DeliveryProfile
-	for _, l := range splitSpecLines(spec) {
-		p, err := jam.ParseDeliverySpec(l)
-		if err != nil {
-			return nil, badRequest("delivery " + `"` + l + `": ` + err.Error())
-		}
-		if p.UserID != "" {
-			return nil, badRequest("delivery " + `"` + l + `": a Discord user id is an account — add it on the user's page`)
-		}
-		out = append(out, p)
+// putMember adds user to project's members (a no-op for a member). A
+// delivery (the edit form's lines) is refused: Jam delivers a member's
+// messages in the app and by push.
+func putMember(store jam.Store, project, user, deliverySpec string) error {
+	if len(splitSpecLines(deliverySpec)) > 0 {
+		return badRequest("delivery: Jam no longer delivers outside the app but by push; leave it empty")
 	}
-	return out, nil
-}
-
-// putMember adds or updates a member of project with delivery (the edit
-// form's lines). add is "Add member": for someone already a member, an empty
-// delivery keeps theirs (the per-member edit replaces it).
-func putMember(store jam.Store, project, user, deliverySpec string, add bool) error {
 	uid, err := jam.ResolveRegistryRef(store, ident.User, strings.TrimSpace(user))
 	if err != nil {
 		return registryErr(err)
 	}
-	delivery, err := deliveryFromSpec(deliverySpec)
-	if err != nil {
-		return err
-	}
 	p, _ := store.GetProject(project)
-	if add && delivery == nil {
-		if ms, ok := store.GetMembership(p.ID, uid); ok {
-			delivery = ms.Delivery
-		}
-	}
-	return registryErr(store.PutMembership(jam.Membership{ProjectID: p.ID, UserID: uid, Delivery: delivery}))
+	return registryErr(store.AddMember(p.ID, uid))
 }
 
 // removeMember removes user (a name or id) from project.
@@ -128,13 +102,16 @@ func removeMember(store jam.Store, project, user string) error {
 	return registryErr(store.RemoveMember(p.ID, uid))
 }
 
-// putRoom adds or rebinds a room of project.
+// putRoom adds a room to project. A connection or ref is refused: a room
+// lives only in Jam.
 func putRoom(store jam.Store, project, name, connection, ref string) error {
-	b := jam.RoomBody{Name: strings.TrimSpace(name), Connection: strings.TrimSpace(connection), Ref: strings.TrimSpace(ref)}
-	if b.Name == "" || b.Connection == "" || b.Ref == "" {
-		return badRequest("room name, connection and ref are required")
+	if strings.TrimSpace(connection) != "" || strings.TrimSpace(ref) != "" {
+		return badRequest("a room binds nothing; it lives only in Jam: give only its name")
 	}
-	_, _, err := jam.PutRoom(store, project, b)
+	if name = strings.TrimSpace(name); name == "" {
+		return badRequest("room name is required")
+	}
+	_, _, err := jam.AddRoom(store, project, name)
 	return registryErr(err)
 }
 

@@ -58,7 +58,7 @@ func adoptJam(t *testing.T) (*MemStore, KitFetcher) {
 	must(t, err)
 	alice, err := st.CreateUser(User{ID: ident.New(ident.User), Name: "alice", Status: StatusLive})
 	must(t, err)
-	conn, err := st.CreateConnection(Connection{ID: ident.New(ident.Connection), Kind: "discord", Name: "nea-discord", CredName: "discord-bot", Status: StatusLive})
+	_, err = st.CreateConnection(Connection{ID: ident.New(ident.Connection), Kind: "gitlab", Name: "nea-gitlab", CredName: "gitlab-pat", Status: StatusLive})
 	must(t, err)
 
 	// A kit directory: a Dockerfile, a .dockerignore, an executable script
@@ -82,19 +82,13 @@ func adoptJam(t *testing.T) (*MemStore, KitFetcher) {
 
 	must(t, st.CreateProject("Conduit"))
 	p, _ := st.GetProject("Conduit")
-	st.mu.Lock()
-	p.ChatService = string(conn.ID)
-	st.applyPutProject(p)
-	st.mu.Unlock()
 	must(t, st.SetEscalationPolicy("Conduit", "", []EscalationTier{
 		{Targets: []string{"user:" + string(bob.ID)}, Timeout: 90 * time.Minute},
 		{Targets: []string{"user:" + string(alice.ID), "human:ops"}, Timeout: 24 * time.Hour}}))
 	must(t, st.SetEscalationPolicy("Conduit", "infra", []EscalationTier{{Targets: []string{"user:" + string(alice.ID)}, Timeout: 30 * time.Second}}))
-	must(t, st.PutMembership(Membership{ProjectID: p.ID, UserID: bob.ID, Delivery: []DeliveryProfile{
-		{Service: "discord", Address: "bob#1", UserID: "123456789012345678"}, {Service: "email", Address: "bob@nea.example"}}}))
+	must(t, st.PutMembership(Membership{ProjectID: p.ID, UserID: bob.ID}))
 	must(t, st.PutMembership(Membership{ProjectID: p.ID, UserID: alice.ID}))
-	_, err = st.CreateChannel(Channel{ID: ident.New(ident.Channel), ProjectID: p.ID, Kind: SourceRoom, Key: "ops", Label: "Ops Room", Status: StatusLive,
-		Bindings: []Binding{{ConnectionID: conn.ID, Ref: "111", Mode: BindBoth}, {ConnectionID: conn.ID, Ref: "222", Mode: BindEgress}}})
+	_, err = st.CreateChannel(Channel{ID: ident.New(ident.Channel), ProjectID: p.ID, Kind: SourceRoom, Key: "ops", Label: "Ops Room", Status: StatusLive})
 	must(t, err)
 	_, err = st.CreateChannel(Channel{ID: ident.New(ident.Channel), ProjectID: p.ID, Kind: SourceRoom, Key: "dev", Label: "dev", Status: StatusLive})
 	must(t, err)
@@ -460,7 +454,7 @@ func TestConfigFileRenderRoundTrips(t *testing.T) {
 			return ParseUserFile("users/u.yml", "u", f["users/u.yml"])
 		}},
 		{"connection", func(s string) configFile {
-			return ConnectionFile{Kind: ConfigKindConnection, Version: 1, Name: "c", Service: "discord", Cred: s}
+			return ConnectionFile{Kind: ConfigKindConnection, Version: 1, Name: "c", Service: "github", Cred: s}
 		}, func(f map[string][]byte) (configFile, error) {
 			return ParseConnectionFile("connections/c.yml", "c", f["connections/c.yml"])
 		}},

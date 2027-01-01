@@ -63,14 +63,14 @@ func TestUserCheckedWritesRefusedWhileOwningPersonalSession(t *testing.T) {
 
 func TestAdminAccountLinkToRemovedUserWritesNothing(t *testing.T) {
 	h, store := newTestAdmin(t)
-	if _, err := store.CreateConnection(Connection{Kind: "discord", Name: "discord"}); err != nil {
+	if _, err := store.CreateConnection(Connection{Kind: "github", Name: "github"}); err != nil {
 		t.Fatal(err)
 	}
 	u, _ := store.CreateUser(User{Name: "gone"})
 	if err := store.RemoveUser(u.ID); err != nil {
 		t.Fatal(err)
 	}
-	if rec := doJSON(t, h, "POST", "/admin/accounts", AccountBody{Connection: "discord", ServiceUID: "9", User: string(u.ID)}); rec.Code != http.StatusConflict {
+	if rec := doJSON(t, h, "POST", "/admin/accounts", AccountBody{Connection: "github", ServiceUID: "9", User: string(u.ID)}); rec.Code != http.StatusConflict {
 		t.Fatalf("link to a removed user = %d, want 409", rec.Code)
 	}
 	var accs []AccountView
@@ -90,7 +90,7 @@ func TestAdminProjectMembersList(t *testing.T) {
 	}
 	var members []MemberView
 	getJSON(t, h, "/admin/projects/acme/members", &members)
-	if len(members) != 1 || members[0].User != "alice" || len(members[0].Delivery) != 1 {
+	if len(members) != 1 || members[0].User != "alice" {
 		t.Fatalf("members = %+v", members)
 	}
 	// The surfaces see the member.
@@ -107,7 +107,7 @@ func TestAdminProjectMembersList(t *testing.T) {
 
 func TestAdminAccounts(t *testing.T) {
 	h, store := newTestAdmin(t)
-	if _, err := store.CreateConnection(Connection{Kind: "discord", Name: "discord"}); err != nil {
+	if _, err := store.CreateConnection(Connection{Kind: "github", Name: "github"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, n := range []string{"alice", "bob"} {
@@ -118,21 +118,21 @@ func TestAdminAccounts(t *testing.T) {
 
 	var conns []Connection
 	getJSON(t, h, "/admin/connections", &conns)
-	if len(conns) != 1 || conns[0].Name != "discord" {
+	if len(conns) != 1 || conns[0].Name != "github" {
 		t.Fatalf("connections = %+v", conns)
 	}
 
-	rec := doJSON(t, h, "POST", "/admin/accounts", AccountBody{Connection: "discord", ServiceUID: "111", User: "alice"})
+	rec := doJSON(t, h, "POST", "/admin/accounts", AccountBody{Connection: "github", ServiceUID: "111", User: "alice"})
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("POST account = %d %s", rec.Code, rec.Body.String())
 	}
 	var acc AccountView
 	decodeBody(t, rec, &acc)
-	if acc.ID.Kind() != ident.Account || acc.User != "alice" || acc.Connection != "discord" {
+	if acc.ID.Kind() != ident.Account || acc.User != "alice" || acc.Connection != "github" {
 		t.Fatalf("account = %+v", acc)
 	}
 	var list []AccountView
-	getJSON(t, h, "/admin/accounts?connection=discord", &list)
+	getJSON(t, h, "/admin/accounts?connection=github", &list)
 	if len(list) != 1 || list[0].ServiceUID != "111" {
 		t.Fatalf("accounts = %+v", list)
 	}
@@ -186,41 +186,73 @@ func decodeBody(t *testing.T, rec *httptest.ResponseRecorder, out any) {
 
 func TestAdminConnectionsListAndInUse(t *testing.T) {
 	h, store := newTestAdmin(t)
-	c, err := store.CreateConnection(Connection{Kind: "discord", Name: "discord-main", CredName: "bot-tok"})
+	c, err := store.CreateConnection(Connection{Kind: "github", Name: "github-main", CredName: "gh-tok"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	var conns []Connection
 	getJSON(t, h, "/admin/connections", &conns)
-	if len(conns) != 1 || conns[0].ID != c.ID || conns[0].CredName != "bot-tok" {
+	if len(conns) != 1 || conns[0].ID != c.ID || conns[0].CredName != "gh-tok" {
 		t.Fatalf("connections = %+v", conns)
 	}
 	for name, bad := range map[string]Connection{
-		"duplicate":    {Kind: "discord", Name: "discord-main"},
+		"duplicate":    {Kind: "github", Name: "github-main"},
 		"unknown kind": {Kind: "slack", Name: "s"},
+		"discord":      {Kind: DiscordKind, Name: "discord"},
 		"bad name":     {Kind: "linear", Name: "a b"},
 	} {
 		if _, err := store.CreateConnection(bad); err == nil {
 			t.Errorf("%s: CreateConnection accepted it", name)
 		}
 	}
-	mustCreateProject(t, store, "acme")
-	if err := store.SetChatService("acme", "discord-main"); err != nil {
-		t.Fatalf("chat service by connection name = %v", err)
-	}
-	var cs ChatServiceView
-	getJSON(t, h, "/admin/projects/acme/chat-service", &cs)
-	if cs.Service != "discord-main" {
-		t.Fatalf("chat service view = %+v", cs)
-	}
-	if err := store.RemoveConnection(c.ID); !errors.Is(err, ErrConnectionInUse) {
-		t.Fatalf("remove a chat service's connection = %v, want ErrConnectionInUse", err)
-	}
-	if err := store.SetChatService("acme", ""); err != nil {
+	a, err := store.UpsertAccount(Account{ConnectionID: c.ID, Handle: "alice"})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.RemoveConnection(c.ID); err != nil {
-		t.Fatalf("remove = %v", err)
+	if err := store.RemoveConnection(c.ID); !errors.Is(err, ErrConnectionInUse) {
+		t.Fatalf("remove a connection with accounts = %v, want ErrConnectionInUse", err)
+	}
+	if _, ok := store.GetAccount(a.ID); !ok {
+		t.Fatal("the account went")
+	}
+}
+
+// The admin plane neither reads nor writes an account on a discord
+// connection an older Jam stored.
+func TestAdminDiscordAccountsHidden(t *testing.T) {
+	h, store := newTestAdmin(t)
+	uid := ident.New(ident.User)
+	c := Connection{ID: ident.New(ident.Connection), Kind: DiscordKind, Name: "discord", Status: StatusLive}
+	acc := Account{ID: ident.New(ident.Account), ConnectionID: c.ID, ServiceUID: "111", UserID: uid, Status: StatusLive}
+	if err := store.ImportConfig(ConfigSnapshot{Version: ConfigSnapshotVersion, Users: []User{{ID: uid, Name: "alice", Status: StatusLive}},
+		Connections: []Connection{c}, Accounts: []Account{acc}}); err != nil {
+		t.Fatal(err)
+	}
+	var list []AccountView
+	getJSON(t, h, "/admin/accounts", &list)
+	if len(list) != 0 {
+		t.Fatalf("accounts = %+v, want none", list)
+	}
+	var alice UserView
+	getJSON(t, h, "/admin/users/alice", &alice)
+	if len(alice.Accounts) != 0 {
+		t.Fatalf("alice's accounts = %+v, want none", alice.Accounts)
+	}
+	for _, r := range []struct {
+		method, path string
+		body         any
+	}{
+		{"GET", "/admin/accounts?connection=discord", nil},
+		{"POST", "/admin/accounts", AccountBody{Connection: "discord", ServiceUID: "222", User: "alice"}},
+		{"PUT", "/admin/accounts/" + string(acc.ID) + "/user", LinkBody{User: "alice"}},
+		{"DELETE", "/admin/accounts/" + string(acc.ID) + "/user", nil},
+	} {
+		if rec := doJSON(t, h, r.method, r.path, r.body); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s %s = %d %s, want 400", r.method, r.path, rec.Code, rec.Body)
+		}
+	}
+	if got, _ := store.GetAccount(acc.ID); got.UserID != uid {
+		t.Fatalf("account = %+v, want it untouched", got)
 	}
 }
 
@@ -229,7 +261,7 @@ func TestUserConfigRoutesGone(t *testing.T) {
 	if _, err := store.CreateUser(User{Name: "alice"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.CreateConnection(Connection{Kind: "discord", Name: "discord"}); err != nil {
+	if _, err := store.CreateConnection(Connection{Kind: "github", Name: "github"}); err != nil {
 		t.Fatal(err)
 	}
 	mustCreateProject(t, store, "acme")
@@ -241,9 +273,9 @@ func TestUserConfigRoutesGone(t *testing.T) {
 		{"PUT", "/admin/projects/acme/members/alice"},
 		{"DELETE", "/admin/projects/acme/members/alice"},
 		{"POST", "/admin/connections"},
-		{"PUT", "/admin/connections/discord/name"},
-		{"PUT", "/admin/connections/discord/cred"},
-		{"DELETE", "/admin/connections/discord"},
+		{"PUT", "/admin/connections/github/name"},
+		{"PUT", "/admin/connections/github/cred"},
+		{"DELETE", "/admin/connections/github"},
 	} {
 		if rec := doJSON(t, h, gone.method, gone.path, map[string]string{}); rec.Code != http.StatusNotFound && rec.Code != http.StatusMethodNotAllowed {
 			t.Errorf("%s %s = %d, want 404 or 405", gone.method, gone.path, rec.Code)
@@ -253,13 +285,13 @@ func TestUserConfigRoutesGone(t *testing.T) {
 	if _, err := store.CreateUser(User{Name: "bob"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.CreateConnection(Connection{Kind: "discord", Name: "discord-2"}); err != nil {
+	if _, err := store.CreateConnection(Connection{Kind: "github", Name: "github-2"}); err != nil {
 		t.Fatal(err)
 	}
 	if rec := doJSON(t, h, "PUT", "/admin/users/bob/oidc", OIDCBody{OIDC: []OIDCIdentity{{Issuer: "i", Subject: "s"}}}); rec.Code != http.StatusNoContent {
 		t.Errorf("PUT oidc = %d %s, want 204", rec.Code, rec.Body.String())
 	}
-	if rec := doJSON(t, h, "POST", "/admin/accounts", AccountBody{Connection: "discord-2", ServiceUID: "1", User: "bob"}); rec.Code != http.StatusCreated {
+	if rec := doJSON(t, h, "POST", "/admin/accounts", AccountBody{Connection: "github-2", ServiceUID: "1", User: "bob"}); rec.Code != http.StatusCreated {
 		t.Errorf("POST account = %d %s, want 201", rec.Code, rec.Body.String())
 	}
 }

@@ -22,11 +22,11 @@ import (
 // in the report. Reads (and extends) the plan's connections and channels, so
 // one plan may hold several rooms. Caller holds mu.
 func (m *memState) planRoom(plan *humanPlan, p Project, rc RosterChannel, demote bool) error {
-	// The migration keeps what older Jams stored: a room bound on a tracker
-	// is ignored (RoomBindingsIgnored), not lost.
+	// The migration keeps what older Jams stored, until the store upgrade
+	// drops a room's bindings.
 	service := strings.ToLower(strings.TrimSpace(cmp.Or(rc.Service, "linear")))
-	if !slices.Contains(bindingKinds, service) {
-		return fmt.Errorf("channel %q: unknown service %q (want one of %v)", rc.Name, rc.Service, bindingKinds)
+	if kinds := append([]string{DiscordKind}, bindingKinds...); !slices.Contains(kinds, service) {
+		return fmt.Errorf("channel %q: unknown service %q (want one of %v)", rc.Name, rc.Service, kinds)
 	}
 	planned := slices.IndexFunc(plan.channels, func(c Channel) bool {
 		return c.ProjectID == p.ID && c.Kind == SourceRoom && c.Key == rc.Name

@@ -113,17 +113,15 @@ func TestUnitLogIsRecordedOnTheUnit(t *testing.T) {
 }
 
 // A Linear team move while a session runs: the observation that re-keys the
-// issue re-keys its log and re-binds it, and a room that held the old key's
-// binding holds the new key's. The session's report, its own log (by either
+// issue re-keys its log and re-binds it, and a room an older Jam bound to
+// the old key gives that binding up. The session's report, its own log (by either
 // key), others' work: and worker: targets, and the issue's comments on the
 // new key all reach the same log.
 func TestUnitLogFollowsKeyChange(t *testing.T) {
 	f := newLogsFixture(t, "ticket:*", "user:*")
 	log := f.setUp()
 	conn := f.tracker.ID
-	if err := f.store.SetChannelBindings(f.room.ID, []Binding{{ConnectionID: conn, Ref: "ACME-7", Mode: BindEgress}}); err != nil {
-		t.Fatal(err)
-	}
+	bindStoredRoom(f.store, f.room.ID, Binding{ConnectionID: conn, Ref: "ACME-7", Mode: BindEgress})
 
 	f.observeKey("OPS-3", "")
 
@@ -132,8 +130,8 @@ func TestUnitLogFollowsKeyChange(t *testing.T) {
 		!slices.Equal(log.Bindings, []Binding{{ConnectionID: conn, Ref: "OPS-3", Mode: BindBoth}}) {
 		t.Fatalf("log after the move = %+v", log)
 	}
-	if room := f.channel(f.room.ID); !slices.Equal(room.Bindings, []Binding{{ConnectionID: conn, Ref: "OPS-3", Mode: BindEgress}}) {
-		t.Fatalf("room bindings = %+v", room.Bindings)
+	if room := f.channel(f.room.ID); len(room.Bindings) != 0 {
+		t.Fatalf("room bindings = %+v, want none", room.Bindings)
 	}
 	if ch, ok := f.store.ChannelByBinding(conn, "OPS-3"); !ok || ch.ID != log.ID {
 		t.Fatalf("the new key's comments go to %+v %v", ch, ok)
@@ -386,21 +384,19 @@ func TestUnitLogMoveCollision(t *testing.T) {
 	}
 }
 
-// A room that holds the new key's ingress binding keeps posting to it while
-// the re-keyed log gets its replies, as when a log is made.
+// A room an older Jam bound to the new key gives it up to the re-keyed log,
+// as when a log is made.
 func TestUnitLogTakesTheNewKeyFromARoom(t *testing.T) {
 	f := newLogsFixture(t)
 	log := f.setUp()
 	conn := f.tracker.ID
-	if err := f.store.SetChannelBindings(f.room.ID, []Binding{{ConnectionID: conn, Ref: "OPS-3", Mode: BindBoth}}); err != nil {
-		t.Fatal(err)
-	}
+	bindStoredRoom(f.store, f.room.ID, Binding{ConnectionID: conn, Ref: "OPS-3", Mode: BindBoth})
 	f.observeKey("OPS-3", "")
 	if ch, _ := f.store.ChannelByBinding(conn, "OPS-3"); ch.ID != log.ID {
 		t.Fatalf("the new key's replies go to %s, want the log", ch.ID)
 	}
-	if room := f.channel(f.room.ID); !slices.Equal(room.Bindings, []Binding{{ConnectionID: conn, Ref: "OPS-3", Mode: BindEgress}}) {
-		t.Fatalf("room bindings = %+v", room.Bindings)
+	if room := f.channel(f.room.ID); len(room.Bindings) != 0 {
+		t.Fatalf("room bindings = %+v, want none", room.Bindings)
 	}
 }
 

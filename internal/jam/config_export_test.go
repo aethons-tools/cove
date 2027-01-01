@@ -39,7 +39,7 @@ func populatedJam(t *testing.T) (*MemStore, jamFixtureIDs) {
 	must(t, err)
 	alice, err := st.CreateUser(User{ID: ident.New(ident.User), Name: "alice", Status: StatusLive})
 	must(t, err)
-	conn, err := st.CreateConnection(Connection{ID: ident.New(ident.Connection), Kind: "discord", Name: "acme", CredName: "acme-bot", Status: StatusLive})
+	_, err = st.CreateConnection(Connection{ID: ident.New(ident.Connection), Kind: "github", Name: "acme", CredName: "acme-bot", Status: StatusLive})
 	must(t, err)
 
 	if _, _, err := PushStudioKit(st, "web-dev", "kind: studio\n"); err != nil {
@@ -51,18 +51,11 @@ func populatedJam(t *testing.T) (*MemStore, jamFixtureIDs) {
 
 	must(t, st.CreateProject("app"))
 	p, _ := st.GetProject("app")
-	// The chat service is set on the record directly so the exporter's
-	// id → name mapping is exercised.
-	st.mu.Lock()
-	p.ChatService = string(conn.ID)
-	st.applyPutProject(p)
-	st.mu.Unlock()
 	must(t, st.CreateProject("executive"))
 	must(t, st.SetAcceptSessionsFrom("app", []string{"executive"}))
 	must(t, st.SetEscalationPolicy("app", "", []EscalationTier{{Targets: []string{"user:" + string(bob.ID)}, Timeout: time.Hour}}))
-	must(t, st.PutMembership(Membership{ProjectID: p.ID, UserID: bob.ID, Delivery: []DeliveryProfile{{Service: "discord", Address: "bob#1"}}}))
-	_, err = st.CreateChannel(Channel{ID: ident.New(ident.Channel), ProjectID: p.ID, Kind: SourceRoom, Key: "ops", Label: "Ops", Status: StatusLive,
-		Bindings: []Binding{{ConnectionID: conn.ID, Ref: "ACME-1", Mode: BindBoth}}})
+	must(t, st.PutMembership(Membership{ProjectID: p.ID, UserID: bob.ID}))
+	_, err = st.CreateChannel(Channel{ID: ident.New(ident.Channel), ProjectID: p.ID, Kind: SourceRoom, Key: "ops", Label: "Ops", Status: StatusLive})
 	must(t, err)
 	must(t, st.SetProjectContext("app", sessionctx.Layer{Core: "goals", Leaves: []sessionctx.Leaf{{Name: "arch.md", ReadWhen: "designing", Body: "body"}}},
 		[]sessionctx.Resource{{Name: "repo", Kind: "repo", Ref: "github.com/acme/app"}}))
@@ -108,7 +101,7 @@ func TestExportConfigTreeAll(t *testing.T) {
 		}
 	}
 	proj := exp.Files["projects/app/project.yml"]
-	for _, want := range []string{"chat-service: acme\n", "- user:bob\n", "user: bob\n", "connection: acme\n", "timeout: 1h\n", "- executive\n"} {
+	for _, want := range []string{"- user:bob\n", "user: bob\n", "key: ops\n", "timeout: 1h\n", "- executive\n"} {
 		if !strings.Contains(proj, want) {
 			t.Errorf("project.yml lacks %q:\n%s", want, proj)
 		}
@@ -124,6 +117,40 @@ func TestExportConfigTreeAll(t *testing.T) {
 	}
 	if role := exp.Files["projects/app/roles/ic.yml"]; strings.Contains(role, "usr_") || !strings.Contains(role, "user:alice") {
 		t.Fatalf("role addressing not named:\n%s", role)
+	}
+}
+
+// What an older Jam stored for Discord (a discord connection, a project's
+// chat service, a member's delivery, a room's binding) is never exported,
+// so an adopted tree plans with no refusal.
+func TestExportConfigTreeLeavesOutDiscord(t *testing.T) {
+	st, ids := populatedJam(t)
+	p, _ := st.GetProject("app")
+	old := Connection{ID: ident.New(ident.Connection), Kind: DiscordKind, Name: "chat", Status: StatusLive}
+	ops, _ := st.ChannelByKey(p.ID, SourceRoom, "ops")
+	st.mu.Lock()
+	st.applyPutConnection(old)
+	p.ChatService = string(old.ID)
+	st.applyPutProject(p)
+	st.applyPutMembership(Membership{ProjectID: p.ID, UserID: ids.bob, Delivery: []DeliveryProfile{{Service: DiscordKind, Address: "bob#1"}}})
+	ops.Bindings = []Binding{{ConnectionID: old.ID, Ref: "42", Mode: BindBoth}}
+	st.applyPutChannel(ops)
+	st.mu.Unlock()
+	exp, err := ExportConfigTree(st.ExportConfig(), nil, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := exp.Files["connections/chat.yml"]; ok {
+		t.Error("the discord connection was exported")
+	}
+	proj := exp.Files["projects/app/project.yml"]
+	for _, gone := range []string{"chat-service", "delivery", "bindings"} {
+		if strings.Contains(proj, gone) {
+			t.Errorf("project.yml has %s:\n%s", gone, proj)
+		}
+	}
+	if p := planOn(t, st, exportTree(t, exp)); len(p.Refusals) > 0 {
+		t.Fatalf("the adopted tree is refused: %v", p.Refusals)
 	}
 }
 

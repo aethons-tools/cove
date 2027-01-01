@@ -457,17 +457,3 @@ func (fs *MemStore) SetProjectBooks(project string, b ProjectBooks) error {
 	fs.applyPutProject(p)
 	return nil
 }
-
-func (fs *MemStore) SetChatService(project, ref string) error {
-	fs.mu.Lock()
-	defer fs.mu.Unlock()
-	p, created, err := fs.prepareSetChatService(project, ref)
-	if err != nil {
-		return err
-	}
-	for _, c := range created {
-		fs.applyPutConnection(c)
-	}
-	fs.applyPutProject(p)
-	return nil
-}

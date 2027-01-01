@@ -194,13 +194,30 @@ func TestContextMarkdown(t *testing.T) {
 func TestProjectFileNormalize(t *testing.T) {
 	f, err := ParseProjectFile("projects/app/project.yml", "app", []byte("kind: project\nversion: 1\n"+
 		"escalation: [{targets: [user:bob], timeout: 60m}]\n"+
-		"members: [{user: zed}, {user: bob, delivery: [{service: discord, address: \"123\"}]}]\n"+
-		"rooms: [{key: ops, label: ops, bindings: [{connection: acme, ref: ACME-1, mode: both}]}, {key: alpha, bindings: [{connection: acme, ref: ACME-2}]}]\n"))
+		"members: [{user: zed}, {user: bob}]\n"+
+		"rooms: [{key: ops, label: ops}, {key: alpha}]\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.Members[0].User != "bob" || f.Rooms[0].Key != "alpha" || f.Rooms[1].Label != "" || f.Rooms[1].Bindings[0].Mode != "" || f.Escalation[0].Timeout != "1h" {
+	if f.Members[0].User != "bob" || f.Rooms[0].Key != "alpha" || f.Rooms[1].Label != "" || f.Escalation[0].Timeout != "1h" {
 		t.Fatalf("not normalized: %+v", f)
+	}
+}
+
+// The keys only Discord used still parse, so the plan can refuse each by
+// name; a null chat-service counts.
+func TestProjectFileDiscordKeys(t *testing.T) {
+	f, err := ParseProjectFile("projects/app/project.yml", "app", []byte("kind: project\nversion: 1\nchat-service: acme\n"+
+		"members: [{user: bob, delivery: [{service: discord, address: \"123\"}]}]\n"+
+		"rooms: [{key: ops, bindings: [{connection: acme, ref: ACME-1}]}]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !f.ChatService.Present || !f.Members[0].Delivery.Present || !f.Rooms[0].Bindings.Present {
+		t.Fatalf("keys not seen: %+v", f)
+	}
+	if f, err := ParseProjectFile("projects/app/project.yml", "app", []byte("kind: project\nversion: 1\nchat-service:\n")); err != nil || !f.ChatService.Present {
+		t.Fatalf("null chat-service = %+v, %v", f, err)
 	}
 }
 

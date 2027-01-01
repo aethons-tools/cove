@@ -115,7 +115,8 @@ func TestPlanDeleteGuards(t *testing.T) {
 			want: "cannot delete user bob: they own the live personal session s2"},
 		"project with a live session": {setup: liveSessionOf("app", "ic"), remove: []string{"projects/app/project.yml", "projects/app/context.md", "projects/app/roles/ic.yml"},
 			want: "cannot delete project app: "},
-		"connection a room binds": {remove: []string{"connections/acme.yml"}, want: "cannot delete connection acme: "},
+		"connection with accounts": {setup: accountOn("acme"), remove: []string{"connections/acme.yml"},
+			want: `cannot delete connection acme: connection is still referenced: connection "acme" has accounts`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			st := appliedFull(t)
@@ -147,7 +148,7 @@ func TestPlanUserDeleteRefusedByUnmanagedMembership(t *testing.T) {
 	// his membership of the unmanaged project side.
 	files := without(fullTreeFiles, "users/bob.yml")
 	proj := files["projects/app/project.yml"]
-	proj = strings.Replace(proj, `{user: bob, delivery: [{service: discord, address: "111"}]}, `, "", 1)
+	proj = strings.Replace(proj, `{user: bob}, `, "", 1)
 	proj = strings.Replace(proj, "targets: [user:bob]", "targets: [user:alice]", 1)
 	if strings.Contains(proj, "bob") {
 		t.Fatalf("fixture still names bob:\n%s", proj)
@@ -173,6 +174,49 @@ func TestPlanUserDeleteRefusedByUnmanagedMembership(t *testing.T) {
 	p = planOn(t, st, treeOf(t, files))
 	if len(p.Refusals) > 0 || opOf(p, ConfigKindUser, "bob").Action != ConfigDelete {
 		t.Fatalf("%v %+v", p.Refusals, opOf(p, ConfigKindUser, "bob"))
+	}
+}
+
+// accountOn is a setup adding an account on connection name.
+func accountOn(name string) func(t *testing.T, st *MemStore) {
+	return func(t *testing.T, st *MemStore) {
+		c, _ := st.liveConnectionNamed(name)
+		if _, err := st.UpsertAccount(Account{ConnectionID: c.ID, Handle: "alice"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// Deleting a discord connection an older Jam stored takes its accounts with
+// it, and the bindings of the channels it bound.
+func TestPlanDeletesDiscordConnectionWithAccounts(t *testing.T) {
+	st := appliedFull(t)
+	proj, _ := st.GetProject("app")
+	c, _ := st.liveConnectionNamed("acme")
+	ops, _ := st.ChannelByKey(proj.ID, SourceRoom, "ops")
+	st.mu.Lock()
+	c.Kind = DiscordKind // as an older Jam stored it
+	st.applyPutConnection(c)
+	ops.Bindings = []Binding{{ConnectionID: c.ID, Ref: "42", Mode: BindBoth}}
+	st.applyPutChannel(ops)
+	st.mu.Unlock()
+	a, err := st.UpsertAccount(Account{ConnectionID: c.ID, ServiceUID: "111"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := planOn(t, st, treeOf(t, without(fullTreeFiles, "connections/acme.yml")))
+	if len(p.Refusals) > 0 || opOf(p, ConfigKindConnection, "acme").Action != ConfigDelete {
+		t.Fatalf("%v %+v", p.Refusals, opOf(p, ConfigKindConnection, "acme"))
+	}
+	applyPlan(t, st, p)
+	if got, _ := st.GetConnection(c.ID); got.Status != StatusRemoved {
+		t.Fatalf("connection = %+v, want removed", got)
+	}
+	if got, _ := st.GetAccount(a.ID); got.Status != StatusRemoved {
+		t.Fatalf("account = %+v, want removed", got)
+	}
+	if got, _ := st.GetChannel(ops.ID); got.Status != StatusLive || len(got.Bindings) != 0 {
+		t.Fatalf("room = %+v, want live and unbound", got)
 	}
 }
 

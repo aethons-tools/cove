@@ -357,9 +357,10 @@ func ValidateIdentity(ids []OIDCIdentity) error {
 	return nil
 }
 
-// DeliveryProfile is how a Human receives messages on one non-tracker Service.
-// Address is the service-native delivery target: for "discord", the id of the
-// inbox channel Jam posts the human's DMs into.
+// DeliveryProfile is how a Human received messages on one non-tracker
+// Service, as an older Jam stored it: Address is the service-native delivery
+// target (for "discord", the id of the inbox channel Jam posted the human's
+// DMs into). Nothing sets it any longer.
 type DeliveryProfile struct {
 	Service string `json:"service"`
 	Address string `json:"address"`
@@ -367,37 +368,6 @@ type DeliveryProfile struct {
 	// the human's Discord user id (a snowflake). "" = unbound. At most one
 	// human per project may hold a given id.
 	UserID string `json:"user_id,omitempty"`
-}
-
-// ValidDiscordUserID reports whether id is shaped like a Discord user id: a
-// snowflake, i.e. 1–20 ASCII digits.
-func ValidDiscordUserID(id string) bool {
-	if id == "" || len(id) > 20 {
-		return false
-	}
-	for _, c := range id {
-		if c < '0' || c > '9' {
-			return false
-		}
-	}
-	return true
-}
-
-// ValidateDelivery checks a human's delivery profiles: a user id may be given
-// only on a discord profile, and must be a snowflake.
-func ValidateDelivery(ps []DeliveryProfile) error {
-	for _, p := range ps {
-		if p.UserID == "" {
-			continue
-		}
-		if p.Service != "discord" {
-			return fmt.Errorf("a user id is only supported for discord delivery, not %q", p.Service)
-		}
-		if !ValidDiscordUserID(p.UserID) {
-			return fmt.Errorf("discord user id %q is not a Discord user id (want digits only)", p.UserID)
-		}
-	}
-	return nil
 }
 
 // discordUserIDs returns the Discord user ids h is bound to (normally at most one).
@@ -452,8 +422,8 @@ type Project struct {
 	Roster               Roster                      `json:"roster"`
 	Escalation           []EscalationTier            `json:"escalation,omitempty"`
 	EscalationByCategory map[string][]EscalationTier `json:"escalation_by_category,omitempty"` // category → chain; overrides Escalation (the default)
-	// ChatService is the service backing human DMs (e.g. "discord"); ""
-	// means tracker @-mentions only.
+	// ChatService is the discord connection an older Jam delivered human DMs
+	// on; nothing reads or sets it.
 	ChatService string `json:"chat_service,omitempty"`
 	// AcceptSessionsFrom lists the projects whose sessions may message this
 	// project's sessions, each a project's name or id as written, or "*" for

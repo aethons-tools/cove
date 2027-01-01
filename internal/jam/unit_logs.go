@@ -77,9 +77,8 @@ func unitLogKey(u UnitState) (key, label string) {
 //   - A new key: the log, keyed by a key the unit held, takes the new key,
 //     and the new key's binding in place of every binding of a key the
 //     unit held, so the log is bound to one key of its issue. A room that
-//     holds a held key's binding holds the new key's instead, and a room
-//     keeps posting to the new key (BindEgress) while the log gets its
-//     replies, as takeRoomBinding does. When another live channel holds the
+//     holds a held key's binding or the new key's (as an older Jam stored
+//     it) gives it up: a room binds nothing. When another live channel holds the
 //     new key's ingress binding (only a unit of the same issue's can), the
 //     unit keeps its log, keyed by the new key when that is free, and the
 //     log keeps one held key's binding, prev's when it has it, so its posts
@@ -126,7 +125,9 @@ func (m *memState) unitLogChanges(prev, next UnitState, held []string) ([]Channe
 			if c.Status != StatusLive || c.Kind != SourceRoom || c.ID == ch.ID {
 				continue
 			}
-			bs := rebind(c.Bindings, conn, old, newKey)
+			bs := slices.DeleteFunc(slices.Clone(c.Bindings), func(b Binding) bool {
+				return b.ConnectionID == conn && (old[b.Ref] || b.Ref == newKey)
+			})
 			if !slices.Equal(bs, c.Bindings) {
 				c = copyChannel(c)
 				c.Bindings = bs
@@ -166,32 +167,6 @@ func (m *memState) unitLogChanges(prev, next UnitState, held []string) ([]Channe
 		return rooms, warns
 	}
 	return append(rooms, ch), warns
-}
-
-// rebind is a room's bindings bs with the binding of each old key on conn
-// on newKey instead, only rendering (BindEgress): the new key's ingress is
-// the unit's log's, or the channel's that holds it.
-func rebind(bs []Binding, conn ident.ID, old map[string]bool, newKey string) []Binding {
-	out := slices.Clone(bs)
-	for i := range out {
-		if out[i].ConnectionID != conn {
-			continue
-		}
-		if old[out[i].Ref] {
-			out[i].Ref = newKey
-		}
-		if out[i].Ref == newKey {
-			out[i].Mode = BindEgress
-		}
-	}
-	// The old keys' bindings and the new key's may now be one.
-	var dedup []Binding
-	for _, b := range out {
-		if !slices.ContainsFunc(dedup, func(x Binding) bool { return x.ConnectionID == b.ConnectionID && x.Ref == b.Ref }) {
-			dedup = append(dedup, b)
-		}
-	}
-	return dedup
 }
 
 func channelEqual(a, b Channel) bool {

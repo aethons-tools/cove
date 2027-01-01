@@ -95,16 +95,22 @@ func TestPostgresHumansMigration(t *testing.T) {
 	// A roster handle was a Linear @-handle: it moves to the linear
 	// connection, and is no member's handle (a code host login).
 	alice, ok := jam.MemberByLogin(m, "acme", "auth0|a")
-	if !ok || alice.User.ID != id || alice.Handle != "" || alice.DiscordUID != "111" {
+	if !ok || alice.User.ID != id || alice.Handle != "" {
 		t.Fatalf("acme alice = %+v, %v", alice, ok)
+	}
+	if d, ok := m.ConnectionOfKind(jam.DiscordKind); !ok {
+		t.Fatal("no discord connection for alice's discord user id")
+	} else if a, ok := m.AccountByUID(d.ID, "111"); !ok || a.UserID != id {
+		t.Fatalf("alice's discord account = %+v, %v", a, ok)
 	}
 	if lin, ok := m.ConnectionOfKind("linear"); !ok {
 		t.Fatal("no linear connection for alice's roster handle")
 	} else if a, ok := m.AccountByHandle(lin.ID, "@alice"); !ok || a.UserID != id {
 		t.Fatalf("alice's roster handle = %+v, %v; want her linear account", a, ok)
 	}
-	if d, ok := alice.Inbox("discord"); !ok || d != "inbox-a" {
-		t.Fatalf("acme inbox = %q, %v", d, ok)
+	acme, _ := m.GetProject("acme")
+	if ms, _ := m.GetMembership(acme.ID, id); len(ms.Delivery) != 1 || ms.Delivery[0].Address != "inbox-a" {
+		t.Fatalf("acme delivery = %+v", ms.Delivery)
 	}
 	if got, ok := m.LegacyHumanAlias("beta", "alice"); !ok || got != id {
 		t.Fatalf("beta alias = %q, %v", got, ok)
@@ -163,7 +169,7 @@ func TestPostgresChatServiceMigration(t *testing.T) {
 	}
 	m := open()
 	p, _ := m.GetProject("acme")
-	if jam.ChatKind(m, p) != "discord" {
+	if c, ok := m.GetConnection(ident.ID(p.ChatService)); !ok || c.Kind != jam.DiscordKind {
 		t.Fatalf("chat service = %q, want the discord connection", p.ChatService)
 	}
 	again := open()
@@ -258,11 +264,8 @@ func TestPostgresRoomsMigration(t *testing.T) {
 	}
 	m := open()
 	p, _ := m.GetProject("acme")
-	if got := jam.ListRooms(m, p); len(got) != 1 || got[0].Name != "eng" || got[0].Kind != "linear" || got[0].Ref != "ACME-1" {
-		t.Fatalf("rooms = %+v", got)
-	}
 	rooms := m.ListChannels(p.ID, jam.SourceRoom)
-	if len(rooms) != 1 {
+	if len(rooms) != 1 || rooms[0].Key != "eng" || len(rooms[0].Bindings) != 1 || rooms[0].Bindings[0].Ref != "ACME-1" {
 		t.Fatalf("rooms = %+v", rooms)
 	}
 	var stored int

@@ -39,7 +39,7 @@ func buildUserDetail(store jam.Store, ref string) (userDetail, bool) {
 		Removed:     u.Status == jam.StatusRemoved,
 		LoginSpec:   strings.Join(u.Logins, "\n"),
 		OIDCSpec:    lines(u.OIDC, jam.FormatOIDCSpec),
-		Connections: store.ListConnections(),
+		Connections: jam.AccountConnections(store),
 	}, true
 }
 

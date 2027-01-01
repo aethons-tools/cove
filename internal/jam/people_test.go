@@ -6,29 +6,25 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 )
 
-// peopleFixture is project acme chatting over discord with alice (bound to
-// 111, inbox-A, @alice.h), bob (unbound, inbox-B), carol (bound to 333) and
-// dave (unbound) sharing an inbox, and a room bound to team-ch.
+// peopleFixture is project acme with alice (@alice.h, auth0|a), bob, carol
+// and dave, and a room.
 func peopleFixture(t *testing.T) (*MemStore, Project) {
 	t.Helper()
 	s := NewMemStore()
 	if err := s.CreateProject("acme"); err != nil {
 		t.Fatal(err)
 	}
-	disc := func(addr, uid string) []DeliveryProfile {
-		return []DeliveryProfile{{Service: "discord", Address: addr, UserID: uid}}
-	}
 	for _, h := range []Human{
-		{Name: "alice", Handle: "alice.h", Login: "auth0|a", Delivery: disc("inbox-A", "111")},
-		{Name: "bob", Delivery: disc("inbox-B", "")},
-		{Name: "carol", Delivery: disc("shared", "333")},
-		{Name: "dave", Delivery: disc("shared", "")},
+		{Name: "alice", Handle: "alice.h", Login: "auth0|a"},
+		{Name: "bob"},
+		{Name: "carol"},
+		{Name: "dave"},
 	} {
 		if err := AddPerson(s, "acme", h); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, _, err := PutRoom(s, "acme", RoomBody{Name: "team", Connection: "discord", Ref: "team-ch"}); err != nil {
+	if _, _, err := AddRoom(s, "acme", "team"); err != nil {
 		t.Fatal(err)
 	}
 	p, _ := s.GetProject("acme")
@@ -38,11 +34,8 @@ func peopleFixture(t *testing.T) (*MemStore, Project) {
 func TestMembers(t *testing.T) {
 	s, p := peopleFixture(t)
 	ms := MembersOf(s, p.ID)
-	if len(ms) != 4 || ms[0].User.Name != "alice" || ms[0].Handle != "alice.h" || ms[0].DiscordUID != "111" || ms[1].DiscordUID != "" {
+	if len(ms) != 4 || ms[0].User.Name != "alice" || ms[0].Handle != "alice.h" || ms[1].Handle != "" {
 		t.Fatalf("members = %+v", ms)
-	}
-	if inbox, ok := ms[0].Inbox("discord"); !ok || inbox != "inbox-A" {
-		t.Fatalf("alice's inbox = %q, %v", inbox, ok)
 	}
 	if m, ok := MemberByLogin(s, "acme", "auth0|a"); !ok || m.User.Name != "alice" {
 		t.Fatalf("by login = %+v, %v", m, ok)
@@ -58,16 +51,20 @@ func TestMembers(t *testing.T) {
 	}
 }
 
-func TestMemberOfCopiesDelivery(t *testing.T) {
+// AddPerson ignores a delivery, which only Discord used: it stores none and
+// links no discord account.
+func TestAddPersonIgnoresDelivery(t *testing.T) {
 	s, p := peopleFixture(t)
-	ms := MembersOf(s, p.ID)
-	if len(ms) == 0 || len(ms[0].Delivery) == 0 {
-		t.Fatalf("fixture members = %+v", ms)
+	h := Human{Name: "erin", Delivery: []DeliveryProfile{{Service: DiscordKind, Address: "inbox-E", UserID: "555"}}}
+	if err := AddPerson(s, "acme", h); err != nil {
+		t.Fatal(err)
 	}
-	want := ms[0].Delivery[0].Address
-	ms[0].Delivery[0].Address = "MUTATED"
-	if again := MembersOf(s, p.ID); again[0].Delivery[0].Address != want {
-		t.Fatalf("MemberOf leaked a live Delivery slice: %+v", again[0].Delivery)
+	id, _ := s.LookupName(ident.User, "erin")
+	if ms, ok := s.GetMembership(p.ID, id); !ok || len(ms.Delivery) != 0 {
+		t.Fatalf("membership = %+v, %v; want one with no delivery", ms, ok)
+	}
+	if _, ok := s.ConnectionOfKind(DiscordKind); ok {
+		t.Fatal("AddPerson must link no discord account")
 	}
 }
 

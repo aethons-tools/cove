@@ -405,6 +405,12 @@ func (m *memState) prepareCreateConnection(c Connection) (Connection, error) {
 	if !slices.Contains(ConnectionKinds, c.Kind) {
 		return Connection{}, fmt.Errorf("connection kind %q is not one of %v", c.Kind, ConnectionKinds)
 	}
+	return m.prepareNewConnection(c)
+}
+
+// prepareNewConnection is prepareCreateConnection without the kind check,
+// for a restore: a backup may hold a discord connection an older Jam stored.
+func (m *memState) prepareNewConnection(c Connection) (Connection, error) {
 	id, err := m.newEntityID(c.ID, ident.Connection)
 	if err != nil {
 		return Connection{}, err
@@ -428,30 +434,76 @@ func (m *memState) prepareRenameConnection(id ident.ID, name string) (Connection
 	return c, nil
 }
 
-func (m *memState) prepareRemoveConnection(id ident.ID) (Connection, error) {
+// connectionRemoval is what removing a connection writes: its tombstone and,
+// for a discord connection, its accounts removed and the channels it bound
+// with those bindings dropped.
+type connectionRemoval struct {
+	Connection Connection
+	Accounts   []Account
+	Channels   []Channel
+}
+
+func (m *memState) prepareRemoveConnection(id ident.ID) (connectionRemoval, error) {
 	c, err := m.liveConnection(id)
 	if err != nil {
-		return Connection{}, err
+		return connectionRemoval{}, err
 	}
-	if _, used := m.accountBy(id, func(Account) bool { return true }); used {
-		return Connection{}, fmt.Errorf("%w: connection %q has accounts", ErrConnectionInUse, c.Name)
+	var out connectionRemoval
+	if c.Kind == DiscordKind {
+		out = m.discordRemoval(id)
+	}
+	if _, used := m.accountBy(id, func(Account) bool { return true }); used && c.Kind != DiscordKind {
+		return connectionRemoval{}, fmt.Errorf("%w: connection %q has accounts", ErrConnectionInUse, c.Name)
 	}
 	for _, p := range m.projects {
-		if p.ChatService == string(id) {
-			return Connection{}, fmt.Errorf("%w: connection %q is project %q's chat service", ErrConnectionInUse, c.Name, p.Name)
-		}
 		if r := p.Requisitioner; r != nil && (r.Connection == id || r.PullRequests == id) {
-			return Connection{}, fmt.Errorf("%w: connection %q is project %q's requisitioner connection", ErrConnectionInUse, c.Name, p.Name)
+			return connectionRemoval{}, fmt.Errorf("%w: connection %q is project %q's requisitioner connection", ErrConnectionInUse, c.Name, p.Name)
 		}
 		if i := slices.IndexFunc(p.Repos, func(r ProjectRepo) bool { return r.Connection == id || r.Publish == id }); i >= 0 {
-			return Connection{}, fmt.Errorf("%w: connection %q is project %q's connection for repo %s", ErrConnectionInUse, c.Name, p.Name, p.Repos[i].Repo)
+			return connectionRemoval{}, fmt.Errorf("%w: connection %q is project %q's connection for repo %s", ErrConnectionInUse, c.Name, p.Name, p.Repos[i].Repo)
 		}
 	}
-	if ch, bound := m.boundConnection(id); bound {
-		return Connection{}, fmt.Errorf("%w: connection %q binds %s %q", ErrConnectionInUse, c.Name, ch.Kind, ch.Key)
+	if ch, bound := m.boundConnection(id); bound && c.Kind != DiscordKind {
+		return connectionRemoval{}, fmt.Errorf("%w: connection %q binds %s %q", ErrConnectionInUse, c.Name, ch.Kind, ch.Key)
 	}
 	c.Status = StatusRemoved
-	return c, nil
+	out.Connection = c
+	return out, nil
+}
+
+// discordRemoval is what removing discord connection id takes with it: its
+// live accounts removed, and each live channel it binds without those
+// bindings. Caller holds mu.
+func (m *memState) discordRemoval(id ident.ID) connectionRemoval {
+	var out connectionRemoval
+	for _, a := range m.accounts {
+		if a.ConnectionID == id && a.Status == StatusLive {
+			a.Status = StatusRemoved
+			out.Accounts = append(out.Accounts, a)
+		}
+	}
+	slices.SortFunc(out.Accounts, func(a, b Account) int { return cmp.Compare(a.ID, b.ID) })
+	for _, ch := range m.channels {
+		if ch.Status != StatusLive || !slices.ContainsFunc(ch.Bindings, func(b Binding) bool { return b.ConnectionID == id }) {
+			continue
+		}
+		ch = copyChannel(ch)
+		ch.Bindings = slices.DeleteFunc(ch.Bindings, func(b Binding) bool { return b.ConnectionID == id })
+		out.Channels = append(out.Channels, ch)
+	}
+	slices.SortFunc(out.Channels, func(a, b Channel) int { return cmp.Compare(a.ID, b.ID) })
+	return out
+}
+
+// applyRemoveConnection applies r to the state. Caller holds mu.
+func (m *memState) applyRemoveConnection(r connectionRemoval) {
+	for _, a := range r.Accounts {
+		m.applyPutAccount(a)
+	}
+	for _, ch := range r.Channels {
+		m.applyPutChannel(ch)
+	}
+	m.applyPutConnection(r.Connection)
 }
 
 // prepareUpsertAccount implements UpsertAccount's find-or-create (see

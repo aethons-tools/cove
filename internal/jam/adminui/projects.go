@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"slices"
 
-	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/sessionctx"
 )
@@ -79,8 +78,6 @@ type projectDetail struct {
 	Rooms        []jam.RoomView
 	Escalation   []chainView // chains with at least one tier
 	DefaultChain chainView   // the default chain, possibly empty (its editor is always offered)
-	ChatService  string      // the chat-service connection's name; "" = none
-	ChatServices []string    // select options: "" plus the chat-kind connections
 	InUseBy      string
 	NotFound     bool
 	NotFoundFor  string
@@ -118,8 +115,7 @@ func buildProjectDetail(ctx context.Context, store jam.Store, img jam.ImageResol
 	d.Agents = len(d.AgentRows)
 	members := jam.MembersOf(store, p.ID)
 	for _, m := range members {
-		d.Members = append(d.Members, memberRow{UserID: m.User.ID, Name: m.User.Name, Handle: m.Handle,
-			Delivery: m.Delivery, DeliverySpec: lines(m.Delivery, jam.FormatDeliverySpec)})
+		d.Members = append(d.Members, memberRow{UserID: m.User.ID, Name: m.User.Name, Handle: m.Handle})
 	}
 	d.Rooms = jam.ListRooms(store, p)
 	known := knownTargets(members)
@@ -132,45 +128,9 @@ func buildProjectDetail(ctx context.Context, store jam.Store, img jam.ImageResol
 			d.Escalation = append(d.Escalation, chain(c, tiers, known))
 		}
 	}
-	d.ChatService = chatServiceName(store, p)
-	d.ChatServices = chatServiceChoices(store, d.ChatService)
 	if section == sectionIntercom && msgs != nil {
 		d.LogConfigured = true
 		d.Squawks = filterSquawks(ctx, store, msgs, squawkFilter{Project: name}, recentProjectSquawks)
 	}
 	return d, true
-}
-
-// chatServiceName is the name of p's chat-service connection ("" = none).
-func chatServiceName(store jam.Store, p jam.Project) string {
-	if p.ChatService == "" {
-		return ""
-	}
-	if c, ok := store.GetConnection(ident.ID(p.ChatService)); ok {
-		return c.Name
-	}
-	return p.ChatService
-}
-
-// chatServiceChoices are the chat-service select's options: none, every live
-// chat-kind connection by name, the implicit kinds when no such connection
-// exists yet (choosing one creates it), and the current value.
-func chatServiceChoices(store jam.Store, current string) []string {
-	out := []string{""}
-	kinds := map[string]bool{}
-	for _, c := range store.ListConnections() {
-		if slices.Contains(jam.ChatKinds, c.Kind) {
-			out = append(out, c.Name)
-			kinds[c.Kind] = true
-		}
-	}
-	for _, k := range jam.ChatKinds {
-		if !kinds[k] && !slices.Contains(out, k) {
-			out = append(out, k)
-		}
-	}
-	if !slices.Contains(out, current) {
-		out = append(out, current)
-	}
-	return out
 }
