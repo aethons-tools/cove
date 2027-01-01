@@ -461,7 +461,8 @@ func projectKeyPrefix(prefixes UnitKeyPrefixes, project ident.ID) (string, error
 }
 
 // UnitByKey implements UnitStore: among the units of projects, by a
-// unit's key, then by an alias (the newest unit's).
+// unit's key, then by an alias, a key a unit's ref held before (the newest
+// unit's, should two hold it).
 func (m *MemUnitStore) UnitByKey(projects []ident.ID, key string) (UnitState, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
