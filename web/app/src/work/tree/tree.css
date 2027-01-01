@@ -24,7 +24,6 @@
 .wt .wt-hdr button:disabled { cursor: default; }
 .wt .wt-hdr button:focus-visible { outline: 2px solid var(--focus); }
 .wt .wt-hdr .dot { width: 8px; height: 8px; }
-.wt .wt-caret { width: 10px; }
 .wt .wt-count { margin-left: auto; padding-right: 6px; }
 .wt .wt-rows { list-style: none; margin: 0; padding: 0; }
 .wt .wt-rows .wt-rows { padding-left: 16px; }
