@@ -548,6 +548,25 @@ func TestPurgeStateRemovesVolumes(t *testing.T) {
 	}
 }
 
+// TestPurgeStateRefusesWhileStudioPresent: a studio container still present
+// under the actor's name keeps its state (COV-1305), running or stopped; a
+// failed check purges nothing either.
+func TestPurgeStateRefusesWhileStudioPresent(t *testing.T) {
+	for _, st := range []backend.State{backend.StateRunning, backend.StateStopped} {
+		ops := &fakeOps{status: st}
+		if err := newLauncher(ops).PurgeState(context.Background(), "s1"); !errors.Is(err, ErrStudioPresent) {
+			t.Fatalf("state %v: err = %v, want ErrStudioPresent", st, err)
+		}
+		if len(ops.volsRemoved) != 0 {
+			t.Fatalf("state %v: volsRemoved = %v, want none", st, ops.volsRemoved)
+		}
+	}
+	ops := &fakeOps{statusErr: errors.New("docker down")}
+	if err := newLauncher(ops).PurgeState(context.Background(), "s1"); err == nil || len(ops.volsRemoved) != 0 {
+		t.Fatalf("err = %v, volsRemoved = %v; want an error and nothing removed", err, ops.volsRemoved)
+	}
+}
+
 // TestStateOwners: the actor ids owning labeled state volumes, deduplicated
 // and sorted.
 func TestStateOwners(t *testing.T) {

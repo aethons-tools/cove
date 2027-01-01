@@ -340,17 +340,18 @@ func TestDockerArgsPinsTheContext(t *testing.T) {
 
 func TestGetStatus(t *testing.T) {
 	cases := []struct {
-		out  string
-		err  error
-		want backend.State
+		out, stderr string
+		err         error
+		want        backend.State
 	}{
 		{out: "true\n", want: backend.StateRunning},
 		{out: "false\n", want: backend.StateStopped},
-		{out: "", err: &runner.ExitError{Code: 1}, want: backend.StateAbsent},
+		{out: "", stderr: "Error: No such object: box\n", err: &runner.ExitError{Code: 1}, want: backend.StateAbsent},
+		{out: "", stderr: "Error: No such container: box\n", err: &runner.ExitError{Code: 1}, want: backend.StateAbsent},
 	}
 	for _, c := range cases {
 		// preflight `info` is a Probe (no Output consumed); `inspect` is the Output.
-		f := &runner.Fake{Outputs: []runner.FakeResult{{Stdout: c.out, Err: c.err}}}
+		f := &runner.Fake{Outputs: []runner.FakeResult{{Stdout: c.out, Stderr: c.stderr, Err: c.err}}}
 		got, err := NewWithContext(f, "").GetStatus("box")
 		if err != nil {
 			t.Fatalf("status(%q,%v) errored: %v", c.out, c.err, err)
@@ -358,5 +359,15 @@ func TestGetStatus(t *testing.T) {
 		if got != c.want {
 			t.Fatalf("status(%q,%v) = %v want %v", c.out, c.err, got, c.want)
 		}
+	}
+}
+
+// Any inspect failure other than docker's "No such …" errors rather than
+// reading as absent, so a purge never takes a busy daemon for a missing
+// studio (COV-1305).
+func TestGetStatusInspectFailureErrors(t *testing.T) {
+	f := &runner.Fake{Outputs: []runner.FakeResult{{Stderr: "Error response from daemon: i/o timeout\n", Err: &runner.ExitError{Code: 1}}}}
+	if _, err := NewWithContext(f, "").GetStatus("box"); err == nil || !strings.Contains(err.Error(), "i/o timeout") {
+		t.Fatalf("err = %v, want the inspect failure", err)
 	}
 }
