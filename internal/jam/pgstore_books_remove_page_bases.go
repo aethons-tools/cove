@@ -34,7 +34,7 @@ func (s *PgBookStore) MoveRemovePageBases(ctx context.Context) ([]string, error)
 			return err
 		})
 		if err != nil {
-			errs = append(errs, fmt.Errorf("project %s: %w", project, err))
+			errs = append(errs, &RemovePageBasesError{Project: project, Err: err})
 			continue
 		}
 		if changed {
@@ -43,6 +43,17 @@ func (s *PgBookStore) MoveRemovePageBases(ctx context.Context) ([]string, error)
 	}
 	return moved, errors.Join(errs...)
 }
+
+// RemovePageBasesError is one project's failure in MoveRemovePageBases,
+// which joins them.
+type RemovePageBasesError struct {
+	Project string
+	Err     error
+}
+
+func (e *RemovePageBasesError) Error() string { return fmt.Sprintf("project %s: %v", e.Project, e.Err) }
+
+func (e *RemovePageBasesError) Unwrap() error { return e.Err }
 
 // moveRemovePageBasesTx reads project's tree and old paths in tx, moves its
 // requests' remove-page bases, writes back the requests that changed, and
