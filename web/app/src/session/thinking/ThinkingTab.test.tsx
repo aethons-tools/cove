@@ -136,12 +136,16 @@ describe("the Thinking tab", () => {
     expect(screen.getByLabelText("Stream")).toHaveValue("s0");
   });
 
-  it("a feed refused at the cap (429) says so at once, and the tab's controls still answer", async () => {
+  it("a feed refused at the cap (429) says so after one quick retry, and the tab's controls still answer", async () => {
     const es = mount();
     es.send(tev(1, { text: "said 1" }));
     server.use(http.get("/app/user/session/:id/thinking/events", () => new HttpResponse("too many open Thinking feeds; close one", { status: 429 })));
     es.readyState = 2;
     es.emit("error");
+    await waitFor(() => expect(FakeES.last).not.toBe(es));
+    const retry = FakeES.last;
+    retry.readyState = 2;
+    retry.emit("error");
     expect(await screen.findByText("Too many Thinking views open — close one, or reload")).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("Search events"), "x");
     expect(screen.getByLabelText("Search events")).toHaveValue("x");

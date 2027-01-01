@@ -5,7 +5,7 @@ import { http, HttpResponse } from "msw";
 import { server } from "../../test/server";
 import { tev } from "./testing";
 import { adminSessionSource, userThinkingSource, type ThinkingSource } from "./source";
-import { setFeedOpener, TOO_MANY, useThinkingFeed, type ThinkingFeed } from "./useThinkingFeed";
+import { QUICK, setFeedOpener, TOO_MANY, useThinkingFeed, type ThinkingFeed } from "./useThinkingFeed";
 
 class FakeES {
   static CLOSED = 2;
@@ -118,15 +118,35 @@ describe("useThinkingFeed", () => {
     expect(FakeES.all).toHaveLength(1);
   });
 
-  it("a refused feed whose URL answers 429 says so at once: no backoff, no retry", async () => {
+  it("a refused feed whose URL answers 429 retries once, quickly, then says so: no backoff", async () => {
     vi.stubGlobal("EventSource", FakeES);
     const check = vi.fn(() => Promise.resolve(200));
     server.use(http.get("/app/user/session/:id/thinking/events", () => new HttpResponse("too many open Thinking feeds; close one", { status: 429 })));
     render(<Probe src={{ ...userThinkingSource("ses_1"), check }} backoff={[100000]} />);
     act(() => FakeES.last.fail());
+    await waitFor(() => expect(FakeES.all).toHaveLength(2), { timeout: QUICK * 3 });
+    expect(feed.feed.note).not.toBe(TOO_MANY);
+    act(() => FakeES.last.fail());
     await waitFor(() => expect(feed.feed.note).toBe(TOO_MANY));
     expect(check).not.toHaveBeenCalled();
-    expect(FakeES.all).toHaveLength(1);
+    await new Promise((r) => setTimeout(r, QUICK * 2));
+    expect(FakeES.all).toHaveLength(2);
+  });
+
+  it("a 429 on a reopen (the slot not yet freed) is passed by the quick retry, and the feed runs on", async () => {
+    vi.stubGlobal("EventSource", FakeES);
+    let probes = 0; // the first probe is refused: the old feed's slot isn't freed yet
+    server.use(http.get("/app/user/session/:id/thinking/events", () =>
+      probes++ === 0 ? new HttpResponse("too many open Thinking feeds; close one", { status: 429 }) : new HttpResponse("", { status: 200 })));
+    render(<Probe backoff={[100000]} />);
+    act(() => { FakeES.last.emit("open"); FakeES.last.emit("stream", "s1"); FakeES.last.emit("ev", JSON.stringify(tev(1))); });
+    act(() => { FakeES.last.emit("newstream"); });
+    act(() => FakeES.last.fail());
+    await waitFor(() => expect(FakeES.all).toHaveLength(3), { timeout: QUICK * 3 });
+    act(() => { FakeES.last.emit("open"); FakeES.last.emit("stream", "s2"); FakeES.last.emit("ev", JSON.stringify(tev(1, { stream: "s2" }))); });
+    expect(feed.feed.note).not.toBe(TOO_MANY);
+    expect(probes).toBe(1);
+    expect(seqs()).toEqual(["s1:1", "restart", "s2:1"]);
   });
 
   it("an opener without a status (the VS Code pane's) goes straight to the source's check", async () => {

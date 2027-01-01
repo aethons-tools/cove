@@ -32,11 +32,21 @@ export function sharedLive(open: LiveSource, locks: Pick<LockManager, "request">
     bc.onmessage = (m: MessageEvent<{ event: string; data: string }>) => on(m.data.event, m.data.data);
     const ac = new AbortController();
     let close = () => {}, release = () => {};
-    locks.request(LIVE_KEY, { signal: ac.signal }, () => {
+    const hold = () => {
       if (ac.signal.aborted) return;
       close = open((event, data) => { on(event, data); bc.postMessage({ event, data }); });
       return new Promise<void>((r) => { release = r; });
-    }).catch(() => {}); // given up while waiting
+    };
+    locks.request(LIVE_KEY, { ifAvailable: true }, (lock) => {
+      if (lock) return hold();
+      if (ac.signal.aborted) return;
+      // Another subscriber holds the stream, and its first open has gone by
+      // unheard: this one hears an open of its own, so the stream's next
+      // (a reconnect, or the one it opens when the stream is handed to it)
+      // catches up.
+      on("open", "");
+      locks.request(LIVE_KEY, { signal: ac.signal }, hold).catch(() => {}); // given up while waiting
+    }).catch(() => {});
     return () => { ac.abort(); close(); release(); bc.close(); };
   };
 }

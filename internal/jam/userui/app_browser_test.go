@@ -650,8 +650,8 @@ func TestBrowserAppThinkingTabsOverCap(t *testing.T) {
 			t.Fatalf("tab %d: %v", i, err)
 		}
 	}
-	// The feeds held are the first tabs'; the rest are refused well inside
-	// the backoff (2 s, then 5 s, then 15 s).
+	// The feeds held are the first tabs'; the rest are refused after one
+	// quick retry (0.5 s), well inside the backoff (2 s, then 5 s, then 15 s).
 	for i, tab := range tabs {
 		want := thinkingListJS + `.textContent.includes('event 20')`
 		if i >= maxThinkingStreams {
