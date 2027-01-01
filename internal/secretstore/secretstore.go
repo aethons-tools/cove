@@ -96,8 +96,9 @@ func (d Deps) report(store string, err error) {
 	}
 }
 
-// StoreError is a store's failure to answer for a credential. Its Error quotes
-// the store's error text, for the log; a refusal names only Store.
+// StoreError is a store's failure to answer for a credential. Error() is for
+// the log only: it quotes the store's error text. User-facing text, such as a
+// refusal, names only Store and never uses Error().
 type StoreError struct {
 	Store      string // the store's name
 	Credential string

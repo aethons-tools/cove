@@ -465,6 +465,9 @@ func TestGCPStaleValuePastTheDeadline(t *testing.T) {
 	if sec, ok, err := g.Lookup(ctx, "pat"); err != nil || !ok || string(sec.Value) != "v1" {
 		t.Fatalf("Lookup = %q, %v, %v; want the held v1", sec.Value, ok, err)
 	}
+	if ok, err := g.Exists(ctx, "pat"); err != nil || !ok {
+		t.Fatalf("Exists = %v, %v; want the held name found", ok, err)
+	}
 	if fake.count() != before || slices.ContainsFunc(rep.errs, func(err error) bool { return err != nil }) {
 		t.Fatalf("%d requests, reports %v; want no read and no failure", fake.count()-before, rep.errs)
 	}

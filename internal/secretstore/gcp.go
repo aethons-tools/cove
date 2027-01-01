@@ -224,7 +224,8 @@ func (g *GCP) Lookup(ctx context.Context, name string) (Secret, bool, error) {
 // needs secretmanager.versions.get. It neither holds nor remembers what it
 // learns, so the name is not read again on refresh, and a miss doesn't make
 // Lookup answer "not found" from memory. A failure is returned, not reported.
-// Like Lookup, it answers from memory before it looks at ctx.
+// Like Lookup, it answers from memory before it looks at ctx, and with ctx done
+// it says a held name exists even when its refresh has passed.
 func (g *GCP) Exists(ctx context.Context, name string) (bool, error) {
 	id, ok := g.secretID(name)
 	if !ok {
@@ -232,11 +233,15 @@ func (g *GCP) Exists(ctx context.Context, name string) (bool, error) {
 	}
 	g.mu.Lock()
 	_, ok, known := g.memoryLocked(name, g.deps.now())
+	_, held := g.held[name]
 	g.mu.Unlock()
 	if known {
 		return ok, nil
 	}
 	if err := ctx.Err(); err != nil {
+		if held {
+			return true, nil
+		}
 		return false, err
 	}
 	var resp struct {
