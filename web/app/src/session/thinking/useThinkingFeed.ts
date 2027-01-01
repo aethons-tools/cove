@@ -13,7 +13,7 @@ export interface ThinkingFeed {
 }
 
 // A FeedSource is the part of an EventSource the feed uses, so a shell can
-// supply its own (the VS Code pane's, over its bridge).
+// supply its own.
 export type FeedSource = {
   readonly readyState: number; // 0 connecting, 1 open, 2 closed (EventSource's)
   addEventListener(type: string, fn: (e: { data: string }) => void): void;

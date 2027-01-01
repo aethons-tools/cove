@@ -10,7 +10,7 @@ import { APP } from "../paths";
 // grouped by project: people (one for a DM; tick several for a group DM),
 // agents (a DM), units of work (Log: its work log; Worker: a DM with the
 // agent working on it now, while one is), and rooms. Picking one opens the New message composer
-// (onPick: the caller's instead, as the VS Code rail does).
+// (onPick: the caller's instead).
 export function RecipientPicker({ opened, onClose, onPick, returnFocus = true }: { opened: boolean; onClose: () => void; onPick?: (o: { to: string; label: string }) => void; returnFocus?: boolean }) {
   const [q, setQ] = useState("");
   const [group, setGroup] = useState<NewMessageOption[]>([]);

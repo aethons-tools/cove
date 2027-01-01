@@ -10,7 +10,7 @@ import { conversationPath } from "../paths";
 // NewSession starts a personal session: pick one of the roles the viewer may
 // start (grouped by project; a full one is shown but can't be picked), add an
 // optional first message, and land in the new session's conversation
-// (onStarted: the caller's instead, as the VS Code rail does). While Start
+// (onStarted: the caller's instead). While Start
 // runs — a raise may wait minutes on its kit image's build — it polls the
 // build's progress every 2s and shows it under the button.
 export function NewSession({ opened, onClose, onStarted }: { opened: boolean; onClose: () => void; onStarted?: (s: SessionStarted) => void }) {

@@ -30,14 +30,14 @@ export function PaneBox({ sid, tab, busy, onAsk, id }: { sid: string; tab: PaneT
   );
 }
 
-// SessionView is the layout without the stage (a narrow window, VS Code): it
+// SessionView is the layout without the stage (a narrow window): it
 // lays out a conversation, or a session's own view (header null): when it is a session's home (id), the session's header (its name
 // links to the session view from a conversation), then the conversation
 // (header, then messages) beside or above the session pane. Without a session, or once it's gone
 // (its head 404s), it is the plain conversation. Its shape never changes
 // with id, so the conversation (composer, reading place) stays mounted
 // when a session ends or appears. withPane false leaves the pane (and the
-// header's tabs) out: VS Code's views show it instead.
+// header's tabs) out.
 export function SessionView({ id, linked, onAsk, header, children, withPane = true }: {
   id: string | null; linked: string | null; onAsk: (id: string) => void; header: ReactNode; children: ReactNode; withPane?: boolean;
 }) {
