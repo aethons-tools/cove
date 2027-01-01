@@ -168,8 +168,9 @@ func TestPostgresDropsDiscordAtUpgrade(t *testing.T) {
 	)
 	for _, stmt := range []string{
 		`INSERT INTO jam_settings (key, doc) VALUES ('roster_schema', '6')`,
-		`INSERT INTO participants (id, kind) VALUES ('` + prj + `', 'prj'), ('` + usr + `', 'usr'), ('` + disc + `', 'con'),
-			('` + lin + `', 'con'), ('` + acc + `', 'acc'), ('` + room + `', 'chn'), ('` + work + `', 'chn')`,
+		`INSERT INTO participants (id, kind, short_id) VALUES ('` + prj + `', 'prj', NULL), ('` + usr + `', 'usr', NULL), ('` + disc + `', 'con', NULL),
+			('` + lin + `', 'con', NULL), ('` + acc + `', 'acc', 1), ('` + room + `', 'chn', 1), ('` + work + `', 'chn', 2)`,
+		`INSERT INTO short_id_seq (kind, next) VALUES ('acc', 2), ('chn', 3) ON CONFLICT (kind) DO UPDATE SET next = EXCLUDED.next`,
 		`INSERT INTO projects (name, id, doc) VALUES ('acme', '` + prj + `',
 			'{"name":"acme","id":"` + prj + `","roster":{},"chat_service":"` + disc + `"}')`,
 		`INSERT INTO users (id, name, status, doc) VALUES ('` + usr + `', 'alice', 'live', '{"id":"` + usr + `","name":"alice","status":"live"}')`,
