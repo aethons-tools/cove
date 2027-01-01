@@ -259,7 +259,10 @@ export function DockRoute({ home, epoch = 0 }: { home?: string; epoch?: number }
         // address is the page's.
         if (!at || namesTab(at, params) || (written && namesTab(written, params))) return;
         const to = tabRoute(tabRef(params));
+        // The address is to from here on, though the location renders it
+        // later: a tab the person picks before then compares with it.
         ours.current = to;
+        now.current = to;
         void navigate(to, { replace: true });
       });
     });
