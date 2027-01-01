@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -641,6 +642,54 @@ func TestPRWatcherMergeMovesAnOwnUnitToDone(t *testing.T) {
 	}
 	if got := k.status(k.unit); got != jam.UnitInReview {
 		t.Fatalf("tracker-backed unit's status = %s, want in-review, left to its tracker", got)
+	}
+}
+
+// A unit of Jam's own with two PRs stays open when the first merges and
+// moves to done when the second, its last open one, does.
+func TestPRWatcherMergeMovesAnOwnUnitOnItsLastOpenPR(t *testing.T) {
+	k := newPRKit(t)
+	own := k.addOwnUnit(k.acme, k.log.ID, prURL)
+	second := "https://github.com/acme/app/pull/6"
+	if _, err := k.units.Append(context.Background(), own,
+		jam.NewUnitEvent(jam.UnitSourceJam, time.Now(), jam.UnitReportedData{State: jam.ReportInReview, PR: second})); err != nil {
+		t.Fatal(err)
+	}
+	k.gh.AddPull(codehosttest.GHPull{Number: 6, Title: "Fix the other thing"})
+	k.gh.AddPull(codehosttest.GHPull{Number: 5, Title: "Fix the thing", Merged: true, MergedBy: codehosttest.GHUser{Login: "ann", ID: 7}})
+	k.tick()
+	u, _ := k.units.Unit(own)
+	if u.Status == jam.UnitDone || u.PRs[0].State != jam.PRMerged {
+		t.Fatalf("status %s, #5 %s: want not done while #6 is open, and #5 merged", u.Status, u.PRs[0].State)
+	}
+	k.gh.AddPull(codehosttest.GHPull{Number: 6, Title: "Fix the other thing", Merged: true, MergedBy: codehosttest.GHUser{Login: "ann", ID: 7}})
+	k.tick()
+	var moves []string
+	for _, ev := range k.units.Events(own, 0, 100) {
+		if d, ok := ev.Data.(jam.StatusMovedData); ok && d.Status == jam.UnitDone {
+			moves = append(moves, ev.ID)
+		}
+	}
+	if got := k.status(own); got != jam.UnitDone || !slices.Equal(moves, []string{"pr:acme/app#6:done"}) {
+		t.Fatalf("status %s, moves to done %v: want done once, by #6's merge", got, moves)
+	}
+}
+
+// A unit of Jam's own moves to done when its PR merges even when another of
+// its PRs was closed without merging.
+func TestPRWatcherMergeMovesAnOwnUnitPastAClosedPR(t *testing.T) {
+	k := newPRKit(t)
+	own := k.addOwnUnit(k.acme, k.log.ID, prURL)
+	if _, err := k.units.Append(context.Background(), own,
+		jam.NewUnitEvent(jam.UnitSourceJam, time.Now(), jam.UnitReportedData{State: jam.ReportInReview, PR: "https://github.com/acme/app/pull/6"})); err != nil {
+		t.Fatal(err)
+	}
+	k.gh.AddPull(codehosttest.GHPull{Number: 6, Title: "Abandoned", Closed: true})
+	k.tick()
+	k.gh.AddPull(codehosttest.GHPull{Number: 5, Title: "Fix the thing", Merged: true, MergedBy: codehosttest.GHUser{Login: "ann", ID: 7}})
+	k.tick()
+	if got := k.status(own); got != jam.UnitDone {
+		t.Fatalf("status = %s, want done: a closed PR isn't open", got)
 	}
 }
 

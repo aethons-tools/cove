@@ -126,7 +126,7 @@ func (w *prWatcher) watchMR(ctx context.Context, u jam.UnitState, ch jam.Channel
 			return err
 		}
 		if obs.State == jam.PRMerged {
-			if err := w.mergedDone(ctx, u.ID, key+"done", from); err != nil {
+			if err := w.mergedDone(ctx, u.ID, p.URL, key+"done", from); err != nil {
 				return err
 			}
 		}

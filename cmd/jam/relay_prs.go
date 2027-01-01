@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -429,7 +430,7 @@ func (w *prWatcher) watch(ctx context.Context, u jam.UnitState, ch jam.Channel, 
 			return err
 		}
 		if obs.State == jam.PRMerged {
-			if err := w.mergedDone(ctx, u.ID, key+"done", from); err != nil {
+			if err := w.mergedDone(ctx, u.ID, p.URL, key+"done", from); err != nil {
 				return err
 			}
 		}
@@ -442,14 +443,19 @@ func (w *prWatcher) watch(ctx context.Context, u jam.UnitState, ch jam.Channel, 
 	return w.retitled(ctx, u.ID, p, obs, ciErr)
 }
 
-// mergedDone moves unit to done for its pull request's merge, by from, when
-// it is Jam's own and not done or canceled already; a tracker-backed unit's
-// tracker moves it. It runs before the merge is recorded, which stops the
-// PR's reads, so a crash between the two moves it on the next read; id
-// makes that read's move a no-op when this one was appended.
-func (w *prWatcher) mergedDone(ctx context.Context, unit ident.ID, id string, from ident.ID) error {
+// mergedDone moves unit to done for the merge of its pull request pr, by
+// from, when it is Jam's own, not done or canceled already, and none of its
+// other PRs is still open, so the merge of its last open PR moves it (a
+// PR closed without merging isn't open); a tracker-backed unit's tracker
+// moves it. It runs before the merge is recorded, which stops the PR's
+// reads, so a crash between the two moves it on the next read; id makes
+// that read's move a no-op when this one was appended.
+func (w *prWatcher) mergedDone(ctx context.Context, unit ident.ID, pr, id string, from ident.ID) error {
 	u, ok := w.units.Unit(unit)
 	if !ok || !u.Own() || u.Status == jam.UnitDone || u.Status == jam.UnitCanceled {
+		return nil
+	}
+	if slices.ContainsFunc(u.PRs, func(p jam.UnitPR) bool { return p.URL != pr && p.State == jam.PROpen }) {
 		return nil
 	}
 	ev := jam.NewUnitEvent(jam.UnitSourceJam, time.Time{}, jam.StatusMovedData{Status: jam.UnitDone, From: u.Status})
