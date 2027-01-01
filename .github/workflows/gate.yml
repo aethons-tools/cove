@@ -257,6 +257,8 @@ jobs:
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.gate-changes.outputs.browser == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      CHROME_VERSION: 153.0.8010.12 # the jam-editor kit's chrome-headless-shell
     steps:
       - uses: actions/checkout@v7
 
@@ -288,16 +290,34 @@ jobs:
       - name: app bundle
         run: ./scripts/app.sh
 
-      # The browser is ubuntu-latest's Google Chrome (chromedp runs it
-      # headless). Each test skips when it finds no browser or no bundle, and a
+      # The browser: Chrome for Testing's headless shell, pinned to the
+      # version the jam-editor studio kit ships, so CI and the studio run the
+      # tests in the same Chrome. (ubuntu-latest's own Google Chrome moves on
+      # its own schedule, and a newer one fails tests the studio passes.) Keep
+      # CHROME_VERSION in step with the kit's chrome version. Cached by
+      # version; the runner's Chrome already brings the libraries it needs.
+      - uses: actions/cache@v6
+        id: chrome-cache
+        with:
+          path: ~/chrome-headless-shell
+          key: chrome-headless-shell-${{ runner.os }}-${{ env.CHROME_VERSION }}
+      - name: install chrome-headless-shell
+        if: steps.chrome-cache.outputs.cache-hit != 'true'
+        timeout-minutes: 3
+        run: |
+          curl -fsSL --retry 3 --connect-timeout 15 --max-time 150 -o /tmp/chs.zip \
+            "https://storage.googleapis.com/chrome-for-testing-public/${CHROME_VERSION}/linux64/chrome-headless-shell-linux64.zip"
+          unzip -q /tmp/chs.zip -d /tmp/chs
+          mv /tmp/chs/chrome-headless-shell-linux64 ~/chrome-headless-shell
+
+      # Each test skips when it finds no browser or no bundle, and a
       # package whose tests -run no longer matches prints only a warning: both
       # would pass having tested nothing, so either fails this step. shell:
       # bash sets pipefail, so a failing test isn't hidden behind tee.
       - name: test-browser
         shell: bash
         run: |
-          JAM_BROWSER="$(command -v google-chrome)"
-          export JAM_BROWSER
+          export JAM_BROWSER=~/chrome-headless-shell/chrome-headless-shell
           "$JAM_BROWSER" --version
           go test -tags browser ./internal/jam/userui/ ./internal/jam/adminui/ -run Browser -v 2>&1 | tee /tmp/browser.log
           if grep -e '--- SKIP' -e 'no tests to run' /tmp/browser.log; then
