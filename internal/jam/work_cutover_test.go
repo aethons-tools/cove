@@ -220,7 +220,7 @@ func TestApplyCutover(t *testing.T) {
 // units are Jam's own back on a tracker; it sets a block with no tracker on
 // a project with a key prefix.
 func TestSetRequisitionerCutover(t *testing.T) {
-	creds := func(string) bool { return true }
+	creds := func(string) (bool, error) { return true, nil }
 	st := cutoverStore(t)
 	if err := st.SetProjectWork("donuts", ProjectWork{KeyPrefix: "DON"}); err != nil {
 		t.Fatal(err)
@@ -397,7 +397,7 @@ func TestCheckWorkWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Its block removed with no prefix, as before; then a prefix alone.
-	if err := SetRequisitioner(st, "donuts", nil, allCreds.CredExists, units); err != nil {
+	if err := SetRequisitioner(st, "donuts", nil, func(string) (bool, error) { return true, nil }, units); err != nil {
 		t.Fatalf("removing the block = %v", err)
 	}
 	p, _ = st.GetProject("donuts")
