@@ -15,13 +15,12 @@ import { entriesOf, limitedOf, useActivity } from "./useActivity";
 // SessionPage is a session's view (/app/user/s/<id>): its header, its
 // activity in every conversation with its thinking folded between, and a
 // composer that DMs it, beside the session pane. Once the session ends, its
-// header and pane go (its head 404s) and the activity stays. withPane
-// false leaves the pane out (VS Code's session tab).
-export function SessionPage({ id, withPane = true }: { id: string; withPane?: boolean }) {
+// header and pane go (its head 404s) and the activity stays.
+export function SessionPage({ id }: { id: string }) {
   const [search] = useSearchParams();
   return (
     <SessionActivity id={id} h="calc(100dvh - var(--app-shell-header-height, 0px) - 2 * var(--app-shell-padding, 0px))" frame={(onAsk, body) => (
-      <SessionView id={id} linked={search.get("tab")} onAsk={onAsk} header={null} withPane={withPane}>{body}</SessionView>
+      <SessionView id={id} linked={search.get("tab")} onAsk={onAsk} header={null}>{body}</SessionView>
     )} />
   );
 }

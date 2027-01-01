@@ -9,9 +9,9 @@ import { APP } from "../paths";
 // RecipientPicker lists whom the viewer may start a conversation with,
 // grouped by project: people (one for a DM; tick several for a group DM),
 // agents (a DM), units of work (Log: its work log; Worker: a DM with the
-// agent working on it now, while one is), and rooms. Picking one opens the New message composer
-// (onPick: the caller's instead).
-export function RecipientPicker({ opened, onClose, onPick, returnFocus = true }: { opened: boolean; onClose: () => void; onPick?: (o: { to: string; label: string }) => void; returnFocus?: boolean }) {
+// agent working on it now, while one is), and rooms. Picking one opens the
+// New message composer.
+export function RecipientPicker({ opened, onClose, returnFocus = true }: { opened: boolean; onClose: () => void; returnFocus?: boolean }) {
   const [q, setQ] = useState("");
   const [group, setGroup] = useState<NewMessageOption[]>([]);
   const nav = useNavigate();
@@ -24,8 +24,7 @@ export function RecipientPicker({ opened, onClose, onPick, returnFocus = true }:
   };
   const pick = (to: string, label: string) => {
     close();
-    if (onPick) onPick({ to, label });
-    else nav(`${APP}new?to=${encodeURIComponent(to)}&label=${encodeURIComponent(label)}`);
+    nav(`${APP}new?to=${encodeURIComponent(to)}&label=${encodeURIComponent(label)}`);
   };
   // A group DM is of people in one project.
   const toggle = (o: NewMessageOption) => setGroup((g) => (g.some((x) => x.to === o.to) ? g.filter((x) => x.to !== o.to) : [...g, o]));

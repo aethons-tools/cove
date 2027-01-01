@@ -9,11 +9,10 @@ import { conversationPath } from "../paths";
 
 // NewSession starts a personal session: pick one of the roles the viewer may
 // start (grouped by project; a full one is shown but can't be picked), add an
-// optional first message, and land in the new session's conversation
-// (onStarted: the caller's instead). While Start
-// runs — a raise may wait minutes on its kit image's build — it polls the
-// build's progress every 2s and shows it under the button.
-export function NewSession({ opened, onClose, onStarted }: { opened: boolean; onClose: () => void; onStarted?: (s: SessionStarted) => void }) {
+// optional first message, and land in the new session's conversation. While
+// Start runs — a raise may wait minutes on its kit image's build — it polls
+// the build's progress every 2s and shows it under the button.
+export function NewSession({ opened, onClose }: { opened: boolean; onClose: () => void }) {
   const [pick, setPick] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -41,8 +40,7 @@ export function NewSession({ opened, onClose, onStarted }: { opened: boolean; on
       void client.invalidateQueries({ queryKey: ["rail"] });
       void client.invalidateQueries({ queryKey: ["session-roles"] });
       close();
-      if (onStarted) onStarted(s);
-      else void go(conversationPath(s.channel, s.short_channel));
+      void go(conversationPath(s.channel, s.short_channel));
     } catch (e) {
       notifications.show({ color: "red", message: (e as ApiError).message });
     } finally {
