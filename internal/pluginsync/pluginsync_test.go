@@ -376,6 +376,38 @@ func TestSyncRemovesStaleTempDirs(t *testing.T) {
 	}
 }
 
+// A temp dir a crashed sync left beside a version or marketplace the image
+// no longer ships is removed too (COV-1271).
+func TestSyncRemovesStaleTempDirsOfDroppedVersions(t *testing.T) {
+	dir := t.TempDir()
+	data := filepath.Join(dir, "agent-data")
+	seed := filepath.Join(dir, "seed")
+	writeImage(t, seed, data, map[string]string{"alpha": "2.0.0"})
+	plugins := filepath.Join(data, "plugins")
+	stale := []string{
+		filepath.Join(plugins, "cache", "mkt", "alpha", ".1.0.0.tmp123456"),
+		filepath.Join(plugins, "cache", "mkt", "gone", ".3.0.0.tmp42"),
+		filepath.Join(plugins, "marketplaces", ".oldmkt.tmp7"),
+	}
+	for _, p := range stale {
+		mustWrite(t, filepath.Join(p, "new", "x"), "new")
+	}
+	other := filepath.Join(plugins, "cache", "mkt", "alpha", ".1.0.0.tmp9.note")
+	mustWrite(t, other, "a file, not a temp dir")
+
+	if _, err := Sync(seed, data); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range stale {
+		if _, err := os.Lstat(p); !os.IsNotExist(err) {
+			t.Errorf("stale temp dir %s kept: %v", p, err)
+		}
+	}
+	if _, err := os.Lstat(other); err != nil {
+		t.Errorf("removed an entry that isn't a temp dir: %v", err)
+	}
+}
+
 // snapshot maps every path under root to its file content, link target or
 // "dir", so a test can tell whether anything under root changed.
 func snapshot(t *testing.T, root string) map[string]string {

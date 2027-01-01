@@ -164,6 +164,9 @@ func syncTrees(seedPlugins, dataPlugins string) error {
 		rel, _ := filepath.Rel(seedPlugins, p)
 		units = append(units, rel)
 	}
+	if err := removeStaleTemps(dataPlugins); err != nil {
+		return err
+	}
 	for _, rel := range units {
 		dst := filepath.Join(dataPlugins, rel)
 		if err := ensureDir(dataPlugins, filepath.Dir(dst)); err != nil {
@@ -189,6 +192,30 @@ func syncTrees(seedPlugins, dataPlugins string) error {
 		}
 		if err := replaceTree(filepath.Join(seedPlugins, e.Name()), dst); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// removeStaleTemps removes the temp dirs a crashed replaceTree left beside
+// any cache version or marketplace clone in dataPlugins, also beside those
+// the image no longer ships, which replaceTree never visits.
+func removeStaleTemps(dataPlugins string) error {
+	for _, pattern := range []string{
+		filepath.Join(globEscape(dataPlugins), "cache", "*", "*", ".*.tmp[0-9]*"),
+		filepath.Join(globEscape(dataPlugins), "marketplaces", ".*.tmp[0-9]*"),
+	} {
+		stale, err := filepath.Glob(pattern)
+		if err != nil {
+			return err
+		}
+		for _, p := range stale {
+			if !isRealDir(p) {
+				continue
+			}
+			if err := os.RemoveAll(p); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
