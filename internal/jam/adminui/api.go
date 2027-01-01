@@ -45,7 +45,6 @@ func registerApp(mux *http.ServeMux, src frameSource, msgs SquawkReader, ra role
 	apiAssistantSpecs(api, su, log)
 	apiKits(api, src, f.kits, log)
 	apiKitDraft(api, src.store, log)
-	apiKitDraftFiles(api, src.store, log)
 	apiKitDraftBuild(api, src.store, builds, log)
 	apiAgents(api, src, aa, log)
 	apiSession(api, aa.sess, aa.hub, log)
@@ -109,8 +108,7 @@ func sameOriginAPI(trustedOrigins []string, next http.Handler) http.Handler {
 		switch r.Method {
 		case http.MethodGet, http.MethodHead, http.MethodOptions:
 		default:
-			// An app token has no cookie to forge (appui.Principal.Bearer).
-			if p, _ := appui.PrincipalFrom(r); !p.Bearer && !browserauth.SameOrigin(r, trusted) {
+			if !browserauth.SameOrigin(r, trusted) {
 				writeAPIError(w, http.StatusForbidden, "forbidden", "cross-origin request refused")
 				return
 			}
