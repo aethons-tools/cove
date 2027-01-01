@@ -17,6 +17,18 @@ describe("the Theme menu", () => {
     delete document.documentElement.dataset.accent;
   });
 
+  it("draws the Theme button as the scheme's icon, 20px", async () => {
+    const user = userEvent.setup();
+    mount();
+    const button = screen.getByRole("button", { name: "Theme" });
+    expect(button.querySelector("svg.tabler-icon-sun-moon")).toHaveAttribute("width", "20");
+    await user.click(button);
+    await user.click(await screen.findByRole("menuitem", { name: "Light" }));
+    expect(button.querySelector("svg.tabler-icon-sun")).toHaveAttribute("width", "20");
+    await user.click(screen.getByRole("menuitem", { name: "Dark" }));
+    expect(button.querySelector("svg.tabler-icon-moon")).toHaveAttribute("width", "20");
+  });
+
   it("picks a scheme and an accent at once, keeps itself open, and remembers both", async () => {
     const user = userEvent.setup();
     const { unmount } = mount();

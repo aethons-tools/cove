@@ -48,6 +48,12 @@ describe("the scope picker", () => {
     expect(await picker("Common, cove")).toBeInTheDocument();
   });
 
+  it("draws its caret as IconChevronDown", async () => {
+    serve(rail(), scope({}));
+    renderApp(boot);
+    expect((await picker("All projects")).querySelector("svg.tabler-icon-chevron-down")).toBeInTheDocument();
+  });
+
   it("saves a change at once, and the rail follows it", async () => {
     const { puts } = serve(rail(), scope());
     const user = userEvent.setup();
