@@ -251,7 +251,7 @@ func TestBoilerplateStructuredTurns(t *testing.T) {
 		}
 		// agentrun: claude exits when a turn ends idle, and is held open (up
 		// to BackgroundWait) only while its background tasks run.
-		if strings.Contains(core, "each turn is one `claude -p` run") || !strings.Contains(core, "`claude` then exits") || !strings.Contains(core, "up to 30 min") {
+		if strings.Contains(core, "each turn is one `claude -p` run") || !strings.Contains(core, "`claude` then exits") || !strings.Contains(core, "up to 10 min") {
 			t.Errorf("%q: the turns line misstates when claude exits:\n%s", f.Kind, core)
 		}
 		if strings.Contains(core, "comment on your ticket") {
