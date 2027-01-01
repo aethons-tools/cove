@@ -15,8 +15,8 @@ import (
 )
 
 // The Work tab's tree, GET api/work, and its saved grouping and sorting,
-// GET and PUT api/prefs/work-tree (the architecture book's member tabs
-// page, The work tree).
+// GET and PUT api/prefs/work-tree (the architecture book's stage page,
+// The work tree).
 
 // The tree's saved grouping and sorting; the first of each is the default.
 var (

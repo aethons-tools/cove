@@ -184,7 +184,6 @@ export function StageProvider({ home, children }: { home?: string; children: Rea
         const id = e.panel?.id;
         if (id && id !== PEEK) recent.current = [id, ...recent.current.filter((r) => r !== id)];
       }),
-      api.onDidAddPanel((p) => boxes.added(p.id)),
       api.onDidRemovePanel((p) => {
         boxes.closed(p.id);
         queueMicrotask(() => { if (!api.getPanel(p.id)) recent.current = recent.current.filter((r) => r !== p.id); });
@@ -241,7 +240,8 @@ export function StageProvider({ home, children }: { home?: string; children: Rea
 
 // boxSavers saves the box of each floating window on api's stage when it
 // moves or resizes, each at most once every SAVE_MS (layout.ts, jam-floats):
-// changed reads the floating windows' boxes after a layout change, closed
+// changed reads the floating windows' boxes after a layout change (a
+// window's first box, the one it opened at, isn't saved), closed
 // saves a closing window's pending box now, and flush every pending one.
 function boxSavers(api: DockviewApi) {
   // seen is each open window's last box, by its panel's id; savers its
@@ -254,11 +254,6 @@ function boxSavers(api: DockviewApi) {
     return open.flatMap((p) => { const box = boxes.get(p.id); return box ? [{ p, box }] : []; });
   };
   return {
-    // added notes the box a window opened at, which isn't saved.
-    added(panel: string) {
-      const at = read().find(({ p }) => p.id === panel);
-      if (at) seen.set(panel, at.box);
-    },
     changed() {
       for (const { p, box } of read()) {
         const id = windowId(p.id, p.params)!;

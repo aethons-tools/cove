@@ -111,10 +111,16 @@ export function Flyout() {
   }), [open, closePeek]);
 
   // resize sets the width to next, clamped, and moves an open peek by as
-  // much, so it follows the edge; save saves it too.
-  const resize = (next: number, save = false) => {
+  // much, so it follows the edge; save saves it too. A drag passes from, the
+  // width and the peek's left edge when it started: the peek goes where it
+  // was, moved by the width's change since, so a step that dockview stopped
+  // at the stage's edge doesn't carry over to the next.
+  const resize = (next: number, save = false, from?: { width: number; left?: number }) => {
     const w = clampFlyout(next);
-    if (api) movePeek(api, w - widthRef.current);
+    if (api && w !== widthRef.current) {
+      const start = from ?? { width: widthRef.current, left: peekLeft(api) };
+      if (start.left !== undefined) placePeek(api, start.left + w - start.width);
+    }
     widthRef.current = w;
     setWidth(w);
     if (save) saveFlyoutWidth(w);
@@ -127,8 +133,8 @@ export function Flyout() {
     // the drag.
     const handle = e.currentTarget, id = e.pointerId;
     handle.setPointerCapture?.(id);
-    const x = e.clientX, from = widthRef.current;
-    const move = (m: PointerEvent) => resize(from + m.clientX - x);
+    const x = e.clientX, from = { width: widthRef.current, left: api ? peekLeft(api) : undefined };
+    const move = (m: PointerEvent) => resize(from.width + m.clientX - x, false, from);
     const stop = () => {
       document.removeEventListener("pointermove", move);
       document.removeEventListener("pointerup", up);
@@ -206,16 +212,26 @@ export function Flyout() {
   );
 }
 
-// movePeek moves the peek's floating group by dx, when it's open with its
-// left edge anchored. dockview's API has no call that moves a floating group
-// in place, so it reaches the component's floating window.
-function movePeek(api: DockviewApi, dx: number) {
+// peekWindow is the peek's floating window, when it's open. dockview's API
+// has no call that moves a floating group in place, so it reaches the
+// component's floating window.
+function peekWindow(api: DockviewApi) {
   const group = api.getPanel(PEEK)?.group;
-  if (!dx || !group) return;
+  if (!group) return undefined;
   const { component } = api as unknown as { component?: { getFloatingWindowForGroup?(g: unknown): { overlay: { toJSON(): { left?: number } }; position(b: { left: number }): void } | undefined } };
-  const fw = component?.getFloatingWindowForGroup?.(group);
-  const left = fw?.overlay.toJSON().left;
-  if (fw && typeof left === "number") fw.position({ left: Math.max(0, left + dx) });
+  return component?.getFloatingWindowForGroup?.(group);
+}
+
+// peekLeft is the peek's left edge, when it's open with its left edge
+// anchored.
+function peekLeft(api: DockviewApi): number | undefined {
+  const left = peekWindow(api)?.overlay.toJSON().left;
+  return typeof left === "number" ? left : undefined;
+}
+
+// placePeek moves the peek's left edge to left, or to 0 from left of it.
+function placePeek(api: DockviewApi, left: number) {
+  peekWindow(api)?.position({ left: Math.max(0, left) });
 }
 
 // FlyoutLists is the list named, opening things with opener. With follow

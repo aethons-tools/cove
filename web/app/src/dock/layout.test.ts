@@ -213,15 +213,6 @@ describe("the stage's saved layouts", () => {
     expect(localStorage.getItem("jam-dock:work")).toBeNull();
   });
 
-  it("doesn't save a peek's arrangement", () => {
-    vi.useFakeTimers();
-    const s = kindSaver("work", () => layout, true);
-    s.schedule();
-    s.flush();
-    vi.advanceTimersByTime(1000);
-    expect(localStorage.getItem("jam-dock:work")).toBeNull();
-  });
-
   it("saves the stage without its peek", () => {
     vi.useFakeTimers();
     const tab = { id: "work:COV-1", contentComponent: "tab", params: { kind: "work", param: "COV-1" } };

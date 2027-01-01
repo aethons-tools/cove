@@ -26,16 +26,16 @@ function storedFolds(): Record<string, boolean> {
 
 const foldKey = (group: Grouping, id: string) => `${group}:${id}`;
 
-// WorkTree is the Work tab's tree (the architecture book's stage page, "The work tree"; manual
-// concepts/work.md, "The tree"): the units of projects, the member's in
-// scope (undefined until the scope loads), searched, grouped, and sorted; by
-// state, as the map's lists group them, with Done, Needs planning, and
-// Canceled folded, and Done and Canceled asked for only when one is unfolded
-// or the person searches. A row links to its unit in the tab, keeping search
-// (?books=all); selected is the one open. With onOpen, as in the stage's
-// flyout, a click on a row peeks at its unit and a double-click opens it in a
-// tab, in place of the link. New work item… at its foot opens the New item
-// form in a dialog, and Create opens the new unit (onCreated).
+// WorkTree is the Work tab's tree (the architecture book's stage page, "The
+// work tree"; manual concepts/work.md, "The tree"): the units of projects,
+// the member's in scope (undefined until the scope loads), searched, grouped,
+// and sorted; by state, as the map's lists group them, with Done, Needs
+// planning, and Canceled folded, and Done and Canceled asked for only when
+// one is unfolded or the person searches. A row links to its unit in the tab,
+// keeping search (?books=all); selected is the one open. With onOpen, as in
+// the stage's flyout, a click on a row peeks at its unit and a double-click
+// opens it in a tab, in place of the link. New work item… at its foot opens
+// the New item form in a dialog, and Create opens the new unit (onCreated).
 export function WorkTree({ projects, selected, search = "", onOpen, onCreated }: {
   projects?: string[]; selected?: string; search?: string; onOpen?: OnOpen; onCreated: (u: WorkUnit) => void;
 }) {

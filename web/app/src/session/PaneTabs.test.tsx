@@ -1,13 +1,11 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
 import { http, HttpResponse } from "msw";
 import { server } from "../test/server";
 import { theme } from "../theme";
-import { HostContext, type Host } from "../host";
 import type { SessionPane } from "../api/types";
 import { PaneBody } from "./PaneTabs";
 import { SessionHeader } from "./SessionHeader";
@@ -16,14 +14,14 @@ import type { SessionHead } from "../api/types";
 const pane = (tab: string, over: Partial<SessionPane> = {}): SessionPane => ({
   id: "ses_1", tab, previews: [], previewsOff: false, boards: [], files: [], asks: [], links: [], status: [], streams: [], eventsOff: false, ...over,
 });
-const show = (tab: "previews" | "artifacts", p: SessionPane, host: Host = {}) => {
+const show = (tab: "previews" | "artifacts", p: SessionPane) => {
   server.use(http.get("/app/user/api/sessions/:id/pane/:tab", () => HttpResponse.json(p)));
   return render(
     <MantineProvider theme={theme} env="test">
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <HostContext.Provider value={host}><MemoryRouter>
+        <MemoryRouter>
           <PaneBody id="ses_1" tab={tab} busy={false} onAsk={() => {}} />
-        </MemoryRouter></HostContext.Provider>
+        </MemoryRouter>
       </QueryClientProvider>
     </MantineProvider>,
   );
@@ -39,19 +37,7 @@ describe("PaneBody", () => {
       .toEqual(["/app/user/boards/brd_1/thumb.png", "/app/user/blobs/blb_1"]));
   });
 
-  it("previews call openPreview when the host offers it", async () => {
-    const openPreview = vi.fn();
-    const { container } = show("previews", pane("previews", { previews: [view] }), { openPreview });
-    await screen.findByText(/port 8080/);
-    expect(container.querySelector("a[href]")).toBeNull();
-    expect(screen.queryByText("View here")).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Open" }));
-    expect(openPreview).toHaveBeenLastCalledWith("ses_1", view, false);
-    await userEvent.click(screen.getByRole("button", { name: "Browser" }));
-    expect(openPreview).toHaveBeenLastCalledWith("ses_1", view, true);
-  });
-
-  it("without a host, previews are today's links", async () => {
+  it("previews are links", async () => {
     const { container } = show("previews", pane("previews", { previews: [view] }));
     await screen.findByText(/port 8080/);
     expect(container.querySelector('a[href="https://x.test/p"]')).not.toBeNull();

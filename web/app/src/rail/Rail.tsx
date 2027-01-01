@@ -16,7 +16,7 @@ import { allOutOfScope, NothingInScope } from "../scope/NothingInScope";
 import { hasSession, linkProps, type RailOpen } from "./open";
 
 // Rail is the Jam app's rail in Comms: without work logs, which the Work tab
-// shows (the architecture book's The member tabs, pl5s). On its own it
+// shows (the architecture book's stage page, The flyout). On its own it
 // marks the route's conversation or session and its rows link there. In
 // the stage's flyout (dock/Flyout.tsx), open peeks and its twice opens a
 // tab, and it marks none. It keeps neither the app badge nor the chimes:

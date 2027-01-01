@@ -11,20 +11,22 @@ import { useStatus } from "../status/view";
 import { BooksLink } from "./where";
 
 // usePageHistory is GET …/books/pages/{page}/history: the applied specs that
-// touched the page, newest first (the architecture book's stage page, "Page details").
+// touched the page, newest first (the architecture book's stage page, "Page
+// details").
 export const usePageHistory = (project: string, page: string) => useQuery<BookPageHistory, ApiError>({
   queryKey: ["books", project, "history", page],
   queryFn: () => apiGet<BookPageHistory>(`projects/${encodeURIComponent(project)}/books/pages/${encodeURIComponent(page)}/history`),
 });
 
-// PageDetails is the page's details, under the page (the architecture book's stage page,
-// "Page details"), in this order: its front matter, its district on the map, the
-// units whose pages name it and their statuses (from the status API), the
-// open requests that change it with their states and Check, and its history.
-// The district opens the status page with its window open. A unit or a spec
-// calls onItem with its key, which opens it in the floating work item dialog;
-// with no onItem, as the status page's Board shows the view, a unit links to
-// its card there and an open spec to the page in its version (requestHref).
+// PageDetails is the page's details, under the page (the architecture book's
+// stage page, "Page details"), in this order: its front matter, its district
+// on the map, the units whose pages name it and their statuses (from the
+// status API), the open requests that change it with their states and Check,
+// and its history. The district opens the status page with its window open. A
+// unit or a spec calls onItem with its key, which opens it in the floating
+// work item dialog; with no onItem, as the status page's Board shows the
+// view, a unit links to its card there and an open spec to the page in its
+// version (requestHref).
 export function PageDetails({ project, page, front, navs, requests, onItem, requestHref }: {
   project: string;
   page: string; // its id
