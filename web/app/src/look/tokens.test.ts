@@ -43,6 +43,24 @@ function contrast(a: string, b: string): number {
 
 const neutral = declarations(rule(":root"));
 
+// Mix is a token's color-mix(in srgb, var(--<of>) <pct>%, var(--surface)).
+type Mix = { of: string; pct: number };
+
+// soft reads a rule's "--accent-soft: light-dark(color-mix(...), color-mix(...))".
+function soft(body: string): { light: Mix; dark: Mix } | undefined {
+  const mix = String.raw`color-mix\(\s*in srgb,\s*var\((--[\w-]+)\)\s*([\d.]+)%,\s*var\(--surface\)\s*\)`;
+  const m = body.match(new RegExp(String.raw`--accent-soft:\s*light-dark\(\s*${mix}\s*,\s*${mix}\s*\)`));
+  return m ? { light: { of: m[1]!, pct: +m[2]! }, dark: { of: m[3]!, pct: +m[4]! } } : undefined;
+}
+
+// mixed is color-mix(in srgb, a <pct>%, b) as #rrggbb.
+function mixed(a: string, b: string, pct: number): string {
+  return "#" + [1, 3, 5].map((i) => {
+    const c = (parseInt(a.slice(i, i + 2), 16) * pct + parseInt(b.slice(i, i + 2), 16) * (100 - pct)) / 100;
+    return Math.round(c).toString(16).padStart(2, "0");
+  }).join("");
+}
+
 describe("tokens.css", () => {
   it("has the surfaces the accents are checked on", () => {
     expect(neutral.get("--surface")).toEqual({ light: "#ffffff", dark: "#17121a" });
@@ -62,10 +80,16 @@ describe("tokens.css", () => {
     };
 
     it.each(["light", "dark"] as const)("reads at 4.5:1 in %s", (scheme) => {
+      const mix = (soft(rule(`:root[data-accent="${id}"]`)) ?? soft(rule(":root")))?.[scheme];
+      if (!mix) throw new Error(`${id} has no --accent-soft`);
+      const of = accent.get(mix.of) ?? neutral.get(mix.of);
+      if (!of) throw new Error(`${id}'s --accent-soft mixes an unknown ${mix.of}`);
+      const accentSoft = mixed(of[scheme], neutral.get("--surface")![scheme], mix.pct);
       const pairs: [string, string, string][] = [
         ["--on-accent on --accent", get("--on-accent")[scheme], get("--accent")[scheme]],
         ["--accent-text on --surface", get("--accent-text")[scheme], neutral.get("--surface")![scheme]],
         ["--accent-text on --panel", get("--accent-text")[scheme], neutral.get("--panel")![scheme]],
+        ["--accent-text on --accent-soft", get("--accent-text")[scheme], accentSoft],
       ];
       for (const [what, fg, bg] of pairs) {
         expect(contrast(fg, bg), `${id} ${scheme}: ${what}`).toBeGreaterThanOrEqual(4.5);
