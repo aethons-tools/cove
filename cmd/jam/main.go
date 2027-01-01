@@ -2832,7 +2832,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		credExists := cfg.credSupplied(storeHas(stores, log))
 		// One planner view of the serve for the config admin API and the UI's
 		// Config page.
-		cfgEnv := jam.ConfigEnv{CredExists: credExists, CredLookup: cfg.credLookup(storeLookup(stores)), PoolConfigured: cfg.Pool != nil, PoolCredName: cfg.poolCredName(), SubdomainsConfigured: destDomain != "", Serve: portable, ServeHostKeys: hostKeys, Conditions: conds,
+		cfgEnv := jam.ConfigEnv{CredExists: credExists, CredLookup: cfg.credLookup(storeLookup(stores, log)), PoolConfigured: cfg.Pool != nil, PoolCredName: cfg.poolCredName(), SubdomainsConfigured: destDomain != "", Serve: portable, ServeHostKeys: hostKeys, Conditions: conds,
 			Followed: cfg.followedSource(), UnitKeyProjects: jam.UnitKeyProjects(st, units),
 			// A project's units, which a change to its work block is
 			// checked against (work-cutover.md): one whose units are Jam's

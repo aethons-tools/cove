@@ -1,6 +1,8 @@
 package jam
 
 import (
+	"context"
+	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -9,6 +11,7 @@ import (
 
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam/gitsource"
+	"github.com/aethons-tools/cove/internal/secretstore"
 )
 
 // reqTreeFiles is a project with a requisitioner block, its role and its
@@ -251,6 +254,31 @@ func TestPlanRequisitionerCredLeftTheStores(t *testing.T) {
 	p := planWith(t, st, treeOf(t, files), ConfigEnv{CredExists: func(n string) bool { return n != "gh-don-bot" }})
 	if want := "projects/donuts/project.yml: requisitioner.pull-requests: gh-don's cred: credential gh-don-bot: no secret store has it"; !slices.Contains(p.Refusals, want) {
 		t.Errorf("missing %q in %v", want, p.Refusals)
+	}
+}
+
+// A block whose connection's credential a store failed to answer for is
+// refused naming that store, not saying no store has it, and without the
+// store's error text.
+func TestPlanRequisitionerCredStoreFailed(t *testing.T) {
+	st := NewMemStore()
+	files := reqTreeFiles()
+	applyPlan(t, st, planOn(t, st, treeOf(t, files)))
+	env := ConfigEnv{CredLookup: func(_ context.Context, n string) (bool, error) {
+		if n == "gh-don-hook" {
+			return false, &secretstore.StoreError{Store: "managed", Credential: n, Err: errors.New("503 UNAVAILABLE: hunter2")}
+		}
+		return true, nil
+	}}
+	p := planWith(t, st, treeOf(t, files), env)
+	want := "projects/donuts/project.yml: requisitioner.pull-requests: gh-don's webhook-cred: credential gh-don-hook: secret store managed failed to answer (see the serve log)"
+	if !slices.Contains(p.Refusals, want) {
+		t.Errorf("missing %q in %v", want, p.Refusals)
+	}
+	for _, r := range p.Refusals {
+		if strings.Contains(r, "hunter2") || strings.Contains(r, "UNAVAILABLE") || strings.Contains(r, "no secret store has it") {
+			t.Errorf("refusal %q quotes the store's error or says no store has it", r)
+		}
 	}
 }
 

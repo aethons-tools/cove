@@ -104,7 +104,7 @@ func has(ctx context.Context, chain secretstore.Chain, name string, probe bool) 
 			_, ok, err = st.Lookup(ctx, name)
 		}
 		if err != nil {
-			return false, fmt.Errorf("secret store %q: credential %q: %w", st.Name(), name, err)
+			return false, &secretstore.StoreError{Store: st.Name(), Credential: name, Err: err}
 		}
 		if ok {
 			return true, nil
@@ -129,12 +129,17 @@ func storeHas(chain secretstore.Chain, log *slog.Logger) func(string) bool {
 }
 
 // storeLookup is has for the config plan's credential check
-// (jam.ConfigEnv.CredLookup): the plan refuses a name a store failed on with
-// the store's error, and gives every lookup its one deadline. It probes, so a
-// plan that is never applied leaves no value held.
-func storeLookup(chain secretstore.Chain) func(context.Context, string) (bool, error) {
+// (jam.ConfigEnv.CredLookup): it logs a store's failure with its error, and
+// the plan refuses the name naming only the store. The plan gives every lookup
+// its one deadline. It probes, so a plan that is never applied leaves no value
+// held.
+func storeLookup(chain secretstore.Chain, log *slog.Logger) func(context.Context, string) (bool, error) {
 	return func(ctx context.Context, name string) (bool, error) {
-		return has(ctx, chain, name, true)
+		ok, err := has(ctx, chain, name, true)
+		if err != nil {
+			log.Warn("secret store lookup failed", "credential", name, "reason", err.Error())
+		}
+		return ok, err
 	}
 }
 

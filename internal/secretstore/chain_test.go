@@ -75,6 +75,10 @@ func TestChainStoreErrorStops(t *testing.T) {
 	if len(local.asked) != 0 {
 		t.Fatalf("local asked %v after managed failed", local.asked)
 	}
+	var se *StoreError
+	if !errors.As(err, &se) || se.Store != "managed" || se.Credential != "pat" {
+		t.Fatalf("err = %#v, want a *StoreError naming managed and pat", err)
+	}
 	for _, want := range []string{`"managed"`, `"pat"`} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("err %q doesn't name %s", err, want)

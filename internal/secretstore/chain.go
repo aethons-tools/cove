@@ -1,22 +1,20 @@
 package secretstore
 
-import (
-	"context"
-	"fmt"
-)
+import "context"
 
 // Chain is the ordered list of stores Jam asks for a credential.
 type Chain []Store
 
 // Lookup asks the stores in order. The first store that has name supplies it,
 // and from is that store. ok is false, with no error, when no store has name.
-// A store's error ends the lookup: Lookup never goes on to a later store, so an
-// outage never lets a later store's value stand in for an earlier one's.
+// A store's error, a *StoreError, ends the lookup: Lookup never goes on to a
+// later store, so an outage never lets a later store's value stand in for an
+// earlier one's.
 func (c Chain) Lookup(ctx context.Context, name string) (s Secret, from Store, ok bool, err error) {
 	for _, st := range c {
 		s, ok, err := st.Lookup(ctx, name)
 		if err != nil {
-			return Secret{}, st, false, fmt.Errorf("secret store %q: credential %q: %w", st.Name(), name, err)
+			return Secret{}, st, false, &StoreError{Store: st.Name(), Credential: name, Err: err}
 		}
 		if ok {
 			return s, st, true, nil
