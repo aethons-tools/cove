@@ -68,7 +68,7 @@ func (in *Ingest) Append(actorID string, stamp Stamp, ev Incoming) (uint64, erro
 	now := in.now()
 	if ev.Seq > hw+1 {
 		gap := Event{ActorID: actorID, StreamID: ev.StreamID, Seq: ev.Seq - 1, Kind: KindGap,
-			GapFrom: hw + 1, GapTo: ev.Seq - 1, Turn: ev.Turn, ReceivedAt: now, Stamp: stamp}
+			GapFrom: hw + 1, GapTo: ev.Seq - 1, Turn: ev.Turn, ObservedAt: ev.ObservedAt, ReceivedAt: now, Stamp: stamp} // lost just before ev
 		if err := in.store.Append(gap); err != nil {
 			return hw, err
 		}

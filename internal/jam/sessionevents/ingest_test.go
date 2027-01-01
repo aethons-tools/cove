@@ -55,13 +55,18 @@ func TestIngestDropsDuplicates(t *testing.T) {
 func TestIngestRecordsGap(t *testing.T) {
 	ing, st, _ := newIngest(t)
 	ing.Append("w1", sessionevents.Stamp{}, in(1, `{}`))
-	hw, _ := ing.Append("w1", sessionevents.Stamp{}, in(5, `{}`))
+	five := in(5, `{}`)
+	five.ObservedAt = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	hw, _ := ing.Append("w1", sessionevents.Stamp{}, five)
 	if hw != 5 {
 		t.Fatalf("hw %d", hw)
 	}
 	got, _ := st.List(sessionevents.Filter{ActorID: "w1", StreamID: sid})
 	if len(got) != 3 || got[1].Kind != sessionevents.KindGap || got[1].GapFrom != 2 || got[1].GapTo != 4 || got[1].Seq != 4 || got[2].Seq != 5 {
 		t.Fatalf("rows %+v", got)
+	}
+	if !got[1].ObservedAt.Equal(five.ObservedAt) {
+		t.Errorf("gap observed at %v; want the next event's %v", got[1].ObservedAt, five.ObservedAt)
 	}
 }
 

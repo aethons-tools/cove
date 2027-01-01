@@ -19,8 +19,12 @@ type tlEv struct {
 	raw  string
 }
 
-// gapRaw marks a fixture as a gap of 3 lost events.
-const gapRaw = "gap"
+// gapRaw marks a fixture as a gap of 3 lost events; gapRawUntimed as one
+// stored without an observed time, as ingest once stored them.
+const (
+	gapRaw        = "gap"
+	gapRawUntimed = "gap-untimed"
+)
 
 func tlStream(id string, fx []tlEv) []sessionevents.Event {
 	evs := make([]sessionevents.Event, 0, len(fx))
@@ -28,8 +32,11 @@ func tlStream(id string, fx []tlEv) []sessionevents.Event {
 		ev := sessionevents.Event{ActorID: "a", StreamID: id, Seq: uint64(i + 1), Kind: sessionevents.KindEvent, Turn: f.turn,
 			ObservedAt: tl0.Add(time.Duration(f.sec) * time.Second), Raw: []byte(f.raw), Index: sessionevents.DeriveIndex([]byte(f.raw))}
 		ev.ReceivedAt = ev.ObservedAt
-		if f.raw == gapRaw {
+		if f.raw == gapRaw || f.raw == gapRawUntimed {
 			ev.Kind, ev.GapFrom, ev.GapTo, ev.Raw, ev.Index = sessionevents.KindGap, 10, 12, nil, sessionevents.Index{}
+		}
+		if f.raw == gapRawUntimed {
+			ev.ObservedAt = time.Time{}
 		}
 		evs = append(evs, ev)
 	}
@@ -70,10 +77,12 @@ const (
 	lnAgentOK    = `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"s1","content":"found"}]}}`
 	// A background subagent (Agent call s3, "Review"), answered at once,
 	// that runs Grep.
-	lnBgCall   = `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"s3","name":"Agent","input":{"description":"Review","prompt":"…","run_in_background":true}}]}}`
-	lnBgCallOK = `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"s3","content":"started agent a1"}]}}`
-	lnBgGrep   = `{"type":"assistant","parent_tool_use_id":"s3","message":{"content":[{"type":"tool_use","id":"g3","name":"Grep","input":{"pattern":"TODO"}}]}}`
-	lnBgGrepOK = `{"type":"user","parent_tool_use_id":"s3","message":{"content":[{"type":"tool_result","tool_use_id":"g3","content":"b.go"}]}}`
+	lnBgCall    = `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"s3","name":"Agent","input":{"description":"Review","prompt":"…","run_in_background":true}}]}}`
+	lnBgCallOK  = `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"s3","content":"started agent a1"}]}}`
+	lnBgCall2   = `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"s4","name":"Agent","input":{"description":"Review","prompt":"…","run_in_background":true}}]}}`
+	lnBgAgents2 = `{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"a1","task_type":"local_agent","description":"Review"},{"task_id":"a2","task_type":"local_agent","description":"Review"}]}`
+	lnBgGrep    = `{"type":"assistant","parent_tool_use_id":"s3","message":{"content":[{"type":"tool_use","id":"g3","name":"Grep","input":{"pattern":"TODO"}}]}}`
+	lnBgGrepOK  = `{"type":"user","parent_tool_use_id":"s3","message":{"content":[{"type":"tool_result","tool_use_id":"g3","content":"b.go"}]}}`
 )
 
 // spanStr is a span as "lane state label start-end", seconds from tl0,
@@ -192,6 +201,20 @@ func TestTimeline(t *testing.T) {
 		open:    true,
 		only:    []string{"agent:"},
 		spans:   []string{`agent:s3  "Review" 2-9`},
+	}, {
+		name: "background subagents with one description end as their tasks leave",
+		streams: [][]tlEv{{{0, 1, lnInit}, {1, 1, lnBgCall}, {2, 1, lnBgCall2}, {3, 1, lnBgAgents2}, {10, 1, lnBgAgent}, {20, 1, lnBgNone},
+			{21, 1, lnResult}}},
+		only:  []string{"agent:"},
+		spans: []string{`agent:s3  "Review" 1-10`, `agent:s4  "Review" 2-20`},
+	}, {
+		name: "a result lost in a gap doesn't hold back later model time",
+		streams: [][]tlEv{{{0, 1, lnInit}, {1, 1, lnBash}, {2, 1, gapRawUntimed}, {4, 1, lnResult}, {10, 1, lnWake}, {11, 1, lnInit},
+			{12, 1, lnRead}, {13, 1, lnReadOK}, {20, 1, lnText}, {21, 1, lnResult}}},
+		open:  true,
+		only:  []string{"model"},
+		spans: []string{`model  "" 0-1`, `model  "" 11-12`, `model  "" 13-20`},
+		marks: []string{`1 gap "3 events lost"`, `10 wake "squawk, alarm"`},
 	}, {
 		name:    "compacting, commands and gaps",
 		streams: [][]tlEv{{{0, 1, lnInit}, {2, 1, lnStatusC}, {5, 1, lnBoundary}, {6, 1, lnResult}, {8, 1, lnClearIgn}, {9, 1, gapRaw}, {10, 1, lnCompact}, {14, 1, lnBoundary}}},
@@ -363,6 +386,32 @@ func TestLoadTimeline(t *testing.T) {
 		v, _, err := LoadTimeline(st, "a", tl0.Add(150*time.Second), tl0.Add(350*time.Second), true)
 		if err != nil || v.Truncated {
 			t.Fatalf("truncated %v, err %v", v.Truncated, err)
+		}
+	})
+	t.Run("a gap row with no time of its own", func(t *testing.T) {
+		defer func(e int) { timelineEdge = e }(timelineEdge)
+		timelineEdge = 1
+		gs := sessionevents.NewMemStore()
+		appendAll(t, gs, tlStream(streamID(3), []tlEv{{0, 1, lnInit}, {1, 1, lnBash}, {2, 1, gapRawUntimed}, {3, 1, lnBashOK}, {5, 1, lnResult}}))
+		v, _, err := LoadTimeline(gs, "a", tl0.Add(-time.Second), tl0.Add(time.Hour), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var spans []string
+		for _, s := range v.Spans {
+			spans = append(spans, spanStr(s))
+		}
+		want := []string{`status working "" 0-5`, `model  "" 0-1`, `tool:Bash  "go test ./..." 1-3`, `model  "" 3-5`, `status idle "" 5-5`}
+		if !slices.Equal(spans, want) {
+			t.Errorf("spans:\n got %q\nwant %q", spans, want)
+		}
+		if len(v.Marks) != 1 || markStr(v.Marks[0]) != `1 gap "3 events lost"` {
+			t.Errorf("marks = %v", v.Marks)
+		}
+		// A window starting inside the turn finds its seq past the gap.
+		v, _, err = LoadTimeline(gs, "a", tl0.Add(3*time.Second), tl0.Add(time.Hour), false)
+		if err != nil || len(v.Spans) == 0 || v.Spans[0].Start.Year() < 2000 {
+			t.Fatalf("err %v, spans %v", err, v.Spans)
 		}
 	})
 	t.Run("a running session's idle reaches into a quiet window", func(t *testing.T) {

@@ -3,6 +3,7 @@ package sessionview
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -355,6 +356,42 @@ func (st *streamState) openModel(thread string, ev sessionevents.Event) {
 	}
 }
 
+// listAgents matches a background task list to the background Agent calls
+// by description: with n agent tasks listed for a description, calls past n
+// that a list held before end, the oldest first.
+func (st *streamState) listAgents(tasks []tlTask, ev sessionevents.Event) {
+	listed := map[string]int{}
+	for _, t := range tasks {
+		if strings.HasSuffix(t.TaskType, "_agent") {
+			listed[strings.TrimSpace(t.Description)]++
+		}
+	}
+	ids := slices.SortedFunc(maps.Keys(st.bgAgents), func(x, y string) int { return st.bgAgents[x].span - st.bgAgents[y].span })
+	held := map[string]int{}
+	for _, id := range ids {
+		held[st.bgAgents[id].desc]++
+	}
+	for _, id := range ids {
+		a := st.bgAgents[id]
+		switch {
+		case held[a.desc] <= listed[a.desc]:
+			a.seen = true
+		case a.seen:
+			st.b.close(a.span, ev.ObservedAt)
+			delete(st.bgAgents, id)
+			held[a.desc]--
+		}
+	}
+}
+
+// turnBoundary stops awaiting the calls made so far (a result lost in a gap
+// would otherwise hold model time back); their spans stay open until a
+// result or the episode's end.
+func (st *streamState) turnBoundary() {
+	clear(st.pending)
+	clear(st.thread)
+}
+
 // call records tool_use id's open span i, called by thread.
 func (st *streamState) call(id, thread string, i int) {
 	st.tools[id], st.thread[id] = i, thread
@@ -406,6 +443,12 @@ func (st *streamState) first(ev sessionevents.Event) {
 
 func (st *streamState) event(ev sessionevents.Event) {
 	b := st.b
+	if ev.ObservedAt.IsZero() { // a gap row stored without a time
+		ev.ObservedAt = ev.ReceivedAt
+		if st.started {
+			ev.ObservedAt = st.last.ObservedAt
+		}
+	}
 	if !st.started {
 		st.first(ev)
 	}
@@ -440,6 +483,7 @@ func (st *streamState) event(ev sessionevents.Event) {
 		if st.state != StateWorking && st.state != StateCompacting {
 			st.setStatus(StateWorking, ev)
 		}
+		st.turnBoundary()
 		st.openModel("", ev)
 	case l.Type == "system" && l.Subtype == "status" && l.Status != nil && *l.Status == "compacting":
 		st.compacting(ev)
@@ -468,18 +512,7 @@ func (st *streamState) event(ev sessionevents.Event) {
 				delete(st.bg, id)
 			}
 		}
-		for id, a := range st.bgAgents {
-			listed := slices.ContainsFunc(l.Tasks, func(t tlTask) bool {
-				return strings.HasSuffix(t.TaskType, "_agent") && strings.TrimSpace(t.Description) == a.desc
-			})
-			switch {
-			case listed:
-				a.seen = true
-			case a.seen:
-				b.close(a.span, ev.ObservedAt)
-				delete(st.bgAgents, id)
-			}
-		}
+		st.listAgents(l.Tasks, ev)
 	case l.Type == "user" && l.Message != nil:
 		var blocks []viewBlock
 		_ = json.Unmarshal(l.Message.Content, &blocks)
@@ -492,9 +525,11 @@ func (st *streamState) event(ev sessionevents.Event) {
 			if i, ok := st.tools[bl.ToolUseID]; ok {
 				b.close(i, ev.ObservedAt)
 				b.spans[i].Error = bl.IsError
-				st.pending[st.thread[bl.ToolUseID]]--
+				if th, ok := st.thread[bl.ToolUseID]; ok {
+					st.pending[th]--
+					delete(st.thread, bl.ToolUseID)
+				}
 				delete(st.tools, bl.ToolUseID)
-				delete(st.thread, bl.ToolUseID)
 			}
 		}
 		if !results && strings.TrimSpace(promptText(l.Message.Content, blocks)) == "" {
@@ -503,8 +538,9 @@ func (st *streamState) event(ev sessionevents.Event) {
 		if !results && thread == "" && st.state != StateWorking && st.state != StateCompacting {
 			st.setStatus(StateWorking, ev)
 		}
-		// The model gets its input once the last of the thread's calls answers.
-		if st.pending[thread] <= 0 {
+		// The model gets its input with a prompt, or once the last of the
+		// thread's calls answers.
+		if !results || st.pending[thread] <= 0 {
 			st.openModel(thread, ev)
 		}
 	case l.Type == "assistant" && l.Message != nil:
@@ -542,6 +578,7 @@ func (st *streamState) event(ev sessionevents.Event) {
 			b.close(i, ev.ObservedAt)
 			delete(st.model, k)
 		}
+		st.turnBoundary()
 		st.setStatus(st.idleState(), ev)
 	}
 	st.refreshIdle(ev)
@@ -690,14 +727,17 @@ func seqAfter(store sessionevents.Store, actorID, stream string, turns []session
 	if turns[k].Start.After(t) {
 		return turns[k].FirstSeq, nil
 	}
-	lo, hi := turns[k].FirstSeq, turns[k].LastSeq // the answer is in (lo, hi]
+	// The answer is in (lo, hi]. A turn's start can be the zero time of a
+	// gap row stored without one, so its first seq is a candidate too.
+	lo, hi := turns[k].FirstSeq-1, turns[k].LastSeq
 	for lo+1 < hi {
 		mid := lo + (hi-lo)/2
-		evs, err := store.List(sessionevents.Filter{ActorID: actorID, StreamID: stream, AfterSeq: mid - 1, BeforeSeq: hi + 1, Limit: 1})
+		// A gap row has no time of its own: the event after it decides.
+		evs, err := store.List(sessionevents.Filter{ActorID: actorID, StreamID: stream, AfterSeq: mid - 1, BeforeSeq: hi + 1, Limit: 2})
 		if err != nil {
 			return 0, err
 		}
-		if len(evs) == 0 || evs[0].ObservedAt.After(t) {
+		if i := slices.IndexFunc(evs, func(ev sessionevents.Event) bool { return ev.Kind != sessionevents.KindGap }); i < 0 || evs[i].ObservedAt.After(t) {
 			hi = mid
 		} else {
 			lo = mid
