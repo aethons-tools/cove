@@ -248,6 +248,9 @@ func checkImport(m *memState, s ConfigSnapshot) error {
 	if names := nonEmptyConfigAggregates(m); len(names) > 0 {
 		return fmt.Errorf("%w (non-empty: %s)", ErrConfigNotEmpty, strings.Join(names, ", "))
 	}
+	if err := validateSnapshotRoleKeys(s); err != nil {
+		return err
+	}
 	if err := validateSnapshotProjectIDs(m, s); err != nil {
 		return err
 	}
@@ -260,6 +263,20 @@ func checkImport(m *memState, s ConfigSnapshot) error {
 		return fmt.Errorf("%w: %v", ErrInvalidConfig, err)
 	}
 	return validateSnapshotContext(s)
+}
+
+// validateSnapshotRoleKeys checks that every role's map key is its Name: the
+// cache keys roles by the key while Postgres stores Name, so a hand-edited
+// snapshot where they differ would import a role under two names.
+func validateSnapshotRoleKeys(s ConfigSnapshot) error {
+	for project, rs := range s.Roles {
+		for key, r := range rs {
+			if key != r.Name {
+				return fmt.Errorf("%w: role %s/%s is named %q", ErrInvalidConfig, project, key, r.Name)
+			}
+		}
+	}
+	return nil
 }
 
 // validateSnapshotProjectIDs checks the ids a snapshot gives its projects: each

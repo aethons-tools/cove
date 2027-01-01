@@ -349,3 +349,21 @@ func TestImportVersion4KitTextKept(t *testing.T) {
 		t.Fatalf("kit = %+v %v", k, ok)
 	}
 }
+
+// A role whose map key isn't its Name is refused before anything is written:
+// the cache would key it by one name and Postgres store the other.
+func TestImportRefusesMismatchedRoleKey(t *testing.T) {
+	snap := populated(t).ExportConfig()
+	for _, rs := range snap.Roles {
+		rs["visitor"] = rs["guest"]
+		delete(rs, "guest")
+	}
+	dst := NewMemStore()
+	err := dst.ImportConfig(snap)
+	if !errors.Is(err, ErrInvalidConfig) || !strings.Contains(err.Error(), "visitor") {
+		t.Fatalf("err = %v, want ErrInvalidConfig naming the role", err)
+	}
+	if names := nonEmptyConfigAggregates(dst.memState); len(names) > 0 {
+		t.Fatalf("refused import wrote %v", names)
+	}
+}

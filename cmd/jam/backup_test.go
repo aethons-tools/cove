@@ -120,3 +120,28 @@ func TestExportTightensPermsOnExistingFile(t *testing.T) {
 		t.Fatalf("perm = %o, want 600", got)
 	}
 }
+
+// A typo in a hand-edited restore file fails the import, naming the field,
+// rather than importing partial config.
+func TestImportRejectsUnknownField(t *testing.T) {
+	for name, body := range map[string]string{
+		"backup.json": `{"version": 1, "rolez": {}}`,
+		"backup.yaml": "version: 1\nrolez: {}\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), name)
+			if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			dst := jam.NewMemStore()
+			dstTS := newBackupServer(t, dst)
+			var out, errb bytes.Buffer
+			if code := run([]string{"import", "--admin-url", dstTS.URL, file}, func(string) string { return "" }, &out, &errb); code == 0 {
+				t.Fatal("import with an unknown field should fail")
+			}
+			if !bytes.Contains(errb.Bytes(), []byte("rolez")) {
+				t.Fatalf("stderr should name the field: %s", errb.String())
+			}
+		})
+	}
+}
