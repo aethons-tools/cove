@@ -148,6 +148,8 @@ describe("ContextPanel", () => {
     expect(when).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByText("1 problem to fix before saving")).toBeInTheDocument();
     expect(save()).toBeDisabled();
+    await user.hover(screen.getByRole("button", { name: "Remove release.md" }));
+    expect(await screen.findByRole("tooltip", { name: "Remove" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Remove resource 1" }));
     await user.click(screen.getByRole("button", { name: "+ new resource…" }));
     expect(screen.getByText("3 problems to fix before saving")).toBeInTheDocument();
