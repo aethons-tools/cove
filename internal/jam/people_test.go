@@ -51,23 +51,6 @@ func TestMembers(t *testing.T) {
 	}
 }
 
-// AddPerson ignores a delivery, which only Discord used: it stores none and
-// links no discord account.
-func TestAddPersonIgnoresDelivery(t *testing.T) {
-	s, p := peopleFixture(t)
-	h := Human{Name: "erin", Delivery: []DeliveryProfile{{Service: DiscordKind, Address: "inbox-E", UserID: "555"}}}
-	if err := AddPerson(s, "acme", h); err != nil {
-		t.Fatal(err)
-	}
-	id, _ := s.LookupName(ident.User, "erin")
-	if ms, ok := s.GetMembership(p.ID, id); !ok || len(ms.Delivery) != 0 {
-		t.Fatalf("membership = %+v, %v; want one with no delivery", ms, ok)
-	}
-	if _, ok := s.ConnectionOfKind(DiscordKind); ok {
-		t.Fatal("AddPerson must link no discord account")
-	}
-}
-
 // Final fix 2: a member's tracker @-handle is per tracker kind — on a
 // GitHub-tracked Jam the github login, not the linear handle that happens
 // to be first; and a roster handle links to the tracker's kind.

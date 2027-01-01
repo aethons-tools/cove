@@ -120,40 +120,6 @@ func TestExportConfigTreeAll(t *testing.T) {
 	}
 }
 
-// What an older Jam stored for Discord (a discord connection, a project's
-// chat service, a member's delivery, a room's binding) is never exported,
-// so an adopted tree plans with no refusal.
-func TestExportConfigTreeLeavesOutDiscord(t *testing.T) {
-	st, ids := populatedJam(t)
-	p, _ := st.GetProject("app")
-	old := Connection{ID: ident.New(ident.Connection), Kind: DiscordKind, Name: "chat", Status: StatusLive}
-	ops, _ := st.ChannelByKey(p.ID, SourceRoom, "ops")
-	st.mu.Lock()
-	st.applyPutConnection(old)
-	p.ChatService = string(old.ID)
-	st.applyPutProject(p)
-	st.applyPutMembership(Membership{ProjectID: p.ID, UserID: ids.bob, Delivery: []DeliveryProfile{{Service: DiscordKind, Address: "bob#1"}}})
-	ops.Bindings = []Binding{{ConnectionID: old.ID, Ref: "42", Mode: BindBoth}}
-	st.applyPutChannel(ops)
-	st.mu.Unlock()
-	exp, err := ExportConfigTree(st.ExportConfig(), nil, nil, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := exp.Files["connections/chat.yml"]; ok {
-		t.Error("the discord connection was exported")
-	}
-	proj := exp.Files["projects/app/project.yml"]
-	for _, gone := range []string{"chat-service", "delivery", "bindings"} {
-		if strings.Contains(proj, gone) {
-			t.Errorf("project.yml has %s:\n%s", gone, proj)
-		}
-	}
-	if p := planOn(t, st, exportTree(t, exp)); len(p.Refusals) > 0 {
-		t.Fatalf("the adopted tree is refused: %v", p.Refusals)
-	}
-}
-
 func TestExportConfigTreeDeterministic(t *testing.T) {
 	st, _ := populatedJam(t)
 	a, _ := ExportConfigTree(st.ExportConfig(), nil, nil, true)

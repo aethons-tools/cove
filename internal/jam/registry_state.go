@@ -405,12 +405,6 @@ func (m *memState) prepareCreateConnection(c Connection) (Connection, error) {
 	if !slices.Contains(ConnectionKinds, c.Kind) {
 		return Connection{}, fmt.Errorf("connection kind %q is not one of %v", c.Kind, ConnectionKinds)
 	}
-	return m.prepareNewConnection(c)
-}
-
-// prepareNewConnection is prepareCreateConnection without the kind check,
-// for a restore: a backup may hold a discord connection an older Jam stored.
-func (m *memState) prepareNewConnection(c Connection) (Connection, error) {
 	id, err := m.newEntityID(c.ID, ident.Connection)
 	if err != nil {
 		return Connection{}, err
@@ -434,76 +428,24 @@ func (m *memState) prepareRenameConnection(id ident.ID, name string) (Connection
 	return c, nil
 }
 
-// connectionRemoval is what removing a connection writes: its tombstone and,
-// for a discord connection, its accounts removed and the channels it bound
-// with those bindings dropped.
-type connectionRemoval struct {
-	Connection Connection
-	Accounts   []Account
-	Channels   []Channel
-}
-
-func (m *memState) prepareRemoveConnection(id ident.ID) (connectionRemoval, error) {
+func (m *memState) prepareRemoveConnection(id ident.ID) (Connection, error) {
 	c, err := m.liveConnection(id)
 	if err != nil {
-		return connectionRemoval{}, err
+		return Connection{}, err
 	}
-	var out connectionRemoval
-	if c.Kind == DiscordKind {
-		out = m.discordRemoval(id)
-	}
-	if _, used := m.accountBy(id, func(Account) bool { return true }); used && c.Kind != DiscordKind {
-		return connectionRemoval{}, fmt.Errorf("%w: connection %q has accounts", ErrConnectionInUse, c.Name)
+	if _, used := m.accountBy(id, func(Account) bool { return true }); used {
+		return Connection{}, fmt.Errorf("%w: connection %q has accounts", ErrConnectionInUse, c.Name)
 	}
 	for _, p := range m.projects {
 		if r := p.Requisitioner; r != nil && (r.Connection == id || r.PullRequests == id) {
-			return connectionRemoval{}, fmt.Errorf("%w: connection %q is project %q's requisitioner connection", ErrConnectionInUse, c.Name, p.Name)
+			return Connection{}, fmt.Errorf("%w: connection %q is project %q's requisitioner connection", ErrConnectionInUse, c.Name, p.Name)
 		}
 		if i := slices.IndexFunc(p.Repos, func(r ProjectRepo) bool { return r.Connection == id || r.Publish == id }); i >= 0 {
-			return connectionRemoval{}, fmt.Errorf("%w: connection %q is project %q's connection for repo %s", ErrConnectionInUse, c.Name, p.Name, p.Repos[i].Repo)
+			return Connection{}, fmt.Errorf("%w: connection %q is project %q's connection for repo %s", ErrConnectionInUse, c.Name, p.Name, p.Repos[i].Repo)
 		}
-	}
-	if ch, bound := m.boundConnection(id); bound && c.Kind != DiscordKind {
-		return connectionRemoval{}, fmt.Errorf("%w: connection %q binds %s %q", ErrConnectionInUse, c.Name, ch.Kind, ch.Key)
 	}
 	c.Status = StatusRemoved
-	out.Connection = c
-	return out, nil
-}
-
-// discordRemoval is what removing discord connection id takes with it: its
-// live accounts removed, and each live channel it binds without those
-// bindings. Caller holds mu.
-func (m *memState) discordRemoval(id ident.ID) connectionRemoval {
-	var out connectionRemoval
-	for _, a := range m.accounts {
-		if a.ConnectionID == id && a.Status == StatusLive {
-			a.Status = StatusRemoved
-			out.Accounts = append(out.Accounts, a)
-		}
-	}
-	slices.SortFunc(out.Accounts, func(a, b Account) int { return cmp.Compare(a.ID, b.ID) })
-	for _, ch := range m.channels {
-		if ch.Status != StatusLive || !slices.ContainsFunc(ch.Bindings, func(b Binding) bool { return b.ConnectionID == id }) {
-			continue
-		}
-		ch = copyChannel(ch)
-		ch.Bindings = slices.DeleteFunc(ch.Bindings, func(b Binding) bool { return b.ConnectionID == id })
-		out.Channels = append(out.Channels, ch)
-	}
-	slices.SortFunc(out.Channels, func(a, b Channel) int { return cmp.Compare(a.ID, b.ID) })
-	return out
-}
-
-// applyRemoveConnection applies r to the state. Caller holds mu.
-func (m *memState) applyRemoveConnection(r connectionRemoval) {
-	for _, a := range r.Accounts {
-		m.applyPutAccount(a)
-	}
-	for _, ch := range r.Channels {
-		m.applyPutChannel(ch)
-	}
-	m.applyPutConnection(r.Connection)
+	return c, nil
 }
 
 // prepareUpsertAccount implements UpsertAccount's find-or-create (see
@@ -590,7 +532,7 @@ func (m *memState) GetMembership(project, user ident.ID) (Membership, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	ms, ok := m.members[project][user]
-	return copyMembership(ms), ok
+	return ms, ok
 }
 
 func (m *memState) ListMembers(project ident.ID) []ident.ID {
@@ -620,14 +562,14 @@ func (m *memState) LegacyHumanAlias(project, name string) (ident.ID, bool) {
 }
 
 // prepareAddMember validates an AddMember: the project exists and the user is
-// live. It returns the membership to write (the existing one, delivery kept)
+// live. It returns the membership to write (the existing one, if any)
 // and whether it is new.
 func (m *memState) prepareAddMember(project, user ident.ID) (Membership, bool, error) {
 	if err := m.checkMember(project, user); err != nil {
 		return Membership{}, false, err
 	}
 	if ms, ok := m.members[project][user]; ok {
-		return copyMembership(ms), false, nil
+		return ms, false, nil
 	}
 	return Membership{ProjectID: project, UserID: user}, true, nil
 }
@@ -636,15 +578,6 @@ func (m *memState) prepareAddMember(project, user ident.ID) (Membership, bool, e
 func (m *memState) preparePutMembership(ms Membership) (Membership, error) {
 	if err := m.checkMember(ms.ProjectID, ms.UserID); err != nil {
 		return Membership{}, err
-	}
-	for _, d := range ms.Delivery {
-		if d.Service == "" || d.Address == "" {
-			return Membership{}, fmt.Errorf("a membership delivery needs a service and an address")
-		}
-	}
-	ms = copyMembership(ms)
-	for i := range ms.Delivery {
-		ms.Delivery[i].UserID = "" // the service account is an Account, not delivery
 	}
 	return ms, nil
 }
@@ -668,7 +601,7 @@ func (m *memState) applyPutMembership(ms Membership) {
 	if m.members[ms.ProjectID] == nil {
 		m.members[ms.ProjectID] = map[ident.ID]Membership{}
 	}
-	m.members[ms.ProjectID][ms.UserID] = copyMembership(ms)
+	m.members[ms.ProjectID][ms.UserID] = ms
 }
 
 func (m *memState) applyRemoveMember(project, user ident.ID) {
@@ -683,9 +616,4 @@ func (m *memState) applyDropMemberships(user ident.ID) {
 	for project := range m.members {
 		m.applyRemoveMember(project, user)
 	}
-}
-
-func copyMembership(ms Membership) Membership {
-	ms.Delivery = slices.Clone(ms.Delivery)
-	return ms
 }

@@ -95,10 +95,10 @@ func TestIntercomReconcile(t *testing.T) {
 	if err := f.ic.Reconcile(); err != nil {
 		t.Fatalf("Reconcile: %v", err)
 	}
-	if ch, ok := f.store.ChannelByBinding(f.tracker.ID, "ACME-7"); !ok || !isMember(f.store, ch.ID, ident.ID(f.ticket.ActorID)) {
+	if ch, ok := f.store.ChannelByKey(f.project.ID, SourceWork, string(f.tracker.ID)+"/ACME-7"); !ok || !isMember(f.store, ch.ID, ident.ID(f.ticket.ActorID)) {
 		t.Fatalf("live ticket session's channel = %+v, %v", ch, ok)
 	}
-	if _, ok := f.store.ChannelByBinding(f.tracker.ID, "ACME-8"); ok {
+	if _, ok := f.store.ChannelByKey(f.project.ID, SourceWork, string(f.tracker.ID)+"/ACME-8"); ok {
 		t.Fatal("an ended session gets no channel")
 	}
 }

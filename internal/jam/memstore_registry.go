@@ -80,11 +80,11 @@ func (fs *MemStore) RenameConnection(id ident.ID, name string) error {
 func (fs *MemStore) RemoveConnection(id ident.ID) error {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
-	r, err := fs.prepareRemoveConnection(id)
+	c, err := fs.prepareRemoveConnection(id)
 	if err != nil {
 		return err
 	}
-	fs.applyRemoveConnection(r)
+	fs.applyPutConnection(c)
 	return nil
 }
 

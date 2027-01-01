@@ -327,8 +327,10 @@ type Human struct {
 	// OIDC sub, or "local" on loopback). It is how Jam knows which roster
 	// human is behind an admin request, e.g. to own a personal session. "" =
 	// unlinked. At most one human per project may hold a given login.
-	Login    string            `json:"login,omitempty"`
-	Delivery []DeliveryProfile `json:"delivery,omitempty"` // per-service DM delivery targets
+	Login string `json:"login,omitempty"`
+	// Delivery is the retired delivery key (an older Jam's Discord inbox
+	// addresses): dropped, never read.
+	Delivery ignoredKey `json:"delivery,omitzero" yaml:",omitempty"`
 	// Identity binds the human to one or more browser OIDC subjects, so a login
 	// authenticated at an OIDC provider can later be mapped to this roster actor.
 	// Data-model only here; the auth/session mapping lives in a later slice.
@@ -357,35 +359,10 @@ func ValidateIdentity(ids []OIDCIdentity) error {
 	return nil
 }
 
-// DeliveryProfile is how a Human received messages on one non-tracker
-// Service, as an older Jam stored it: Address is the service-native delivery
-// target (for "discord", the id of the inbox channel Jam posted the human's
-// DMs into). Nothing sets it any longer.
-type DeliveryProfile struct {
-	Service string `json:"service"`
-	Address string `json:"address"`
-	// UserID binds the human to their account on the service: for "discord",
-	// the human's Discord user id (a snowflake). "" = unbound. At most one
-	// human per project may hold a given id.
-	UserID string `json:"user_id,omitempty"`
-}
-
-// discordUserIDs returns the Discord user ids h is bound to (normally at most one).
-func (h Human) discordUserIDs() []string {
-	var ids []string
-	for _, d := range h.Delivery {
-		if d.Service == "discord" && d.UserID != "" {
-			ids = append(ids, d.UserID)
-		}
-	}
-	return ids
-}
-
 // RosterChannel is the pre-registry shape of a room, as older project docs
 // and v2 config snapshots hold it (migrated into rooms at load — rooms.go):
-// Name is the room's name, Service its connection's kind ("linear",
-// "discord"), Ref the bound surface (a tracker issue key like "ACME-1", a
-// Discord channel id).
+// Name is the room's name. Service and Ref are the surface an older Jam
+// bound it to; a room binds nothing, so the migration drops them.
 type RosterChannel struct {
 	Name    string `json:"name"`
 	Service string `json:"service"`
@@ -422,9 +399,9 @@ type Project struct {
 	Roster               Roster                      `json:"roster"`
 	Escalation           []EscalationTier            `json:"escalation,omitempty"`
 	EscalationByCategory map[string][]EscalationTier `json:"escalation_by_category,omitempty"` // category → chain; overrides Escalation (the default)
-	// ChatService is the discord connection an older Jam delivered human DMs
-	// on; nothing reads or sets it.
-	ChatService string `json:"chat_service,omitempty"`
+	// ChatService is the retired chat_service key an older backup may hold:
+	// an import drops it (DropSnapshotDiscord).
+	ChatService ignoredKey `json:"chat_service,omitzero" yaml:",omitempty"`
 	// AcceptSessionsFrom lists the projects whose sessions may message this
 	// project's sessions, each a project's name or id as written, or "*" for
 	// every project; nil = none (project.yml's accept-sessions-from:).

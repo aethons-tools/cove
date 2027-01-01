@@ -13,9 +13,8 @@ import (
 
 // A unit's work log, kept in step with its unit (work-unit-stream.md#identity):
 // Jam finds the log through the unit (units.log_channel_id), never by the
-// log's key. An append that changes the unit's key re-keys the log and
-// re-binds it to the new key, and re-binds a room that holds the old key's
-// binding, in the append's transaction; one that moves the unit to another
+// log's key. An append that changes the unit's key re-keys the log, in the
+// append's transaction; one that moves the unit to another
 // project (unit.moved) moves the log's channel with it, its key unchanged.
 
 // UnitLogs is the store's side of the units' work logs.
@@ -64,26 +63,17 @@ func unitLogKey(u UnitState) (key, label string) {
 }
 
 // unitLogChanges is the channels an append that takes a unit from prev to
-// next rewrites, in the order they are written (a room before the log, so
-// an issue's ingress binding is never held twice), and the warnings to log
-// once it commits. held is every other key the unit's ref has held (its
-// aliases, including prev's key). A prev with no ref is a log new to its
-// unit (SetUnitLog), made perhaps from a unit read before a re-key. The
-// caller holds m.mu for writing until the channels are applied.
+// next rewrites (its log, or none), and the warnings to log once it
+// commits. held is every other key the unit's ref has held (its aliases,
+// including prev's key). A prev with no ref is a log new to its unit
+// (SetUnitLog), made perhaps from a unit read before a re-key. The caller
+// holds m.mu for writing until the channels are applied.
 //
 //   - A move (next's project isn't the log's): the log moves to next's
 //     project. When that project has a live work log with the log's key,
 //     the log stays where it is.
 //   - A new key: the log, keyed by a key the unit held, takes the new key,
-//     and the new key's binding in place of every binding of a key the
-//     unit held, so the log is bound to one key of its issue. A room that
-//     holds a held key's binding or the new key's (as an older Jam stored
-//     it) gives it up: a room binds nothing. When another live channel holds the
-//     new key's ingress binding (only a unit of the same issue's can), the
-//     unit keeps its log, keyed by the new key when that is free, and the
-//     log keeps one held key's binding, prev's when it has it, so its posts
-//     still reach the issue (a tracker answers to an issue's old key); the
-//     issue's comments reach it through the unit, as the relay finds a log.
+//     unless another live work log has it.
 func (m *memState) unitLogChanges(prev, next UnitState, held []string) ([]Channel, []logWarning) {
 	if next.Log == "" {
 		return nil, nil
@@ -92,10 +82,8 @@ func (m *memState) unitLogChanges(prev, next UnitState, held []string) ([]Channe
 	if !ok || ch.Status != StatusLive || ch.Kind != SourceWork {
 		return nil, nil
 	}
-	ch = copyChannel(ch)
-	var rooms []Channel
 	var warns []logWarning
-	before := copyChannel(ch)
+	before := ch
 	if next.Project != "" && next.Project != ch.ProjectID {
 		if _, ok := m.liveProjectByID(next.Project); !ok {
 			warns = append(warns, logWarning{"units: work log left in its project; the unit's new project isn't live",
@@ -109,48 +97,16 @@ func (m *memState) unitLogChanges(prev, next UnitState, held []string) ([]Channe
 	}
 	newRef := next.Ref != nil && (prev.Ref == nil || prev.Ref.Connection == next.Ref.Connection && prev.Ref.Key != next.Ref.Key)
 	if newRef {
-		conn := ident.ID(next.Ref.Connection)
-		newKey := next.Ref.Key
+		conn := next.Ref.Connection
 		old := map[string]bool{}
 		for _, k := range held {
-			old[k] = k != newKey
+			old[k] = k != next.Ref.Key
 		}
 		if prev.Ref != nil {
 			old[prev.Ref.Key] = true
 		}
-		newB := Binding{ConnectionID: conn, Ref: newKey, Mode: BindBoth}
-		holder, taken := m.ingressHolder(newB)
-		conflict := taken && holder.ID != ch.ID && holder.Kind != SourceRoom
-		for _, c := range m.channels {
-			if c.Status != StatusLive || c.Kind != SourceRoom || c.ID == ch.ID {
-				continue
-			}
-			bs := slices.DeleteFunc(slices.Clone(c.Bindings), func(b Binding) bool {
-				return b.ConnectionID == conn && (old[b.Ref] || b.Ref == newKey)
-			})
-			if !slices.Equal(bs, c.Bindings) {
-				c = copyChannel(c)
-				c.Bindings = bs
-				rooms = append(rooms, c)
-			}
-		}
-		slices.SortFunc(rooms, func(a, b Channel) int { return strings.Compare(string(a.ID), string(b.ID)) })
-		keep := "" // the held key whose binding the log keeps on a conflict
-		if conflict {
-			for _, b := range ch.Bindings {
-				if b.ConnectionID == conn && old[b.Ref] && (keep == "" || prev.Ref != nil && b.Ref == prev.Ref.Key) {
-					keep = b.Ref
-				}
-			}
-		}
-		ch.Bindings = slices.DeleteFunc(ch.Bindings, func(b Binding) bool {
-			return b.ConnectionID == conn && b.Ref != keep && (old[b.Ref] || !conflict && b.Ref == newKey)
-		})
-		if !conflict {
-			ch.Bindings = append(ch.Bindings, newB)
-		}
 		key, label := unitLogKey(next)
-		if k, ok := strings.CutPrefix(ch.Key, string(conn)+"/"); ok && old[k] {
+		if k, ok := strings.CutPrefix(ch.Key, conn+"/"); ok && old[k] {
 			if o, taken := m.liveChannelByKey(ch.ProjectID, SourceWork, key); taken && o.ID != ch.ID {
 				warns = append(warns, logWarning{"units: work log keeps its old key; another live work log has its new key",
 					[]any{"unit", string(next.ID), "log", string(ch.ID), "holder", string(o.ID), "key", key}})
@@ -158,19 +114,11 @@ func (m *memState) unitLogChanges(prev, next UnitState, held []string) ([]Channe
 				ch.Key, ch.Label = key, label
 			}
 		}
-		if conflict {
-			warns = append(warns, logWarning{"units: work log keeps its old key's binding; another channel holds its issue's new key's",
-				[]any{"unit", string(next.ID), "log", string(ch.ID), "holder", string(holder.ID), "key", newKey}})
-		}
 	}
-	if channelEqual(before, ch) {
-		return rooms, warns
+	if ch == before {
+		return nil, warns
 	}
-	return append(rooms, ch), warns
-}
-
-func channelEqual(a, b Channel) bool {
-	return a.ProjectID == b.ProjectID && a.Key == b.Key && a.Label == b.Label && slices.Equal(a.Bindings, b.Bindings)
+	return []Channel{ch}, warns
 }
 
 // ---- the intercom's side: finding a log through its unit ----
@@ -259,8 +207,7 @@ func (ic *Intercom) isOwnKey(inst Instance, conn ident.ID, key string) bool {
 
 // unitTicketChannel is unit u's work log, inst's ticket's: the log the unit
 // records, or, with create, a new one, keyed by the unit (unitLogKey) in its
-// project (inst's for a unit with none), bound to its issue, and recorded
-// as the unit's. An unrecorded live log with that key (one made before
+// project (inst's for a unit with none), and recorded as the unit's. An unrecorded live log with that key (one made before
 // units) becomes the unit's.
 func (ic *Intercom) unitTicketChannel(inst Instance, u UnitState, create bool) (Channel, bool, error) {
 	if ch, ok := ic.unitLog(u); ok || !create {
@@ -280,12 +227,7 @@ func (ic *Intercom) unitTicketChannel(inst Instance, u UnitState, create bool) (
 		created, err := ic.store.CreateChannel(Channel{ProjectID: project, Kind: SourceWork, Key: key, Label: label})
 		switch {
 		case err == nil:
-			if u.Ref != nil {
-				if err := ic.takeRoomBinding(created); err != nil {
-					return Channel{}, false, err
-				}
-			}
-			ch, _ = ic.store.GetChannel(created.ID)
+			ch = created
 		case errors.Is(err, ErrChannelExists): // created meanwhile
 			if ch, ok = ic.store.ChannelByKey(project, SourceWork, key); !ok {
 				return Channel{}, false, nil

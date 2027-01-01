@@ -2639,10 +2639,9 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	go reqs.Run(context.Background(), requisitionerReconcile)
 
 	// Move the conversations over (conversations-sessions.adoc#migration):
-	// archive the session channels an older Jam made, give work logs their
-	// issue's binding, and set up every live session — a ticket session in
-	// its log, bound to the issue on the tracker connection resolved above, a
-	// personal one in its dm with its starter — so replies have somewhere to
+	// archive the session channels an older Jam made, and set up every live
+	// session — a ticket session in its log, keyed on the tracker connection
+	// resolved above, a personal one in its dm with its starter — so replies have somewhere to
 	// land before it sends.
 	if err := ic.Reconcile(); err != nil {
 		log.Warn("intercom: moving the conversations over failed (live sessions get theirs on first send)", "err", err.Error())

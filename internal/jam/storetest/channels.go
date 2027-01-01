@@ -11,8 +11,7 @@ import (
 )
 
 // runChannelConformance exercises the ChannelStore contract (intercom slice
-// 2a): the channel registry, bindings, membership, and rooms as the roster's
-// channels.
+// 2a): the channel registry, membership, and rooms as the roster's channels.
 func runChannelConformance(t *testing.T, newStore func(t *testing.T) jam.Store) {
 	setup := func(t *testing.T) (jam.Store, jam.Project, jam.Connection) {
 		t.Helper()
@@ -30,10 +29,9 @@ func runChannelConformance(t *testing.T, newStore func(t *testing.T) jam.Store) 
 	room := func(p jam.Project, key string) jam.Channel {
 		return jam.Channel{ProjectID: p.ID, Kind: jam.SourceRoom, Key: key, Label: key}
 	}
-	// channel is project p's work log key, with bindings bs (a room binds
-	// nothing).
-	channel := func(p jam.Project, key string, bs ...jam.Binding) jam.Channel {
-		return jam.Channel{ProjectID: p.ID, Kind: jam.SourceWork, Key: key, Label: key, Bindings: bs}
+	// channel is project p's work log key.
+	channel := func(p jam.Project, key string) jam.Channel {
+		return jam.Channel{ProjectID: p.ID, Kind: jam.SourceWork, Key: key, Label: key}
 	}
 	mustChannel := func(t *testing.T, s jam.Store, c jam.Channel) jam.Channel {
 		t.Helper()
@@ -45,8 +43,8 @@ func runChannelConformance(t *testing.T, newStore func(t *testing.T) jam.Store) 
 	}
 
 	t.Run("channel_create_and_lookups", func(t *testing.T) {
-		s, p, c := setup(t)
-		ch := mustChannel(t, s, channel(p, "eng", jam.Binding{ConnectionID: c.ID, Ref: "ACME-1", Mode: jam.BindBoth}))
+		s, p, _ := setup(t)
+		ch := mustChannel(t, s, channel(p, "eng"))
 		if ch.ID.Kind() != ident.Channel || ch.Status != jam.StatusLive {
 			t.Fatalf("created = %+v", ch)
 		}
@@ -55,9 +53,6 @@ func runChannelConformance(t *testing.T, newStore func(t *testing.T) jam.Store) 
 		}
 		if got, ok := s.ChannelByKey(p.ID, jam.SourceWork, "eng"); !ok || got.ID != ch.ID {
 			t.Fatalf("ChannelByKey = %+v, %v", got, ok)
-		}
-		if got, ok := s.ChannelByBinding(c.ID, "ACME-1"); !ok || got.ID != ch.ID {
-			t.Fatalf("ChannelByBinding = %+v, %v", got, ok)
 		}
 		if got := s.ListChannels(p.ID, jam.SourceWork); len(got) != 1 || got[0].ID != ch.ID {
 			t.Fatalf("ListChannels = %+v", got)
@@ -68,25 +63,14 @@ func runChannelConformance(t *testing.T, newStore func(t *testing.T) jam.Store) 
 		if e, ok := s.Resolve(ch.ID); !ok || e.Kind != ident.Channel || e.Label() != "eng" {
 			t.Fatalf("Resolve = %+v, %v", e, ok)
 		}
-		// A returned channel is a copy.
-		ch.Bindings[0].Ref = "mutated"
-		if got, _ := s.GetChannel(ch.ID); got.Bindings[0].Ref != "ACME-1" {
-			t.Fatalf("GetChannel must return copies: %+v", got)
-		}
 	})
 
 	t.Run("channel_validation", func(t *testing.T) {
-		s, p, c := setup(t)
+		s, p, _ := setup(t)
 		bad := []jam.Channel{
 			{ProjectID: "prj_01j9q3zzzzzzzzzzzzzzzzzzzz", Kind: jam.SourceWork, Key: "x", Label: "x"},
 			{ProjectID: p.ID, Kind: "carrier-pigeon", Key: "x", Label: "x"},
 			{ProjectID: p.ID, Kind: jam.SourceWork, Key: "", Label: "x"},
-			channel(p, "x", jam.Binding{ConnectionID: "con_01j9q3zzzzzzzzzzzzzzzzzzzz", Ref: "R", Mode: jam.BindBoth}),
-			channel(p, "x", jam.Binding{ConnectionID: c.ID, Ref: "", Mode: jam.BindBoth}),
-			channel(p, "x", jam.Binding{ConnectionID: c.ID, Ref: "R", Mode: "sideways"}),
-			// A surface is bound once per channel, whatever the modes.
-			channel(p, "x", jam.Binding{ConnectionID: c.ID, Ref: "R", Mode: jam.BindEgress}, jam.Binding{ConnectionID: c.ID, Ref: "R", Mode: jam.BindEgress}),
-			channel(p, "x", jam.Binding{ConnectionID: c.ID, Ref: "R", Mode: jam.BindBoth}, jam.Binding{ConnectionID: c.ID, Ref: "R", Mode: jam.BindEgress}),
 		}
 		for _, b := range bad {
 			if _, err := s.CreateChannel(b); err == nil {
@@ -96,8 +80,8 @@ func runChannelConformance(t *testing.T, newStore func(t *testing.T) jam.Store) 
 	})
 
 	t.Run("channel_key_unique_and_archive_frees_it", func(t *testing.T) {
-		s, p, c := setup(t)
-		ch := mustChannel(t, s, channel(p, "eng", jam.Binding{ConnectionID: c.ID, Ref: "ACME-1", Mode: jam.BindBoth}))
+		s, p, _ := setup(t)
+		ch := mustChannel(t, s, channel(p, "eng"))
 		if _, err := s.CreateChannel(channel(p, "eng")); !errors.Is(err, jam.ErrChannelExists) {
 			t.Fatalf("duplicate key: %v, want ErrChannelExists", err)
 		}
@@ -113,13 +97,10 @@ func runChannelConformance(t *testing.T, newStore func(t *testing.T) jam.Store) 
 		if _, ok := s.ChannelByKey(p.ID, jam.SourceWork, "eng"); ok {
 			t.Fatal("an archived channel must not be found by key")
 		}
-		if _, ok := s.ChannelByBinding(c.ID, "ACME-1"); ok {
-			t.Fatal("an archived channel must not be found by binding")
-		}
 		if len(s.ListChannels(p.ID, jam.SourceWork)) != 0 {
 			t.Fatal("ListChannels lists live channels only")
 		}
-		again := mustChannel(t, s, channel(p, "eng", jam.Binding{ConnectionID: c.ID, Ref: "ACME-1", Mode: jam.BindBoth}))
+		again := mustChannel(t, s, channel(p, "eng"))
 		if again.ID == ch.ID {
 			t.Fatal("a channel re-created after archiving is a new channel")
 		}
@@ -132,8 +113,8 @@ func runChannelConformance(t *testing.T, newStore func(t *testing.T) jam.Store) 
 	})
 
 	t.Run("reopen", func(t *testing.T) {
-		s, p, c := setup(t)
-		ch := mustChannel(t, s, channel(p, "eng", jam.Binding{ConnectionID: c.ID, Ref: "ACME-1", Mode: jam.BindBoth}))
+		s, p, _ := setup(t)
+		ch := mustChannel(t, s, channel(p, "eng"))
 		u, _ := s.CreateUser(jam.User{Name: "alice"})
 		if err := s.JoinChannel(ch.ID, u.ID, 3); err != nil {
 			t.Fatal(err)
@@ -149,9 +130,6 @@ func runChannelConformance(t *testing.T, newStore func(t *testing.T) jam.Store) 
 		}
 		if got, ok := s.ChannelByKey(p.ID, jam.SourceWork, "eng"); !ok || got.ID != ch.ID || got.Status != jam.StatusLive {
 			t.Fatalf("reopened = %+v, %v", got, ok)
-		}
-		if got, ok := s.ChannelByBinding(c.ID, "ACME-1"); !ok || got.ID != ch.ID {
-			t.Fatal("a reopened channel takes its ingress back")
 		}
 		if m := s.ChannelMembers(ch.ID); len(m) != 1 || m[0].ParticipantID != u.ID {
 			t.Fatalf("members kept = %+v", m)
@@ -169,23 +147,10 @@ func runChannelConformance(t *testing.T, newStore func(t *testing.T) jam.Store) 
 		}
 	})
 
-	t.Run("binding_taken", func(t *testing.T) {
-		s, p, c := setup(t)
-		mustChannel(t, s, channel(p, "eng", jam.Binding{ConnectionID: c.ID, Ref: "ACME-1", Mode: jam.BindBoth}))
-		if _, err := s.CreateChannel(channel(p, "ops", jam.Binding{ConnectionID: c.ID, Ref: "ACME-1", Mode: jam.BindBoth})); !errors.Is(err, jam.ErrBindingTaken) {
-			t.Fatalf("second ingress binding: %v, want ErrBindingTaken", err)
-		}
-		// An egress-only binding never resolves ingress, so it may share a ref.
-		mustChannel(t, s, channel(p, "ops", jam.Binding{ConnectionID: c.ID, Ref: "ACME-1", Mode: jam.BindEgress}))
-		if got, _ := s.ChannelByBinding(c.ID, "ACME-1"); got.Key != "eng" {
-			t.Fatalf("ChannelByBinding = %+v, want eng", got)
-		}
-	})
-
-	t.Run("channel_rename_and_rebind", func(t *testing.T) {
-		s, p, c := setup(t)
-		ch := mustChannel(t, s, channel(p, "eng", jam.Binding{ConnectionID: c.ID, Ref: "ACME-1", Mode: jam.BindBoth}))
-		other := mustChannel(t, s, channel(p, "ops"))
+	t.Run("channel_rename", func(t *testing.T) {
+		s, p, _ := setup(t)
+		ch := mustChannel(t, s, channel(p, "eng"))
+		mustChannel(t, s, channel(p, "ops"))
 		if err := s.RenameChannel(ch.ID, "ops", "ops"); !errors.Is(err, jam.ErrChannelExists) {
 			t.Fatalf("rename onto a live key: %v, want ErrChannelExists", err)
 		}
@@ -194,18 +159,6 @@ func runChannelConformance(t *testing.T, newStore func(t *testing.T) jam.Store) 
 		}
 		if got, ok := s.ChannelByKey(p.ID, jam.SourceWork, "help"); !ok || got.ID != ch.ID || got.Label != "help" {
 			t.Fatalf("renamed = %+v, %v", got, ok)
-		}
-		if err := s.SetChannelBindings(other.ID, []jam.Binding{{ConnectionID: c.ID, Ref: "ACME-1", Mode: jam.BindBoth}}); !errors.Is(err, jam.ErrBindingTaken) {
-			t.Fatalf("rebind onto a taken binding: %v, want ErrBindingTaken", err)
-		}
-		if err := s.SetChannelBindings(ch.ID, []jam.Binding{{ConnectionID: c.ID, Ref: "ACME-2", Mode: jam.BindBoth}}); err != nil {
-			t.Fatalf("SetChannelBindings: %v", err)
-		}
-		if _, ok := s.ChannelByBinding(c.ID, "ACME-1"); ok {
-			t.Fatal("the old binding must be released")
-		}
-		if got, _ := s.ChannelByBinding(c.ID, "ACME-2"); got.ID != ch.ID {
-			t.Fatalf("new binding = %+v", got)
 		}
 	})
 
@@ -389,18 +342,15 @@ func runChannelConformance(t *testing.T, newStore func(t *testing.T) jam.Store) 
 	})
 
 	t.Run("project_removal_archives_its_channels", func(t *testing.T) {
-		s, p, c := setup(t)
-		ch := mustChannel(t, s, channel(p, "eng", jam.Binding{ConnectionID: c.ID, Ref: "ACME-1", Mode: jam.BindBoth}))
+		s, p, _ := setup(t)
+		ch := mustChannel(t, s, channel(p, "eng"))
 		if err := s.RemoveProject("acme"); err != nil {
 			t.Fatalf("RemoveProject: %v", err)
 		}
 		if got, ok := s.GetChannel(ch.ID); !ok || got.Status != jam.StatusArchived {
 			t.Fatalf("a removed project's channels are archived, history kept: %+v, %v", got, ok)
 		}
-		if _, ok := s.ChannelByBinding(c.ID, "ACME-1"); ok {
-			t.Fatal("their bindings take no more ingress")
-		}
-		// The ref is free for the project created under the old name.
+		// The key is free for the project created under the old name.
 		if err := s.CreateProject("acme"); err != nil {
 			t.Fatal(err)
 		}
@@ -408,21 +358,7 @@ func runChannelConformance(t *testing.T, newStore func(t *testing.T) jam.Store) 
 		if again.ID == p.ID {
 			t.Fatal("a project created under a removed one's name is a new project")
 		}
-		mustChannel(t, s, channel(again, "eng", jam.Binding{ConnectionID: c.ID, Ref: "ACME-1", Mode: jam.BindBoth}))
-	})
-
-	t.Run("connection_in_use_by_a_binding", func(t *testing.T) {
-		s, p, c := setup(t)
-		ch := mustChannel(t, s, channel(p, "eng", jam.Binding{ConnectionID: c.ID, Ref: "ACME-1", Mode: jam.BindBoth}))
-		if err := s.RemoveConnection(c.ID); !errors.Is(err, jam.ErrConnectionInUse) {
-			t.Fatalf("remove bound connection: %v, want ErrConnectionInUse", err)
-		}
-		if err := s.ArchiveChannel(ch.ID); err != nil {
-			t.Fatal(err)
-		}
-		if err := s.RemoveConnection(c.ID); err != nil {
-			t.Fatalf("remove after archive: %v", err)
-		}
+		mustChannel(t, s, channel(again, "eng"))
 	})
 
 	t.Run("roster_channels_are_rooms", func(t *testing.T) {
@@ -462,26 +398,9 @@ func runChannelConformance(t *testing.T, newStore func(t *testing.T) jam.Store) 
 		}
 	})
 
-	t.Run("a_room_binds_nothing", func(t *testing.T) {
-		s, p, c := setup(t)
-		b := jam.Binding{ConnectionID: c.ID, Ref: "ACME-1", Mode: jam.BindBoth}
-		bound := room(p, "eng")
-		bound.Bindings = []jam.Binding{b}
-		if _, err := s.CreateChannel(bound); err == nil {
-			t.Fatal("a room with a binding must be refused")
-		}
-		r := mustChannel(t, s, room(p, "eng"))
-		if err := s.SetChannelBindings(r.ID, []jam.Binding{b}); err == nil {
-			t.Fatal("binding a room must be refused")
-		}
-		if err := s.SetChannelBindings(r.ID, nil); err != nil {
-			t.Fatalf("a room's bindings may be cleared: %v", err)
-		}
-	})
-
 	t.Run("export_import_round_trips_channels", func(t *testing.T) {
-		s, p, c := setup(t)
-		live := mustChannel(t, s, channel(p, "eng", jam.Binding{ConnectionID: c.ID, Ref: "ACME-1", Mode: jam.BindBoth}))
+		s, p, _ := setup(t)
+		live := mustChannel(t, s, channel(p, "eng"))
 		gone := mustChannel(t, s, room(p, "old"))
 		if err := s.ArchiveChannel(gone.ID); err != nil {
 			t.Fatal(err)
@@ -512,7 +431,7 @@ func runChannelConformance(t *testing.T, newStore func(t *testing.T) jam.Store) 
 		if len(s2.ChannelMembers(live.ID)) != 0 {
 			t.Fatal("membership is runtime state and is not exported")
 		}
-		if got := s2.ListChannels(p.ID, jam.SourceWork); len(got) != 1 || got[0].Bindings[0].Ref != "ACME-1" {
+		if got := s2.ListChannels(p.ID, jam.SourceWork); len(got) != 1 || got[0].Key != "eng" {
 			t.Fatalf("imported work logs = %+v", got)
 		}
 	})
@@ -527,7 +446,7 @@ func runChannelConformance(t *testing.T, newStore func(t *testing.T) jam.Store) 
 		}
 		p, _ := s.GetProject("acme")
 		rooms := s.ListChannels(p.ID, jam.SourceRoom)
-		if len(rooms) != 1 || rooms[0].Key != "eng" || rooms[0].Bindings[0].Ref != "ACME-1" {
+		if len(rooms) != 1 || rooms[0].Key != "eng" {
 			t.Fatalf("rooms = %+v", rooms)
 		}
 		if snap := s.ExportConfig(); len(snap.Projects[0].Roster.Channels) != 0 {
@@ -537,18 +456,17 @@ func runChannelConformance(t *testing.T, newStore func(t *testing.T) jam.Store) 
 
 	t.Run("import_rejects_inconsistent_channels", func(t *testing.T) {
 		base := func() jam.ConfigSnapshot {
-			s, p, c := setup(t)
-			mustChannel(t, s, channel(p, "eng", jam.Binding{ConnectionID: c.ID, Ref: "ACME-1", Mode: jam.BindBoth}))
+			s, p, _ := setup(t)
+			mustChannel(t, s, channel(p, "eng"))
 			return s.ExportConfig()
 		}
 		cases := map[string]func(*jam.ConfigSnapshot){
-			"bad id":             func(s *jam.ConfigSnapshot) { s.Channels[0].ID = "usr_01j9q3zzzzzzzzzzzzzzzzzzzz" },
-			"unknown project":    func(s *jam.ConfigSnapshot) { s.Channels[0].ProjectID = "prj_01j9q3zzzzzzzzzzzzzzzzzzzz" },
-			"unknown connection": func(s *jam.ConfigSnapshot) { s.Channels[0].Bindings[0].ConnectionID = "con_01j9q3zzzzzzzzzzzzzzzzzzzz" },
-			"bad status":         func(s *jam.ConfigSnapshot) { s.Channels[0].Status = jam.StatusRemoved },
+			"bad id":          func(s *jam.ConfigSnapshot) { s.Channels[0].ID = "usr_01j9q3zzzzzzzzzzzzzzzzzzzz" },
+			"unknown project": func(s *jam.ConfigSnapshot) { s.Channels[0].ProjectID = "prj_01j9q3zzzzzzzzzzzzzzzzzzzz" },
+			"bad status":      func(s *jam.ConfigSnapshot) { s.Channels[0].Status = jam.StatusRemoved },
 			"duplicate key": func(s *jam.ConfigSnapshot) {
 				dup := s.Channels[0]
-				dup.ID, dup.Bindings = ident.New(ident.Channel), nil
+				dup.ID = ident.New(ident.Channel)
 				s.Channels = append(s.Channels, dup)
 			},
 		}

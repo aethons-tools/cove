@@ -133,12 +133,19 @@ func (s *PostgresStore) migrateUpTo(ctx context.Context, upTo int) error {
 			if err != nil {
 				return err
 			}
+			var drops []dropNote
+			if read, ok := migrationDrops[ver]; ok {
+				if drops, err = read(ctx, tx); err != nil {
+					return fmt.Errorf("pgstore: read what migration %s drops: %w", name, err)
+				}
+			}
 			if _, err := tx.Exec(ctx, string(sqlText)); err != nil {
 				return fmt.Errorf("pgstore: apply migration %s: %w", name, err)
 			}
 			if _, err := tx.Exec(ctx, `INSERT INTO schema_migrations (version) VALUES ($1)`, ver); err != nil {
 				return fmt.Errorf("pgstore: record migration %d: %w", ver, err)
 			}
+			logDrops(s.log, drops)
 			s.log.Info("pgstore: applied migration", "version", ver, "file", name)
 		}
 		return nil

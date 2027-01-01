@@ -370,13 +370,6 @@ type ConfigTreeExport struct {
 	Kits map[string][]ConfigKitFile `json:"kits,omitempty"`
 }
 
-// discordConnection reports whether k is a discord connection an older Jam
-// stored: a tree export leaves it out, as the plan refuses it.
-func discordConnection(m *memState, k ConfigKey) bool {
-	c, ok := m.liveConnectionNamed(k.Name)
-	return k.Kind == ConfigKindConnection && ok && c.Kind == DiscordKind
-}
-
 // kitDir is the repo dir of kit name.
 func kitDir(name string) string { return "kits/" + name }
 
@@ -398,7 +391,7 @@ func ExportConfigTree(snap ConfigSnapshot, marks []ConfigMark, serve map[string]
 	exp := ConfigTreeExport{Files: map[string]string{}, Kits: map[string][]ConfigKitFile{}}
 	remove := map[string]bool{}
 	for k, o := range objs {
-		if !want(k) || discordConnection(m, k) {
+		if !want(k) {
 			continue
 		}
 		for p, b := range o.Files {

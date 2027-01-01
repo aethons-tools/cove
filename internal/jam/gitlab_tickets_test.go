@@ -38,7 +38,7 @@ func newGitLabICFixture(t *testing.T, addressing ...string) *icFixture {
 func TestGitLabTicketChannel(t *testing.T) {
 	f := newGitLabICFixture(t)
 	ch, ok := f.store.ChannelByKey(f.project.ID, SourceWork, string(f.tracker.ID)+"/group/sub/board#7")
-	if !ok || ch.Label != "group/sub/board#7" || len(ch.Bindings) != 1 || ch.Bindings[0].Ref != "group/sub/board#7" {
+	if !ok || ch.Label != "group/sub/board#7" {
 		t.Fatalf("ticket channel = %+v, %v; want group/sub/board#7's", ch, ok)
 	}
 	if unit, ok := TicketUnit(f.store, f.tracker.ID, "GROUP/sub/board#07"); !ok || unit != "group/sub/board#7" {

@@ -51,15 +51,6 @@ type Connection struct {
 // ConnectionKinds are the services a connection may be.
 var ConnectionKinds = []string{"linear", "github", "gitlab", AccessKind}
 
-// DiscordKind is the retired discord service. The config plan refuses a
-// connection of it and deletes a stored one with its accounts; nothing reads
-// or writes its accounts until the store upgrade drops what is stored.
-const DiscordKind = "discord"
-
-// bindingKinds are the connection kinds a channel may bind: a work log's is
-// its ticket's. A room binds nothing.
-var bindingKinds = []string{"linear", "github", "gitlab"}
-
 // AccessKind is the connection kind whose credential holds a Cloudflare
 // Access service token, <client id>:<client secret>. Nothing in Jam reads
 // it any longer, and a room can't bind it.
@@ -151,12 +142,13 @@ type Account struct {
 	Status       Status   `json:"status"`
 }
 
-// Membership makes a user a member of a project. Delivery holds the
-// delivery addresses an older Jam stored for Discord; nothing sets it.
+// Membership makes a user a member of a project. Delivery is the retired
+// delivery key an older backup may hold: an import drops it
+// (DropSnapshotDiscord).
 type Membership struct {
-	ProjectID ident.ID          `json:"project_id"`
-	UserID    ident.ID          `json:"user_id"`
-	Delivery  []DeliveryProfile `json:"delivery,omitempty"`
+	ProjectID ident.ID   `json:"project_id"`
+	UserID    ident.ID   `json:"user_id"`
+	Delivery  ignoredKey `json:"delivery,omitzero" yaml:",omitempty"`
 }
 
 // Entry is what Resolve knows about any id: enough to render it.
@@ -253,8 +245,7 @@ type RegistryStore interface {
 	// it (credentials.md#demand-and-supply), not here.
 	SetConnectionCred(id ident.ID, cred string) error
 	// RemoveConnection tombstones the connection; ErrConnectionInUse while any
-	// account belongs to it or a project or channel uses it. A discord
-	// connection goes with its accounts and bindings.
+	// account belongs to it or a project uses it.
 	RemoveConnection(id ident.ID) error
 	GetConnection(id ident.ID) (Connection, bool)
 	ListConnections() []Connection

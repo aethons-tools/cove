@@ -62,11 +62,11 @@ func (f *cutOverFixture) setUp() Channel {
 }
 
 // A native unit's work log is keyed jam/<id>, labelled by the unit's key,
-// and bound to no issue; the session finds it through its key.
+// and the session finds it through its key.
 func TestCutOverNativeUnitLog(t *testing.T) {
 	f := newCutOverFixture(t)
 	log := f.setUp()
-	if log.Key != "jam/"+string(f.unit.ID) || log.Label != "ACME-1" || log.ProjectID != f.project.ID || len(log.Bindings) != 0 {
+	if log.Key != "jam/"+string(f.unit.ID) || log.Label != "ACME-1" || log.ProjectID != f.project.ID {
 		t.Fatalf("log = %+v", log)
 	}
 	if log.Worker != ident.ID(f.ticket.ActorID) {
