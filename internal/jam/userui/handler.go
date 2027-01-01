@@ -70,6 +70,8 @@ type handler struct {
 
 	mints *mintLimiter // frame URLs minted per user (frameOutcome)
 
+	boardWarns warnLimiter // the work tree's status view warnings, per project (mapStatuses)
+
 	frameSrc []string // the origins the app's pages may frame (WithFrameSrc)
 
 	appTokenRevoke func(ident.ID) // ends a revoked app token's requests (nil: none)

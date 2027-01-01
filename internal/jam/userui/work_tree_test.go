@@ -390,3 +390,26 @@ func TestWorkTreePrefs(t *testing.T) {
 		t.Errorf("after refused PUTs = %+v, want project and changed", got)
 	}
 }
+
+// A project whose board keeps failing warns once per boardWarnEvery, and at
+// once again after a read that succeeds; each project on its own.
+func TestWarnLimiterPerProject(t *testing.T) {
+	var l warnLimiter
+	t0 := time.Now()
+	if !l.due("prj_a", t0) {
+		t.Fatal("first failure: want a warning")
+	}
+	if l.due("prj_a", t0.Add(30*time.Second)) {
+		t.Fatal("next poll: want no warning")
+	}
+	if !l.due("prj_b", t0.Add(30*time.Second)) {
+		t.Fatal("another project's first failure: want a warning")
+	}
+	if !l.due("prj_a", t0.Add(boardWarnEvery)) {
+		t.Fatal("after boardWarnEvery: want a warning")
+	}
+	l.ok("prj_a")
+	if !l.due("prj_a", t0.Add(boardWarnEvery+time.Second)) {
+		t.Fatal("failure after a success: want a warning")
+	}
+}
