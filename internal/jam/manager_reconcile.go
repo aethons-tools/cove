@@ -2,14 +2,28 @@ package jam
 
 import (
 	"cmp"
+	"context"
 	"slices"
+	"time"
 )
+
+// strayGrace is how long a stray studio Jam has no record of runs before the
+// reconcile loop tears it down (reapStrays): long enough that a record
+// glitch, or a raise racing a manager's connect, never costs a studio.
+const strayGrace = time.Hour
+
+// strayMark is when a stray was first reported, and by which manager.
+type strayMark struct {
+	manager string
+	since   time.Time
+}
 
 // ReconcileManager compares a connecting manager's inventory with Jam's
 // records for it. Live or Idled instances the manager no longer reports (by
 // actor and location) are marked Lost, so the next Reconcile tears them down.
 // Raising instances are left to the raise path. Unknown studios are returned
-// as strays and never torn down. Pinned standing sessions whose state the
+// as strays; one whose id has no instance at all is torn down once it has
+// been a stray for strayGrace (reapStrays). Pinned standing sessions whose state the
 // manager lacks are returned in MissingState; the pin is kept.
 func (s *Supervisor) ReconcileManager(name string, inv ManagerInventory) ManagerReconcile {
 	var out ManagerReconcile
@@ -62,6 +76,7 @@ func (s *Supervisor) ReconcileManager(name string, inv ManagerInventory) Manager
 	slices.SortFunc(out.Strays, func(a, b ManagedStudio) int {
 		return cmp.Or(cmp.Compare(a.ActorID, b.ActorID), cmp.Compare(a.Location, b.Location))
 	})
+	s.markStrays(name, out.Strays)
 
 	owners := make(map[string]bool, len(inv.StateOwners))
 	for _, o := range inv.StateOwners {
@@ -107,4 +122,73 @@ func (s *Supervisor) ForgetManager(name string) []string {
 	}
 	slices.Sort(lost)
 	return lost
+}
+
+// markStrays records when each of manager name's strays was first reported,
+// keeping the time across reconnects, and forgets the strays name no longer
+// reports.
+func (s *Supervisor) markStrays(name string, strays []ManagedStudio) {
+	s.strayMu.Lock()
+	defer s.strayMu.Unlock()
+	if s.strays == nil {
+		s.strays = map[string]strayMark{}
+	}
+	reported := map[string]bool{}
+	for _, st := range strays {
+		reported[st.ActorID] = true
+		if m, ok := s.strays[st.ActorID]; !ok || m.manager != name {
+			s.strays[st.ActorID] = strayMark{manager: name, since: s.now()}
+		}
+	}
+	for id, m := range s.strays {
+		if m.manager == name && !reported[id] {
+			delete(s.strays, id)
+		}
+	}
+}
+
+// reapStrays tears down each stray reported strayGrace ago or more whose id
+// still has no instance, has no raise in flight, and that no standing
+// declaration names. With no record, the teardown only removes
+// the studio's container; its volumes go to the standing sweep. A stray that
+// gained an instance is forgotten; a failed teardown is retried next pass.
+func (s *Supervisor) reapStrays(ctx context.Context) {
+	now := s.now()
+	s.strayMu.Lock()
+	var due []string
+	for id, m := range s.strays {
+		if now.Sub(m.since) >= strayGrace {
+			due = append(due, id)
+		}
+	}
+	s.strayMu.Unlock()
+	if len(due) == 0 {
+		return
+	}
+	slices.Sort(due)
+	declared := map[string]bool{}
+	for _, ref := range s.store.ListStandingSessions() {
+		declared[ref.SessionID] = true
+	}
+	for _, id := range due {
+		if _, ok := s.store.GetInstance(id); ok || declared[id] {
+			s.forgetStray(id)
+			continue
+		}
+		if s.raising(id) {
+			continue // its instance lands shortly, and the next pass forgets it
+		}
+		if err := s.Teardown(ctx, id); err != nil {
+			s.warn("tearing down a stray studio failed; retrying next pass", "actor", id, "err", err.Error())
+			continue
+		}
+		s.forgetStray(id)
+		s.warn("stray studio torn down: Jam has had no record of it for the grace period", "actor", id, "grace", strayGrace.String())
+	}
+}
+
+func (s *Supervisor) forgetStray(id string) {
+	s.strayMu.Lock()
+	delete(s.strays, id)
+	s.strayMu.Unlock()
 }

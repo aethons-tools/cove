@@ -345,6 +345,10 @@ type Supervisor struct {
 	// (RaiseManual's reserveLabel).
 	labelsMu      sync.Mutex
 	pendingLabels map[string]bool
+	// strayMu guards strays: each stray studio's first report, by actor id
+	// (in memory only: a Jam restart restarts the grace; manager_reconcile.go).
+	strayMu sync.Mutex
+	strays  map[string]strayMark
 }
 
 func NewSupervisor(store Store, launcher Launcher, holder string, ttl, reconcile time.Duration, now func() time.Time, log *slog.Logger) *Supervisor {
@@ -2374,6 +2378,7 @@ func (s *Supervisor) Reconcile(ctx context.Context) error {
 		}
 		// LivenessUnknown: leave for the next tick.
 	}
+	s.reapStrays(ctx)
 	s.notifyIdleTimeouts()
 	return nil
 }
