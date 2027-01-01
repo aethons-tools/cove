@@ -468,7 +468,8 @@ func (r *Resolver) catalog(ctx context.Context, site string) (pageIndex, error) 
 	for _, p := range cat.Pages {
 		v, ok := versions[[2]string{p.Book, p.Version}]
 		if !ok {
-			v.order = len(versions) // a version its book doesn't list comes last
+			// A version its book doesn't list comes last, as a prerelease.
+			v = version{len(versions), true}
 		}
 		stem, _ := pageStem(p.Path)
 		pages = append(pages, ordered{indexPage{book: p.Book, stem: stem, url: p.URL, prerelease: v.prerelease}, v.order})
