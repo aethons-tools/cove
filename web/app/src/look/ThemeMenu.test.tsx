@@ -21,22 +21,24 @@ describe("the Theme menu", () => {
     delete document.documentElement.dataset.accent;
   });
 
-  it("draws the Theme button as the scheme's icon, 20px", async () => {
+  it("draws the Theme button as the scheme's icon, 20px, and names the scheme", async () => {
     const user = userEvent.setup();
     mount();
-    const button = screen.getByRole("button", { name: "Theme" });
+    const button = screen.getByRole("button", { name: "Theme (auto)" });
     expect(button.querySelector("svg.tabler-icon-sun-moon")).toHaveAttribute("width", "20");
     await user.click(button);
     await user.click(await screen.findByRole("menuitemradio", { name: "Light" }));
     expect(button.querySelector("svg.tabler-icon-sun")).toHaveAttribute("width", "20");
+    expect(button).toHaveAccessibleName("Theme (light)");
     await user.click(screen.getByRole("menuitemradio", { name: "Dark" }));
     expect(button.querySelector("svg.tabler-icon-moon")).toHaveAttribute("width", "20");
+    expect(button).toHaveAccessibleName("Theme (dark)");
   });
 
   it("picks a scheme and an accent at once, keeps itself open, and remembers both", async () => {
     const user = userEvent.setup();
     const { unmount } = mount();
-    await user.click(screen.getByRole("button", { name: "Theme" }));
+    await user.click(screen.getByRole("button", { name: "Theme (auto)" }));
     expect(await screen.findByRole("menuitemradio", { name: "Auto" })).toSatisfy(checked);
     expect(screen.getByRole("menuitemradio", { name: "Jam magenta" })).toSatisfy(checked);
     expect(screen.getAllByRole("menuitemradio")).toHaveLength(10);
@@ -60,7 +62,7 @@ describe("the Theme menu", () => {
     // A reload: both come back as picked.
     unmount();
     mount();
-    await user.click(screen.getByRole("button", { name: "Theme" }));
+    await user.click(screen.getByRole("button", { name: "Theme (dark)" }));
     expect(await screen.findByRole("menuitemradio", { name: "Dark" })).toSatisfy(checked);
     expect(screen.getByRole("menuitemradio", { name: "Petrol" })).toSatisfy(checked);
   });

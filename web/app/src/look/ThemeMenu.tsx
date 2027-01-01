@@ -27,7 +27,7 @@ export function ThemeMenu() {
     <Menu position="bottom-end" closeOnItemClick={false}>
       <Menu.Target>
         <Tooltip label="Theme">
-          <ActionIcon variant="subtle" aria-label="Theme">
+          <ActionIcon variant="subtle" aria-label={`Theme (${colorScheme})`}>
             {colorScheme === "dark" ? <ThemeDarkIcon size={20} /> : colorScheme === "light" ? <ThemeLightIcon size={20} /> : <ThemeAutoIcon size={20} />}
           </ActionIcon>
         </Tooltip>
