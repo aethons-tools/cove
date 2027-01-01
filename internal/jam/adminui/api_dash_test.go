@@ -79,9 +79,6 @@ func TestDashboardAPI(t *testing.T) {
 	if d.Coves == nil {
 		t.Error("coves is null")
 	}
-	if d.JamContext.Scope != "Jam-wide" {
-		t.Errorf("jam context = %+v", d.JamContext)
-	}
 
 	// Without the option, no Managers panel.
 	var plain adminui.Dashboard
@@ -97,6 +94,14 @@ func TestJamContextAPI(t *testing.T) {
 	var p adminui.ContextPanel
 	if rec := apiDo(t, h, "POST", "/app/admin/api/jam/context", map[string]string{"yaml": "core: hello secretish"}, &p); rec.Code != 200 || !strings.Contains(p.Core, "hello secretish") {
 		t.Fatalf("set = %d %s", rec.Code, rec.Body)
+	}
+	// The card reads it back from the branch the write went to, not the live Jam.
+	var got, live adminui.ContextPanel
+	if rec := apiDo(t, h, "GET", "/app/admin/api/jam/context", nil, &got); rec.Code != 200 || !strings.Contains(got.Core, "hello secretish") {
+		t.Errorf("get = %d %s", rec.Code, rec.Body)
+	}
+	if rec := apiDo(t, h.(modHandler).h, "GET", "/app/admin/api/jam/context", nil, &live); rec.Code != 200 || !live.Empty {
+		t.Errorf("live get = %d %s", rec.Code, rec.Body)
 	}
 	if rec := apiDo(t, h, "POST", "/app/admin/api/jam/context", map[string]string{"yaml": "core: [unclosed"}, nil); rec.Code != 400 || !strings.Contains(rec.Body.String(), "bad_request") {
 		t.Errorf("bad yaml = %d %s", rec.Code, rec.Body)

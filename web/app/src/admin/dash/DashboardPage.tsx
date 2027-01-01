@@ -15,6 +15,9 @@ import { useAdminMutation } from "../ui/useAdminMutation";
 import { OperatorNotes } from "../ui/OperatorNotes";
 
 const dashKey = ["admin", "dashboard"];
+// ctxKey is the Jam context card's: jam/context, a config path, read from
+// the tab's branch as its writes go there (the dashboard reads live state).
+const ctxKey = ["admin", "jam", "context"];
 
 // Tile is a summary count, linking its list when it has one.
 function Tile({ n, label, to, color }: { n: number; label: string; to?: string; color?: string }) {
@@ -26,17 +29,18 @@ function Tile({ n, label, to, color }: { n: number; label: string; to?: string; 
 }
 
 // DashboardPage is the admin area's root: the fleet at a glance, what needs
-// attention, the Jam-wide agent context, the Studio Managers and the
-// running studios (polled every 3 s).
+// attention, the Studio Managers and the running studios (polled every 3 s),
+// and the Jam-wide agent context.
 export function DashboardPage() {
   const here = useLocation();
   const client = useQueryClient();
   const { data, error, isPending } = useQuery<Dashboard, ApiError>({ queryKey: dashKey, queryFn: () => adminApi.get("dashboard"), refetchInterval: 3000 });
-  const setPanel = (p: Panel) => client.setQueryData<Dashboard>(dashKey, (d) => d && { ...d, jamContext: p });
-  // A write refetches the dashboard too, cancelling a poll already in flight
+  const ctx = useQuery<Panel, ApiError>({ queryKey: ctxKey, queryFn: () => adminApi.get("jam/context") });
+  const setPanel = (p: Panel) => client.setQueryData<Panel>(ctxKey, p);
+  // A write refetches the card too, cancelling a read already in flight
   // (which could answer with the old context).
-  const save = useAdminMutation((body: ContextSave) => adminApi.post<Panel>("jam/context", body), { invalidate: [dashKey], onSuccess: setPanel });
-  const clear = useAdminMutation(() => adminApi.del<Panel>("jam/context"), { invalidate: [dashKey], onSuccess: setPanel });
+  const save = useAdminMutation((body: ContextSave) => adminApi.post<Panel>("jam/context", body), { invalidate: [ctxKey], onSuccess: setPanel });
+  const clear = useAdminMutation(() => adminApi.del<Panel>("jam/context"), { invalidate: [ctxKey], onSuccess: setPanel });
   if (isPending) return <Loader size="sm" />;
   // A failed refresh keeps the page (and the editor's unsaved text).
   if (!data) return <Problem error={error} here={here.pathname} />;
@@ -61,7 +65,8 @@ export function DashboardPage() {
       </SimpleGrid>
       <AttentionList items={data.attention} />
       <OperatorNotes notes={data.jamNotes} where="jam.yml" />
-      <ContextPanel key={data.jamContext.yaml} panel={data.jamContext} onSave={(body) => save.mutateAsync(body)} onClear={() => clear.mutateAsync(undefined)} />
+      {ctx.error && !ctx.data && <Alert color="red" title="The Jam context can't be read">{ctx.error.message}</Alert>}
+      {ctx.data && <ContextPanel key={ctx.data.yaml} panel={ctx.data} onSave={(body) => save.mutateAsync(body)} onClear={() => clear.mutateAsync(undefined)} />}
       {data.hasManagers && (
         <Section title="Managers">
           <DataTable rows={data.managers} rowKey={(m) => m.name} empty="No managers." columns={[

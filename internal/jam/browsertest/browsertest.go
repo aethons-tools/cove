@@ -102,7 +102,11 @@ func (p *Problems) Watch(ctx context.Context) Step {
 						return
 					}
 					if e.Entry.Source == cdplog.EntrySourceSecurity || e.Entry.Level == cdplog.EntryLevelError {
-						p.add(string(e.Entry.Source) + ": " + e.Entry.Text)
+						msg := string(e.Entry.Source) + ": " + e.Entry.Text
+						if e.Entry.URL != "" {
+							msg += " (" + e.Entry.URL + ")"
+						}
+						p.add(msg)
 					}
 				}
 			}()
@@ -152,4 +156,21 @@ func SetInput(sel, value string) Step {
 		return true;
 	})()`, sel, value)
 	return Into(new(bool), chromedp.Evaluate[bool](js))
+}
+
+// SetLabeledInput waits for the input or textarea whose label has exactly
+// label, then sets it to value as SetInput does.
+func SetLabeledInput(label, value string) Step {
+	find := fmt.Sprintf(`document.getElementById((%s)?.htmlFor || "-")`, byText("label", label))
+	js := fmt.Sprintf(`(() => {
+		const el = %s;
+		const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+		Object.getOwnPropertyDescriptor(proto, "value").set.call(el, %q);
+		el.dispatchEvent(new Event("input", { bubbles: true }));
+		return true;
+	})()`, find, value)
+	return chromedp.Steps(
+		Into(new(chromedp.Void), chromedp.Poll[chromedp.Void]("("+find+") !== null")),
+		Into(new(bool), chromedp.Evaluate[bool](js)),
+	)
 }

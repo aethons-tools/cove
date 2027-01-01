@@ -664,7 +664,7 @@ const diskFull = "manager mac-mini disk 91% full (182.0GiB of 200.0GiB used)";
 const dashboard: Dashboard = {
   stats: { studios: 4, running: 1, waiting: 1, settingUp: 1, idled: 1, attention: 0, projects: 3, agents: 5, users: 3, specs: 7 },
   attention: [{ kind: "broken", why: credDown, path: "health" }, { kind: "alert", why: diskFull, path: "health" }],
-  jamContext: { ...emptyContext, scope: "Jam-wide", showResources: false }, jamNotes: { markdown: "", html: "" },
+  jamNotes: { markdown: "", html: "" },
   hasManagers: true,
   managers: [{ name: "mac-mini", connected: true, version: "1.14.0", docker: true, studios: 4, capacity: 8, lastSeen: "10:44:02", strays: [],
     host: { at: "10:44:02", mem: "11.2GiB / 32.0GiB", memPct: 35, disk: "182.0GiB / 200.0GiB", diskPct: 91, reclaimable: "24.5GiB",
@@ -734,6 +734,7 @@ const acmeStatus: StatusView = {
 export const mocks: Record<string, unknown> = {
   "GET /app/admin/api/bootstrap": { ...adminBoot, name: "Local admin", manual: true, tabs: adminTabs },
   "GET /app/admin/api/dashboard": dashboard,
+  "GET /app/admin/api/jam/context": { ...emptyContext, scope: "Jam-wide", showResources: false },
   "GET /app/admin/api/health": health,
   "GET /app/admin/api/intercom": channelLog,
   "GET /app/admin/api/search?q=review": searchReview,

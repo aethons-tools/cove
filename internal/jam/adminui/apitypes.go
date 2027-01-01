@@ -1399,7 +1399,6 @@ type DashStats struct {
 type Dashboard struct {
 	Stats       DashStats     `json:"stats"`
 	Attention   []AttnRow     `json:"attention"` // Jam-scope items
-	JamContext  ContextPanel  `json:"jamContext"`
 	HasManagers bool          `json:"hasManagers"`
 	Managers    []ManagerRow  `json:"managers"`
 	Coves       []CoveRow     `json:"coves"`
