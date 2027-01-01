@@ -1,7 +1,7 @@
 import { ActionIcon, Menu, Tooltip, useMantineColorScheme, type MantineColorScheme } from "@mantine/core";
-import { useState, type ComponentProps } from "react";
+import { useEffect, useState, type ComponentProps } from "react";
 import { CheckIcon, ThemeAutoIcon, ThemeDarkIcon, ThemeLightIcon } from "../icons";
-import { ACCENTS, saveAccent, savedAccent } from "./accent";
+import { ACCENTS, saveAccent, savedAccent, watchAccent } from "./accent";
 
 const SCHEMES: { id: MantineColorScheme; name: string }[] = [
   { id: "auto", name: "Auto" },
@@ -22,6 +22,8 @@ function Radio(props: ComponentProps<"button">) {
 export function ThemeMenu() {
   const { colorScheme, setColorScheme } = useMantineColorScheme();
   const [accent, setAccent] = useState(savedAccent);
+  // Another tab's pick moves the check too.
+  useEffect(() => watchAccent(setAccent), []);
   const check = (on: boolean) => on ? <CheckIcon /> : null;
   return (
     <Menu position="bottom-end" closeOnItemClick={false}>

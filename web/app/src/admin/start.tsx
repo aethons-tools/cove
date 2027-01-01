@@ -7,7 +7,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createBrowserRouter, RouterProvider } from "react-router";
 import { registerSW } from "../push/sw";
 import { cssVariables, theme } from "../theme";
-import { applyAccent } from "../look/accent";
+import { applyAccent, watchAccent } from "../look/accent";
 import { ApiError, shouldRetry } from "../api/client";
 import { Problem } from "../Problem";
 import type { Bootstrap } from "./api/types";
@@ -26,8 +26,10 @@ async function loadBootstrap(): Promise<Bootstrap> {
 // start renders the admin area into el once its bootstrap is in hand (the
 // user area's start, without its member-only sounds).
 export async function start(el: HTMLElement): Promise<void> {
-  // The saved accent before the first render, so the page never flashes jam.
+  // The saved accent before the first render, so the page never flashes jam,
+  // and the one another tab picks from then on.
   applyAccent();
+  watchAccent();
   const root = createRoot(el);
   registerSW();
   adoptBranchFromLink();
