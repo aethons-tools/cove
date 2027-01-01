@@ -104,6 +104,13 @@ describe("the title bar", () => {
     expect(within(nav).getAllByRole("link").map((l) => l.textContent)).toEqual(["Config"]);
     expect(screen.getByRole("link", { name: "Acme Jam" })).toHaveAttribute("href", "/app/user/");
   });
+
+  it("draws ☰ as IconMenu2 at 20px", async () => {
+    rail();
+    renderBar(boot);
+    const lists = await screen.findByRole("button", { name: "Lists" });
+    expect(lists.querySelector("svg.tabler-icon-menu-2")).toHaveAttribute("width", "20");
+  });
 });
 
 describe("the needs-you dot on ☰", () => {

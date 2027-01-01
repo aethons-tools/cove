@@ -32,7 +32,7 @@ export function StatusLists({ tickets, onTicket, onHover, hidden }: Props) {
                     <span className="t" title={t.title}>
                       {t.title}
                       {(st === "blocked" || st === "waiting") && t.waitsOn.length > 0 &&
-                        <span className="why" style={{ color: STATUS[st].color }}>waits on {t.waitsOn.join(", ")}</span>}
+                        <span className="why" style={{ color: STATUS[st].text }}>waits on {t.waitsOn.join(", ")}</span>}
                     </span>
                   </button>
                 </li>

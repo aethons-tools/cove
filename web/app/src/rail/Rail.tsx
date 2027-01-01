@@ -16,17 +16,17 @@ import { allOutOfScope, NothingInScope } from "../scope/NothingInScope";
 import { hasSession, linkProps, type RailOpen } from "./open";
 
 // Rail is the Jam app's rail in Comms: without work logs, which the Work tab
-// shows (the architecture book's The member tabs, pl5s). On its own it
+// shows (the architecture book's stage page, The flyout). On its own it
 // marks the route's conversation or session and its rows link there. In
 // the stage's flyout (dock/Flyout.tsx), open peeks and its twice opens a
 // tab, and it marks none. It keeps neither the app badge nor the chimes:
 // each shell's RailSignals does, the rail being in the flyout or the
-// drawer.
-export function Rail({ open }: { open?: RailOpen } = {}) {
+// drawer. With drawer, it is the drawer's rail (useRail's drawer).
+export function Rail({ open, drawer = false }: { open?: RailOpen; drawer?: boolean } = {}) {
   const params = useParams();
   const channel = open ? undefined : params.channel;
   const session = open ? undefined : params.session;
-  const { data, error, isPending } = useRail(channel);
+  const { data, error, isPending } = useRail(channel, { drawer });
   const { data: scope, isLoading: scopeLoading } = useScope();
   const here = useLocation();
   const [picking, picker] = useDisclosure(false);
@@ -58,7 +58,7 @@ export function Rail({ open }: { open?: RailOpen } = {}) {
   // The scope filters the rows client-side; the History isn't filtered.
   if (allOutOfScope(rail, scoped(rail, scope))) return frame(<NothingInScope />);
   return frame(
-    <RailSections withWork={false} rail={data} scope={scope} active={channel} activeSession={session}
+    <RailSections rail={data} scope={scope} active={channel} activeSession={session}
       rowProps={(r) => linkProps(RouterLink, conversationPath(r.id, r.short_id), open && (() => open.conversation(r.id, hasSession(r))),
         open?.twice && (() => open.twice?.conversation(r.id, hasSession(r))))}
       cardProps={(a) => linkProps(RouterLink, sessionPath(a.session, a.short_session), open && (() => open.session(a.session)),

@@ -254,32 +254,6 @@ func TestNativeReplayDeterminism(t *testing.T) {
 	}
 }
 
-// A unit created in Jam's blocker satisfies it only when done; so does a
-// unit of Jam's own's, wherever canceled would satisfy a tracker's.
-func TestUnitBlockerSatisfied(t *testing.T) {
-	own := UnitState{UnitKey: "COV-1"}
-	tracked := UnitState{Ref: &UnitRef{Connection: "gh", Key: "a/b#1"}}
-	cases := []struct {
-		name          string
-		unit, blocker UnitState
-		status        UnitStatus
-		want          bool
-	}{
-		{"own blocked, own done", own, own, UnitDone, true},
-		{"own blocked, own canceled", own, own, UnitCanceled, false},
-		{"own blocked, tracked canceled", own, tracked, UnitCanceled, false},
-		{"tracked blocked, own canceled", tracked, own, UnitCanceled, false},
-		{"tracked blocked, tracked canceled", tracked, tracked, UnitCanceled, true},
-		{"own blocked, own todo", own, own, UnitTodo, false},
-	}
-	for _, c := range cases {
-		c.blocker.Status = c.status
-		if got := UnitBlockerSatisfied(c.unit, c.blocker, true); got != c.want {
-			t.Errorf("%s: %v, want %v", c.name, got, c.want)
-		}
-	}
-}
-
 // Each refusal of work-unit-stream.md#events, as CheckUnitEvent gives it.
 func TestCheckUnitEvent(t *testing.T) {
 	units := map[ident.ID]UnitState{
@@ -517,7 +491,7 @@ func testUnitStoreNative(t *testing.T, newStore func(pub UnitPublisher) unitStor
 		if err != nil || b.UnitKey != "COV-43" {
 			t.Fatalf("second: %+v, %v", b, err)
 		}
-		if got, ok := m.UnitByKey("COV-43"); !ok || got.ID != b.ID {
+		if got, ok := m.UnitByKey([]ident.ID{prj}, "COV-43"); !ok || got.ID != b.ID {
 			t.Errorf("UnitByKey(COV-43) = %v, %v", got.ID, ok)
 		}
 		for name, f := range map[string]UnitFields{
@@ -640,7 +614,7 @@ func testUnitStoreNative(t *testing.T, newStore func(pub UnitPublisher) unitStor
 			t.Fatal(err)
 		}
 		// A tracker-backed unit's key is its issue's.
-		if got, ok := m.UnitByKey("COV-9"); !ok || got.ID != u.ID {
+		if got, ok := m.UnitByKey([]ident.ID{prj}, "COV-9"); !ok || got.ID != u.ID {
 			t.Errorf("UnitByKey(COV-9) = %s, %v", got.ID, ok)
 		}
 		// The issue moves teams: its old key is an alias.
@@ -648,11 +622,11 @@ func testUnitStoreNative(t *testing.T, newStore func(pub UnitPublisher) unitStor
 			t.Fatal(err)
 		}
 		for _, key := range []string{"AET-3", "COV-9"} {
-			if got, ok := m.UnitByKey(key); !ok || got.ID != u.ID || got.Key() != "AET-3" {
+			if got, ok := m.UnitByKey([]ident.ID{prj}, key); !ok || got.ID != u.ID || got.Key() != "AET-3" {
 				t.Errorf("UnitByKey(%s) = %s %s, %v", key, got.ID, got.Key(), ok)
 			}
 		}
-		if _, ok := m.UnitByKey("COV-10"); ok {
+		if _, ok := m.UnitByKey([]ident.ID{prj}, "COV-10"); ok {
 			t.Errorf("UnitByKey found a key no unit holds")
 		}
 		// The numbers go on from the alias, and no unit takes it.
@@ -672,6 +646,71 @@ func testUnitStoreNative(t *testing.T, newStore func(pub UnitPublisher) unitStor
 		}
 	})
 
+	t.Run("UnitByKey looks a key up among the projects' units", func(t *testing.T) {
+		m, prj, aet := fixture(t, nil)
+		// prj's unit holds COV-7; aet's, on another connection, can't, and
+		// its issue moves to AET-1, so COV-7 is its alias.
+		a, err := m.CreateRef(ctx, prj, &UnitRef{Connection: "linear-a", Key: "COV-7", Issue: "a-7"}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := m.CreateRef(ctx, aet, &UnitRef{Connection: "linear-b", Key: "COV-7", Issue: "b-7"}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.Append(ctx, b.ID, NewUnitEvent("linear-b", minute(1), IssueObservedData{Updated: minute(1), Key: ptrTo("AET-1")})); err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range []struct {
+			name     string
+			projects []ident.ID
+			key      string
+			want     ident.ID // "": none
+		}{
+			{"its key", []ident.ID{prj}, "COV-7", a.ID},
+			{"another project's key doesn't hide an alias", []ident.ID{aet}, "COV-7", b.ID},
+			{"a key wins over an alias", []ident.ID{aet, prj}, "COV-7", a.ID},
+			{"its new key", []ident.ID{aet}, "AET-1", b.ID},
+			{"another project's key", []ident.ID{prj}, "AET-1", ""},
+			{"no projects", nil, "COV-7", ""},
+		} {
+			got, ok := m.UnitByKey(c.projects, c.key)
+			if ok != (c.want != "") || got.ID != c.want {
+				t.Errorf("%s: UnitByKey(%v, %s) = %q, %v; want %q", c.name, c.projects, c.key, got.ID, ok, c.want)
+			}
+		}
+	})
+
+	t.Run("a unit holds no key by its issue's when another unit holds that key", func(t *testing.T) {
+		m, prj, aet := fixture(t, nil)
+		a, err := m.CreateRef(ctx, prj, &UnitRef{Connection: "linear-a", Key: "COV-9", Issue: "a-9"}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := m.CreateRef(ctx, aet, &UnitRef{Connection: "linear-c", Key: "COV-9", Issue: "c-9"}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := m.UnitByKey([]ident.ID{aet}, "COV-9"); ok {
+			t.Errorf("UnitByKey(aet, COV-9) = %s; want none: aet's unit doesn't hold COV-9", got.ID)
+		}
+		// a's issue moves on: COV-9 is its alias, and aet's unit, whose
+		// issue key it still is, doesn't take it.
+		if _, err := m.Append(ctx, a.ID, NewUnitEvent("linear-a", minute(1), IssueObservedData{Updated: minute(1), Key: ptrTo("COV-10")})); err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := m.UnitByKey([]ident.ID{aet}, "COV-9"); ok {
+			t.Errorf("after the move, UnitByKey(aet, COV-9) = %s; want none", got.ID)
+		}
+		if got, ok := m.UnitByKey([]ident.ID{prj}, "COV-9"); !ok || got.ID != a.ID {
+			t.Errorf("UnitByKey(prj, COV-9) = %s, %v; want a, by its alias", got.ID, ok)
+		}
+		// The alias keeps COV-9 from aet's unit's cutover.
+		if _, err := m.Append(ctx, c.ID, jamEv(UnitCutoverData{Key: "COV-9", Status: UnitTodo})); !errors.Is(err, ErrUnitRefTaken) {
+			t.Errorf("a cutover to a's alias: err = %v, want taken", err)
+		}
+	})
+
 	t.Run("one issue key on two connections", func(t *testing.T) {
 		m, prj, _ := fixture(t, nil)
 		a, err := m.CreateRef(ctx, prj, &UnitRef{Connection: "linear-a", Key: "COV-5", Issue: "a-5"}, false)
@@ -685,7 +724,7 @@ func testUnitStoreNative(t *testing.T, newStore func(pub UnitPublisher) unitStor
 		if a.ID == b.ID {
 			t.Fatal("one unit for two connections' issues")
 		}
-		if got, ok := m.UnitByKey("COV-5"); !ok || got.ID != a.ID {
+		if got, ok := m.UnitByKey([]ident.ID{prj}, "COV-5"); !ok || got.ID != a.ID {
 			t.Errorf("UnitByKey(COV-5) = %s, %v; want the earlier unit", got.ID, ok)
 		}
 		if next, err := m.Create(ctx, prj, UnitFields{Title: "x"}, ""); err != nil || next.UnitKey != "COV-6" {
@@ -724,7 +763,7 @@ func testUnitStoreNative(t *testing.T, newStore func(pub UnitPublisher) unitStor
 		if again, err := m.Append(ctx, u.ID, cut); err != nil || again.Seq != st.Seq {
 			t.Errorf("a second cutover appended: seq %d, %v", again.Seq, err)
 		}
-		if got, ok := m.UnitByKey("COV-5"); !ok || got.ID != u.ID {
+		if got, ok := m.UnitByKey([]ident.ID{prj}, "COV-5"); !ok || got.ID != u.ID {
 			t.Errorf("UnitByKey: %v", ok)
 		}
 		if got := m.List(UnitFilter{Connection: "linear"}); len(got) != 1 || got[0].ID != other.ID {

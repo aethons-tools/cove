@@ -424,23 +424,10 @@ type ProjectDetail struct {
 	// units store to count from).
 	KeyPrefix string `json:"keyPrefix"`
 	NextKey   string `json:"nextKey"`
-	// Tracker is the tracker the project's requisitioner block still
-	// names, which Cut over leaves (work-cutover.md); null once it names
-	// none.
-	Tracker *WorkTracker `json:"tracker"`
 }
 
-// WorkTracker is the tracker a project's block names, with the units Jam
-// holds for it.
-type WorkTracker struct {
-	Name  string `json:"name"`  // its kind and scope: "linear COV", "github acme/web"
-	Units int    `json:"units"` // the project's units an issue of it backs
-	Open  int    `json:"open"`  // of those, the ones neither done nor canceled
-}
-
-// ProjectWorkSave is PUT .../work's body: the key prefix ("" clears it);
-// and POST .../work/cutover's, the key prefix the cutover sets. A refusal
-// names the problem at keyPrefix.
+// ProjectWorkSave is PUT .../work's body: the key prefix ("" clears it).
+// A refusal names the problem at keyPrefix.
 type ProjectWorkSave struct {
 	KeyPrefix string `json:"keyPrefix"`
 }
@@ -922,26 +909,6 @@ type KitRow struct {
 	Draft   bool      `json:"draft"`   // an open draft
 	Tracked bool      `json:"tracked"` // from its own git source: edited there
 	Attn    *AttnFlag `json:"attn" tstype:"AttnFlag | null"`
-}
-
-// DraftFiles is a kit draft's files (GET /app/admin/api/kits/{name}/draft/files,
-// and every file API write's answer): the draft's ETag, its base and the
-// kit's current version, its problems and each file.
-type DraftFiles struct {
-	ETag     string      `json:"etag"`
-	Base     int         `json:"base"`
-	Current  int         `json:"current"`
-	Problems []string    `json:"problems"`
-	MaxFile  int64       `json:"maxFile"`
-	Files    []DraftFile `json:"files"`
-}
-
-// DraftFile is one file of a draft; SHA256 is the precondition its writes send.
-type DraftFile struct {
-	Path   string `json:"path"`
-	Exec   bool   `json:"exec"`
-	Size   int64  `json:"size"`
-	SHA256 string `json:"sha256"`
 }
 
 // KitsResponse is GET /app/admin/api/kits.

@@ -3,7 +3,7 @@ import "./dock.css";
 import { ActionIcon, Menu } from "@mantine/core";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type FunctionComponent } from "react";
 import { DockviewReact, type DockviewApi, type DockviewReadyEvent, type IDockviewHeaderActionsProps, type IDockviewPanelProps } from "dockview-react";
-import { arrange, KIND_DEFS, knowsLater, PART_DEFS, partParams, PARTS, partsOfKind, tabId, type Part, type TabKind } from "./kinds";
+import { arrange, KIND_DEFS, knownLater, PART_DEFS, partParams, PARTS, partsOfKind, tabId, type Part, type TabKind } from "./kinds";
 import { floatAt, kindSaver, loadKind, peekSaver, restoreFrom } from "./layout";
 
 // A stage tab's inner dock (the architecture book's stage page, The stage and
@@ -59,10 +59,11 @@ export function Inner({ kind, param, peek = false, session = false, onReady }: I
       const stood = restoreFrom(api, fits ? saved : null, (a) => arrange(a, kind));
       // An arrangement saved before the kind gained parts takes them in their
       // default places, and its parts then know them, so closing them sticks.
-      const later = KIND_DEFS[kind].later ?? [];
-      if (stood && later.length && !knowsLater(saved?.panels ?? {})) {
+      const known = knownLater(saved?.panels ?? {});
+      const unknown = (KIND_DEFS[kind].later ?? []).filter((p) => !known.has(p));
+      if (stood && unknown.length) {
         for (const p of api.panels) p.api.updateParameters(partParams(kind));
-        arrange(api, kind, later.filter((p) => !api.getPanel(p)));
+        arrange(api, kind, unknown.filter((p) => !api.getPanel(p)));
       }
     }
     const save = peek ? peekSaver(tabId(kind, param), () => api.toJSON()) : kindSaver(kind, () => api.toJSON());

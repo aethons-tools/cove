@@ -475,26 +475,10 @@ export interface ProjectDetail {
    */
   keyPrefix: string;
   nextKey: string;
-  /**
-   * Tracker is the tracker the project's requisitioner block still
-   * names, which Cut over leaves (work-cutover.md); null once it names
-   * none.
-   */
-  tracker?: WorkTracker;
 }
 /**
- * WorkTracker is the tracker a project's block names, with the units Jam
- * holds for it.
- */
-export interface WorkTracker {
-  name: string; // its kind and scope: "linear COV", "github acme/web"
-  units: number /* int */; // the project's units an issue of it backs
-  open: number /* int */; // of those, the ones neither done nor canceled
-}
-/**
- * ProjectWorkSave is PUT .../work's body: the key prefix ("" clears it);
- * and POST .../work/cutover's, the key prefix the cutover sets. A refusal
- * names the problem at keyPrefix.
+ * ProjectWorkSave is PUT .../work's body: the key prefix ("" clears it).
+ * A refusal names the problem at keyPrefix.
  */
 export interface ProjectWorkSave {
   keyPrefix: string;
@@ -1025,28 +1009,6 @@ export interface KitRow {
   draft: boolean; // an open draft
   tracked: boolean; // from its own git source: edited there
   attn?: AttnFlag | null;
-}
-/**
- * DraftFiles is a kit draft's files (GET /app/admin/api/kits/{name}/draft/files,
- * and every file API write's answer): the draft's ETag, its base and the
- * kit's current version, its problems and each file.
- */
-export interface DraftFiles {
-  etag: string;
-  base: number /* int */;
-  current: number /* int */;
-  problems: string[];
-  maxFile: number /* int64 */;
-  files: DraftFile[];
-}
-/**
- * DraftFile is one file of a draft; SHA256 is the precondition its writes send.
- */
-export interface DraftFile {
-  path: string;
-  exec: boolean;
-  size: number /* int64 */;
-  sha256: string;
 }
 /**
  * KitsResponse is GET /app/admin/api/kits.

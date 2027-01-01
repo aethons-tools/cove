@@ -39,14 +39,20 @@ import { Revert } from "./Revert";
 // part draws one piece of the view, as a book tab's parts do (the
 // architecture book's stage page, Tab kinds): the book switcher and the page
 // tree (toc), the version switch and the page, over the spec panel while a
-// request is shown (page), or the page's details (details); all, the
-// default, draws them together.
-export function TreeView({ project, view, details, affectedOnly, onItem, bar, split, part = "all" }: {
+// request is shown (page), the page's details (details), or the spec panel
+// alone (spec, a work tab's spec part); all, the default, draws the table of
+// contents and the page together. specPanel false leaves the spec panel out
+// from under the page (a work tab's books part while its spec part is open).
+// edit is the request's edit session when it's kept outside the view, as a
+// work tab shares one between its books and spec parts; without it, the view
+// keeps its own.
+export function TreeView({ project, view, details, affectedOnly, onItem, bar, split, part = "all", specPanel = true, edit: shared }: {
   project: string; view: TreeBooksView; details?: boolean; affectedOnly?: boolean | string[]; onItem?: (key: string) => void; bar?: ReactNode; split: string;
-  part?: BookPart;
+  part?: BookPart; specPanel?: boolean; edit?: TreeEditing;
 }): ReactNode {
   const { book: bookParam, path: splat, version, hash } = useWhere();
   const navigate = useGo();
+  const qc = useQueryClient();
   const here = useLocation();
   const redirect = useNavigate();
   const embed = useEmbed();
@@ -61,7 +67,8 @@ export function TreeView({ project, view, details, affectedOnly, onItem, bar, sp
   const inVersion = useMemo(() => dedupe([...view.pages, ...applied.flatMap((r) => r.added)]), [view.pages, applied]);
   // The request shown, in full, and its edit session: both outlive the page.
   const full = useTreeRequest(project, shown?.id ?? "", !!shown);
-  const edit = useTreeEdit(project, full.data);
+  const own = useTreeEdit(project, full.data);
+  const edit = shared ?? own;
   const editing = !!shown && edit.session?.id === shown.id;
   const marks = useMemo(() => {
     const m = new Map<string, "new" | "old">();
@@ -185,6 +192,22 @@ export function TreeView({ project, view, details, affectedOnly, onItem, bar, sp
         onAdd={(t) => addPage(t, into)} />
     );
   };
+  // The panel of the request shown: once the request lands or is removed,
+  // the edit ends and the view goes to Next.
+  const panel = shown && (
+    <SpecPanel project={project} entry={shown} request={full.data} edit={edit} pages={inVersion} pageTo={pageTo} onMoved={(r) => {
+      qc.setQueryData(["books", project, "request", r.id], r);
+      void qc.invalidateQueries({ queryKey: ["books", project] });
+      edit.rebase(r);
+      if (r.lifecycle === "applied" || r.lifecycle === "removed") {
+        edit.cancel();
+        navigate(entry ? pageTo(entry, NEXT) : to(book.folder, "", NEXT));
+      }
+    }} />
+  );
+  if (part === "spec") {
+    return panel ? <div className="books-spec">{panel}</div> : <Text c="dimmed" size="sm" m="md">No spec is shown.</Text>;
+  }
   if (part === "details") {
     return entry
       ? <Details key={entry.id} project={project} view={view} entry={entry} version={version} here={here.pathname + here.search} pageTo={pageTo} onItem={onItem} />
@@ -206,7 +229,7 @@ export function TreeView({ project, view, details, affectedOnly, onItem, bar, sp
         {bar}
       </Group>
       {entry
-        ? <Page key={entry.id} project={project} view={view} book={book} entry={entry} version={version} shown={shown} request={full.data} edit={edit} pages={inVersion} here={here.pathname + here.search} pageTo={pageTo}
+        ? <Page key={entry.id} project={project} view={view} book={book} entry={entry} version={version} shown={shown} panel={specPanel ? panel : undefined} edit={edit} pages={inVersion} here={here.pathname + here.search} pageTo={pageTo}
           details={part === "all" && details} onItem={onItem} split={split} />
         : only && !open
           // With affectedOnly, a spec that changes no page, or no page given,
@@ -219,7 +242,7 @@ export function TreeView({ project, view, details, affectedOnly, onItem, bar, sp
 }
 
 // BookPart is the piece of the Books view a TreeView draws.
-export type BookPart = "toc" | "page" | "details" | "all";
+export type BookPart = "toc" | "page" | "details" | "spec" | "all";
 
 const dedupe = (pages: TreePageEntry[]) => [...new Map(pages.map((p) => [p.id, p])).values()];
 
@@ -231,17 +254,15 @@ function onlyPages(items: NavItem[], only: Set<string>): NavItem[] {
   });
 }
 
-// Page is the open page in the version shown, over the spec panel, or with
-// details its details.
-function Page({ project, view, book, entry, version, shown, request, edit, pages, here, pageTo, details, onItem, split }: {
+// Page is the open page in the version shown, over the spec panel (panel,
+// when it's drawn here), or with details its details.
+function Page({ project, view, book, entry, version, shown, panel, edit, pages, here, pageTo, details, onItem, split }: {
   project: string; view: TreeBooksView; book: TreeBook; entry: TreePageEntry; version: string; shown?: TreeRequestEntry;
-  request?: TreeBookRequest; edit: TreeEditing;
+  panel?: ReactNode; edit: TreeEditing;
   pages: TreePageEntry[]; here: string; pageTo: (p: TreePageEntry, v?: string, hash?: string) => string;
   details?: boolean; onItem?: (key: string) => void; split: string;
 }) {
   const q = useTreePage(project, entry.id, version);
-  const qc = useQueryClient();
-  const navigate = useGo();
   const onPoint = useEmbed()?.onPoint;
   const key = entry.id;
   const pointPage = useEffectEvent(() => onPoint?.({ request: shown?.id, page: key }));
@@ -259,22 +280,11 @@ function Page({ project, view, book, entry, version, shown, request, edit, pages
   if (q.isPending) return <Loader m="md" size="sm" />;
   if (!q.data) return q.error?.status === 404 ? <NotFound /> : <Problem error={q.error!} here={here} />;
   const { page, overlay } = q.data;
-  const panel = shown && (
-    <SpecPanel project={project} entry={shown} request={request} edit={edit} pages={pages} pageTo={pageTo} onMoved={(r) => {
-      qc.setQueryData(["books", project, "request", r.id], r);
-      void qc.invalidateQueries({ queryKey: ["books", project] });
-      edit.rebase(r);
-      if (r.lifecycle === "applied" || r.lifecycle === "removed") {
-        edit.cancel();
-        navigate(pageTo(entry, NEXT));
-      }
-    }} />
-  );
   if (shown && edit.session?.id === shown.id) {
     return <TreeEditPage project={project} request={shown.id} entry={entry} edit={edit} pages={pages} context={context} here={here} panel={panel} split={split} />;
   }
   const drawn = version === NEXT ? page : overlay ?? page;
-  const under = panel || (details && detailsOf(project, view, entry, drawn, pageTo, onItem));
+  const under = shown ? panel : (details && detailsOf(project, view, entry, drawn, pageTo, onItem));
   return (
     <PageSplit split={split} under={under || undefined}
       page={<TreeDoc page={drawn} context={context} pointAt={pointAt} actions={(at) => <Revert project={project} at={at} />} />} />

@@ -348,17 +348,14 @@ func TestSaveKitSourceFetchFails(t *testing.T) {
 }
 
 // Merge's check plans against the live Jam as the follower does: it
-// refuses a cutover whose last resync would fail, and a change the
-// project's units refuse, though a branch's own plans have neither.
+// refuses a change the project's units refuse, though a branch's own plans
+// have no units.
 func TestMergeRefusedByTheCutoverRules(t *testing.T) {
 	for name, tc := range map[string]struct {
 		env     func(*ConfigEnv)
 		project string
 		want    string
 	}{
-		"rate limited": {func(e *ConfigEnv) {
-			e.CutoverReady = func(ident.ID) error { return errors.New("a rate limit is in force") }
-		}, donJam, "the last resync of linear DON would fail"},
 		"the prefix dropped": {func(e *ConfigEnv) {
 			e.ProjectUnits = func(ident.ID) ProjectUnitCounts { return ProjectUnitCounts{Own: 4} }
 		}, "", ""},

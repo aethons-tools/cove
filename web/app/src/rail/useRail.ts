@@ -6,7 +6,9 @@ import { ordered, type RailSection } from "./order";
 
 // useRail is the rail, counting the open conversation (selected) as read.
 // Keys start with "rail", so a `changed` event refetches every one.
-export function useRail(selected?: string) {
+// With drawer (a narrow screen's drawer), a rail drawn afresh starts from
+// the newest rail fetched for any selection.
+export function useRail(selected?: string, { drawer = false }: { drawer?: boolean } = {}) {
   const client = useQueryClient();
   return useQuery<RailResponse, ApiError>({
     queryKey: ["rail", selected ?? ""],
@@ -14,9 +16,9 @@ export function useRail(selected?: string) {
     refetchInterval: POLL_MS,
     // A new selection is a new key: keep showing the last rail meanwhile, so
     // the rail neither blinks to a spinner nor loses its scroll on a switch.
-    // A rail drawn afresh (a narrow screen's drawer, opened again) starts
-    // from the newest rail fetched for any selection.
-    placeholderData: (prev) => keepPreviousData(prev) ?? latestRail(client),
+    // Only the drawer, opened again, starts from another selection's rail:
+    // elsewhere its unread counts would show as this one's.
+    placeholderData: (prev) => keepPreviousData(prev) ?? (drawer ? latestRail(client) : undefined),
   });
 }
 

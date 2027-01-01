@@ -64,6 +64,10 @@ func (o sessionOps) Restart(ctx context.Context, actorID string) error {
 	return o.sup.Restart(ctx, actorID)
 }
 
+func (o sessionOps) RestartMove(inst jam.Instance) string {
+	return o.sup.RestartMove(inst)
+}
+
 // Upgrade queues inst's upgrade by its session id, any kind, returning its
 // state; a session already on the current image is left alone.
 func (o sessionOps) Upgrade(ctx context.Context, inst jam.Instance) (string, error) {

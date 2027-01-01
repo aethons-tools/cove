@@ -136,7 +136,7 @@ function Identity({ d, onGrant, onRemove }: { d: AgentDetail; onGrant: (b: unkno
             {d.grants.length === 0 && <Text size="sm" c="dimmed">no grants</Text>}
             {d.grants.map((x) => (
               <Badge key={`${x.project}/${x.role}`} variant="light" color="gray" tt="none" title={x.destinations.length ? `destinations: ${x.destinations.join(", ")}` : "no destinations"}
-                rightSection={<ConfirmAction live label="Remove" trigger={<CloseIcon size={20} />} ariaLabel={`Remove grant ${x.project}/${x.role}`} variant="subtle" size="compact-xs"
+                rightSection={<ConfirmAction live label="Remove" trigger={<CloseIcon size={20} />} ariaLabel={`Remove grant ${x.project}/${x.role}`} tooltip="Remove grant" variant="subtle" size="compact-xs"
                   confirm={`Remove ${x.role} grant on ${x.project} from ${shown}?`} onConfirm={() => onRemove(x.project, x.role)} />}>
                 <Anchor component={Link} to={roleHref(x.project, x.role)} inherit>{x.project}/{x.role}</Anchor>
               </Badge>

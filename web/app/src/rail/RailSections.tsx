@@ -1,6 +1,6 @@
 import { Badge, Group, NavLink, ScrollArea, SegmentedControl, Stack, Text, UnstyledButton } from "@mantine/core";
 import { useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
-import type { AgentItem, CardState, ChannelRow, RailResponse, ScopeResponse, WorkRow } from "../api/types";
+import type { AgentItem, CardState, ChannelRow, RailResponse, ScopeResponse } from "../api/types";
 import { kindLabel } from "../conversation/ConversationHeader";
 import { SessionCard } from "../session/card/SessionCard";
 import { moveTo } from "./order";
@@ -10,33 +10,23 @@ import { sameId } from "../paths";
 import { scoped } from "../scope/scope";
 import { NothingInScope } from "../scope/NothingInScope";
 
-// RailSections is the rail's Me, Work, and Agents sections and the History
-// below them (metafore/books/architecture/usage/jam/rail-api.md#how-the-clients-show-it),
-// shared by the web app (router links) and the VS Code rail (click
-// handlers). The caller makes each item open something: rowProps a Me or
-// History row, workProps a work row (its unit's page, or its log),
-// cardProps an Agents card,
-// and onWorker a work row's worker; marker adds a cue to a session's row or
-// card. Me rows and Agents cards reorder by drag and drop, or with their
-// grip's arrow keys, saving the section's order. active marks the open
-// conversation, activeSession the open session, activeWork the open unit.
-// scope hides the Me, Work, and Agents rows out of the viewer's scope
-// (app-scope.md); the History isn't filtered. withWork false
-// leaves out the Work section and Me's work logs: the Jam app reads those
-// in its Work tab (the architecture book's The member tabs, pl5s); VS Code,
-// with no Work tab, keeps them. A reorder still saves the hidden work logs' places.
-export function RailSections({ rail, scope, active, activeSession, activeWork, rowProps, workProps, cardProps, onWorker, marker, withWork = true }: {
+// RailSections is the rail's Me and Agents sections and the History below
+// them (metafore/books/architecture/usage/jam/rail-api.md#how-the-clients-show-it).
+// The caller makes each item open something: rowProps a Me or History row,
+// cardProps an Agents card. Me rows and Agents cards reorder by drag and
+// drop, or with their grip's arrow keys, saving the section's order. active
+// marks the open conversation, activeSession the open session. scope hides
+// the Me and Agents rows out of the viewer's scope (app-scope.md); the
+// History isn't filtered. It leaves out the Work section and Me's work logs:
+// the Jam app reads those in its Work tab (the architecture book's stage
+// page, The flyout). A reorder still saves the hidden work logs' places.
+export function RailSections({ rail, scope, active, activeSession, rowProps, cardProps }: {
   rail: RailResponse;
   scope?: ScopeResponse;
   active?: string;
   activeSession?: string;
-  activeWork?: string;
   rowProps: (r: ChannelRow) => Record<string, unknown>;
-  workProps?: (w: WorkRow) => Record<string, unknown>;
   cardProps: (a: AgentItem) => Record<string, unknown>;
-  onWorker?: (w: WorkRow) => void;
-  marker?: (session: string) => ReactNode;
-  withWork?: boolean;
 }) {
   const [filter, setFilter] = useState("all");
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -44,7 +34,7 @@ export function RailSections({ rail, scope, active, activeSession, activeWork, r
   // The scope and Unread (rows with unread or needing you) filter
   // client-side; a reorder moves among the shown rows in the whole order.
   const all = scoped(rail, scope);
-  const shown = withWork ? all : withoutWork(all);
+  const shown = withoutWork(all);
   const me = filter === "unread" ? shown.me.filter((r) => r.unread > 0 || r.needsYou) : shown.me;
   const meSort = useSortable(rail.me.map((r) => r.id), me.map((r) => r.id), (ids) => save.mutate({ section: "me", ids }));
   const agentSort = useSortable(rail.agents.map((a) => a.session), shown.agents.map((a) => a.session), (ids) => save.mutate({ section: "agents", ids }));
@@ -57,7 +47,6 @@ export function RailSections({ rail, scope, active, activeSession, activeWork, r
       rightSection={
         <Group gap={6} wrap="nowrap">
           {r.needsYou && <span className="rail-needs" role="img" title="Needs you" aria-label="Needs you">●</span>}
-          {r.session && marker?.(r.session)}
           {r.card
             ? <Badge size="xs" variant="outline" tt="none" color={stateColor[r.card.state] ?? "gray"}>{r.card.state}</Badge>
             : <Badge size="xs" variant="default" tt="none" radius="sm">{kindLabel[r.kind] ?? r.kind}</Badge>}
@@ -78,31 +67,10 @@ export function RailSections({ rail, scope, active, activeSession, activeWork, r
           <List label="Me">
             {me.map((r) => <li key={r.id} {...meSort.item(r.id)}>{meSort.grip(r.id, row(r))}</li>)}
           </List>
-          {me.length === 0 && (filter === "all" && (withWork ? rail : withoutWork(rail)).me.length > 0
+          {me.length === 0 && (filter === "all" && withoutWork(rail).me.length > 0
             ? <NothingInScope m={0} px="sm" />
             : <Text c="dimmed" size="sm" px="sm">{filter === "unread" ? "Nothing unread." : "No conversations."}</Text>)}
         </div>
-        {shown.work.length > 0 && (
-          <div>
-            <Heading>Work</Heading>
-            <List label="Work">
-              {shown.work.map((w) => (
-                <li key={w.log}>
-                  <NavLink
-                    {...workProps?.(w)}
-                    active={sameId(active, w.log, w.short_log) || w.key === activeWork}
-                    py={4}
-                    label={<Text size="sm" truncate><b>{w.key}</b> {w.title}</Text>}
-                    rightSection={unreadBadge(w.unread)}
-                  />
-                  <UnstyledButton px="sm" pb={4} className="rail-worker" onClick={() => onWorker?.(w)} aria-label={`Open ${w.worker.label}'s session view`}>
-                    <Text span size="xs" c={stateColor[w.worker.state] ?? "dimmed"}>{w.worker.label} · {w.worker.state}</Text>
-                  </UnstyledButton>
-                </li>
-              ))}
-            </List>
-          </div>
-        )}
         {shown.agents.length > 0 && (
           <div>
             <Heading>Agents</Heading>
@@ -111,10 +79,7 @@ export function RailSections({ rail, scope, active, activeSession, activeWork, r
                 <li key={a.session} {...agentSort.item(a.session)}>
                   {agentSort.grip(a.session, (
                     <UnstyledButton {...cardProps(a)} w="100%" aria-label={a.card.name} data-active={sameId(activeSession, a.session, a.short_session) || undefined} className="rail-card">
-                      <Group gap={4} wrap="nowrap" align="flex-start">
-                        <div style={{ flex: 1, minWidth: 0 }}><SessionCard card={a.card} compact /></div>
-                        {marker?.(a.session)}
-                      </Group>
+                      <SessionCard card={a.card} compact />
                     </UnstyledButton>
                   ))}
                 </li>
@@ -138,7 +103,7 @@ export function RailSections({ rail, scope, active, activeSession, activeWork, r
 }
 
 // withoutWork is rail without its Work section and Me's work logs, as
-// RailSections shows it with withWork false.
+// RailSections shows it.
 export const withoutWork = (rail: RailResponse): RailResponse =>
   ({ ...rail, me: rail.me.filter((r) => r.kind !== "work"), work: [] });
 

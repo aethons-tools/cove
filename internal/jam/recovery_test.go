@@ -497,14 +497,17 @@ func TestRestartRefusesEndingSessions(t *testing.T) {
 }
 
 // A recovering session whose manager goes away is ended, not re-raised
-// elsewhere with empty state.
+// elsewhere with empty state; its ticket names the removed manager, also when
+// the recovery was held there.
 func TestRecoveringOnARemovedManagerGivesUp(t *testing.T) {
 	s := &recoverySpy{}
 	sup, store, clk := supTestKit(t, s)
+	tb := &fakeTicketBlocker{}
+	sup.SetTicketBlocker(tb)
 	raiseWorker(t, sup)
 	sup.patchInstance("w1", func(i *Instance) {
 		i.Phase, i.Manager = PhaseRecovering, "m-gone"
-		i.Recovery = &Recovery{Since: *clk, Next: *clk}
+		i.Recovery = &Recovery{Since: *clk, Next: *clk, Held: "m-gone is not in role dev's placement"}
 	})
 	if err := sup.Reconcile(context.Background()); err != nil {
 		t.Fatal(err)
@@ -515,17 +518,29 @@ func TestRecoveringOnARemovedManagerGivesUp(t *testing.T) {
 	if len(s.raised) != 1 {
 		t.Fatalf("re-raised elsewhere: %v", s.raised)
 	}
+	if want := "AET-1:its manager m-gone was removed, its state with it"; len(tb.calls) != 1 || tb.calls[0] != want {
+		t.Fatalf("ticket blocked %q; want [%q]", tb.calls, want)
+	}
 }
 
 // Restart moves a session whose role's placement no longer lists its
-// manager to one it lists, telling the new studio, as recovery does.
+// manager to one it lists, telling the new studio, as recovery does; it warns
+// first that the move drops the session's stored state.
 func TestRestartMovesSessionOffItsRolePlacement(t *testing.T) {
 	p := newPlacingFake("a", "b")
 	sup, store, _ := supTestKit(t, p)
 	if _, _, _, err := sup.Raise(context.Background(), RaiseSpec{ActorID: "w1", Role: "guest", Prompt: "P", Placement: Placement{Managers: []string{"a"}}}); err != nil {
 		t.Fatal(err)
 	}
+	setPlacement(t, store, "default", "guest", PlacementPolicy{Managers: []string{"a", "b"}})
+	if inst, _ := store.GetInstance("w1"); sup.RestartMove(inst) != "" {
+		t.Fatalf("listed: warning %q, want none", sup.RestartMove(inst))
+	}
 	setPlacement(t, store, "default", "guest", PlacementPolicy{Managers: []string{"b"}})
+	inst, _ := store.GetInstance("w1")
+	if got, want := sup.RestartMove(inst), "This moves the session to another manager and drops its stored state: a is not in role guest's placement."; got != want {
+		t.Fatalf("unlisted: warning %q, want %q", got, want)
+	}
 	if err := sup.Restart(context.Background(), "w1"); err != nil {
 		t.Fatal(err)
 	}

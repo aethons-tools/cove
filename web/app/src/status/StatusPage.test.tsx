@@ -74,14 +74,14 @@ describe("the status view", () => {
     serve();
     renderStatus();
     const blocked = await screen.findByRole("list", { name: "Blocked" });
-    expect(within(blocked).getByText("waits on AET-66 (Backlog), request: stale")).toHaveStyle({ color: "#ff5a5a" });
+    expect(within(blocked).getByText("waits on AET-66 (Backlog), request: stale").style.color).toBe("var(--st-blocked-text)");
   });
 
   it("says on a ready, blocked row what it waits on, in its status's color", async () => {
     serve();
     renderStatus();
     const waiting = await screen.findByRole("list", { name: "Ready, blocked" });
-    expect(within(waiting).getByText("waits on COV-4 (In Progress)")).toHaveStyle({ color: "#ff9f43" });
+    expect(within(waiting).getByText("waits on COV-4 (In Progress)").style.color).toBe("var(--st-waiting-text)");
   });
 
   it("opens a marker's card, with Open in Linear linking to the ticket", async () => {

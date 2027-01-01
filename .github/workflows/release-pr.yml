@@ -7,11 +7,14 @@ name: release-pr
 # rebuilds, and which PRs are in it. When main has nothing beyond release, any
 # open release PR is closed. Its required `gate` check is the one main's push
 # already ran: the PR head IS main's tip, so the same SHA is green.
+# Runs on pushes to main and release, and to books-export, so publishing the help
+# book (`jam books publish`) refreshes the PR's help pages; run workflow_dispatch
+# to refresh the PR by hand.
 # Repo prerequisite: "Allow GitHub Actions to create and approve pull requests".
 
 on:
   push:
-    branches: [main, release]
+    branches: [main, release, books-export]
   workflow_dispatch:
 
 concurrency:
@@ -30,7 +33,8 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       # Always work from main's tip, whichever branch pushed: a push to release
-      # (the release itself) must refresh the PR against the new release tip.
+      # (the release itself) must refresh the PR against the new release tip, and
+      # a push to books-export only changes the help pages it lists.
       - uses: actions/checkout@v7
         with:
           ref: main

@@ -108,6 +108,9 @@ func sessionRow(label string, inst jam.Instance, st sessionevents.Status, known 
 	case jam.PhaseRaising:
 		return row("is starting", "busy")
 	case jam.PhaseRecovering:
+		if inst.Recovery != nil && inst.Recovery.Held != "" {
+			return row("is held on "+inst.Manager+" ("+inst.Recovery.Held+"); an operator's Restart moves it and drops its state", "wait")
+		}
 		return row("is recovering", "busy")
 	case jam.PhaseIdled:
 		return row("is paused", "dim")

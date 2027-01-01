@@ -1,6 +1,7 @@
 import { ActionIcon, Loader, NavLink, Paper, Stack, Text, Tooltip } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import type { DockviewApi } from "dockview-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { useLocation } from "react-router";
 import type { WorkUnit } from "../api/types";
 import { useBooks } from "../books/api";
@@ -17,6 +18,9 @@ import { WorkTree } from "../work/tree/WorkTree";
 import type { TabKind } from "./kinds";
 import { BooksIcon, ConversationsIcon, WorkIcon, type IconProps } from "../icons";
 import { useStage, type OpenOptions } from "./context";
+import { clampFlyout, FLYOUT_MIN, FLYOUT_WIDTH, loadFlyoutWidth, saveFlyoutWidth } from "./layout";
+import { PEEK } from "./open";
+import "./dock.css";
 import "../panes/look.css";
 import "../work/dock.css";
 
@@ -30,15 +34,19 @@ import "../work/dock.css";
 // it; a double-click opens a tab and closes the flyout. Work carries an
 // orange dot while a row of the work tree needs the viewer, Conversations
 // while a Me row does. A narrow screen's drawer (shell/Drawer.tsx) shows the
-// same lists, through FlyoutLists and useListDots.
+// same lists, through FlyoutLists and useListDots. The flyout's right edge
+// is a handle that resizes it (layout.ts saves its width); the drawer has
+// none.
 
 export type FlyoutList = "books" | "work" | "conversations";
 
-// WIDTH is the flyout's; a peek opens to its right, so the list stays in
-// view. Z is above the stage, which keeps its floating groups (the peek)
-// in a stacking context of its own (dock.css), and under Mantine's modals
-// and popovers (200, 300), so what the lists portal out shows over it.
-const WIDTH = 340;
+// A peek opens GAP to the right of the flyout's width, so the list stays in
+// view; STEP is an arrow key's change to the width. Z is above the stage,
+// which keeps its floating groups (the peek) in a stacking context of its
+// own (dock.css), and under Mantine's modals and popovers (200, 300), so
+// what the lists portal out shows over it.
+const GAP = 16;
+const STEP = 16;
 const Z = 150;
 
 export const LISTS: { list: FlyoutList; label: string; icon: ComponentType<IconProps> }[] = [
@@ -73,6 +81,13 @@ export function Flyout() {
   const stage = useStage();
   const projects = useTreeProjects();
   const dots = useListDots(projects);
+  const [width, setWidth] = useState(FLYOUT_WIDTH);
+  const widthRef = useRef(width);
+  // endDrag stops the drag under way, if there is one, without saving.
+  const endDrag = useRef<(() => void) | null>(null);
+
+  // The flyout closing, or going, ends a drag of its handle.
+  useEffect(() => () => endDrag.current?.(), [shown]);
 
   useEffect(() => {
     if (!shown) return;
@@ -85,15 +100,71 @@ export function Flyout() {
     return () => document.removeEventListener("pointerdown", onDown, true);
   }, [shown]);
 
-  const { open, closePeek } = stage;
+  const { open, closePeek, api } = stage;
   const opener = useMemo<Opener>(() => ({
-    peek: (kind, param, opts) => open(kind, param, "peek", { ...opts, left: WIDTH + 16 }),
+    peek: (kind, param, opts) => open(kind, param, "peek", { ...opts, left: widthRef.current + GAP }),
     tab: (kind, param, opts) => {
       closePeek();
       open(kind, param, "tab", opts);
       setShown(null);
     },
   }), [open, closePeek]);
+
+  // resize sets the width to next, clamped, and moves an open peek by as
+  // much, so it follows the edge; save saves it too. A drag passes from, the
+  // width and the peek's left edge when it started: the peek goes where it
+  // was, moved by the width's change since, so a step that dockview stopped
+  // at the stage's edge doesn't carry over to the next.
+  const resize = (next: number, save = false, from?: { width: number; left?: number }) => {
+    const w = clampFlyout(next);
+    if (api && w !== widthRef.current) {
+      const start = from ?? { width: widthRef.current, left: peekLeft(api) };
+      if (start.left !== undefined) placePeek(api, start.left + w - start.width);
+    }
+    widthRef.current = w;
+    setWidth(w);
+    if (save) saveFlyoutWidth(w);
+  };
+  const onHandleDown = (e: ReactPointerEvent) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    endDrag.current?.();
+    // The handle captures the pointer, so a release over a frame still ends
+    // the drag.
+    const handle = e.currentTarget, id = e.pointerId;
+    handle.setPointerCapture?.(id);
+    const x = e.clientX, from = { width: widthRef.current, left: api ? peekLeft(api) : undefined };
+    const move = (m: PointerEvent) => resize(from.width + m.clientX - x, false, from);
+    const stop = () => {
+      document.removeEventListener("pointermove", move);
+      document.removeEventListener("pointerup", up);
+      document.removeEventListener("pointercancel", up);
+      if (handle.hasPointerCapture?.(id)) handle.releasePointerCapture(id);
+      endDrag.current = null;
+    };
+    const up = () => {
+      stop();
+      saveFlyoutWidth(widthRef.current);
+    };
+    endDrag.current = stop;
+    document.addEventListener("pointermove", move);
+    document.addEventListener("pointerup", up);
+    document.addEventListener("pointercancel", up);
+  };
+  const onHandleKey = (e: ReactKeyboardEvent) => {
+    const by = e.key === "ArrowLeft" ? -STEP : e.key === "ArrowRight" ? STEP : 0;
+    if (!by) return;
+    e.preventDefault();
+    resize(widthRef.current + by, true);
+  };
+  // A list opened from closed takes the saved width.
+  const toggle = (list: FlyoutList) => {
+    if (!shown) {
+      widthRef.current = loadFlyoutWidth();
+      setWidth(widthRef.current);
+    }
+    setShown((s) => (s === list ? null : list));
+  };
 
   // Escape in the flyout closes it, and not the peek too (the stage's
   // listener is on the document, under this one), unless what has the focus
@@ -115,12 +186,12 @@ export function Flyout() {
         {LISTS.map(({ list, label, icon: Icon }) => (
           <Tooltip key={list} label={label} position="right">
             <ActionIcon size="lg" variant={shown === list ? "light" : "subtle"} color="gray" aria-label={label}
-              aria-pressed={shown === list} onClick={() => setShown((s) => (s === list ? null : list))}
+              aria-pressed={shown === list} onClick={() => toggle(list)}
               style={{ position: "relative", overflow: "visible" }}>
               <Icon size={20} />
               {dots[list] && (
                 <span role="img" aria-label="Needs you" title="Needs you"
-                  style={{ position: "absolute", top: 2, right: 2, width: 8, height: 8, borderRadius: 4, background: "var(--mantine-color-orange-6)" }} />
+                  style={{ position: "absolute", top: 2, right: 2, width: 8, height: 8, borderRadius: 4, background: "var(--st-waiting)" }} />
               )}
             </ActionIcon>
           </Tooltip>
@@ -128,14 +199,39 @@ export function Flyout() {
       </Stack>
       {shown && (
         <Paper component="section" aria-label={title} shadow="md" withBorder radius={0}
-          style={{ position: "absolute", left: "100%", top: 0, bottom: 0, width: WIDTH, zIndex: Z, display: "flex", flexDirection: "column", minHeight: 0 }}>
+          style={{ position: "absolute", left: "100%", top: 0, bottom: 0, width, zIndex: Z, display: "flex", flexDirection: "column", minHeight: 0 }}>
           <div style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column" }}>
             <FlyoutLists list={shown} projects={projects} opener={opener} />
           </div>
+          <div className="jam-flyout-handle" role="separator" aria-orientation="vertical" aria-label="Resize the list" tabIndex={0}
+            aria-valuenow={width} aria-valuemin={FLYOUT_MIN} aria-valuemax={clampFlyout(Infinity)}
+            onPointerDown={onHandleDown} onDoubleClick={() => resize(FLYOUT_WIDTH, true)} onKeyDown={onHandleKey} />
         </Paper>
       )}
     </div>
   );
+}
+
+// peekWindow is the peek's floating window, when it's open. dockview's API
+// has no call that moves a floating group in place, so it reaches the
+// component's floating window.
+function peekWindow(api: DockviewApi) {
+  const group = api.getPanel(PEEK)?.group;
+  if (!group) return undefined;
+  const { component } = api as unknown as { component?: { getFloatingWindowForGroup?(g: unknown): { overlay: { toJSON(): { left?: number } }; position(b: { left: number }): void } | undefined } };
+  return component?.getFloatingWindowForGroup?.(group);
+}
+
+// peekLeft is the peek's left edge, when it's open with its left edge
+// anchored.
+function peekLeft(api: DockviewApi): number | undefined {
+  const left = peekWindow(api)?.overlay.toJSON().left;
+  return typeof left === "number" ? left : undefined;
+}
+
+// placePeek moves the peek's left edge to left, or to 0 from left of it.
+function placePeek(api: DockviewApi, left: number) {
+  peekWindow(api)?.position({ left: Math.max(0, left) });
 }
 
 // FlyoutLists is the list named, opening things with opener. With follow
@@ -145,7 +241,7 @@ export function Flyout() {
 export function FlyoutLists({ list, projects, opener, follow = false }: { list: FlyoutList; projects?: string[]; opener: Opener; follow?: boolean }) {
   if (list === "books") return <BooksList projects={projects} opener={opener} />;
   if (list === "work") return <WorkList projects={projects} opener={opener} />;
-  if (follow) return <Rail />;
+  if (follow) return <Rail drawer />;
   return <ConversationsList opener={opener} />;
 }
 
@@ -206,7 +302,7 @@ function WorkList({ projects, opener }: { projects?: string[]; opener: Opener })
     opener.tab("work", u.key);
   }, [client, opener]);
   return (
-    <div className="jam-look jam-pane work-tab work-dock" data-mantine-color-scheme="dark" style={{ flex: 1, minHeight: 0 }}>
+    <div className="jam-look jam-pane work-tab work-dock" style={{ flex: 1, minHeight: 0 }}>
       <div className="wt-col wt-list">
         <WorkTree projects={projects} onOpen={(key, how) => opener[how]("work", key)} onCreated={onCreated} />
       </div>

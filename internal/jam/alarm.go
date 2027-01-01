@@ -314,7 +314,7 @@ func parseCron(s string) (cron.Schedule, error) {
 // lookups.
 type alarmUnits interface {
 	Unit(id ident.ID) (UnitState, bool)
-	UnitByKey(key string) (UnitState, bool)
+	UnitByKey(projects []ident.ID, key string) (UnitState, bool)
 }
 
 // checkAlarmOn parses inst's alarm on list and checks it names only what the
@@ -326,7 +326,8 @@ type alarmUnits interface {
 // none). A linear entry, or a gitlab entry naming an issue, never parses:
 // Jam reads no tracker.
 // It returns the list to store: an intercom or studio entry's short id
-// becomes the full id (ids.md#where-a-short-id-works), which signals carry.
+// becomes the full id (ids.md#where-a-short-id-works), and a unit entry's
+// key its unit's id (alarmOnUnitID), which signals carry.
 func checkAlarmOn(store Store, units alarmUnits, inst Instance, on []string) ([]string, error) {
 	entries, err := filter.ParseList(on)
 	if err != nil {
@@ -340,6 +341,10 @@ func checkAlarmOn(store Store, units alarmUnits, inst Instance, on []string) ([]
 	for i, e := range entries {
 		if out[i], e.Subject, err = alarmOnFullID(store, on[i], e); err != nil {
 			return nil, fmt.Errorf("on entry %q: %w", on[i], err)
+		}
+		var resolved bool
+		if out[i], e.Subject, resolved = alarmOnUnitID(store, units, inst, out[i], e); resolved {
+			continue // ownUnitByKey found a unit of inst's project: in scope
 		}
 		if err := alarmOnScope(store, units, inst, req, e); err != nil {
 			return nil, fmt.Errorf("on entry %q: %w", on[i], err)
@@ -364,13 +369,83 @@ func alarmOnFullID(store Store, s string, e filter.Entry) (string, string, error
 	case err != nil:
 		return "", "", err
 	}
+	return withOnSubject(s, string(id)), string(id), nil
+}
+
+// alarmOnUnitID is entry s, parsed as e, and its subject, with a unit
+// entry's key read as the id of the unit of inst's project it names
+// (ownUnitByKey): a signal carries the unit's current key, not a key it
+// held before a rename (an alias), but always its id. resolved reports
+// whether it was read. Any other entry, or a key no unit of the project
+// has, stays as written.
+func alarmOnUnitID(store Store, units alarmUnits, inst Instance, s string, e filter.Entry) (out, subject string, resolved bool) {
+	if e.Source != signal.SourceUnit || units == nil {
+		return s, e.Subject, false
+	}
+	if id, err := ident.Parse(e.Subject); err == nil && id.Kind() == ident.WorkUnit {
+		return s, e.Subject, false
+	}
+	p, ok := store.GetProject(orDefaultProject(inst.Project))
+	if !ok {
+		return s, e.Subject, false
+	}
+	u, ok := ownUnitByKey(units, p.ID, e.Subject)
+	if !ok {
+		return s, e.Subject, false
+	}
+	return withOnSubject(s, string(u.ID)), string(u.ID), true
+}
+
+// withOnSubject is on entry s with its subject replaced by subject, its
+// source and whats kept.
+func withOnSubject(s, subject string) string {
 	head, whats, _ := strings.Cut(strings.TrimSpace(s), " ")
 	src, _, _ := strings.Cut(head, ":")
-	s = src + ":" + string(id)
+	s = src + ":" + subject
 	if whats != "" {
 		s += " " + whats
 	}
-	return s, string(id), nil
+	return s
+}
+
+// resolveAlarmOnUnits is on with each unit entry's key read as its unit's id
+// (alarmOnUnitID), and whether any changed: an alarm stored before Jam
+// stored unit entries by id. unresolved lists the entries naming a key no
+// unit of inst's project has, which stay as written, as does an entry that
+// no longer parses.
+func resolveAlarmOnUnits(store Store, units alarmUnits, inst Instance, on []string) (out []string, changed bool, unresolved []string) {
+	for i, s := range on {
+		e, err := filter.Parse(s)
+		if err != nil || e.Source != signal.SourceUnit {
+			continue
+		}
+		r, _, ok := alarmOnUnitID(store, units, inst, s, e)
+		if !ok {
+			if id, err := ident.Parse(e.Subject); err != nil || id.Kind() != ident.WorkUnit {
+				unresolved = append(unresolved, s)
+			}
+			continue
+		}
+		if out == nil {
+			out = slices.Clone(on)
+		}
+		out[i] = r
+	}
+	return out, out != nil, unresolved
+}
+
+// alarmsMatchUnit reports whether unit signal s matches a unit entry of one
+// of alarms, before its scope is checked: whether SignalAlarms needs s's
+// unit looked up.
+func alarmsMatchUnit(alarms []Alarm, s signal.Signal) bool {
+	for _, a := range alarms {
+		for _, on := range a.On {
+			if e, err := filter.Parse(on); err == nil && e.Source == signal.SourceUnit && filter.Match(e, s) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // alarmOnScope refuses an entry naming what inst may not. req is its
@@ -439,17 +514,24 @@ func ownProjectUnit(store Store, units alarmUnits, inst Instance, req *ProjectRe
 // alarmSignalMatch reports whether signal s matches one of a's on entries
 // that inst may still name: Jam checks the scope again when a signal
 // matches (a channel the session has left no longer counts), and a github
-// or gitlab signal counts only on one of the project's connections. Each
-// stored entry is parsed on its own: one that no longer parses (a linear
-// entry set before trackers went) matches nothing, and the others still
-// match.
-func alarmSignalMatch(store Store, units alarmUnits, inst Instance, req *ProjectRequisitioner, a Alarm, s signal.Signal) bool {
+// or gitlab signal counts only on one of the project's connections. A unit
+// entry's scope is unitOK, whether s's unit is one of inst's project
+// (ownProjectUnit), which the caller looks up beforehand. Each stored entry
+// is parsed on its own: one that no longer parses (a linear entry set
+// before trackers went) matches nothing, and the others still match.
+func alarmSignalMatch(store Store, inst Instance, req *ProjectRequisitioner, a Alarm, s signal.Signal, unitOK bool) bool {
 	for _, on := range a.On {
 		e, err := filter.Parse(on)
-		if err != nil {
+		if err != nil || !filter.Match(e, s) || !onProjectConnection(store, req, s) {
 			continue
 		}
-		if filter.Match(e, s) && alarmOnScope(store, units, inst, req, e) == nil && onProjectConnection(store, req, s) {
+		if e.Source == signal.SourceUnit {
+			if unitOK {
+				return true
+			}
+			continue
+		}
+		if alarmOnScope(store, nil, inst, req, e) == nil {
 			return true
 		}
 	}

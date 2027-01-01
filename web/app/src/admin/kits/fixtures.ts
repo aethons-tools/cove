@@ -1,4 +1,5 @@
 import type { DraftPage, DraftView, KitDetail, KitView } from "../api/types";
+import type { DraftBuildView } from "./DraftBuild";
 
 export const kitView = (v: Partial<KitView> = {}): KitView => ({
   n: 2, parseErr: "", rawShown: "", masked: false, hidden: false, pushText: "kind: studio\nprompt: two\n", yaml: "kind: studio\nprompt: two\n",
@@ -31,3 +32,5 @@ export const draftView = (d: Partial<DraftView> = {}): DraftView => ({
 });
 
 export const draftPage = (p: Partial<DraftPage> = {}): DraftPage => ({ name: "web", current: 2, versions: [1, 2], draft: draftView(), published: null, ...p });
+
+export const draftBuild = (b: Partial<DraftBuildView> = {}): DraftBuildView => ({ state: "unknown", current: false, log: "", log_from: 0, log_end: 0, ...b });

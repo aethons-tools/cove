@@ -82,6 +82,12 @@ describe("the work item pane", () => {
     expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
   });
 
+  it("draws the status menu's caret as IconChevronDown", async () => {
+    serve();
+    draw(<WorkItemPane unitKey="ACME-42" mode="pane" />);
+    expect((await screen.findByRole("button", { name: "Status: in progress" })).querySelector("svg.tabler-icon-chevron-down")).toBeInTheDocument();
+  });
+
   it("leaves its work log out with log false, keeping the log's actions in its header", async () => {
     serve();
     server.use(http.get("/app/user/api/conversations/:c", () => HttpResponse.json({ ...log, canJoin: true })));
@@ -187,15 +193,18 @@ describe("the work item pane", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("portals its menus into a node with its look and dark scheme", async () => {
+  it("portals its menus into a node with its look, in the page's scheme", async () => {
     serve();
     const user = userEvent.setup();
     const { unmount } = draw(<WorkItemPane unitKey="ACME-42" mode="dialog" onClose={() => {}} />, true);
     await user.click(await screen.findByRole("button", { name: "Status: in progress" }));
-    const menu = await screen.findByRole("menu");
+    // hidden: in jsdom every box is empty, so once Floating UI places the
+    // menu its hide middleware takes the target for hidden and the menu
+    // turns display: none; a visible-only query would race that.
+    const menu = await screen.findByRole("menu", { hidden: true });
     const node = menu.closest(".jam-pane");
     expect(node).toHaveClass("jam-look");
-    expect(node).toHaveAttribute("data-mantine-color-scheme", "dark");
+    expect(node).not.toHaveAttribute("data-mantine-color-scheme");
     expect(node?.parentElement).toBe(document.body);
     expect(screen.getByRole("dialog")).not.toContainElement(menu);
     unmount();
@@ -246,7 +255,7 @@ describe("a unit's status color", () => {
     expect(unitStatus("todo", "attended", true)).toBe("waiting");
     expect(unitStatus("backlog", "autonomous")).toBe("plan");
     expect(unitStatus("canceled")).toBeUndefined();
-    expect(statusColor("in-review")).toBe("#3fd1c7");
-    expect(statusColor("canceled")).toBe("var(--sv-dim)");
+    expect(statusColor("in-review")).toBe("var(--st-review)");
+    expect(statusColor("canceled")).toBe("var(--dim)");
   });
 });

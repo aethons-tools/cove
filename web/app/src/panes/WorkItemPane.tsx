@@ -19,7 +19,7 @@ import { ConversationPane } from "./ConversationPane";
 import { statusColor } from "./look";
 import { Split } from "./Split";
 import "./look.css";
-import { DropdownIcon } from "../icons";
+import { UnfoldedIcon } from "../icons";
 
 // useWork is GET api/work/{key}: the unit of work's record.
 export const useWork = (key: string) => useQuery<WorkUnit, ApiError>({
@@ -33,17 +33,17 @@ export const useWork = (key: string) => useQuery<WorkUnit, ApiError>({
 // window of its own, and Escape closes it only from inside it.
 export const InDock = createContext(false);
 
-// WorkItemPane is a unit of work (the architecture book's stage page, "The shared panes";
-// work-units.md, "The work item pane"): its header, then the item, with its
-// spec's list of changes calling onPage, its agents and its pull requests,
-// over a ConversationPane of its work log (with no log yet, a note saying
-// so), with a bar between them the person drags; log false leaves the work
-// log out (a stage work tab's log part shows it), its actions kept in the
-// header. In mode "dialog" it is the
-// status view's floating window (on the stage, its floating group), with Open in Work
-// and Close (onClose; so does Escape); given onOpen, Open in tab calls it in
-// place of Open in Work (the stage's floating work item). A unit the viewer
-// may not read is not found.
+// WorkItemPane is a unit of work (the architecture book's stage page, "The
+// shared panes"; work-units.md, "The work item pane"): its header, then the
+// item, with its spec's list of changes calling onPage, its agents and its
+// pull requests, over a ConversationPane of its work log (with no log yet, a
+// note saying so), with a bar between them the person drags; log false leaves
+// the work log out (a stage work tab's log part shows it), its actions kept
+// in the header. In mode "dialog" it is the status view's floating window (on
+// the stage, its floating group), with Open in Work and Close (onClose; so
+// does Escape); given onOpen, Open in tab calls it in place of Open in Work
+// (the stage's floating work item). A unit the viewer may not read is not
+// found.
 //
 // unitKey is the pane's key: React keeps the prop name key for itself.
 export function WorkItemPane({ unitKey, mode, onPage, onClose, onOpen, log = true }: {
@@ -123,11 +123,11 @@ export function WorkItemPane({ unitKey, mode, onPage, onClose, onOpen, log = tru
   const openInWork = onOpen
     ? <button type="button" className="btn" onClick={onOpen} title="Open it in a tab">Open in tab</button>
     : <Link to={workPath(unitKey)} title="Open it in the Work tab" style={{ fontSize: 12 }}>Open in Work</Link>;
-  if (!dialog) return <div className="jam-look jam-pane work-pane" data-mantine-color-scheme="dark">{body}</div>;
+  if (!dialog) return <div className="jam-look jam-pane work-pane">{body}</div>;
   // In the dock, the panel is the window: the dialog's bar heads it.
   if (docked) {
     return (
-      <div tabIndex={-1} onKeyDown={onKeyDown} className="jam-look jam-pane work-pane" data-mantine-color-scheme="dark" role="dialog" aria-label={unitKey}>
+      <div tabIndex={-1} onKeyDown={onKeyDown} className="jam-look jam-pane work-pane" role="dialog" aria-label={unitKey}>
         <div className="topbar" style={{ height: 36 }}>
           <b>{unitKey}</b>{openInWork}
           <span style={{ flex: 1 }} />
@@ -140,7 +140,7 @@ export function WorkItemPane({ unitKey, mode, onPage, onClose, onOpen, log = tru
   // The dialog's root takes the look without a box of its own, so its
   // window floats over the view as the status view's do.
   return (
-    <div className="jam-look jam-pane" data-mantine-color-scheme="dark" style={{ display: "contents" }} onKeyDown={onKeyDown}>
+    <div className="jam-look jam-pane" style={{ display: "contents" }} onKeyDown={onKeyDown}>
       <FloatWindow className="item-win" at={dialogAt()} onClose={() => onClose?.()}
         title={<><span>{unitKey}</span>{openInWork}</>}>
         {body}
@@ -161,13 +161,12 @@ export const inDropdown = (t: EventTarget | null) => t instanceof Element &&
   t.closest('[role="menu"], [role="listbox"], .mantine-Popover-dropdown, [aria-haspopup]:not([aria-haspopup="false"])[aria-expanded="true"], [role="combobox"][aria-expanded="true"]') !== null;
 
 // usePanePortal is a theme whose portals render into a node of the pane's
-// own, in the body, with its look and Mantine's dark scheme: portaled out
-// of the pane, a menu or a modal would otherwise take the page's scheme.
+// own, in the body, with its look: portaled out of the pane, a menu or a
+// modal would otherwise lose the look's classes.
 function usePanePortal() {
   const [node] = useState(() => {
     const n = document.createElement("div");
     n.className = "jam-look jam-pane";
-    n.setAttribute("data-mantine-color-scheme", "dark");
     return n;
   });
   useEffect(() => {
@@ -240,7 +239,7 @@ function StatusMenu({ u, color, took }: { u: WorkUnit; color: string; took: (u: 
       <Menu.Target>
         <button type="button" className="btn" disabled={busy} aria-busy={busy} aria-label={`Status: ${u.status.replace("-", " ")}`}
           style={{ display: "inline-flex", alignItems: "center", gap: 6, boxShadow: `inset 0 0 0 1px ${color}` }}>
-          <span className="dot" style={{ background: color }} aria-hidden />{u.status.replace("-", " ")} <DropdownIcon />
+          <span className="dot" style={{ background: color }} aria-hidden />{u.status.replace("-", " ")} <UnfoldedIcon />
         </button>
       </Menu.Target>
       <Menu.Dropdown aria-label="Move to">

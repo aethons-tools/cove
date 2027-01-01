@@ -1,3 +1,4 @@
+import "./look/tokens.css";
 import { StrictMode } from "react";
 import { registerSW } from "./push/sw";
 import { createRoot } from "react-dom/client";
@@ -5,7 +6,8 @@ import { MantineProvider } from "@mantine/core";
 import { Notifications } from "@mantine/notifications";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createBrowserRouter, RouterProvider } from "react-router";
-import { theme } from "./theme";
+import { cssVariables, theme } from "./theme";
+import { applyAccent } from "./look/accent";
 import { routes } from "./App";
 import { loadBootstrap } from "./bootstrap";
 import { ApiError, shouldRetry } from "./api/client";
@@ -14,6 +16,8 @@ import { initSounds } from "./sounds/sounds";
 
 // start renders the app into el once the bootstrap is in hand.
 export async function start(el: HTMLElement): Promise<void> {
+  // The saved accent before the first render, so the page never flashes jam.
+  applyAccent();
   const root = createRoot(el);
   initSounds();
   registerSW();
@@ -24,7 +28,7 @@ export async function start(el: HTMLElement): Promise<void> {
     // Only the dev server's index lacks the injected bootstrap: show why its
     // fetch failed (Jam not running, not signed in) rather than guess.
     root.render(
-      <MantineProvider theme={theme} defaultColorScheme="auto">
+      <MantineProvider theme={theme} cssVariablesResolver={cssVariables} defaultColorScheme="auto">
         <Problem error={e instanceof ApiError ? e : new ApiError(0, "unavailable", String(e))} here={location.pathname + location.search} />
       </MantineProvider>,
     );
@@ -33,7 +37,7 @@ export async function start(el: HTMLElement): Promise<void> {
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: 10_000, retry: shouldRetry } } });
   root.render(
     <StrictMode>
-      <MantineProvider theme={theme} defaultColorScheme="auto">
+      <MantineProvider theme={theme} cssVariablesResolver={cssVariables} defaultColorScheme="auto">
         <Notifications />
         <QueryClientProvider client={client}>
           <RouterProvider router={createBrowserRouter(routes(boot))} />

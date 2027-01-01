@@ -25,7 +25,7 @@ vi.mock("../rail/parts", async () => {
   };
 });
 vi.mock("../session/parts", () => ({ ActivityPart: () => null, ThinkingPart: () => null, PreviewsPart: () => null, ArtifactsPart: () => null }));
-vi.mock("../work/parts", () => ({ ItemPart: () => null, BooksPart: () => null, LogPart: () => null, WorkDetailsPart: () => null }));
+vi.mock("../work/parts", () => ({ ItemPart: () => null, BooksPart: () => null, LogPart: () => null, WorkDetailsPart: () => null, WorkSpecPart: () => null }));
 vi.mock("../panes/BookPane", () => ({ BookPane: () => null }));
 
 const FULL = "chn_01m4bc9ffp1qfb6n7etm099k4k";
@@ -168,11 +168,12 @@ describe("a stage tab's key", () => {
     act(() => api().getPanel("conversation:chn_aa0042")!.api.updateParameters({ pinned: true }));
     act(() => stage.open("work", "COV-1"));
     await waitFor(() => expect(where).toBe("/app/user/work/COV-1"));
-    await act(() => router.navigate("/app/user/c/chn_aa0042"));
+    await act(() => router.navigate("/app/user/c/chn_aa0042?tab=thinking"));
     await waitFor(() => expect(api().activePanel?.id).toBe("conversation:chn_aa0042"));
     await new Promise((r) => setTimeout(r, 20));
     expect(ids()).toEqual(["conversation:chn_aa0042", "map:jam", "work:COV-1"]);
-    expect(where).toBe("/app/user/c/chn_aa0042");
+    // The address names the tab in front as written: the stage leaves it.
+    expect(where).toBe("/app/user/c/chn_aa0042?tab=thinking");
   });
 
   it("is the short id as written in a layout saved before, on a reload too", async () => {

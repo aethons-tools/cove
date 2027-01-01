@@ -37,6 +37,7 @@ export default defineConfig({
     },
   },
   // Full-app renders (Mantine + router + MSW) run seconds each under a
-  // parallel run: a 15 s ceiling instead of the 5 s default.
-  test: { environment: "jsdom", setupFiles: ["./src/test/setup.ts"], css: false, testTimeout: 15_000 },
+  // parallel run: a 15 s ceiling instead of the 5 s default. CSS stays empty,
+  // except a CSS file's raw text, which src/look/tokens.test.ts reads.
+  test: { environment: "jsdom", setupFiles: ["./src/test/setup.ts"], css: { include: [/\.css\?raw$/] }, testTimeout: 15_000 },
 });

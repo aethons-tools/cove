@@ -34,7 +34,7 @@ var Specs = []Spec{
 }
 
 // VSCodeSpecs are the VS Code extension's icons (web/vscode/media): its
-// Extensions-view icon, also its Linux notifications' icon.
+// Extensions-view icon.
 var VSCodeSpecs = []Spec{
 	{Name: "icon.png", Size: 256, Scale: 0.92},
 }

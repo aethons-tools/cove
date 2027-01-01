@@ -204,13 +204,13 @@ func (b *ConfigBranches) Unchanged(ws *ConfigWorkspace) bool {
 func (b *ConfigBranches) planEnv() ConfigEnv {
 	env := b.Env
 	env.Follower, env.Conditions = nil, nil
-	env.Cutover, env.CutoverReady, env.ProjectUnits = nil, nil, nil // a scratch store has no units, and runs no cutover
+	env.Cutover, env.ProjectUnits = nil, nil // a scratch store has no units, and runs no cutover
 	return env
 }
 
 // mergeEnv is Env as Merge's check plans against the live Jam: as the
-// follower plans, so it refuses what the follower would (a cutover's
-// readiness, the units' rules), but a dry run, which runs no cutover.
+// follower plans, so it refuses what the follower would (the units'
+// rules), but a dry run, which runs no cutover.
 func (b *ConfigBranches) mergeEnv() ConfigEnv {
 	env := b.Env
 	env.Follower, env.Conditions, env.Cutover = nil, nil, nil

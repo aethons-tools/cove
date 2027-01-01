@@ -63,6 +63,9 @@ func newWritesEnv(t *testing.T) *writesEnv {
 	return &writesEnv{convEnv: c, units: units, proj: proj, oth1: oth1}
 }
 
+// projects scope a key lookup to proj and other.
+func (e *writesEnv) projects() []ident.ID { return []ident.ID{e.proj.ID, e.oth1.Project} }
+
 // do serves method path with body (JSON; "" for none) as p.
 func (e *writesEnv) do(p jam.Participant, method, path, body string) *httptest.ResponseRecorder {
 	var r *http.Request
@@ -86,7 +89,7 @@ func (e *writesEnv) create(t *testing.T, body string) WorkUnit {
 // events are unit key's events.
 func (e *writesEnv) events(t *testing.T, key string) []jam.UnitEvent {
 	t.Helper()
-	u, ok := e.units.UnitByKey(key)
+	u, ok := e.units.UnitByKey(e.projects(), key)
 	if !ok {
 		t.Fatalf("no unit %s", key)
 	}
@@ -124,8 +127,8 @@ func TestWorkCreate(t *testing.T) {
 	if second.Key != "PRJ-2" || second.Status != "todo" {
 		t.Errorf("second = %+v, want PRJ-2 in todo", second)
 	}
-	u, _ := e.units.UnitByKey("PRJ-2")
-	p1, _ := e.units.UnitByKey("PRJ-1")
+	u, _ := e.units.UnitByKey(e.projects(), "PRJ-2")
+	p1, _ := e.units.UnitByKey(e.projects(), "PRJ-1")
 	if u.Body != "more" || u.Parent != p1.ID || !reflect.DeepEqual(u.Blockers, []ident.ID{p1.ID, e.oth1.ID}) || u.Priority != 2 ||
 		!reflect.DeepEqual(u.Labels, []string{"idea"}) || u.Owner != "session:spider" || u.Lane != jam.LaneAutonomous {
 		t.Errorf("PRJ-2 = %+v", u)
@@ -185,7 +188,7 @@ func TestWorkRoutesNonMember(t *testing.T) {
 		wantStatus(t, "alice moves "+key, e.do(e.p, "POST", "/app/user/api/work/"+key+"/status", `{"status":"todo"}`), http.StatusNotFound, "not_found")
 	}
 	wantStatus(t, "alice creates in other", e.do(e.p, "POST", "/app/user/api/projects/other/work", `{"title":"x"}`), http.StatusNotFound, "not_found")
-	if u, _ := e.units.UnitByKey("PRJ-1"); u.Title != "First" || u.Seq != 1 {
+	if u, _ := e.units.UnitByKey(e.projects(), "PRJ-1"); u.Title != "First" || u.Seq != 1 {
 		t.Errorf("PRJ-1 = %+v, want it unchanged", u)
 	}
 }
@@ -205,7 +208,7 @@ func TestWorkEdit(t *testing.T) {
 		t.Errorf("edited = %+v, want First! at seq 2", got)
 	}
 	evs := e.events(t, "PRJ-1")
-	p2, _ := e.units.UnitByKey("PRJ-2")
+	p2, _ := e.units.UnitByKey(e.projects(), "PRJ-2")
 	title, labels, blockers, owner := "First!", []string{"a", "c"}, []ident.ID{p2.ID}, "user:alice"
 	want := jam.UnitEditedData{Title: &title, Labels: &labels, Blockers: &blockers, Owner: &owner}
 	if len(evs) != 2 || !reflect.DeepEqual(evs[1].Data, want) || evs[1].Actor != "user:alice" {
@@ -231,9 +234,68 @@ func TestWorkEdit(t *testing.T) {
 	wantStatus(t, "a cycle", edit("PRJ-1", `{"fields":{"parent":"PRJ-2"}}`), http.StatusUnprocessableEntity, "its own ancestor")
 	// Whole lists, and none.
 	decodeAs[WorkUnit](t, edit("PRJ-1", `{"fields":{"labels":[],"blockers":[]}}`))
-	if u, _ := e.units.UnitByKey("PRJ-1"); len(u.Labels) != 0 || len(u.Blockers) != 0 {
+	if u, _ := e.units.UnitByKey(e.projects(), "PRJ-1"); len(u.Labels) != 0 || len(u.Blockers) != 0 {
 		t.Errorf("PRJ-1 = %+v, want no labels or blockers", u)
 	}
+}
+
+// item_edit's whole blockers list keeps the blockers the caller can't see,
+// as remove_blockers can't name them; a caller who sees them replaces them.
+func TestWorkEditKeepsUnseenBlockers(t *testing.T) {
+	e := newWritesEnv(t)
+	both := e.p
+	both.Projects = []string{"proj", "other"}
+	e.create(t, `{"title":"First"}`)
+	decodeAs[WorkUnit](t, e.do(both, "POST", "/app/user/api/projects/proj/work", `{"title":"Second","blockers":["OTH-1","PRJ-1"]}`))
+	blockers := func() []ident.ID {
+		u, _ := e.units.UnitByKey(e.projects(), "PRJ-2")
+		return u.Blockers
+	}
+	p1, _ := e.units.UnitByKey(e.projects(), "PRJ-1")
+	// alice can't see OTH-1: replacing the list keeps it.
+	decodeAs[WorkUnit](t, e.do(e.p, "PATCH", "/app/user/api/work/PRJ-2", `{"fields":{"blockers":[]}}`))
+	if got, want := blockers(), []ident.ID{e.oth1.ID}; !reflect.DeepEqual(got, want) {
+		t.Errorf("after alice's [] blockers = %v, want %v", got, want)
+	}
+	decodeAs[WorkUnit](t, e.do(e.p, "PATCH", "/app/user/api/work/PRJ-2", `{"fields":{"blockers":["PRJ-1"]}}`))
+	if got, want := blockers(), []ident.ID{e.oth1.ID, p1.ID}; !reflect.DeepEqual(got, want) {
+		t.Errorf("after alice's [PRJ-1] blockers = %v, want %v", got, want)
+	}
+	// A member of both projects replaces it.
+	decodeAs[WorkUnit](t, e.do(both, "PATCH", "/app/user/api/work/PRJ-2", `{"fields":{"blockers":[]}}`))
+	if got := blockers(); len(got) != 0 {
+		t.Errorf("after both's [] blockers = %v, want none", got)
+	}
+	// Replacing the list drops a blocker whose unit can't be found, or is in
+	// no project, though alice can't see it either.
+	ref, err := e.units.CreateRef(t.Context(), "", &jam.UnitRef{Connection: "linear", Key: "EXT-1"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lost := e.create(t, `{"title":"Lost"}`)
+	p2, _ := e.units.UnitByKey(e.projects(), "PRJ-2")
+	all := []ident.ID{e.oth1.ID, ref.ID, ident.ID(lost.ID)}
+	if _, err := e.units.Append(t.Context(), p2.ID, jam.NewUnitEvent(jam.UnitSourceJam, time.Now(), jam.UnitEditedData{Blockers: &all})); err != nil {
+		t.Fatal(err)
+	}
+	e.Deps.Units = hidingUnits{MemUnitStore: e.units, hide: ident.ID(lost.ID)}
+	decodeAs[WorkUnit](t, e.do(e.p, "PATCH", "/app/user/api/work/PRJ-2", `{"fields":{"blockers":[]}}`))
+	if got, want := blockers(), []ident.ID{e.oth1.ID}; !reflect.DeepEqual(got, want) {
+		t.Errorf("after alice's [] over a lost and a projectless blocker, blockers = %v, want %v", got, want)
+	}
+}
+
+// hidingUnits is a units store that can't find unit hide.
+type hidingUnits struct {
+	*jam.MemUnitStore
+	hide ident.ID
+}
+
+func (h hidingUnits) Unit(id ident.ID) (jam.UnitState, bool) {
+	if id == h.hide {
+		return jam.UnitState{}, false
+	}
+	return h.MemUnitStore.Unit(id)
 }
 
 // A tracker-backed unit is edited and moved in its tracker, not in Jam.
@@ -262,7 +324,7 @@ func TestWorkMove(t *testing.T) {
 	if len(evs) != 2 || !reflect.DeepEqual(evs[1].Data, jam.StatusMovedData{Status: jam.UnitTodo, From: jam.UnitBacklog, Note: "Ready to go."}) || evs[1].Actor != "user:alice" {
 		t.Fatalf("events = %+v, want unit.created, then the move", evs)
 	}
-	u, _ := e.units.UnitByKey("PRJ-1")
+	u, _ := e.units.UnitByKey(e.projects(), "PRJ-1")
 	msgs := e.lg.ChannelSince(u.Log, 0, 0)
 	if len(msgs) != 1 || msgs[0].From != e.p.UserID || !strings.Contains(msgs[0].Body, "to **todo**") || !strings.Contains(msgs[0].Body, "Ready to go.") {
 		t.Errorf("work log = %+v, want alice's note with the move", msgs)
@@ -279,7 +341,7 @@ func TestWorkMove(t *testing.T) {
 	}
 	// A move with no note posts nothing.
 	decodeAs[WorkUnit](t, move(`{"status":"done"}`))
-	if u, _ := e.units.UnitByKey("PRJ-1"); u.Status != jam.UnitDone || u.DoneAt.IsZero() {
+	if u, _ := e.units.UnitByKey(e.projects(), "PRJ-1"); u.Status != jam.UnitDone || u.DoneAt.IsZero() {
 		t.Errorf("PRJ-1 = %+v, want done", u)
 	}
 	if msgs := e.lg.ChannelSince(u.Log, 0, 0); len(msgs) != 2 {
@@ -304,7 +366,7 @@ func TestWorkMoveRetry(t *testing.T) {
 	if evs := e.events(t, "PRJ-1"); len(evs) != 2 {
 		t.Errorf("events = %d, want 2: unit.created, then the move", len(evs))
 	}
-	u, _ := e.units.UnitByKey("PRJ-1")
+	u, _ := e.units.UnitByKey(e.projects(), "PRJ-1")
 	msgs := e.lg.ChannelSince(u.Log, 0, 0)
 	if len(msgs) != 2 || !strings.Contains(msgs[0].Body, "to **todo**") || !strings.Contains(msgs[1].Body, "stays **todo**") {
 		t.Errorf("work log = %+v, want the move's note, then one stays note", msgs)
@@ -316,7 +378,7 @@ func TestWorkMoveRetry(t *testing.T) {
 func TestWorkMoveRetryPostsMovedNote(t *testing.T) {
 	e := newWritesEnv(t)
 	e.create(t, `{"title":"First"}`)
-	u, _ := e.units.UnitByKey("PRJ-1")
+	u, _ := e.units.UnitByKey(e.projects(), "PRJ-1")
 	// The move lands; its note never posts.
 	ev := jam.NewUnitEvent(jam.UnitSourceJam, time.Now(), jam.StatusMovedData{Status: jam.UnitTodo, From: jam.UnitBacklog, Note: "Ready to go."})
 	ev.ID, ev.Actor = "move:m1", "user:alice"
@@ -327,7 +389,7 @@ func TestWorkMoveRetryPostsMovedNote(t *testing.T) {
 	if evs := e.events(t, "PRJ-1"); len(evs) != 2 {
 		t.Errorf("events = %d, want 2: unit.created, then the move", len(evs))
 	}
-	u, _ = e.units.UnitByKey("PRJ-1")
+	u, _ = e.units.UnitByKey(e.projects(), "PRJ-1")
 	msgs := e.lg.ChannelSince(u.Log, 0, 0)
 	if len(msgs) != 1 || !strings.HasPrefix(msgs[0].Body, "Moved PRJ-1 from backlog to **todo**.") || !strings.Contains(msgs[0].Body, "Ready to go.") {
 		t.Errorf("work log = %+v, want the move's note", msgs)
@@ -423,7 +485,7 @@ func TestSessionWork(t *testing.T) {
 	if moved.Status != "todo" {
 		t.Errorf("moved = %+v", moved)
 	}
-	u, _ := e.units.UnitByKey("PRJ-1")
+	u, _ := e.units.UnitByKey(e.projects(), "PRJ-1")
 	if msgs := e.lg.ChannelSince(u.Log, 0, 0); len(msgs) != 1 || msgs[0].From != ident.ID(inst.ActorID) {
 		t.Errorf("work log = %+v, want spider's note", msgs)
 	}
@@ -484,7 +546,7 @@ func TestWorkWritesRace(t *testing.T) {
 	}
 	racing.race = other(jam.UnitEditedData{Labels: &[]string{"a", "x"}})
 	got := decodeAs[WorkUnit](t, e.do(e.p, "PATCH", "/app/user/api/work/PRJ-1", `{"fields":{"add_labels":["y"]}}`))
-	if u, _ := e.units.UnitByKey("PRJ-1"); !reflect.DeepEqual(u.Labels, []string{"a", "x", "y"}) || got.Seq != u.Seq {
+	if u, _ := e.units.UnitByKey(e.projects(), "PRJ-1"); !reflect.DeepEqual(u.Labels, []string{"a", "x", "y"}) || got.Seq != u.Seq {
 		t.Errorf("labels = %v at seq %d (answered %d), want [a x y]", u.Labels, u.Seq, got.Seq)
 	}
 	racing.race = other(jam.UnitEditedData{Title: ptr("Renamed")})
@@ -499,7 +561,7 @@ func TestWorkWritesRace(t *testing.T) {
 	if last := evs[len(evs)-1].Data; last != (jam.StatusMovedData{Status: jam.UnitInProgress, From: jam.UnitTodo}) {
 		t.Errorf("the move = %+v, want from todo", last)
 	}
-	u, _ := e.units.UnitByKey("PRJ-1")
+	u, _ := e.units.UnitByKey(e.projects(), "PRJ-1")
 	racing.race = other(jam.UnitEditedData{Title: ptr("Again")})
 	wantStatus(t, "a seq", e.do(e.p, "PATCH", "/app/user/api/work/PRJ-1", fmt.Sprintf(`{"fields":{"title":"Mine"},"seq":%d}`, u.Seq)), http.StatusConflict, "conflict")
 }
@@ -536,7 +598,7 @@ func TestWorkPages(t *testing.T) {
 		return decodeAs[WorkUnit](t, e.do(e.p, "PATCH", "/app/user/api/work/"+key, body))
 	}
 	edit("PRJ-1", `{"fields":{"add_pages":["p3",`+strconv.Quote(start)+`],"remove_pages":["pgone"]}}`)
-	if u, _ := e.units.UnitByKey("PRJ-1"); !reflect.DeepEqual(u.Pages, []string{start, "p3"}) {
+	if u, _ := e.units.UnitByKey(e.projects(), "PRJ-1"); !reflect.DeepEqual(u.Pages, []string{start, "p3"}) {
 		t.Errorf("PRJ-1's pages = %v, want [%s p3]", u.Pages, start)
 	}
 	edit("PRJ-2", `{"fields":{"pages":["p3"]}}`)
@@ -553,7 +615,7 @@ func TestWorkPages(t *testing.T) {
 	}
 
 	edit("PRJ-1", `{"fields":{"pages":[]}}`)
-	if u, _ := e.units.UnitByKey("PRJ-1"); len(u.Pages) != 0 {
+	if u, _ := e.units.UnitByKey(e.projects(), "PRJ-1"); len(u.Pages) != 0 {
 		t.Errorf("PRJ-1's pages = %v, want none", u.Pages)
 	}
 	many := make([]string, jam.MaxUnitPages+1)

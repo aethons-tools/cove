@@ -1,5 +1,5 @@
 // The Jams the extension knows: jam.url (the default) and jam.urls, and the
-// per-Jam names of their token profiles, hub files and pending requests. Pure.
+// per-Jam names of their token profiles. Pure.
 import { normalizeJamUrl } from "./config";
 
 // jamList is [jam.url, ...jam.urls], normalised, valid ones only, without
@@ -26,10 +26,3 @@ export function jamSlug(url: string): string {
 // appFor is the jam CLI token profile (--app) for url: the default Jam
 // shares the CLI's "default"; others get their own.
 export const appFor = (url: string, defaultUrl: string | undefined): string => (url === defaultUrl ? "default" : `vscode-${jamSlug(url)}`);
-
-export const hubFileFor = (url: string): string => `Jam Hub (${jamSlug(url)}).code-workspace`;
-
-export const pendingFileFor = (url: string): string => `pending-${jamSlug(url)}.json`;
-
-// hubJamOf is the listed Jam whose hub file is fileName.
-export const hubJamOf = (fileName: string, list: string[]): string | undefined => list.find((u) => hubFileFor(u) === fileName);

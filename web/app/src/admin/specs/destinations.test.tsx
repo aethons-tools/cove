@@ -230,7 +230,10 @@ describe("destinations", () => {
     const user = userEvent.setup();
     renderAdmin(adminBoot, at);
     const card = await card$();
+    await user.hover(within(card).getByRole("button", { name: "Details, row 1" }));
+    expect(await screen.findByRole("tooltip", { name: "Show details" })).toBeInTheDocument();
     await user.click(within(card).getByRole("button", { name: "Details, row 1" }));
+    expect(await screen.findByRole("tooltip", { name: "Hide details" })).toBeInTheDocument();
     expect(within(card).getByText("Bearer {cred}")).toBeInTheDocument();
     expect(within(card).getAllByText("(preset bearer)", { exact: false })).toHaveLength(2);
     await user.click(within(card).getByRole("button", { name: "Edit" }));

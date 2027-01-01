@@ -1,7 +1,6 @@
 package userui
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
@@ -9,7 +8,6 @@ import (
 
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
-	"github.com/aethons-tools/cove/internal/jam/notify"
 	"github.com/aethons-tools/cove/internal/signal"
 )
 
@@ -31,12 +29,6 @@ func WithSignals(bus signal.Bus) Option {
 	return func(h *handler) { h.signals = bus }
 }
 
-// WithNotify streams the viewer's own notifications (hub) on GET
-// /app/user/events as `event: notify`, and turns on push focus without Web Push.
-func WithNotify(hub *notify.Hub) Option {
-	return func(h *handler) { h.notify = hub }
-}
-
 // keepAlive is how often an idle stream sends an SSE comment, so proxies and
 // browsers don't time the connection out.
 const keepAlive = 25 * time.Second
@@ -55,15 +47,14 @@ const boardAccessTTL = 30 * time.Second
 // participant's own scope did) and `presence` (a session status,
 // or what its status card shows, changed) to the participant until they disconnect. No message content or
 // status crosses this stream — only that something changed; the app refetches
-// through the API, which checks access again. The one exception is `notify`:
-// the viewer's own notification, with its title and body, sent to nobody else.
+// through the API, which checks access again.
 func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 	p, ok := jam.ParticipantFrom(r)
 	if !ok {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
-	if h.signals == nil && h.presence == nil && h.notify == nil {
+	if h.signals == nil && h.presence == nil {
 		w.WriteHeader(http.StatusNoContent) // EventSource stops retrying; the page polls
 		return
 	}
@@ -86,12 +77,6 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 	}
 	mine, cancelMine := h.userChanges.subscribe(p.UserID)
 	defer cancelMine()
-	var notes <-chan notify.Event
-	if h.notify != nil {
-		ch, cancel := h.notify.Subscribe(p.UserID)
-		defer cancel()
-		notes = ch
-	}
 	type access struct {
 		ok bool
 		at time.Time
@@ -172,12 +157,6 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 			sendPresence()
 		case <-held:
 			sendPresence()
-		case ev := <-notes:
-			b, err := json.Marshal(ev)
-			if err != nil {
-				continue
-			}
-			_, _ = fmt.Fprintf(w, "event: notify\ndata: %s\n\n", b)
 		case <-tick.C:
 			_, _ = fmt.Fprint(w, ": keep-alive\n\n")
 		}

@@ -6,7 +6,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { server } from "../../test/server";
 import { adminBoot, renderAdmin } from "../test/render";
 import { ADMIN } from "../paths";
-import { draftPage, draftView, kit } from "./fixtures";
+import { draftBuild, draftPage, draftView, kit } from "./fixtures";
 import type { DraftEditor, DraftPage } from "../api/types";
 import { setBranch } from "../branch/branch";
 
@@ -17,6 +17,7 @@ const withEditor = (e: Partial<DraftEditor> = {}) => draftPage({ draft: draftVie
 const base = (page: (q: URLSearchParams) => DraftPage) => server.use(
   http.get("/app/admin/api/tree", () => HttpResponse.json({ nodes: [] })),
   http.get("/app/admin/api/kits/web", () => HttpResponse.json(kit({ draft: { base: 2 } }))),
+  http.get(api + "/build", () => HttpResponse.json(draftBuild())),
   http.get(api, ({ request }) => HttpResponse.json(page(new URL(request.url).searchParams))),
 );
 const ok = (p: DraftPage, message: string) => HttpResponse.json({ page: p, message });

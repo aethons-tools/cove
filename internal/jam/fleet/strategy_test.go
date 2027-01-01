@@ -71,6 +71,33 @@ func TestRankTiesGoToListOrder(t *testing.T) {
 	}
 }
 
+func TestRankSpreadUnlimitedByStudios(t *testing.T) {
+	r := placeRouter(t, newFake("a"), newFake("b"), newFake("c"), newFake("d"), newFake("e"))
+	withStatuses(r,
+		jam.ManagerStatus{Name: "a", Studios: 5}, // no capacity set
+		jam.ManagerStatus{Name: "b", Studios: 2}, // no capacity set
+		jam.ManagerStatus{Name: "c", Capacity: 4},
+		jam.ManagerStatus{Name: "d", Capacity: 4, Studios: 1},
+		jam.ManagerStatus{Name: "e", Studios: 2}, // no capacity set, as many studios as b
+	)
+	for _, tc := range []struct {
+		list []string
+		want []string
+	}{
+		{[]string{"a", "b"}, []string{"b", "a"}},
+		{[]string{"b", "a"}, []string{"b", "a"}},
+		{[]string{"a", "c"}, []string{"a", "c"}},                     // unlimited vs set capacity: list order
+		{[]string{"c", "a"}, []string{"c", "a"}},                     // unlimited vs set capacity: list order
+		{[]string{"d", "a", "c", "b"}, []string{"b", "c", "a", "d"}}, // unlimited swap places; c keeps its own
+		{[]string{"b", "e"}, []string{"b", "e"}},                     // unlimited, same studios: list order
+		{[]string{"e", "b"}, []string{"e", "b"}},                     // unlimited, same studios: list order
+	} {
+		if got, _ := r.candidates(roleSpec(jam.PlacementSpread, tc.list...).Placement); !slices.Equal(got, tc.want) {
+			t.Errorf("%v: got %v, want %v", tc.list, got, tc.want)
+		}
+	}
+}
+
 func TestRankWithoutStatusesKeepsOrder(t *testing.T) {
 	r := placeRouter(t, newFake("a"), newFake("b"))
 	for _, s := range []string{jam.PlacementSpread, jam.PlacementRoomiest} {

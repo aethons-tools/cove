@@ -27,9 +27,9 @@ export function unitStatus(status: string, lane = "", waits = false): Status | u
   return waits ? "waiting" : "ready";
 }
 
-// statusColor is a unit's status color, the status view's (the architecture book's stage page,
-// "The look"); a canceled unit is dim.
+// statusColor is a unit's status color, the status view's (the architecture
+// book's stage page, "The look"); a canceled unit is dim.
 export function statusColor(status: string, lane = "", waits = false): string {
   const s = unitStatus(status, lane, waits);
-  return s ? STATUS[s].color : "var(--sv-dim)";
+  return s ? STATUS[s].color : "var(--dim)";
 }

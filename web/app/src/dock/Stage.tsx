@@ -184,7 +184,6 @@ export function StageProvider({ home, children }: { home?: string; children: Rea
         const id = e.panel?.id;
         if (id && id !== PEEK) recent.current = [id, ...recent.current.filter((r) => r !== id)];
       }),
-      api.onDidAddPanel((p) => boxes.added(p.id)),
       api.onDidRemovePanel((p) => {
         boxes.closed(p.id);
         queueMicrotask(() => { if (!api.getPanel(p.id)) recent.current = recent.current.filter((r) => r !== p.id); });
@@ -241,7 +240,8 @@ export function StageProvider({ home, children }: { home?: string; children: Rea
 
 // boxSavers saves the box of each floating window on api's stage when it
 // moves or resizes, each at most once every SAVE_MS (layout.ts, jam-floats):
-// changed reads the floating windows' boxes after a layout change, closed
+// changed reads the floating windows' boxes after a layout change (a
+// window's first box, the one it opened at, isn't saved), closed
 // saves a closing window's pending box now, and flush every pending one.
 function boxSavers(api: DockviewApi) {
   // seen is each open window's last box, by its panel's id; savers its
@@ -254,11 +254,6 @@ function boxSavers(api: DockviewApi) {
     return open.flatMap((p) => { const box = boxes.get(p.id); return box ? [{ p, box }] : []; });
   };
   return {
-    // added notes the box a window opened at, which isn't saved.
-    added(panel: string) {
-      const at = read().find(({ p }) => p.id === panel);
-      if (at) seen.set(panel, at.box);
-    },
     changed() {
       for (const { p, box } of read()) {
         const id = windowId(p.id, p.params)!;
@@ -284,17 +279,16 @@ function boxSavers(api: DockviewApi) {
 }
 
 // TabPanel is a stage panel's content: the tab's (or the peek's) inner
-// dock, under its tab state.
+// dock, under its tab state and, in a tab, its kind's wrap.
 function TabPanel({ params, api }: IDockviewPanelProps<TabParams>) {
   const subscribe = useCallback((f: () => void) => { const sub = api.onDidVisibilityChange(f); return () => sub.dispose(); }, [api]);
   const visible = useSyncExternalStore(subscribe, () => api.isVisible);
   const tab = useMemo(() => ({ params, visible, setParams: (patch: Record<string, unknown>) => api.updateParameters(patch) }), [params, visible, api]);
   if (!isTabKind(params.kind) || !params.param) return null;
-  return (
-    <TabContext.Provider value={tab}>
-      <Inner kind={params.kind} param={params.param} peek={!!params.peek} session={!!params.session} />
-    </TabContext.Provider>
-  );
+  const inner = <Inner kind={params.kind} param={params.param} peek={!!params.peek} session={!!params.session} />;
+  // A peek shows none of the parts a wrap is for (a work peek's item and log).
+  const Wrap = params.peek ? undefined : KIND_DEFS[params.kind].wrap;
+  return <TabContext.Provider value={tab}>{Wrap ? <Wrap param={params.param}>{inner}</Wrap> : inner}</TabContext.Provider>;
 }
 
 // FloatPanel is a floating window's content: its float kind's component.

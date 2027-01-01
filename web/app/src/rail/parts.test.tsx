@@ -31,7 +31,7 @@ const head = (id: string): SessionHead => ({
   state: { label: id, text: "is idle", tool: "", class: "idle" }, since: "4m", openAsks: 0,
   cost: "", turnCost: "", tokens: "", context: "", contextTip: "", uptime: "1h", mission: "", ssh: "",
   canRelease: false, canRestart: false, canEnd: false, canUpgrade: false, ops: false,
-  canInterrupt: false, canCompact: false, canClear: false, restartLabel: "Restart", upgradeState: "", imageStale: false, channel: `chn_${id}`, card: card(),
+  canInterrupt: false, canCompact: false, canClear: false, restartLabel: "Restart", restartWarning: "", upgradeState: "", imageStale: false, channel: `chn_${id}`, card: card(),
 });
 const pane = (id: string, tab: string): SessionPane => ({
   id, tab, previews: [{ name: `web-${id}`, port: 5173, url: "https://p.example/", frame: false }], previewsOff: false,

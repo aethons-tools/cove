@@ -53,8 +53,11 @@ func (r *Router) candidates(p jam.Placement) (names, skipped []string) {
 
 // rank orders names by strategy, ties keeping their order in names:
 // ordered keeps names as they are; spread puts the lowest share of capacity in
-// use first (a manager with no capacity set has none in use); roomiest puts the
-// most free memory first, a manager with no memory report after those with one.
+// use first (a manager with no capacity set has none in use), then reorders the
+// managers with no capacity set among their own places, fewest studios first:
+// a manager with a capacity set and none in use keeps its place, and those with
+// no capacity set can move past it; roomiest puts the most
+// free memory first, a manager with no memory report after those with one.
 // Load is the hub's last count of recorded studios, so raises placed at the
 // same moment can all rank the same manager first; its capacity check then
 // declines the surplus, which falls through to the next.
@@ -82,6 +85,22 @@ func (r *Router) rank(names []string, strategy string) []string {
 			return float64(st.Studios) / float64(st.Capacity)
 		}
 		slices.SortStableFunc(out, func(a, b string) int { return cmp.Compare(share(a), share(b)) })
+		var slots []int // out's places holding a manager with no capacity set
+		for i, name := range out {
+			if byName[name].Capacity <= 0 {
+				slots = append(slots, i)
+			}
+		}
+		unlimited := make([]string, len(slots))
+		for i, j := range slots {
+			unlimited[i] = out[j]
+		}
+		slices.SortStableFunc(unlimited, func(a, b string) int {
+			return cmp.Compare(byName[a].Studios, byName[b].Studios)
+		})
+		for i, j := range slots {
+			out[j] = unlimited[i]
+		}
 	case jam.PlacementRoomiest:
 		free := func(name string) (uint64, bool) {
 			h := byName[name].Host

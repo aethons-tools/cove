@@ -1,5 +1,5 @@
 import type React from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MantineProvider } from "@mantine/core";
@@ -24,7 +24,7 @@ const rail = (over: Partial<RailResponse> = {}): RailResponse => ({
   me: [
     row("chn_ed", "editor", { kind: "dm", session: "ses_ed", card: card({ name: "editor", state: "working" }) }),
     row("chn_ops", "ops", { unread: 2 }),
-    row("chn_bob", "bob", { kind: "dm" }),
+    row("chn_bob", "bob", { kind: "dm", needsYou: true }),
     row("chn_42", "ACME-42", { kind: "work", needsYou: true }),
   ],
   work: [work("ACME-42", { unread: 1 }), work("ACME-51")],
@@ -43,9 +43,7 @@ const show = (r: RailResponse, p: Props = {}, status = 204) => {
   }));
   const props = {
     rowProps: (c: ChannelRow) => ({ component: "button", "data-row": c.id }),
-    workProps: (w: WorkRow) => ({ component: "button", "data-row": w.log }),
-    cardProps: (a: AgentItem) => ({ "data-card": a.session }),
-    onWorker: vi.fn(), ...p,
+    cardProps: (a: AgentItem) => ({ "data-card": a.session }), ...p,
   };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
@@ -65,18 +63,17 @@ const grip = (name: string, id: string) => within(item(name, id)).getByRole("but
 describe("RailSections", () => {
   it("shows the sections in order, History last", () => {
     show(rail({ history: [row("chn_old", "old talk")] }));
-    expect(screen.getAllByRole("heading").map((h) => h.textContent)).toEqual(["Me", "Work", "Agents", "History (before the upgrade)"]);
+    expect(screen.getAllByRole("heading").map((h) => h.textContent)).toEqual(["Me", "Agents", "History (before the upgrade)"]);
   });
 
   it("shows Me as compact rows: label, the kind or the agent's state, the needs-you dot, and unread", () => {
-    show(rail(), { active: "chn_ops", marker: (s) => (s === "ses_ed" ? <span aria-label="mark">▣</span> : null) });
-    expect(ids("Me")).toEqual(["chn_ed", "chn_ops", "chn_bob", "chn_42"]);
+    show(rail(), { active: "chn_ops" });
+    expect(ids("Me")).toEqual(["chn_ed", "chn_ops", "chn_bob"]);
     expect(within(at("Me", "chn_ed")).getByText("working")).toBeInTheDocument();
     expect(at("Me", "chn_ed").querySelector(".sc")).toBeNull(); // a compact row, not the card
-    expect(within(at("Me", "chn_ed")).getByLabelText("mark")).toBeInTheDocument();
     expect(within(at("Me", "chn_bob")).getByText("DM")).toBeInTheDocument();
     expect(within(at("Me", "chn_ops")).getByText("room")).toBeInTheDocument();
-    expect(within(at("Me", "chn_42")).getByLabelText("Needs you")).toBeInTheDocument();
+    expect(within(at("Me", "chn_bob")).getByLabelText("Needs you")).toBeInTheDocument();
     expect(within(list("Me")).getAllByLabelText("Needs you")).toHaveLength(1);
     expect(within(at("Me", "chn_ops")).getByLabelText("2 unread")).toBeInTheDocument();
     expect(at("Me", "chn_ops")).toHaveAttribute("data-active", "true");
@@ -86,33 +83,15 @@ describe("RailSections", () => {
   it("filters Me to the rows with unread or needing you, and back", async () => {
     show(rail());
     await userEvent.click(screen.getByRole("radio", { name: "Unread" }));
-    expect(ids("Me")).toEqual(["chn_ops", "chn_42"]);
+    expect(ids("Me")).toEqual(["chn_ops", "chn_bob"]);
     await userEvent.click(screen.getByRole("radio", { name: "All" }));
-    expect(ids("Me")).toHaveLength(4);
+    expect(ids("Me")).toHaveLength(3);
   });
 
   it("says so when Unread leaves nothing", async () => {
     show(rail({ me: [row("chn_bob", "bob")] }));
     await userEvent.click(screen.getByRole("radio", { name: "Unread" }));
     expect(screen.getByText("Nothing unread.")).toBeInTheDocument();
-  });
-
-  it("shows Work rows with key, title, the worker and its state, and unread when present", async () => {
-    const p = show(rail());
-    expect(ids("Work")).toEqual(["chn_ACME-42", "chn_ACME-51"]);
-    expect(at("Work", "chn_ACME-42")).toHaveTextContent("ACME-42 Title of ACME-42");
-    expect(within(at("Work", "chn_ACME-42")).getByLabelText("1 unread")).toBeInTheDocument();
-    expect(within(at("Work", "chn_ACME-51")).queryByLabelText(/unread/)).toBeNull();
-    const worker = within(item("Work", "chn_ACME-42")).getByRole("button", { name: "Open acme-42's session view" });
-    expect(worker).toHaveTextContent("acme-42 · waiting");
-    await userEvent.click(worker);
-    expect(p.onWorker).toHaveBeenCalledWith(expect.objectContaining({ key: "ACME-42" }));
-  });
-
-  it("marks the Work row whose unit's page is open", () => {
-    show(rail(), { activeWork: "ACME-51" });
-    expect(at("Work", "chn_ACME-51")).toHaveAttribute("data-active");
-    expect(at("Work", "chn_ACME-42")).not.toHaveAttribute("data-active");
   });
 
   it("marks the open conversation and session when the route names them by short id", () => {
@@ -135,15 +114,14 @@ describe("RailSections", () => {
     expect(at("Agents", "ses_ed")).not.toHaveAttribute("data-active");
   });
 
-  it("leaves out an empty Work or Agents, and History when it has no rows", () => {
-    show(rail({ work: [], agents: [] }));
-    expect(screen.queryByRole("list", { name: "Work" })).toBeNull();
+  it("leaves out an empty Agents, and History when it has no rows", () => {
+    show(rail({ agents: [] }));
     expect(screen.queryByRole("list", { name: "Agents" })).toBeNull();
     expect(screen.queryByText(/History/)).toBeNull();
   });
 
-  it("leaves out the Work section and Me's work logs without withWork, the Jam app's rail", async () => {
-    const p = show(rail(), { withWork: false });
+  it("leaves out the Work section and Me's work logs", async () => {
+    const p = show(rail());
     expect(screen.getAllByRole("heading").map((h) => h.textContent)).toEqual(["Me", "Agents"]);
     expect(screen.queryByRole("list", { name: "Work" })).toBeNull();
     expect(ids("Me")).toEqual(["chn_ed", "chn_ops", "chn_bob"]);
@@ -153,8 +131,8 @@ describe("RailSections", () => {
     await waitFor(() => expect(p.saved).toEqual([{ section: "me", ids: ["chn_bob", "chn_ed", "chn_ops", "chn_42"] }]));
   });
 
-  it("says there are no conversations when Me holds only work logs without withWork", () => {
-    show(rail({ me: [row("chn_42", "ACME-42", { kind: "work" })] }), { withWork: false });
+  it("says there are no conversations when Me holds only work logs", () => {
+    show(rail({ me: [row("chn_42", "ACME-42", { kind: "work" })] }));
     expect(screen.getByText("No conversations.")).toBeInTheDocument();
   });
 
@@ -179,15 +157,14 @@ describe("RailSections", () => {
   it("reorders within the whole section while filtered to Unread", async () => {
     const p = show(rail());
     await userEvent.click(screen.getByRole("radio", { name: "Unread" }));
-    fireEvent.dragStart(item("Me", "chn_42"));
+    fireEvent.dragStart(item("Me", "chn_bob"));
     fireEvent.drop(item("Me", "chn_ops"));
-    await waitFor(() => expect(p.saved).toEqual([{ section: "me", ids: ["chn_ed", "chn_42", "chn_ops", "chn_bob"] }]));
+    await waitFor(() => expect(p.saved).toEqual([{ section: "me", ids: ["chn_ed", "chn_bob", "chn_ops", "chn_42"] }]));
   });
 
-  it("hides the Me, Work, and Agents rows out of scope, Common being an empty project, but not the History", () => {
+  it("hides the Me and Agents rows out of scope, Common being an empty project, but not the History", () => {
     const r = rail({
       me: [row("chn_bob", "bob", { kind: "dm", project: "" }), row("chn_ops", "ops"), row("chn_web", "web", { project: "website" })],
-      work: [work("ACME-42"), work("WEB-1", { project: "website" })],
       agents: [agent("ses_ed", "editor"), { ...agent("ses_web", "web-bot"), project: "website" }],
       history: [row("chn_old", "old", { project: "website" })],
     });
@@ -195,8 +172,6 @@ describe("RailSections", () => {
     expect(within(list("Me")).getByText("ops")).toBeInTheDocument();
     expect(within(list("Me")).queryByText("bob")).toBeNull();
     expect(within(list("Me")).queryByText("web")).toBeNull();
-    expect(within(list("Work")).queryByText("WEB-1")).toBeNull();
-    expect(within(list("Work")).getByText("ACME-42")).toBeInTheDocument();
     expect(within(list("Agents")).queryByRole("button", { name: "web-bot" })).toBeNull();
     expect(within(list("Agents")).getByRole("button", { name: "editor" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /History/ })).toBeInTheDocument();
@@ -204,11 +179,11 @@ describe("RailSections", () => {
 
   it("reorders within the whole section while the scope hides some", async () => {
     const r = rail();
-    r.me = r.me.map((m) => (m.id === "chn_ops" || m.id === "chn_bob" ? { ...m, project: "website" } : m));
+    r.me = r.me.map((m) => (m.id === "chn_ops" ? { ...m, project: "website" } : m));
     const p = show(r, { scope: { common: true, hidden: ["website"], projects: ["p", "website"] } });
-    fireEvent.dragStart(item("Me", "chn_42"));
+    fireEvent.dragStart(item("Me", "chn_bob"));
     fireEvent.drop(item("Me", "chn_ed"));
-    await waitFor(() => expect(p.saved).toEqual([{ section: "me", ids: ["chn_42", "chn_ed", "chn_ops", "chn_bob"] }]));
+    await waitFor(() => expect(p.saved).toEqual([{ section: "me", ids: ["chn_bob", "chn_ed", "chn_ops", "chn_42"] }]));
   });
 
   it("ignores a drop from another section", async () => {
@@ -225,7 +200,7 @@ describe("RailSections", () => {
     await waitFor(() => expect(p.saved).toHaveLength(1));
     fireEvent.keyDown(grip("Agents", "ses_ed"), { key: "ArrowDown" });
     await waitFor(() => expect(p.saved).toHaveLength(2));
-    fireEvent.keyDown(grip("Me", "chn_42"), { key: "ArrowDown" }); // already last
+    fireEvent.keyDown(grip("Me", "chn_bob"), { key: "ArrowDown" }); // already last shown
     expect(p.saved).toEqual([
       { section: "me", ids: ["chn_ops", "chn_ed", "chn_bob", "chn_42"] },
       { section: "agents", ids: ["ses_rb", "ses_ed"] },

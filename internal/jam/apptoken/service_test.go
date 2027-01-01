@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -234,7 +233,7 @@ func TestConsentShowsClientAndUser(t *testing.T) {
 	// With operator standing, the page says so and until when.
 	w = f.get(consentQuery(nil), idCookie+"=id:sub-alice", atCookie+"=at:op-1")
 	if body := w.Body.String(); !strings.Contains(body, "with your operator rights, until 28 November 2026") ||
-		!strings.Contains(body, "the admin console's API") || strings.Contains(body, "can't use the admin console") {
+		!strings.Contains(body, "It can't use the admin console") {
 		t.Fatalf("operator body:\n%s", body)
 	}
 }
@@ -350,23 +349,23 @@ func TestExchangeOperatorStandingFromAccessCookie(t *testing.T) {
 	code := f.allow(consentQuery(nil), idCookie+"=id:sub-alice", atCookie+"=at:op-1")
 	got := decode(t, f.exchange(map[string]string{"code": code, "code_verifier": testVerifier, "redirect": testRedirect}))
 	row, ok := f.store.AppTokenByHash(jam.HashToken(got.Token))
-	if !ok || row.OperatorID != "op-1" || !row.Admin {
+	if !ok || row.OperatorID != "op-1" {
 		t.Fatalf("row %+v", row)
 	}
 }
 
-// The exchange answer says whether the token may use the admin API.
-func TestExchangeReportsAdmin(t *testing.T) {
-	for _, c := range []struct {
-		cookies []string
-		admin   bool
-	}{{[]string{idCookie + "=id:sub-alice", atCookie + "=at:op-1"}, true}, {[]string{idCookie + "=id:sub-alice"}, false}} {
-		f := newFixture(t)
-		code := f.allow(consentQuery(nil), c.cookies...)
-		w := f.exchange(map[string]string{"code": code, "code_verifier": testVerifier, "redirect": testRedirect})
-		if want := fmt.Sprintf(`"admin":%v`, c.admin); !strings.Contains(w.Body.String(), want) {
-			t.Errorf("body %s, want %s", w.Body, want)
-		}
+// The exchange answers {token, expires_at, user}: nothing about the admin
+// API, which no app token reaches.
+func TestExchangeAnswerFields(t *testing.T) {
+	f := newFixture(t)
+	code := f.allow(consentQuery(nil), idCookie+"=id:sub-alice", atCookie+"=at:op-1")
+	w := f.exchange(map[string]string{"code": code, "code_verifier": testVerifier, "redirect": testRedirect})
+	var got map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := got["admin"]; ok || len(got) != 3 || got["token"] == nil || got["expires_at"] == nil || got["user"] != "alice" {
+		t.Fatalf("exchange answer %s", w.Body)
 	}
 }
 

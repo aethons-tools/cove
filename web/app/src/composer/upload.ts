@@ -9,9 +9,9 @@ export function uploadOutcome(status: number, body: string): string | Error {
   return new Error((body || `failed ${status}`).trim());
 }
 
-// xhrUpload sends one file to /app/user/uploads as a pending attachment (raw
+// upload sends one file to /app/user/uploads as a pending attachment (raw
 // body; XHR for the progress events fetch lacks). done resolves its ref.
-export const xhrUpload: Uploader = (file, onProgress) => {
+export const upload: Uploader = (file, onProgress) => {
   const xhr = new XMLHttpRequest();
   const done = new Promise<string>((resolve, reject) => {
     xhr.open("POST", "/app/user/uploads");
@@ -30,7 +30,3 @@ export const xhrUpload: Uploader = (file, onProgress) => {
   });
   return { done, abort: () => xhr.abort() };
 };
-
-let uploader: Uploader = xhrUpload;
-export function setUploader(u?: Uploader): void { uploader = u ?? xhrUpload; }
-export function upload(...args: Parameters<Uploader>): ReturnType<Uploader> { return uploader(...args); }

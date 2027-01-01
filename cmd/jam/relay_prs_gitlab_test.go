@@ -549,3 +549,22 @@ func TestPRWatcherGitLabMergeMovesAnOwnUnitToDone(t *testing.T) {
 		t.Fatalf("tracker-backed unit's status = %s, want in-review", got)
 	}
 }
+
+// A unit of Jam's own with two merge requests on GitLab stays open when the
+// first merges and moves to done when the second does.
+func TestPRWatcherGitLabMergeMovesAnOwnUnitOnItsLastOpenMR(t *testing.T) {
+	k := newGLKit(t)
+	own := k.addOwnUnit(k.acme, k.log.ID, k.url)
+	k.reportPR(own, k.gl.MRWebURL(8))
+	k.gl.AddMergeRequest(codehosttest.GLMergeRequest{IID: 8, Title: "Fix the other thing", By: glBob})
+	k.gl.AddMergeRequest(codehosttest.GLMergeRequest{IID: 7, Title: "Fix the thing", State: "merged", By: glBob})
+	k.tick()
+	if got := k.status(own); got == jam.UnitDone {
+		t.Fatalf("status = %s, want not done while !8 is open", got)
+	}
+	k.gl.AddMergeRequest(codehosttest.GLMergeRequest{IID: 8, Title: "Fix the other thing", State: "merged", By: glBob})
+	k.tick()
+	if got, moves := k.status(own), k.doneMoves(own); got != jam.UnitDone || !slices.Equal(moves, []string{"mr:acme/ops/app!8:done"}) {
+		t.Fatalf("status %s, moves to done %v: want done once, by !8's merge", got, moves)
+	}
+}

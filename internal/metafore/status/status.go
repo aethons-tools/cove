@@ -180,9 +180,8 @@ func Place(m Map, ownTeam string, i BoardIssue, byPage map[string]string) string
 
 // PlaceBlocker gives the district an outside blocker is drawn on: the one
 // whose teams name the blocker's team. It is "" when the blocker is the
-// project's own (ownTeam: the project's tracker team key or repository
-// while it has a requisitioner block, else its key-prefix), unreadable, or
-// named by no district; such a blocker isn't drawn on its own.
+// project's own (ownTeam: the project's key-prefix), unreadable, or named
+// by no district; such a blocker isn't drawn on its own.
 func PlaceBlocker(m Map, ownTeam string, b BoardBlocker) string {
 	if strings.EqualFold(b.Team, ownTeam) {
 		return ""

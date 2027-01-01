@@ -9,7 +9,6 @@ import (
 
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
-	"github.com/aethons-tools/cove/internal/jam/notify"
 	"github.com/aethons-tools/cove/internal/jam/push"
 	"github.com/aethons-tools/cove/internal/signal"
 )
@@ -59,7 +58,6 @@ type handler struct {
 	pushKey  string     // VAPID public key; "" = Web Push off (routes 404)
 	// pushFocus records the conversation each user has focused (nil: off).
 	pushFocus *push.Focus
-	notify    *notify.Hub // nil = no `notify` push
 	// userChanges sends `changed` to a user's streams when what is theirs,
 	// such as their scope, changes (scope.go).
 	userChanges *userChanges
@@ -71,6 +69,8 @@ type handler struct {
 	streams map[ident.ID]int
 
 	mints *mintLimiter // frame URLs minted per user (frameOutcome)
+
+	boardWarns warnLimiter // the work tree's status view warnings, per project (mapStatuses)
 
 	frameSrc []string // the origins the app's pages may frame (WithFrameSrc)
 

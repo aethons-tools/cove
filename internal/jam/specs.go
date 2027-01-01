@@ -37,7 +37,7 @@ func ItemUnit(units UnitStore, project ident.ID, item string) (UnitState, bool) 
 	if err != nil {
 		key = strings.ToUpper(item) // a unit key's prefix is capitals
 	}
-	if u, ok := units.UnitByKey(key); ok && u.Project == project {
+	if u, ok := units.UnitByKey([]ident.ID{project}, key); ok {
 		return u, true
 	}
 	for _, u := range units.List(UnitFilter{Project: project}) {

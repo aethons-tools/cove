@@ -308,7 +308,8 @@ export interface WorkEdit {
 /**
  * WorkEditFields are the fields an edit sets; an absent one stays as it is.
  * Blockers, labels and pages are whole lists; the add_ and remove_ lists
- * change them in place. An empty parent, owner or lane is none.
+ * change them in place. A whole blockers list keeps the blockers in
+ * projects the caller doesn't see. An empty parent, owner or lane is none.
  */
 export interface WorkEditFields {
   title?: string;
@@ -863,8 +864,21 @@ export interface SessionHead {
   canCompact: boolean;
   canClear: boolean;
   restartLabel: string; // always "Restart" (kept for older clients)
+  /**
+   * RestartWarning is what Restart's confirmation warns of when it moves the
+   * session to another manager and drops its stored state; "" = it stays (operators).
+   */
+  restartWarning: string;
   upgradeState: string;
   imageStale: boolean; // its image is stale: Upgrade is highlighted (operators)
+}
+/**
+ * SessionActionResult is a session action's 200 answer (POST
+ * api/sessions/{id}/{action}): a restart that moved the session to another
+ * manager says so, its stored state dropped.
+ */
+export interface SessionActionResult {
+  warning: string;
 }
 /**
  * SessionPane is one tab of a session's pane (GET api/sessions/{id}/pane/{tab}).
@@ -1594,7 +1608,7 @@ export interface BookRequestRefusal {
 }
 /**
  * WorkTree is GET /app/user/api/work: the Work tab's tree (the architecture
- * book's member tabs page, The work tree).
+ * book's stage page, The work tree).
  */
 export interface WorkTree {
   units: WorkTreeRow[];

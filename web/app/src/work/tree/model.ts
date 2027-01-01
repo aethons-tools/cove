@@ -2,9 +2,9 @@ import type { WorkTreeRow } from "../../api/types";
 import { unitStatus } from "../../panes/look";
 import { MORNING, STATUS, type Status } from "../../status/statuses";
 
-// The Work tab's tree, as the client shapes it from GET api/work
-// (the architecture book's stage page, "The work tree"): searching, grouping, sorting, and
-// folding are the client's.
+// The Work tab's tree, as the client shapes it from GET api/work (the
+// architecture book's stage page, "The work tree"): searching, grouping,
+// sorting, and folding are the client's.
 
 export type Grouping = "state" | "project" | "none";
 export type Sorting = "priority" | "key" | "changed";
@@ -49,7 +49,7 @@ export function placeOf(row: WorkTreeRow): Place {
 
 // placeColor is a place's color: its status's on the map; a canceled unit
 // is dim.
-export const placeColor = (place: string): string => place in STATUS ? STATUS[place as Status].color : "var(--sv-dim)";
+export const placeColor = (place: string): string => place in STATUS ? STATUS[place as Status].color : "var(--dim)";
 
 // Node is a row with the rows under it: its children in the same group.
 export type Node = { row: WorkTreeRow; children: Node[] };
@@ -121,3 +121,6 @@ export function groups(rows: WorkTreeRow[], group: Grouping, sort: Sorting, quer
   if (group === "project") return [...by.keys()].sort().map((p) => make(p, p, by.get(p)!));
   return STATES.filter((s) => by.has(s.id) || CLOSED.has(s.id)).map((s) => make(s.id, s.label, by.get(s.id) ?? []));
 }
+
+// placeText is text in a place's color, as placeColor.
+export const placeText = (place: string): string => place in STATUS ? STATUS[place as Status].text : "var(--dim)";

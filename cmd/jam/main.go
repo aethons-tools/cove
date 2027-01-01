@@ -64,7 +64,6 @@ import (
 	"github.com/aethons-tools/cove/internal/jam/managers"
 	"github.com/aethons-tools/cove/internal/jam/managers/managerpb"
 	"github.com/aethons-tools/cove/internal/jam/modelspec"
-	"github.com/aethons-tools/cove/internal/jam/notify"
 	"github.com/aethons-tools/cove/internal/jam/push"
 	"github.com/aethons-tools/cove/internal/jam/sessionevents"
 	"github.com/aethons-tools/cove/internal/jam/sessionevents/sessionpg"
@@ -76,7 +75,6 @@ import (
 	"github.com/aethons-tools/cove/internal/mintcmd"
 	"github.com/aethons-tools/cove/internal/relay"
 	"github.com/aethons-tools/cove/internal/runner"
-	"github.com/aethons-tools/cove/internal/signal"
 	"github.com/aethons-tools/cove/internal/standing"
 	"github.com/aethons-tools/cove/internal/studio"
 	"github.com/aethons-tools/cove/internal/textesc"
@@ -1970,8 +1968,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// in memory, or with runtime.signal-hub also Google Cloud Pub/Sub. A set
 	// hub whose credential can't be resolved or used refuses to start. Jam's
 	// own change signals go from their writers (the channel log, instance
-	// writes, whiteboards) to the app's live refresh, the wake-on engine and
-	// the notify relay.
+	// writes, whiteboards) to the app's live refresh and the wake-on engine.
 	signalBus, err := openSignalHub(cfg, storeCreds, log)
 	if err != nil {
 		fmt.Fprintln(stderr, "jam:", err)
@@ -2159,9 +2156,6 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// Who has which conversation open in the app (in memory): the push relay
 	// skips them; the app's focus route (/app/user/push/focus) records it.
 	pushFocus := push.NewFocus(time.Now)
-	// Each user's open Jam streams' notifications (/app/user/events), fed by
-	// the notify relay engine below.
-	notifyHub := notify.NewHub(log)
 	// The one long-lived git fetcher for kit sources (it serializes per repo);
 	// anonymous when no kits.git credential is configured.
 	kitFetcher, err := resolveKitFetcher(cfg, storeCreds)
@@ -2314,17 +2308,21 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// hashed the page's path: move them to the hash without it, once per
 	// project, from the paths 0053_books_pages_without_paths.sql kept
 	// (books.md, "Pages without paths"). A project that fails keeps its
-	// paths and is tried again at the next start. SIGINT/SIGTERM stops the
-	// move, and serve with it.
+	// paths and is tried again at the next start, with a
+	// books.remove-page-bases condition open until it moves.
+	// SIGINT/SIGTERM stops the move, and serve with it.
 	startStep(func(ctx context.Context) {
-		switch moved, err := bookStore.MoveRemovePageBases(ctx); {
+		moved, err := bookStore.MoveRemovePageBases(ctx)
+		switch {
 		case err != nil && ctx.Err() != nil:
 			log.Warn("books: moving remove-page bases off page paths stopped", "error", err.Error())
+			return
 		case err != nil:
 			log.Error("books: moving remove-page bases off page paths", "error", err.Error())
 		case len(moved) > 0:
 			log.Info("books: moved remove-page bases off page paths", "projects", moved)
 		}
+		jam.RemovePageBasesConditions(conds, err)
 	}, startStepDieWait, dieBySignal)
 	booksSwitch := &jam.BooksSwitch{Store: st, Books: bookStore, Trees: bookStore, Locks: booksLocks, Bus: signalBus, Log: log}
 	// Every project still on marks moves to block trees now. A project
@@ -2624,9 +2622,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		discordTok   string
 	)
 	runPush := vapid != nil
-	runNotify := cfg.AdminListen != "" // the user app is served: its streams carry notify events
 	dir := &directory{store: st, ic: ic, log: log, pushOn: runPush, pushFocus: pushFocus}
-	dir.notifyOn = runNotify
 	runDiscord := cfg.Runtime.Discord != nil
 	var stateDir string
 	if runDiscord || runPush {
@@ -2780,11 +2776,6 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		log.Info("Jam relay (discord): resident, egress ON")
 	}
 
-	// The push rule's reader and unread total, shared by the push and notify
-	// engines.
-	reader := pushReader{store: st, ic: ic}
-	unread := func(u ident.ID) int { return jam.UnreadTotal(st, ic, chlog, u) }
-
 	// relay push engine: egress only, over the same Log, markers and
 	// directory — each notified person's devices (Web Push), signed with the
 	// VAPID key resolved above. Gated on runtime.push.
@@ -2795,6 +2786,8 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 				return 1
 			}
 		}
+		reader := pushReader{store: st, ic: ic}
+		unread := func(u ident.ID) int { return jam.UnreadTotal(st, ic, chlog, u) }
 		psurf := &push.Surface{
 			Store:   st,
 			Sender:  push.NewWebPushSender(nil),
@@ -2807,26 +2800,6 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		peng := relay.New(psurf, chlog, relayMarkers, relayCursors, dir, relay.Config{EgressEnabled: true}, log)
 		go peng.Run(context.Background())
 		log.Info("Jam relay (push): resident, egress ON", "preview", cfg.Runtime.Push.preview())
-	}
-
-	// relay notify engine: egress only, over the same Log and directory —
-	// the push rule's recipients' open Jam streams (notifyHub). Its mark is
-	// in memory, seeded at the log tail on every start (never a backlog), so
-	// it needs no state dir. Runs whenever the user app is served.
-	if runNotify {
-		preview := cfg.Runtime.Push == nil || cfg.Runtime.Push.preview()
-		nsurf := &notify.Surface{Hub: notifyHub, Event: notifyEvent(reader, pushFocus, unread, preview), Now: time.Now}
-		neng := relay.New(nsurf, chlog, newMemMarkers(notify.Service, relay.EgressMark{LastSeq: logTailSeq(chlog)}), noCursors{}, dir, relay.Config{EgressEnabled: true}, log)
-		go neng.Run(context.Background())
-		// Each append's intercom signal sends its notify events at once; the
-		// egress poll stays the backstop.
-		appends, _ := signalBus.Subscribe(signal.Filter{Sources: []signal.Source{signal.SourceIntercom}})
-		go func() {
-			for range appends {
-				neng.KickEgress()
-			}
-		}()
-		log.Info("Jam relay (notify): resident, egress ON")
 	}
 
 	if cfg.Runtime.Listen != "" { // optional plaintext dev listener (not the production path)
@@ -2863,7 +2836,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		credExists := cfg.credSupplied(storeHas(stores, log))
 		// One planner view of the serve for the config admin API and the UI's
 		// Config page.
-		cfgEnv := jam.ConfigEnv{CredExists: credExists, CredLookup: cfg.credLookup(storeLookup(stores)), PoolConfigured: cfg.Pool != nil, PoolCredName: cfg.poolCredName(), SubdomainsConfigured: destDomain != "", Serve: portable, ServeHostKeys: hostKeys, Conditions: conds,
+		cfgEnv := jam.ConfigEnv{CredExists: credExists, CredLookup: cfg.credLookup(storeLookup(stores, log)), PoolConfigured: cfg.Pool != nil, PoolCredName: cfg.poolCredName(), SubdomainsConfigured: destDomain != "", Serve: portable, ServeHostKeys: hostKeys, Conditions: conds,
 			Followed: cfg.followedSource(), UnitKeyProjects: jam.UnitKeyProjects(st, units),
 			// A project's units, which a change to its work block is
 			// checked against (work-cutover.md): one whose units are Jam's
@@ -2987,9 +2960,6 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		// frames the preview hosts when the pane may.
 		userOpts := []userui.Option{userui.WithSignals(signalBus), userui.WithPresence(sessPresence), userui.WithPush(pushPublic), userui.WithPushFocus(pushFocus),
 			userui.WithFrameSrc(appFrameSrc(&cfg)), userui.WithAppTokenRevoke(appTokenLive.Revoke)}
-		if runNotify {
-			userOpts = append(userOpts, userui.WithNotify(notifyHub))
-		}
 		userMux.Handle("/app/user/", userui.Handler(userDeps, log, userOpts...))
 
 		// Setup inspection: the admin API (WithSetupInspect) and the UI's Setup
@@ -3001,7 +2971,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		setupDeps := jam.SetupDeps{Store: st, Sup: sup, Images: images, SealedEgress: sealed}
 		jamWideMax, _ := cfg.dispatch()
 		uiOpts := []adminui.Option{adminui.WithTrustedOrigins(cfg.UIOrigins...), adminui.WithSessions(sessStore, sessHub), adminui.WithCredentials(newServeCredentials(cfg, st, stores)), adminui.WithPoolConfigured(cfg.Pool != nil), adminui.WithConditions(conds, alertmanagerURL(cfg)), adminui.WithKitFetcher(kitFetcher), adminui.WithConfigFetcher(configFetcher), adminui.WithConfigEnv(cfgEnv), adminui.WithSetupDeps(setupDeps),
-			adminui.WithAppTokenRevoke(appTokenLive.Revoke), adminui.WithRequisitioners(reqs.status, jamWideMax), adminui.WithUnits(units), adminui.WithLiveProjects(st)}
+			adminui.WithAppTokenRevoke(appTokenLive.Revoke), adminui.WithRequisitioners(reqs.status, jamWideMax), adminui.WithUnits(units)}
 		if built.router != nil {
 			uiOpts = append(uiOpts, adminui.WithSetupManagers(built.router.AvailableNames), adminui.WithRegisteredManagers(built.router.Names))
 		}

@@ -6,7 +6,7 @@ import { Problem } from "../../Problem";
 import { NothingInScope } from "../../scope/NothingInScope";
 import { NewItem } from "../NewItem";
 import { useSaveTreePrefs, useTreePrefs, useWorkTree, workTabPath } from "./api";
-import { CLOSED, groups, GROUPINGS, isGrouping, isSorting, placeColor, placeOf, SORTINGS, type Group, type Grouping, type Node } from "./model";
+import { CLOSED, groups, GROUPINGS, isGrouping, isSorting, placeColor, placeOf, placeText, SORTINGS, type Group, type Grouping, type Node } from "./model";
 import "./tree.css";
 import { FoldedIcon, UnfoldedIcon } from "../../icons";
 
@@ -26,16 +26,16 @@ function storedFolds(): Record<string, boolean> {
 
 const foldKey = (group: Grouping, id: string) => `${group}:${id}`;
 
-// WorkTree is the Work tab's tree (the architecture book's stage page, "The work tree"; manual
-// concepts/work.md, "The tree"): the units of projects, the member's in
-// scope (undefined until the scope loads), searched, grouped, and sorted; by
-// state, as the map's lists group them, with Done, Needs planning, and
-// Canceled folded, and Done and Canceled asked for only when one is unfolded
-// or the person searches. A row links to its unit in the tab, keeping search
-// (?books=all); selected is the one open. With onOpen, as in the stage's
-// flyout, a click on a row peeks at its unit and a double-click opens it in a
-// tab, in place of the link. New work item… at its foot opens the New item
-// form in a dialog, and Create opens the new unit (onCreated).
+// WorkTree is the Work tab's tree (the architecture book's stage page, "The
+// work tree"; manual concepts/work.md, "The tree"): the units of projects,
+// the member's in scope (undefined until the scope loads), searched, grouped,
+// and sorted; by state, as the map's lists group them, with Done, Needs
+// planning, and Canceled folded, and Done and Canceled asked for only when
+// one is unfolded or the person searches. A row links to its unit in the tab,
+// keeping search (?books=all); selected is the one open. With onOpen, as in
+// the stage's flyout, a click on a row peeks at its unit and a double-click
+// opens it in a tab, in place of the link. New work item… at its foot opens
+// the New item form in a dialog, and Create opens the new unit (onCreated).
 export function WorkTree({ projects, selected, search = "", onOpen, onCreated }: {
   projects?: string[]; selected?: string; search?: string; onOpen?: OnOpen; onCreated: (u: WorkUnit) => void;
 }) {
@@ -153,7 +153,7 @@ function Row({ row, selected, search, onOpen }: { row: WorkTreeRow; selected: bo
       <span className="t">
         {row.title}
         {(place === "blocked" || place === "waiting") && !!row.waitsOn?.length &&
-          <span className="why" style={{ color: placeColor(place) }}>waits on {row.waitsOn.join(", ")}</span>}
+          <span className="why" style={{ color: placeText(place) }}>waits on {row.waitsOn.join(", ")}</span>}
       </span>
       {row.needsYou && <span className="dot wt-needs" role="img" aria-label="Needs you" />}
       {row.unread > 0 && <span className="wt-unread" aria-label={`${row.unread} unread`}>{row.unread}</span>}

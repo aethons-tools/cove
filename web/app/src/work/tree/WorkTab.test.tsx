@@ -104,7 +104,7 @@ describe("the Work tab's tree", () => {
     expect(within(cov1).getByLabelText("3 unread")).toHaveTextContent("3");
     // A child in another group shows at the top of its own.
     expect(keys(group("Blocked"))).toEqual(["COV-3"]);
-    expect(within(group("Blocked")).getByText("waits on AET-7 (In Review)")).toHaveStyle({ color: STATUS.blocked.color });
+    expect(within(group("Blocked")).getByText("waits on AET-7 (In Review)").style.color).toBe(STATUS.blocked.text);
     // Needs planning starts folded.
     expect(within(group("Needs planning")).getByRole("button", { name: /Needs planning/ })).toHaveAttribute("aria-expanded", "false");
     expect(keys(group("Needs planning"))).toEqual([]);
@@ -139,10 +139,12 @@ describe("the Work tab's tree", () => {
     const done = await within(tree()).findByRole("region", { name: "Done" });
     const head = within(done).getByRole("button", { name: /Done/ });
     expect(head).toHaveAttribute("aria-expanded", "false");
+    expect(head.querySelector("svg.tabler-icon-chevron-right")).toHaveAttribute("width", "1em");
     expect(keys(done)).toEqual([]);
     expect(asked.every((q) => !q.includes("closed"))).toBe(true);
     await user.click(head);
     await waitFor(() => expect(keys(group("Done"))).toEqual(["COV-9"]));
+    expect(head.querySelector("svg.tabler-icon-chevron-down")).toBeInTheDocument();
     expect(asked.at(-1)).toBe("project=acme&project=jam&closed=1");
     // Folding another group hides its rows; the browser keeps it.
     await user.click(within(group("In progress")).getByRole("button", { name: /In progress/ }));

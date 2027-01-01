@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DockviewApi, SerializedDockview } from "dockview-react";
 import {
+  clampFlyout, FLYOUT_WIDTH_KEY, loadFlyoutWidth, saveFlyoutWidth,
   fitBox, floatAt, floatBoxes, FLOATS_KEY, FLOATS_MAX, saveFloat,
   kindLayoutKey, kindSaver, LAYOUT_KEY, loadKind, loadStage, resetLayout, restoreFrom, saveAt, saver, stageSaver, withoutPeek,
 } from "./layout";
@@ -92,11 +93,12 @@ describe("the floating windows' boxes", () => {
 });
 
 describe("the saved layouts", () => {
-  it("resets by removing the key, each kind's, and the floating windows'", () => {
+  it("resets by removing the key, each kind's, the floating windows', and the flyout's width", () => {
     saveAt(LAYOUT_KEY, layout);
     saveAt(kindLayoutKey("work"), layout);
     saveAt(kindLayoutKey("map"), layout);
     saveFloat("item:COV-1", { box: { x: 0, y: 0, width: 1, height: 1 } });
+    saveFlyoutWidth(400);
     localStorage.setItem("jam-pane:last", "kept");
     localStorage.setItem("jam-docker", "kept");
     resetLayout();
@@ -104,6 +106,8 @@ describe("the saved layouts", () => {
     expect(localStorage.getItem("jam-dock:work")).toBeNull();
     expect(localStorage.getItem("jam-dock:map")).toBeNull();
     expect(localStorage.getItem(FLOATS_KEY)).toBeNull();
+    expect(localStorage.getItem(FLYOUT_WIDTH_KEY)).toBeNull();
+    expect(loadFlyoutWidth()).toBe(340);
     expect(localStorage.getItem("jam-pane:last")).toBe("kept");
     expect(localStorage.getItem("jam-docker")).toBe("kept");
   });
@@ -209,15 +213,6 @@ describe("the stage's saved layouts", () => {
     expect(localStorage.getItem("jam-dock:work")).toBeNull();
   });
 
-  it("doesn't save a peek's arrangement", () => {
-    vi.useFakeTimers();
-    const s = kindSaver("work", () => layout, true);
-    s.schedule();
-    s.flush();
-    vi.advanceTimersByTime(1000);
-    expect(localStorage.getItem("jam-dock:work")).toBeNull();
-  });
-
   it("saves the stage without its peek", () => {
     vi.useFakeTimers();
     const tab = { id: "work:COV-1", contentComponent: "tab", params: { kind: "work", param: "COV-1" } };
@@ -234,5 +229,36 @@ describe("the stage's saved layouts", () => {
     s.schedule();
     s.flush();
     expect(Object.keys(loadStage()!.panels)).toEqual(["work:COV-1"]);
+  });
+});
+
+describe("the flyout's width", () => {
+  it("clamps from 240 pixels to half the window's width", () => {
+    expect(clampFlyout(100, 1200)).toBe(240);
+    expect(clampFlyout(400, 1200)).toBe(400);
+    expect(clampFlyout(700, 1200)).toBe(600);
+  });
+
+  it("loads what's saved, clamped, and 340 pixels when nothing readable is", () => {
+    expect(loadFlyoutWidth(1200)).toBe(340);
+    saveFlyoutWidth(420);
+    expect(localStorage.getItem(FLYOUT_WIDTH_KEY)).toBe("420");
+    expect(loadFlyoutWidth(1200)).toBe(420);
+    expect(loadFlyoutWidth(600)).toBe(300);
+    localStorage.setItem(FLYOUT_WIDTH_KEY, "10");
+    expect(loadFlyoutWidth(1200)).toBe(240);
+    for (const junk of ["wide", "\"420\"", "null", "{}", "true"]) {
+      localStorage.setItem(FLYOUT_WIDTH_KEY, junk);
+      expect(loadFlyoutWidth(1200)).toBe(340);
+    }
+  });
+
+  it("loads 340 pixels and saves nothing when storage refuses", () => {
+    const get = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("denied"); });
+    const set = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("denied"); });
+    expect(loadFlyoutWidth(1200)).toBe(340);
+    expect(() => saveFlyoutWidth(400)).not.toThrow();
+    get.mockRestore();
+    set.mockRestore();
   });
 });

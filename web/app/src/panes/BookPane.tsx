@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import type { TreeBooksView } from "../api/types";
 import { useBooks } from "../books/api";
 import { TreeView, type BookPart } from "../books/tree/TreeView";
+import type { TreeEditing } from "../books/tree/useTreeEdit";
 import { EmbedProvider, NEXT, routeOf, useEmbed, whereOf, useWhere, type Where } from "../books/where";
 import { booksPath } from "../paths";
 import { Problem } from "../Problem";
@@ -11,16 +12,21 @@ import { NotFound } from "../routes/NotFound";
 import { WorkItemPane } from "./WorkItemPane";
 import "../books/books.css";
 
-// BookPaneProps are the book pane's (the architecture book's stage page, "The shared panes"):
-// the project, and where it opens, its book's folder, a page's id, and a
-// spec's id, whose version it draws (?v=<spec>); with none of them it is
-// where the route (or the status page's Board) says. affectedOnly limits the
-// table of contents to the pages the spec changes (true), or to the pages
-// listed, as the Work tab's books pane does for a unit with no open spec.
-// details shows the page's details under the page. part draws one piece of
-// the view (the architecture book's stage page, The shared panes): the table
-// of contents, the page, or the page details, as a book tab's parts do; all,
-// the default, draws the table of contents and the page together.
+// BookPaneProps are the book pane's (the architecture book's stage page, "The
+// shared panes"): the project, and where it opens, its book's folder, a
+// page's id, and a spec's id, whose version it draws (?v=<spec>); with none
+// of them it is where the route (or the status page's Board) says.
+// affectedOnly limits the table of contents to the pages the spec changes
+// (true), or to the pages listed, as the Work tab's books pane does for a
+// unit with no open spec. details shows the page's details under the page.
+// part draws one piece of the view (the architecture book's stage page, The
+// shared panes): the table of contents, the page, or the page details, as a
+// book tab's parts do, or the spec panel, as a work tab's spec part does;
+// all, the default, draws the table of contents and the page together.
+// specPanel false leaves the spec panel out from under the page (a work tab's
+// books part while its spec part is open). edit is the spec's edit session,
+// kept outside the pane, as a work tab shares one between its books and spec
+// parts; without it, the pane keeps its own.
 //
 // go holds where the pane is outside it, as a book tab's params do for its
 // three parts: book, page (the rest of the page's route, its id and slug),
@@ -38,18 +44,20 @@ export type BookPaneProps = {
   affectedOnly?: boolean | string[];
   details?: boolean;
   part?: BookPart;
+  specPanel?: boolean;
+  edit?: TreeEditing;
   go?: (to: string, opts?: { replace?: boolean }) => void;
   onItem?: (key: string) => void;
 };
 
 // BookPane is the Books view's table of contents and page (books-view.md),
 // with the page's details under it when details, or the piece part names.
-// Given go, it is where its props say (Held). Given where to open, it
-// keeps where it is itself, so its links move it and not the route, and it
-// offers Open in Books. A unit or a spec in the details opens the floating
-// work item dialog (the architecture book's stage page, "The floating work item"); on the
-// Books view's routes, ?item=<key> carries it, so a link or a reload opens
-// it again. In the status page's Board, a unit links to its card on the
+// Given go, it is where its props say (Held). Given where to open, it keeps
+// where it is itself, so its links move it and not the route, and it offers
+// Open in Books. A unit or a spec in the details opens the floating work item
+// dialog (the architecture book's stage page, "The floating work item"); on
+// the Books view's routes, ?item=<key> carries it, so a link or a reload
+// opens it again. In the status page's Board, a unit links to its card on the
 // map instead, and a spec to the page in its version.
 export function BookPane(props: BookPaneProps) {
   const { book, page, spec, go } = props;
@@ -82,7 +90,7 @@ function Held(props: BookPaneProps & { go: NonNullable<BookPaneProps["go"]> }) {
 // Pane is the pane once where it opens is settled: placed is its route in
 // the Books view, for a pane that keeps where it is itself; held, for one
 // whose place is held outside it (Held).
-function Pane({ project, affectedOnly, details, part, onItem, placed, held }: BookPaneProps & { placed?: string; held?: boolean }) {
+function Pane({ project, affectedOnly, details, part, specPanel, edit, onItem, placed, held }: BookPaneProps & { placed?: string; held?: boolean }) {
   // The status page's Board opens a unit on its own map, not in the dialog.
   const board = !!useEmbed() && !placed && !held;
   const q = useBooks(project);
@@ -104,7 +112,7 @@ function Pane({ project, affectedOnly, details, part, onItem, placed, held }: Bo
   }
   return (
     <>
-      <TreeView key={project} project={project} view={q.data} details={details} affectedOnly={affectedOnly} part={part}
+      <TreeView key={project} project={project} view={q.data} details={details} affectedOnly={affectedOnly} part={part} specPanel={specPanel} edit={edit}
         onItem={onItem ?? (held || board ? undefined : setItem)} split={held ? "book-tab" : details ? "book-details" : "book-pane"}
         bar={placed && <Anchor component={Link} to={placed} size="xs" ml="auto">Open in Books</Anchor>} />
       {details && !board && !held && !onItem && item && <ItemDialog project={project} view={q.data} item={item} onClose={() => setItem(undefined)} />}

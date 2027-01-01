@@ -119,6 +119,29 @@ func TestAttention(t *testing.T) {
 	}
 }
 
+// A recovery held on its manager says where and why, and that Restart moves
+// it, rather than a bare "recovering".
+func TestAttentionHeldRecovery(t *testing.T) {
+	st := jam.NewMemStore()
+	if err := st.CreateProject("acme"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.PutInstance(jam.Instance{ActorID: "s-held", Project: "acme", Role: "dev", Phase: jam.PhaseRecovering, Manager: "m1",
+		Recovery: &jam.Recovery{InPlace: true, Held: "m1 is not in role dev's placement"}}); err != nil {
+		t.Fatal(err)
+	}
+	want := "s-held: recovery held on m1 (m1 is not in role dev's placement); Restart moves it and drops its state"
+	for _, it := range attention(st, newImage{}) {
+		if it.Subject == "s-held" {
+			if it.Kind != attnBroken || it.Why != want {
+				t.Fatalf("item = %+v; want broken, why %q", it, want)
+			}
+			return
+		}
+	}
+	t.Fatal("no item for the held session")
+}
+
 func TestBadgeOf(t *testing.T) {
 	if b := badgeOf(nil); b.N != 0 {
 		t.Errorf("no items: %+v", b)

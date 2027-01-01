@@ -298,7 +298,7 @@ func priorityRank(p int) int {
 func (p unitsPass) unblocked(s jam.UnitState) bool {
 	for _, id := range s.Blockers {
 		b, ok := p.units.Unit(id)
-		if !ok || !jam.BlockerSatisfied(b, false) {
+		if !ok || !jam.BlockerSatisfied(b) {
 			return false
 		}
 	}
@@ -342,7 +342,7 @@ func (p unitsPass) busyUnits(live map[ident.ID]jam.Instance) map[ident.ID]bool {
 		case inst.UnitID != "":
 			busy[inst.UnitID] = true
 		case inst.Unit != "":
-			if s, ok := p.units.UnitByKey(inst.Unit); ok {
+			if s, ok := p.units.UnitByKey([]ident.ID{p.cfg.ProjectID}, inst.Unit); ok {
 				busy[s.ID] = true
 			}
 		}
@@ -363,7 +363,7 @@ func (p unitsPass) sweep(ctx context.Context, live map[ident.ID]jam.Instance) {
 		}
 		if w, ok := s.CurrentWorker(); ok {
 			if _, ok := live[w.Session]; !ok {
-				evs = append(evs, jam.NewUnitEvent(jam.UnitSourceJam, now, jam.WorkerStoppedData{Session: w.Session, Reason: jam.ReleaseLost}))
+				evs = append(evs, jam.NewUnitEvent(jam.UnitSourceJam, now, jam.WorkerStoppedData{Session: w.Session, Reason: jam.ReleaseLost, Stint: jam.WorkerStint(s, w.Session)}))
 			}
 		}
 		if len(evs) == 0 {

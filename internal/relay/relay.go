@@ -6,7 +6,7 @@
 // (idempotently). This package is the pure engine + its contract: it imports
 // ONLY internal/intercom + stdlib and is proven hermetically against fakes. The
 // concrete Surface implementations live with their Services (Discord in
-// cmd/jam, push in internal/jam/push, notify in internal/jam/notify); the
+// cmd/jam, push in internal/jam/push); the
 // Jam-backed Directory and the wiring live in cmd/jam.
 package relay
 
@@ -22,7 +22,7 @@ import (
 // Delivery is one External-bound message already resolved to a concrete
 // Service surface.
 type Delivery struct {
-	Service      string // "discord" | "push" | "notify" — the owning Service
+	Service      string // "discord" | "push" — the owning Service
 	Address      string // the surface to post onto (a Discord channel id)
 	BodyPrefix   string // literal string prepended to m.Body at delivery ("" = none); Surfaces sets it, Deliver renders it
 	SenderName   string // the From actor's display identity (Discord webhook username override)

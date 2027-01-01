@@ -8,6 +8,7 @@ import { useBoot } from "../../BootContext";
 import { useWork, WorkItemPane } from "../../panes/WorkItemPane";
 import { inScope } from "../../scope/scope";
 import { useScope } from "../../scope/useScope";
+import { OPEN_SPEC } from "../edit";
 import { workTabPath } from "./api";
 import { WorkTree } from "./WorkTree";
 import "../../panes/look.css";
@@ -16,9 +17,6 @@ import "./tree.css";
 // The book pane draws pages with unified and its plugins: a chunk of its
 // own, loaded when a unit opens.
 const BookPane = lazy(() => import("../../panes/BookPane").then((m) => ({ default: m.BookPane })));
-
-// OPEN_SPEC are a spec's states while the books pane draws its version.
-export const OPEN_SPEC = new Set(["draft", "proposed", "approved", "building"]);
 
 // HIDE_BOOKS is where the browser keeps the books pane's Hide.
 const HIDE_BOOKS = "jam-hide:work-books";
@@ -43,13 +41,13 @@ export function useTreeProjects(): string[] | undefined {
   return scoping ? undefined : boot.projects.filter((p) => inScope(scope, p));
 }
 
-// WorkTab is the Work tab (/app/user/work, /app/user/work/<key>;
-// the architecture book's stage page, "Narrow screens"): the work tree of the member's projects in
-// scope, the work item pane of the unit the route names, and the books pane
-// of its project. Under (max-width: 900px) the unit alone shows, as the
-// tabs Item and Books, the drawer holding the tree (the architecture book's
-// stage page, Narrow screens); opening a unit shows Item, and a page from
-// its list of changes shows Books.
+// WorkTab is the Work tab (/app/user/work, /app/user/work/<key>; the
+// architecture book's stage page, "Narrow screens"): the work tree of the
+// member's projects in scope, the work item pane of the unit the route names,
+// and the books pane of its project. Under (max-width: 900px) the unit alone
+// shows, as the tabs Item and Books, the drawer holding the tree (the
+// architecture book's stage page, Narrow screens); opening a unit shows Item,
+// and a page from its list of changes shows Books.
 export default function WorkTab() {
   const { key = "" } = useParams();
   const { search } = useLocation();
@@ -125,17 +123,17 @@ export default function WorkTab() {
 // Frame is the tab's box: the page under the title bar, in the panes' look.
 function Frame({ narrow, children }: { narrow?: boolean; children: ReactNode }) {
   return (
-    <div className={narrow ? "jam-look jam-pane work-tab narrow" : "jam-look jam-pane work-tab"} data-mantine-color-scheme="dark"
+    <div className={narrow ? "jam-look jam-pane work-tab narrow" : "jam-look jam-pane work-tab"}
       style={{ height: "calc(100dvh - var(--app-shell-header-height, 0px) - 2 * var(--app-shell-padding, 0px))" }}>
       {children}
     </div>
   );
 }
 
-// BooksSide is the books pane (the architecture book's stage page, "The books part"): a
-// BookPane of the unit's project, in its spec's version while the spec is
-// open, at page when the item's list of changes picked one. Affected pages
-// only, on at first, limits its table of contents to the pages the spec
+// BooksSide is the books pane (the architecture book's stage page, "The books
+// part"): a BookPane of the unit's project, in its spec's version while the
+// spec is open, at page when the item's list of changes picked one. Affected
+// pages only, on at first, limits its table of contents to the pages the spec
 // changes, or with no open spec to the pages the unit names; the route keeps
 // ?books=all while it's off. pick counts the pages picked, so each pick
 // starts the pane at page. Hide (hide) folds it away, which the browser

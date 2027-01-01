@@ -22,6 +22,7 @@ vi.mock("../work/parts", () => ({
   BooksPart: ({ param }: { param: string }) => <div>Books · {param}</div>,
   LogPart: ({ param }: { param: string }) => <div>Log · {param}</div>,
   WorkDetailsPart: ({ param }: { param: string }) => <div>Details · {param}</div>,
+  WorkSpecPart: ({ param }: { param: string }) => <div>Spec · {param}</div>,
 }));
 vi.mock("../boards/BoardEditor", () => ({ default: ({ id }: { id: string }) => <div>Editor · {id}</div> }));
 

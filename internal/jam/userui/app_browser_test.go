@@ -607,6 +607,78 @@ func TestBrowserAppThinkingEarlierKeepsPlace(t *testing.T) {
 	}
 }
 
+// More tabs on Thinking than a viewer's feeds allow (maxThinkingStreams),
+// over HTTP/1.1, as httptest serves: the extra tabs say so at once, and
+// every tab still answers. The browser allows 6 HTTP/1.1 connections per
+// origin, shared by its tabs, so the tabs share one live stream: a stream
+// per tab, beside the feeds, held them all and every request waited.
+func TestBrowserAppThinkingTabsOverCap(t *testing.T) {
+	if !uiassets.AppBuilt() {
+		t.Skip("the Jam app bundle isn't built (just app)")
+	}
+	ctx := browserCtx(t)
+	e, p, personal, store, _ := thinkEnv(t)
+	for s := uint64(1); s <= 20; s++ {
+		ev := sessionevents.Event{ActorID: personal.ActorID, StreamID: strings.Repeat("c", 32), Seq: s, Turn: 1, Kind: sessionevents.KindEvent, ObservedAt: time.Now(), ReceivedAt: time.Now(),
+			Raw: assistantBlock(map[string]any{"type": "text", "text": fmt.Sprintf("event %d", s)}), Index: sessionevents.Index{Type: "assistant"}}
+		if err := store.Append(ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	changes := newTestChanges(t)
+	api := Handler(e.Deps, nil, WithSignals(changes.bus))
+	srv := httptest.NewServer(withPWA(func(w http.ResponseWriter, r *http.Request) {
+		api.ServeHTTP(w, asPrincipal(r, p, false))
+	}))
+	// The open streams would hold srv.Close until they time out.
+	t.Cleanup(func() { srv.CloseClientConnections(); srv.Close() })
+
+	poll := func(js string) step {
+		return chromedp.Poll[chromedp.Void](js, chromedp.WithPollingTimeout(5*time.Second))
+	}
+	const refused = `(document.querySelector('.te-gone')||{}).textContent === 'Too many Thinking views open — close one, or reload'`
+	const rails = `performance.getEntriesByType('resource').filter(function(e){ return e.name.indexOf('/api/rail') >= 0; }).length`
+	tabs := []context.Context{ctx}
+	for range maxThinkingStreams + 1 {
+		tab, cancel := chromedp.NewContext(ctx)
+		t.Cleanup(cancel)
+		tabs = append(tabs, tab)
+	}
+	for i, tab := range tabs {
+		if err := chromedp.Do(tab, chromedp.Navigate(srv.URL+"/app/user/c/"+e.homeOf(t, personal)+"?tab=thinking"),
+			poll(`!!document.querySelector('[role="log"][aria-label="Session events"]')`)); err != nil {
+			t.Fatalf("tab %d: %v", i, err)
+		}
+	}
+	// The feeds held are the first tabs'; the rest are refused after one
+	// quick retry (0.5 s), well inside the backoff (2 s, then 5 s, then 15 s).
+	for i, tab := range tabs {
+		want := thinkingListJS + `.textContent.includes('event 20')`
+		if i >= maxThinkingStreams {
+			want = refused
+		}
+		if err := chromedp.Do(tab, poll(want)); err != nil {
+			t.Fatalf("tab %d: %v", i, err)
+		}
+	}
+	// Every tab answers: a request goes through, and a change reaches it.
+	seen := make([]int, len(tabs))
+	for i, tab := range tabs {
+		var ok bool
+		if err := chromedp.Do(tab,
+			into(&ok, chromedp.Evaluate[bool](`fetch('/app/user/api/rail').then(function(r){ return r.ok; })`, chromedp.EvalAwaitPromise)),
+			into(&seen[i], chromedp.Evaluate[int](rails))); err != nil || !ok {
+			t.Fatalf("tab %d: a request: ok %v, %v", i, ok, err)
+		}
+	}
+	changes.fire()
+	for i, tab := range tabs {
+		if err := chromedp.Do(tab, poll(fmt.Sprintf(`%s > %d`, rails, seen[i]))); err != nil {
+			t.Fatalf("tab %d: no refetch after a change: %v", i, err)
+		}
+	}
+}
+
 // The app frames a preview's View here from the frame route, under a CSP
 // whose frame-src is the preview origin: the frame loads (status clears), a
 // forged message from the page itself changes nothing, and a real

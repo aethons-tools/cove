@@ -358,29 +358,26 @@ func TestProjectUnitIsPure(t *testing.T) {
 	}
 }
 
-// A blocker is satisfied when done, or canceled where a canceled issue is
-// closed (GitHub); one gone as deleted or unreadable never is, and one gone
-// out of scope is judged by its status.
+// A blocker is satisfied only when done; one gone as deleted or
+// unreadable never is, and one gone out of scope is judged by its status.
 func TestBlockerSatisfied(t *testing.T) {
 	cases := []struct {
-		status            UnitStatus
-		gone              GoneReason
-		canceledSatisfies bool
-		want              bool
+		status UnitStatus
+		gone   GoneReason
+		want   bool
 	}{
-		{UnitDone, "", false, true},
-		{UnitInReview, "", false, false},
-		{UnitCanceled, "", false, false},
-		{UnitCanceled, "", true, true},
-		{UnitDone, GoneDeleted, false, false},
-		{UnitDone, GoneUnreadable, true, false},
-		{UnitDone, GoneOutOfScope, false, true},
-		{UnitReady, GoneOutOfScope, false, false},
-		{UnitUnmapped, "", true, false},
+		{UnitDone, "", true},
+		{UnitInReview, "", false},
+		{UnitCanceled, "", false},
+		{UnitDone, GoneDeleted, false},
+		{UnitDone, GoneUnreadable, false},
+		{UnitDone, GoneOutOfScope, true},
+		{UnitReady, GoneOutOfScope, false},
+		{UnitUnmapped, "", false},
 	}
 	for _, c := range cases {
-		if got := BlockerSatisfied(UnitState{Status: c.status, Gone: c.gone}, c.canceledSatisfies); got != c.want {
-			t.Errorf("BlockerSatisfied(%s, gone %q, canceled satisfies %v) = %v, want %v", c.status, c.gone, c.canceledSatisfies, got, c.want)
+		if got := BlockerSatisfied(UnitState{Status: c.status, Gone: c.gone}); got != c.want {
+			t.Errorf("BlockerSatisfied(%s, gone %q) = %v, want %v", c.status, c.gone, got, c.want)
 		}
 	}
 }
@@ -396,6 +393,9 @@ func TestNewUnitEventIDs(t *testing.T) {
 		{ClaimReleasedData{Session: "ses_a"}, KindClaimReleased, "release:ses_a"},
 		{WorkerStartedData{Session: "ses_a"}, KindWorkerStarted, "start:ses_a"},
 		{WorkerStoppedData{Session: "ses_a"}, KindWorkerStopped, "stop:ses_a"},
+		{WorkerStartedData{Session: "ses_a", Stint: 1}, KindWorkerStarted, "start:ses_a"},
+		{WorkerStartedData{Session: "ses_a", Stint: 3}, KindWorkerStarted, "start:ses_a#3"},
+		{WorkerStoppedData{Session: "ses_a", Stint: 3}, KindWorkerStopped, "stop:ses_a#3"},
 		{UnitBlockedData{Session: "ses_a"}, KindUnitBlocked, "block:ses_a"},
 		{PushStartedData{Push: 7}, KindPushStarted, "push:7"},
 		{PushFailedData{Push: 7}, KindPushFailed, "push-failed:7"},

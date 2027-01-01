@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/aethons-tools/cove/internal/books"
@@ -15,8 +16,8 @@ import (
 )
 
 // The Work tab's tree, GET api/work, and its saved grouping and sorting,
-// GET and PUT api/prefs/work-tree (the architecture book's member tabs
-// page, The work tree).
+// GET and PUT api/prefs/work-tree (the architecture book's stage page,
+// The work tree).
 
 // The tree's saved grouping and sorting; the first of each is the default.
 var (
@@ -168,8 +169,8 @@ func (h *handler) specStates(ctx context.Context, units []jam.UnitState) map[ide
 // tickets and what it waits on, as boardStatuses classifies its project's
 // board: with closed, its board's every done ticket too. A canceled unit,
 // one its board doesn't list, and every unit of a project with no board or
-// whose board or books can't be read (logged) have none, so the tree still
-// shows.
+// whose board or books can't be read (logged, at most once per
+// boardWarnEvery for each project) have none, so the tree still shows.
 func (h *handler) mapStatuses(ctx context.Context, units []jam.UnitState, closed bool) map[ident.ID]ticketPlace {
 	out := map[ident.ID]ticketPlace{}
 	if h.d.Status == nil {
@@ -196,10 +197,14 @@ func (h *handler) mapStatuses(ctx context.Context, units []jam.UnitState, closed
 			continue
 		}
 		places, err := h.boardStatuses(ctx, proj, doneSince, now)
-		if err != nil {
-			if !errors.Is(err, ErrNoBoard) {
+		if err != nil && !errors.Is(err, ErrNoBoard) {
+			if h.boardWarns.due(project, now) {
 				h.lg.Warn("work tree: status view failed", "project", proj.Name, "err", err)
 			}
+			continue
+		}
+		h.boardWarns.ok(project)
+		if err != nil {
 			continue
 		}
 		for key, pl := range places {
@@ -209,6 +214,39 @@ func (h *handler) mapStatuses(ctx context.Context, units []jam.UnitState, closed
 		}
 	}
 	return out
+}
+
+// boardWarnEvery is how often mapStatuses logs that one project's board or
+// books still can't be read: the tree is polled by every open client.
+const boardWarnEvery = 15 * time.Minute
+
+// warnLimiter rate-limits a warning per project: due reports true at most
+// once per boardWarnEvery for a project, and at once again after ok.
+// Its zero value is ready to use; it is safe for concurrent use.
+type warnLimiter struct {
+	mu   sync.Mutex
+	last map[ident.ID]time.Time // when each failing project last warned
+}
+
+// due reports whether project's warning is due at now, and if so records it.
+func (l *warnLimiter) due(project ident.ID, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if at, ok := l.last[project]; ok && now.Sub(at) < boardWarnEvery {
+		return false
+	}
+	if l.last == nil {
+		l.last = map[ident.ID]time.Time{}
+	}
+	l.last[project] = now
+	return true
+}
+
+// ok forgets project's failure: its next one warns at once.
+func (l *warnLimiter) ok(project ident.ID) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.last, project)
 }
 
 // apiWorkTreePrefs is GET api/prefs/work-tree: the viewer's saved grouping

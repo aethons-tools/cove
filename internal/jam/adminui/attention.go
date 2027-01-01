@@ -69,7 +69,13 @@ func attention(store jam.Store, img jam.ImageResolver) []attnItem {
 		inst, _ := store.GetInstance(c.ID)
 		var broken, stale []string
 		switch jam.Phase(c.Phase) {
-		case jam.PhaseLost, jam.PhaseTerminating, jam.PhaseRecovering:
+		case jam.PhaseRecovering:
+			if inst.Recovery != nil && inst.Recovery.Held != "" {
+				broken = append(broken, "recovery held on "+inst.Manager+" ("+inst.Recovery.Held+"); Restart moves it and drops its state")
+				break
+			}
+			broken = append(broken, c.Phase)
+		case jam.PhaseLost, jam.PhaseTerminating:
 			broken = append(broken, c.Phase)
 		}
 		if inst.EgressFailures > 0 {

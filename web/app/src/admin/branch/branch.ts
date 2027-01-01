@@ -34,8 +34,8 @@ export function setBranch(name: string): void {
   notify();
 }
 
-// adoptBranchFromLink opens the branch a link names (?branch=<name>, as the
-// VS Code extension's Open in Console sends) and drops it from the URL.
+// adoptBranchFromLink opens the branch a link names (?branch=<name>) and
+// drops it from the URL.
 export function adoptBranchFromLink(loc: Location = window.location, history: History = window.history): void {
   const u = new URL(loc.href);
   const name = u.searchParams.get("branch");

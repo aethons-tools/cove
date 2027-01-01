@@ -5,7 +5,7 @@ import { http, HttpResponse } from "msw";
 import { server } from "../../test/server";
 import { adminBoot, renderAdmin } from "../test/render";
 import { ADMIN } from "../paths";
-import { draftPage, draftView, kit } from "./fixtures";
+import { draftBuild, draftPage, draftView, kit } from "./fixtures";
 import type { DraftPage } from "../api/types";
 import { setBranch } from "../branch/branch";
 
@@ -14,6 +14,7 @@ const api = "/app/admin/api/kits/web/draft";
 const base = (p: DraftPage) => server.use(
   http.get("/app/admin/api/tree", () => HttpResponse.json({ nodes: [] })),
   http.get("/app/admin/api/kits/web", () => HttpResponse.json(kit({ draft: p.draft ? { base: p.draft.base } : null }))),
+  http.get(api + "/build", () => HttpResponse.json(draftBuild())),
   http.get(api, () => HttpResponse.json(p)),
 );
 const ok = (p: DraftPage, message: string) => HttpResponse.json({ page: p, message });

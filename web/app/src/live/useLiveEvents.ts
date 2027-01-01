@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type InvalidateQueryFilters } from "@tanstack/react-query";
 
 // useLiveEvents listens to /app/user/events, which carries only signals,
 // never content (spec §2), and refetches what each one names; each refetch
@@ -16,51 +16,117 @@ export const eventSourceLive: LiveSource = (on) => {
   return () => es.close();
 };
 
-let source: LiveSource = eventSourceLive;
-export function setLiveSource(s?: LiveSource): void { source = s ?? eventSourceLive; }
+// LIVE_KEY names the shared stream's lock and its channel.
+const LIVE_KEY = "jam-live-events";
+
+// sharedLive is one stream (open's) for all of the browser's tabs on this
+// origin: the subscriber holding the lock opens it and passes each event on
+// over a BroadcastChannel, where every other subscriber, in this tab or
+// another, hears it; when that one goes (its tab closed), the next takes the
+// lock and opens its own. Over HTTP/1.1 the browser allows 6 connections per
+// origin, shared by all its tabs: a stream per tab, beside the Thinking
+// feeds, held them all, and every other request waited.
+export function sharedLive(open: LiveSource, locks: Pick<LockManager, "request">, channel: (name: string) => BroadcastChannel): LiveSource {
+  return (on) => {
+    const bc = channel(LIVE_KEY);
+    bc.onmessage = (m: MessageEvent<{ event: string; data: string }>) => on(m.data.event, m.data.data);
+    const ac = new AbortController();
+    let close = () => {}, release = () => {};
+    const hold = () => {
+      if (ac.signal.aborted) return;
+      close = open((event, data) => { on(event, data); bc.postMessage({ event, data }); });
+      return new Promise<void>((r) => { release = r; });
+    };
+    locks.request(LIVE_KEY, { ifAvailable: true }, (lock) => {
+      if (lock) return hold();
+      if (ac.signal.aborted) return;
+      // Another subscriber holds the stream, and its first open has gone by
+      // unheard: this one hears an open of its own, so the stream's next
+      // (a reconnect, or the one it opens when the stream is handed to it)
+      // catches up.
+      on("open", "");
+      locks.request(LIVE_KEY, { signal: ac.signal }, hold).catch(() => {}); // given up while waiting
+    }).catch(() => {});
+    return () => { ac.abort(); close(); release(); bc.close(); };
+  };
+}
+
+// browserLive is the browser's stream, shared by its tabs where it has Web
+// Locks and BroadcastChannel, else the tab's own.
+export const browserLive: LiveSource = (on) =>
+  typeof navigator !== "undefined" && typeof navigator.locks?.request === "function" && typeof BroadcastChannel === "function"
+    ? sharedLive(eventSourceLive, navigator.locks, (n) => new BroadcastChannel(n))(on)
+    : eventSourceLive(on);
+
+let source: LiveSource = browserLive;
+export function setLiveSource(s?: LiveSource): void { source = s ?? browserLive; }
+
+// LIVE_GAP is the least time between two rounds of refetches a tab's
+// signals start: a busy jam sends `presence` up to 4 times a second (any
+// session's status change), and each round refetches every query it names,
+// in every tab. A signal inside the gap waits for its end, folded with the
+// others.
+export const LIVE_GAP = 1000;
+
+// A refetch round's queries, by name: "session" is every session query,
+// "status" those a status change can change.
+type Round = Set<string>;
+const ROUND: Record<string, InvalidateQueryFilters> = {
+  rail: { queryKey: ["rail"] },
+  conversation: { queryKey: ["conversation"] },
+  presence: { queryKey: ["presence"] },
+  session: { queryKey: ["session"] },
+  // A status change can't change Artifacts (it reads the whole channel).
+  sessionStatus: { queryKey: ["session"], predicate: (q) => q.queryKey[3] !== "artifacts" },
+  work: { queryKey: ["work"] },
+  status: { queryKey: ["status"] },
+  scope: { queryKey: ["scope"] },
+  books: { queryKey: ["books"] },
+};
+const CHANGED = ["rail", "conversation", "presence", "session", "work", "status", "scope"];
 
 export function useLiveEvents(): void {
   const client = useQueryClient();
   useEffect(() => {
-    if (source === eventSourceLive && typeof EventSource === "undefined") return;
-    const changed = () => {
-      void client.invalidateQueries({ queryKey: ["rail"] });
-      void client.invalidateQueries({ queryKey: ["conversation"] });
-      void client.invalidateQueries({ queryKey: ["presence"] });
-      void client.invalidateQueries({ queryKey: ["session"] });
-      void client.invalidateQueries({ queryKey: ["work"] });
-      void client.invalidateQueries({ queryKey: ["status"] });
-      void client.invalidateQueries({ queryKey: ["scope"] });
+    if (source === browserLive && typeof EventSource === "undefined") return;
+    let round: Round = new Set(), last = -Infinity;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // flush marks the round's queries stale; a hidden tab refetches none of
+    // them until it is shown again (the queries' refetch on focus).
+    const flush = () => {
+      timer = undefined;
+      last = Date.now();
+      const refetchType = document.visibilityState === "hidden" ? "none" : "active";
+      if (round.has("session")) round.delete("sessionStatus");
+      for (const name of round) void client.invalidateQueries({ ...ROUND[name], refetchType });
+      round = new Set();
     };
-    // The status view draws the project's map, which is in its books.
-    const books = () => {
-      void client.invalidateQueries({ queryKey: ["books"] });
-      void client.invalidateQueries({ queryKey: ["status"] });
+    const refetch = (...names: string[]) => {
+      for (const n of names) round.add(n);
+      const wait = last + LIVE_GAP - Date.now();
+      if (wait <= 0) flush();
+      else timer ??= setTimeout(flush, wait);
     };
     // Signals sent while the stream was down are lost, so each reconnect
     // (every open after the first) catches up.
     let opened = false;
-    return source((event, data) => {
+    const off = source((event, data) => {
       switch (event) {
-        case "changed": changed(); break;
+        case "changed": refetch(...CHANGED); break;
         case "open":
-          // changed has the status views already.
-          if (opened) { changed(); void client.invalidateQueries({ queryKey: ["books"] }); }
+          if (opened) refetch(...CHANGED, "books");
           opened = true;
           break;
         // The open board's editor listens for these.
         case "board": window.dispatchEvent(new CustomEvent("jam-board", { detail: data })); break;
-        // An import changed a project's books the viewer reads.
-        case "books": books(); break;
-        case "presence":
-          // A status change, or one to what a session's status card shows.
-          void client.invalidateQueries({ queryKey: ["rail"] });
-          void client.invalidateQueries({ queryKey: ["presence"] });
-          // A status change can't change Artifacts (it reads the whole channel).
-          void client.invalidateQueries({ queryKey: ["session"], predicate: (q) => q.queryKey[3] !== "artifacts" });
-          break;
+        // An import changed a project's books the viewer reads; the status
+        // view draws the project's map, which is in its books.
+        case "books": refetch("books", "status"); break;
+        // A status change, or one to what a session's status card shows.
+        case "presence": refetch("rail", "presence", "sessionStatus"); break;
       }
     });
+    return () => { off(); clearTimeout(timer); };
   }, [client]);
 }
 
@@ -69,7 +135,7 @@ export function useLiveEvents(): void {
 // to nothing. For a page outside the Inbox, such as the admin console.
 export function useLiveChanged(changed: () => void, enabled = true): void {
   useEffect(() => {
-    if (!enabled || (source === eventSourceLive && typeof EventSource === "undefined")) return;
+    if (!enabled || (source === browserLive && typeof EventSource === "undefined")) return;
     let opened = false;
     return source((event) => {
       if (event === "changed" || (event === "open" && opened)) changed();

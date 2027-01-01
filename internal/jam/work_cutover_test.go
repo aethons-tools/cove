@@ -120,26 +120,13 @@ func TestPlanCutover(t *testing.T) {
 	}
 }
 
-// The plan refuses a cutover whose last resync would fail, one whose key
-// prefix another project's units have, and a tracker on a project whose
-// units are Jam's own: a cutover is final.
+// The plan refuses a cutover whose key prefix another project's units
+// have, and a tracker on a project whose units are Jam's own: a cutover is
+// final.
 func TestPlanCutoverRefusals(t *testing.T) {
 	st := cutoverStore(t)
-	p, _ := st.GetProject("donuts")
-	ready := func(conn ident.ID) error {
-		if conn != p.Requisitioner.Connection {
-			t.Errorf("checked connection %s", conn)
-		}
-		return errors.New("a rate limit is in force until 2026-12-28T10:00:00Z")
-	}
-	plan := planEnv(t, st, cutoverFiles(donJam), ConfigEnv{CutoverReady: ready})
-	want := "projects/donuts/project.yml: cutover: the last resync of linear DON would fail: a rate limit is in force until 2026-12-28T10:00:00Z"
-	if !slices.Contains(plan.Refusals, want) {
-		t.Errorf("refusals %v, want %q", plan.Refusals, want)
-	}
-
-	plan = planEnv(t, st, cutoverFiles(donJam), ConfigEnv{UnitKeyProjects: func(string) []string { return []string{"other"} }})
-	want = "projects/donuts/project.yml: work.key-prefix: project other's units have keys DON-<n>"
+	plan := planEnv(t, st, cutoverFiles(donJam), ConfigEnv{UnitKeyProjects: func(string) []string { return []string{"other"} }})
+	want := "projects/donuts/project.yml: work.key-prefix: project other's units have keys DON-<n>"
 	if !slices.Contains(plan.Refusals, want) {
 		t.Errorf("refusals %v, want %q", plan.Refusals, want)
 	}
@@ -444,32 +431,5 @@ func TestCheckWorkWrite(t *testing.T) {
 	back.Requisitioner = &ProjectRequisitioner{Role: "jam-go", MaxConcurrent: 1, Connection: "con_x", Linear: &LinearBlock{Team: "DON"}}
 	if err := CheckWorkWrite(noPrefix, back, ownUnits); err == nil || !strings.Contains(err.Error(), "a cutover is final") {
 		t.Errorf("a tracker after the prefix went = %v", err)
-	}
-}
-
-// readyAfter is a CutoverReady that fails once the runner has run: the
-// steps' reads met a rate limit.
-type readyAfter struct{ r *fakeCutovers }
-
-func (a readyAfter) ready(ident.ID) error {
-	if len(a.r.calls) > 0 {
-		return errors.New("a rate limit is in force")
-	}
-	return nil
-}
-
-// A rate limit the steps meet doesn't refuse the write after them: the
-// re-plan doesn't check readiness.
-func TestApplyCutoverRateLimitedDuringTheSteps(t *testing.T) {
-	st := cutoverStore(t)
-	runner := &fakeCutovers{st: st}
-	env := allCreds
-	env.Cutover, env.CutoverReady = runner, readyAfter{runner}.ready
-	res, err := ApplyConfigTree(context.Background(), st, nil, treeOf(t, cutoverFiles(donJam)), env, dirOpts(), nil, "local")
-	if err != nil || !res.Applied {
-		t.Fatalf("apply = %+v, %v", res, err)
-	}
-	if p, _ := st.GetProject("donuts"); namesTracker(p) {
-		t.Fatalf("still on its tracker: %+v", p.Requisitioner)
 	}
 }

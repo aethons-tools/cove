@@ -9,7 +9,7 @@ import { sessionPath } from "../paths";
 import "../rail/rail.css";
 
 // Session info is Comms' panel under the conversation (the architecture
-// book's The member tabs, pl5s): the status card of each session in it that
+// book's stage page, Session status): the status card of each session in it that
 // the viewer may see, that is, the rail's Agents cards whose session is a
 // member of the channel. A card links to the session view.
 

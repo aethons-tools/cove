@@ -12,7 +12,7 @@ const head: SessionHead = {
   state: { label: "pair", text: "is idle", tool: "", class: "idle" }, since: "4m", openAsks: 0,
   cost: "", turnCost: "", tokens: "", context: "", contextTip: "", uptime: "1h", mission: "", ssh: "",
   canRelease: true, canRestart: false, canEnd: false, canUpgrade: false, ops: true,
-  canInterrupt: false, canCompact: true, canClear: true, restartLabel: "Restart", upgradeState: "", imageStale: false, channel: "chn_home", card: card(),
+  canInterrupt: false, canCompact: true, canClear: true, restartLabel: "Restart", restartWarning: "", upgradeState: "", imageStale: false, channel: "chn_home", card: card(),
 };
 
 const row = (over: Partial<ActivityRow>): ActivityRow => ({
@@ -91,12 +91,14 @@ describe("the session view", () => {
     const order = [...list.querySelectorAll("[data-activity]")].map((n) => n.getAttribute("data-activity"));
     expect(order).toEqual(["m1", "turn:s1:1", "m2", "m3", "turn:s1:2"]);
     expect(folds[0]).toHaveAttribute("aria-expanded", "false");
+    expect(folds[0]!.querySelector("svg.tabler-icon-chevron-right")).toBeInTheDocument();
     expect(screen.queryByText("I should greet back")).toBeNull();
     expect(seen.thinking).toEqual([]);
     await user.click(folds[0]!);
     expect(await within(list).findByText("I should greet back")).toBeInTheDocument();
     expect(seen.thinking).toEqual(["?stream=s1&after=0&before=3"]);
     expect(folds[0]).toHaveAttribute("aria-expanded", "true");
+    expect(folds[0]!.querySelector("svg.tabler-icon-chevron-down")).toBeInTheDocument();
   });
 
   it("sends a dm to the session from its composer", async () => {
