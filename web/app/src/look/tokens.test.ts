@@ -78,22 +78,26 @@ describe("tokens.css", () => {
 // magenta palette (jam.ts), and this test, which pins token values.
 const holders = (path: string) => ["./tokens.css", "./jam.ts", "./tokens.test.ts"].includes(path);
 
-// PULL_REQUESTS are the pull request numbers the mock data's prose names,
-// which read as digit-only hex colors.
-const PULL_REQUESTS: Record<string, string[]> = { "../shots/mocks.ts": ["#212", "#218", "#231", "#318"] };
+// PULL_REQUESTS are the pull request numbers the mock data's prose and the
+// tests name, which read as digit-only hex colors.
+const PULL_REQUESTS: Record<string, string[]> = {
+  "../shots/mocks.ts": ["#212", "#218", "#231", "#318"],
+  "../session/SessionView.test.tsx": ["#472"],
+  "../work/WorkPage.test.tsx": ["#741", "#745"],
+};
 
 // hexColors is the hex colors in a file's text: # and 3, 4, 6, or 8 hex
 // digits, not after a word, a path, or an entity (vscode#343489, &#039;).
 // In CSS, only declarations count, outside url(): not an id selector or a
-// fragment. A test may name a pull request (#741), so digits alone count
-// there only at 6 or 8.
+// fragment. A pull request a file names (#741) is exempt only through
+// PULL_REQUESTS.
 function hexColors(path: string, text: string): string[] {
   const scanned = path.endsWith(".css")
     ? [...text.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/\{([^{}]*)\}/g)].map((m) => m[1]!.replace(/url\([^)]*\)/g, "")).join("\n")
     : text;
   const found = [...scanned.matchAll(/(?<![\w&/#-])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w-])/gi)].map((m) => m[0]);
   const prose = PULL_REQUESTS[path] ?? [];
-  return found.filter((h) => !prose.includes(h) && !(/\.test\.tsx?$/.test(path) && /^#\d{3,4}$/.test(h)));
+  return found.filter((h) => !prose.includes(h));
 }
 
 describe("the app's colors", () => {
@@ -103,7 +107,7 @@ describe("the app's colors", () => {
     expect(hexColors("a.ts", 'const c = "#fff", d = "#2f9e44", e = "#000000", f = "#333", g = `1px solid #999`;'))
       .toEqual(["#fff", "#2f9e44", "#000000", "#333", "#999"]);
     expect(hexColors("a.ts", 'url: "x/pull/218#review", vscode#343489, &#039;')).toEqual([]);
-    expect(hexColors("a.test.tsx", 'name: "#741", color: "#333333"')).toEqual(["#333333"]);
+    expect(hexColors("a.test.tsx", 'name: "#741", bg: "#212", color: "#333333"')).toEqual(["#741", "#212", "#333333"]);
     expect(hexColors("../shots/mocks.ts", 'text: "Merge PR #212?", color: "#333"')).toEqual(["#333"]);
   });
 
