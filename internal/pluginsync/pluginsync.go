@@ -164,6 +164,9 @@ func syncTrees(seedPlugins, dataPlugins string) error {
 		rel, _ := filepath.Rel(seedPlugins, p)
 		units = append(units, rel)
 	}
+	if err := removeStaleTemps(dataPlugins); err != nil {
+		return err
+	}
 	for _, rel := range units {
 		dst := filepath.Join(dataPlugins, rel)
 		if err := ensureDir(dataPlugins, filepath.Dir(dst)); err != nil {
@@ -192,6 +195,66 @@ func syncTrees(seedPlugins, dataPlugins string) error {
 		}
 	}
 	return nil
+}
+
+// removeStaleTemps removes the temp dirs a crashed replaceTree left beside
+// any cache version or marketplace clone in dataPlugins, also beside those
+// the image no longer ships, which replaceTree never visits. It descends
+// only through real directories, never a symlink, so it removes nothing
+// outside the volume.
+func removeStaleTemps(dataPlugins string) error {
+	if !isRealDir(dataPlugins) {
+		return nil
+	}
+	var parents []string // the dirs holding versions and clones
+	markets, err := realSubdirs(filepath.Join(dataPlugins, "cache"))
+	if err != nil {
+		return err
+	}
+	for _, m := range markets {
+		plugins, err := realSubdirs(m)
+		if err != nil {
+			return err
+		}
+		parents = append(parents, plugins...)
+	}
+	if isRealDir(filepath.Join(dataPlugins, "marketplaces")) {
+		parents = append(parents, filepath.Join(dataPlugins, "marketplaces"))
+	}
+	for _, dir := range parents {
+		entries, err := realSubdirs(dir)
+		if err != nil {
+			return err
+		}
+		for _, p := range entries {
+			if ok, _ := filepath.Match(".*.tmp[0-9]*", filepath.Base(p)); !ok {
+				continue
+			}
+			if err := os.RemoveAll(p); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// realSubdirs is the paths of dir's entries that are real directories, not
+// symlinks; none when dir isn't a real directory.
+func realSubdirs(dir string) ([]string, error) {
+	if !isRealDir(dir) {
+		return nil, nil
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, e := range entries {
+		if e.IsDir() { // DirEntry doesn't follow symlinks
+			out = append(out, filepath.Join(dir, e.Name()))
+		}
+	}
+	return out, nil
 }
 
 // replaceTree puts a copy of src at dst, replacing whatever dst holds, all or

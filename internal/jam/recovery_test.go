@@ -497,14 +497,17 @@ func TestRestartRefusesEndingSessions(t *testing.T) {
 }
 
 // A recovering session whose manager goes away is ended, not re-raised
-// elsewhere with empty state.
+// elsewhere with empty state; its ticket names the removed manager, also when
+// the recovery was held there.
 func TestRecoveringOnARemovedManagerGivesUp(t *testing.T) {
 	s := &recoverySpy{}
 	sup, store, clk := supTestKit(t, s)
+	tb := &fakeTicketBlocker{}
+	sup.SetTicketBlocker(tb)
 	raiseWorker(t, sup)
 	sup.patchInstance("w1", func(i *Instance) {
 		i.Phase, i.Manager = PhaseRecovering, "m-gone"
-		i.Recovery = &Recovery{Since: *clk, Next: *clk}
+		i.Recovery = &Recovery{Since: *clk, Next: *clk, Held: "m-gone is not in role dev's placement"}
 	})
 	if err := sup.Reconcile(context.Background()); err != nil {
 		t.Fatal(err)
@@ -514,6 +517,9 @@ func TestRecoveringOnARemovedManagerGivesUp(t *testing.T) {
 	}
 	if len(s.raised) != 1 {
 		t.Fatalf("re-raised elsewhere: %v", s.raised)
+	}
+	if want := "AET-1:its manager m-gone was removed, its state with it"; len(tb.calls) != 1 || tb.calls[0] != want {
+		t.Fatalf("ticket blocked %q; want [%q]", tb.calls, want)
 	}
 }
 

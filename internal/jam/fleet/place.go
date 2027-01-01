@@ -54,8 +54,9 @@ func (r *Router) candidates(p jam.Placement) (names, skipped []string) {
 // rank orders names by strategy, ties keeping their order in names:
 // ordered keeps names as they are; spread puts the lowest share of capacity in
 // use first (a manager with no capacity set has none in use), then reorders the
-// managers with no capacity set among their own places, fewest studios first, so
-// each keeps its order against one with a capacity set; roomiest puts the most
+// managers with no capacity set among their own places, fewest studios first:
+// a manager with a capacity set and none in use keeps its place, and those with
+// no capacity set can move past it; roomiest puts the most
 // free memory first, a manager with no memory report after those with one.
 // Load is the hub's last count of recorded studios, so raises placed at the
 // same moment can all rank the same manager first; its capacity check then

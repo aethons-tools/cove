@@ -140,7 +140,10 @@ func (s *Supervisor) recoverDue(ctx context.Context, inst Instance, now time.Tim
 		// long. A held one is ended too, not moved: an upgrade never moves a
 		// session off its state, and its ticket, marked blocked, says why.
 		why := "re-raise gave up"
-		if rec.Held != "" {
+		switch {
+		case recoverable(inst) && !s.recoverableHere(inst):
+			why = "its manager " + cmp.Or(inst.Manager, LocalManager) + " was removed, its state with it"
+		case rec.Held != "":
 			why = "held on its manager past the recovery age limit rather than moved: " + rec.Held
 		}
 		s.giveUpRecovery(ctx, inst, why)

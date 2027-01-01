@@ -685,6 +685,28 @@ func TestPRWatcherMergeMovesAnOwnUnitOnItsLastOpenPR(t *testing.T) {
 	}
 }
 
+// A move to done held back by an open PR is forgotten once a person closes
+// the unit.
+func TestPRWatcherForgetsAHeldMoveOfAClosedUnit(t *testing.T) {
+	k := newPRKit(t)
+	own := k.addOwnUnit(k.acme, k.log.ID, prURL)
+	k.reportPR(own, "https://github.com/acme/app/pull/6")
+	k.gh.AddPull(codehosttest.GHPull{Number: 6, Title: "Fix the other thing"})
+	k.gh.AddPull(codehosttest.GHPull{Number: 5, Title: "Fix the thing", Merged: true, MergedBy: codehosttest.GHUser{Login: "ann", ID: 7}})
+	k.tick()
+	if _, ok := k.w.heldDone[own]; !ok {
+		t.Fatal("no move to done held back while #6 is open")
+	}
+	closed := jam.NewUnitEvent(jam.UnitSourceJam, time.Now(), jam.StatusMovedData{Status: jam.UnitCanceled, From: jam.UnitInReview})
+	if _, err := k.units.Append(context.Background(), own, closed); err != nil {
+		t.Fatal(err)
+	}
+	k.tick()
+	if _, ok := k.w.heldDone[own]; ok {
+		t.Fatal("a closed unit's held move to done lingers")
+	}
+}
+
 // A unit of Jam's own moves to done when its last open PR closes without
 // merging after another merged, and not when none merged.
 func TestPRWatcherCloseMovesAnOwnUnitWithAMergedPR(t *testing.T) {

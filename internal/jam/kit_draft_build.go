@@ -95,7 +95,17 @@ type KitDraftBuild struct {
 	LogFrom    int64     `json:"log_from"`
 	LogEnd     int64     `json:"log_end"`
 	LogSkipped bool      `json:"log_skipped,omitempty"`
+	// Reused is, on StartOn's answer, the build it reused instead of
+	// starting one: DraftBuildReusedImage or DraftBuildReusedRunning; ""
+	// when it started one.
+	Reused string `json:"-"`
 }
+
+// How StartOn reused a build (KitDraftBuild.Reused).
+const (
+	DraftBuildReusedImage   = "image"   // a succeeded build whose image is still there
+	DraftBuildReusedRunning = "running" // a build of the same files already running
+)
 
 const kitDraftStageSuffix = "-stage"
 
@@ -420,7 +430,12 @@ func (b *KitDraftBuilds) StartOn(src DraftSource, name, ifMatch, by, manager str
 		b.mu.Lock()
 		defer b.mu.Unlock()
 		b.jobs[key] = j
-		return b.viewLocked(src.Store, j, 0), nil
+		v := b.viewLocked(src.Store, j, 0)
+		v.Reused = DraftBuildReusedImage
+		if j.state == DraftBuildRunning {
+			v.Reused = DraftBuildReusedRunning
+		}
+		return v, nil
 	}
 	if _, err := loadDraftFilesLocked(src.Store, &def, tree); err != nil {
 		return KitDraftBuild{}, err
@@ -433,7 +448,9 @@ func (b *KitDraftBuilds) StartOn(src DraftSource, name, ifMatch, by, manager str
 	if j := b.runningTagLocked(manager, tag); j != nil {
 		if j.tree == d.Tree && j.buildDigest == def.Ref.Digest {
 			b.jobs[key] = j
-			return b.viewLocked(src.Store, j, 0), nil
+			v := b.viewLocked(src.Store, j, 0)
+			v.Reused = DraftBuildReusedRunning
+			return v, nil
 		}
 		return KitDraftBuild{}, writeErr(http.StatusConflict, "a draft build of the same files with other parents (another branch) is running on %s; try again when it ends", manager)
 	}
