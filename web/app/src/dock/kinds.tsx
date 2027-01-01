@@ -137,7 +137,7 @@ export const KIND_DEFS: Record<TabKind, KindDef> = {
     useName: useConversationName,
     route: (p) => conversationPath(p),
     arrangement: [{ part: "conversation" }, ...SESSION_PARTS],
-    peek: (o) => (o.session ? ["conversation", "session-status"] : ["conversation"]),
+    peek: () => ["conversation"],
   },
   session: {
     icon: SessionIcon,

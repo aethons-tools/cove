@@ -259,46 +259,44 @@ describe("Inner", () => {
     expect(await screen.findByText("Every part is open")).toBeInTheDocument();
     first.unmount();
 
-    mount({ kind: "conversation", param: "chn_a", peek: true, session: true });
-    await waitFor(() => expect(api.getPanel("session-status")).toBeDefined());
-    expect(ids()).toEqual(["conversation", "session-status"]);
-    act(() => api.getPanel("session-status")!.api.close());
-    await new Promise((r) => setTimeout(r, 700));
-    expect(JSON.parse(localStorage.getItem(kindLayoutKey("conversation"))!).layout).toEqual({ grid: "kept" });
+    // With a session too, a conversation's peek shows the conversation
+    // alone: no session status.
+    const withSession = mount({ kind: "conversation", param: "chn_a", peek: true, session: true });
+    await waitFor(() => expect(api.getPanel("conversation")).toBeDefined());
+    expect(ids()).toEqual(["conversation"]);
+    withSession.unmount();
 
     // A work peek shows the item, with its log under it.
+    saveAt(kindLayoutKey("work"), { grid: "kept" } as never);
     mount({ kind: "work", param: "COV-1", peek: true });
     await waitFor(() => expect(api.getPanel("item")).toBeDefined());
     expect(ids()).toEqual(["item", "log"]);
     expect(api.getPanel("log")!.group).not.toBe(api.getPanel("item")!.group);
+    act(() => api.getPanel("log")!.api.close());
+    await new Promise((r) => setTimeout(r, 700));
+    expect(JSON.parse(localStorage.getItem(kindLayoutKey("conversation"))!).layout).toEqual({ grid: "kept" });
+    expect(JSON.parse(localStorage.getItem(kindLayoutKey("work"))!).layout).toEqual({ grid: "kept" });
   });
 
-  it("keeps a peek's arrangement for its thing, without the parts its peek doesn't show", async () => {
-    const first = mount({ kind: "conversation", param: "chn_a", peek: true, session: true });
-    await waitFor(() => expect(api.getPanel("session-status")).toBeDefined());
-    // Session status moves beside the conversation, which is saved for
-    // chn_a alone.
-    act(() => api.getPanel("session-status")!.api.moveTo({ group: api.getPanel("conversation")!.group, position: "right" }));
-    await waitFor(() => expect(floatAt("conversation:chn_a")?.layout).toBeDefined(), { timeout: 2000 });
-    expect(Object.keys(floatAt("conversation:chn_a")!.layout!.panels).sort()).toEqual(["conversation", "session-status"]);
-    expect(floatAt("conversation:chn_a")!.box).toBeUndefined();
+  it("keeps a peek's arrangement for its thing", async () => {
+    const first = mount({ kind: "work", param: "COV-1", peek: true });
+    await waitFor(() => expect(api.getPanel("log")).toBeDefined());
+    // The log moves beside the item, which is saved for COV-1 alone.
+    act(() => api.getPanel("log")!.api.moveTo({ group: api.getPanel("item")!.group, position: "right" }));
+    await waitFor(() => expect(floatAt("work:COV-1")?.layout).toBeDefined(), { timeout: 2000 });
+    expect(Object.keys(floatAt("work:COV-1")!.layout!.panels).sort()).toEqual(["item", "log"]);
+    expect(floatAt("work:COV-1")!.box).toBeUndefined();
     first.unmount();
 
-    const again = mount({ kind: "conversation", param: "chn_a", peek: true, session: true });
-    await waitFor(() => expect(api.getPanel("session-status")).toBeDefined());
-    expect(columns()).toEqual([["conversation"], ["session-status"]]);
+    const again = mount({ kind: "work", param: "COV-1", peek: true });
+    await waitFor(() => expect(api.getPanel("log")).toBeDefined());
+    expect(columns()).toEqual([["item"], ["log"]]);
     again.unmount();
 
-    // Without a session, the peek shows no session status.
-    const bare = mount({ kind: "conversation", param: "chn_a", peek: true });
-    await waitFor(() => expect(api.getPanel("conversation")).toBeDefined());
-    expect(ids()).toEqual(["conversation"]);
-    bare.unmount();
-
-    // Another conversation's peek has its own: the default.
-    mount({ kind: "conversation", param: "chn_b", peek: true, session: true });
-    await waitFor(() => expect(api.getPanel("session-status")).toBeDefined());
-    expect(columns()).toEqual([["conversation", "session-status"]]);
+    // Another item's peek has its own: the default.
+    mount({ kind: "work", param: "COV-2", peek: true });
+    await waitFor(() => expect(api.getPanel("log")).toBeDefined());
+    expect(columns()).toEqual([["item", "log"]]);
   });
 
   it("lays a peek out afresh on an unreadable saved value", async () => {
