@@ -117,18 +117,58 @@ func ServeConfigWithout(doc map[string]any, keys []string) map[string]any {
 	return out
 }
 
-// LayeredHostKeys are the host keys a serve reading docs in order doesn't
-// take from the first: those a later doc sets, and LaterFileHostKeys. The
-// rest, when the first doc sets them, are defaults the serve uses.
+// LayeredHostKeys are the dotted host-key paths a serve reading docs in order
+// doesn't take from the first: LaterFileHostKeys, and the leaf paths a later
+// doc sets under a host key. A path the later docs set to a non-map, or to a
+// map where the first doc has a non-map, is listed whole. The rest, when the
+// first doc sets them, are defaults the serve uses.
 func LayeredHostKeys(docs ...map[string]any) []string {
+	first := map[string]any{}
+	if len(docs) > 0 && docs[0] != nil {
+		first = docs[0]
+	}
 	later := MergeServeConfigs(docs[min(1, len(docs)):]...)
 	out := []string{}
 	for _, k := range ServeHostKeys {
-		if lookupPath(later, k) || slices.Contains(LaterFileHostKeys, k) {
+		lv, ok := valueAt(later, k)
+		switch {
+		case slices.Contains(LaterFileHostKeys, k):
 			out = append(out, k)
+		case ok:
+			fv, _ := valueAt(first, k)
+			out = appendLaterPaths(out, k, fv, lv)
 		}
 	}
 	return out
+}
+
+// appendLaterPaths appends the leaf paths under path that later sets, where
+// first is the first doc's value there: path itself unless both are maps.
+func appendLaterPaths(out []string, path string, first, later any) []string {
+	lm, lok := later.(map[string]any)
+	fm, fok := first.(map[string]any)
+	if !lok || (first != nil && !fok) || len(lm) == 0 {
+		return append(out, path)
+	}
+	for _, k := range slices.Sorted(maps.Keys(lm)) {
+		out = appendLaterPaths(out, path+"."+k, fm[k], lm[k])
+	}
+	return out
+}
+
+// valueAt is doc's value at the dotted path.
+func valueAt(doc map[string]any, path string) (any, bool) {
+	var cur any = doc
+	for _, p := range strings.Split(path, ".") {
+		m, ok := cur.(map[string]any)
+		if !ok {
+			return nil, false
+		}
+		if cur, ok = m[p]; !ok {
+			return nil, false
+		}
+	}
+	return cur, true
 }
 
 func deletePath(m map[string]any, parts []string) {
