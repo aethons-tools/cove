@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/sessionctx"
 )
@@ -13,6 +14,30 @@ import (
 type workAPI struct {
 	units           jam.UnitStore                // nil: the next key isn't known
 	unitKeyProjects func(prefix string) []string // ConfigEnv's UnitKeyProjects; nil: no units have keys
+	// live is the live Jam's store, whose project ids the units are keyed
+	// by: a branch's scratch store gives its projects ids of its own. nil:
+	// the handler's store is the live one.
+	live jam.Store
+}
+
+// WithLiveProjects names the live Jam's store to a branch's handlers, so a
+// project's Work page checks a write against the units Jam holds for it
+// (keyed by the live project's id), found by the project's name.
+func WithLiveProjects(live jam.Store) Option {
+	return func(o *options) { o.liveProjects = live }
+}
+
+// liveID is the id the units of project p (as the handler's store holds
+// it) are keyed by: the live project's of p's name, else p's own. A project
+// new or renamed on the branch has no live project of its name until the
+// branch merges, and no units.
+func (wk workAPI) liveID(p jam.Project) ident.ID {
+	if wk.live != nil {
+		if lp, ok := wk.live.GetProject(p.Name); ok && lp.Status != jam.StatusRemoved {
+			return lp.ID
+		}
+	}
+	return p.ID
 }
 
 // workOf fills out's work block from p: its key prefix and the key its next
@@ -37,7 +62,9 @@ func (wk workAPI) set(store jam.Store, project string, f ProjectWorkSave) error 
 		}
 		now := p
 		now.Work = jam.ProjectWork{KeyPrefix: prefix}
-		if err := jam.CheckWorkWrite(p, now, wk.units); err != nil {
+		was := p
+		was.ID = wk.liveID(p) // CheckWorkWrite counts the units of was.ID
+		if err := jam.CheckWorkWrite(was, now, wk.units); err != nil {
 			return workRefused(err)
 		}
 	}
