@@ -20,9 +20,8 @@ import (
 // (the architecture book's status-view.md).
 
 // StatusSource gives a project's board for the status view, and its own
-// team: while it has a requisitioner block, its tracker team key or
-// repository (the block's Team, Repo or Project), else its key-prefix. It
-// returns ErrNoBoard for a project with no units and no work block.
+// team: its key-prefix. It returns ErrNoBoard for a project with no units
+// and no work block.
 type StatusSource interface {
 	Board(ctx context.Context, projectID string) (status.BoardLister, string, error)
 }
