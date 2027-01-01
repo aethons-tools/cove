@@ -40,6 +40,7 @@ func TestAppPath(t *testing.T) {
 		"/app/admin/actors":                            "agents",
 		"/app/admin/intercom?q=hi+there":               "health/intercom?q=hi+there",
 		"/app/admin/health":                            "health",
+		"/app/admin/health/intercom?q=hi+there":        "health/intercom?q=hi+there",
 		"/app/admin/search?q=x":                        "search?q=x",
 		"/elsewhere":                                   "",
 		"/app/admin/../user":                           "",

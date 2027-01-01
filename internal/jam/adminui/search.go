@@ -31,7 +31,7 @@ type searchGroup struct {
 	Key, Name string
 	Hits      []searchHit
 	Count     int
-	MoreURL   string // where the rest are (squawks → Intercom)
+	MoreURL   string // where the rest are (squawks → the Channel log)
 }
 
 type searchData struct {
@@ -203,7 +203,8 @@ func search(ctx context.Context, store jam.Store, msgs SquawkReader, q string) s
 		}
 	}
 
-	squawks := searchGroup{Key: "squawks", Name: "Squawks", MoreURL: "/app/admin/intercom?q=" + url.QueryEscape(q)}
+	logURL := "/app/admin/health/intercom?q=" + url.QueryEscape(q) // the Channel log, filtered by q
+	squawks := searchGroup{Key: "squawks", Name: "Squawks", MoreURL: logURL}
 	if msgs != nil {
 		var found []Logged
 		for _, legacy := range []bool{false, true} {
@@ -221,7 +222,7 @@ func search(ctx context.Context, store jam.Store, msgs SquawkReader, q string) s
 			squawks.Hits = append(squawks.Hits, searchHit{
 				Title: sessionview.Clip(s.Body, 160),
 				Sub:   s.At.Format("Jan 2 15:04") + " · " + s.From + " → " + squawkWhere(s),
-				URL:   "/app/admin/intercom?q=" + url.QueryEscape(q),
+				URL:   logURL,
 			})
 		}
 	}
