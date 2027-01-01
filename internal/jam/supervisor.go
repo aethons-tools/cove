@@ -207,6 +207,15 @@ type StateKeeper interface {
 	StateOwners(ctx context.Context) ([]string, error)
 }
 
+// StudioRemover is the optional launcher surface that removes actorID's
+// studio container by the actor id alone, wherever it runs, for a teardown
+// that finds no instance record: a container that outlived its record would
+// otherwise keep running unowned, holding its state. An absent container is
+// not an error.
+type StudioRemover interface {
+	RemoveStudio(ctx context.Context, actorID string) error
+}
+
 // StandingResetter resets a declared standing session — tears its cove down
 // and deletes its state, the declaration kept — serialized with the standing
 // reconciler so it can't re-raise the session on the old state mid-reset.
@@ -336,6 +345,10 @@ type Supervisor struct {
 	// (RaiseManual's reserveLabel).
 	labelsMu      sync.Mutex
 	pendingLabels map[string]bool
+	// strayMu guards strays: each stray studio's first report, by actor id
+	// (in memory only: a Jam restart restarts the grace; manager_reconcile.go).
+	strayMu sync.Mutex
+	strays  map[string]strayMark
 }
 
 func NewSupervisor(store Store, launcher Launcher, holder string, ttl, reconcile time.Duration, now func() time.Time, log *slog.Logger) *Supervisor {
@@ -2171,10 +2184,19 @@ func (s *Supervisor) Resume(ctx context.Context, actorID string) error {
 // session: EndedSessionStore). Revoke-before-deregister so a
 // failed revoke leaves the Instance in place and the whole teardown is
 // retryable — a dangling identity is never left behind silently. Idempotent —
-// an absent instance, or an already-revoked identity, is a no-op.
+// an already-revoked identity is a no-op, and an absent instance only has any
+// studio container still carrying its id removed (StudioRemover).
 func (s *Supervisor) Teardown(ctx context.Context, actorID string) error {
 	inst, ok := s.store.GetInstance(actorID)
 	if !ok {
+		if s.raising(actorID) {
+			return nil // a raise in flight: its studio isn't recorded yet, and isn't ours to remove
+		}
+		if sr, ok := s.launcher.(StudioRemover); ok {
+			if err := sr.RemoveStudio(ctx, actorID); err != nil {
+				return fmt.Errorf("teardown unrecorded studio: %w", err)
+			}
+		}
 		return nil
 	}
 	if s.sink != nil {
@@ -2356,6 +2378,7 @@ func (s *Supervisor) Reconcile(ctx context.Context) error {
 		}
 		// LivenessUnknown: leave for the next tick.
 	}
+	s.reapStrays(ctx)
 	s.notifyIdleTimeouts()
 	return nil
 }
@@ -2752,4 +2775,10 @@ func (s *Supervisor) RoleImages(project, role string) ([]RoleImage, error) {
 		out = append(out, RoleImage{Manager: n, Kit: cur.Kit, HasKit: cur.HasKit, Tag: cur.Tag})
 	}
 	return out, nil
+}
+
+// raising reports whether actorID has an identity but no instance yet: a raise
+// in flight enrolls its identity and creates its studio before recording it.
+func (s *Supervisor) raising(actorID string) bool {
+	return slices.ContainsFunc(s.store.ListActors(), func(a Actor) bool { return a.ID == actorID })
 }

@@ -241,14 +241,14 @@ func TestProjectMemberAndRoomCommands(t *testing.T) {
 	}
 
 	// room list (the room is seeded through the store; its CLI writes are gone)
-	if _, _, err := jam.PutRoom(store, "acme", jam.RoomBody{Name: "eng-help", Ref: "ACME-1"}); err != nil {
+	if _, _, err := jam.AddRoom(store, "acme", "eng-help"); err != nil {
 		t.Fatal(err)
 	}
 	steps := []struct {
 		argv []string
 		want string
 	}{
-		{[]string{"room", "list", "--admin-url", ts.URL, "acme"}, "\tdiscord\tref=ACME-1"},
+		{[]string{"room", "list", "--admin-url", ts.URL, "acme"}, "room\teng-help\tchn_"},
 		{[]string{"project", "member", "list", "--admin-url", ts.URL, "acme"}, "member\talice\n"},
 		{[]string{"--full-ids", "project", "member", "list", "--admin-url", ts.URL, "acme"}, "member\talice\tusr_"},
 	}
@@ -374,50 +374,13 @@ func TestProjectEscalationCommands(t *testing.T) {
 	}
 }
 
-// TestProjectChatServiceCommands exercises `project chat-service show`
-// end-to-end through httptest.Server + MemStore (set and clear are store-level).
-func TestProjectChatServiceCommands(t *testing.T) {
-	store := jam.NewMemStore()
-	mustCreateProject(t, store, "p")
-	h := jam.NewAdminHandler(store, nil, nil, jam.LoopbackAuthenticator{}, func(string) bool { return true }, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
-	ts := httptest.NewServer(h)
-	defer ts.Close()
-	getenv := func(string) string { return "" }
-
-	var out, errb bytes.Buffer
-	show := func() string {
-		t.Helper()
-		out.Reset()
-		errb.Reset()
-		if code := run([]string{"project", "chat-service", "show", "--admin-url", ts.URL, "--project", "p"}, getenv, &out, &errb); code != 0 {
-			t.Fatalf("project chat-service show: exit=%d stderr=%s", code, errb.String())
-		}
-		return strings.TrimSpace(out.String())
-	}
-	if got := show(); got != "(none)" {
-		t.Fatalf("project chat-service show (before set) = %q, want (none)", got)
-	}
-	if err := store.SetChatService("p", "discord"); err != nil {
-		t.Fatal(err)
-	}
-	if got := show(); got != "discord" {
-		t.Fatalf("project chat-service show (after set) = %q, want discord", got)
-	}
-	if err := store.SetChatService("p", ""); err != nil {
-		t.Fatal(err)
-	}
-	if got := show(); got != "(none)" {
-		t.Fatalf("project chat-service show (after clear) = %q, want (none)", got)
-	}
-}
-
 // The project, room and context config-writing verbs are gone: each is its
 // group's unknown subcommand.
 func TestProjectConfigVerbsGone(t *testing.T) {
 	for _, gone := range [][]string{
 		{"project", "create", "acme"}, {"project", "rm", "acme"}, {"project", "rename", "acme", "x"},
 		{"project", "escalation", "set", "acme"}, {"project", "escalation", "clear", "acme"},
-		{"project", "chat-service", "set"}, {"project", "chat-service", "clear"},
+		{"project", "chat-service", "set"}, {"project", "chat-service", "clear"}, {"project", "chat-service", "show"},
 		{"room", "add", "acme", "eng"}, {"room", "rename", "acme", "eng", "x"}, {"room", "rm", "acme", "eng"},
 		{"context", "set"}, {"context", "clear"},
 	} {
@@ -663,11 +626,7 @@ func TestSessionCommandsRoundTrip(t *testing.T) {
 	if err := store.PutRole("acme", jam.Role{Name: "pair", Scope: jam.Scope{Destinations: []string{"anthropic"}, TTL: time.Hour}}); err != nil {
 		t.Fatal(err)
 	}
-	// Personal sessions are delivered over Discord (request-time check).
-	if err := jam.AddPerson(store, "acme", jam.Human{Name: "alice", Handle: "@alice", Login: "local", Delivery: []jam.DeliveryProfile{{Service: "discord", Address: "111"}}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.SetChatService("acme", "discord"); err != nil {
+	if err := jam.AddPerson(store, "acme", jam.Human{Name: "alice", Handle: "@alice", Login: "local"}); err != nil {
 		t.Fatal(err)
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -1314,12 +1273,12 @@ func TestRoleListModelSpec(t *testing.T) {
 }
 
 // TestUserMemberAccountCommands drives the registry verbs end to end against a
-// real admin handler: a user with a login and OIDC binding, a project member
-// with a Discord inbox, and the user's Discord account.
+// real admin handler: a user with a login and OIDC binding, a project member,
+// and the user's GitHub account.
 func TestUserMemberAccountCommands(t *testing.T) {
 	store := jam.NewMemStore()
 	mustCreateProject(t, store, "acme")
-	if _, err := store.CreateConnection(jam.Connection{Kind: "discord", Name: "discord"}); err != nil {
+	if _, err := store.CreateConnection(jam.Connection{Kind: "github", Name: "github"}); err != nil {
 		t.Fatal(err)
 	}
 	h := jam.NewAdminHandler(store, nil, nil, jam.LoopbackAuthenticator{}, func(string) bool { return true }, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
@@ -1346,40 +1305,37 @@ func TestUserMemberAccountCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	acme, _ := store.GetProject("acme")
-	if err := store.PutMembership(jam.Membership{ProjectID: acme.ID, UserID: dave.ID, Delivery: []jam.DeliveryProfile{{Service: "discord", Address: "chan-9"}}}); err != nil {
+	if err := store.PutMembership(jam.Membership{ProjectID: acme.ID, UserID: dave.ID}); err != nil {
 		t.Fatal(err)
 	}
 	exec(0, "user", "oidc", "david", "https://accounts.google.com:dave-sub")
 	exec(2, "user", "oidc", "david", "no-colon")
-	exec(0, "account", "add", "--connection", "discord", "--uid", "123456789", "--user", "david")
+	exec(0, "account", "add", "--connection", "github", "--handle", "david-gh", "--user", "david")
 
 	m, ok := jam.MemberByLogin(store, "acme", "auth0|d")
-	if !ok || m.User.Name != "david" || len(m.User.OIDC) != 1 || m.DiscordUID != "123456789" {
+	if !ok || m.User.Name != "david" || len(m.User.OIDC) != 1 || m.Handle != "david-gh" {
 		t.Fatalf("david = %+v, %v", m, ok)
 	}
-	if d, ok := m.Inbox("discord"); !ok || d != "chan-9" {
-		t.Fatalf("inbox = %q, %v", d, ok)
-	}
 	show := exec(0, "user", "show", "david")
-	if !strings.Contains(show, "login=auth0|d") || !strings.Contains(show, "projects=acme") || !strings.Contains(show, "uid=123456789") {
+	if !strings.Contains(show, "login=auth0|d") || !strings.Contains(show, "projects=acme") || !strings.Contains(show, "handle=david-gh") {
 		t.Fatalf("user show:\n%s", show)
 	}
-	if list := exec(0, "project", "member", "list", "acme"); !strings.Contains(list, "delivery=discord:chan-9") {
+	if list := exec(0, "project", "member", "list", "acme"); list != "member\tdavid\n" {
 		t.Fatalf("member list:\n%s", list)
 	}
 	if u := exec(0, "user", "list"); !strings.Contains(u, "user\tdavid") {
 		t.Fatalf("user list:\n%s", u)
 	}
-	if conns := exec(0, "connection", "list"); !strings.Contains(conns, "connection\tdiscord") {
+	if conns := exec(0, "connection", "list"); !strings.Contains(conns, "connection\tgithub") {
 		t.Fatalf("connection list:\n%s", conns)
 	}
-	exec(2, "account", "add", "--connection", "discord")
+	exec(2, "account", "add", "--connection", "github")
 
 	// The config-writing verbs are gone: each is the group's unknown subcommand.
 	for _, gone := range [][]string{
 		{"user", "add", "erin"}, {"user", "rename", "david", "x"}, {"user", "rm", "david"}, {"user", "login", "david"},
 		{"project", "member", "add", "acme", "david"}, {"project", "member", "rm", "acme", "david"},
-		{"connection", "add"}, {"connection", "rename", "discord", "x"}, {"connection", "cred", "discord", "x"}, {"connection", "rm", "discord"},
+		{"connection", "add"}, {"connection", "rename", "github", "x"}, {"connection", "cred", "github", "x"}, {"connection", "rm", "github"},
 	} {
 		exec(2, gone...)
 		if !strings.Contains(errb.String(), "unknown subcommand") {

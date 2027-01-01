@@ -320,7 +320,7 @@ func (s *Supervisor) kickUpgrades() {
 }
 
 // runUpgrades runs the upgrade passes until ctx is cancelled: every reconcile
-// interval, and at once when an upgrade is queued or a prepare finishes. It
+// interval, and at once when an upgrade is queued or a prepare ends without failing. It
 // runs beside Reconcile, not in it, so a slow restart never holds up lease
 // renewals.
 func (s *Supervisor) runUpgrades(ctx context.Context) {
@@ -526,8 +526,8 @@ func (s *Supervisor) advanceSessionUpgrade(ctx context.Context, id string, u pen
 }
 
 // startPrepare runs PrepareImage for (project, role) on manager off the pass,
-// recording the outcome on id's upgrade and kicking a pass. kit is the kit it
-// builds (UpgradeState looks up its progress).
+// recording the outcome on id's upgrade and, unless it failed, kicking a
+// pass. kit is the kit it builds (UpgradeState looks up its progress).
 func (s *Supervisor) startPrepare(ctx context.Context, id, project, role, manager string, kit KitRef) {
 	s.upgMu.Lock()
 	if p, ok := s.upgrades[id]; ok {
@@ -559,10 +559,19 @@ func (s *Supervisor) startPrepare(ctx context.Context, id, project, role, manage
 			}
 		}
 		s.upgMu.Unlock()
-		if err != nil {
+		// A failure waits for the next regular pass: a kick would start the
+		// prepare again at once, and one that fails at once (its manager not
+		// connected) would spin the loop.
+		switch {
+		case errors.Is(err, ErrManagerUnavailable):
+			if s.log != nil { // the manager's disconnect is logged once, by the hub
+				s.log.Debug("upgrade prepare deferred: manager unavailable", "id", id, "manager", manager)
+			}
+		case err != nil:
 			s.logWarn("upgrade prepare failed; retrying next pass", "id", id, "err", err.Error())
+		case st.Err == "":
+			s.kickUpgrades()
 		}
-		s.kickUpgrades()
 	})
 }
 

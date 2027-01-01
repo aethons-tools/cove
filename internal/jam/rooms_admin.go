@@ -1,160 +1,54 @@
 package jam
 
 import (
-	"cmp"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
-	"slices"
-	"strings"
 
 	"github.com/aethons-tools/cove/internal/ident"
 )
 
 // Rooms in the admin plane (intercom slice 2a-3): `jam room` and
 // /admin/projects/{project}/rooms, replacing the roster-channel verbs. A
-// room's ref binds it on a discord connection (by name, id or kind; default:
-// the discord one) — the surface it posts to and receives replies from.
+// room lives only in Jam: it binds nothing.
 
-// RoomBody adds or updates a room: its name, the connection its ref is on (a
-// name, an id or a kind; "" = the discord connection), and the ref.
-type RoomBody struct {
-	Name       string `json:"name"`
-	Connection string `json:"connection,omitempty"`
-	Ref        string `json:"ref"`
-}
-
-// RoomView is one room for the admin plane. PostOnly marks a room that only
-// posts to its ref: another channel receives that ref's replies.
+// RoomView is one room for the admin plane.
 type RoomView struct {
-	ID           ident.ID `json:"id"`
-	Name         string   `json:"name"`
-	Connection   string   `json:"connection,omitempty"`
-	ConnectionID ident.ID `json:"connection_id,omitempty"`
-	Kind         string   `json:"kind,omitempty"`
-	Ref          string   `json:"ref,omitempty"`
-	PostOnly     bool     `json:"post_only,omitempty"`
+	ID   ident.ID `json:"id"`
+	Name string   `json:"name"`
 }
 
 // NewRoomView renders room ch.
-func NewRoomView(store Store, ch Channel) RoomView {
-	v := RoomView{ID: ch.ID, Name: ch.Key}
-	if len(ch.Bindings) > 0 {
-		b := ch.Bindings[0]
-		v.ConnectionID, v.Ref, v.PostOnly = b.ConnectionID, b.Ref, b.Mode != BindBoth
-		if c, ok := store.GetConnection(b.ConnectionID); ok {
-			v.Connection, v.Kind = c.Name, c.Kind
-		}
-	}
-	return v
+func NewRoomView(ch Channel) RoomView {
+	return RoomView{ID: ch.ID, Name: ch.Key}
 }
 
 // ListRooms returns project's live rooms, sorted by name.
 func ListRooms(store Store, p Project) []RoomView {
 	out := []RoomView{}
 	for _, ch := range store.ListChannels(p.ID, SourceRoom) {
-		out = append(out, NewRoomView(store, ch))
+		out = append(out, NewRoomView(ch))
 	}
 	return out
 }
 
-// PutRoom creates project's room b.Name, or rebinds it (created=false).
-// Re-binding a post-only room to its current ref keeps it post-only.
-func PutRoom(store Store, project string, b RoomBody) (RoomView, bool, error) {
+// AddRoom creates project's room name (created=false: it already has one).
+func AddRoom(store Store, project, name string) (RoomView, bool, error) {
 	p, ok := store.GetProject(project)
 	if !ok {
 		return RoomView{}, false, fmt.Errorf("%w: %q", ErrProjectNotFound, project)
 	}
-	if b.Ref == "" {
-		return RoomView{}, false, fmt.Errorf("room %q: ref required", b.Name)
+	if ch, ok := store.ChannelByKey(p.ID, SourceRoom, name); ok {
+		return NewRoomView(ch), false, nil
 	}
-	conn, err := roomConnection(store, b.Connection)
+	if err := ValidateEntityName(name); err != nil {
+		return RoomView{}, false, err
+	}
+	ch, err := store.CreateChannel(Channel{ProjectID: p.ID, Kind: SourceRoom, Key: name, Label: name})
 	if err != nil {
 		return RoomView{}, false, err
 	}
-	bind := Binding{ConnectionID: conn.ID, Ref: b.Ref, Mode: BindBoth}
-	if ch, ok := store.ChannelByKey(p.ID, SourceRoom, b.Name); ok {
-		holder, taken := store.ChannelByBinding(conn.ID, b.Ref)
-		if taken && holder.ID != ch.ID && slices.Contains(ch.Bindings, Binding{ConnectionID: conn.ID, Ref: b.Ref, Mode: BindEgress}) {
-			bind.Mode = BindEgress // still post-only while another channel holds the ref
-		}
-		if err := store.SetChannelBindings(ch.ID, []Binding{bind}); err != nil {
-			return RoomView{}, false, err
-		}
-		ch, _ = store.GetChannel(ch.ID)
-		return NewRoomView(store, ch), false, nil
-	}
-	if err := ValidateEntityName(b.Name); err != nil {
-		return RoomView{}, false, err
-	}
-	ch, err := store.CreateChannel(Channel{ProjectID: p.ID, Kind: SourceRoom, Key: b.Name, Label: b.Name, Bindings: []Binding{bind}})
-	if err != nil {
-		return RoomView{}, false, err
-	}
-	return NewRoomView(store, ch), true, nil
-}
-
-// roomConnection resolves a room's connection: a kind (in any case; its
-// connection of that kind, created when there is none, as roster channels
-// always were), "" (the discord kind), or a connection name or id. A
-// connection of a kind a room can't bind, a tracker's among them, is
-// refused.
-func roomConnection(store Store, ref string) (Connection, error) {
-	if kind := strings.ToLower(strings.TrimSpace(cmp.Or(ref, "discord"))); slices.Contains(RoomKinds, kind) {
-		if c, ok := store.ConnectionOfKind(kind); ok {
-			return c, nil
-		}
-		return createConnectionOfKind(store, kind)
-	}
-	if id, err := ResolveRegistryRef(store, ident.Connection, ref); err == nil {
-		c, _ := store.GetConnection(id)
-		if !slices.Contains(RoomKinds, c.Kind) {
-			return Connection{}, fmt.Errorf("connection %q is a %s connection; a room binds one of %v", c.Name, c.Kind, RoomKinds)
-		}
-		return c, nil
-	}
-	if slices.Contains(ConnectionKinds, strings.ToLower(strings.TrimSpace(ref))) {
-		return Connection{}, fmt.Errorf("a room binds one of %v, not %s", RoomKinds, ref)
-	}
-	return Connection{}, fmt.Errorf("%w: %q", ErrConnectionNotFound, ref)
-}
-
-// RoomBindingsIgnored lists each live room binding on a connection a room
-// can't bind (a tracker issue's, stored before its project's cutover), as
-// "<project>/<room>: <kind> <ref>". Jam ignores such a binding; serve warns
-// of each at start.
-func RoomBindingsIgnored(store Store) []string {
-	var out []string
-	for _, name := range store.ListProjects() {
-		p, ok := store.GetProject(name)
-		if !ok {
-			continue
-		}
-		for _, ch := range store.ListChannels(p.ID, SourceRoom) {
-			for _, b := range ch.Bindings {
-				if c, ok := store.GetConnection(b.ConnectionID); ok && !slices.Contains(RoomKinds, c.Kind) {
-					out = append(out, fmt.Sprintf("%s/%s: %s %s", p.Name, ch.Key, c.Kind, b.Ref))
-				}
-			}
-		}
-	}
-	return out
-}
-
-// createConnectionOfKind creates a connection of kind k named k (or k-2, k-3…
-// while another connection holds the name).
-func createConnectionOfKind(store Store, k string) (Connection, error) {
-	for i := 1; ; i++ {
-		name := k
-		if i > 1 {
-			name = fmt.Sprintf("%s-%d", k, i)
-		}
-		c, err := store.CreateConnection(Connection{Kind: k, Name: name})
-		if !errors.Is(err, ErrNameTaken) || i == 9 {
-			return c, err
-		}
-	}
+	return NewRoomView(ch), true, nil
 }
 
 // resolveRoom finds project's live room ref names (a name or a channel id).

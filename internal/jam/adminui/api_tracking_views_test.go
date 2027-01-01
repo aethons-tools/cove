@@ -61,7 +61,7 @@ func TestTrackingAPIRows(t *testing.T) {
 // A managed connection has no page of its own: its row carries no path.
 func TestTrackingAPIConnectionNoPath(t *testing.T) {
 	store := newStore(t)
-	applyManaged(t, store, map[string]string{"connections/disc.yml": "kind: connection\nversion: 1\nservice: discord\ncred: tok\n"})
+	applyManaged(t, store, map[string]string{"connections/gh.yml": "kind: connection\nversion: 1\nservice: github\ncred: tok\n"})
 	var tr adminui.Tracking
 	apiDo(t, uiHandler(t, store), "GET", "/app/admin/api/tracking", nil, &tr)
 	if len(tr.Rows) != 1 || tr.Rows[0].Kind != jam.ConfigKindConnection || tr.Rows[0].Path != "" {

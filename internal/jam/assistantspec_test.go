@@ -441,17 +441,6 @@ func TestProjectBooksRetiredFieldsDecode(t *testing.T) {
 	}
 }
 
-func TestPlanRoomRefusesAccessConnection(t *testing.T) {
-	files := map[string]string{
-		"connections/team-access.yml": "kind: connection\nversion: 1\nservice: cloudflare-access\ncred: team-token\n",
-		"projects/app/project.yml":    "kind: project\nversion: 1\nrooms: [{key: ops, bindings: [{connection: team-access, ref: x}]}]\n",
-	}
-	p := planOn(t, NewMemStore(), treeOf(t, files))
-	if !slices.ContainsFunc(p.Refusals, func(r string) bool { return strings.Contains(r, "is a cloudflare-access connection") }) {
-		t.Errorf("refusals %v, want the room's cloudflare-access binding refused", p.Refusals)
-	}
-}
-
 func TestPlanProjectReposRefusals(t *testing.T) {
 	conns := map[string]string{
 		"connections/gh.yml":     "kind: connection\nversion: 1\nservice: github\ncred: gh-pat\n",

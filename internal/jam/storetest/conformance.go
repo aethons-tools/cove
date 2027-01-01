@@ -778,14 +778,14 @@ func RunConformance(t *testing.T, newStore func(t *testing.T) jam.Store) {
 		if err := jam.AddPerson(s, "acme", jam.Human{Name: "alice", Handle: "@alice"}); err != nil { // idempotent
 			t.Fatalf("AddPerson (again): %v", err)
 		}
-		if _, _, err := jam.PutRoom(s, "acme", jam.RoomBody{Name: "eng", Ref: "ACME-1"}); err != nil {
-			t.Fatalf("PutRoom: %v", err)
+		if _, _, err := jam.AddRoom(s, "acme", "eng"); err != nil {
+			t.Fatalf("AddRoom: %v", err)
 		}
 		acme, _ := s.GetProject("acme")
 		if ms := jam.MembersOf(s, acme.ID); len(ms) != 1 || ms[0].User.Name != "alice" || ms[0].Handle != "@alice" {
 			t.Fatalf("members = %+v", ms)
 		}
-		if got := roomSummary(s, "acme"); len(got) != 1 || got[0] != "eng discord ACME-1" {
+		if got := roomSummary(s, "acme"); len(got) != 1 || got[0] != "eng" {
 			t.Fatalf("rooms = %v", got)
 		}
 		tiers := []jam.EscalationTier{{Targets: []string{"human:alice"}, Timeout: time.Minute}}
@@ -814,12 +814,12 @@ func RunConformance(t *testing.T, newStore func(t *testing.T) jam.Store) {
 		if err := jam.RemovePerson(s, "absent", "x"); err == nil {
 			t.Fatal("RemovePerson on an absent project must error")
 		}
-		// delivery, login and OIDC identity round-trip through AddPerson
-		if err := jam.AddPerson(s, "acme", jam.Human{Name: "dave", Handle: "@dave", Login: "auth0|dave", Delivery: []jam.DeliveryProfile{{Service: "discord", Address: "chan-9", UserID: "123456789"}}, Identity: []jam.OIDCIdentity{{Issuer: "https://accounts.google.com", Subject: "dave-sub"}}}); err != nil {
-			t.Fatalf("AddPerson with delivery: %v", err)
+		// login and OIDC identity round-trip through AddPerson
+		if err := jam.AddPerson(s, "acme", jam.Human{Name: "dave", Handle: "@dave", Login: "auth0|dave", Identity: []jam.OIDCIdentity{{Issuer: "https://accounts.google.com", Subject: "dave-sub"}}}); err != nil {
+			t.Fatalf("AddPerson: %v", err)
 		}
 		dave := memberNamed(t, s, "acme", "dave")
-		if d, ok := dave.Inbox("discord"); !ok || d != "chan-9" || dave.DiscordUID != "123456789" || dave.Handle != "@dave" {
+		if dave.Handle != "@dave" {
 			t.Fatalf("dave = %+v", dave)
 		}
 		if !slices.Equal(dave.User.Logins, []string{"auth0|dave"}) {
@@ -842,19 +842,6 @@ func RunConformance(t *testing.T, newStore func(t *testing.T) jam.Store) {
 		}
 		if p, _ := s.GetProject("acme"); p.Requisitioner != nil {
 			t.Fatalf("Requisitioner after removal = %+v", p.Requisitioner)
-		}
-		// chat-service set + clear round-trips through GetProject
-		if err := s.SetChatService("acme", "discord"); err != nil {
-			t.Fatalf("SetChatService: %v", err)
-		}
-		if p, ok := s.GetProject("acme"); !ok || jam.ChatKind(s, p) != "discord" {
-			t.Fatalf("ChatService = %q (ok=%v), want a discord connection", p.ChatService, ok)
-		}
-		if err := s.SetChatService("acme", ""); err != nil {
-			t.Fatalf("SetChatService clear: %v", err)
-		}
-		if p, ok := s.GetProject("acme"); !ok || p.ChatService != "" {
-			t.Fatalf("ChatService after clear = %q, want empty", p.ChatService)
 		}
 	})
 
@@ -884,12 +871,11 @@ func RunConformance(t *testing.T, newStore func(t *testing.T) jam.Store) {
 		writes := map[string]func() error{
 			"PutRole":   func() error { return s.PutRole("ghost", jam.Role{Name: "r"}) },
 			"AddPerson": func() error { return jam.AddPerson(s, "ghost", jam.Human{Name: "h"}) },
-			"PutRoom": func() error {
-				_, _, err := jam.PutRoom(s, "ghost", jam.RoomBody{Name: "c", Ref: "R"})
+			"AddRoom": func() error {
+				_, _, err := jam.AddRoom(s, "ghost", "c")
 				return err
 			},
 			"SetEscalationPolicy": func() error { return s.SetEscalationPolicy("ghost", "", nil) },
-			"SetChatService":      func() error { return s.SetChatService("ghost", "discord") },
 			"SetProjectRequisitioner": func() error {
 				return s.SetProjectRequisitioner("ghost", &jam.ProjectRequisitioner{Role: "r", MaxConcurrent: 1})
 			},

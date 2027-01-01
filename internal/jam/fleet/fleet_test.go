@@ -26,6 +26,7 @@ type fakeManager struct {
 
 	mu       sync.Mutex
 	tornDown []string
+	lastTD   jam.Instance
 	probed   []string
 	purged   []string
 	raised   []string
@@ -74,7 +75,16 @@ func (f *fakeManager) Raise(_ context.Context, spec jam.RaiseSpec, _ jam.LaunchC
 
 func (f *fakeManager) Teardown(_ context.Context, inst jam.Instance) error {
 	f.rec(&f.tornDown, inst.ActorID)
+	f.mu.Lock()
+	f.lastTD = inst
+	f.mu.Unlock()
 	return nil
+}
+
+func (f *fakeManager) lastTeardown() jam.Instance {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.lastTD
 }
 
 func (f *fakeManager) Probe(_ context.Context, inst jam.Instance) (jam.Liveness, error) {

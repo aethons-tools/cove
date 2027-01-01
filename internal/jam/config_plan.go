@@ -480,6 +480,10 @@ func (p *planner) planConnections() {
 	for _, n := range slices.Sorted(maps.Keys(p.in.Tree.Connections)) {
 		f := p.in.Tree.Connections[n]
 		o := newConfigObject(f)
+		if f.Service == discordService {
+			p.refuse("%s: service: discord: Jam no longer connects to Discord; remove the file", o.Key.Path())
+			continue
+		}
 		p.upsert(o.Key, o, func(create bool) error {
 			var c Connection
 			var err error
@@ -776,9 +780,32 @@ func (p *planner) planProjects() {
 		if f.BooksCopies.Present {
 			p.warn("%s: books.copies: is ignored: Jam holds the books, and nothing exports them", o.Key.Path())
 		}
+		if field, ok := discordField(f); ok {
+			p.refuse("%s: %s: Jam no longer connects to Discord; remove it", o.Key.Path(), field)
+			continue
+		}
 		p.upsert(o.Key, o, func(create bool) error { return p.writeProject(f, create) })
 	}
 	p.resolveAcceptSessionsFrom(p.w.Projects[written:], keys)
+}
+
+// discordField is the first field of f that only Discord used, as the file
+// names it: chat-service, a member's delivery or a room's bindings.
+func discordField(f ProjectFile) (string, bool) {
+	if f.ChatService.Present {
+		return "chat-service", true
+	}
+	for _, m := range f.Members {
+		if m.Delivery.Present {
+			return fmt.Sprintf("members[%s].delivery", m.User), true
+		}
+	}
+	for _, r := range f.Rooms {
+		if r.Bindings.Present {
+			return fmt.Sprintf("rooms[%s].bindings", r.Key), true
+		}
+	}
+	return "", false
 }
 
 // resolveAcceptSessionsFrom turns the written projects' accept-sessions-from
@@ -848,17 +875,6 @@ func (p *planner) writeProject(f ProjectFile, create bool) error {
 			return err
 		}
 		proj = setEscalation(proj, c, tiers)
-	}
-	proj.ChatService = ""
-	if f.ChatService != "" {
-		c, ok := p.m.liveConnectionNamed(f.ChatService)
-		if !ok {
-			return fmt.Errorf("chat-service connection %s is not in the repo or Jam", f.ChatService)
-		}
-		if !slices.Contains(ChatKinds, c.Kind) {
-			return fmt.Errorf("connection %q is a %s connection; a chat service must be one of %v", c.Name, c.Kind, ChatKinds)
-		}
-		proj.ChatService = string(c.ID)
 	}
 	if err := validateProjectContext(f.Context, f.Resources); err != nil {
 		return err
@@ -1024,12 +1040,6 @@ func (p *planner) checkWork() {
 	}
 }
 
-// sameDelivery compares deliveries on service and address only (the bound
-// service account, UserID, is not config).
-func sameDelivery(a, b []DeliveryProfile) bool {
-	return slices.EqualFunc(a, b, func(x, y DeliveryProfile) bool { return x.Service == y.Service && x.Address == y.Address })
-}
-
 func (p *planner) writeMembers(pid ident.ID, members []MemberFile) error {
 	want := map[ident.ID]bool{}
 	for _, mf := range members {
@@ -1038,22 +1048,12 @@ func (p *planner) writeMembers(pid ident.ID, members []MemberFile) error {
 			return fmt.Errorf("member %s is not a user in the repo or Jam", mf.User)
 		}
 		want[u.ID] = true
-		ms := Membership{ProjectID: pid, UserID: u.ID}
-		for _, d := range mf.Delivery {
-			ms.Delivery = append(ms.Delivery, DeliveryProfile{Service: d.Service, Address: d.Address})
-		}
-		ms, err := p.m.preparePutMembership(ms)
-		if err != nil {
-			return fmt.Errorf("member %s: %w", mf.User, err)
-		}
-		cur, exists := p.m.members[pid][u.ID]
-		if exists && sameDelivery(cur.Delivery, ms.Delivery) {
+		if _, exists := p.m.members[pid][u.ID]; exists {
 			continue
 		}
-		for i, d := range ms.Delivery { // keep a delivery's bound service account
-			if j := slices.IndexFunc(cur.Delivery, func(c DeliveryProfile) bool { return c.Service == d.Service && c.Address == d.Address }); j >= 0 {
-				ms.Delivery[i].UserID = cur.Delivery[j].UserID
-			}
+		ms, err := p.m.preparePutMembership(Membership{ProjectID: pid, UserID: u.ID})
+		if err != nil {
+			return fmt.Errorf("member %s: %w", mf.User, err)
 		}
 		p.m.applyPutMembership(ms)
 		p.w.Memberships = append(p.w.Memberships, ms)
@@ -1067,83 +1067,41 @@ func (p *planner) writeMembers(pid ident.ID, members []MemberFile) error {
 	return nil
 }
 
-// sameBindings compares binding sets, order-insensitively.
-func sameBindings(a, b []Binding) bool {
-	key := func(x, y Binding) int {
-		return cmp.Or(strings.Compare(string(x.ConnectionID), string(y.ConnectionID)), strings.Compare(x.Ref, y.Ref),
-			strings.Compare(string(x.Mode), string(y.Mode)))
-	}
-	return slices.Equal(slices.SortedFunc(slices.Values(a), key), slices.SortedFunc(slices.Values(b), key))
-}
-
-// roomHolds reports whether pid's live room key already binds ref on conn.
-func (p *planner) roomHolds(pid ident.ID, key string, conn ident.ID, ref string) bool {
-	ch, ok := p.m.liveChannelByKey(pid, SourceRoom, key)
-	return ok && slices.ContainsFunc(ch.Bindings, func(b Binding) bool { return b.ConnectionID == conn && b.Ref == ref })
-}
-
-// writeRooms makes pid's live rooms the file's. Bindings are released before
-// they are taken, so a room renamed with its binding or a binding moved
-// between rooms never holds an ingress binding twice — in the planned state
-// or in the write's order (a store may check that per write): a first pass
-// archives the rooms the file drops and writes each kept room minus the
-// bindings it loses; a second creates and updates.
+// writeRooms makes pid's live rooms the file's: it archives the rooms the
+// file drops, then creates and relabels.
 func (p *planner) writeRooms(pid ident.ID, rooms []RoomFile) error {
 	put := func(c Channel) {
 		p.m.applyPutChannel(c)
 		p.w.Channels = append(p.w.Channels, c)
 	}
-	bindings := map[string][]Binding{}
+	inFile := map[string]bool{}
 	for _, rf := range rooms {
-		var bs []Binding
-		for _, b := range rf.Bindings {
-			c, ok := p.m.liveConnectionNamed(b.Connection)
-			if !ok {
-				return fmt.Errorf("room %s: connection %s is not in the repo or Jam", rf.Key, b.Connection)
-			}
-			if !slices.Contains(RoomKinds, c.Kind) && !p.roomHolds(pid, rf.Key, c.ID, b.Ref) {
-				// One already stored stays, ignored (RoomBindingsIgnored).
-				return fmt.Errorf("room %s: connection %s is a %s connection; a room binds one of %v", rf.Key, b.Connection, c.Kind, RoomKinds)
-			}
-			bs = append(bs, Binding{ConnectionID: c.ID, Ref: b.Ref, Mode: cmp.Or(BindingMode(b.Mode), BindBoth)})
-		}
-		bindings[rf.Key] = bs
+		inFile[rf.Key] = true
 	}
 	for _, c := range p.m.ListChannels(pid, SourceRoom) {
-		bs, inFile := bindings[c.Key]
-		if !inFile {
+		if !inFile[c.Key] {
 			ch, err := p.m.prepareArchiveChannel(c.ID)
 			if err != nil {
 				return fmt.Errorf("room %s: %w", c.Key, err)
 			}
 			put(ch)
-			continue
-		}
-		kept := slices.DeleteFunc(slices.Clone(c.Bindings), func(b Binding) bool { return !slices.Contains(bs, b) })
-		if len(kept) < len(c.Bindings) {
-			ch := copyChannel(c)
-			ch.Bindings = kept
-			put(ch)
 		}
 	}
 	for _, rf := range rooms {
-		bs, label := bindings[rf.Key], cmp.Or(rf.Label, rf.Key)
+		label := cmp.Or(rf.Label, rf.Key)
 		if cur, ok := p.m.liveChannelByKey(pid, SourceRoom, rf.Key); ok {
-			if cur.Label == label && sameBindings(cur.Bindings, bs) {
+			if cur.Label == label {
 				continue
 			}
-			ch := copyChannel(cur)
-			if err := p.m.checkBindings(bs, ch.ID); err != nil {
-				return fmt.Errorf("room %s: %w", rf.Key, err)
-			}
-			ch.Label, ch.Bindings = label, bs
+			ch := cur
+			ch.Label = label
 			put(ch)
 			continue
 		}
 		if err := ValidateEntityName(rf.Key); err != nil {
 			return fmt.Errorf("room %s: %w", rf.Key, err)
 		}
-		ch, err := p.m.prepareCreateChannel(Channel{ProjectID: pid, Kind: SourceRoom, Key: rf.Key, Label: label, Bindings: bs})
+		ch, err := p.m.prepareCreateChannel(Channel{ProjectID: pid, Kind: SourceRoom, Key: rf.Key, Label: label})
 		if err != nil {
 			return fmt.Errorf("room %s: %w", rf.Key, err)
 		}

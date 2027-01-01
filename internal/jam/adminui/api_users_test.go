@@ -56,7 +56,7 @@ func wantErr(t *testing.T, rec *httptest.ResponseRecorder, status int, code stri
 
 func TestUsersAPI(t *testing.T) {
 	seed := newStore(t)
-	if _, err := seed.CreateConnection(jam.Connection{Kind: "discord", Name: "disc", CredName: "tok"}); err != nil {
+	if _, err := seed.CreateConnection(jam.Connection{Kind: "github", Name: "gh", CredName: "tok"}); err != nil {
 		t.Fatal(err)
 	}
 	h := editOn(t, editSetup{seed: seed}).H
@@ -78,7 +78,7 @@ func TestUsersAPI(t *testing.T) {
 			t.Errorf("get %s = %d %+v", ref, rec.Code, d)
 		}
 	}
-	if len(d.Connections) != 1 || d.Connections[0].Name != "disc" || d.LoginSpec != "a@x\nlocal" {
+	if len(d.Connections) != 1 || d.Connections[0].Name != "gh" || d.LoginSpec != "a@x\nlocal" {
 		t.Errorf("detail = %+v", d)
 	}
 	apiDo(t, h, "POST", "/app/admin/api/users/alice/name", map[string]string{"name": "alicia"}, &d)
@@ -102,7 +102,7 @@ func TestUsersAPI(t *testing.T) {
 // Jam with no config repo too.
 func TestUsersAPILiveState(t *testing.T) {
 	h, store := adminHandler(t)
-	if _, err := store.CreateConnection(jam.Connection{Kind: "discord", Name: "disc", CredName: "tok"}); err != nil {
+	if _, err := store.CreateConnection(jam.Connection{Kind: "github", Name: "gh", CredName: "tok"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.CreateUser(jam.User{Name: "alicia"}); err != nil {
@@ -113,8 +113,8 @@ func TestUsersAPILiveState(t *testing.T) {
 	if d.OIDCSpec != "https://idp.example:sub-1" {
 		t.Errorf("oidc = %q", d.OIDCSpec)
 	}
-	apiDo(t, h, "POST", "/app/admin/api/users/alicia/accounts", map[string]string{"connection": "disc", "uid": "42", "handle": "ali"}, &d)
-	if len(d.User.Accounts) != 1 || d.User.Accounts[0].Connection != "disc" || d.User.Accounts[0].ServiceUID != "42" || d.User.Accounts[0].Handle != "ali" {
+	apiDo(t, h, "POST", "/app/admin/api/users/alicia/accounts", map[string]string{"connection": "gh", "uid": "42", "handle": "ali"}, &d)
+	if len(d.User.Accounts) != 1 || d.User.Accounts[0].Connection != "gh" || d.User.Accounts[0].ServiceUID != "42" || d.User.Accounts[0].Handle != "ali" {
 		t.Fatalf("accounts = %+v", d.User.Accounts)
 	}
 	apiDo(t, h, "DELETE", "/app/admin/api/users/alicia/accounts/"+d.User.Accounts[0].ID, nil, &d)
@@ -130,7 +130,7 @@ func TestUsersAPIRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	carol, _ := store.CreateUser(jam.User{Name: "carol"})
-	con, _ := store.CreateConnection(jam.Connection{Kind: "discord", Name: "disc", CredName: "tok"})
+	con, _ := store.CreateConnection(jam.Connection{Kind: "github", Name: "gh", CredName: "tok"})
 	acc, err := jam.UpsertAccountChecked(store, jam.AccountBody{Connection: con.Name, ServiceUID: "9", User: string(carol.ID)})
 	if err != nil {
 		t.Fatal(err)

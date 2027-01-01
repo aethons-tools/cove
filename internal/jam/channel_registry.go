@@ -12,7 +12,7 @@ import (
 )
 
 // The channel registry (intercom slice 2a): a channel is a conversation,
-// owned by the intercom as a row — id, project, kind, key, status, bindings,
+// owned by the intercom as a row — id, project, kind, key, status,
 // members — whose meaning its source (the kind) supplies. Rooms (kind "room")
 // are what roster channels became. The kinds are the conversation model's
 // (the architecture book's intercom.md#enabling-it): a dm or a
@@ -83,27 +83,8 @@ const (
 )
 
 // StatusArchived is a channel that ended: its history stays readable, it
-// accepts no posts or joins, and its key and bindings are free again.
+// accepts no posts or joins, and its key is free again.
 const StatusArchived Status = "archived"
-
-// BindingMode says which ways a binding carries a channel: BindBoth renders
-// to the surface and ingests from it (so a (connection, ref) has at most one
-// live BindBoth binding); BindEgress only renders (e.g. a chat shown as an
-// @-mention on a ticket that belongs to another channel).
-type BindingMode string
-
-const (
-	BindBoth   BindingMode = "both"
-	BindEgress BindingMode = "egress"
-)
-
-// Binding is a surface a channel is rendered on: a ref (a Discord channel
-// id) on a connection.
-type Binding struct {
-	ConnectionID ident.ID    `json:"connection_id"`
-	Ref          string      `json:"ref"`
-	Mode         BindingMode `json:"mode"`
-}
 
 // Channel is one conversation. Key identifies it within its project and kind
 // (live channels only); Label is how it is shown. Worker is a work log's
@@ -117,7 +98,9 @@ type Channel struct {
 	Key       string     `json:"key"`
 	Label     string     `json:"label"`
 	Status    Status     `json:"status"`
-	Bindings  []Binding  `json:"bindings,omitempty"`
+	// Bindings is the retired bindings key an older backup may hold: an
+	// import drops it (DropSnapshotDiscord).
+	Bindings  ignoredKey `json:"bindings,omitzero" yaml:",omitempty"`
 	Worker    ident.ID   `json:"worker,omitempty"`
 	ResumedAt time.Time  `json:"resumed_at,omitzero"`
 }
@@ -138,7 +121,6 @@ type ChannelMember struct {
 var (
 	ErrChannelNotFound = errors.New("channel not found")
 	ErrChannelExists   = errors.New("a live channel with that key already exists")
-	ErrBindingTaken    = errors.New("binding already belongs to another channel")
 )
 
 // ChannelStore is the Store's channel registry. CreateChannel mints the id
@@ -148,13 +130,9 @@ type ChannelStore interface {
 	CreateChannel(c Channel) (Channel, error)
 	GetChannel(id ident.ID) (Channel, bool)
 	ChannelByKey(project ident.ID, kind SourceKind, key string) (Channel, bool)
-	// ChannelByBinding is the live channel holding the BindBoth binding
-	// (conn, ref): where ingress from that surface goes.
-	ChannelByBinding(conn ident.ID, ref string) (Channel, bool)
 	// ListChannels returns a project's live channels of kind, sorted by key.
 	ListChannels(project ident.ID, kind SourceKind) []Channel
 	RenameChannel(id ident.ID, key, label string) error
-	SetChannelBindings(id ident.ID, bs []Binding) error
 	// SetChannelWorker records work log id's current worker ("" for none).
 	SetChannelWorker(id, worker ident.ID) error
 	// SetChannelResumed records the last Resume of id's agent-to-agent limit.
@@ -162,8 +140,8 @@ type ChannelStore interface {
 	// ArchiveChannel ends a channel (ErrRemoved if it already has).
 	ArchiveChannel(id ident.ID) error
 	// ReopenChannel makes an archived channel live again, members and
-	// history intact (a no-op on a live one); ErrChannelExists or
-	// ErrBindingTaken when a live channel took its key or a binding meanwhile.
+	// history intact (a no-op on a live one); ErrChannelExists when a live
+	// channel took its key meanwhile.
 	ReopenChannel(id ident.ID) error
 
 	// JoinChannel makes p a member from seq on (a no-op while it is one);
@@ -189,21 +167,14 @@ func (m *memState) GetChannel(id ident.ID) (Channel, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	c, ok := m.channels[id]
-	return copyChannel(c), ok
+	return c, ok
 }
 
 func (m *memState) ChannelByKey(project ident.ID, kind SourceKind, key string) (Channel, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	c, ok := m.liveChannelByKey(project, kind, key)
-	return copyChannel(c), ok
-}
-
-func (m *memState) ChannelByBinding(conn ident.ID, ref string) (Channel, bool) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	c, ok := m.ingressHolder(Binding{ConnectionID: conn, Ref: ref, Mode: BindBoth})
-	return copyChannel(c), ok
+	return c, ok
 }
 
 func (m *memState) ListChannels(project ident.ID, kind SourceKind) []Channel {
@@ -212,7 +183,7 @@ func (m *memState) ListChannels(project ident.ID, kind SourceKind) []Channel {
 	var out []Channel
 	for _, c := range m.channels {
 		if c.ProjectID == project && c.Kind == kind && c.Status == StatusLive {
-			out = append(out, copyChannel(c))
+			out = append(out, c)
 		}
 	}
 	slices.SortFunc(out, func(a, b Channel) int { return cmp.Compare(a.Key, b.Key) })
@@ -282,21 +253,6 @@ func (m *memState) liveChannelByKey(project ident.ID, kind SourceKind, key strin
 	return Channel{}, false
 }
 
-// ingressHolder finds the live channel holding BindBoth binding b. Caller holds mu.
-func (m *memState) ingressHolder(b Binding) (Channel, bool) {
-	for _, c := range m.channels {
-		if c.Status != StatusLive {
-			continue
-		}
-		for _, x := range c.Bindings {
-			if x.Mode == BindBoth && x.ConnectionID == b.ConnectionID && x.Ref == b.Ref {
-				return c, true
-			}
-		}
-	}
-	return Channel{}, false
-}
-
 // currentMember is p's open membership row in ch (its index). Caller holds mu.
 func (m *memState) currentMember(ch, p ident.ID) (int, bool) {
 	for i, ms := range m.chanMembers[ch] {
@@ -307,22 +263,15 @@ func (m *memState) currentMember(ch, p ident.ID) (int, bool) {
 	return 0, false
 }
 
-// boundConnection reports whether a live channel binds conn. Caller holds mu.
-func (m *memState) boundConnection(conn ident.ID) (Channel, bool) {
-	for _, c := range m.channels {
-		if c.Status == StatusLive && slices.ContainsFunc(c.Bindings, func(b Binding) bool { return b.ConnectionID == conn }) {
-			return c, true
-		}
-	}
-	return Channel{}, false
-}
-
 // ---- prepare (validate; never mutate) ----
 
 // prepareCreateChannel validates c as a new live channel and mints its id
 // when empty. Caller holds mu.
 func (m *memState) prepareCreateChannel(c Channel) (Channel, error) {
-	c = copyChannel(c)
+	return m.prepareChannel(c)
+}
+
+func (m *memState) prepareChannel(c Channel) (Channel, error) {
 	id, err := m.newEntityID(c.ID, ident.Channel)
 	if err != nil {
 		return Channel{}, err
@@ -340,9 +289,6 @@ func (m *memState) prepareCreateChannel(c Channel) (Channel, error) {
 	if err := m.checkChannelKey(c.ProjectID, c.Kind, c.Key, c.ID); err != nil {
 		return Channel{}, err
 	}
-	if err := m.checkBindings(c.Bindings, c.ID); err != nil {
-		return Channel{}, err
-	}
 	return c, nil
 }
 
@@ -356,34 +302,6 @@ func (m *memState) checkChannelKey(project ident.ID, kind SourceKind, key string
 	return nil
 }
 
-func (m *memState) checkBindings(bs []Binding, self ident.ID) error {
-	for i, b := range bs {
-		if b.Ref == "" {
-			return fmt.Errorf("channel: binding ref is required")
-		}
-		if b.Mode != BindBoth && b.Mode != BindEgress {
-			return fmt.Errorf("channel: unknown binding mode %q", b.Mode)
-		}
-		c, err := m.liveConnection(b.ConnectionID)
-		if err != nil {
-			return err
-		}
-		if !slices.Contains(bindingKinds, c.Kind) {
-			return fmt.Errorf("channel: connection %q is a %s connection; a binding is on one of %v", c.Name, c.Kind, bindingKinds)
-		}
-		if slices.ContainsFunc(bs[:i], func(x Binding) bool { return x.ConnectionID == b.ConnectionID && x.Ref == b.Ref }) {
-			return fmt.Errorf("channel: binding %s on %s given twice", b.Ref, b.ConnectionID)
-		}
-		if b.Mode != BindBoth {
-			continue
-		}
-		if o, ok := m.ingressHolder(b); ok && o.ID != self {
-			return fmt.Errorf("%w: %s on %s is %s %q's", ErrBindingTaken, b.Ref, b.ConnectionID, o.Kind, o.Key)
-		}
-	}
-	return nil
-}
-
 // liveChannel is the live channel id. Caller holds mu.
 func (m *memState) liveChannel(id ident.ID) (Channel, error) {
 	c, ok := m.channels[id]
@@ -393,7 +311,7 @@ func (m *memState) liveChannel(id ident.ID) (Channel, error) {
 	case c.Status != StatusLive:
 		return Channel{}, fmt.Errorf("%w: channel %s", ErrRemoved, id)
 	}
-	return copyChannel(c), nil
+	return c, nil
 }
 
 func (m *memState) prepareRenameChannel(id ident.ID, key, label string) (Channel, error) {
@@ -405,18 +323,6 @@ func (m *memState) prepareRenameChannel(id ident.ID, key, label string) (Channel
 		return Channel{}, err
 	}
 	c.Key, c.Label = key, label
-	return c, nil
-}
-
-func (m *memState) prepareSetChannelBindings(id ident.ID, bs []Binding) (Channel, error) {
-	c, err := m.liveChannel(id)
-	if err != nil {
-		return Channel{}, err
-	}
-	if err := m.checkBindings(bs, id); err != nil {
-		return Channel{}, err
-	}
-	c.Bindings = slices.Clone(bs)
 	return c, nil
 }
 
@@ -455,14 +361,10 @@ func (m *memState) prepareReopenChannel(id ident.ID) (Channel, error) {
 	if !ok {
 		return Channel{}, fmt.Errorf("%w: %s", ErrChannelNotFound, id)
 	}
-	c = copyChannel(c)
 	if _, live := m.liveProjectByID(c.ProjectID); !live {
 		return Channel{}, fmt.Errorf("%w: %s", ErrProjectNotFound, c.ProjectID)
 	}
 	if err := m.checkChannelKey(c.ProjectID, c.Kind, c.Key, c.ID); err != nil {
-		return Channel{}, err
-	}
-	if err := m.checkBindings(c.Bindings, c.ID); err != nil {
 		return Channel{}, err
 	}
 	c.Status = StatusLive
@@ -508,7 +410,7 @@ func (m *memState) prepareSetChannelWake(ch, p ident.ID, w WakeMode) error {
 // ---- apply ----
 
 func (m *memState) applyPutChannel(c Channel) {
-	m.channels[c.ID] = copyChannel(c)
+	m.channels[c.ID] = c
 	m.shorts.assign(c.ID, ident.Channel)
 }
 
@@ -556,15 +458,10 @@ func (m *memState) projectChannels(project ident.ID) []Channel {
 	var out []Channel
 	for _, c := range m.channels {
 		if c.ProjectID == project && c.Status == StatusLive {
-			out = append(out, copyChannel(c))
+			out = append(out, c)
 		}
 	}
 	return out
-}
-
-func copyChannel(c Channel) Channel {
-	c.Bindings = slices.Clone(c.Bindings)
-	return c
 }
 
 // ---- MemStore ----
@@ -577,15 +474,11 @@ func (fs *MemStore) CreateChannel(c Channel) (Channel, error) {
 		return Channel{}, err
 	}
 	fs.applyPutChannel(c)
-	return copyChannel(c), nil
+	return c, nil
 }
 
 func (fs *MemStore) RenameChannel(id ident.ID, key, label string) error {
 	return fs.putChannelWith(func() (Channel, error) { return fs.prepareRenameChannel(id, key, label) })
-}
-
-func (fs *MemStore) SetChannelBindings(id ident.ID, bs []Binding) error {
-	return fs.putChannelWith(func() (Channel, error) { return fs.prepareSetChannelBindings(id, bs) })
 }
 
 func (fs *MemStore) SetChannelWorker(id, worker ident.ID) error {

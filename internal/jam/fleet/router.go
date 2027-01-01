@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/jam"
+	"github.com/aethons-tools/cove/internal/naming"
 )
 
 // Manager is one named place studios run.
@@ -25,6 +26,7 @@ type Manager interface {
 var (
 	_ jam.PlacingLauncher  = (*Router)(nil)
 	_ jam.StateKeeper      = (*Router)(nil)
+	_ jam.StudioRemover    = (*Router)(nil)
 	_ jam.ImageTagger      = (*Router)(nil)
 	_ jam.KitDraftBuilder  = (*Router)(nil)
 	_ jam.ImageFactsReader = (*Router)(nil)
@@ -261,8 +263,42 @@ func (r *Router) StateOwners(ctx context.Context) ([]string, error) {
 
 // PurgeState purges actorID's state, returning the first error. An available
 // manager is asked only when it lists actorID as an owner. No owner is not an
-// error.
+// error, but an unavailable manager that keeps state is: its volumes can't be
+// checked, so the purge can't say the state is gone (a reset would otherwise
+// end the session with its state left behind — COV-1305).
 func (r *Router) PurgeState(ctx context.Context, actorID string) error {
+	var first error
+	for _, m := range r.ordered() {
+		sk, ok := m.(jam.StateKeeper)
+		if !ok {
+			continue
+		}
+		if !m.Available() {
+			first = cmpErr(first, fmt.Errorf("%w: %s", jam.ErrManagerUnavailable, m.Name()))
+			continue
+		}
+		ids, err := sk.StateOwners(ctx)
+		if err != nil {
+			first = cmpErr(first, fmt.Errorf("manager %s: %w", m.Name(), err))
+			continue
+		}
+		if !slices.Contains(ids, actorID) {
+			continue
+		}
+		if err := sk.PurgeState(ctx, actorID); err != nil {
+			first = cmpErr(first, fmt.Errorf("manager %s: %w", m.Name(), err))
+		}
+	}
+	return first
+}
+
+// RemoveStudio tears down actorID's studio container, by its name, on each
+// available manager that lists actorID as a state owner (every studio a
+// manager raises has state there), returning the first error. It is for a
+// teardown with no instance record, so the manager is not known; an
+// unavailable manager is skipped. A manager whose state listing fails fails
+// the removal, even one that never ran the session: the caller retries.
+func (r *Router) RemoveStudio(ctx context.Context, actorID string) error {
 	var first error
 	for _, m := range r.available() {
 		sk, ok := m.(jam.StateKeeper)
@@ -277,9 +313,12 @@ func (r *Router) PurgeState(ctx context.Context, actorID string) error {
 		if !slices.Contains(ids, actorID) {
 			continue
 		}
-		if err := sk.PurgeState(ctx, actorID); err != nil {
+		inst := jam.Instance{ActorID: actorID, Manager: m.Name(), Location: naming.StudioContainerOn(m.Name(), actorID)}
+		if err := m.Teardown(ctx, inst); err != nil {
 			first = cmpErr(first, fmt.Errorf("manager %s: %w", m.Name(), err))
+			continue
 		}
+		r.log.Info("teardown: no instance record; removed any studio left for it", "manager", m.Name(), "actor", actorID)
 	}
 	return first
 }

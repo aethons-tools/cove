@@ -747,7 +747,10 @@ func TestBrowserAppBoard(t *testing.T) {
 	}
 	ctx := browserCtx(t)
 	e, p := fixture()
+	// The agent's edit is pushed over the signal bus (the stream's `board`).
+	bus := signaltest.Bus(t)
 	e.Deps.Boards = jam.NewBoards(e.lg, e.Intercom)
+	e.Deps.Boards.SetSignals(bus)
 	b, err := e.Deps.Boards.Create(jam.Poster{ID: e.alice.ID}, engID, "Arch", time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -756,7 +759,7 @@ func TestBrowserAppBoard(t *testing.T) {
 	if _, _, err := e.Deps.Boards.Apply(e.alice.ID, b.ID, []jam.BoardOp{{Op: "add", Type: "ellipse", ID: "first", Text: "hello"}}); err != nil {
 		t.Fatal(err)
 	}
-	api := Handler(e.Deps, nil)
+	api := Handler(e.Deps, nil, WithSignals(bus))
 	srv := httptest.NewServer(withPWA(func(w http.ResponseWriter, r *http.Request) {
 		r = appui.WithPrincipal(jam.WithParticipant(r, p), appui.Principal{User: &p})
 		api.ServeHTTP(w, r)
@@ -1094,9 +1097,10 @@ func mark(src string) step {
 }
 
 // clickTab clicks the stage's tab of param, with the mouse: dockview
-// activates a tab on its pointer events.
+// activates a tab on its pointer events. It clicks the title, as a person
+// does: a short tab's middle is its Pin button.
 func clickTab(param string) step {
-	return chromedp.Steps(mark(`tab(`+strconv.Quote(param)+`)`), chromedp.Click(chromedp.CSS(`[data-click]`)))
+	return chromedp.Steps(mark(`tab(`+strconv.Quote(param)+`)?.querySelector('.jam-stage-tab-title')`), chromedp.Click(chromedp.CSS(`[data-click]`)))
 }
 
 // clickRow and twiceRow click and double-click the flyout's row label.

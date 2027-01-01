@@ -1,4 +1,4 @@
-import { Anchor, Badge, Button, Group, Loader, NativeSelect, Paper, SimpleGrid, Stack, Text, TextInput, Title } from "@mantine/core";
+import { Anchor, Button, Group, Loader, Paper, SimpleGrid, Stack, Text, TextInput, Title } from "@mantine/core";
 import { useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import type { Created, ProjectDetail } from "../api/types";
@@ -8,7 +8,6 @@ import { Problem } from "../../Problem";
 import { ConfirmAction } from "../ui/ConfirmAction";
 import { ContextPanel } from "../ui/ContextPanel";
 import { EditForm } from "../ui/EditForm";
-import { Section } from "../ui/Section";
 import { useAdminMutation } from "../ui/useAdminMutation";
 import { projectsKey, useProject, useProjectWrite } from "./useProject";
 import { OperatorNotes } from "../ui/OperatorNotes";
@@ -35,20 +34,10 @@ export function ProjectGate({ section = "", body }: { section?: string; body: (d
   return <>{body(data)}</>;
 }
 
-// ProjectPage is a project's overview: rename, delete, chat service, its
-// agent context, and tiles into its sections.
+// ProjectPage is a project's overview: rename, delete, its agent context,
+// and tiles into its sections.
 export function ProjectPage() {
   return <ProjectGate body={(d) => <Overview key={d.name} d={d} />} />;
-}
-
-function ChatService({ d, onSave }: { d: ProjectDetail; onSave: (service: string) => Promise<unknown> }) {
-  const [service, setService] = useState(d.chatService);
-  return (
-    <EditForm submit="Save" onSubmit={() => onSave(service)}>
-      <NativeSelect label="Chat service" value={service} onChange={(e) => setService(e.currentTarget.value)}
-        data={d.chatServices.map((s) => ({ value: s, label: s || "none — tracker @-mentions only" }))} />
-    </EditForm>
-  );
 }
 
 function Overview({ d }: { d: ProjectDetail }) {
@@ -72,10 +61,7 @@ function Overview({ d }: { d: ProjectDetail }) {
   return (
     <Stack>
       <Group justify="space-between" wrap="wrap">
-        <Group gap="sm" align="baseline">
-          <Title order={2}>{p}</Title>
-          {d.chatService ? <Badge variant="light" color="gray">chat: {d.chatService}</Badge> : <Text size="sm" c="dimmed">tracker @-mentions only</Text>}
-        </Group>
+        <Title order={2}>{p}</Title>
         <Group gap="xs" align="flex-end">
           {d.renamable && (
             <EditForm submit="Rename" onSubmit={() => rename.mutateAsync(name)}>
@@ -85,7 +71,7 @@ function Overview({ d }: { d: ProjectDetail }) {
           {editable && (d.inUseBy
             ? <Button size="xs" color="red" variant="light" disabled title={`Still referenced by ${d.inUseBy} — remove its roles, agents and grants first`}>Delete</Button>
             : <ConfirmAction label="Delete" onConfirm={() => remove.mutateAsync(undefined)}
-                confirm={`Delete project ${p}? Its roster, escalation and chat service go with it; its channels are archived (history stays readable) and its name is freed.`} />)}
+                confirm={`Delete project ${p}? Its roster and escalation go with it; its channels are archived (history stays readable) and its name is freed.`} />)}
         </Group>
       </Group>
       <OperatorNotes notes={d.notes} path={`projects/${enc(p)}/operator-notes`} invalidate={[["admin", "project", p]]} />
@@ -95,13 +81,6 @@ function Overview({ d }: { d: ProjectDetail }) {
         {tile("intercom", d.rooms.length, noun(d.rooms.length, "room"))}
         {tile("escalation", d.escalation.length, noun(d.escalation.length, "escalation chain"))}
         {tile("books", d.writers.length, `${noun(d.writers.length, "role")} writing books`)}
-      </SimpleGrid>
-      <SimpleGrid cols={{ base: 1, md: 2 }}>
-        <Section title="Chat service" sub="what backs human DMs">
-          {/* Keyed by the stored value: a refetch resets the select to it. */}
-          {editable ? <ChatService key={d.chatService} d={d} onSave={(service) => write.mutateAsync({ path: "chat-service", body: { service } })} />
-            : <Text size="sm">{d.chatService || "none — tracker @-mentions only"}</Text>}
-        </Section>
       </SimpleGrid>
       <ContextPanel key={d.context.yaml} panel={d.context} onSave={(body) => write.mutateAsync({ path: "context", body })}
         onClear={() => write.mutateAsync({ path: "context", del: true })} />

@@ -3,16 +3,23 @@
 package jam_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/aethons-tools/cove/internal/ident"
+	"github.com/aethons-tools/cove/internal/intercom"
+	"github.com/aethons-tools/cove/internal/intercom/intercompg"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/storetest"
 	"github.com/aethons-tools/cove/internal/kittree"
@@ -95,16 +102,16 @@ func TestPostgresHumansMigration(t *testing.T) {
 	// A roster handle was a Linear @-handle: it moves to the linear
 	// connection, and is no member's handle (a code host login).
 	alice, ok := jam.MemberByLogin(m, "acme", "auth0|a")
-	if !ok || alice.User.ID != id || alice.Handle != "" || alice.DiscordUID != "111" {
+	if !ok || alice.User.ID != id || alice.Handle != "" {
 		t.Fatalf("acme alice = %+v, %v", alice, ok)
+	}
+	if _, ok := m.ConnectionOfKind("discord"); ok {
+		t.Fatal("alice's discord delivery made a discord connection")
 	}
 	if lin, ok := m.ConnectionOfKind("linear"); !ok {
 		t.Fatal("no linear connection for alice's roster handle")
 	} else if a, ok := m.AccountByHandle(lin.ID, "@alice"); !ok || a.UserID != id {
 		t.Fatalf("alice's roster handle = %+v, %v; want her linear account", a, ok)
-	}
-	if d, ok := alice.Inbox("discord"); !ok || d != "inbox-a" {
-		t.Fatalf("acme inbox = %q, %v", d, ok)
 	}
 	if got, ok := m.LegacyHumanAlias("beta", "alice"); !ok || got != id {
 		t.Fatalf("beta alias = %q, %v", got, ok)
@@ -130,45 +137,140 @@ func TestPostgresHumansMigration(t *testing.T) {
 	}
 }
 
-// TestPostgresChatServiceMigration: a store already at roster_schema 1 (humans
-// migrated) whose project still names its chat service by kind is moved to
-// the discord connection's id at load, once.
-func TestPostgresChatServiceMigration(t *testing.T) {
-	dsn := os.Getenv("JAM_TEST_POSTGRES_DSN")
-	if dsn == "" {
-		t.Skip("set JAM_TEST_POSTGRES_DSN to run the Postgres store integration tests")
-	}
+// TestPostgresDropsDiscordAtUpgrade: a store an older Jam left with Discord
+// data drops it at first start (migration 0057) and logs each thing it
+// drops: the discord connection and its account (kept removed, so past
+// messages keep their author's name), a member's delivery
+// addresses, channel bindings and a project's chat service. Each room keeps
+// its name, members and history, and the rest of the registry stays.
+func TestPostgresDropsDiscordAtUpgrade(t *testing.T) {
 	ctx := context.Background()
-	open := func() *jam.PostgresStore {
-		t.Helper()
-		s, err := jam.NewPostgresStore(ctx, dsn, nil)
-		if err != nil {
-			t.Fatalf("NewPostgresStore: %v", err)
-		}
-		t.Cleanup(s.Close)
-		return s
+	dsn := freshSchemaDSN(t)
+	if err := jam.MigrateUpToForTest(ctx, dsn, 56); err != nil {
+		t.Fatalf("migrate to 56: %v", err)
 	}
-	s := open()
-	if err := s.TruncateAllForTest(ctx); err != nil {
-		t.Fatalf("TruncateAllForTest: %v", err)
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
 	}
+	t.Cleanup(pool.Close)
+	history, err := intercompg.New(ctx, pool, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const (
+		prj  = "prj_01j9q3aaaaaaaaaaaaaaaaaaaa"
+		usr  = "usr_01j9q3aaaaaaaaaaaaaaaaaaaa"
+		disc = "con_01j9q3aaaaaaaaaaaaaaaaaaaa"
+		lin  = "con_01j9q3bbbbbbbbbbbbbbbbbbbb"
+		acc  = "acc_01j9q3aaaaaaaaaaaaaaaaaaaa"
+		room = "chn_01j9q3aaaaaaaaaaaaaaaaaaaa"
+		work = "chn_01j9q3bbbbbbbbbbbbbbbbbbbb"
+	)
 	for _, stmt := range []string{
-		`INSERT INTO jam_settings (key, doc) VALUES ('roster_schema', '1') ON CONFLICT (key) DO UPDATE SET doc = EXCLUDED.doc`,
-		`INSERT INTO participants (id, kind) VALUES ('prj_01j9q3aaaaaaaaaaaaaaaaaaaa', 'prj')`,
-		`INSERT INTO projects (name, id, doc) VALUES ('acme', 'prj_01j9q3aaaaaaaaaaaaaaaaaaaa', '{"name":"acme","id":"prj_01j9q3aaaaaaaaaaaaaaaaaaaa","roster":{},"chat_service":"discord"}')`,
+		`INSERT INTO jam_settings (key, doc) VALUES ('roster_schema', '6')`,
+		`INSERT INTO participants (id, kind, short_id) VALUES ('` + prj + `', 'prj', NULL), ('` + usr + `', 'usr', NULL), ('` + disc + `', 'con', NULL),
+			('` + lin + `', 'con', NULL), ('` + acc + `', 'acc', 1), ('` + room + `', 'chn', 1), ('` + work + `', 'chn', 2)`,
+		`INSERT INTO short_id_seq (kind, next) VALUES ('acc', 2), ('chn', 3) ON CONFLICT (kind) DO UPDATE SET next = EXCLUDED.next`,
+		`INSERT INTO projects (name, id, doc) VALUES ('acme', '` + prj + `',
+			'{"name":"acme","id":"` + prj + `","roster":{},"chat_service":"` + disc + `"}')`,
+		`INSERT INTO users (id, name, status, doc) VALUES ('` + usr + `', 'alice', 'live', '{"id":"` + usr + `","name":"alice","status":"live"}')`,
+		`INSERT INTO connections (id, kind, name, status, doc) VALUES
+			('` + disc + `', 'discord', 'discord', 'live', '{"id":"` + disc + `","kind":"discord","name":"discord","status":"live"}'),
+			('` + lin + `', 'linear', 'linear', 'live', '{"id":"` + lin + `","kind":"linear","name":"linear","status":"live"}')`,
+		`INSERT INTO accounts (id, connection_id, service_uid, handle, user_id, status, doc) VALUES ('` + acc + `', '` + disc + `', '111', 'alice.d', '` + usr + `', 'live',
+			'{"id":"` + acc + `","connection_id":"` + disc + `","service_uid":"111","handle":"alice.d","user_id":"` + usr + `","status":"live"}')`,
+		`INSERT INTO memberships (project_id, user_id, delivery) VALUES ('` + prj + `', '` + usr + `', '[{"service":"discord","address":"inbox-a"}]')`,
+		`INSERT INTO channels (id, project_id, kind, key, status, doc) VALUES
+			('` + room + `', '` + prj + `', 'room', 'ops', 'live', '{"id":"` + room + `","project_id":"` + prj + `","kind":"room","key":"ops","label":"Ops","status":"live",
+				"bindings":[{"connection_id":"` + disc + `","ref":"42","mode":"both"}]}'),
+			('` + work + `', '` + prj + `', 'work', '` + lin + `/ACME-1', 'live', '{"id":"` + work + `","project_id":"` + prj + `","kind":"work","key":"` + lin + `/ACME-1","label":"ACME-1","status":"live",
+				"bindings":[{"connection_id":"` + lin + `","ref":"ACME-1","mode":"both"}]}')`,
+		`INSERT INTO channel_bindings (channel_id, connection_id, ref, mode, live) VALUES
+			('` + room + `', '` + disc + `', '42', 'both', true), ('` + work + `', '` + lin + `', 'ACME-1', 'both', true)`,
+		`INSERT INTO channel_members (channel_id, participant_id, joined_seq) VALUES ('` + room + `', '` + usr + `', 0)`,
 	} {
-		if _, err := s.Pool().Exec(ctx, stmt); err != nil {
+		if _, err := pool.Exec(ctx, stmt); err != nil {
 			t.Fatalf("seed %q: %v", stmt, err)
 		}
 	}
-	m := open()
-	p, _ := m.GetProject("acme")
-	if jam.ChatKind(m, p) != "discord" {
-		t.Fatalf("chat service = %q, want the discord connection", p.ChatService)
+	for _, m := range []intercom.Squawk{{Channel: room, From: acc, Body: "from Discord"}, {Channel: room, From: usr, Body: "from Jam"}} {
+		if _, err := history.Append(m, nil); err != nil {
+			t.Fatal(err)
+		}
 	}
-	again := open()
-	if q, _ := again.GetProject("acme"); q.ChatService != p.ChatService || len(again.ListConnections()) != 1 {
-		t.Fatalf("reload: chat service %q, connections %+v", q.ChatService, again.ListConnections())
+
+	var logged bytes.Buffer
+	s, err := jam.NewPostgresStore(ctx, dsn, slog.New(slog.NewTextHandler(&logged, nil)))
+	if err != nil {
+		t.Fatalf("NewPostgresStore: %v", err)
+	}
+	t.Cleanup(s.Close)
+
+	for _, want := range []string{
+		`msg="pgstore: removed a discord connection and its accounts" connection=` + disc + ` name=discord status=live accounts=1`,
+		`msg="pgstore: dropped a member's delivery addresses" project=` + prj + ` user=` + usr + ` addresses=1`,
+		`msg="pgstore: dropped a channel's bindings" channel=` + room + ` kind=room key=ops bindings=1`,
+		`msg="pgstore: dropped a channel's bindings" channel=` + work + ` kind=work key=` + lin + `/ACME-1 bindings=1`,
+		`msg="pgstore: dropped a project's chat service" project=` + prj + ` name=acme chat_service=` + disc,
+	} {
+		if !strings.Contains(logged.String(), want) {
+			t.Errorf("log lacks %s:\n%s", want, logged.String())
+		}
+	}
+	if c, ok := s.GetConnection(disc); !ok || c.Status != jam.StatusRemoved {
+		t.Errorf("discord connection = %+v, %v; want it removed", c, ok)
+	}
+	if a, ok := s.GetAccount(acc); !ok || a.Status != jam.StatusRemoved {
+		t.Errorf("account = %+v, %v; want it removed", a, ok)
+	}
+	// A past message from the account keeps its author's name.
+	if e, _ := s.Resolve(acc); e.Name != "alice.d" {
+		t.Errorf("the account resolves to %+v; want its handle", e)
+	}
+	if len(s.ListAccounts(disc)) != 0 || slices.ContainsFunc(s.ListConnections(), func(c jam.Connection) bool { return c.ID == disc }) {
+		t.Error("the discord connection or its account is still live")
+	}
+	if c, ok := s.GetConnection(lin); !ok || c.Status != jam.StatusLive {
+		t.Errorf("linear connection = %+v, %v; want it kept", c, ok)
+	}
+	if !s.IsMember(prj, usr) {
+		t.Error("alice is no longer a member")
+	}
+	if ch, ok := s.GetChannel(room); !ok || ch.Status != jam.StatusLive || ch.Key != "ops" || ch.Label != "Ops" {
+		t.Errorf("room = %+v, %v; want it kept", ch, ok)
+	}
+	if ms := s.ChannelMembers(room); len(ms) != 1 || ms[0].ParticipantID != usr {
+		t.Errorf("room members = %+v, want alice", ms)
+	}
+	if got := history.ChannelSince(room, 0, 0); len(got) != 2 || got[0].Body != "from Discord" || got[1].Body != "from Jam" {
+		t.Errorf("room history = %+v", got)
+	}
+	if ch, ok := s.GetChannel(work); !ok || ch.Status != jam.StatusLive {
+		t.Errorf("work log = %+v, %v; want it kept", ch, ok)
+	}
+	var table *string
+	var delivery, stale int
+	if err := pool.QueryRow(ctx, `SELECT to_regclass('channel_bindings')::text`).Scan(&table); err != nil || table != nil {
+		t.Errorf("channel_bindings = %v, %v; want it dropped", table, err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM information_schema.columns WHERE table_name = 'memberships' AND column_name = 'delivery' AND table_schema = current_schema()`).Scan(&delivery); err != nil || delivery != 0 {
+		t.Errorf("memberships.delivery columns = %d, %v; want none", delivery, err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM projects WHERE doc ? 'chat_service') + (SELECT count(*) FROM channels WHERE doc ? 'bindings')`).Scan(&stale); err != nil || stale != 0 {
+		t.Errorf("docs still holding a chat service or bindings = %d, %v", stale, err)
+	}
+
+	// The next start drops nothing more.
+	logged.Reset()
+	again, err := jam.NewPostgresStore(ctx, dsn, slog.New(slog.NewTextHandler(&logged, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(again.Close)
+	if strings.Contains(logged.String(), "dropped") {
+		t.Errorf("a second start dropped more:\n%s", logged.String())
 	}
 }
 
@@ -258,11 +360,8 @@ func TestPostgresRoomsMigration(t *testing.T) {
 	}
 	m := open()
 	p, _ := m.GetProject("acme")
-	if got := jam.ListRooms(m, p); len(got) != 1 || got[0].Name != "eng" || got[0].Kind != "linear" || got[0].Ref != "ACME-1" {
-		t.Fatalf("rooms = %+v", got)
-	}
 	rooms := m.ListChannels(p.ID, jam.SourceRoom)
-	if len(rooms) != 1 {
+	if len(rooms) != 1 || rooms[0].Key != "eng" {
 		t.Fatalf("rooms = %+v", rooms)
 	}
 	var stored int

@@ -125,7 +125,9 @@ func marshalSnapshot(s jam.ConfigSnapshot, format string) ([]byte, error) {
 }
 
 // unmarshalSnapshot decodes data as the given format, or sniffs when format is
-// "": a leading '{' (after whitespace) is JSON, otherwise YAML.
+// "": a leading '{' (after whitespace) is JSON, otherwise YAML. An unknown
+// field is an error, so a typo in a hand-edited file can't import partial
+// config.
 func unmarshalSnapshot(data []byte, format string) (jam.ConfigSnapshot, error) {
 	var s jam.ConfigSnapshot
 	if format == "" {
@@ -136,7 +138,20 @@ func unmarshalSnapshot(data []byte, format string) (jam.ConfigSnapshot, error) {
 		}
 	}
 	if format == "yaml" {
-		return s, yaml.Unmarshal(data, &s)
+		dec := yaml.NewDecoder(bytes.NewReader(data))
+		dec.KnownFields(true)
+		if err := dec.Decode(&s); err != nil && !errors.Is(err, io.EOF) {
+			return s, err
+		}
+		return s, nil
 	}
-	return s, json.Unmarshal(data, &s)
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&s); err != nil {
+		return s, err
+	}
+	if dec.More() {
+		return s, errors.New("unexpected data after the snapshot")
+	}
+	return s, nil
 }

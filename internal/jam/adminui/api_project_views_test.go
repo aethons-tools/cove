@@ -1,6 +1,7 @@
 package adminui_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -23,13 +24,13 @@ func getProject(t *testing.T, store jam.Store, name string) adminui.ProjectDetai
 func TestProjectAPIView(t *testing.T) {
 	store := seedProjects(t)
 	d := getProject(t, store, "acme")
-	if d.Roles != 2 || d.Agents != 3 || d.LiveAgents != 1 || d.ChatService != "discord" {
+	if d.Roles != 2 || d.Agents != 3 || d.LiveAgents != 1 || d.ChatService != "" || !slices.Equal(d.ChatServices, []string{""}) {
 		t.Errorf("counts = %+v", d)
 	}
-	if len(d.Members) != 1 || d.Members[0].Name != "alice" || d.Members[0].Handle != "alice-h" || !strings.Contains(d.Members[0].DeliverySpec, "dm-alice") {
+	if len(d.Members) != 1 || d.Members[0].Name != "alice" || d.Members[0].Handle != "alice-h" || d.Members[0].DeliverySpec != "" || len(d.Members[0].Delivery) != 0 {
 		t.Errorf("members = %+v", d.Members)
 	}
-	if len(d.Rooms) != 1 || d.Rooms[0].Name != "eng" || d.Rooms[0].Ref != "chan-eng" {
+	if len(d.Rooms) != 1 || d.Rooms[0] != (adminui.RoomRow{Name: "eng"}) {
 		t.Errorf("rooms = %+v", d.Rooms)
 	}
 	var chains []string
@@ -81,8 +82,8 @@ func TestProjectAPIInUseBy(t *testing.T) {
 }
 
 // A project's section writes refuse what doesn't parse or is incomplete: a
-// room without its fields, an empty chain, a bad delivery line, an unknown
-// user.
+// room with a binding or without a name, an empty chain, any delivery, an
+// unknown user.
 func TestProjectAPIEditRefusals(t *testing.T) {
 	h := editOn(t, editSetup{seed: seedProjects(t)}).H
 	for _, tc := range []struct {
@@ -91,9 +92,11 @@ func TestProjectAPIEditRefusals(t *testing.T) {
 		code int
 		want string
 	}{
-		{"rooms", map[string]any{"name": "ops", "connection": "", "ref": "x"}, 400, "room name, connection and ref are required"},
+		{"rooms", map[string]any{"name": "ops", "connection": "", "ref": "x"}, 400, "a room binds nothing"},
+		{"rooms", map[string]any{"name": "ops", "connection": "disc", "ref": ""}, 400, "a room binds nothing"},
+		{"rooms", map[string]any{"name": " "}, 400, "room name is required"},
 		{"escalation", map[string]any{"category": "deploy", "tiers": "\n\n"}, 400, "a chain needs at least one tier"},
-		{"members", map[string]any{"user": "alice", "delivery": "nonsense"}, 400, `delivery \"nonsense\"`},
+		{"members", map[string]any{"user": "alice", "delivery": "discord:chan-1"}, 400, "delivery: Jam no longer delivers"},
 		{"members", map[string]any{"user": "nobody", "delivery": ""}, 404, "nobody"},
 	} {
 		rec := apiDo(t, h, "POST", "/app/admin/api/projects/acme/"+tc.path, tc.body, nil)

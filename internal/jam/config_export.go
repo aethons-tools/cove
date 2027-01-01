@@ -228,9 +228,6 @@ func projectFileOf(m *memState, p Project) ProjectFile {
 		Escalation: tierFiles(m, p.Escalation),
 		Resources:  slices.Clone(p.Resources), Context: p.Context, OperatorNotes: p.OperatorNotes,
 	}
-	if p.ChatService != "" {
-		f.ChatService = connName(ident.ID(p.ChatService))
-	}
 	for _, e := range p.AcceptSessionsFrom {
 		f.AcceptSessionsFrom = append(f.AcceptSessionsFrom, m.acceptSessionsFromLabel(e))
 	}
@@ -241,20 +238,11 @@ func projectFileOf(m *memState, p Project) ProjectFile {
 		}
 	}
 	for _, uid := range slices.Sorted(maps.Keys(m.members[p.ID])) {
-		ms := m.members[p.ID][uid]
 		n, _ := m.userNameOf(uid)
-		mf := MemberFile{User: n}
-		for _, d := range ms.Delivery {
-			mf.Delivery = append(mf.Delivery, DeliveryFile{Service: d.Service, Address: d.Address})
-		}
-		f.Members = append(f.Members, mf)
+		f.Members = append(f.Members, MemberFile{User: n})
 	}
 	for _, c := range m.ListChannels(p.ID, SourceRoom) {
-		rf := RoomFile{Key: c.Key, Label: c.Label}
-		for _, b := range c.Bindings {
-			rf.Bindings = append(rf.Bindings, RoomBindingFile{Connection: connName(b.ConnectionID), Ref: b.Ref, Mode: string(b.Mode)})
-		}
-		f.Rooms = append(f.Rooms, rf)
+		f.Rooms = append(f.Rooms, RoomFile{Key: c.Key, Label: c.Label})
 	}
 	for _, r := range p.Repos {
 		rf := RepoFile{Repo: r.Repo, Connection: connName(r.Connection)}

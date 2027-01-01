@@ -50,9 +50,8 @@ type AccountView struct {
 
 // MemberView is one project member.
 type MemberView struct {
-	UserID   ident.ID          `json:"user_id"`
-	User     string            `json:"user"`
-	Delivery []DeliveryProfile `json:"delivery,omitempty"`
+	UserID ident.ID `json:"user_id"`
+	User   string   `json:"user"`
 }
 
 // ErrUserBusy refuses renaming or removing a user who owns a live personal
@@ -66,7 +65,7 @@ func RegistryErrStatus(err error) int {
 			return http.StatusNotFound
 		}
 	}
-	for _, c := range []error{ErrNameTaken, ErrRemoved, ErrConnectionInUse, ErrProjectInUse, ErrUserBusy, ErrChannelExists, ErrBindingTaken} {
+	for _, c := range []error{ErrNameTaken, ErrRemoved, ErrConnectionInUse, ErrProjectInUse, ErrUserBusy, ErrChannelExists} {
 		if errors.Is(err, c) {
 			return http.StatusConflict
 		}
@@ -245,9 +244,8 @@ func registerUsers(mux *http.ServeMux, store Store, log *slog.Logger) {
 		}
 		out := []MemberView{}
 		for _, uid := range store.ListMembers(p.ID) {
-			ms, _ := store.GetMembership(p.ID, uid)
 			e, _ := store.Resolve(uid)
-			out = append(out, MemberView{UserID: uid, User: e.Label(), Delivery: ms.Delivery})
+			out = append(out, MemberView{UserID: uid, User: e.Label()})
 		}
 		slices.SortFunc(out, func(a, b MemberView) int { return strings.Compare(a.User, b.User) })
 		writeJSON(w, http.StatusOK, out)

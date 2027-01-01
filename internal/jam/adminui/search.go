@@ -112,8 +112,8 @@ func search(ctx context.Context, store jam.Store, msgs SquawkReader, q string) s
 				Sub: pluralCount(len(store.ListRoles(name)), "role")})
 		}
 		for _, r := range jam.ListRooms(store, p) {
-			if m.any(r.Name, r.Ref) {
-				channels.add(searchHit{Title: "channel:" + r.Name, Sub: name + " · " + r.Connection + " " + r.Ref, URL: projectURL(name)})
+			if m.any(r.Name) {
+				channels.add(searchHit{Title: "channel:" + r.Name, Sub: name, URL: projectURL(name)})
 			}
 		}
 	}

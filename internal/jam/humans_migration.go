@@ -55,8 +55,8 @@ type humanPlan struct {
 	report      HumanMigration
 }
 
-// strongKeys are a human's strong identities: its login, OIDC bindings and
-// discord user ids. Two humans sharing one are the same person.
+// strongKeys are a human's strong identities: its login and OIDC bindings.
+// Two humans sharing one are the same person.
 func strongKeys(h Human) []string {
 	var keys []string
 	if h.Login != "" {
@@ -64,9 +64,6 @@ func strongKeys(h Human) []string {
 	}
 	for _, o := range h.Identity {
 		keys = append(keys, "oidc\x00"+o.Issuer+"\x00"+o.Subject)
-	}
-	for _, id := range h.discordUserIDs() {
-		keys = append(keys, "discord\x00"+id)
 	}
 	return keys
 }
@@ -324,18 +321,9 @@ func (m *memState) planHumanMigration() humanPlan {
 				ms = Membership{ProjectID: it.project.ID, UserID: u.ID}
 				memberOrder = append(memberOrder, key)
 			}
-			for _, d := range it.h.Delivery {
-				if d.Address == "" || slices.ContainsFunc(ms.Delivery, func(e DeliveryProfile) bool { return e.Service == d.Service }) {
-					continue
-				}
-				ms.Delivery = append(ms.Delivery, DeliveryProfile{Service: d.Service, Address: d.Address})
-			}
 			memberships[key] = ms
 			if it.h.Handle != "" {
 				link("linear", "", it.h.Handle, u, it.h, it.project.Name)
-			}
-			for _, id := range it.h.discordUserIDs() {
-				link("discord", id, "", u, it.h, it.project.Name)
 			}
 			plan.aliases = append(plan.aliases, LegacyAlias{Project: it.project.Name, Name: it.h.Name, UserID: u.ID})
 			if u.Name != it.h.Name {
@@ -358,10 +346,8 @@ func (m *memState) planHumanMigration() humanPlan {
 	}
 	for _, r := range roots {
 		u := userOf[r]
-		for _, kind := range []string{"linear", "discord"} {
-			if c, ok := conns[kind]; ok && perUser[[2]ident.ID{c.ID, u.ID}] > 1 {
-				note("user %q has several %s handles or ids from different projects; the roster shows one of them", u.Name, kind)
-			}
+		if c, ok := conns["linear"]; ok && perUser[[2]ident.ID{c.ID, u.ID}] > 1 {
+			note("user %q has several linear handles from different projects; the roster shows one of them", u.Name)
 		}
 	}
 
@@ -440,14 +426,6 @@ func (m *memState) existingUserFor(keys []string, name string) (User, bool) {
 			if id, ok := m.oidcHolder(OIDCIdentity{Issuer: parts[1], Subject: parts[2]}); ok {
 				return copyUser(m.users[id]), true
 			}
-		case "discord":
-			if c, ok := m.connectionOfKind("discord"); ok {
-				if a, ok := m.accountBy(c.ID, func(a Account) bool { return a.ServiceUID == parts[1] }); ok && a.UserID != "" {
-					if u, ok := m.users[a.UserID]; ok && u.Status == StatusLive {
-						return copyUser(u), true
-					}
-				}
-			}
 		}
 	}
 	// By name: always for a group with no strong identity; for one with, only
@@ -458,17 +436,9 @@ func (m *memState) existingUserFor(keys []string, name string) (User, bool) {
 	return User{}, false
 }
 
-// hasStrongIdentity reports whether u holds a login, an OIDC binding or a
-// linked discord account. Caller holds mu.
+// hasStrongIdentity reports whether u holds a login or an OIDC binding.
 func (m *memState) hasStrongIdentity(u User) bool {
-	if len(u.Logins) > 0 || len(u.OIDC) > 0 {
-		return true
-	}
-	if c, ok := m.connectionOfKind("discord"); ok {
-		_, linked := m.accountBy(c.ID, func(a Account) bool { return a.UserID == u.ID && a.ServiceUID != "" })
-		return linked
-	}
-	return false
+	return len(u.Logins) > 0 || len(u.OIDC) > 0
 }
 
 func (m *memState) loginHolder(login string) (ident.ID, bool) {
@@ -594,7 +564,7 @@ func mapsKeys[V any](mm map[string]V) func(func(string) bool) {
 
 // rosterSchemaVersion is the registry migration level this binary brings a
 // store to: 1 = roster humans are users (1a-3a); 2 = a project's chat service
-// is a connection id, not a kind name (1a-4); 3 = stored policy names people
+// was a connection id (1a-4; nothing since Jam dropped Discord); 3 = stored policy names people
 // as user:<usr_id> and personal sessions carry their owner's id (1a-3d); 4 =
 // declared standing sessions are in the standing-session map (1b); 5 = roster
 // channels are rooms in the channel registry (2a); 6 = grants and instances
@@ -608,9 +578,6 @@ func (m *memState) planRegistryMigration(from int) humanPlan {
 	var plan humanPlan
 	if from < 1 {
 		plan = m.planHumanMigration()
-	}
-	if from < 2 {
-		m.planChatServices(&plan)
 	}
 	if from < 3 {
 		m.planPolicyRefs(&plan)
@@ -897,62 +864,6 @@ func (m *memState) planPolicyRefs(plan *humanPlan) {
 		} else {
 			instIdx[id] = len(plan.instances)
 			plan.instances = append(plan.instances, inst)
-		}
-	}
-}
-
-// planChatServices turns every project's chat service still stored as a kind
-// name ("discord") into the id of the connection of that kind, created when
-// absent (or already planned by an earlier step). A value naming no chat kind
-// never delivered anything; it is cleared, and reported.
-func (m *memState) planChatServices(plan *humanPlan) {
-	planned := map[string]int{} // project name → index in plan.projects
-	for i, p := range plan.projects {
-		planned[p.Name] = i
-	}
-	connOfKind := func(kind string) Connection {
-		for _, c := range plan.connections {
-			if c.Kind == kind && c.Name == kind {
-				return c
-			}
-		}
-		if c, ok := m.connectionOfKind(kind); ok {
-			return c
-		}
-		c := Connection{ID: ident.New(ident.Connection), Kind: kind, Name: kind, Status: StatusLive}
-		plan.connections = append(plan.connections, c)
-		return c
-	}
-	for _, name := range slices.Sorted(mapsKeys(m.projects)) {
-		p := m.projects[name]
-		if i, ok := planned[name]; ok {
-			p = plan.projects[i]
-		}
-		cs := p.ChatService
-		if cs == "" {
-			continue
-		}
-		id, perr := ident.Parse(cs)
-		if perr == nil && id.Kind() == ident.Connection {
-			if _, ok := m.connections[id]; ok {
-				continue
-			}
-		}
-		p = copyProject(p)
-		if perr == nil {
-			plan.report.Notes = append(plan.report.Notes, fmt.Sprintf("project %q: chat service connection %s does not exist here; cleared", name, cs))
-			p.ChatService = ""
-		} else if slices.Contains(ChatKinds, cs) {
-			p.ChatService = string(connOfKind(cs).ID)
-		} else {
-			plan.report.Notes = append(plan.report.Notes, fmt.Sprintf("project %q: chat service %q is not a chat kind %v; cleared", name, cs, ChatKinds))
-			p.ChatService = ""
-		}
-		if i, ok := planned[name]; ok {
-			plan.projects[i] = p
-		} else {
-			planned[name] = len(plan.projects)
-			plan.projects = append(plan.projects, p)
 		}
 	}
 }

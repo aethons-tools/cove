@@ -1,10 +1,14 @@
 package storetest
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
@@ -264,12 +268,65 @@ func runRegistryConformance(t *testing.T, newStore func(t *testing.T) jam.Store)
 
 	t.Run("connection_remove_refused_while_accounts", func(t *testing.T) {
 		s := newStore(t)
-		c := mustConn(t, s, "discord", "discord-main")
-		if _, err := s.UpsertAccount(jam.Account{ConnectionID: c.ID, ServiceUID: "123"}); err != nil {
+		c := mustConn(t, s, "github", "github-main")
+		if _, err := s.UpsertAccount(jam.Account{ConnectionID: c.ID, Handle: "alice"}); err != nil {
 			t.Fatal(err)
 		}
 		if err := s.RemoveConnection(c.ID); !errors.Is(err, jam.ErrConnectionInUse) {
 			t.Fatalf("remove with accounts: %v, want ErrConnectionInUse", err)
+		}
+	})
+
+	t.Run("import_drops_what_an_older_jam_stored_for_discord", func(t *testing.T) {
+		// An older Jam's backup: a discord connection with an account on
+		// it, a member's delivery address, a room bound to a Discord
+		// channel and a project's chat service. The connection and account
+		// are kept removed, so the account's past messages keep its name.
+		pid, uid, cid, aid, rid := ident.New(ident.Project), ident.New(ident.User), ident.New(ident.Connection), ident.New(ident.Account), ident.New(ident.Channel)
+		dec := json.NewDecoder(strings.NewReader(fmt.Sprintf(`{"version": %d,
+			"projects": [{"id": %q, "name": "acme", "roster": {}, "chat_service": %q}],
+			"users": [{"id": %q, "name": "alice", "status": "live"}],
+			"connections": [{"id": %q, "kind": "discord", "name": "discord", "status": "live"}],
+			"accounts": [{"id": %q, "connection_id": %q, "service_uid": "111", "handle": "alice.d", "user_id": %q, "status": "live"}],
+			"memberships": [{"project_id": %q, "user_id": %q, "delivery": [{"service": "discord", "address": "inbox-a"}]}],
+			"channels": [{"id": %q, "project_id": %q, "kind": "room", "key": "ops", "label": "Ops", "status": "live",
+				"bindings": [{"connection_id": %q, "ref": "42", "mode": "both"}]}]}`,
+			jam.ConfigSnapshotVersion, pid, cid, uid, cid, aid, cid, uid, pid, uid, rid, pid, cid)))
+		dec.DisallowUnknownFields()
+		var snap jam.ConfigSnapshot
+		if err := dec.Decode(&snap); err != nil {
+			t.Fatalf("an older backup must decode: %v", err)
+		}
+		s := newStore(t)
+		if err := s.ImportConfig(snap); err != nil {
+			t.Fatalf("ImportConfig: %v", err)
+		}
+		if c, ok := s.GetConnection(cid); !ok || c.Status != jam.StatusRemoved {
+			t.Fatalf("discord connection = %+v, %v; want it removed", c, ok)
+		}
+		if a, ok := s.GetAccount(aid); !ok || a.Status != jam.StatusRemoved {
+			t.Fatalf("account = %+v, %v; want it removed", a, ok)
+		}
+		if e, _ := s.Resolve(aid); e.Name != "alice.d" {
+			t.Fatalf("the account resolves to %+v; want its handle", e)
+		}
+		if len(s.ListConnections()) != 0 || len(s.ListAccounts(cid)) != 0 {
+			t.Fatalf("live connections %+v, accounts %+v; want none", s.ListConnections(), s.ListAccounts(cid))
+		}
+		if !s.IsMember(pid, uid) {
+			t.Fatal("alice stays a member")
+		}
+		if got, ok := s.GetChannel(rid); !ok || got.Status != jam.StatusLive || got.Key != "ops" || got.Label != "Ops" {
+			t.Fatalf("room = %+v, %v; want it kept", got, ok)
+		}
+		out, err := json.Marshal(s.ExportConfig())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range []string{`"chat_service"`, `"delivery"`, `"bindings"`} {
+			if strings.Contains(string(out), key) {
+				t.Fatalf("export holds %s: %s", key, out)
+			}
 		}
 	})
 
@@ -354,7 +411,7 @@ func runRegistryConformance(t *testing.T, newStore func(t *testing.T) jam.Store)
 
 	t.Run("account_link_and_unlink_on_user_removal", func(t *testing.T) {
 		s := newStore(t)
-		c := mustConn(t, s, "discord", "discord-main")
+		c := mustConn(t, s, "github", "github-main")
 		u := mustUser(t, s, "alice")
 		a, _ := s.UpsertAccount(jam.Account{ConnectionID: c.ID, ServiceUID: "123"})
 		if err := s.LinkAccount(a.ID, u.ID); err != nil {
@@ -382,8 +439,8 @@ func runRegistryConformance(t *testing.T, newStore func(t *testing.T) jam.Store)
 
 	t.Run("accounts_listed_per_connection", func(t *testing.T) {
 		s := newStore(t)
-		c1 := mustConn(t, s, "discord", "d1")
-		c2 := mustConn(t, s, "discord", "d2")
+		c1 := mustConn(t, s, "github", "g1")
+		c2 := mustConn(t, s, "github", "g2")
 		if _, err := s.UpsertAccount(jam.Account{ConnectionID: c1.ID, ServiceUID: "1"}); err != nil {
 			t.Fatal(err)
 		}
@@ -438,7 +495,7 @@ func runRegistryConformance(t *testing.T, newStore func(t *testing.T) jam.Store)
 			t.Fatal(err)
 		}
 		before, _ := s.GetProject("acme")
-		if err := s.SetChatService("acme", "discord"); err != nil {
+		if err := s.SetEscalationPolicy("acme", "", []jam.EscalationTier{{Targets: []string{"user:alice"}, Timeout: time.Minute}}); err != nil {
 			t.Fatal(err)
 		}
 		if after, _ := s.GetProject("acme"); after.ID != before.ID {
@@ -588,30 +645,18 @@ func runRegistryConformance(t *testing.T, newStore func(t *testing.T) jam.Store)
 		}
 	})
 
-	t.Run("membership_delivery", func(t *testing.T) {
+	t.Run("membership_put", func(t *testing.T) {
 		s := newStore(t)
 		acme := mustProject(t, s, "acme")
 		a := mustUser(t, s, "alice")
-		d := []jam.DeliveryProfile{{Service: "discord", Address: "chan-1"}}
-		if err := s.PutMembership(jam.Membership{ProjectID: acme, UserID: a.ID, Delivery: d}); err != nil {
+		if err := s.PutMembership(jam.Membership{ProjectID: acme, UserID: a.ID}); err != nil {
 			t.Fatalf("PutMembership: %v", err)
 		}
-		if err := s.AddMember(acme, a.ID); err != nil { // re-adding keeps the delivery
+		if err := s.AddMember(acme, a.ID); err != nil { // re-adding is a no-op
 			t.Fatal(err)
 		}
-		m, ok := s.GetMembership(acme, a.ID)
-		if !ok || len(m.Delivery) != 1 || m.Delivery[0].Address != "chan-1" {
+		if m, ok := s.GetMembership(acme, a.ID); !ok || m.ProjectID != acme || m.UserID != a.ID {
 			t.Fatalf("GetMembership = %+v, %v", m, ok)
-		}
-		m.Delivery[0].Address = "mutated"
-		if again, _ := s.GetMembership(acme, a.ID); again.Delivery[0].Address != "chan-1" {
-			t.Fatal("store mutated through a returned membership")
-		}
-		if err := s.PutMembership(jam.Membership{ProjectID: acme, UserID: a.ID}); err != nil {
-			t.Fatal(err)
-		}
-		if m, _ := s.GetMembership(acme, a.ID); len(m.Delivery) != 0 {
-			t.Fatalf("PutMembership must replace the delivery: %+v", m)
 		}
 		if _, ok := s.GetMembership(acme, ident.New(ident.User)); ok {
 			t.Fatal("GetMembership of a non-member must be false")
@@ -627,16 +672,12 @@ func runRegistryConformance(t *testing.T, newStore func(t *testing.T) jam.Store)
 		if err := jam.AddPerson(s, "acme", jam.Human{Name: "alice", Handle: "@alice", Login: "auth0|a"}); err != nil {
 			t.Fatal(err)
 		}
-		if err := jam.AddPerson(s, "beta", jam.Human{Name: "alice", Handle: "@alice", Login: "auth0|a",
-			Delivery: []jam.DeliveryProfile{{Service: "discord", Address: "inbox-b"}}}); err != nil {
+		if err := jam.AddPerson(s, "beta", jam.Human{Name: "alice", Handle: "@alice", Login: "auth0|a"}); err != nil {
 			t.Fatal(err)
 		}
 		id, ok := s.LookupName(ident.User, "alice")
 		if !ok || !s.IsMember(acme, id) || !s.IsMember(beta, id) || len(s.ListUsers()) != 1 {
 			t.Fatalf("alice = %q, %v; users %+v", id, ok, s.ListUsers())
-		}
-		if ms, _ := s.GetMembership(beta, id); len(ms.Delivery) != 1 || ms.Delivery[0].Address != "inbox-b" {
-			t.Fatalf("beta membership = %+v", ms)
 		}
 		if m := memberNamed(t, s, "beta", "alice"); m.Handle != "@alice" {
 			t.Fatalf("beta alice = %+v", m)
@@ -655,8 +696,7 @@ func runRegistryConformance(t *testing.T, newStore func(t *testing.T) jam.Store)
 	t.Run("import_migrates_roster_humans", func(t *testing.T) {
 		s := newStore(t)
 		snap := jam.ConfigSnapshot{Version: jam.ConfigSnapshotVersion, Projects: []jam.Project{
-			{Name: "acme", Roster: jam.Roster{Humans: []jam.Human{{Name: "alice", Handle: "@a", Login: "auth0|a",
-				Delivery: []jam.DeliveryProfile{{Service: "discord", Address: "inbox-a", UserID: "111"}}}}}},
+			{Name: "acme", Roster: jam.Roster{Humans: []jam.Human{{Name: "alice", Handle: "@a", Login: "auth0|a"}}}},
 			{Name: "beta", Roster: jam.Roster{Humans: []jam.Human{{Name: "alice"}}}},
 		}}
 		if err := s.ImportConfig(snap); err != nil {
@@ -674,16 +714,13 @@ func runRegistryConformance(t *testing.T, newStore func(t *testing.T) jam.Store)
 		m := memberNamed(t, s, "acme", "alice")
 		// A roster handle was a Linear @-handle: it moves to the linear
 		// connection, and is no member's handle (a code host login).
-		if !slices.Equal(m.User.Logins, []string{"auth0|a"}) || m.Handle != "" || m.DiscordUID != "111" {
+		if !slices.Equal(m.User.Logins, []string{"auth0|a"}) || m.Handle != "" {
 			t.Fatalf("acme alice = %+v", m)
 		}
 		if lin, ok := s.ConnectionOfKind("linear"); !ok {
 			t.Fatal("no linear connection for alice's roster handle")
 		} else if a, ok := s.AccountByHandle(lin.ID, "@a"); !ok || a.UserID != id {
 			t.Fatalf("alice's roster handle = %+v, %v; want her linear account", a, ok)
-		}
-		if d, ok := m.Inbox("discord"); !ok || d != "inbox-a" {
-			t.Fatalf("acme inbox = %q, %v", d, ok)
 		}
 		// A (v2) export carries the people in the registry, not as humans.
 		if snap := s.ExportConfig(); len(snap.Users) != 1 || len(snap.Memberships) != 2 {
@@ -696,8 +733,7 @@ func runRegistryConformance(t *testing.T, newStore func(t *testing.T) jam.Store)
 		mustProject(t, s, "acme")
 		mustProject(t, s, "beta")
 		full := jam.Human{Name: "alice", Handle: "@alice", Login: "auth0|a",
-			Identity: []jam.OIDCIdentity{{Issuer: "i", Subject: "s"}},
-			Delivery: []jam.DeliveryProfile{{Service: "discord", Address: "inbox-a", UserID: "111"}}}
+			Identity: []jam.OIDCIdentity{{Issuer: "i", Subject: "s"}}}
 		if err := jam.AddPerson(s, "acme", full); err != nil {
 			t.Fatal(err)
 		}
@@ -706,14 +742,11 @@ func runRegistryConformance(t *testing.T, newStore func(t *testing.T) jam.Store)
 			t.Fatal(err)
 		}
 		m := memberNamed(t, s, "acme", "alice")
-		if !slices.Equal(m.User.Logins, []string{"auth0|a"}) || m.Handle != "@alice" || len(m.User.OIDC) != 1 || m.DiscordUID != "111" {
+		if !slices.Equal(m.User.Logins, []string{"auth0|a"}) || m.Handle != "@alice" || len(m.User.OIDC) != 1 {
 			t.Fatalf("acme alice after a bare add in beta = %+v", m)
 		}
-		if d, _ := m.Inbox("discord"); d != "inbox-a" {
-			t.Fatalf("acme inbox = %q", d)
-		}
 		// The linked identities are the person's, in every project.
-		if b := memberNamed(t, s, "beta", "alice"); b.Handle != "@alice" || b.DiscordUID != "111" {
+		if b := memberNamed(t, s, "beta", "alice"); b.Handle != "@alice" {
 			t.Fatalf("beta alice = %+v", b)
 		}
 		// Another user's identity is refused, not stolen.
@@ -722,40 +755,17 @@ func runRegistryConformance(t *testing.T, newStore func(t *testing.T) jam.Store)
 		}
 	})
 
-	t.Run("connection_cred_and_chat_service_refs", func(t *testing.T) {
+	t.Run("connection_cred", func(t *testing.T) {
 		s := newStore(t)
-		c := mustConn(t, s, "discord", "discord-main")
-		if err := s.SetConnectionCred(c.ID, "bot-tok"); err != nil {
+		c := mustConn(t, s, "github", "github-main")
+		if err := s.SetConnectionCred(c.ID, "gh-tok"); err != nil {
 			t.Fatalf("SetConnectionCred: %v", err)
 		}
-		if got, _ := s.GetConnection(c.ID); got.CredName != "bot-tok" {
+		if got, _ := s.GetConnection(c.ID); got.CredName != "gh-tok" {
 			t.Fatalf("cred = %q", got.CredName)
 		}
 		if err := s.SetConnectionCred(ident.New(ident.Connection), "x"); !errors.Is(err, jam.ErrConnectionNotFound) {
 			t.Fatalf("unknown connection: %v, want ErrConnectionNotFound", err)
-		}
-		mustProject(t, s, "acme")
-		if err := s.SetChatService("acme", "discord-main"); err != nil {
-			t.Fatalf("SetChatService by name: %v", err)
-		}
-		if p, _ := s.GetProject("acme"); p.ChatService != string(c.ID) {
-			t.Fatalf("chat service = %q, want the connection id %q", p.ChatService, c.ID)
-		}
-		if err := s.RemoveConnection(c.ID); !errors.Is(err, jam.ErrConnectionInUse) {
-			t.Fatalf("remove a project's chat service: %v, want ErrConnectionInUse", err)
-		}
-		lin := mustConn(t, s, "linear", "linear-main")
-		if err := s.SetChatService("acme", string(lin.ID)); err == nil {
-			t.Fatal("a linear connection is not a chat service")
-		}
-		if err := s.SetChatService("acme", "nope"); !errors.Is(err, jam.ErrConnectionNotFound) {
-			t.Fatalf("unknown chat service: %v, want ErrConnectionNotFound", err)
-		}
-		if err := s.SetChatService("acme", ""); err != nil {
-			t.Fatal(err)
-		}
-		if err := s.RemoveConnection(c.ID); err != nil {
-			t.Fatalf("remove once unreferenced: %v", err)
 		}
 	})
 
@@ -781,31 +791,6 @@ func runRegistryConformance(t *testing.T, newStore func(t *testing.T) jam.Store)
 		}
 		if n := len(s.ListConnections()); n != 1 {
 			t.Fatalf("connections = %+v, want only github-acme", s.ListConnections())
-		}
-	})
-
-	t.Run("chat_service_survives_export_import", func(t *testing.T) {
-		s := newStore(t)
-		mustProject(t, s, "acme")
-		if err := s.SetChatService("acme", "discord"); err != nil {
-			t.Fatal(err)
-		}
-		s2 := newStore(t)
-		if err := s2.ImportConfig(s.ExportConfig()); err != nil {
-			t.Fatalf("ImportConfig: %v", err)
-		}
-		if p, _ := s2.GetProject("acme"); jam.ChatKind(s2, p) != "discord" {
-			t.Fatalf("restored chat service = %q, want a discord connection", p.ChatService)
-		}
-		// A snapshot naming a connection id this Jam doesn't have is cleared,
-		// never left dangling.
-		s3 := newStore(t)
-		snap := jam.ConfigSnapshot{Version: jam.ConfigSnapshotVersion, Projects: []jam.Project{{Name: "beta", ChatService: string(ident.New(ident.Connection))}}}
-		if err := s3.ImportConfig(snap); err != nil {
-			t.Fatal(err)
-		}
-		if p, _ := s3.GetProject("beta"); p.ChatService != "" {
-			t.Fatalf("dangling chat service kept: %q", p.ChatService)
 		}
 	})
 
@@ -944,7 +929,7 @@ func runRegistryConformance(t *testing.T, newStore func(t *testing.T) jam.Store)
 		s := newStore(t)
 		// A v1 restore builds the registry (and legacy aliases) from humans.
 		v1 := jam.ConfigSnapshot{Version: 1, Projects: []jam.Project{{Name: "acme", Roster: jam.Roster{Humans: []jam.Human{
-			{Name: "alice", Handle: "@alice", Login: "auth0|a", Delivery: []jam.DeliveryProfile{{Service: "discord", Address: "inbox-a", UserID: "111"}}},
+			{Name: "alice", Handle: "@alice", Login: "auth0|a"},
 		}}}}}
 		if err := s.ImportConfig(v1); err != nil {
 			t.Fatalf("v1 import: %v", err)
@@ -953,11 +938,8 @@ func runRegistryConformance(t *testing.T, newStore func(t *testing.T) jam.Store)
 		if err := s.RemoveUser(gone.ID); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.SetChatService("acme", "discord"); err != nil {
-			t.Fatal(err)
-		}
 		snap := s.ExportConfig()
-		if snap.Version != jam.ConfigSnapshotVersion || len(snap.Users) != 2 || len(snap.Connections) != 2 || len(snap.Accounts) != 2 || len(snap.Memberships) != 1 || len(snap.LegacyAliases) != 1 {
+		if snap.Version != jam.ConfigSnapshotVersion || len(snap.Users) != 2 || len(snap.Connections) != 1 || len(snap.Accounts) != 1 || len(snap.Memberships) != 1 || len(snap.LegacyAliases) != 1 {
 			t.Fatalf("v2 export = version %d, %d users, %d connections, %d accounts, %d memberships, %d aliases",
 				snap.Version, len(snap.Users), len(snap.Connections), len(snap.Accounts), len(snap.Memberships), len(snap.LegacyAliases))
 		}
@@ -982,15 +964,8 @@ func runRegistryConformance(t *testing.T, newStore func(t *testing.T) jam.Store)
 			t.Fatalf("legacy alias = %q, %v", a, ok)
 		}
 		m := memberNamed(t, s2, "acme", "alice")
-		if !slices.Equal(m.User.Logins, []string{"auth0|a"}) || m.DiscordUID != "111" {
+		if !slices.Equal(m.User.Logins, []string{"auth0|a"}) {
 			t.Fatalf("restored alice = %+v", m)
-		}
-		if d, ok := m.Inbox("discord"); !ok || d != "inbox-a" {
-			t.Fatalf("restored inbox = %q, %v", d, ok)
-		}
-		p1, _ := s.GetProject("acme")
-		if p2, _ := s2.GetProject("acme"); p2.ChatService != p1.ChatService || jam.ChatKind(s2, p2) != "discord" {
-			t.Fatalf("restored chat service = %q, want %q", p2.ChatService, p1.ChatService)
 		}
 		// A target holding users is not empty.
 		if err := s2.ImportConfig(snap); !errors.Is(err, jam.ErrConfigNotEmpty) {
@@ -1000,7 +975,7 @@ func runRegistryConformance(t *testing.T, newStore func(t *testing.T) jam.Store)
 
 	t.Run("import_v2_rejects_inconsistent_registry", func(t *testing.T) {
 		u := jam.User{ID: ident.New(ident.User), Name: "alice", Status: jam.StatusLive}
-		c := jam.Connection{ID: ident.New(ident.Connection), Kind: "discord", Name: "discord", Status: jam.StatusLive}
+		c := jam.Connection{ID: ident.New(ident.Connection), Kind: "linear", Name: "linear", Status: jam.StatusLive}
 		v2 := func(mut func(*jam.ConfigSnapshot)) jam.ConfigSnapshot {
 			s := jam.ConfigSnapshot{Version: jam.ConfigSnapshotVersion, Projects: []jam.Project{{ID: ident.New(ident.Project), Name: "acme"}},
 				Users: []jam.User{u}, Connections: []jam.Connection{c}}
@@ -1036,9 +1011,6 @@ func runRegistryConformance(t *testing.T, newStore func(t *testing.T) jam.Store)
 	t.Run("import_v2_over_startup_connections", func(t *testing.T) {
 		src := newStore(t)
 		mustProject(t, src, "acme")
-		if err := src.SetChatService("acme", "discord"); err != nil {
-			t.Fatal(err)
-		}
 		c := mustConn(t, src, "linear", "linear")
 		// A label-only account (a handle displaced by the uid-wins rule).
 		if _, err := src.UpsertAccount(jam.Account{ConnectionID: c.ID, Handle: "bob"}); err != nil {
@@ -1054,17 +1026,12 @@ func runRegistryConformance(t *testing.T, newStore func(t *testing.T) jam.Store)
 
 		// The target already has the connection a starting serve creates.
 		dst := newStore(t)
-		boot := mustConn(t, dst, "discord", "discord")
+		boot := mustConn(t, dst, "linear", "linear")
 		if err := dst.ImportConfig(snap); err != nil {
 			t.Fatalf("v2 import over a startup connection: %v", err)
 		}
-		id, ok := dst.LookupName(ident.Connection, "discord")
-		srcID, _ := src.LookupName(ident.Connection, "discord")
-		if !ok || id != srcID || id == boot.ID {
-			t.Fatalf("live discord connection = %q, want the snapshot's %q", id, srcID)
-		}
-		if p, _ := dst.GetProject("acme"); jam.ChatKind(dst, p) != "discord" {
-			t.Fatalf("chat service = %q", p.ChatService)
+		if id, ok := dst.LookupName(ident.Connection, "linear"); !ok || id != c.ID || id == boot.ID {
+			t.Fatalf("live linear connection = %q, want the snapshot's %q", id, c.ID)
 		}
 		if n := len(dst.ListAccounts(c.ID)); n != 2 {
 			t.Fatalf("accounts = %d, want both (one label-only)", n)
@@ -1072,9 +1039,9 @@ func runRegistryConformance(t *testing.T, newStore func(t *testing.T) jam.Store)
 
 		// A v1 snapshot reuses the startup connection instead of a second one.
 		dst2 := newStore(t)
-		boot2 := mustConn(t, dst2, "discord", "discord")
-		v1 := jam.ConfigSnapshot{Version: 1, Projects: []jam.Project{{Name: "acme", ChatService: "discord", Roster: jam.Roster{Humans: []jam.Human{
-			{Name: "alice", Delivery: []jam.DeliveryProfile{{Service: "discord", Address: "inbox", UserID: "111"}}}}}}}}
+		boot2 := mustConn(t, dst2, "linear", "linear")
+		v1 := jam.ConfigSnapshot{Version: 1, Projects: []jam.Project{{Name: "acme", Roster: jam.Roster{Humans: []jam.Human{
+			{Name: "alice", Handle: "@alice"}}}}}}
 		if err := dst2.ImportConfig(v1); err != nil {
 			t.Fatalf("v1 import over a startup connection: %v", err)
 		}

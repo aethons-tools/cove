@@ -88,8 +88,7 @@ func (f *logsFixture) channel(id ident.ID) Channel {
 func TestUnitLogIsRecordedOnTheUnit(t *testing.T) {
 	f := newLogsFixture(t)
 	log := f.setUp()
-	if log.Key != string(f.tracker.ID)+"/ACME-7" || log.Label != "ACME-7" || log.ProjectID != f.project.ID ||
-		!slices.Equal(log.Bindings, []Binding{{ConnectionID: f.tracker.ID, Ref: "ACME-7", Mode: BindBoth}}) {
+	if log.Key != string(f.tracker.ID)+"/ACME-7" || log.Label != "ACME-7" || log.ProjectID != f.project.ID {
 		t.Fatalf("log = %+v", log)
 	}
 	if ch, ok := f.ic.TicketChannelOf(f.ticket); !ok || ch.ID != log.ID {
@@ -113,30 +112,22 @@ func TestUnitLogIsRecordedOnTheUnit(t *testing.T) {
 }
 
 // A Linear team move while a session runs: the observation that re-keys the
-// issue re-keys its log and re-binds it, and a room that held the old key's
-// binding holds the new key's. The session's report, its own log (by either
-// key), others' work: and worker: targets, and the issue's comments on the
-// new key all reach the same log.
+// issue re-keys its log. The session's report, its own log (by either key),
+// others' work: and worker: targets, and the issue's comments on the new key
+// all reach the same log.
 func TestUnitLogFollowsKeyChange(t *testing.T) {
 	f := newLogsFixture(t, "ticket:*", "user:*")
 	log := f.setUp()
 	conn := f.tracker.ID
-	if err := f.store.SetChannelBindings(f.room.ID, []Binding{{ConnectionID: conn, Ref: "ACME-7", Mode: BindEgress}}); err != nil {
-		t.Fatal(err)
-	}
 
 	f.observeKey("OPS-3", "")
 
 	log = f.channel(log.ID)
-	if log.Key != string(conn)+"/OPS-3" || log.Label != "OPS-3" ||
-		!slices.Equal(log.Bindings, []Binding{{ConnectionID: conn, Ref: "OPS-3", Mode: BindBoth}}) {
+	if log.Key != string(conn)+"/OPS-3" || log.Label != "OPS-3" {
 		t.Fatalf("log after the move = %+v", log)
 	}
-	if room := f.channel(f.room.ID); !slices.Equal(room.Bindings, []Binding{{ConnectionID: conn, Ref: "OPS-3", Mode: BindEgress}}) {
-		t.Fatalf("room bindings = %+v", room.Bindings)
-	}
-	if ch, ok := f.store.ChannelByBinding(conn, "OPS-3"); !ok || ch.ID != log.ID {
-		t.Fatalf("the new key's comments go to %+v %v", ch, ok)
+	if ch, ok := f.store.ChannelByKey(f.project.ID, SourceWork, string(conn)+"/OPS-3"); !ok || ch.ID != log.ID {
+		t.Fatalf("the new key's log is %+v %v", ch, ok)
 	}
 	if _, ok := f.store.ChannelByKey(f.project.ID, SourceWork, string(conn)+"/ACME-7"); ok {
 		t.Fatal("a log is still keyed by the old key")
@@ -256,16 +247,14 @@ func TestUnitLogMovesWithItsUnit(t *testing.T) {
 	}
 }
 
-// A binding conflict: another live channel already holds the new key's
-// binding. The append succeeds, the unit keeps its log, keyed by the new
-// key while that is free, the log keeps the old key's binding, and a
-// warning names both channels.
-func TestUnitLogBindingConflict(t *testing.T) {
+// A key conflict: another live work log already has the new key. The
+// append succeeds, the unit keeps its log, keyed by its old key, and a
+// warning names both channels; a later re-key to a free key takes it.
+func TestUnitLogKeyTaken(t *testing.T) {
 	f := newLogsFixture(t)
 	log := f.setUp()
 	conn := f.tracker.ID
-	holder, err := f.store.CreateChannel(Channel{ProjectID: f.project.ID, Kind: SourceWork, Key: "stray", Label: "stray",
-		Bindings: []Binding{{ConnectionID: conn, Ref: "OPS-3", Mode: BindBoth}}})
+	holder, err := f.store.CreateChannel(Channel{ProjectID: f.project.ID, Kind: SourceWork, Key: string(conn) + "/OPS-3", Label: "OPS-3"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,13 +264,8 @@ func TestUnitLogBindingConflict(t *testing.T) {
 	if st.Ref.Key != "OPS-3" || st.Log != log.ID {
 		t.Fatalf("unit = %+v", st)
 	}
-	got := f.channel(log.ID)
-	oldBinding := []Binding{{ConnectionID: conn, Ref: "ACME-7", Mode: BindBoth}}
-	if got.Key != string(conn)+"/OPS-3" || !slices.Equal(got.Bindings, oldBinding) {
-		t.Fatalf("log = %+v, want keyed by OPS-3 and bound to ACME-7", got)
-	}
-	if ch, _ := f.store.ChannelByBinding(conn, "OPS-3"); ch.ID != holder.ID {
-		t.Fatalf("the new key's binding moved to %s", ch.ID)
+	if got := f.channel(log.ID); got.Key != string(conn)+"/ACME-7" {
+		t.Fatalf("log = %+v, want its old key", got)
 	}
 	w := f.warned.String()
 	if !strings.Contains(w, "level=WARN") || !strings.Contains(w, string(log.ID)) || !strings.Contains(w, string(holder.ID)) {
@@ -291,50 +275,15 @@ func TestUnitLogBindingConflict(t *testing.T) {
 		t.Fatalf("the session lost its log: %+v %v", ch, ok)
 	}
 
-	// When the new key is a live log's key too, the log keeps its old key.
-	f.warned.Reset()
-	if err := f.store.RenameChannel(holder.ID, string(conn)+"/OPS-4", "OPS-4"); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.store.SetChannelBindings(holder.ID, []Binding{{ConnectionID: conn, Ref: "OPS-4", Mode: BindBoth}}); err != nil {
-		t.Fatal(err)
-	}
 	f.observeKey("OPS-4", "")
-	if got := f.channel(log.ID); got.Key != string(conn)+"/OPS-3" || !slices.Equal(got.Bindings, oldBinding) {
-		t.Fatalf("log = %+v, want its old key", got)
-	}
-	if w := f.warned.String(); strings.Count(w, "level=WARN") != 2 {
-		t.Fatalf("warnings = %q, want the key's and the binding's", w)
-	}
-}
-
-// After a binding conflict, a clean re-key binds the log to the new key
-// alone: the key it kept from the conflict goes, so its posts reach the
-// issue once and a comment never comes back onto it.
-func TestUnitLogConflictThenACleanReKey(t *testing.T) {
-	f := newLogsFixture(t)
-	log := f.setUp()
-	conn := f.tracker.ID
-	if _, err := f.store.CreateChannel(Channel{ProjectID: f.project.ID, Kind: SourceWork, Key: "stray", Label: "stray",
-		Bindings: []Binding{{ConnectionID: conn, Ref: "OPS-3", Mode: BindBoth}}}); err != nil {
-		t.Fatal(err)
-	}
-	f.observeKey("OPS-3", "")
-	f.observeKey("OPS-4", "")
-
-	got := f.channel(log.ID)
-	if got.Key != string(conn)+"/OPS-4" || !slices.Equal(got.Bindings, []Binding{{ConnectionID: conn, Ref: "OPS-4", Mode: BindBoth}}) {
-		t.Fatalf("log = %+v, want keyed by and bound to OPS-4 alone", got)
-	}
-	if ch, ok := f.store.ChannelByBinding(conn, "ACME-7"); ok {
-		t.Fatalf("ACME-7's binding is still %s's", ch.ID)
+	if got := f.channel(log.ID); got.Key != string(conn)+"/OPS-4" || got.Label != "OPS-4" {
+		t.Fatalf("log after a clean re-key = %+v, want keyed by OPS-4", got)
 	}
 }
 
 // A log made from the unit as it was before a re-key and a move (a set-up
 // that raced them) is brought in step with the unit as it is recorded: it
-// takes the unit's key, its binding and its project, and a later re-key
-// binds it to one key.
+// takes the unit's key and its project, and a later re-key re-keys it.
 func TestUnitLogMadeFromAStaleUnit(t *testing.T) {
 	f := newLogsFixture(t)
 	conn := f.tracker.ID
@@ -348,13 +297,12 @@ func TestUnitLogMadeFromAStaleUnit(t *testing.T) {
 		t.Fatal(ok, err)
 	}
 	got := f.channel(log.ID)
-	if got.ProjectID != ops.ID || got.Key != string(conn)+"/OPS-3" ||
-		!slices.Equal(got.Bindings, []Binding{{ConnectionID: conn, Ref: "OPS-3", Mode: BindBoth}}) {
-		t.Fatalf("log = %+v, want it on ops, keyed by and bound to OPS-3", got)
+	if got.ProjectID != ops.ID || got.Key != string(conn)+"/OPS-3" {
+		t.Fatalf("log = %+v, want it on ops, keyed by OPS-3", got)
 	}
 	f.observeKey("OPS-4", "")
-	if got := f.channel(log.ID); !slices.Equal(got.Bindings, []Binding{{ConnectionID: conn, Ref: "OPS-4", Mode: BindBoth}}) {
-		t.Fatalf("log after a re-key = %+v, want bound to OPS-4 alone", got)
+	if got := f.channel(log.ID); got.Key != string(conn)+"/OPS-4" {
+		t.Fatalf("log after a re-key = %+v, want keyed by OPS-4", got)
 	}
 }
 
@@ -386,24 +334,6 @@ func TestUnitLogMoveCollision(t *testing.T) {
 	}
 }
 
-// A room that holds the new key's ingress binding keeps posting to it while
-// the re-keyed log gets its replies, as when a log is made.
-func TestUnitLogTakesTheNewKeyFromARoom(t *testing.T) {
-	f := newLogsFixture(t)
-	log := f.setUp()
-	conn := f.tracker.ID
-	if err := f.store.SetChannelBindings(f.room.ID, []Binding{{ConnectionID: conn, Ref: "OPS-3", Mode: BindBoth}}); err != nil {
-		t.Fatal(err)
-	}
-	f.observeKey("OPS-3", "")
-	if ch, _ := f.store.ChannelByBinding(conn, "OPS-3"); ch.ID != log.ID {
-		t.Fatalf("the new key's replies go to %s, want the log", ch.ID)
-	}
-	if room := f.channel(f.room.ID); !slices.Equal(room.Bindings, []Binding{{ConnectionID: conn, Ref: "OPS-3", Mode: BindEgress}}) {
-		t.Fatalf("room bindings = %+v", room.Bindings)
-	}
-}
-
 // Without KeepLogs a store changes no channel; without units the intercom
 // finds a log by its key, as before units.
 func TestUnitLogsOff(t *testing.T) {
@@ -425,7 +355,7 @@ func TestUnitLogsOff(t *testing.T) {
 	if _, err := units.Append(context.Background(), u.ID, obs); err != nil {
 		t.Fatal(err)
 	}
-	if ch := f.workLog(); ch.ID != log.ID || ch.Bindings[0].Ref != "ACME-7" {
+	if ch := f.workLog(); ch.ID != log.ID || ch.Key != log.Key {
 		t.Fatalf("log = %+v, want it unchanged", ch)
 	}
 }

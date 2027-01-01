@@ -16,6 +16,7 @@ import (
 
 	"github.com/chromedp/chromedp"
 
+	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/adminui"
 	"github.com/aethons-tools/cove/internal/jam/appui"
@@ -32,17 +33,19 @@ func TestBrowserAdminTree(t *testing.T) {
 		t.Skip("the Jam app bundle isn't built (just app)")
 	}
 	ctx := browsertest.Ctx(t)
-	store := jam.NewMemStore()
-	if err := store.CreateProject("acme"); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.PutRole("acme", jam.Role{Name: "coder"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.CreateUser(jam.User{Name: "alice"}); err != nil {
-		t.Fatal(err)
-	}
-	srv := adminServer(t, store)
+	e := editOn(t, editSetup{})
+	e.Edit(func(st jam.Store) {
+		if err := st.CreateProject("acme"); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.PutRole("acme", jam.Role{Name: "coder"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.CreateUser(jam.User{Name: "alice"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	srv := branchServer(t, e)
 
 	var problems browsertest.Problems
 	coder := chromedp.CSS(`nav[aria-label="Config"] a[href="/app/admin/config/projects/acme/agents/coder"][aria-current="page"]`)
@@ -50,7 +53,7 @@ func TestBrowserAdminTree(t *testing.T) {
 	var atUsers, back string
 	err := chromedp.Do(ctx,
 		problems.Watch(ctx),
-		chromedp.Navigate(srv.URL+"/app/admin/config/projects/acme/agents/coder"),
+		chromedp.Navigate(srv.URL+"/app/admin/config/projects/acme/agents/coder"+onEditBranch),
 		chromedp.WaitVisible(coder),
 		chromedp.Click(users),
 		chromedp.WaitVisible(chromedp.CSS(`nav[aria-label="Config"] a[href="/app/admin/config/users"][aria-current="page"]`)),
@@ -77,18 +80,23 @@ func TestBrowserAdminUserRename(t *testing.T) {
 		t.Skip("the Jam app bundle isn't built (just app)")
 	}
 	ctx := browsertest.Ctx(t)
-	store := jam.NewMemStore()
-	alice, err := store.CreateUser(jam.User{Name: "alice"})
-	if err != nil {
-		t.Fatal(err)
+	e := editOn(t, editSetup{})
+	e.Edit(func(st jam.Store) {
+		if _, err := st.CreateUser(jam.User{Name: "alice"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	alice, ok := e.Store().LookupName(ident.User, "alice")
+	if !ok {
+		t.Fatal("no alice on the branch")
 	}
-	srv := adminServer(t, store)
+	srv := branchServer(t, e)
 
 	var problems browsertest.Problems
 	nameInput := chromedp.CSS(`input[value="alice"]`)
-	err = chromedp.Do(ctx,
+	err := chromedp.Do(ctx,
 		problems.Watch(ctx),
-		chromedp.Navigate(srv.URL+"/app/admin/config/users/"+string(alice.ID)),
+		chromedp.Navigate(srv.URL+"/app/admin/config/users/"+string(alice)+onEditBranch),
 		chromedp.WaitVisible(nameInput),
 		browsertest.SetInput(`input[value="alice"]`, "alicia"),
 		browsertest.ClickText("button", "Rename"),
@@ -99,7 +107,7 @@ func TestBrowserAdminUserRename(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v (problems %v)", err, problems.All())
 	}
-	if u, _ := store.GetUser(alice.ID); u.Name != "alicia" {
+	if u, _ := e.Store().GetUser(alice); u.Name != "alicia" {
 		t.Errorf("stored name = %q", u.Name)
 	}
 	for _, pr := range problems.All() {
@@ -114,16 +122,18 @@ func TestBrowserAdminProjectRename(t *testing.T) {
 		t.Skip("the Jam app bundle isn't built (just app)")
 	}
 	ctx := browsertest.Ctx(t)
-	store := jam.NewMemStore()
-	if err := store.CreateProject("acme"); err != nil {
-		t.Fatal(err)
-	}
-	srv := adminServer(t, store)
+	e := editOn(t, editSetup{})
+	e.Edit(func(st jam.Store) {
+		if err := st.CreateProject("acme"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	srv := branchServer(t, e)
 	var problems browsertest.Problems
 	var at string
 	err := chromedp.Do(ctx,
 		problems.Watch(ctx),
-		chromedp.Navigate(srv.URL+"/app/admin/config/projects/acme"),
+		chromedp.Navigate(srv.URL+"/app/admin/config/projects/acme"+onEditBranch),
 		chromedp.WaitVisible(chromedp.CSS(`input[aria-label="New name"]`)),
 		browsertest.SetInput(`input[aria-label="New name"]`, "acme2"),
 		browsertest.ClickText("button", "Rename"),
@@ -137,8 +147,8 @@ func TestBrowserAdminProjectRename(t *testing.T) {
 	if !strings.HasSuffix(at, "/app/admin/config/projects/acme2") {
 		t.Errorf("location = %q", at)
 	}
-	if _, ok := store.GetProject("acme2"); !ok {
-		t.Error("the store has no acme2")
+	if _, ok := e.Store().GetProject("acme2"); !ok {
+		t.Error("the branch has no acme2")
 	}
 	for _, pr := range problems.All() {
 		t.Errorf("page problem: %s", pr)
@@ -151,18 +161,20 @@ func TestBrowserAdminRoleScope(t *testing.T) {
 		t.Skip("the Jam app bundle isn't built (just app)")
 	}
 	ctx := browsertest.Ctx(t)
-	store := jam.NewMemStore()
-	if err := store.CreateProject("acme"); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.PutRole("acme", jam.Role{Name: "coder", Scope: jam.Scope{TTL: time.Hour}}); err != nil {
-		t.Fatal(err)
-	}
-	srv := adminServer(t, store)
+	e := editOn(t, editSetup{})
+	e.Edit(func(st jam.Store) {
+		if err := st.CreateProject("acme"); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.PutRole("acme", jam.Role{Name: "coder", Scope: jam.Scope{TTL: time.Hour}}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	srv := branchServer(t, e)
 	var problems browsertest.Problems
 	err := chromedp.Do(ctx,
 		problems.Watch(ctx),
-		chromedp.Navigate(srv.URL+"/app/admin/config/projects/acme/agents/coder"),
+		chromedp.Navigate(srv.URL+"/app/admin/config/projects/acme/agents/coder"+onEditBranch),
 		browsertest.ClickText("summary", "Edit scope"),
 		chromedp.WaitVisible(chromedp.CSS(`input[value="1h"]`)),
 		browsertest.SetInput(`input[value="1h"]`, "2h"),
@@ -172,7 +184,7 @@ func TestBrowserAdminRoleScope(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v (problems %v)", err, problems.All())
 	}
-	if r, _ := store.GetRole("acme", "coder"); r.Scope.TTL != 2*time.Hour {
+	if r, _ := e.Store().GetRole("acme", "coder"); r.Scope.TTL != 2*time.Hour {
 		t.Errorf("stored TTL = %v", r.Scope.TTL)
 	}
 	for _, pr := range problems.All() {
@@ -186,18 +198,19 @@ func TestBrowserAdminDestinationNote(t *testing.T) {
 		t.Skip("the Jam app bundle isn't built (just app)")
 	}
 	ctx := browsertest.Ctx(t)
-	store := jam.NewMemStore()
-	if err := store.AddDestination(jam.Destination{Name: "gh", Endpoints: []jam.Endpoint{{Name: "gh", Route: "/gh/", Upstream: "https://api.github.com", IdentityIn: jam.ApplyBearer, Apply: jam.ApplyBearer}}}); err != nil {
-		t.Fatal(err)
-	}
-	srv := adminServer(t, store)
+	e := editOn(t, editSetup{})
+	e.Edit(func(st jam.Store) {
+		if err := st.AddDestination(jam.Destination{Name: "gh", Endpoints: []jam.Endpoint{{Name: "gh", Route: "/gh/", Upstream: "https://api.github.com", IdentityIn: jam.ApplyBearer, Apply: jam.ApplyBearer}}}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	srv := branchServer(t, e)
 	var problems browsertest.Problems
 	err := chromedp.Do(ctx,
 		problems.Watch(ctx),
-		chromedp.Navigate(srv.URL+"/app/admin/config/destinations/gh"),
-		browsertest.ClickText("summary", "Edit destination"),
-		chromedp.WaitVisible(chromedp.CSS(`input[maxlength="300"]`)),
-		browsertest.SetInput(`input[maxlength="300"]`, "use gh for GitHub"),
+		chromedp.Navigate(srv.URL+"/app/admin/config/destinations/gh"+onEditBranch),
+		browsertest.ClickText(`button[data-action="edit"]`, "Edit"),
+		browsertest.SetLabeledInput("Note", "use gh for GitHub"),
 		browsertest.ClickText("button", "Save destination"),
 		browsertest.WaitText("div", "use gh for GitHub"),
 	)
@@ -205,7 +218,7 @@ func TestBrowserAdminDestinationNote(t *testing.T) {
 		t.Fatalf("%v (problems %v)", err, problems.All())
 	}
 	note := "(no destination gh)"
-	for _, d := range store.ListDestinations() {
+	for _, d := range e.Store().ListDestinations() {
 		if d.Name == "gh" {
 			note = d.Note
 		}
@@ -225,17 +238,19 @@ func TestBrowserAdminKitPin(t *testing.T) {
 		t.Skip("the Jam app bundle isn't built (just app)")
 	}
 	ctx := browsertest.Ctx(t)
-	store := jam.NewMemStore()
-	for _, p := range []string{"one", "two"} {
-		if _, err := store.PushKit("k", "kind: studio\nprompt: "+p+"\n"); err != nil {
-			t.Fatal(err)
+	e := editOn(t, editSetup{})
+	e.Edit(func(st jam.Store) {
+		for _, p := range []string{"one", "two"} {
+			if _, err := st.PushKit("k", "kind: studio\nprompt: "+p+"\n"); err != nil {
+				t.Fatal(err)
+			}
 		}
-	}
-	srv := adminServer(t, store)
+	})
+	srv := branchServer(t, e)
 	var problems browsertest.Problems
 	err := chromedp.Do(ctx,
 		problems.Watch(ctx),
-		chromedp.Navigate(srv.URL+"/app/admin/config/kits/k"),
+		chromedp.Navigate(srv.URL+"/app/admin/config/kits/k"+onEditBranch),
 		browsertest.ClickText(`nav[aria-label="Versions"] button`, "Pin"),
 		browsertest.ClickText(`[role="dialog"] button`, "Pin"),
 		browsertest.WaitText(".mantine-Badge-label", "current v1"),
@@ -243,7 +258,7 @@ func TestBrowserAdminKitPin(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v (problems %v)", err, problems.All())
 	}
-	if k, _ := store.GetKit("k"); k.Current != 1 {
+	if k, _ := e.Store().GetKit("k"); k.Current != 1 {
 		t.Errorf("current = %d", k.Current)
 	}
 	for _, pr := range problems.All() {
@@ -258,15 +273,19 @@ func TestBrowserAdminKitDraft(t *testing.T) {
 		t.Skip("the Jam app bundle isn't built (just app)")
 	}
 	ctx := browsertest.Ctx(t)
-	store := jam.NewMemStore()
-	if _, _, err := jam.PushKitFiles(store, "k", kittreetest.Files("kit.yml", "kind: studio\nprompt: one\n")); err != nil {
-		t.Fatal(err)
-	}
-	srv := adminServer(t, store)
+	// A Jam with a manager that builds drafts: the Build card reads its last build.
+	builds := jam.NewKitDraftBuilds(t.Context(), newStore(t), jam.OneDraftManager("local", logBuilder{}), nil)
+	e := editOn(t, editSetup{opts: []adminui.Option{adminui.WithKitDraftBuilds(builds)}})
+	e.Edit(func(st jam.Store) {
+		if _, _, err := jam.PushKitFiles(st, "k", kittreetest.Files("kit.yml", "kind: studio\nprompt: one\n")); err != nil {
+			t.Fatal(err)
+		}
+	})
+	srv := branchServer(t, e)
 	var problems browsertest.Problems
 	err := chromedp.Do(ctx,
 		problems.Watch(ctx),
-		chromedp.Navigate(srv.URL+"/app/admin/config/kits/k"),
+		chromedp.Navigate(srv.URL+"/app/admin/config/kits/k"+onEditBranch),
 		browsertest.ClickText("button", "Open draft"),
 		browsertest.ClickText(`table[aria-label="Draft files"] a`, "kit.yml"),
 		chromedp.WaitVisible(chromedp.CSS(`textarea[aria-label="kit.yml"]`)),
@@ -280,10 +299,10 @@ func TestBrowserAdminKitDraft(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v (problems %v)", err, problems.All())
 	}
-	if k, _ := store.GetKit("k"); k.Current != 2 {
+	if k, _ := e.Store().GetKit("k"); k.Current != 2 {
 		t.Errorf("current = %d", k.Current)
 	}
-	if v, _ := jam.LoadKitVersion(store, "k", 2); !strings.Contains(string(v.KitYML), "prompt: two") {
+	if v, _ := jam.LoadKitVersion(e.Store(), "k", 2); !strings.Contains(string(v.KitYML), "prompt: two") {
 		t.Errorf("v2 kit.yml = %q", v.KitYML)
 	}
 	for _, pr := range problems.All() {
@@ -291,9 +310,6 @@ func TestBrowserAdminKitDraft(t *testing.T) {
 	}
 }
 
-// adminServer serves store's admin UI to a loopback admin, with the app-level
-// routes the page loads (/app/assets/, the service worker) from appui, as jam
-// does.
 // An enrollment from the Agents tab mints the actor and shows its token
 // once (admin SPA slice 7).
 func TestBrowserAdminEnroll(t *testing.T) {
@@ -341,25 +357,29 @@ func TestBrowserAdminEnroll(t *testing.T) {
 	}
 }
 
-// The dashboard's Jam context card saves to the store, and "/" then Enter in
-// the title-bar search jumps to a single exact match (admin SPA slice 8).
+// The dashboard's Jam context card saves to the tab's branch, and "/" then
+// Enter in the title-bar search jumps to a single exact match in the live
+// config (admin SPA slice 8).
 func TestBrowserAdminDashboardSearch(t *testing.T) {
 	if !uiassets.AppBuilt() {
 		t.Skip("the Jam app bundle isn't built (just app)")
 	}
 	ctx := browsertest.Ctx(t)
-	store := jam.NewMemStore()
-	if _, err := store.CreateUser(jam.User{Name: "alice"}); err != nil {
+	e := editOn(t, editSetup{})
+	// Search reads the live config: what the followed branch's sync holds.
+	if _, err := e.Live.CreateUser(jam.User{Name: "alice"}); err != nil {
 		t.Fatal(err)
 	}
-	srv := adminServer(t, store)
+	srv := branchServer(t, e)
 	var focused bool
 	var problems browsertest.Problems
 	err := chromedp.Do(ctx,
 		problems.Watch(ctx),
-		chromedp.Navigate(srv.URL+"/app/admin/"),
+		chromedp.Navigate(srv.URL+"/app/admin/"+onEditBranch),
 		browsertest.WaitText("h2", "Dashboard"),
-		browsertest.SetInput("textarea", "core: be kind\n"),
+		browsertest.ClickText(`button[data-action="edit"]`, "Edit"),
+		chromedp.WaitVisible(chromedp.CSS(`textarea[aria-label="Core instructions"]`)),
+		browsertest.SetInput(`textarea[aria-label="Core instructions"]`, "be kind\n"),
 		browsertest.ClickText("button", "Save context"),
 	)
 	if err != nil {
@@ -368,14 +388,18 @@ func TestBrowserAdminDashboardSearch(t *testing.T) {
 	pctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	err = chromedp.Do(pctx,
-		browsertest.Into(new(bool), chromedp.Poll[bool](`document.querySelector("textarea").value === "core: be kind\n" && [...document.querySelectorAll("pre")].some((c) => c.textContent.includes("be kind"))`)),
+		browsertest.Into(new(bool), chromedp.Poll[bool](`document.querySelector('textarea[aria-label="Core instructions"]') === null && [...document.querySelectorAll(".jam-ctx-md")].some((c) => c.textContent.includes("be kind"))`)),
 	)
 	if err != nil {
 		var body string
-		_ = chromedp.Do(ctx, browsertest.Into(&body, chromedp.Evaluate[string](`document.querySelector("textarea").value + " || " + document.body.innerText.slice(0, 800)`)))
+		_ = chromedp.Do(ctx, browsertest.Into(&body, chromedp.Evaluate[string](`document.body.innerText.slice(0, 800)`)))
 		t.Fatalf("saved: %v %s", err, body)
 	}
 	err = chromedp.Do(ctx,
+		// Back on the followed branch: the live config.
+		browsertest.Into(new(bool), chromedp.Evaluate[bool](`(sessionStorage.removeItem("jam.admin.configBranch"), true)`)),
+		chromedp.Navigate(srv.URL+"/app/admin/"),
+		browsertest.WaitText("h2", "Dashboard"),
 		browsertest.Into(&focused, chromedp.Evaluate[bool](`(document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true })),
 			document.activeElement === document.querySelector('input[aria-label="Search"]'))`)),
 		browsertest.SetInput(`input[aria-label="Search"]`, "alice"),
@@ -388,7 +412,7 @@ func TestBrowserAdminDashboardSearch(t *testing.T) {
 	if !focused {
 		t.Error("/ didn't focus the search box")
 	}
-	if got := store.GetJamContext().Core; !strings.Contains(got, "be kind") {
+	if got := e.Store().GetJamContext().Core; !strings.Contains(got, "be kind") {
 		t.Errorf("stored Jam context core = %q", got)
 	}
 	for _, pr := range problems.All() {
@@ -396,9 +420,28 @@ func TestBrowserAdminDashboardSearch(t *testing.T) {
 	}
 }
 
+// onEditBranch, on a first page's URL, opens editBranch in the tab (the
+// app's ?branch= link): the config is edited only on a branch.
+const onEditBranch = "?branch=" + editBranch
+
+// adminServer serves store's admin UI, with no config repo, as adminHandler
+// does.
 func adminServer(t *testing.T, store jam.Store) *httptest.Server {
 	t.Helper()
-	admin := adminui.Handler(store, testLogger(), nil, nil, anyCred, nil)
+	return serveAdmin(t, adminui.Handler(store, testLogger(), nil, nil, anyCred, nil))
+}
+
+// branchServer serves e's console: a Jam following a config repo, whose tab
+// edits editBranch once a page opens it (onEditBranch).
+func branchServer(t *testing.T, e *branchEdit) *httptest.Server {
+	t.Helper()
+	return serveAdmin(t, e.H.(modHandler).h)
+}
+
+// serveAdmin serves admin to a loopback admin, with the app-level routes the
+// page loads (/app/assets/, the service worker) from appui, as jam does.
+func serveAdmin(t *testing.T, admin http.Handler) *httptest.Server {
+	t.Helper()
 	app := appui.Handler(appui.Deps{Gate: appui.NewGate(appui.GateConfig{Log: slog.New(slog.NewTextHandler(io.Discard, nil))})})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, "/app/admin/") {

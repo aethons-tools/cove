@@ -139,7 +139,7 @@ func TestEgressLowWaterUsesSeq(t *testing.T) {
 
 func TestEgressSkipsOtherService(t *testing.T) {
 	surf := &fakeSurface{service: "linear"}
-	e, _ := newEgressEngine(t, surf, map[ident.ID][]Delivery{chOps: {{Service: "discord", Address: "chan-1"}}})
+	e, _ := newEgressEngine(t, surf, map[ident.ID][]Delivery{chOps: {{Service: "push", Address: "device-1"}}})
 	post(t, e.lg, intercom.Squawk{})
 	e.egressTick(context.Background())
 	if surf.deliverCount() != 0 {

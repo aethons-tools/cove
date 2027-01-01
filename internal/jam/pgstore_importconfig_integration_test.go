@@ -81,3 +81,19 @@ func TestPGImportConfigRefusesWhenNotEmpty(t *testing.T) {
 		t.Fatalf("err = %v, want ErrConfigNotEmpty", err)
 	}
 }
+
+func TestPGImportConfigRefusesMismatchedRoleKey(t *testing.T) {
+	snap := importSnapshot(t)
+	for _, rs := range snap.Roles {
+		rs["visitor"] = rs["guest"]
+		delete(rs, "guest")
+	}
+	pg, _ := pgImportStore(t)
+	if err := pg.ImportConfig(snap); !errors.Is(err, jam.ErrInvalidConfig) {
+		t.Fatalf("err = %v, want ErrInvalidConfig", err)
+	}
+	// Nothing was written: a valid snapshot still imports into the store.
+	if err := pg.ImportConfig(importSnapshot(t)); err != nil {
+		t.Fatalf("store not left empty: %v", err)
+	}
+}

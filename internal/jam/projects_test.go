@@ -97,9 +97,6 @@ func TestAdminWritesIntoUnknownProject404(t *testing.T) {
 	if err := store.SetEscalationPolicy("ghost", "", nil); !errors.Is(err, ErrProjectNotFound) {
 		t.Errorf("SetEscalationPolicy(ghost) = %v, want ErrProjectNotFound", err)
 	}
-	if err := store.SetChatService("ghost", "discord"); !errors.Is(err, ErrProjectNotFound) {
-		t.Errorf("SetChatService(ghost) = %v, want ErrProjectNotFound", err)
-	}
 	if got := store.ListProjects(); len(got) != 0 {
 		t.Fatalf("a refused write created a project: %v", got)
 	}

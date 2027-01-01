@@ -43,9 +43,8 @@ const operatorDestinations = `destinations:
 // TestConfigWriteAllAdoptsOperatorJam: the objects an operator reported as
 // "exists and is not managed", created the way jam and the admin API
 // create them — basic-password presets with env and header logging, custom
-// GitLab specs and git: true, a project whose chat service was set by
-// service kind (creating the connection), with a resource and a member whose
-// discord delivery is bound to a linked account — written by
+// GitLab specs and git: true, a project with a resource and a member —
+// written by
 // `config write --all` and planned back by `config diff --dir`: every
 // object adopts, and the repo files are the operator's bytes.
 func TestConfigWriteAllAdoptsOperatorJam(t *testing.T) {
@@ -72,12 +71,8 @@ func TestConfigWriteAllAdoptsOperatorJam(t *testing.T) {
 	if err := st.CreateProject("Conduit"); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetChatService("Conduit", "discord"); err != nil { // by kind: creates connection discord
-		t.Fatal(err)
-	}
 	p, _ := st.GetProject("Conduit")
-	if err := st.PutMembership(jam.Membership{ProjectID: p.ID, UserID: brent.ID,
-		Delivery: []jam.DeliveryProfile{{Service: "discord", Address: "cove-harbor", UserID: "123456789012345678"}}}); err != nil {
+	if err := st.PutMembership(jam.Membership{ProjectID: p.ID, UserID: brent.ID}); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.SetProjectContext("Conduit", sessionctx.Layer{}, []sessionctx.Resource{
@@ -93,9 +88,8 @@ func TestConfigWriteAllAdoptsOperatorJam(t *testing.T) {
 		"destinations/nea-atlassian.yml": "kind: destination\nversion: 1\nroute: /nea-atlassian/\nupstream: https://nexteraanalytics.atlassian.net\n" +
 			"identity_in: basic-password\ncred_name: atlassian-agent-apikey\napply: basic-password\nenv:\n  JIRA_API_TOKEN: '{token}'\n" +
 			"log_headers_in: all\nlog_headers_out: all\n",
-		"projects/Conduit/project.yml": "kind: project\nversion: 1\nchat-service: discord\nresources:\n  - name: Conduit\n    kind: repo\n" +
-			"    ref: nuclear/nuclear-nexus/nexus\n    note: Formerly known as Nexus; NEA GitLab\nmembers:\n  - user: Brent\n    delivery:\n" +
-			"      - service: discord\n        address: cove-harbor\n",
+		"projects/Conduit/project.yml": "kind: project\nversion: 1\nresources:\n  - name: Conduit\n    kind: repo\n" +
+			"    ref: nuclear/nuclear-nexus/nexus\n    note: Formerly known as Nexus; NEA GitLab\nmembers:\n  - user: Brent\n",
 	} {
 		if b, err := os.ReadFile(filepath.Join(dir, p)); err != nil || string(b) != want {
 			t.Errorf("%s = %q (%v), want the operator's bytes %q", p, b, err, want)
@@ -106,7 +100,7 @@ func TestConfigWriteAllAdoptsOperatorJam(t *testing.T) {
 		t.Fatalf("diff: %d\n%s\n%s", code, out, errs)
 	}
 	for _, obj := range []string{"destination nea-atlassian", "destination nea-gitlab-api", "destination nea-gitlab-git",
-		"user Brent", "connection discord", "project Conduit"} {
+		"user Brent", "project Conduit"} {
 		if !strings.Contains(out, "adopt  "+obj+"\n") {
 			t.Errorf("%s not adopted:\n%s", obj, out)
 		}

@@ -112,7 +112,19 @@ func (s *PostgresStore) SetConnectionCred(id ident.ID, cred string) error {
 }
 
 func (s *PostgresStore) RemoveConnection(id ident.ID) error {
-	return s.putConnectionWith("RemoveConnection", func() (Connection, error) { return s.prepareRemoveConnection(id) })
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, err := s.prepareRemoveConnection(id)
+	if err != nil {
+		return err
+	}
+	if err := s.registryTx("RemoveConnection", func(ctx context.Context, tx pgx.Tx) error {
+		return putConnectionTx(ctx, tx, c)
+	}); err != nil {
+		return err
+	}
+	s.applyPutConnection(c)
+	return nil
 }
 
 func (s *PostgresStore) putConnectionWith(op string, prepare func() (Connection, error)) error {
@@ -340,17 +352,9 @@ func (s *PostgresStore) PutMembership(ms Membership) error {
 }
 
 func putMembershipTx(ctx context.Context, tx pgx.Tx, ms Membership) error {
-	delivery, err := json.Marshal(ms.Delivery)
-	if err != nil {
-		return err
-	}
-	if ms.Delivery == nil {
-		delivery = []byte("[]")
-	}
-	_, err = tx.Exec(ctx,
-		`INSERT INTO memberships (project_id, user_id, delivery) VALUES ($1,$2,$3)
-		 ON CONFLICT (project_id, user_id) DO UPDATE SET delivery = EXCLUDED.delivery`,
-		ms.ProjectID, ms.UserID, delivery)
+	_, err := tx.Exec(ctx,
+		`INSERT INTO memberships (project_id, user_id) VALUES ($1,$2) ON CONFLICT (project_id, user_id) DO NOTHING`,
+		ms.ProjectID, ms.UserID)
 	return err
 }
 
@@ -459,25 +463,17 @@ func (s *PostgresStore) ensureProjectIDs(ctx context.Context) error {
 		}
 		s.projects[name] = p
 	}
-	rows, err := s.pool.Query(ctx, `SELECT project_id, user_id, delivery FROM memberships`)
+	rows, err := s.pool.Query(ctx, `SELECT project_id, user_id FROM memberships`)
 	if err != nil {
 		return fmt.Errorf("pgstore: load memberships: %w", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var project, user string
-		var delivery []byte
-		if err := rows.Scan(&project, &user, &delivery); err != nil {
+		if err := rows.Scan(&project, &user); err != nil {
 			return err
 		}
-		ms := Membership{ProjectID: ident.ID(project), UserID: ident.ID(user)}
-		if err := json.Unmarshal(delivery, &ms.Delivery); err != nil {
-			return fmt.Errorf("pgstore: decode membership delivery: %w", err)
-		}
-		if len(ms.Delivery) == 0 {
-			ms.Delivery = nil
-		}
-		s.applyPutMembership(ms)
+		s.applyPutMembership(Membership{ProjectID: ident.ID(project), UserID: ident.ID(user)})
 	}
 	if err := rows.Err(); err != nil {
 		return err

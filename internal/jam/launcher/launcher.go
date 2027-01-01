@@ -7,6 +7,7 @@ package launcher
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -309,15 +310,26 @@ func (l *Launcher) stateMounts(spec jam.RaiseSpec, name string) ([]backend.Mount
 // PurgeState deletes actorID's state volumes (and any -docker cache, e.g. one
 // labelled as state before the cache became the studio's) so its next raise
 // starts fresh. A volume still in use by a container errors (the caller
-// retries later); an absent one is fine.
+// retries later); an absent one is fine. So does a studio container still
+// present under actorID's name, whether or not it mounts the volumes: state
+// is never purged from under a studio.
 func (l *Launcher) PurgeState(ctx context.Context, actorID string) error {
 	name := l.container(actorID)
+	if st, err := l.cfg.Ops.GetStatus(name); err != nil {
+		return fmt.Errorf("purge %s state: checking for its studio: %w", name, err)
+	} else if st != backend.StateAbsent {
+		return fmt.Errorf("purge %s state: %w", name, ErrStudioPresent)
+	}
 	if err := l.cfg.Ops.RemoveVolumes(append(stateVolumes(name), naming.DockerVolume(name))...); err != nil {
 		return fmt.Errorf("purge %s state: %w", name, err)
 	}
 	l.cfg.Log.Info("cove state purged", "id", actorID, "container", name)
 	return nil
 }
+
+// ErrStudioPresent is a PurgeState refused because the session's studio
+// container still exists.
+var ErrStudioPresent = errors.New("its studio container still exists")
 
 // StateOwners lists the actor ids owning this Jam's StateLabel-ed volumes,
 // sorted.

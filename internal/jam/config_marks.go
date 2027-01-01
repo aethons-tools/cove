@@ -94,7 +94,7 @@ type ConfigWrite struct {
 	Projects             []Project    // upserts; StatusRemoved = a tombstone
 	RemoveMemberships    []Membership // by ProjectID + UserID
 	Memberships          []Membership
-	Channels             []Channel         // rooms: creates, rebinds, archives
+	Channels             []Channel         // rooms: creates, relabels, archives
 	RemoveRoles          []ConfigRoleWrite // by ProjectID + Role.Name
 	Roles                []ConfigRoleWrite
 	JamContext           *sessionctx.Layer // nil = untouched; empty = cleared

@@ -30,9 +30,6 @@ func planUserNamed(p humanPlan, name string) (User, bool) {
 }
 
 func TestPlanHumanMigrationGrouping(t *testing.T) {
-	disc := func(addr, uid string) []DeliveryProfile {
-		return []DeliveryProfile{{Service: "discord", Address: addr, UserID: uid}}
-	}
 	for _, tc := range []struct {
 		name      string
 		rosters   map[string][]Human
@@ -45,7 +42,7 @@ func TestPlanHumanMigrationGrouping(t *testing.T) {
 		{"same name, conflicting logins → two users", map[string][]Human{
 			"acme": {{Name: "alice", Login: "auth0|a"}}, "beta": {{Name: "alice", Login: "auth0|b"}}}, []string{"alice", "alice-beta"}},
 		{"weak human joins the unique strong group of its name", map[string][]Human{
-			"acme": {{Name: "alice", Delivery: disc("c1", "111")}}, "beta": {{Name: "alice"}}}, []string{"alice"}},
+			"acme": {{Name: "alice", Login: "auth0|a"}}, "beta": {{Name: "alice"}}}, []string{"alice"}},
 		{"weak human stays apart from two conflicting strong groups", map[string][]Human{
 			"acme": {{Name: "alice", Login: "a"}}, "beta": {{Name: "alice", Login: "b"}}, "gamma": {{Name: "alice"}}},
 			[]string{"alice", "alice-beta", "alice-gamma"}},
@@ -86,7 +83,6 @@ func TestPlanHumanMigrationGrouping(t *testing.T) {
 func TestPlanHumanMigrationFields(t *testing.T) {
 	m := legacyState(t, map[string][]Human{
 		"acme": {{Name: "dave", Handle: "@dave", Login: "auth0|dave",
-			Delivery: []DeliveryProfile{{Service: "discord", Address: "chan-9", UserID: "123"}},
 			Identity: []OIDCIdentity{{Issuer: "https://g", Subject: "dave-sub"}}}},
 	})
 	plan := m.planHumanMigration()
@@ -94,31 +90,11 @@ func TestPlanHumanMigrationFields(t *testing.T) {
 	if !ok || !slices.Equal(u.Logins, []string{"auth0|dave"}) || len(u.OIDC) != 1 {
 		t.Fatalf("dave = %+v, %v", u, ok)
 	}
-	if len(plan.connections) != 2 {
-		t.Fatalf("connections = %+v, want implicit linear + discord", plan.connections)
+	if len(plan.connections) != 1 || plan.connections[0].Kind != "linear" {
+		t.Fatalf("connections = %+v, want an implicit linear one", plan.connections)
 	}
-	kinds := map[ident.ID]string{}
-	for _, c := range plan.connections {
-		kinds[c.ID] = c.Kind
-	}
-	var linear, discord Account
-	for _, a := range plan.accounts {
-		switch kinds[a.ConnectionID] {
-		case "linear":
-			linear = a
-		case "discord":
-			discord = a
-		}
-		if a.UserID != u.ID {
-			t.Fatalf("account %+v not linked to dave", a)
-		}
-	}
-	if linear.Handle != "@dave" || discord.ServiceUID != "123" {
-		t.Fatalf("accounts = %+v", plan.accounts)
-	}
-	ms := plan.memberships[0]
-	if len(ms.Delivery) != 1 || ms.Delivery[0].Address != "chan-9" || ms.Delivery[0].UserID != "" {
-		t.Fatalf("membership = %+v", ms)
+	if len(plan.accounts) != 1 || plan.accounts[0].Handle != "@dave" || plan.accounts[0].UserID != u.ID {
+		t.Fatalf("accounts = %+v, want dave's linear handle", plan.accounts)
 	}
 	if plan.aliases[0] != (LegacyAlias{Project: "acme", Name: "dave", UserID: u.ID}) {
 		t.Fatalf("alias = %+v", plan.aliases[0])
@@ -254,60 +230,6 @@ func TestPlanHumanMigrationNotesSeveralHandles(t *testing.T) {
 	}
 }
 
-func TestPlanRegistryMigrationChatServices(t *testing.T) {
-	m := legacyState(t, map[string][]Human{
-		"acme": {{Name: "alice", Delivery: []DeliveryProfile{{Service: "discord", Address: "inbox", UserID: "111"}}}},
-		"beta": nil,
-	})
-	for name, cs := range map[string]string{"acme": "discord", "beta": "slack"} {
-		p := m.projects[name]
-		p.ChatService = cs
-		m.projects[name] = p
-	}
-	plan := m.planRegistryMigration(0)
-	var discord []Connection
-	for _, c := range plan.connections {
-		if c.Kind == "discord" {
-			discord = append(discord, c)
-		}
-	}
-	if len(discord) != 1 {
-		t.Fatalf("connections = %+v, want one discord connection shared by the account and the chat service", plan.connections)
-	}
-	docs := map[string]Project{}
-	for _, p := range plan.projects {
-		docs[p.Name] = p
-	}
-	if docs["acme"].ChatService != string(discord[0].ID) || len(docs["acme"].Roster.Humans) != 0 {
-		t.Fatalf("acme = %+v", docs["acme"])
-	}
-	if docs["beta"].ChatService != "" {
-		t.Fatalf("beta's chat service %q is no chat kind and must be cleared", docs["beta"].ChatService)
-	}
-	var noted bool
-	for _, n := range plan.report.Notes {
-		noted = noted || strings.Contains(n, `"slack"`)
-	}
-	if !noted {
-		t.Fatalf("notes = %v; clearing slack must be reported", plan.report.Notes)
-	}
-
-	// From roster_schema 1 (humans already migrated): only chat services move.
-	m2 := legacyState(t, map[string][]Human{"acme": nil})
-	p := m2.projects["acme"]
-	p.ChatService = "discord"
-	m2.projects["acme"] = p
-	c := Connection{ID: ident.New(ident.Connection), Kind: "discord", Name: "discord", Status: StatusLive}
-	m2.connections[c.ID] = c
-	plan = m2.planRegistryMigration(1)
-	if len(plan.connections) != 0 || len(plan.users) != 0 || len(plan.projects) != 1 || plan.projects[0].ChatService != string(c.ID) {
-		t.Fatalf("from 1 = %+v", plan)
-	}
-	if again := m2.planRegistryMigration(2); len(again.projects) != 0 {
-		t.Fatalf("from 2 must plan nothing: %+v", again)
-	}
-}
-
 func TestPlanRegistryMigrationPolicyRefs(t *testing.T) {
 	// A fresh migration: step 1 creates the users, step 3 must see them.
 	m := legacyState(t, map[string][]Human{"acme": {{Name: "alice", Login: "a"}, {Name: "bob"}}})
@@ -400,73 +322,41 @@ func TestPlanStandingSessionsSkipsCollidingIDs(t *testing.T) {
 	}
 }
 
-// Step 5: roster channels become rooms bound on the connection of their
-// service; a ref two projects shared stays with the first project's room and
-// the second only posts there; the docs drop their channels.
+// Step 5: roster channels become rooms, one per project and name; a room
+// binds nothing, so the surface each was bound to is dropped, noted; the
+// docs drop their channels.
 func TestPlanRegistryMigrationRosterChannelsToRooms(t *testing.T) {
 	m := legacyState(t, map[string][]Human{"acme": nil, "zeta": nil})
 	acme, zeta := m.projects["acme"], m.projects["zeta"]
 	acme.Roster.Channels = []RosterChannel{{Name: "eng", Service: "linear", Ref: "ACME-1"}, {Name: "chat", Service: "discord", Ref: "42"}}
-	zeta.Roster.Channels = []RosterChannel{{Name: "eng", Ref: "ACME-1"}, {Name: "bad", Service: "carrier-pigeon", Ref: "x"}}
+	zeta.Roster.Channels = []RosterChannel{{Name: "eng", Ref: "ACME-1"}, {Name: "eng", Ref: "ACME-2"}, {Name: "bad", Service: "carrier-pigeon"}}
 	m.projects["acme"], m.projects["zeta"] = acme, zeta
 
 	plan := m.planRegistryMigration(4)
-	if len(plan.connections) != 2 {
-		t.Fatalf("connections = %+v, want one linear and one discord", plan.connections)
+	if len(plan.connections) != 0 {
+		t.Fatalf("connections = %+v, want none", plan.connections)
 	}
-	if len(plan.channels) != 3 {
-		t.Fatalf("channels = %+v, want 3 rooms", plan.channels)
-	}
-	byKey := map[string][]Channel{}
 	for _, c := range plan.channels {
-		if c.Kind != SourceRoom || c.Status != StatusLive || c.ID.Kind() != ident.Channel {
+		if c.Kind != SourceRoom || c.Status != StatusLive || c.ID.Kind() != ident.Channel || c.Label != c.Key {
 			t.Fatalf("room = %+v", c)
 		}
-		byKey[c.Key] = append(byKey[c.Key], c)
 	}
-	if e := byKey["eng"]; len(e) != 2 || e[0].ProjectID != acme.ID || e[0].Bindings[0].Mode != BindBoth || e[1].ProjectID != zeta.ID || e[1].Bindings[0].Mode != BindEgress {
-		t.Fatalf("eng rooms = %+v", e)
+	if len(plan.report.Notes) != 4 {
+		t.Fatalf("notes = %q, want each dropped binding", plan.report.Notes)
 	}
-	if len(plan.report.Notes) != 2 {
-		t.Fatalf("notes = %q, want the shared ref and the unknown service", plan.report.Notes)
-	}
-	if len(plan.projects) != 2 || len(plan.projects[0].Roster.Channels) != 0 || len(plan.projects[1].Roster.Channels) != 1 {
-		t.Fatalf("projects = %+v, want acme's doc cleared and zeta's keeping its unplaceable channel", plan.projects)
+	if len(plan.projects) != 2 || len(plan.projects[0].Roster.Channels)+len(plan.projects[1].Roster.Channels) != 0 {
+		t.Fatalf("projects = %+v, want both docs cleared", plan.projects)
 	}
 
 	m.applyHumanPlan(plan)
 	if again := m.planRegistryMigration(5); len(again.channels)+len(again.projects) != 0 {
 		t.Fatalf("from 5 = %+v", again)
 	}
-	if got := roomChannels(m, acme.ID); len(got) != 2 || got[0] != (RosterChannel{Name: "chat", Service: "discord", Ref: "42"}) {
-		t.Fatalf("rooms = %+v", got)
+	if got := roomNames(m, acme.ID); !slices.Equal(got, []string{"chat", "eng"}) {
+		t.Fatalf("acme rooms = %v", got)
 	}
-}
-
-// Step 5 is lenient about what older Jams stored: a service in any case maps
-// to its kind, a name given twice is one room (the last wins, as the doc's
-// upsert did), and a channel it can't place stays in the doc rather than
-// being lost.
-func TestPlanRoomsKeepsWhatItCannotPlace(t *testing.T) {
-	m := legacyState(t, map[string][]Human{"acme": nil})
-	p := m.projects["acme"]
-	p.Roster.Channels = []RosterChannel{
-		{Name: "chat", Service: " Discord ", Ref: "42"},
-		{Name: "eng", Ref: "ACME-1"}, {Name: "eng", Ref: "ACME-2"},
-		{Name: "pigeon", Service: "carrier-pigeon", Ref: "x"},
-	}
-	m.projects["acme"] = p
-	plan := m.planRegistryMigration(4)
-	if len(plan.channels) != 2 {
-		t.Fatalf("channels = %+v, want chat and one eng", plan.channels)
-	}
-	m.applyHumanPlan(plan)
-	want := []RosterChannel{{Name: "chat", Service: "discord", Ref: "42"}, {Name: "eng", Service: "linear", Ref: "ACME-2"}}
-	if got := roomChannels(m, p.ID); !slices.Equal(got, want) {
-		t.Fatalf("rooms = %+v, want %+v", got, want)
-	}
-	if kept := m.projects["acme"].Roster.Channels; len(kept) != 1 || kept[0].Name != "pigeon" {
-		t.Fatalf("doc channels = %+v, want the unplaceable one kept", kept)
+	if got := roomNames(m, zeta.ID); !slices.Equal(got, []string{"bad", "eng"}) {
+		t.Fatalf("zeta rooms = %v", got)
 	}
 }
 
@@ -486,19 +376,11 @@ func TestPlanRegistryMigrationRoomsKeepEarlierSteps(t *testing.T) {
 	}
 }
 
-// roomChannels lists project's live rooms in the legacy roster-channel shape
-// (name, connection kind, ingress ref), sorted by name.
-func roomChannels(m *memState, project ident.ID) []RosterChannel {
-	var out []RosterChannel
+// roomNames lists project's live rooms by name, sorted.
+func roomNames(m *memState, project ident.ID) []string {
+	var out []string
 	for _, ch := range m.ListChannels(project, SourceRoom) {
-		rc := RosterChannel{Name: ch.Key}
-		if len(ch.Bindings) > 0 {
-			if c, ok := m.GetConnection(ch.Bindings[0].ConnectionID); ok {
-				rc.Service = c.Kind
-			}
-			rc.Ref = ch.Bindings[0].Ref
-		}
-		out = append(out, rc)
+		out = append(out, ch.Key)
 	}
 	return out
 }

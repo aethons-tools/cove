@@ -38,7 +38,7 @@ func searchFixture(t *testing.T) (http.Handler, jam.Store) {
 	if err := jam.AddPerson(store, "acme", jam.Human{Name: "zoe", Handle: "zephyr-zoe", Login: "zoe@example.com"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := jam.PutRoom(store, "acme", jam.RoomBody{Name: "ops", Connection: "discord", Ref: "zephyr-ops"}); err != nil {
+	if _, _, err := jam.AddRoom(store, "acme", "zephyr-ops"); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.PutModelSpec(jam.ModelSpec{Name: "fast", Type: jam.HarnessClaude, Version: "2.1.0", Model: jam.ModelChoice{ID: "zephyr-1"},
@@ -98,7 +98,7 @@ func TestSearchAPIEveryKind(t *testing.T) {
 		{"kits", 0, adminui.SearchHit{Title: "web", Sub: "current v1 · You maintain the Zephyr service.", Path: "config/kits/web"}},   // by its prompt
 		{"destinations", 0, adminui.SearchHit{Title: "gh", Sub: "/api/v3/ → https://zephyr.example", Path: "config/destinations/gh"}}, // by its upstream
 		{"model-specs", 0, adminui.SearchHit{Title: "fast", Sub: "claude · anth · zephyr-1", Path: "config/model-specs/fast"}},        // by its model
-		{"channels", 0, adminui.SearchHit{Title: "channel:ops", Sub: "acme · discord zephyr-ops", Path: "config/projects/acme"}},      // by its ref
+		{"channels", 0, adminui.SearchHit{Title: "channel:zephyr-ops", Sub: "acme", Path: "config/projects/acme"}},                    // by its name
 		{"squawks", 0, adminui.SearchHit{Title: "zephyr update 11", Sub: "Oct 2 09:11 · human:zoe → actor:studio-7", Path: "health/intercom?q=ZEPHYR"}},
 	} {
 		if h := hit(tc.key, tc.i); h != tc.want {

@@ -1546,7 +1546,6 @@ export interface DashStats {
 export interface Dashboard {
   stats: DashStats;
   attention: AttnRow[]; // Jam-scope items
-  jamContext: ContextPanel;
   hasManagers: boolean;
   managers: ManagerRow[];
   coves: CoveRow[];

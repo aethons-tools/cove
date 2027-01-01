@@ -116,11 +116,8 @@ func TestIntercomTicketChannelFollowsSessions(t *testing.T) {
 		t.Fatalf("SetUp: %v", err)
 	}
 	ch, ok := f.store.ChannelByKey(f.project.ID, SourceWork, string(f.tracker.ID)+"/ACME-7")
-	if !ok || ch.Label != "ACME-7" || len(ch.Bindings) != 1 || ch.Bindings[0] != (Binding{ConnectionID: f.tracker.ID, Ref: "ACME-7", Mode: BindBoth}) {
+	if !ok || ch.Label != "ACME-7" {
 		t.Fatalf("ticket channel = %+v, %v", ch, ok)
-	}
-	if got, _ := f.store.ChannelByBinding(f.tracker.ID, "ACME-7"); got.ID != ch.ID {
-		t.Fatal("tracker replies on the ticket resolve to its channel")
 	}
 	if m := f.store.ChannelMembers(ch.ID); len(m) != 1 || m[0] != (ChannelMember{ParticipantID: ident.ID(f.ticket.ActorID), JoinedSeq: 10, Wake: WakeNamed}) {
 		t.Fatalf("members = %+v, want the session from the log tail", m)

@@ -8,9 +8,9 @@ import { ADMIN } from "../paths";
 import type { AppTokenRow, UserDetail, UserRow } from "../api/types";
 import { setBranch } from "../branch/branch";
 
-const alice: UserRow = { id: "usr_1", name: "alice", logins: ["a@x"], accounts: [{ id: "acc_1", shortId: "acc_aa0001", connection: "discord", serviceUid: "42", handle: "ali" }], projects: ["acme"] };
+const alice: UserRow = { id: "usr_1", name: "alice", logins: ["a@x"], accounts: [{ id: "acc_1", shortId: "acc_aa0001", connection: "gh", serviceUid: "42", handle: "ali" }], projects: ["acme"] };
 const detail = (u: Partial<UserRow> = {}, d: Partial<UserDetail> = {}): UserDetail =>
-  ({ user: { ...alice, ...u }, removed: false, loginSpec: "a@x", oidcSpec: "", connections: [{ name: "discord", kind: "discord" }], appTokens: [], notes: { markdown: "", html: "" }, ...d });
+  ({ user: { ...alice, ...u }, removed: false, loginSpec: "a@x", oidcSpec: "", connections: [{ name: "gh", kind: "github" }], appTokens: [], notes: { markdown: "", html: "" }, ...d });
 
 const tree = () => server.use(http.get("/app/admin/api/tree", () => HttpResponse.json({ nodes: [] })));
 const err = (status: number, code: string, error: string) => HttpResponse.json({ error, code }, { status });
@@ -128,7 +128,7 @@ describe("a user's page", () => {
     const user = userEvent.setup();
     renderAdmin(adminBoot, ADMIN + "config/users/usr_1");
     await user.click(await screen.findByRole("button", { name: "Unlink" }));
-    expect(await screen.findByText("Unlink this discord account from alice?")).toBeInTheDocument();
+    expect(await screen.findByText("Unlink this gh account from alice?")).toBeInTheDocument();
     const dialog = screen.getByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Unlink" }));
     expect(await screen.findByText("No accounts.")).toBeInTheDocument();

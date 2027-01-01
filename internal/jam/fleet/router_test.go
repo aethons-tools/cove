@@ -183,6 +183,41 @@ func TestPurgeStateAsksOnlyOwners(t *testing.T) {
 	}
 }
 
+// A purge with a state-keeping manager unavailable fails, so a reset is not
+// reported done while that manager may still hold the state (COV-1305).
+func TestPurgeStateFailsWithManagerUnavailable(t *testing.T) {
+	r := newRouter()
+	up, down := newFake("m0"), newFake("m1")
+	up.owners = []string{"w1"}
+	mustAdd(t, r, up, down)
+	down.avail.Store(false)
+	if err := r.PurgeState(context.Background(), "w1"); !errors.Is(err, jam.ErrManagerUnavailable) {
+		t.Fatalf("err = %v, want ErrManagerUnavailable", err)
+	}
+	if !slices.Equal(up.get(&up.purged), []string{"w1"}) {
+		t.Fatalf("up purged = %v, want the reachable owner purged", up.get(&up.purged))
+	}
+}
+
+// RemoveStudio tears the actor's studio down by its name on each available
+// manager that holds its state, and on no other (COV-1305).
+func TestRemoveStudioTearsDownOnOwners(t *testing.T) {
+	r := newRouter()
+	owner, other, away := newFake("m0"), newFake("m1"), newFake("m2")
+	owner.owners, other.owners, away.owners = []string{"w1"}, []string{"w2"}, []string{"w1"}
+	mustAdd(t, r, owner, other, away)
+	away.avail.Store(false)
+	if err := r.RemoveStudio(context.Background(), "w1"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(owner.get(&owner.tornDown), []string{"w1"}) || len(other.get(&other.tornDown)) != 0 || len(away.get(&away.tornDown)) != 0 {
+		t.Fatalf("owner=%v other=%v away=%v", owner.get(&owner.tornDown), other.get(&other.tornDown), away.get(&away.tornDown))
+	}
+	if got, want := owner.lastTeardown().Location, "jam-studio.m0.w1"; got != want {
+		t.Fatalf("location = %q, want %q", got, want)
+	}
+}
+
 func TestNewNilLoggerDiscards(t *testing.T) {
 	r := New(nil)
 	if err := r.Teardown(context.Background(), jam.Instance{ActorID: "i1", Manager: "gone"}); err != nil {

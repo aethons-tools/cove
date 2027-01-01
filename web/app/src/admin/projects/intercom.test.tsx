@@ -23,8 +23,7 @@ describe("project intercom", () => {
     let sent: unknown;
     server.use(
       http.get("/app/admin/api/projects/acme", ({ request }) => HttpResponse.json(project({ rooms: new URL(request.url).searchParams.get("section") === "intercom" ? [] : [] }))),
-      http.get("/app/admin/suggest", () => HttpResponse.json(["discord"])),
-      http.post("/app/admin/api/projects/acme/rooms", async ({ request }) => { sent = await request.json(); return HttpResponse.json(project({ rooms: [{ name: "eng", connection: "disc", kind: "discord", ref: "9", postOnly: true }] })); }),
+      http.post("/app/admin/api/projects/acme/rooms", async ({ request }) => { sent = await request.json(); return HttpResponse.json(project({ rooms: [{ name: "eng", connection: "", kind: "", ref: "", postOnly: false }] })); }),
       http.delete("/app/admin/api/projects/acme/rooms/eng", () => HttpResponse.json(project({ rooms: [] }))),
     );
     const user = userEvent.setup();
@@ -32,11 +31,13 @@ describe("project intercom", () => {
     expect(await screen.findByText("No rooms.")).toBeInTheDocument();
     await user.click(screen.getByText("Add room", { selector: "summary" }));
     await user.type(screen.getByLabelText(/^Name/), "eng");
-    await user.type(screen.getByLabelText(/^Connection/), "disc");
-    await user.type(screen.getByLabelText(/^Ref/), "9");
+    // A room lives only in Jam: it binds no connection or ref.
+    expect(screen.queryByLabelText(/^Connection/)).toBeNull();
+    expect(screen.queryByLabelText(/^Ref/)).toBeNull();
     await user.click(screen.getByRole("button", { name: "Add room" }));
-    await waitFor(() => expect(sent).toEqual({ name: "eng", connection: "disc", ref: "9" }));
-    expect(await screen.findByText("post-only")).toBeInTheDocument();
+    await waitFor(() => expect(sent).toEqual({ name: "eng" }));
+    expect(await screen.findByText("eng", { selector: "p" })).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "Connection" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Remove" }));
     expect(await screen.findByText("Remove room eng from acme?")).toBeInTheDocument();
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" }));

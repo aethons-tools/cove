@@ -38,7 +38,6 @@ import (
 	"github.com/aethons-tools/cove/internal/books/anchors"
 	"github.com/aethons-tools/cove/internal/cli"
 	"github.com/aethons-tools/cove/internal/codehost"
-	"github.com/aethons-tools/cove/internal/discord"
 	"github.com/aethons-tools/cove/internal/escalate"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
@@ -139,11 +138,11 @@ func runWith(argv []string, getenv func(string) string, stdout, stderr io.Writer
 			{Name: "model-spec", Brief: "show model-specs — how a cove runs its agent: harness, version, principal, model, policy (list|show) via the admin API", Run: cmdModelSpec},
 			{Name: "assistant-spec", Brief: "show assistant specs — the session assistant a model-spec names: model, provider, duties (list|show) via the admin API", Run: cmdAssistantSpec},
 			{Name: "role", Brief: "list and inspect roles (list|inspect|images) via the admin API", Run: cmdRole},
-			{Name: "project", Brief: "list projects (list), or show a project's members (member list), escalation policy (escalation list), or chat service (chat-service show) via the admin API", Run: cmdProject},
+			{Name: "project", Brief: "list projects (list), or show a project's members (member list) or escalation policy (escalation list) via the admin API", Run: cmdProject},
 			{Name: "user", Brief: "manage users — the people agents talk to (list|show|oidc) via the admin API", Run: cmdUser},
 			{Name: "account", Brief: "manage users' accounts on connected services (list|add|link|unlink) via the admin API", Run: cmdAccount},
-			{Name: "room", Brief: "list a project's rooms — named channels on a Discord channel (list) via the admin API", Run: cmdRoom},
-			{Name: "connection", Brief: "list connections to external services — a GitHub account, a Discord bot (list) via the admin API", Run: cmdConnection},
+			{Name: "room", Brief: "list a project's rooms — its named channels (list) via the admin API", Run: cmdRoom},
+			{Name: "connection", Brief: "list connections to external services — a tracker or a code host (list) via the admin API", Run: cmdConnection},
 			{Name: "kit", Brief: "manage the kit registry (list|show|versions|diff|import|track|untrack|sync)", Run: cmdKit},
 			{Name: "config", Brief: "keep the Jam's configuration in git: write it out (write <dir> [--all]); plan a checkout or a git source, never applying it (diff [--dir <path> | --git <src>]); apply the followed repo (sync [--yes]); show the follower (status) via the admin API", Run: cmdConfig},
 			{Name: "export", Brief: "export the Jam config (actors, roles, kits, destinations, model-specs, projects) to a file (or stdout) via the admin API", Run: cmdExport},
@@ -584,17 +583,15 @@ func cmdRole(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// cmdProject lists projects, and shows a project's members, escalation policy
-// and chat service via the admin API. Member subcommands nest under "member"
+// cmdProject lists projects, and shows a project's members and escalation
+// policy via the admin API. Member subcommands nest under "member"
 // (cmdProjectMember): `project member list`. (A project's channels
 // are rooms: cmdRoom.)
 // Escalation subcommands nest under "escalation" and are handled by
-// cmdProjectEscalation: `project escalation list`. Chat-service
-// subcommands nest under "chat-service" and are handled by
-// cmdProjectChatService: `project chat-service show`.
+// cmdProjectEscalation: `project escalation list`.
 func cmdProject(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "jam project: expected list, member list, escalation list, or chat-service show (a project's channels are rooms: jam room)")
+		fmt.Fprintln(stderr, "jam project: expected list, member list or escalation list (a project's channels are rooms: jam room)")
 		return 2
 	}
 	switch args[0] {
@@ -602,12 +599,10 @@ func cmdProject(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 		return cmdProjectLifecycle(args[0], args[1:], stdout, stderr)
 	case "escalation":
 		return cmdProjectEscalation(args[1:], stdout, stderr)
-	case "chat-service":
-		return cmdProjectChatService(args[1:], stdout, stderr)
 	case "member":
 		return cmdProjectMember(args[1:], g, stdout, stderr)
 	}
-	fmt.Fprintf(stderr, "jam project: unknown subcommand %q (want list|member|escalation|chat-service)\n", args[0])
+	fmt.Fprintf(stderr, "jam project: unknown subcommand %q (want list|member|escalation)\n", args[0])
 	return 2
 }
 
@@ -698,55 +693,6 @@ func cmdProjectLifecycle(sub string, rest []string, stdout, stderr io.Writer) in
 	return 0
 }
 
-// cmdProjectChatService manages a project's chat service (the service backing
-// its humans' DMs) via the admin API: `project chat-service show`.
-func cmdProjectChatService(args []string, stdout, stderr io.Writer) int {
-	if len(args) < 1 {
-		fmt.Fprintln(stderr, "jam project chat-service: expected show")
-		return 2
-	}
-	sub, rest := args[0], args[1:]
-	fs := flag.NewFlagSet("project chat-service "+sub, flag.ContinueOnError)
-	app := fs.String("app", defaultApp, "settings/token profile")
-	adminURLFlag := fs.String("admin-url", "", "Jam admin API URL")
-	token := fs.String("token", adminTokenEnv(stderr), "operator token (env: JAM_ADMIN_TOKEN)")
-	project := fs.String("project", "", "project name")
-	pos, code, ok := cli.ParseFlags(fs, rest, stdout, stderr)
-	if !ok {
-		return code
-	}
-	if len(pos) != 0 {
-		fmt.Fprintln(stderr, "jam project chat-service: unexpected arguments")
-		return 2
-	}
-	if err := validateApp(*app); err != nil {
-		fmt.Fprintln(stderr, "jam project chat-service:", err)
-		return 2
-	}
-	adminURL := firstNonEmpty(*adminURLFlag, loadSettings(*app).AdminURL, defaultAdminURL)
-	c := adminclient.New(adminURL, resolveToken(*app, *token, stderr))
-	switch sub {
-	case "show":
-		if *project == "" {
-			fmt.Fprintln(stderr, "jam project chat-service show: expected --project")
-			return 2
-		}
-		svc, err := c.GetChatService(*project)
-		if err != nil {
-			fmt.Fprintln(stderr, "jam:", err)
-			return 1
-		}
-		if svc == "" {
-			svc = "(none)"
-		}
-		fmt.Fprintln(stdout, svc)
-	default:
-		fmt.Fprintln(stderr, "jam project chat-service: unknown subcommand", sub)
-		return 2
-	}
-	return 0
-}
-
 // upgradeCol is a studio's pending upgrade column for `studio list` ("" when none is pending).
 func upgradeCol(state string) string {
 	if state == "" {
@@ -764,8 +710,8 @@ func managerCol(m string) string {
 	return "\tmanager=" + m
 }
 
-// multiFlag collects repeatable string flag values (e.g. --delivery
-// service:address, repeatable).
+// multiFlag collects repeatable string flag values (e.g. inspect's
+// --section).
 type multiFlag []string
 
 func (m *multiFlag) String() string { return strings.Join(*m, ",") }
@@ -1816,13 +1762,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	for _, d := range cfg.deprecated {
 		deprecated(d[0], d[1])
 	}
-	if unknown := unknownServeKeys(data); len(unknown) > 0 {
-		fmt.Fprintf(stderr, "jam: warning: ignoring unknown jam.yml key(s): %s\n", strings.Join(unknown, ", "))
-	}
-	if cfg.staleDestinations {
-		fmt.Fprintln(stderr, "jam: warning: ignoring the destinations: list in jam.yml")
-		fmt.Fprintln(stderr, "jam: note: destinations are managed in the config repo (see `jam config`); destinations: here takes only the destinations domain ({domain, tls})")
-	}
+	warnIgnoredServeKeys(stderr, cfg, data)
 	if err := cfg.validateAdminExposure(); err != nil {
 		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
@@ -1831,18 +1771,11 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
-	if cfg.ignoredResyncInterval() {
-		fmt.Fprintln(stderr, "jam: warning: ignoring runtime.dispatch.resync-interval: no tracker adapter resyncs any longer (the architecture book's requisitioner-config.md#config-runtimedispatch)")
-	}
 	if err := cfg.validateStorage(); err != nil {
 		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	if err := cfg.validateStorePostgres(); err != nil {
-		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
-		return 1
-	}
-	if err := cfg.validateDiscord(); err != nil {
 		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
@@ -2270,9 +2203,6 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// Sessions follow their tickets' channels (intercom slice 2a).
 	ic := jam.NewIntercom(st, nil, chlog, nil, log)
 	sup.SetSessionChannels(ic)
-	for _, b := range jam.RoomBindingsIgnored(st) {
-		log.Warn("room binding ignored: a room binds only a discord channel", "binding", b)
-	}
 	// The units of work (work-unit-stream.md): each append publishes a unit
 	// signal, which the Requisitioners and the app's live refresh take;
 	// their work logs are kept in step with them. Jam's own operations
@@ -2523,8 +2453,8 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	go stdg.Run(context.Background())
 	log.Info("Jam standing reconciler: resident", "interval", standing.DefaultInterval)
 
-	// The intercom — the /squawks + /escalate endpoints, the wake-on engine and
-	// the Discord relay — runs always (message log via Postgres is always present):
+	// The intercom — the /squawks + /escalate endpoints and the wake-on
+	// engine — runs always (message log via Postgres is always present):
 	// a personal session converses with its owner over it.
 
 	// httpHandler is the cove-facing HTTP handler mounted on the :443 mux below:
@@ -2566,7 +2496,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// Personal-session idle ladder: nag the owner past the role's idle-after
 	// (squawks sent as the cove, delivered by the relay), optionally reclaim
 	// past reclaim-after.
-	nagger := intercomNagger{log: ic, roster: st}
+	nagger := intercomNagger{log: ic}
 	eng.SetIdleLadder(st /*RoleLookup*/, sup /*NagRecorder*/, nagger)
 	// Sessions wake sessions (intercom slice 3c), up to the agent-to-agent
 	// limit (runtime.agent-wakes; count 0: never wake): past it, session
@@ -2613,20 +2543,26 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		log.Warn("wait-max is deprecated and ignored: no session is torn down for waiting (use a role's idle timeout)", "wait-max", wcfg.MaxWait)
 	}
 
-	// Relay state shared by the Discord and push relay engines (one cursors
-	// file, one markers file, one directory). Every directory field is set
-	// before any engine starts.
+	// Jam has no Discord relay: drop what an older Jam's kept in the relay
+	// state, push or not (before the push engine opens the same files).
+	if stateDir, err := cfg.stateDir(); err == nil {
+		if err := dropDiscordRelayState(stateDir, log); err != nil {
+			fmt.Fprintln(stderr, "jam: relay state:", err)
+			return 1
+		}
+	}
+
+	// Relay state of the push relay engine (its cursors file, markers file
+	// and directory). Every directory field is set before the engine starts.
 	var (
 		relayCursors *fileCursors
 		relayMarkers *fileMarkers
-		discordTok   string
 	)
 	runPush := vapid != nil
 	dir := &directory{store: st, ic: ic, log: log, pushOn: runPush, pushFocus: pushFocus}
-	runDiscord := cfg.Runtime.Discord != nil
-	var stateDir string
-	if runDiscord || runPush {
-		if stateDir, err = cfg.stateDir(); err != nil {
+	if runPush {
+		stateDir, err := cfg.stateDir()
+		if err != nil {
 			fmt.Fprintln(stderr, "jam:", err)
 			return 1
 		}
@@ -2657,40 +2593,15 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		// log moves to the cutover (see intercom.md, the cutover). Push is
 		// not settled: it is seeded at the channel log's tail when first
 		// enabled (below), so it never held a legacy mark or legacy pending ids.
-		for _, service := range []string{"linear", "discord"} {
-			skipped, err := relayMarkers.settleCutover(service, chlog.CutoverSeq(), chlog.SeqOf)
-			if err != nil {
-				fmt.Fprintln(stderr, "jam: relay markers:", err)
-				return 1
-			}
-			if skipped > 0 {
-				log.Warn("relay: legacy squawks not yet delivered at the cutover are skipped", "service", service, "seqs", skipped)
-			}
+		skipped, err := relayMarkers.settleCutover("linear", chlog.CutoverSeq(), chlog.SeqOf)
+		if err != nil {
+			fmt.Fprintln(stderr, "jam: relay markers:", err)
+			return 1
+		}
+		if skipped > 0 {
+			log.Warn("relay: legacy squawks not yet delivered at the cutover are skipped", "service", "linear", "seqs", skipped)
 		}
 	}
-	var discordReceipts *fileReceipts
-	if runDiscord {
-		_, _, receiptsPath := relayStatePaths(stateDir)
-		dconn, dcred, err := resolveServeConnection(st, "runtime.discord", "discord", cfg.Runtime.Discord.Connection, cfg.Runtime.Discord.BotTokenCred, cfg.demandSet(st))
-		if err != nil {
-			fmt.Fprintln(stderr, "jam:", err)
-			return 1
-		}
-		tok, err := storeCreds.Resolve(dcred)
-		if err != nil {
-			fmt.Fprintln(stderr, "jam: discord connection credential:", err)
-			return 1
-		}
-		discordTok = tok
-		log.Info("Jam relay (discord): connection", "connection", dconn.Name, "id", dconn.ID)
-		dir.discord = dconn.ID
-		if discordReceipts, err = newFileReceipts(receiptsPath); err != nil {
-			fmt.Fprintln(stderr, "jam: relay receipts:", err)
-			return 1
-		}
-		dir.receipts = discordReceipts // wires directory.routeDiscord (COV-183): reply→cove lookup
-	}
-
 	// The PR watchers, one per github or gitlab connection the blocks read
 	// pull requests with (pr-watcher.md).
 	watchers := newPRWatcherSet(connGates, log)
@@ -2702,7 +2613,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		if c.Kind == "gitlab" {
 			kind = "gitlab"
 		}
-		_, cred, err := resolveServeConnection(st, field, kind, c.Name, "", cfg.demandSet(st))
+		_, cred, err := resolveServeConnection(st, field, kind, c.Name, cfg.demandSet(st))
 		if err != nil {
 			return nil, err
 		}
@@ -2728,10 +2639,9 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	go reqs.Run(context.Background(), requisitionerReconcile)
 
 	// Move the conversations over (conversations-sessions.adoc#migration):
-	// archive the session channels an older Jam made, give work logs their
-	// issue's binding, and set up every live session — a ticket session in
-	// its log, bound to the issue on the tracker connection resolved above, a
-	// personal one in its dm with its starter — so replies have somewhere to
+	// archive the session channels an older Jam made, and set up every live
+	// session — a ticket session in its log, keyed on the tracker connection
+	// resolved above, a personal one in its dm with its starter — so replies have somewhere to
 	// land before it sends.
 	if err := ic.Reconcile(); err != nil {
 		log.Warn("intercom: moving the conversations over failed (live sessions get theirs on first send)", "err", err.Error())
@@ -2748,33 +2658,6 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	eeng := escalate.New(st /*Registry*/, jam.ProjectMembers{Store: st} /*Projects*/, sup /*State*/, ic /*Caller*/, escalate.Config{PollInterval: epoll}, log)
 	go eeng.Run(context.Background())
 	log.Info("Jam escalation engine: resident", "poll-interval", epoll)
-
-	// relay discord engine: a resident engine over the same Log, markers file,
-	// cursors, and directory as the push one — delivers outbound Log messages
-	// to Discord (egress) AND polls every discord project's inbox channels for
-	// human replies, routing a reply back to the cove it answers via the receipt
-	// store (ingress). The engine keys EgressMark by Service(), so the push and
-	// "discord" marks live side by side in the one
-	// markers file. Gated on runtime.discord; no Requisitioner needed.
-	if runDiscord {
-		dsurf := &discordSurface{
-			dial: func(channels []string) discordClient {
-				return discord.NewRESTClient(discordTok, channels)
-			},
-			channelsFor: func(project string) []string { return discordPolledChannels(st, project) },
-			receipts:    discordReceipts,
-			log:         log,
-		}
-		if relayMarkers.needsSeed("discord") { // seed: don't re-deliver the backlog to Discord (see needsSeed doc)
-			if err := relayMarkers.SetEgress("discord", relay.EgressMark{LastSeq: logTailSeq(chlog)}); err != nil {
-				fmt.Fprintln(stderr, "jam: discord egress seed:", err)
-				return 1
-			}
-		}
-		deng := relay.New(dsurf, chlog, relayMarkers, relayCursors, dir, relay.Config{EgressEnabled: true}, log)
-		go deng.Run(context.Background())
-		log.Info("Jam relay (discord): resident, egress ON")
-	}
 
 	// relay push engine: egress only, over the same Log, markers and
 	// directory — each notified person's devices (Web Push), signed with the

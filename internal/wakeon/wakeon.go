@@ -480,6 +480,11 @@ func (e *Engine) tick(ctx context.Context) {
 			}
 			continue
 		}
+		if ending(inst) {
+			// Its teardown or recovery is the supervisor's: no stream takes a
+			// Wake (dropped, then resent every tick), and nothing here pauses it.
+			continue
+		}
 		if inst.Activity == jam.ActivityRunning || inst.Activity == jam.ActivityHolding {
 			// holding (turn over, background tasks running) is woken like running
 			// and, like running, never paused or reaped here.
@@ -556,6 +561,16 @@ func (e *Engine) tick(ctx context.Context) {
 			}
 		}
 	}
+}
+
+// ending reports whether inst is past Live: its teardown or recovery is in
+// flight, or done.
+func ending(inst jam.Instance) bool {
+	switch inst.Phase {
+	case jam.PhaseTerminating, jam.PhaseLost, jam.PhaseRecovering, jam.PhaseGone:
+		return true
+	}
+	return false
 }
 
 // signal brings due the alarms signal s matches, on every session with an
@@ -898,7 +913,7 @@ func (e *Engine) idleLadder(ctx context.Context, inst jam.Instance) bool {
 // replies returns the external-origin inbound messages addressed to the cove
 // after its WaitSeq position (the log tail's append-order Seq, baselined when
 // its run started and advanced past each reply it was woken for while Running). Seq is append order, not a lexical id compare — so this
-// is correct regardless of which id-namespaced source (Discord ingress,
+// is correct regardless of which id-namespaced source (tracker ingress,
 // the app, etc.) produced a reply's id (COV-184: a lexical-id compare could
 // wrongly treat a later reply as "before" the baseline when the two ids come
 // from different, non-interleaved namespaces). A nil inbox (squawk log
@@ -1082,9 +1097,9 @@ const (
 // then skips the wake and the rest of the tick for this instance).
 //
 // A reply is a command only when all hold: it replies to one of THIS session's
-// nags (jam.IsNagReply), it is from human:<owner> — the relay attributes a
-// reply to a roster human only when it was posted in that human's own discord
-// inbox, never by display name — and its trimmed, lowercased body (trailing
+// nags (jam.IsNagReply), it is from the owner — the sender Jam compares is
+// the user signed in to the Jam app, and the dm has only the owner and the
+// session — and its trimmed, lowercased body (trailing
 // "." / "!" ignored) is exactly "keep" or "release". Anything else is an
 // ordinary reply; a command-shaped reply from anyone but the owner is logged at
 // warn and treated as ordinary. Everything fails toward waking, never teardown.

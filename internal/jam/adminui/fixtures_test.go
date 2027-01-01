@@ -373,21 +373,17 @@ func seedProjects(t *testing.T) jam.Store {
 	}
 	if err := jam.AddPerson(store, "acme", jam.Human{
 		Name: "alice", Handle: "alice-h", Login: "sub-alice",
-		Delivery: []jam.DeliveryProfile{{Service: "discord", Address: "dm-alice", UserID: "123456789"}},
 		Identity: []jam.OIDCIdentity{{Issuer: "https://idp.example", Subject: "oidc-alice"}},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := jam.PutRoom(store, "acme", jam.RoomBody{Name: "eng", Connection: "discord", Ref: "chan-eng"}); err != nil {
+	if _, _, err := jam.AddRoom(store, "acme", "eng"); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.SetEscalationPolicy("acme", "", []jam.EscalationTier{{Targets: []string{"human:alice"}, Timeout: 30 * time.Minute}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.SetEscalationPolicy("acme", "deploy", []jam.EscalationTier{{Targets: []string{"human:alice", "channel:eng"}, Timeout: 10 * time.Minute}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.SetChatService("acme", "discord"); err != nil {
 		t.Fatal(err)
 	}
 	return store

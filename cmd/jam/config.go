@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/url"
 	"path/filepath"
@@ -83,8 +84,8 @@ type serveConfig struct {
 	Store            string `yaml:"store"`
 	IntercomLog      string `yaml:"intercom-log"`
 	SessionEventsDir string `yaml:"session-events-dir"`
-	// StateDir holds Jam's remaining file state (relay cursors, markers,
-	// receipts — no Postgres equivalent yet). Empty → jamStateDir().
+	// StateDir holds Jam's remaining file state (relay cursors and
+	// markers — no Postgres equivalent yet). Empty → jamStateDir().
 	StateDir string `yaml:"state-dir"`
 	// SessionEventsRetention bounds how long session events are kept: "<N>d"
 	// or a Go duration; empty keeps forever.
@@ -164,13 +165,15 @@ type serveConfig struct {
 		// Requisitioner and Dispatcher (its pre-rename name) only detect
 		// the removed runtime.requisitioner block, which parseServeConfig
 		// refuses (errRuntimeRequisitionerRemoved).
-		Requisitioner yaml.Node         `yaml:"requisitioner"`
-		Dispatcher    yaml.Node         `yaml:"dispatcher"`
-		Discord       *discordConfig    `yaml:"discord"`
-		Push          *pushConfig       `yaml:"push"`
-		SignalHub     *signalHubConfig  `yaml:"signal-hub"`
-		Wake          *wakeConfig       `yaml:"wake"`
-		AgentWakes    *agentWakesConfig `yaml:"agent-wakes"`
+		Requisitioner yaml.Node `yaml:"requisitioner"`
+		Dispatcher    yaml.Node `yaml:"dispatcher"`
+		// Discord only detects the removed runtime.discord block, which
+		// serve ignores with a warning (ignoredDiscord).
+		Discord    yaml.Node         `yaml:"discord"`
+		Push       *pushConfig       `yaml:"push"`
+		SignalHub  *signalHubConfig  `yaml:"signal-hub"`
+		Wake       *wakeConfig       `yaml:"wake"`
+		AgentWakes *agentWakesConfig `yaml:"agent-wakes"`
 		// EscalationPollInterval is how often the escalation engine checks
 		// waiting sessions.
 		EscalationPollInterval string `yaml:"escalation-poll-interval"`
@@ -311,19 +314,6 @@ func (c serveConfig) validateWake() error {
 		}
 	}
 	return nil
-}
-
-// discordConfig enables the resident Discord relay engine (egress this slice).
-type discordConfig struct {
-	// Connection names the discord connection the relay uses (its credential
-	// is the connection's). Exclusive with the deprecated BotTokenCred.
-	Connection string `yaml:"connection"`
-	// BotTokenCred (deprecated: use connection) names a demanded credential;
-	// it binds the implicit connection named "discord".
-	BotTokenCred string `yaml:"bot-token-cred"`
-	// DeprecatedBotToken detects the removed inline form; a set value is a hard
-	// error pointing at the credentials file.
-	DeprecatedBotToken *credSpec `yaml:"bot-token"`
 }
 
 // poolConfig configures the subscription-OAuth account pool. TokenURL, ClientID,
@@ -855,6 +845,30 @@ func (c serveConfig) ignoredResyncInterval() bool {
 	return c.Runtime.Dispatch != nil && c.Runtime.Dispatch.ResyncInterval != ""
 }
 
+// ignoredDiscord reports whether the config sets runtime.discord, which serve
+// ignores with a warning (warnIgnoredServeKeys): Jam has no Discord relay.
+func (c serveConfig) ignoredDiscord() bool {
+	return !c.Runtime.Discord.IsZero()
+}
+
+// warnIgnoredServeKeys writes to w, once each at serve start, a warning for
+// every key of the serve config (data, parsed as cfg) that serve ignores.
+func warnIgnoredServeKeys(w io.Writer, cfg serveConfig, data []byte) {
+	if unknown := unknownServeKeys(data); len(unknown) > 0 {
+		fmt.Fprintf(w, "jam: warning: ignoring unknown jam.yml key(s): %s\n", strings.Join(unknown, ", "))
+	}
+	if cfg.staleDestinations {
+		fmt.Fprintln(w, "jam: warning: ignoring the destinations: list in jam.yml")
+		fmt.Fprintln(w, "jam: note: destinations are managed in the config repo (see `jam config`); destinations: here takes only the destinations domain ({domain, tls})")
+	}
+	if cfg.ignoredResyncInterval() {
+		fmt.Fprintln(w, "jam: warning: ignoring runtime.dispatch.resync-interval: no tracker adapter resyncs any longer (the architecture book's requisitioner-config.md#config-runtimedispatch)")
+	}
+	if cfg.ignoredDiscord() {
+		fmt.Fprintln(w, `jam: warning: ignoring runtime.discord: Jam has no Discord relay any longer; remove it, and its bot token's name under credentials: (the architecture book's upgrading page, "Upgrading past Discord")`)
+	}
+}
+
 // validateDispatch checks runtime.dispatch when present: a set
 // max-concurrent is > 0, and backstop-interval is a positive duration.
 func (c serveConfig) validateDispatch() error {
@@ -907,8 +921,8 @@ func jamStateDir() (string, error) {
 	return filepath.Join(s, "jam"), nil
 }
 
-// stateDir is where Jam keeps its remaining file state (relay cursors,
-// markers, receipts; the jam rename's studio-migration record). It must resolve to an absolute path.
+// stateDir is where Jam keeps its remaining file state (relay cursors and
+// markers; the jam rename's studio-migration record). It must resolve to an absolute path.
 func (c serveConfig) stateDir() (string, error) {
 	dir := c.StateDir
 	if dir == "" {
@@ -923,7 +937,9 @@ func (c serveConfig) stateDir() (string, error) {
 	return dir, nil
 }
 
-// relayStatePaths returns the relay cursor, marker and receipt files under dir.
+// relayStatePaths returns the relay cursor and marker files under dir, and
+// the receipts file an older Jam's Discord relay kept there
+// (dropDiscordRelayState drops it at start).
 func relayStatePaths(dir string) (cursors, markers, receipts string) {
 	return filepath.Join(dir, "relay-cursors.json"), filepath.Join(dir, "relay-markers.json"), filepath.Join(dir, "relay-receipts.json")
 }
@@ -957,36 +973,6 @@ func (c serveConfig) validateStorePostgres() error {
 		return fmt.Errorf("store-postgres.password-cred %q is not a configured credential", p.PasswordCred)
 	}
 	return nil
-}
-
-// checkConnectionOrCred checks a block's exactly-one-of `connection` / its
-// deprecated credential key (which must name a demanded credential).
-func checkConnectionOrCred(c serveConfig, field, conn, credKey, cred string) error {
-	switch {
-	case conn != "" && cred != "":
-		return fmt.Errorf("%s: both connection and %s are set; %s is deprecated — keep only connection", field, credKey, credKey)
-	case conn == "" && cred == "":
-		return requiredKeyError{key: field + ".connection"}
-	case cred != "":
-		if _, ok := c.Credentials[cred]; !ok {
-			return fmt.Errorf("%s.%s %q is not a demanded credential", field, credKey, cred)
-		}
-	}
-	return nil
-}
-
-// validateDiscord checks runtime.discord when present (required: a non-empty
-// bot-token-cred, naming a demanded credential). A no-op when runtime.discord is
-// unset — the resident Discord relay engine stays disabled.
-func (c serveConfig) validateDiscord() error {
-	d := c.Runtime.Discord
-	if d == nil {
-		return nil
-	}
-	if d.DeprecatedBotToken != nil {
-		return fmt.Errorf("runtime.discord.bot-token is no longer inline — set runtime.discord.bot-token-cred: <name> and %s", credentialsFileHint)
-	}
-	return checkConnectionOrCred(c, "runtime.discord", d.Connection, "bot-token-cred", d.BotTokenCred)
 }
 
 // operatorLoginConfig builds the public device-flow client config Jam
@@ -1235,9 +1221,6 @@ func parseServeConfig(data []byte) (serveConfig, error) {
 		}
 		c.Runtime.AgentWakes.Count, w.DeprecatedSessionWakeLimit = w.DeprecatedSessionWakeLimit, nil
 		c.deprecated = append(c.deprecated, [2]string{"runtime.wake.session-wake-limit", "runtime.agent-wakes.count"})
-	}
-	if d := c.Runtime.Discord; d != nil && d.BotTokenCred != "" && d.Connection == "" {
-		c.deprecated = append(c.deprecated, [2]string{"runtime.discord.bot-token-cred", "runtime.discord.connection"})
 	}
 	if d := c.DevIdentity; d != nil {
 		switch {

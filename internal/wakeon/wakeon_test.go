@@ -181,11 +181,11 @@ func TestTick_ExternalReplyAfterWaitSeq_Wakes(t *testing.T) {
 // COV-184 regression: before the append-Seq fix, a reply was judged "after"
 // the wake-on baseline by comparing message ids lexically. That's wrong once
 // ids can come from different, non-interleaved id-namespaces (e.g. an
-// ingress adapter minting "in:discord:..." ids alongside the log's own
+// ingress adapter minting "in:github:..." ids alongside the log's own
 // "<unixnano>-<rand>" ids) — a later-arriving reply can easily have an id
 // that sorts BEFORE an earlier baseline id, so the lexical compare would
 // silently never wake the cove. Seq is the log's actual append order and is
-// immune to this: here the reply's id ("in:discord:aaa") sorts lexically
+// immune to this: here the reply's id ("in:github:aaa") sorts lexically
 // BEFORE a stand-in baseline id ("in:linear:zzz") it logically follows, yet
 // its Seq (6) is still greater than WaitSeq (5) — and that must be enough to
 // wake.
@@ -195,7 +195,7 @@ func TestTick_COV184_ExternalReplyWakesRegardlessOfLexicalIDOrder(t *testing.T) 
 	reg := &fakeReg{insts: []jam.Instance{
 		{ActorID: "a1", Phase: jam.PhaseLive, Activity: jam.ActivityWaiting, Unit: "AET-1", WaitingSince: waitStart, WaitSeq: 5},
 	}}
-	replyID := "in:discord:aaa"
+	replyID := "in:github:aaa"
 	if replyID >= baselineID {
 		t.Fatalf("test setup invariant broken: replyID %q must sort lexically BEFORE baselineID %q", replyID, baselineID)
 	}
@@ -354,6 +354,32 @@ func TestTick_NonWaitingIgnored(t *testing.T) {
 	if len(wake.woke) != 0 || len(reap.down) != 0 || len(idler.idled) != 0 || len(idler.resumed) != 0 {
 		t.Errorf("expected no side effects for non-Waiting instance, got wake=%v reap=%v idle=%v resume=%v",
 			wake.woke, reap.down, idler.idled, idler.resumed)
+	}
+}
+
+// TestTick_EndingSessionIgnored: a session past Live (its teardown or recovery
+// in flight) has no stream to wake and is the supervisor's to finish: a pending
+// reply neither wakes it (a dropped Wake, resent every tick) nor pauses it.
+func TestTick_EndingSessionIgnored(t *testing.T) {
+	for _, phase := range []jam.Phase{jam.PhaseTerminating, jam.PhaseLost, jam.PhaseRecovering, jam.PhaseGone} {
+		reg := &fakeReg{insts: []jam.Instance{
+			{ActorID: "a1", Phase: phase, Activity: jam.ActivityWaiting, Unit: "AET-1", WaitingSince: time.Unix(0, 0)},
+		}}
+		inbox := &fakeInbox{byActor: map[string][]intercom.Squawk{
+			"a1": {extInbound("a1", 1, "id-1")},
+		}}
+		wake := &fakeWaker{}
+		reap := &fakeReaper{}
+		idler := &fakeIdler{}
+		e := New(reg, wake, reap, idler, inbox, Config{MaxWait: time.Hour, WarmTimeout: time.Minute}, nil)
+		e.now = func() time.Time { return time.Unix(0, 0).Add(2 * time.Minute) }
+
+		e.tick(context.Background())
+
+		if len(wake.woke) != 0 || len(reap.down) != 0 || len(idler.idled) != 0 || len(idler.resumed) != 0 {
+			t.Errorf("%s: expected no side effects, got wake=%v reap=%v idle=%v resume=%v",
+				phase, wake.woke, reap.down, idler.idled, idler.resumed)
+		}
 	}
 }
 
@@ -856,7 +882,7 @@ func nagID(actor string) string { return jam.NagMessageID(actor, time.Unix(50_00
 // reply is an external reply from `from` to cove, replying to replyTo.
 func reply(cove string, seq int64, from, replyTo, body string) intercom.Squawk {
 	return intercom.Squawk{
-		Seq: seq, ID: "in:discord:r" + body, ReplyTo: replyTo, Body: body,
+		Seq: seq, ID: "in:github:r" + body, ReplyTo: replyTo, Body: body,
 		From: ident.ID("human:" + from),
 	}
 }

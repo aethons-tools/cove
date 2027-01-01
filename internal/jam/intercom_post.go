@@ -159,9 +159,8 @@ func (ic *Intercom) Notify(inst Instance, id, body string) (intercom.Squawk, err
 
 // Reconcile moves serve's conversations over at startup
 // (conversations-sessions.adoc#migration): it archives every live session
-// channel an older Jam made (members and history stay), gives each work log
-// its issue's binding from a room that holds it (moveRoomBindings), and sets
-// up every live session (SetUp), so a reply has somewhere to land.
+// channel an older Jam made (members and history stay) and sets up every
+// live session (SetUp), so a reply has somewhere to land.
 func (ic *Intercom) Reconcile() error {
 	var errs []error
 	for _, name := range ic.store.ListProjects() {
@@ -172,11 +171,6 @@ func (ic *Intercom) Reconcile() error {
 		for _, ch := range ic.store.ListChannels(p.ID, SourceSession) {
 			if err := ic.store.ArchiveChannel(ch.ID); err != nil && !errors.Is(err, ErrRemoved) {
 				errs = append(errs, fmt.Errorf("archive %s: %w", ch.ID, err))
-			}
-		}
-		for _, ch := range ic.store.ListChannels(p.ID, SourceWork) {
-			if err := ic.takeRoomBinding(ch); err != nil {
-				errs = append(errs, fmt.Errorf("%s: %w", ch.ID, err))
 			}
 		}
 	}
@@ -356,8 +350,7 @@ func (ic *Intercom) TicketChannelOf(inst Instance) (Channel, bool) {
 // (unitTicketChannel), so it holds when the issue's key changes: keyed by
 // the unit's ref, or jam/<id> for a native unit (a manual raise's free text
 // has one). Without, it is keyed "<tracker connection>/<issue key>" in its
-// project, on its project's tracker, bound to the issue for ingress —
-// taking the binding from a room that holds it (takeRoomBinding); ok=false
+// project, on its project's tracker; ok=false
 // when its project has no tracker connection, or inst's unit is no ticket
 // key on it (a github tracker's unit must be owner/repo#<n>).
 func (ic *Intercom) ticketChannel(inst Instance, create bool) (Channel, bool, error) {
@@ -391,50 +384,7 @@ func (ic *Intercom) ticketChannel(inst Instance, create bool) (Channel, bool, er
 	if err != nil {
 		return Channel{}, false, err
 	}
-	if err := ic.takeRoomBinding(created); err != nil {
-		return Channel{}, false, err
-	}
-	created, _ = ic.store.GetChannel(created.ID)
 	return created, true, nil
-}
-
-// takeRoomBinding binds work log ch to its issue for ingress
-// (conversations-sessions.adoc#migration): a log with no binding takes it,
-// and a room that holds it keeps posting to the issue (BindEgress, as a
-// post-only room) while the log gets the issue's replies. The room keeps its
-// history. A log that already has a binding, or one keyed on no issue, is
-// left as it is.
-func (ic *Intercom) takeRoomBinding(ch Channel) error {
-	if len(ch.Bindings) > 0 {
-		return nil
-	}
-	c, unit, ok := strings.Cut(ch.Key, "/")
-	if !ok || unit == "" {
-		return nil
-	}
-	conn := ident.ID(c)
-	b := Binding{ConnectionID: conn, Ref: unit, Mode: BindBoth}
-	if holder, taken := ic.store.ChannelByBinding(conn, unit); taken {
-		if holder.Kind != SourceRoom {
-			if ic.log != nil {
-				ic.log.Warn("intercom: work log left unbound; another channel receives the issue's replies", "ticket", unit, "holder", string(holder.ID))
-			}
-			return nil
-		}
-		bs := slices.Clone(holder.Bindings)
-		for i := range bs {
-			if bs[i] == b {
-				bs[i].Mode = BindEgress
-			}
-		}
-		if err := ic.store.SetChannelBindings(holder.ID, bs); err != nil {
-			return err
-		}
-		if ic.log != nil {
-			ic.log.Info("intercom: the work log takes its issue's replies from a room, which still posts to it", "ticket", unit, "room", holder.Key)
-		}
-	}
-	return ic.store.SetChannelBindings(ch.ID, []Binding{b})
 }
 
 // TrackerOf is the tracker connection project's (by id) ticket channels are

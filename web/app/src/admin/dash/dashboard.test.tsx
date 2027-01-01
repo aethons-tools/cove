@@ -17,16 +17,17 @@ const panel = (p: Partial<ContextPanel> = {}): ContextPanel => ({
 const dash = (d: Partial<Dashboard> = {}): Dashboard => ({
   stats: { studios: 3, running: 2, waiting: 1, settingUp: 0, idled: 0, attention: 0, projects: 4, agents: 5, users: 6, specs: 7 },
   attention: [{ kind: "broken", why: "kit k v2 does not parse", path: "config/kits/k" }],
-  jamContext: panel(), jamNotes: { markdown: "", html: "" }, hasManagers: false, managers: [],
+  jamNotes: { markdown: "", html: "" }, hasManagers: false, managers: [],
   coves: [{ id: "ses_1", shortId: "ses_aa0001", name: "", project: "acme", role: "coder", unit: "", status: "running", connector: "", image: "", manager: "", leaseHolder: "", raisedAt: "", lastSeen: "", attn: null }],
   ...d,
 });
 let qc: QueryClient;
-const mount = (d: Dashboard) => {
+const mount = (d: Dashboard, ctx: ContextPanel = panel()) => {
   qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   server.use(
     http.get("/app/admin/api/tree", () => HttpResponse.json({ nodes: [] })),
     http.get("/app/admin/api/dashboard", () => HttpResponse.json(d)),
+    http.get("/app/admin/api/jam/context", () => HttpResponse.json(ctx)),
   );
   return renderAdmin(adminBoot, ADMIN, qc);
 };
@@ -95,9 +96,9 @@ describe("the dashboard", () => {
   it("saves the Jam context, and a clear replaces unsaved text", async () => {
     let saved: unknown;
     let now = panel({ yaml: "core: old\n", core: "old", empty: false });
-    mount(dash({ jamContext: now }));
+    mount(dash(), now);
     server.use(
-      http.get("/app/admin/api/dashboard", () => HttpResponse.json(dash({ jamContext: now }))),
+      http.get("/app/admin/api/jam/context", () => HttpResponse.json(now)),
       http.post("/app/admin/api/jam/context", async ({ request }) => { saved = await request.json(); now = panel({ yaml: "core: new\n", core: "new", empty: false }); return HttpResponse.json(now); }),
       http.delete("/app/admin/api/jam/context", () => { now = panel(); return HttpResponse.json(now); }),
     );
@@ -117,7 +118,7 @@ describe("the dashboard", () => {
   });
 
   it("keeps the page, and unsaved context edits, when a refresh fails", async () => {
-    mount(dash({ jamContext: panel({ yaml: "core: old\n", core: "old", empty: false }) }));
+    mount(dash(), panel({ yaml: "core: old\n", core: "old", empty: false }));
     await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
     await userEvent.type(screen.getByRole("textbox", { name: "Core instructions" }), " unsaved");
     server.use(http.get("/app/admin/api/dashboard", () => new HttpResponse(null, { status: 502 })));
@@ -126,14 +127,14 @@ describe("the dashboard", () => {
     expect(screen.getByRole("textbox", { name: "Core instructions" })).toHaveValue("old unsaved");
   });
 
-  it("invalidates the dashboard after a context write (cancelling a poll in flight that could undo it)", async () => {
+  it("invalidates the context after a write (cancelling a read in flight that could undo it)", async () => {
     mount(dash());
     server.use(http.post("/app/admin/api/jam/context", () => HttpResponse.json(panel({ yaml: "core: new\n", core: "new", empty: false }))));
     const inval = vi.spyOn(qc, "invalidateQueries");
     await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
     await userEvent.type(screen.getByRole("textbox", { name: "Core instructions" }), "new");
     await userEvent.click(screen.getByRole("button", { name: "Save context" }));
-    await waitFor(() => expect(inval).toHaveBeenCalledWith({ queryKey: ["admin", "dashboard"] }));
+    await waitFor(() => expect(inval).toHaveBeenCalledWith({ queryKey: ["admin", "jam", "context"] }));
   });
 
   it("lists the running studios", async () => {

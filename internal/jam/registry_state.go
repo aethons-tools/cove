@@ -437,18 +437,12 @@ func (m *memState) prepareRemoveConnection(id ident.ID) (Connection, error) {
 		return Connection{}, fmt.Errorf("%w: connection %q has accounts", ErrConnectionInUse, c.Name)
 	}
 	for _, p := range m.projects {
-		if p.ChatService == string(id) {
-			return Connection{}, fmt.Errorf("%w: connection %q is project %q's chat service", ErrConnectionInUse, c.Name, p.Name)
-		}
 		if r := p.Requisitioner; r != nil && (r.Connection == id || r.PullRequests == id) {
 			return Connection{}, fmt.Errorf("%w: connection %q is project %q's requisitioner connection", ErrConnectionInUse, c.Name, p.Name)
 		}
 		if i := slices.IndexFunc(p.Repos, func(r ProjectRepo) bool { return r.Connection == id || r.Publish == id }); i >= 0 {
 			return Connection{}, fmt.Errorf("%w: connection %q is project %q's connection for repo %s", ErrConnectionInUse, c.Name, p.Name, p.Repos[i].Repo)
 		}
-	}
-	if ch, bound := m.boundConnection(id); bound {
-		return Connection{}, fmt.Errorf("%w: connection %q binds %s %q", ErrConnectionInUse, c.Name, ch.Kind, ch.Key)
 	}
 	c.Status = StatusRemoved
 	return c, nil
@@ -538,7 +532,7 @@ func (m *memState) GetMembership(project, user ident.ID) (Membership, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	ms, ok := m.members[project][user]
-	return copyMembership(ms), ok
+	return ms, ok
 }
 
 func (m *memState) ListMembers(project ident.ID) []ident.ID {
@@ -568,14 +562,14 @@ func (m *memState) LegacyHumanAlias(project, name string) (ident.ID, bool) {
 }
 
 // prepareAddMember validates an AddMember: the project exists and the user is
-// live. It returns the membership to write (the existing one, delivery kept)
+// live. It returns the membership to write (the existing one, if any)
 // and whether it is new.
 func (m *memState) prepareAddMember(project, user ident.ID) (Membership, bool, error) {
 	if err := m.checkMember(project, user); err != nil {
 		return Membership{}, false, err
 	}
 	if ms, ok := m.members[project][user]; ok {
-		return copyMembership(ms), false, nil
+		return ms, false, nil
 	}
 	return Membership{ProjectID: project, UserID: user}, true, nil
 }
@@ -584,15 +578,6 @@ func (m *memState) prepareAddMember(project, user ident.ID) (Membership, bool, e
 func (m *memState) preparePutMembership(ms Membership) (Membership, error) {
 	if err := m.checkMember(ms.ProjectID, ms.UserID); err != nil {
 		return Membership{}, err
-	}
-	for _, d := range ms.Delivery {
-		if d.Service == "" || d.Address == "" {
-			return Membership{}, fmt.Errorf("a membership delivery needs a service and an address")
-		}
-	}
-	ms = copyMembership(ms)
-	for i := range ms.Delivery {
-		ms.Delivery[i].UserID = "" // the service account is an Account, not delivery
 	}
 	return ms, nil
 }
@@ -616,7 +601,7 @@ func (m *memState) applyPutMembership(ms Membership) {
 	if m.members[ms.ProjectID] == nil {
 		m.members[ms.ProjectID] = map[ident.ID]Membership{}
 	}
-	m.members[ms.ProjectID][ms.UserID] = copyMembership(ms)
+	m.members[ms.ProjectID][ms.UserID] = ms
 }
 
 func (m *memState) applyRemoveMember(project, user ident.ID) {
@@ -631,9 +616,4 @@ func (m *memState) applyDropMemberships(user ident.ID) {
 	for project := range m.members {
 		m.applyRemoveMember(project, user)
 	}
-}
-
-func copyMembership(ms Membership) Membership {
-	ms.Delivery = slices.Clone(ms.Delivery)
-	return ms
 }

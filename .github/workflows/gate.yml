@@ -6,8 +6,9 @@ name: gate
 # reports. It also runs on the merge queue's branches (gh-readonly-queue/main/...),
 # where the queue waits for `gate`; no step reads pull-request-only context.
 #
-# Scope: the hermetic checks only — `go test ./...` and scripts/lint.sh. The
-# real-ssh integration suite is deliberately out (it is tracked separately).
+# Scope: the hermetic checks only — `go test ./...`, scripts/lint.sh and the
+# headless-Chrome browser tests (`just test-browser`). The real-ssh integration
+# suite is deliberately out (it is tracked separately).
 #
 # On a pull request, a leg whose inputs the PR doesn't touch is skipped (the
 # `gate-changes` job decides); push and merge_group runs always run every leg.
@@ -41,11 +42,13 @@ jobs:
       pull-requests: read # paths-filter lists the PR's files with the API
     outputs:
       go: 'true'
+      browser: 'true'
       web: ${{ steps.filter.outputs.web }}
     steps:
       # The go leg reads every tracked file: go test ./... scans the whole tree
       # for old and deleted names (deleted_test.go, renamed_test.go), so a pull
-      # request always runs it.
+      # request always runs it. The browser leg reads both the Go tree and the
+      # app, so it always runs too.
       - uses: dorny/paths-filter@v4
         id: filter
         with:
@@ -64,13 +67,17 @@ jobs:
               - '.github/**'
               - 'scripts/**'
               - 'justfile'
-  # Two legs run side by side — Go (tests, installer, image script, lint) and
-  # web (the app's checks, the VS Code extension) — and `gate` joins them.
+  # Three legs run side by side — Go (tests, installer, image script, lint),
+  # web (the app's checks, the VS Code extension) and browser (the
+  # headless-Chrome tests) — and `gate` joins them.
   go:
     needs: gate-changes
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.gate-changes.outputs.go == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write # the last step deletes main's older Go caches
     steps:
       - uses: actions/checkout@v7
 
@@ -178,12 +185,32 @@ jobs:
 
       # Last, so the cache holds what lint's go vet compiled too.
       - uses: actions/cache/save@v6
+        id: save-go
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:
           path: |
             ~/.cache/go-build
             ~/go/pkg/mod
           key: go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ github.run_id }}
+
+      # Each save above is about half a gigabyte under a new key, far over the
+      # repo's 10 GB cache quota at a few pushes a day, so GitHub would evict
+      # other caches (npm, setup-go) first. Delete main's older go- caches:
+      # those whose key ends in an older run id, so a run that finishes late
+      # never deletes a newer run's cache. Best effort: a failed delete only
+      # leaves a cache for GitHub to evict.
+      - name: delete older go- caches
+        if: steps.save-go.outcome == 'success'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREFIX: go-${{ runner.os }}-
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?ref=refs/heads/main&key=$PREFIX&per_page=100" \
+            --jq '.actions_caches[] | "\(.id) \(.key)"' |
+            while read -r id key; do
+              if [ "${key##*-}" -lt "$GITHUB_RUN_ID" ]; then gh cache delete "$id" || true; fi
+            done
 
   web:
     needs: gate-changes
@@ -223,12 +250,90 @@ jobs:
           name: jam-vscode
           path: web/vscode/dist/jam.vsix
 
+  # Mirrors `just test-browser` — the Jam app (both areas) and the service
+  # worker driven in headless Chrome, against the real app bundle.
+  browser:
+    needs: gate-changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.gate-changes.outputs.browser == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CHROME_VERSION: 153.0.8010.12 # the jam-editor kit's chrome-headless-shell
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        id: setup-go
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      # The go job's cache, restored only: its compiled packages cover most of
+      # what the browser build needs, and saving another half-gigabyte copy
+      # would crowd the repo's cache quota.
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ github.run_id }}
+          restore-keys: |
+            go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: web/app/package-lock.json
+      # The tests drive the real app; without the bundle each one skips.
+      - name: app bundle
+        run: ./scripts/app.sh
+
+      # The browser: Chrome for Testing's headless shell, pinned to the
+      # version the jam-editor studio kit ships, so CI and the studio run the
+      # tests in the same Chrome. (ubuntu-latest's own Google Chrome moves on
+      # its own schedule, and a newer one fails tests the studio passes.) Keep
+      # CHROME_VERSION in step with the kit's chrome version. Cached by
+      # version; the runner's Chrome already brings the libraries it needs.
+      - uses: actions/cache@v6
+        id: chrome-cache
+        with:
+          path: ~/chrome-headless-shell
+          key: chrome-headless-shell-${{ runner.os }}-${{ env.CHROME_VERSION }}
+      - name: install chrome-headless-shell
+        if: steps.chrome-cache.outputs.cache-hit != 'true'
+        timeout-minutes: 3
+        run: |
+          curl -fsSL --retry 3 --connect-timeout 15 --max-time 150 -o /tmp/chs.zip \
+            "https://storage.googleapis.com/chrome-for-testing-public/${CHROME_VERSION}/linux64/chrome-headless-shell-linux64.zip"
+          unzip -q /tmp/chs.zip -d /tmp/chs
+          mv /tmp/chs/chrome-headless-shell-linux64 ~/chrome-headless-shell
+
+      # Each test skips when it finds no browser or no bundle, and a
+      # package whose tests -run no longer matches prints only a warning: both
+      # would pass having tested nothing, so either fails this step. shell:
+      # bash sets pipefail, so a failing test isn't hidden behind tee.
+      - name: test-browser
+        shell: bash
+        run: |
+          export JAM_BROWSER=~/chrome-headless-shell/chrome-headless-shell
+          "$JAM_BROWSER" --version
+          go test -tags browser ./internal/jam/userui/ ./internal/jam/adminui/ -run Browser -v 2>&1 | tee /tmp/browser.log
+          if grep -e '--- SKIP' -e 'no tests to run' /tmp/browser.log; then
+            echo "::error::browser tests skipped or none ran"
+            exit 1
+          fi
+
   # The race detector (needs cgo, so not in a studio) on the managers hub,
   # with the stream-replacement test repeated: a lost race there is rare. Its
   # own check; `gate` doesn't wait for it.
   race:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write # the last step deletes main's older Go caches
     steps:
       - uses: actions/checkout@v7
 
@@ -251,16 +356,31 @@ jobs:
 
       - name: test -race
         run: |
-          go test -race ./internal/jam/managers
+          go test -race -count=1 ./internal/jam/managers
           go test -race -count=200 -run TestHubLateResultOnReplacedStream ./internal/jam/managers
 
       - uses: actions/cache/save@v6
+        id: save-go-race
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:
           path: |
             ~/.cache/go-build
             ~/go/pkg/mod
           key: go-race-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ github.run_id }}
+
+      # As in the go job: keep only main's newest go-race- caches.
+      - name: delete older go-race- caches
+        if: steps.save-go-race.outcome == 'success'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREFIX: go-race-${{ runner.os }}-
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?ref=refs/heads/main&key=$PREFIX&per_page=100" \
+            --jq '.actions_caches[] | "\(.id) \(.key)"' |
+            while read -r id key; do
+              if [ "${key##*-}" -lt "$GITHUB_RUN_ID" ]; then gh cache delete "$id" || true; fi
+            done
 
   # NOTE: this job's name ("gate") is what branch protection lists as the
   # required status check. Renaming it silently un-gates main — protection goes
@@ -269,7 +389,7 @@ jobs:
   # or, on a pull request, a leg `gate-changes` skipped (always() so a failed leg
   # still reports a failed gate, not a skipped one).
   gate:
-    needs: [gate-changes, go, web]
+    needs: [gate-changes, go, web, browser]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -280,15 +400,16 @@ jobs:
           CHANGES: ${{ needs.gate-changes.result }}
           GO_LEG: ${{ needs.go.result }}
           WEB_LEG: ${{ needs.web.result }}
+          BROWSER_LEG: ${{ needs.browser.result }}
         run: |
-          echo "gate-changes: $CHANGES, go: $GO_LEG, web: $WEB_LEG"
+          echo "gate-changes: $CHANGES, go: $GO_LEG, web: $WEB_LEG, browser: $BROWSER_LEG"
           if [ "$EVENT" = pull_request ]; then
             # A leg skipped because the PR doesn't touch it passes; a failed
             # or cancelled one, or a failed `gate-changes`, fails.
             test "$CHANGES" = success
-            for leg in "$GO_LEG" "$WEB_LEG"; do
+            for leg in "$GO_LEG" "$WEB_LEG" "$BROWSER_LEG"; do
               case "$leg" in success | skipped) ;; *) exit 1 ;; esac
             done
           else
-            test "$GO_LEG" = success && test "$WEB_LEG" = success
+            test "$GO_LEG" = success && test "$WEB_LEG" = success && test "$BROWSER_LEG" = success
           fi

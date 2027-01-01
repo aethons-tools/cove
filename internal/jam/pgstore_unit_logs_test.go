@@ -7,7 +7,6 @@ import (
 	"context"
 	"log/slog"
 	"os"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,11 +15,10 @@ import (
 )
 
 // On Postgres, an append that re-keys a unit and moves it to another
-// project re-keys, re-binds, and moves its work log in the same
-// transaction, and a room that held the old key's binding holds the new
-// key's: the registry shows it at once, and the database has it for the
-// next start. On a binding conflict the append succeeds, the log keeps its
-// old key's binding, and a warning names both channels.
+// project re-keys and moves its work log in the same transaction: the
+// registry shows it at once, and the database has it for the next start.
+// When another live log has the new key the append succeeds, the log keeps
+// its old key, and a warning names both channels.
 func TestPgUnitLogFollowsItsUnit(t *testing.T) {
 	s := openPgForUnits(t)
 	ctx := context.Background()
@@ -35,13 +33,7 @@ func TestPgUnitLogFollowsItsUnit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	log, err := s.CreateChannel(Channel{ProjectID: acme.ID, Kind: SourceWork, Key: string(conn.ID) + "/ACME-7", Label: "ACME-7",
-		Bindings: []Binding{{ConnectionID: conn.ID, Ref: "ACME-7", Mode: BindBoth}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	room, err := s.CreateChannel(Channel{ProjectID: acme.ID, Kind: SourceRoom, Key: "eng", Label: "eng",
-		Bindings: []Binding{{ConnectionID: conn.ID, Ref: "ACME-7", Mode: BindEgress}}})
+	log, err := s.CreateChannel(Channel{ProjectID: acme.ID, Kind: SourceWork, Key: string(conn.ID) + "/ACME-7", Label: "ACME-7"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,15 +62,8 @@ func TestPgUnitLogFollowsItsUnit(t *testing.T) {
 	wantLog := func(s *PostgresStore, what string) {
 		t.Helper()
 		ch, ok := s.ChannelByKey(ops.ID, SourceWork, string(conn.ID)+"/OPS-3")
-		if !ok || ch.ID != log.ID || ch.Label != "OPS-3" ||
-			!slices.Equal(ch.Bindings, []Binding{{ConnectionID: conn.ID, Ref: "OPS-3", Mode: BindBoth}}) {
+		if !ok || ch.ID != log.ID || ch.Label != "OPS-3" {
 			t.Fatalf("%s: log = %+v %v", what, ch, ok)
-		}
-		if got, ok := s.ChannelByBinding(conn.ID, "OPS-3"); !ok || got.ID != log.ID {
-			t.Fatalf("%s: OPS-3's ingress = %+v %v", what, got, ok)
-		}
-		if r, _ := s.GetChannel(room.ID); !slices.Equal(r.Bindings, []Binding{{ConnectionID: conn.ID, Ref: "OPS-3", Mode: BindEgress}}) {
-			t.Fatalf("%s: room bindings = %+v", what, r.Bindings)
 		}
 	}
 	wantLog(s, "the registry")
@@ -96,9 +81,8 @@ func TestPgUnitLogFollowsItsUnit(t *testing.T) {
 		t.Fatalf("by the old key: %+v %v", st, ok)
 	}
 
-	// A binding conflict: the new key's binding is another channel's.
-	holder, err := s.CreateChannel(Channel{ProjectID: ops.ID, Kind: SourceWork, Key: "stray", Label: "stray",
-		Bindings: []Binding{{ConnectionID: conn.ID, Ref: "OPS-9", Mode: BindBoth}}})
+	// A key conflict: another live log has the new key.
+	holder, err := s.CreateChannel(Channel{ProjectID: ops.ID, Kind: SourceWork, Key: string(conn.ID) + "/OPS-9", Label: "OPS-9"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,32 +93,27 @@ func TestPgUnitLogFollowsItsUnit(t *testing.T) {
 		t.Fatal(err)
 	}
 	ch, _ := s.GetChannel(log.ID)
-	if ch.Key != string(conn.ID)+"/OPS-9" || !slices.Equal(ch.Bindings, []Binding{{ConnectionID: conn.ID, Ref: "OPS-3", Mode: BindBoth}}) {
-		t.Fatalf("log after the conflict = %+v", ch)
-	}
-	if got, _ := s.ChannelByBinding(conn.ID, "OPS-9"); got.ID != holder.ID {
-		t.Fatalf("OPS-9's ingress moved to %s", got.ID)
+	if ch.Key != string(conn.ID)+"/OPS-3" {
+		t.Fatalf("log after the conflict = %+v, want its old key", ch)
 	}
 	if w := warned.String(); !strings.Contains(w, string(log.ID)) || !strings.Contains(w, string(holder.ID)) {
 		t.Fatalf("warning = %q", w)
 	}
 
-	// A clean re-key after the conflict binds the log to the new key alone.
+	// A clean re-key after the conflict takes the new key.
 	last, key3 := later.Add(time.Second), "OPS-10"
 	obs3 := NewUnitEvent("linear", last, IssueObservedData{Updated: last, Key: &key3})
 	obs3.ID = ObservedEventID(string(conn.ID), "iss-7", last)
 	if _, err := units.Append(ctx, u.ID, obs3); err != nil {
 		t.Fatal(err)
 	}
-	if ch, _ := s.GetChannel(log.ID); ch.Key != string(conn.ID)+"/OPS-10" ||
-		!slices.Equal(ch.Bindings, []Binding{{ConnectionID: conn.ID, Ref: "OPS-10", Mode: BindBoth}}) {
+	if ch, _ := s.GetChannel(log.ID); ch.Key != string(conn.ID)+"/OPS-10" {
 		t.Fatalf("log after a clean re-key = %+v", ch)
 	}
 
 	// A log recorded on its unit is brought in step with it: one made from
-	// the unit as it was before its re-keys takes its key and binding.
-	stale, err := s.CreateChannel(Channel{ProjectID: ops.ID, Kind: SourceWork, Key: string(conn.ID) + "/ACME-7", Label: "ACME-7",
-		Bindings: []Binding{{ConnectionID: conn.ID, Ref: "ACME-7", Mode: BindBoth}}})
+	// the unit as it was before its re-keys takes its key.
+	stale, err := s.CreateChannel(Channel{ProjectID: ops.ID, Kind: SourceWork, Key: string(conn.ID) + "/ACME-7", Label: "ACME-7"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,8 +123,7 @@ func TestPgUnitLogFollowsItsUnit(t *testing.T) {
 	if err := units.SetUnitLog(ctx, u.ID, stale.ID); err != nil {
 		t.Fatal(err)
 	}
-	if ch, _ := s.GetChannel(stale.ID); ch.Key != string(conn.ID)+"/OPS-10" ||
-		!slices.Equal(ch.Bindings, []Binding{{ConnectionID: conn.ID, Ref: "OPS-10", Mode: BindBoth}}) {
+	if ch, _ := s.GetChannel(stale.ID); ch.Key != string(conn.ID)+"/OPS-10" {
 		t.Fatalf("log set from a stale unit = %+v", ch)
 	}
 }

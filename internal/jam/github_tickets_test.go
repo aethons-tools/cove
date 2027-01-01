@@ -48,7 +48,7 @@ func TestGitHubTicketChannel(t *testing.T) {
 		t.Fatalf("SetUp: %v", err)
 	}
 	ch, ok := f.store.ChannelByKey(f.project.ID, SourceWork, string(f.tracker.ID)+"/acme/board#7")
-	if !ok || ch.Label != "acme/board#7" || len(ch.Bindings) != 1 || ch.Bindings[0] != (Binding{ConnectionID: f.tracker.ID, Ref: "acme/board#7", Mode: BindBoth}) {
+	if !ok || ch.Label != "acme/board#7" {
 		t.Fatalf("ticket channel = %+v, %v", ch, ok)
 	}
 
@@ -209,34 +209,6 @@ func TestListTargetsGitHubTicketSessions(t *testing.T) {
 	}
 }
 
-// A room binds only a discord channel: a binding on a tracker's connection
-// (github, gitlab, or linear) is refused, and a room's default connection
-// is the discord one.
-func TestRoomsBindOnlyDiscord(t *testing.T) {
-	s := NewMemStore()
-	if err := s.CreateProject("acme"); err != nil {
-		t.Fatal(err)
-	}
-	for _, k := range []string{"github", "gitlab", "linear"} {
-		if _, err := s.CreateConnection(Connection{Kind: k, Name: k + "-acme"}); err != nil {
-			t.Fatal(err)
-		}
-		if _, _, err := PutRoom(s, "acme", RoomBody{Name: "eng", Connection: k + "-acme", Ref: "acme/board#3"}); err == nil {
-			t.Errorf("a room on the %s connection was bound", k)
-		}
-		if _, _, err := PutRoom(s, "acme", RoomBody{Name: "eng", Connection: k, Ref: "ACME-1"}); err == nil {
-			t.Errorf("a room on the %s kind was bound", k)
-		}
-	}
-	v, _, err := PutRoom(s, "acme", RoomBody{Name: "eng", Ref: "1234"})
-	if err != nil || v.Kind != "discord" || v.Ref != "1234" {
-		t.Fatalf("default-connection room = %+v, %v; want on the discord connection", v, err)
-	}
-	if _, ok := s.ConnectionOfKind("linear"); !ok {
-		t.Fatal("the linear connection went")
-	}
-}
-
 func TestMemberHandleFromGitHubAccount(t *testing.T) {
 	s := NewMemStore()
 	if err := s.CreateProject("acme"); err != nil {
@@ -283,22 +255,6 @@ func TestSquawksSendMalformedGitHubKey(t *testing.T) {
 		if c.code == http.StatusNotFound && !strings.Contains(rec.Body.String(), "github ticket key must be owner/repo#<n>") {
 			t.Fatalf("body %q lacks the fixed refusal", rec.Body)
 		}
-	}
-}
-
-// A roster channel on github migrates to a room bound to its canonical
-// ticket key; one whose ref is no key stays in the doc, noted.
-func TestPlanRoomGitHubRef(t *testing.T) {
-	m := legacyState(t, map[string][]Human{"acme": nil})
-	acme := m.projects["acme"]
-	acme.Roster.Channels = []RosterChannel{{Name: "gh", Service: "github", Ref: "Acme/Board#03"}, {Name: "bad", Service: "github", Ref: "ACME-1"}}
-	m.projects["acme"] = acme
-	plan := m.planRegistryMigration(4)
-	if len(plan.channels) != 1 || plan.channels[0].Key != "gh" || plan.channels[0].Bindings[0].Ref != "acme/board#3" {
-		t.Fatalf("channels = %+v; want room gh bound to acme/board#3", plan.channels)
-	}
-	if len(plan.report.Notes) != 1 || !strings.Contains(plan.report.Notes[0], ticketkey.ErrGitHub.Error()) {
-		t.Fatalf("notes = %q; want the bad ref refused", plan.report.Notes)
 	}
 }
 

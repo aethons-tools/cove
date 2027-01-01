@@ -39,7 +39,7 @@ func populatedJam(t *testing.T) (*MemStore, jamFixtureIDs) {
 	must(t, err)
 	alice, err := st.CreateUser(User{ID: ident.New(ident.User), Name: "alice", Status: StatusLive})
 	must(t, err)
-	conn, err := st.CreateConnection(Connection{ID: ident.New(ident.Connection), Kind: "discord", Name: "acme", CredName: "acme-bot", Status: StatusLive})
+	_, err = st.CreateConnection(Connection{ID: ident.New(ident.Connection), Kind: "github", Name: "acme", CredName: "acme-bot", Status: StatusLive})
 	must(t, err)
 
 	if _, _, err := PushStudioKit(st, "web-dev", "kind: studio\n"); err != nil {
@@ -51,18 +51,11 @@ func populatedJam(t *testing.T) (*MemStore, jamFixtureIDs) {
 
 	must(t, st.CreateProject("app"))
 	p, _ := st.GetProject("app")
-	// The chat service is set on the record directly so the exporter's
-	// id → name mapping is exercised.
-	st.mu.Lock()
-	p.ChatService = string(conn.ID)
-	st.applyPutProject(p)
-	st.mu.Unlock()
 	must(t, st.CreateProject("executive"))
 	must(t, st.SetAcceptSessionsFrom("app", []string{"executive"}))
 	must(t, st.SetEscalationPolicy("app", "", []EscalationTier{{Targets: []string{"user:" + string(bob.ID)}, Timeout: time.Hour}}))
-	must(t, st.PutMembership(Membership{ProjectID: p.ID, UserID: bob.ID, Delivery: []DeliveryProfile{{Service: "discord", Address: "bob#1"}}}))
-	_, err = st.CreateChannel(Channel{ID: ident.New(ident.Channel), ProjectID: p.ID, Kind: SourceRoom, Key: "ops", Label: "Ops", Status: StatusLive,
-		Bindings: []Binding{{ConnectionID: conn.ID, Ref: "ACME-1", Mode: BindBoth}}})
+	must(t, st.PutMembership(Membership{ProjectID: p.ID, UserID: bob.ID}))
+	_, err = st.CreateChannel(Channel{ID: ident.New(ident.Channel), ProjectID: p.ID, Kind: SourceRoom, Key: "ops", Label: "Ops", Status: StatusLive})
 	must(t, err)
 	must(t, st.SetProjectContext("app", sessionctx.Layer{Core: "goals", Leaves: []sessionctx.Leaf{{Name: "arch.md", ReadWhen: "designing", Body: "body"}}},
 		[]sessionctx.Resource{{Name: "repo", Kind: "repo", Ref: "github.com/acme/app"}}))
@@ -108,7 +101,7 @@ func TestExportConfigTreeAll(t *testing.T) {
 		}
 	}
 	proj := exp.Files["projects/app/project.yml"]
-	for _, want := range []string{"chat-service: acme\n", "- user:bob\n", "user: bob\n", "connection: acme\n", "timeout: 1h\n", "- executive\n"} {
+	for _, want := range []string{"- user:bob\n", "user: bob\n", "key: ops\n", "timeout: 1h\n", "- executive\n"} {
 		if !strings.Contains(proj, want) {
 			t.Errorf("project.yml lacks %q:\n%s", want, proj)
 		}

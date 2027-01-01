@@ -952,13 +952,11 @@ func copyKitMeta(m KitVersionMeta) KitVersionMeta {
 	return m
 }
 
-// copyHumans returns a deep copy of hs: the slice plus each Human's Delivery
-// and Identity sub-slices, so a returned Human's sub-slices can't alias the
+// copyHumans returns a deep copy of hs: the slice plus each Human's Identity, so a returned Human's sub-slices can't alias the
 // store's state.
 func copyHumans(hs []Human) []Human {
 	out := append([]Human(nil), hs...)
 	for i := range out {
-		out[i].Delivery = append([]DeliveryProfile(nil), out[i].Delivery...)
 		out[i].Identity = append([]OIDCIdentity(nil), out[i].Identity...)
 	}
 	return out

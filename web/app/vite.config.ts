@@ -2,6 +2,7 @@
 import { defineConfig, type ProxyOptions } from "vite";
 import react from "@vitejs/plugin-react";
 import { excalidrawFonts } from "./build/excalidrawFonts.ts";
+import { excalidrawUnload } from "./build/excalidrawUnload.ts";
 
 // The dev server (`just app-dev`) proxies the API, auth and shared static
 // routes to a running `jam serve` (JAM_URL; dev/jam.dev.yml's admin-listen),
@@ -17,7 +18,7 @@ const toJam: ProxyOptions = {
 
 export default defineConfig({
   base: "/app/",
-  plugins: [react(), excalidrawFonts()],
+  plugins: [react(), excalidrawFonts(), excalidrawUnload()],
   build: {
     outDir: process.env.APP_OUT_DIR ?? "dist",
     emptyOutDir: true,

@@ -133,12 +133,19 @@ func (s *PostgresStore) migrateUpTo(ctx context.Context, upTo int) error {
 			if err != nil {
 				return err
 			}
+			var drops []dropNote
+			if read, ok := migrationDrops[ver]; ok {
+				if drops, err = read(ctx, tx); err != nil {
+					return fmt.Errorf("pgstore: read what migration %s drops: %w", name, err)
+				}
+			}
 			if _, err := tx.Exec(ctx, string(sqlText)); err != nil {
 				return fmt.Errorf("pgstore: apply migration %s: %w", name, err)
 			}
 			if _, err := tx.Exec(ctx, `INSERT INTO schema_migrations (version) VALUES ($1)`, ver); err != nil {
 				return fmt.Errorf("pgstore: record migration %d: %w", ver, err)
 			}
+			logDrops(s.log, drops)
 			s.log.Info("pgstore: applied migration", "version", ver, "file", name)
 		}
 		return nil
@@ -1308,30 +1315,6 @@ func (s *PostgresStore) SetProjectBooks(project string, b ProjectBooks) error {
 		return err
 	}
 	return s.putProject(p)
-}
-
-func (s *PostgresStore) SetChatService(project, ref string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	p, created, err := s.prepareSetChatService(project, ref)
-	if err != nil {
-		return err
-	}
-	if err := s.registryTx("SetChatService", func(ctx context.Context, tx pgx.Tx) error {
-		for _, c := range created {
-			if err := putConnectionTx(ctx, tx, c); err != nil {
-				return err
-			}
-		}
-		return upsertProjectTx(ctx, tx, p)
-	}); err != nil {
-		return err
-	}
-	for _, c := range created {
-		s.applyPutConnection(c)
-	}
-	s.applyPutProject(p)
-	return nil
 }
 
 // putProject upserts a project's row and, on success, updates the cache.

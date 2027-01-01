@@ -23,11 +23,11 @@ func ConfigWriteFixture() (jam.ConfigWrite, ident.ID, ident.ID, ident.ID) {
 		ModelSpecs:   []jam.ModelSpec{{Name: "fast", Type: jam.HarnessClaude, Version: "2.1.3", Assistant: "haiku"}},
 		AssistantSpecs: []jam.AssistantSpec{{Name: "haiku", Model: assistantspec.Model{ID: "claude-haiku-4-5-20251001"},
 			Principal: jam.AssistantPrincipal{Credential: "anthropic"}, Provider: "anthropic", Duties: jam.AssistantDuties{Links: true}}},
-		Projects:    []jam.Project{{ID: pid, Name: "app", ChatService: string(cid), DocsSite: "https://docs.example.com/"}},
+		Projects:    []jam.Project{{ID: pid, Name: "app", DocsSite: "https://docs.example.com/"}},
 		Kits:        []jam.Kit{{Name: "web", Current: 1, Versions: map[int]string{1: `{"kind":"studio"}`}}},
 		Memberships: []jam.Membership{{ProjectID: pid, UserID: uid}},
 		Channels: []jam.Channel{{ID: ident.New(ident.Channel), ProjectID: pid, Kind: jam.SourceRoom, Key: "ops", Label: "ops",
-			Status: jam.StatusLive, Bindings: []jam.Binding{{ConnectionID: cid, Ref: "ACME-1", Mode: jam.BindBoth}}}},
+			Status: jam.StatusLive}},
 		Roles:      []jam.ConfigRoleWrite{{ProjectID: pid, Role: jam.Role{Name: "ic", Kit: "web", ModelSpec: "fast"}}},
 		JamContext: &sessionctx.Layer{Core: "be kind"},
 		Marks: []jam.ConfigMark{{Kind: jam.ConfigKindRole, Name: "app/ic", Commit: "dir", Digest: "d1", AppliedAt: time.Unix(100, 0).UTC()},
@@ -222,7 +222,7 @@ func runConfigConformance(t *testing.T, mk func(t *testing.T) jam.Store) {
 			}
 		}
 		p, ok := st.GetProject(string(pid))
-		if !ok || p.Status != jam.StatusRemoved || p.ChatService != string(cid) || p.Context.Core != "goal" {
+		if !ok || p.Status != jam.StatusRemoved || p.DocsSite != "https://docs.example.com/" || p.Context.Core != "goal" {
 			t.Fatalf("tombstone %+v", p)
 		}
 	})

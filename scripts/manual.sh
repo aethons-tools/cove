@@ -70,8 +70,10 @@ fi
 
 # The export carries no team-only content: no internal pages (front field
 # internal: true, yes, on or y, any case, as YAML reads a bool), no internal
-# blocks or phrases. Refuse on every build, required or not.
-if ! jq -e '[.pages[] | (.front // [])[] | select(.key == "internal" and ((.value | tostring | ascii_downcase | gsub("^\\s+|\\s+$"; "")) as $v | ["true", "yes", "on", "y"] | index([$v]) != null))] + [.. | objects | select(.type == "internal" or .type == "internal_phrase")] | length == 0' "$tmp/book.json" >/dev/null; then
+# blocks or phrases. Refuse on every build, required or not. Before comparing,
+# drop what YAML reads around the value: a trailing comment (true # team), a
+# leading !!bool tag and surrounding quotes ('yes', "true").
+if ! jq -e '[.pages[] | (.front // [])[] | select(.key == "internal" and ((.value | tostring | sub("\\s+#.*\\z"; "") | gsub("^\\s+|\\s+$"; "") | sub("^!!bool\\s+"; "") | sub("^(?<q>[\\x27\"])(?<v>.*)\\k<q>\\z"; "\(.v)") | ascii_downcase | gsub("^\\s+|\\s+$"; "")) as $v | ["true", "yes", "on", "y"] | index([$v]) != null))] + [.. | objects | select(.type == "internal" or .type == "internal_phrase")] | length == 0' "$tmp/book.json" >/dev/null; then
   echo "manual: the help export holds team-only content; refusing to embed it" >&2
   exit 1
 fi

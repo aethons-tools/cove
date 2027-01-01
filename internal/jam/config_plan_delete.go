@@ -125,12 +125,12 @@ func (p *planner) deleteObject(key ConfigKey) error {
 		m.applyRemoveDestination(name)
 	case ConfigKindConnection:
 		c, _ := m.liveConnectionNamed(name)
-		tomb, err := m.prepareRemoveConnection(c.ID)
+		c, err := m.prepareRemoveConnection(c.ID)
 		if err != nil {
 			return err
 		}
-		p.w.Connections = append(p.w.Connections, tomb)
-		m.applyPutConnection(tomb)
+		p.w.Connections = append(p.w.Connections, c)
+		m.applyPutConnection(c)
 	case ConfigKindUser:
 		return p.deleteUser(name)
 	case ConfigKindJamContext:

@@ -196,13 +196,10 @@ func TestClientRosterAndAddressing(t *testing.T) {
 	if err := store.PutMembership(jam.Membership{ProjectID: acme.ID, UserID: alice.ID}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.CreateConnection(jam.Connection{Kind: "discord", Name: "discord"}); err != nil {
-		t.Fatal(err)
+	if _, _, err := jam.AddRoom(store, "acme", "eng-help"); err != nil {
+		t.Fatalf("AddRoom: %v", err)
 	}
-	if _, _, err := jam.PutRoom(store, "acme", jam.RoomBody{Name: "eng-help", Ref: "ACME-1"}); err != nil {
-		t.Fatalf("PutRoom: %v", err)
-	}
-	if rooms, err := c.ListRooms("acme"); err != nil || len(rooms) != 1 || rooms[0].Name != "eng-help" || rooms[0].Connection != "discord" {
+	if rooms, err := c.ListRooms("acme"); err != nil || len(rooms) != 1 || rooms[0].Name != "eng-help" {
 		t.Fatalf("ListRooms = %+v, %v", rooms, err)
 	}
 	if ms, err := c.ListMembers("acme"); err != nil || len(ms) != 1 || ms[0].User != "alice" {
@@ -338,42 +335,12 @@ func TestClientEscalationCategory(t *testing.T) {
 	}
 }
 
-// TestClientChatService exercises GetChatService (seeded through the store; set,
-// get, clear) against a real Jam admin handler + MemStore.
-func TestClientChatService(t *testing.T) {
-	ts, store := newServer(t)
-	mustCreateProject(t, store, "acme")
-	c := New(ts.URL, "")
-
-	if err := store.SetChatService("acme", "discord"); err != nil {
-		t.Fatalf("SetChatService: %v", err)
-	}
-	svc, err := c.GetChatService("acme")
-	if err != nil {
-		t.Fatalf("GetChatService: %v", err)
-	}
-	if svc != "discord" {
-		t.Fatalf("GetChatService = %q, want discord", svc)
-	}
-
-	if err := store.SetChatService("acme", ""); err != nil {
-		t.Fatalf("SetChatService (clear): %v", err)
-	}
-	svc, err = c.GetChatService("acme")
-	if err != nil {
-		t.Fatalf("GetChatService after clear: %v", err)
-	}
-	if svc != "" {
-		t.Fatalf("GetChatService after clear = %q, want empty", svc)
-	}
-}
-
 // TestClientUsersMembersAccounts round-trips the registry routes: a user
-// with a login, a member with delivery, an account linked and unlinked.
+// with a login, a member, an account linked and unlinked.
 func TestClientUsersMembersAccounts(t *testing.T) {
 	ts, store := newServer(t)
 	mustCreateProject(t, store, "acme")
-	if _, err := store.CreateConnection(jam.Connection{Kind: "discord", Name: "discord"}); err != nil {
+	if _, err := store.CreateConnection(jam.Connection{Kind: "github", Name: "github"}); err != nil {
 		t.Fatal(err)
 	}
 	c := New(ts.URL, "")
@@ -388,14 +355,14 @@ func TestClientUsersMembersAccounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	acme, _ := store.GetProject("acme")
-	if err := store.PutMembership(jam.Membership{ProjectID: acme.ID, UserID: u.ID, Delivery: []jam.DeliveryProfile{{Service: "discord", Address: "chan-9"}}}); err != nil {
+	if err := store.PutMembership(jam.Membership{ProjectID: acme.ID, UserID: u.ID}); err != nil {
 		t.Fatal(err)
 	}
 	ms, err := c.ListMembers("acme")
-	if err != nil || len(ms) != 1 || ms[0].Delivery[0].Address != "chan-9" {
+	if err != nil || len(ms) != 1 || ms[0].User != "david" {
 		t.Fatalf("ListMembers = %+v, %v", ms, err)
 	}
-	a, err := c.AddAccount(jam.AccountBody{Connection: "discord", ServiceUID: "123", User: "david"})
+	a, err := c.AddAccount(jam.AccountBody{Connection: "github", Handle: "david-gh", User: "david"})
 	if err != nil || a.User != "david" {
 		t.Fatalf("AddAccount = %+v, %v", a, err)
 	}
@@ -412,7 +379,7 @@ func TestClientUsersMembersAccounts(t *testing.T) {
 	if conns, err := c.ListConnections(); err != nil || len(conns) != 1 {
 		t.Fatalf("ListConnections = %+v, %v", conns, err)
 	}
-	if accs, err := c.ListAccounts("discord"); err != nil || len(accs) != 1 {
+	if accs, err := c.ListAccounts("github"); err != nil || len(accs) != 1 {
 		t.Fatalf("ListAccounts = %+v, %v", accs, err)
 	}
 	if users, err := c.ListUsers(); err != nil || len(users) != 1 {
@@ -533,12 +500,7 @@ func TestClientPersonalSessionRoundTrip(t *testing.T) {
 	if err := store.PutRole("acme", jam.Role{Name: "pair", Scope: jam.Scope{Destinations: []string{"anthropic"}, TTL: time.Hour}}); err != nil {
 		t.Fatal(err)
 	}
-	// A personal session is delivered over Discord: the project's chat service
-	// and the owner's delivery profile must both be set.
-	if err := jam.AddPerson(store, "acme", jam.Human{Name: "alice", Handle: "@alice", Login: "local", Delivery: []jam.DeliveryProfile{{Service: "discord", Address: "111"}}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.SetChatService("acme", "discord"); err != nil {
+	if err := jam.AddPerson(store, "acme", jam.Human{Name: "alice", Handle: "@alice", Login: "local"}); err != nil {
 		t.Fatal(err)
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))

@@ -51,7 +51,6 @@ func TestSuggestKinds(t *testing.T) {
 		"kind=credentials":               {"anth-key", "gh-pat"},
 		"kind=targets&project=acme":      {"channel:*", "channel:eng", "user:*", "user:alice"},
 		"kind=tier-targets&project=acme": {"user:alice"},
-		"kind=services":                  {"discord"},
 	} {
 		if got := suggestions(t, h, query); !slices.Equal(got, want) {
 			t.Errorf("%s = %v, want %v", query, got, want)
