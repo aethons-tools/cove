@@ -357,6 +357,32 @@ func TestTick_NonWaitingIgnored(t *testing.T) {
 	}
 }
 
+// TestTick_EndingSessionIgnored: a session past Live (its teardown or recovery
+// in flight) has no stream to wake and is the supervisor's to finish: a pending
+// reply neither wakes it (a dropped Wake, resent every tick) nor pauses it.
+func TestTick_EndingSessionIgnored(t *testing.T) {
+	for _, phase := range []jam.Phase{jam.PhaseTerminating, jam.PhaseLost, jam.PhaseRecovering, jam.PhaseGone} {
+		reg := &fakeReg{insts: []jam.Instance{
+			{ActorID: "a1", Phase: phase, Activity: jam.ActivityWaiting, Unit: "AET-1", WaitingSince: time.Unix(0, 0)},
+		}}
+		inbox := &fakeInbox{byActor: map[string][]intercom.Squawk{
+			"a1": {extInbound("a1", 1, "id-1")},
+		}}
+		wake := &fakeWaker{}
+		reap := &fakeReaper{}
+		idler := &fakeIdler{}
+		e := New(reg, wake, reap, idler, inbox, Config{MaxWait: time.Hour, WarmTimeout: time.Minute}, nil)
+		e.now = func() time.Time { return time.Unix(0, 0).Add(2 * time.Minute) }
+
+		e.tick(context.Background())
+
+		if len(wake.woke) != 0 || len(reap.down) != 0 || len(idler.idled) != 0 || len(idler.resumed) != 0 {
+			t.Errorf("%s: expected no side effects, got wake=%v reap=%v idle=%v resume=%v",
+				phase, wake.woke, reap.down, idler.idled, idler.resumed)
+		}
+	}
+}
+
 func TestTick_LiveWaiting_PastWarmTimeout_NoReply_Idles(t *testing.T) {
 	reg := &fakeReg{insts: []jam.Instance{
 		{ActorID: "a1", Phase: jam.PhaseLive, Activity: jam.ActivityWaiting, Unit: "AET-1", WaitingSince: time.Unix(0, 0)},
