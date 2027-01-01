@@ -65,9 +65,9 @@ RUN install -m 0755 -d /etc/apt/keyrings \
 # current justfiles). Static musl builds, so the libc version doesn't matter.
 # Renovate bumps JUST_VERSION; update both SHA-256s with it (from the release's
 # SHA256SUMS; the build fails on a mismatch).
-ARG JUST_VERSION=1.59.0
-ARG JUST_SHA256_AMD64=409044617b6f06517c1035e55ca38c8c856ff8b650e41bc2aa1ef82d5903a23e
-ARG JUST_SHA256_ARM64=23871b1702bfd550fb5f901778fd4290ecf2ee034a45a889fbe96d89b188086d
+ARG JUST_VERSION=1.60.0
+ARG JUST_SHA256_AMD64=c8f0c3c43a4ad4061857a491dce23427f2828f24cff2ebb6dd8d8024ba79a131
+ARG JUST_SHA256_ARM64=0f87f3faa0b6de4316e75e599543d9011476299702015191ad085870466125ca
 RUN set -eux; arch="$(dpkg --print-architecture)"; \
     case "$arch" in amd64) t=x86_64; sum="$JUST_SHA256_AMD64";; arm64) t=aarch64; sum="$JUST_SHA256_ARM64";; *) echo "unsupported $arch"; exit 1;; esac; \
     curl -fsSL -o /tmp/just.tgz "https://github.com/casey/just/releases/download/${JUST_VERSION}/just-${JUST_VERSION}-${t}-unknown-linux-musl.tar.gz"; \
