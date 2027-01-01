@@ -4,7 +4,9 @@ import { useEffect, useId, useState } from "react";
 // Mermaid draws a ```mermaid fence in the browser, with Mermaid loaded as a
 // lazy chunk, as an image with alt as its text, as the book build's
 // diagrams.js makes it one (an <img> of the SVG: Mermaid's inline styles stay
-// in the image). Until it is drawn, or when it can't be, it shows the source.
+// in the image). Mermaid 13 draws labels as SVG text only, so they show in the
+// <img>, where HTML labels in a foreignObject don't. Until it is drawn, or when
+// it can't be, it shows the source.
 export function Mermaid({ source, alt }: { source: string; alt: string }) {
   const scheme = useComputedColorScheme("light");
   const id = `book-mermaid-${useId().replace(/[^\w-]/g, "")}`;
@@ -13,7 +15,7 @@ export function Mermaid({ source, alt }: { source: string; alt: string }) {
     let gone = false;
     let url: string | undefined;
     import("mermaid").then(async ({ default: mermaid }) => {
-      mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: scheme === "dark" ? "dark" : "default", flowchart: { htmlLabels: false } });
+      mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: scheme === "dark" ? "dark" : "default" });
       const { svg } = await mermaid.render(id, source);
       if (gone) return;
       url = URL.createObjectURL(new Blob([sized(svg)], { type: "image/svg+xml" }));
