@@ -250,6 +250,43 @@ func TestSignalUnitRenamed(t *testing.T) {
 	}
 }
 
+// countingUnits counts Unit lookups.
+type countingUnits struct {
+	alarmUnits
+	n int
+}
+
+func (c *countingUnits) Unit(id ident.ID) (UnitState, bool) {
+	c.n++
+	return c.alarmUnits.Unit(id)
+}
+
+// A unit signal looks its unit up only for a session with a unit entry it
+// matches: every signal reaches every session with an on list.
+func TestSignalUnitLookupOnlyOnMatch(t *testing.T) {
+	sup, _, now, h, tok, own, other := unitAlarmKit(t, "")
+	if rec := putOn(h, tok, "unit:COV-812 ci.changed"); rec.Code != 200 {
+		t.Fatalf("PUT %d %s", rec.Code, rec.Body)
+	}
+	_ = sup.Report(context.Background(), "w1", ActivityWaiting)
+	units := &countingUnits{alarmUnits: sup.units}
+	sup.units = units
+	sig := func(u UnitState, key, kind string) signal.Signal {
+		return signal.Signal{V: signal.Version, ID: "s1", Source: signal.SourceUnit, Unit: &signal.Unit{Unit: string(u.ID), Key: key, Kind: kind, Seq: 3}}
+	}
+	for _, s := range []signal.Signal{sig(own, "COV-812", "pr.reviewed"), sig(other, "COV-900", "ci.changed")} {
+		if _, err := sup.SignalAlarms("w1", s, *now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if units.n != 0 {
+		t.Fatalf("%d unit lookups for signals no entry matches", units.n)
+	}
+	if due, _ := sup.SignalAlarms("w1", sig(own, "COV-812", "ci.changed"), *now); !due || units.n != 1 {
+		t.Fatalf("due = %v after %d lookups; want due after 1", due, units.n)
+	}
+}
+
 // An alarm stored with a unit entry's key, before Jam stored them by id, is
 // resolved to the unit's id when the supervisor gets its units; other
 // entries, and a key no unit has, stay as written.

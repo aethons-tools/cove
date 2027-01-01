@@ -454,7 +454,11 @@ func (s *Supervisor) resolveAlarmUnits() {
 			continue
 		}
 		for _, a := range inst.Alarms {
-			if on, changed := resolveAlarmOnUnits(s.store, s.units, inst, a.On); changed {
+			on, changed, unresolved := resolveAlarmOnUnits(s.store, s.units, inst, a.On)
+			if len(unresolved) > 0 && s.log != nil {
+				s.log.Warn("alarm unit entries name no unit of the session's project: they match no signal", "actor", inst.ActorID, "alarm", a.Name, "entries", unresolved)
+			}
+			if changed {
 				todo[inst.ActorID] = append(todo[inst.ActorID], resolved{a.Name, a.On, on})
 			}
 		}
@@ -1799,10 +1803,13 @@ func (s *Supervisor) FireAlarms(actorID string, now time.Time) ([]Alarm, error) 
 // alarm came due by now; the caller then runs the wake-on engine's check.
 func (s *Supervisor) SignalAlarms(actorID string, sig signal.Signal, now time.Time) (bool, error) {
 	// A unit signal's unit is looked up before instMu (a session's project
-	// never changes), so a slow units store holds up no other alarm write.
+	// never changes), so a slow units store holds up no other alarm write,
+	// and only when one of the session's unit entries matches it: every
+	// signal reaches every session with an on list. An alarm set between
+	// the two reads misses only this signal.
 	unitOK := false
 	if sig.Unit != nil {
-		if inst, ok := s.store.GetInstance(actorID); ok {
+		if inst, ok := s.store.GetInstance(actorID); ok && alarmsMatchUnit(inst.Alarms, sig) {
 			unitOK = ownProjectUnit(s.store, s.units, inst, nil, sig.Unit.Unit)
 		}
 	}

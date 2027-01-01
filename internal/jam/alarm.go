@@ -342,7 +342,10 @@ func checkAlarmOn(store Store, units alarmUnits, inst Instance, on []string) ([]
 		if out[i], e.Subject, err = alarmOnFullID(store, on[i], e); err != nil {
 			return nil, fmt.Errorf("on entry %q: %w", on[i], err)
 		}
-		out[i], e.Subject = alarmOnUnitID(store, units, inst, out[i], e)
+		var resolved bool
+		if out[i], e.Subject, resolved = alarmOnUnitID(store, units, inst, out[i], e); resolved {
+			continue // ownUnitByKey found a unit of inst's project: in scope
+		}
 		if err := alarmOnScope(store, units, inst, req, e); err != nil {
 			return nil, fmt.Errorf("on entry %q: %w", on[i], err)
 		}
@@ -372,24 +375,25 @@ func alarmOnFullID(store Store, s string, e filter.Entry) (string, string, error
 // alarmOnUnitID is entry s, parsed as e, and its subject, with a unit
 // entry's key read as the id of the unit of inst's project it names
 // (ownUnitByKey): a signal carries the unit's current key, not a key it
-// held before a rename (an alias), but always its id. Any other entry, or a
-// key no unit of the project has, stays as written.
-func alarmOnUnitID(store Store, units alarmUnits, inst Instance, s string, e filter.Entry) (string, string) {
+// held before a rename (an alias), but always its id. resolved reports
+// whether it was read. Any other entry, or a key no unit of the project
+// has, stays as written.
+func alarmOnUnitID(store Store, units alarmUnits, inst Instance, s string, e filter.Entry) (out, subject string, resolved bool) {
 	if e.Source != signal.SourceUnit || units == nil {
-		return s, e.Subject
+		return s, e.Subject, false
 	}
 	if id, err := ident.Parse(e.Subject); err == nil && id.Kind() == ident.WorkUnit {
-		return s, e.Subject
+		return s, e.Subject, false
 	}
 	p, ok := store.GetProject(orDefaultProject(inst.Project))
 	if !ok {
-		return s, e.Subject
+		return s, e.Subject, false
 	}
 	u, ok := ownUnitByKey(units, p.ID, e.Subject)
 	if !ok {
-		return s, e.Subject
+		return s, e.Subject, false
 	}
-	return withOnSubject(s, string(u.ID)), string(u.ID)
+	return withOnSubject(s, string(u.ID)), string(u.ID), true
 }
 
 // withOnSubject is on entry s with its subject replaced by subject, its
@@ -406,22 +410,42 @@ func withOnSubject(s, subject string) string {
 
 // resolveAlarmOnUnits is on with each unit entry's key read as its unit's id
 // (alarmOnUnitID), and whether any changed: an alarm stored before Jam
-// stored unit entries by id. An entry that no longer parses stays as written.
-func resolveAlarmOnUnits(store Store, units alarmUnits, inst Instance, on []string) ([]string, bool) {
-	var out []string
+// stored unit entries by id. unresolved lists the entries naming a key no
+// unit of inst's project has, which stay as written, as does an entry that
+// no longer parses.
+func resolveAlarmOnUnits(store Store, units alarmUnits, inst Instance, on []string) (out []string, changed bool, unresolved []string) {
 	for i, s := range on {
 		e, err := filter.Parse(s)
-		if err != nil {
+		if err != nil || e.Source != signal.SourceUnit {
 			continue
 		}
-		if r, _ := alarmOnUnitID(store, units, inst, s, e); r != s {
-			if out == nil {
-				out = slices.Clone(on)
+		r, _, ok := alarmOnUnitID(store, units, inst, s, e)
+		if !ok {
+			if id, err := ident.Parse(e.Subject); err != nil || id.Kind() != ident.WorkUnit {
+				unresolved = append(unresolved, s)
 			}
-			out[i] = r
+			continue
+		}
+		if out == nil {
+			out = slices.Clone(on)
+		}
+		out[i] = r
+	}
+	return out, out != nil, unresolved
+}
+
+// alarmsMatchUnit reports whether unit signal s matches a unit entry of one
+// of alarms, before its scope is checked: whether SignalAlarms needs s's
+// unit looked up.
+func alarmsMatchUnit(alarms []Alarm, s signal.Signal) bool {
+	for _, a := range alarms {
+		for _, on := range a.On {
+			if e, err := filter.Parse(on); err == nil && e.Source == signal.SourceUnit && filter.Match(e, s) {
+				return true
+			}
 		}
 	}
-	return out, out != nil
+	return false
 }
 
 // alarmOnScope refuses an entry naming what inst may not. req is its
