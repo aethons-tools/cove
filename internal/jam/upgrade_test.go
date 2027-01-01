@@ -384,3 +384,28 @@ func TestUpgradeUnpinnedManager(t *testing.T) {
 		}
 	}
 }
+
+// A failed prepare waits for the next regular pass: it kicks no pass, so a
+// prepare that fails at once (its manager not connected) can't spin the
+// upgrade loop.
+func TestUpgradePrepareFailureKicksNoPass(t *testing.T) {
+	fl := &fakeLauncher{liveness: LivenessAlive, asm: "asm1"}
+	sup, _, _, id := upgradePassKit(t, fl)
+	fl.asm = "asm2" // stale
+	fl.prepareErr = fmt.Errorf("%w: mac-1", ErrManagerUnavailable)
+	if err := sup.QueueUpgrade(id, false); err != nil {
+		t.Fatal(err)
+	}
+	<-sup.upgradeKick // QueueUpgrade's own kick
+
+	sup.AdvanceUpgrades(context.Background())
+
+	select {
+	case <-sup.upgradeKick:
+		t.Fatal("a failed prepare kicked another pass")
+	default:
+	}
+	if got := sup.UpgradeState(id); !strings.Contains(got, "manager unavailable") {
+		t.Fatalf("state = %q, want the prepare's failure", got)
+	}
+}
