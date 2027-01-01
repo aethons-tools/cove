@@ -50,7 +50,7 @@ export function hint(mac: boolean, mode: Mode): string {
 export const modeKeyLabel = (mac: boolean) => mac ? "⌘⇧↵, or Insert (help)" : "Ctrl+Shift+Enter, or Insert";
 
 // loadMode/saveMode keep the mode in localStorage, shared by every composer
-// in the browser (in VS Code, per webview kind); onModeChange follows a
+// in the browser; onModeChange follows a
 // change saved in another tab.
 const modeKey = "jam-composer-mode";
 export function loadMode(): Mode {

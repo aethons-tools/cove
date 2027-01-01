@@ -58,7 +58,7 @@ export function Rail({ open }: { open?: RailOpen } = {}) {
   // The scope filters the rows client-side; the History isn't filtered.
   if (allOutOfScope(rail, scoped(rail, scope))) return frame(<NothingInScope />);
   return frame(
-    <RailSections withWork={false} rail={data} scope={scope} active={channel} activeSession={session}
+    <RailSections rail={data} scope={scope} active={channel} activeSession={session}
       rowProps={(r) => linkProps(RouterLink, conversationPath(r.id, r.short_id), open && (() => open.conversation(r.id, hasSession(r))),
         open?.twice && (() => open.twice?.conversation(r.id, hasSession(r))))}
       cardProps={(a) => linkProps(RouterLink, sessionPath(a.session, a.short_session), open && (() => open.session(a.session)),

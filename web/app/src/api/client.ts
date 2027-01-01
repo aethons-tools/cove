@@ -1,7 +1,8 @@
 // The Jam app's API clients (/app/user/api, and the admin area's
 // /app/admin/api through apiAt). Every error is an ApiError; a non-JSON refusal
 // (the gate's HTML 403 or a login redirect) means the sign-in has expired.
-import type { Method } from "../bridge/protocol";
+
+export type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 // FieldProblem is one problem with a refused write's field (the admin API's
 // errors[]): its path in the request's names (core, leaves[2].readWhen).
@@ -71,12 +72,6 @@ export const fetchTransport: Transport = async ({ method, url, json, form, heade
   return raw;
 };
 
-let transport: Transport = fetchTransport;
-// setTransport swaps how requests are sent; no argument restores fetchTransport.
-export function setTransport(t?: Transport): void {
-  transport = t ?? fetchTransport;
-}
-
 async function request<T>(base: string, method: Method, path: string, body?: unknown, headers?: () => Record<string, string>, onRaw?: (r: Raw) => void): Promise<T> {
   const form = body instanceof FormData;
   const req: TransportRequest = { method, url: base + path };
@@ -84,7 +79,7 @@ async function request<T>(base: string, method: Method, path: string, body?: unk
   if (h && Object.keys(h).length) req.headers = h;
   if (form) req.form = body;
   else if (body !== undefined) req.json = body;
-  const raw = await transport(req);
+  const raw = await fetchTransport(req);
   onRaw?.(raw);
   return interpret<T>(raw);
 }

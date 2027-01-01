@@ -2,7 +2,7 @@
 # npm-ci.sh — `npm ci` in the current directory, skipped when node_modules was
 # already installed from this exact package-lock.json by this Node (a stamp in
 # node_modules records both). One CI job installs web/app once, though the app
-# bundle, the app checks and the VS Code webview build each need it; a local
+# bundle and the app checks each need it; a local
 # rebuild skips the reinstall too. FORCE_NPM_CI=1 always reinstalls.
 set -euo pipefail
 
