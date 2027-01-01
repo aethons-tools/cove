@@ -2599,6 +2599,15 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		log.Warn("wait-max is deprecated and ignored: no session is torn down for waiting (use a role's idle timeout)", "wait-max", wcfg.MaxWait)
 	}
 
+	// Jam has no Discord relay: drop what an older Jam's kept in the relay
+	// state, push or not (before the push engine opens the same files).
+	if stateDir, err := cfg.stateDir(); err == nil {
+		if err := dropDiscordRelayState(stateDir, log); err != nil {
+			fmt.Fprintln(stderr, "jam: relay state:", err)
+			return 1
+		}
+	}
+
 	// Relay state of the push relay engine (its cursors file, markers file
 	// and directory). Every directory field is set before the engine starts.
 	var (
@@ -2617,7 +2626,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "jam: state-dir:", err)
 			return 1
 		}
-		cursorsPath, markersPath, receiptsPath := relayStatePaths(stateDir)
+		cursorsPath, markersPath, _ := relayStatePaths(stateDir)
 		if relayCursors, err = newFileCursors(cursorsPath); err != nil {
 			fmt.Fprintln(stderr, "jam: relay cursors:", err)
 			return 1
@@ -2647,11 +2656,6 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		}
 		if skipped > 0 {
 			log.Warn("relay: legacy squawks not yet delivered at the cutover are skipped", "service", "linear", "seqs", skipped)
-		}
-		// Jam has no Discord relay: drop what an older Jam kept for it.
-		if err := dropDiscordRelayState(relayCursors, relayMarkers, receiptsPath, log); err != nil {
-			fmt.Fprintln(stderr, "jam: relay state:", err)
-			return 1
 		}
 	}
 	// The PR watchers, one per github or gitlab connection the blocks read

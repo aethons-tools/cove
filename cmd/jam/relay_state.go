@@ -275,17 +275,27 @@ func (fm *fileMarkers) drop(service string) (bool, error) {
 }
 
 // dropDiscordRelayState drops what an older Jam's Discord relay kept in the
-// relay state files — its ingress cursors, its egress mark and the receipts
-// file (receiptsPath) — logging each thing it drops. Jam has no Discord relay
-// (the architecture book's upgrading page, "Upgrading past Discord").
-func dropDiscordRelayState(cursors *fileCursors, markers *fileMarkers, receiptsPath string, log *slog.Logger) error {
+// relay state files under dir — its ingress cursors, its egress mark and the
+// receipts file — logging each thing it drops. It runs at every start, push
+// or not, and creates no file. Jam has no Discord relay (the architecture
+// book's upgrading page, "Upgrading past Discord").
+func dropDiscordRelayState(dir string, log *slog.Logger) error {
 	const service = "discord"
+	cursorsPath, markersPath, receiptsPath := relayStatePaths(dir)
+	cursors, err := newFileCursors(cursorsPath)
+	if err != nil {
+		return err
+	}
 	n, err := cursors.dropService(service)
 	if err != nil {
 		return err
 	}
 	if n > 0 {
 		log.Info("relay: dropped the Discord relay's ingress cursors", "count", n)
+	}
+	markers, err := newFileMarkers(markersPath)
+	if err != nil {
+		return err
 	}
 	had, err := markers.drop(service)
 	if err != nil {

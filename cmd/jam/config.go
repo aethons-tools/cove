@@ -938,7 +938,8 @@ func (c serveConfig) stateDir() (string, error) {
 }
 
 // relayStatePaths returns the relay cursor and marker files under dir, and
-// the receipts file an older Jam's Discord relay kept there (dropped at start).
+// the receipts file an older Jam's Discord relay kept there
+// (dropDiscordRelayState drops it at start).
 func relayStatePaths(dir string) (cursors, markers, receipts string) {
 	return filepath.Join(dir, "relay-cursors.json"), filepath.Join(dir, "relay-markers.json"), filepath.Join(dir, "relay-receipts.json")
 }

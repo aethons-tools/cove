@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -12,7 +13,8 @@ import (
 
 // What an older Jam's Discord relay kept in the relay state files — its
 // cursors, its egress mark and its receipts — is dropped at start, each
-// logged; push's and Linear's state stays.
+// logged, with or without push (serve calls it before, and apart from, the
+// push engine); push's and Linear's state stays.
 func TestDropDiscordRelayState(t *testing.T) {
 	dir := t.TempDir()
 	cursorsPath, markersPath, receiptsPath := relayStatePaths(dir)
@@ -40,7 +42,7 @@ func TestDropDiscordRelayState(t *testing.T) {
 
 	var logs bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&logs, nil))
-	if err := dropDiscordRelayState(cursors, markers, receiptsPath, log); err != nil {
+	if err := dropDiscordRelayState(dir, log); err != nil {
 		t.Fatal(err)
 	}
 	if got := strings.Count(logs.String(), "dropped the Discord relay's"); got != 3 {
@@ -61,10 +63,32 @@ func TestDropDiscordRelayState(t *testing.T) {
 
 	// Nothing left to drop: nothing logged, no error.
 	logs.Reset()
-	if err := dropDiscordRelayState(cursors, markers, receiptsPath, log); err != nil {
+	if err := dropDiscordRelayState(dir, log); err != nil {
 		t.Fatal(err)
 	}
 	if logs.Len() != 0 {
 		t.Errorf("logged %q, want nothing", logs.String())
+	}
+}
+
+// A Jam that never kept relay state (no push, no files, or no state
+// directory yet) drops nothing and gets no relay state files.
+func TestDropDiscordRelayStateCreatesNothing(t *testing.T) {
+	for name, dir := range map[string]string{
+		"empty state dir":   t.TempDir(),
+		"missing state dir": filepath.Join(t.TempDir(), "jam"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			var logs bytes.Buffer
+			if err := dropDiscordRelayState(dir, slog.New(slog.NewTextHandler(&logs, nil))); err != nil {
+				t.Fatal(err)
+			}
+			if logs.Len() != 0 {
+				t.Errorf("logged %q, want nothing", logs.String())
+			}
+			if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+				t.Errorf("state dir has %v, want nothing", entries)
+			}
+		})
 	}
 }

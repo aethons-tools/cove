@@ -47,7 +47,7 @@ func TestIntercomNaggerAppendsSquawks(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("posted %d notices, want 2: %+v", len(got), got)
 	}
-	if want := `Your personal session pers-1 (pair) has been idle for 4h. Reply to this message to pick it back up, or release it with: jam session release pers-1 Reply "keep" to keep it, or "release" to end it.`; got[0].Body != want {
+	if want := `Your personal session pers-1 (pair) has been idle for 4h. Reply to this message to pick it back up, or release it with: jam session release pers-1. Reply "keep" to keep it, or "release" to end it.`; got[0].Body != want {
 		t.Fatalf("nag body = %q\nwant       %q", got[0].Body, want)
 	}
 	if want := "Reclaimed your personal session pers-1 (pair) after 3d 0h 30m without a reply."; got[1].Body != want {
