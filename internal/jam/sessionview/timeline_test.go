@@ -47,6 +47,8 @@ const (
 	lnBashOK   = `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}`
 	lnBashErr  = `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":"FAIL"}]}}`
 	lnRead     = `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t2","name":"Read","input":{"file_path":"/w/a.go"}}]}}`
+	lnReadOK   = `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t2","content":"x"}]}}`
+	lnParallel = `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"sleep 30"}},{"type":"tool_use","id":"t2","name":"Read","input":{"file_path":"/w/a.go"}}]}}`
 	lnResult   = `{"type":"result","subtype":"success","result":"ok"}`
 	lnCompact  = `{"type":"cove","subtype":"command","command":"compact","by":"Ann"}`
 	lnClearIgn = `{"type":"cove","subtype":"command","command":"clear","by":"Bob","ignored":"live episode"}`
@@ -66,6 +68,12 @@ const (
 	lnSub2ReadOK = `{"type":"user","parent_tool_use_id":"s2","message":{"content":[{"type":"tool_result","tool_use_id":"r1","content":"x"}]}}`
 	lnSubAgentOK = `{"type":"user","parent_tool_use_id":"s1","message":{"content":[{"type":"tool_result","tool_use_id":"s2","content":"read"}]}}`
 	lnAgentOK    = `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"s1","content":"found"}]}}`
+	// A background subagent (Agent call s3, "Review"), answered at once,
+	// that runs Grep.
+	lnBgCall   = `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"s3","name":"Agent","input":{"description":"Review","prompt":"…","run_in_background":true}}]}}`
+	lnBgCallOK = `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"s3","content":"started agent a1"}]}}`
+	lnBgGrep   = `{"type":"assistant","parent_tool_use_id":"s3","message":{"content":[{"type":"tool_use","id":"g3","name":"Grep","input":{"pattern":"TODO"}}]}}`
+	lnBgGrepOK = `{"type":"user","parent_tool_use_id":"s3","message":{"content":[{"type":"tool_result","tool_use_id":"g3","content":"b.go"}]}}`
 )
 
 // spanStr is a span as "lane state label start-end", seconds from tl0,
@@ -133,6 +141,11 @@ func TestTimeline(t *testing.T) {
 		only:    []string{"model", "tool"},
 		spans:   []string{`model  "" 0-3`, `tool:Bash  "go test ./..." 4-6 !`, `model  "" 6-7`, `tool:Read  "/w/a.go" 7-10`},
 	}, {
+		name:    "parallel calls: model time starts at the last result",
+		streams: [][]tlEv{{{0, 1, lnInit}, {1, 1, lnParallel}, {2, 1, lnReadOK}, {32, 1, lnBashOK}, {35, 1, lnText}, {36, 1, lnResult}}},
+		only:    []string{"model", "tool"},
+		spans:   []string{`model  "" 0-1`, `tool:Bash  "sleep 30" 1-32`, `tool:Read  "/w/a.go" 1-2`, `model  "" 32-35`},
+	}, {
 		name:    "a call with no result stays open while its episode runs",
 		streams: [][]tlEv{{{0, 1, lnInit}, {1, 1, lnBash}}},
 		open:    true,
@@ -167,6 +180,18 @@ func TestTimeline(t *testing.T) {
 		only: []string{"agent:", "model:", "tool:"},
 		spans: []string{`agent:s1  "Find callers" 1-9`, `model:s1  "" 1-3`, `tool:s1:Grep  "func X" 3-4`, `model:s1  "" 4-5`,
 			`agent:s2  "Read it" 5-8`, `model:s2  "" 5-6`, `tool:s2:Read  "/w/a.go" 6-7`, `model:s2  "" 7-11`, `model:s1  "" 8-11`},
+	}, {
+		name: "a background subagent runs until its task leaves the list",
+		streams: [][]tlEv{{{0, 1, lnInit}, {2, 1, lnBgCall}, {3, 1, lnBgCallOK}, {3, 1, lnBgAgent}, {5, 1, lnBgGrep}, {40, 1, lnBgGrepOK},
+			{45, 1, lnText}, {50, 1, lnBgNone}, {51, 1, lnResult}}},
+		only:  []string{"agent:", "tool:", "model", "bg:"},
+		spans: []string{`model  "" 0-2`, `agent:s3  "Review" 2-50`, `model:s3  "" 2-5`, `model  "" 3-45`, `bg:a1  "" 3-50`, `tool:s3:Grep  "TODO" 5-40`, `model:s3  "" 40-51`},
+	}, {
+		name:    "a background subagent whose task is never listed ends with its episode",
+		streams: [][]tlEv{{{0, 1, lnInit}, {2, 1, lnBgCall}, {3, 1, lnBgCallOK}, {4, 1, lnText}, {5, 1, lnResult}, {9, 1, lnBgNone}, {20, 2, lnWake}}},
+		open:    true,
+		only:    []string{"agent:"},
+		spans:   []string{`agent:s3  "Review" 2-9`},
 	}, {
 		name:    "compacting, commands and gaps",
 		streams: [][]tlEv{{{0, 1, lnInit}, {2, 1, lnStatusC}, {5, 1, lnBoundary}, {6, 1, lnResult}, {8, 1, lnClearIgn}, {9, 1, gapRaw}, {10, 1, lnCompact}, {14, 1, lnBoundary}}},
@@ -316,6 +341,30 @@ func TestLoadTimeline(t *testing.T) {
 			t.Errorf("spans:\n got %q\nwant %q", spans, want)
 		}
 	})
+	t.Run("the read before since is bounded; the episode was under way", func(t *testing.T) {
+		defer func(e int) { timelineEdge = e }(timelineEdge)
+		timelineEdge = 1
+		v, _, err := LoadTimeline(st, "a", tl0.Add(150*time.Second), tl0.Add(250*time.Second), true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var spans []string
+		for _, s := range v.Spans {
+			spans = append(spans, spanStr(s))
+		}
+		want := []string{`status working "" 102-300`, `tool:Bash  "go test ./..." 102-200`, `model  "" 200-300`}
+		if !slices.Equal(spans, want) {
+			t.Errorf("spans:\n got %q\nwant %q", spans, want)
+		}
+	})
+	t.Run("events read before since don't count toward the cap", func(t *testing.T) {
+		defer func(n int) { timelineMaxEvents = n }(timelineMaxEvents)
+		timelineMaxEvents = 2 // the window holds 200 and 300; 100-102 are read before it
+		v, _, err := LoadTimeline(st, "a", tl0.Add(150*time.Second), tl0.Add(350*time.Second), true)
+		if err != nil || v.Truncated {
+			t.Fatalf("truncated %v, err %v", v.Truncated, err)
+		}
+	})
 	t.Run("a running session's idle reaches into a quiet window", func(t *testing.T) {
 		v, empty, err := LoadTimeline(st, "a", tl0.Add(1000*time.Second), tl0.Add(2000*time.Second), true)
 		if err != nil || empty || len(v.Spans) != 1 || spanStr(v.Spans[0]) != `status idle "" 300-4000` {
@@ -345,8 +394,8 @@ func TestLoadTimeline(t *testing.T) {
 		}
 	})
 	t.Run("past the event cap the newest are kept", func(t *testing.T) {
-		defer func(n int) { timelineMaxEvents = n }(timelineMaxEvents)
-		timelineMaxEvents = 3
+		defer func(n, e int) { timelineMaxEvents, timelineEdge = n, e }(timelineMaxEvents, timelineEdge)
+		timelineMaxEvents, timelineEdge = 3, 0
 		v, _, err := LoadTimeline(st, "a", tl0, tl0.Add(time.Hour), false)
 		if err != nil || !v.Truncated {
 			t.Fatalf("truncated %v, err %v", v.Truncated, err)
