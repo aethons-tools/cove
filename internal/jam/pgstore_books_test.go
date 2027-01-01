@@ -5,6 +5,7 @@ package jam
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -120,6 +121,30 @@ func TestPgBookSetsHaveNoCopyCursors(t *testing.T) {
 	}
 	if n != 0 {
 		t.Errorf("book_sets has copy_cursors after the migrations")
+	}
+}
+
+// A project MoveRemovePageBases can't move (here: one still on marks, with
+// old paths left) fails as a *RemovePageBasesError naming it, which
+// removePageBasesFailures finds; the others still move.
+func TestPgMoveRemovePageBasesFailingProject(t *testing.T) {
+	ctx := context.Background()
+	s := openPgForUnits(t)
+	bs := NewPgBookStore(s.Pool(), bookstest.AsIs)
+	const prj = "prj_marks"
+	if _, err := bs.Replace(ctx, prj, books.Set{Commit: "c1"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Pool().Exec(ctx, `INSERT INTO book_page_old_paths (project_id, page_id, path) VALUES ($1, 'p1', 'start')`, prj); err != nil {
+		t.Fatal(err)
+	}
+	moved, err := bs.MoveRemovePageBases(ctx)
+	var re *RemovePageBasesError
+	if len(moved) != 0 || !errors.As(err, &re) || re.Project != prj || !errors.Is(err, books.ErrModel) {
+		t.Fatalf("MoveRemovePageBases = %v, %v; want a RemovePageBasesError for %s", moved, err, prj)
+	}
+	if got := removePageBasesFailures(err); len(got) != 1 || got[0].Project != prj {
+		t.Errorf("removePageBasesFailures = %+v; want %s", got, prj)
 	}
 }
 
