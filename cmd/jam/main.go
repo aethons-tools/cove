@@ -365,7 +365,11 @@ func cmdWhoami(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, line)
 	}
 	if !found {
-		fmt.Fprintf(stderr, "jam whoami: profile %q is not signed in; run `jam login`\n", *app)
+		login := "jam login"
+		if *app != defaultApp {
+			login += " --app " + *app
+		}
+		fmt.Fprintf(stderr, "jam whoami: profile %q is not signed in; run `%s`\n", *app, login)
 		return 1
 	}
 	return 0

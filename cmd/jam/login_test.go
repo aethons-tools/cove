@@ -360,6 +360,27 @@ func TestWhoamiShowsCachedSignins(t *testing.T) {
 	}
 }
 
+func TestWhoamiNotSignedInHintNamesApp(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{args: []string{"whoami"}, want: "run `jam login`\n"},
+		{args: []string{"whoami", "--app", "prod"}, want: "run `jam login --app prod`\n"},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			var out, errb bytes.Buffer
+			if code := run(tc.args, func(string) string { return "" }, &out, &errb); code != 1 {
+				t.Fatalf("exit = %d, want 1; stderr=%q", code, errb.String())
+			}
+			if !strings.HasSuffix(errb.String(), tc.want) {
+				t.Errorf("stderr = %q, want it to end with %q", errb.String(), tc.want)
+			}
+		})
+	}
+}
+
 func TestLoginKeepsValidSignin(t *testing.T) {
 	soon := time.Now().Add(4 * time.Minute).UTC().Truncate(time.Second)
 	later := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
