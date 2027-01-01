@@ -183,6 +183,22 @@ func TestPurgeStateAsksOnlyOwners(t *testing.T) {
 	}
 }
 
+// A purge with a state-keeping manager unavailable fails, so a reset is not
+// reported done while that manager may still hold the state (COV-1305).
+func TestPurgeStateFailsWithManagerUnavailable(t *testing.T) {
+	r := newRouter()
+	up, down := newFake("m0"), newFake("m1")
+	up.owners = []string{"w1"}
+	mustAdd(t, r, up, down)
+	down.avail.Store(false)
+	if err := r.PurgeState(context.Background(), "w1"); !errors.Is(err, jam.ErrManagerUnavailable) {
+		t.Fatalf("err = %v, want ErrManagerUnavailable", err)
+	}
+	if !slices.Equal(up.get(&up.purged), []string{"w1"}) {
+		t.Fatalf("up purged = %v, want the reachable owner purged", up.get(&up.purged))
+	}
+}
+
 func TestNewNilLoggerDiscards(t *testing.T) {
 	r := New(nil)
 	if err := r.Teardown(context.Background(), jam.Instance{ActorID: "i1", Manager: "gone"}); err != nil {

@@ -261,12 +261,18 @@ func (r *Router) StateOwners(ctx context.Context) ([]string, error) {
 
 // PurgeState purges actorID's state, returning the first error. An available
 // manager is asked only when it lists actorID as an owner. No owner is not an
-// error.
+// error, but an unavailable manager that keeps state is: its volumes can't be
+// checked, so the purge can't say the state is gone (a reset would otherwise
+// end the session with its state left behind — COV-1305).
 func (r *Router) PurgeState(ctx context.Context, actorID string) error {
 	var first error
-	for _, m := range r.available() {
+	for _, m := range r.ordered() {
 		sk, ok := m.(jam.StateKeeper)
 		if !ok {
+			continue
+		}
+		if !m.Available() {
+			first = cmpErr(first, fmt.Errorf("%w: %s", jam.ErrManagerUnavailable, m.Name()))
 			continue
 		}
 		ids, err := sk.StateOwners(ctx)
