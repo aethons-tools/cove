@@ -249,8 +249,9 @@ func (w *prWatcher) read(ctx context.Context, named map[string]bool) error {
 		return nil
 	}
 	var errs []error
-	read := map[string]bool{} // unitPRKeys in scope
-	urls := map[string]bool{} // their PR URLs
+	read := map[string]bool{}   // unitPRKeys in scope
+	urls := map[string]bool{}   // their PR URLs
+	open := map[ident.ID]bool{} // units not done or canceled with an open PR in scope
 	for _, p := range w.projects() {
 		for _, u := range w.units.List(jam.UnitFilter{Project: p}) {
 			ch, ok := w.store.GetChannel(u.Log)
@@ -263,6 +264,9 @@ func (w *prWatcher) read(ctx context.Context, named map[string]bool) error {
 				}
 				read[unitPRKey(u.ID, pr.URL)] = true
 				urls[pr.URL] = true
+				if u.Status != jam.UnitDone && u.Status != jam.UnitCanceled {
+					open[u.ID] = true
+				}
 				if named != nil && !w.heldPR(pr) {
 					continue
 				}
@@ -295,6 +299,8 @@ func (w *prWatcher) read(ctx context.Context, named map[string]bool) error {
 	maps.DeleteFunc(w.posted, func(pk string, _ map[string]bool) bool { return !read[pk] })
 	maps.DeleteFunc(w.ciWarned, func(url string, _ string) bool { return !urls[url] })
 	maps.DeleteFunc(w.approvals, func(pk string, _ map[int64]*mrApproval) bool { return !read[pk] })
+	// A unit closed, or with no open PR left in scope, holds no move back.
+	maps.DeleteFunc(w.heldDone, func(unit ident.ID, _ ident.ID) bool { return !open[unit] })
 	return errors.Join(errs...)
 }
 
