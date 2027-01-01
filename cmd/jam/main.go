@@ -2308,17 +2308,21 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// hashed the page's path: move them to the hash without it, once per
 	// project, from the paths 0053_books_pages_without_paths.sql kept
 	// (books.md, "Pages without paths"). A project that fails keeps its
-	// paths and is tried again at the next start. SIGINT/SIGTERM stops the
-	// move, and serve with it.
+	// paths and is tried again at the next start, with a
+	// books.remove-page-bases condition open until it moves.
+	// SIGINT/SIGTERM stops the move, and serve with it.
 	startStep(func(ctx context.Context) {
-		switch moved, err := bookStore.MoveRemovePageBases(ctx); {
+		moved, err := bookStore.MoveRemovePageBases(ctx)
+		switch {
 		case err != nil && ctx.Err() != nil:
 			log.Warn("books: moving remove-page bases off page paths stopped", "error", err.Error())
+			return
 		case err != nil:
 			log.Error("books: moving remove-page bases off page paths", "error", err.Error())
 		case len(moved) > 0:
 			log.Info("books: moved remove-page bases off page paths", "projects", moved)
 		}
+		jam.RemovePageBasesConditions(conds, err)
 	}, startStepDieWait, dieBySignal)
 	booksSwitch := &jam.BooksSwitch{Store: st, Books: bookStore, Trees: bookStore, Locks: booksLocks, Bus: signalBus, Log: log}
 	// Every project still on marks moves to block trees now. A project
