@@ -232,14 +232,11 @@ describe("a conversation tab's parts", () => {
     expect(api.getPanel("artifacts")!.api.isVisible).toBe(false);
   });
 
-  it("works the same in a peek, with only conversation and session-status", async () => {
-    const user = userEvent.setup();
+  it("shows only the conversation in a peek, with or without a session", async () => {
     mount("conversation", "chn_ops", "/app/user/c/chn_ops?tab=artifacts", { peek: true, session: true });
     await ready();
-    expect(api.panels.map((p) => p.id).sort()).toEqual(["conversation", "session-status"]);
-    await waitFor(async () => expect(await pressed()).toEqual(["editor"]));
-    await user.click(within(await status()).getByRole("button", { name: "review-bot" }));
-    expect(await within(part("session-status")).findByText("facts of ses_rb")).toBeInTheDocument();
+    expect(api.panels.map((p) => p.id)).toEqual(["conversation"]);
+    expect(api.getPanel("session-status")).toBeUndefined();
     expect(api.getPanel("artifacts")).toBeUndefined();
   });
 });
