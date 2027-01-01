@@ -3,8 +3,10 @@ import { notifications } from "@mantine/notifications";
 
 // The DOM half of setup.ts, loaded only when a document exists.
 
-// Mantine reads these; jsdom has neither.
-window.matchMedia ??= ((query: string) => ({
+// Mantine reads these. jsdom has no ResizeObserver, and its own matchMedia
+// (31.3+) matches queries against a 1024px window; the tests expect no query
+// to match (files that need one stub it themselves), so replace it.
+window.matchMedia = ((query: string) => ({
   matches: false, media: query, onchange: null,
   addListener: () => {}, removeListener: () => {},
   addEventListener: () => {}, removeEventListener: () => {}, dispatchEvent: () => false,

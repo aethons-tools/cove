@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -73,8 +74,9 @@ func TestMCPAskTools(t *testing.T) {
 	if j.method != http.MethodPost || j.path != "/squawks/ask" || !strings.Contains(j.body, `"question":"Merge?"`) || !strings.Contains(j.body, `"of":["user:alice"]`) || out["ask_id"] != "a1" {
 		t.Fatalf("ask: %s %s %s → %v", j.method, j.path, j.body, out)
 	}
+	// go-sdk decodes structured content numbers as json.Number, so compare the text.
 	out = callTool(t, sess, "amend", map[string]any{"ask_id": "a1", "question": "Merge now?"})
-	if j.path != "/squawks/ask/amend" || !strings.Contains(j.body, `"ask_id":"a1"`) || out["version"] != float64(2) {
+	if j.path != "/squawks/ask/amend" || !strings.Contains(j.body, `"ask_id":"a1"`) || fmt.Sprint(out["version"]) != "2" {
 		t.Fatalf("amend: %s %s → %v", j.path, j.body, out)
 	}
 	callTool(t, sess, "withdraw", map[string]any{"ask_id": "a1", "reason": "found it"})
