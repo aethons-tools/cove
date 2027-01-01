@@ -71,6 +71,9 @@ jobs:
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.gate-changes.outputs.go == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write # the last step deletes main's older Go caches
     steps:
       - uses: actions/checkout@v7
 
@@ -178,12 +181,32 @@ jobs:
 
       # Last, so the cache holds what lint's go vet compiled too.
       - uses: actions/cache/save@v6
+        id: save-go
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:
           path: |
             ~/.cache/go-build
             ~/go/pkg/mod
           key: go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ github.run_id }}
+
+      # Each save above is about half a gigabyte under a new key, far over the
+      # repo's 10 GB cache quota at a few pushes a day, so GitHub would evict
+      # other caches (npm, setup-go) first. Delete main's older go- caches:
+      # those whose key ends in an older run id, so a run that finishes late
+      # never deletes a newer run's cache. Best effort: a failed delete only
+      # leaves a cache for GitHub to evict.
+      - name: delete older go- caches
+        if: steps.save-go.outcome == 'success'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREFIX: go-${{ runner.os }}-
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?ref=refs/heads/main&key=$PREFIX&per_page=100" \
+            --jq '.actions_caches[] | "\(.id) \(.key)"' |
+            while read -r id key; do
+              if [ "${key##*-}" -lt "$GITHUB_RUN_ID" ]; then gh cache delete "$id" || true; fi
+            done
 
   web:
     needs: gate-changes
@@ -229,6 +252,9 @@ jobs:
   race:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write # the last step deletes main's older Go caches
     steps:
       - uses: actions/checkout@v7
 
@@ -255,12 +281,27 @@ jobs:
           go test -race -count=200 -run TestHubLateResultOnReplacedStream ./internal/jam/managers
 
       - uses: actions/cache/save@v6
+        id: save-go-race
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:
           path: |
             ~/.cache/go-build
             ~/go/pkg/mod
           key: go-race-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ github.run_id }}
+
+      # As in the go job: keep only main's newest go-race- caches.
+      - name: delete older go-race- caches
+        if: steps.save-go-race.outcome == 'success'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREFIX: go-race-${{ runner.os }}-
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?ref=refs/heads/main&key=$PREFIX&per_page=100" \
+            --jq '.actions_caches[] | "\(.id) \(.key)"' |
+            while read -r id key; do
+              if [ "${key##*-}" -lt "$GITHUB_RUN_ID" ]; then gh cache delete "$id" || true; fi
+            done
 
   # NOTE: this job's name ("gate") is what branch protection lists as the
   # required status check. Renaming it silently un-gates main — protection goes
