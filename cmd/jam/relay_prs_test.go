@@ -154,6 +154,26 @@ func (k *prKit) addOwnUnit(project ident.ID, log ident.ID, pr string) ident.ID {
 	return u.ID
 }
 
+// reportPR reports pr, one more PR of unit's, open.
+func (k *prKit) reportPR(unit ident.ID, pr string) {
+	k.t.Helper()
+	if _, err := k.units.Append(context.Background(), unit,
+		jam.NewUnitEvent(jam.UnitSourceJam, time.Now(), jam.UnitReportedData{State: jam.ReportInReview, PR: pr})); err != nil {
+		k.t.Fatal(err)
+	}
+}
+
+// doneMoves are the ids of unit's moves to done.
+func (k *prKit) doneMoves(unit ident.ID) []string {
+	var ids []string
+	for _, ev := range k.units.Events(unit, 0, 100) {
+		if d, ok := ev.Data.(jam.StatusMovedData); ok && d.Status == jam.UnitDone {
+			ids = append(ids, ev.ID)
+		}
+	}
+	return ids
+}
+
 // status is unit's status.
 func (k *prKit) status(unit ident.ID) jam.UnitStatus {
 	u, _ := k.units.Unit(unit)
@@ -650,11 +670,7 @@ func TestPRWatcherMergeMovesAnOwnUnitToDone(t *testing.T) {
 func TestPRWatcherMergeMovesAnOwnUnitOnItsLastOpenPR(t *testing.T) {
 	k := newPRKit(t)
 	own := k.addOwnUnit(k.acme, k.log.ID, prURL)
-	second := "https://github.com/acme/app/pull/6"
-	if _, err := k.units.Append(context.Background(), own,
-		jam.NewUnitEvent(jam.UnitSourceJam, time.Now(), jam.UnitReportedData{State: jam.ReportInReview, PR: second})); err != nil {
-		t.Fatal(err)
-	}
+	k.reportPR(own, "https://github.com/acme/app/pull/6")
 	k.gh.AddPull(codehosttest.GHPull{Number: 6, Title: "Fix the other thing"})
 	k.gh.AddPull(codehosttest.GHPull{Number: 5, Title: "Fix the thing", Merged: true, MergedBy: codehosttest.GHUser{Login: "ann", ID: 7}})
 	k.tick()
@@ -664,14 +680,34 @@ func TestPRWatcherMergeMovesAnOwnUnitOnItsLastOpenPR(t *testing.T) {
 	}
 	k.gh.AddPull(codehosttest.GHPull{Number: 6, Title: "Fix the other thing", Merged: true, MergedBy: codehosttest.GHUser{Login: "ann", ID: 7}})
 	k.tick()
-	var moves []string
-	for _, ev := range k.units.Events(own, 0, 100) {
-		if d, ok := ev.Data.(jam.StatusMovedData); ok && d.Status == jam.UnitDone {
-			moves = append(moves, ev.ID)
-		}
-	}
-	if got := k.status(own); got != jam.UnitDone || !slices.Equal(moves, []string{"pr:acme/app#6:done"}) {
+	if got, moves := k.status(own), k.doneMoves(own); got != jam.UnitDone || !slices.Equal(moves, []string{"pr:acme/app#6:done"}) {
 		t.Fatalf("status %s, moves to done %v: want done once, by #6's merge", got, moves)
+	}
+}
+
+// A unit of Jam's own moves to done when its last open PR closes without
+// merging after another merged, and not when none merged.
+func TestPRWatcherCloseMovesAnOwnUnitWithAMergedPR(t *testing.T) {
+	k := newPRKit(t)
+	own := k.addOwnUnit(k.acme, k.log.ID, prURL)
+	k.reportPR(own, "https://github.com/acme/app/pull/6")
+	k.gh.AddPull(codehosttest.GHPull{Number: 6, Title: "Fix the other thing"})
+	k.gh.AddPull(codehosttest.GHPull{Number: 5, Title: "Fix the thing", Merged: true, MergedBy: codehosttest.GHUser{Login: "ann", ID: 7}})
+	k.tick()
+	if got := k.status(own); got == jam.UnitDone {
+		t.Fatalf("status = %s, want not done while #6 is open", got)
+	}
+	k.gh.AddPull(codehosttest.GHPull{Number: 6, Title: "Fix the other thing", Closed: true})
+	k.tick()
+	if got, moves := k.status(own), k.doneMoves(own); got != jam.UnitDone || !slices.Equal(moves, []string{"pr:acme/app#5:done"}) {
+		t.Fatalf("status %s, moves to done %v: want done once, named by #5's merge", got, moves)
+	}
+
+	none := k.addOwnUnit(k.acme, k.log.ID, "https://github.com/acme/app/pull/8")
+	k.gh.AddPull(codehosttest.GHPull{Number: 8, Title: "Abandoned", Closed: true})
+	k.tick()
+	if got := k.status(none); got == jam.UnitDone {
+		t.Fatalf("status = %s, want not done when no PR merged", got)
 	}
 }
 
@@ -680,16 +716,39 @@ func TestPRWatcherMergeMovesAnOwnUnitOnItsLastOpenPR(t *testing.T) {
 func TestPRWatcherMergeMovesAnOwnUnitPastAClosedPR(t *testing.T) {
 	k := newPRKit(t)
 	own := k.addOwnUnit(k.acme, k.log.ID, prURL)
-	if _, err := k.units.Append(context.Background(), own,
-		jam.NewUnitEvent(jam.UnitSourceJam, time.Now(), jam.UnitReportedData{State: jam.ReportInReview, PR: "https://github.com/acme/app/pull/6"})); err != nil {
-		t.Fatal(err)
-	}
+	k.reportPR(own, "https://github.com/acme/app/pull/6")
 	k.gh.AddPull(codehosttest.GHPull{Number: 6, Title: "Abandoned", Closed: true})
 	k.tick()
 	k.gh.AddPull(codehosttest.GHPull{Number: 5, Title: "Fix the thing", Merged: true, MergedBy: codehosttest.GHUser{Login: "ann", ID: 7}})
 	k.tick()
 	if got := k.status(own); got != jam.UnitDone {
 		t.Fatalf("status = %s, want done: a closed PR isn't open", got)
+	}
+}
+
+// A PR the watcher can't read (another host, one the token can't see)
+// doesn't hold a unit of Jam's own open, even when the watcher restarted
+// and its merged PR is read before the unreadable one; a person who moves
+// the unit on afterwards isn't overruled.
+func TestPRWatcherMergeMovesAnOwnUnitPastAnUnreadablePR(t *testing.T) {
+	k := newPRKit(t)
+	own := k.addOwnUnit(k.acme, k.log.ID, prURL)
+	k.reportPR(own, "https://gitlab.com/acme/app/-/merge_requests/3")
+	k.reportPR(own, "https://github.com/acme/app/pull/9") // not in the repo
+	k.tick()
+	k.w = k.watcher() // forgets what it skipped
+	k.gh.AddPull(codehosttest.GHPull{Number: 5, Title: "Fix the thing", Merged: true, MergedBy: codehosttest.GHUser{Login: "ann", ID: 7}})
+	k.tick()
+	if got, moves := k.status(own), k.doneMoves(own); got != jam.UnitDone || !slices.Equal(moves, []string{"pr:acme/app#5:done"}) {
+		t.Fatalf("status %s, moves to done %v: want done once, named by #5's merge", got, moves)
+	}
+	back := jam.NewUnitEvent(jam.UnitSourceJam, time.Now(), jam.StatusMovedData{Status: jam.UnitInProgress, From: jam.UnitDone})
+	if _, err := k.units.Append(context.Background(), own, back); err != nil {
+		t.Fatal(err)
+	}
+	k.tick()
+	if got := k.status(own); got != jam.UnitInProgress {
+		t.Fatalf("status = %s, want in-progress, as the person moved it", got)
 	}
 }
 
