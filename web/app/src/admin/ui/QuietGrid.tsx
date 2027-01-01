@@ -1,6 +1,6 @@
 import { ActionIcon, NativeSelect, TextInput } from "@mantine/core";
 import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { CloseIcon, DropdownIcon, FoldedIcon, UnfoldedIcon } from "../../icons";
+import { CloseIcon, FoldedIcon, UnfoldedIcon } from "../../icons";
 import "./quietgrid.css";
 
 // TextKey is a key of R whose value is a string: what a column edits.
@@ -128,7 +128,7 @@ export function QuietGrid<R extends object>({ columns, rows, onChange, blank, no
                   ) : (
                     <button type="button" data-cell={`${row}:${col}`} aria-label={`${label}: ${val(r, c.key) || "empty"}`} aria-describedby={errId} className={`cell${c.mono ? " mono" : ""}${c.choices ? " choice" : ""}`} onClick={() => setEditing(at)}>
                       {c.show ? <span>{c.show(r)}</span> : val(r, c.key) ? <span>{val(r, c.key)}</span> : <span className="empty">{c.placeholder}</span>}
-                      {c.choices && <span className="caret"><DropdownIcon /></span>}
+                      {c.choices && <span className="caret"><UnfoldedIcon /></span>}
                     </button>
                   )}
                   {err && !on && <div className="err" id={errId}>{err}</div>}
