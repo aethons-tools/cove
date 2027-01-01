@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/ident"
+	"github.com/jackc/pgx/v5"
 )
 
 // On Postgres, an append that re-keys a unit and moves it to another
@@ -40,11 +41,19 @@ func TestPgUnitLogFollowsItsUnit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	room, err := s.CreateChannel(Channel{ProjectID: acme.ID, Kind: SourceRoom, Key: "eng", Label: "eng",
-		Bindings: []Binding{{ConnectionID: conn.ID, Ref: "ACME-7", Mode: BindEgress}}})
+	// A room bound to the issue, as an older Jam stored it: a room binds
+	// nothing now, so no store write can bind one.
+	room, err := s.CreateChannel(Channel{ProjectID: acme.ID, Kind: SourceRoom, Key: "eng", Label: "eng"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	room.Bindings = []Binding{{ConnectionID: conn.ID, Ref: "ACME-7", Mode: BindEgress}}
+	if err := s.registryTx("seed", func(ctx context.Context, tx pgx.Tx) error { return putChannelTx(ctx, tx, room) }); err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	s.applyPutChannel(room)
+	s.mu.Unlock()
 	warned := &bytes.Buffer{}
 	units, err := NewPgUnitStore(ctx, s.Pool(), nil, nil, slog.New(slog.NewTextHandler(warned, nil)))
 	if err != nil {
@@ -77,8 +86,8 @@ func TestPgUnitLogFollowsItsUnit(t *testing.T) {
 		if got, ok := s.ChannelByBinding(conn.ID, "OPS-3"); !ok || got.ID != log.ID {
 			t.Fatalf("%s: OPS-3's ingress = %+v %v", what, got, ok)
 		}
-		if r, _ := s.GetChannel(room.ID); !slices.Equal(r.Bindings, []Binding{{ConnectionID: conn.ID, Ref: "OPS-3", Mode: BindEgress}}) {
-			t.Fatalf("%s: room bindings = %+v", what, r.Bindings)
+		if r, _ := s.GetChannel(room.ID); len(r.Bindings) != 0 {
+			t.Fatalf("%s: room bindings = %+v, want none: a room gives up its issue's binding", what, r.Bindings)
 		}
 	}
 	wantLog(s, "the registry")

@@ -709,6 +709,32 @@ func hasNestedKey(data []byte, top, key string) bool {
 	return false
 }
 
+// listItemsWithKey reports, for each item of the sequence at data's
+// top-level key top, whether that item's mapping has key, whatever its value
+// (nil when top holds no sequence).
+func listItemsWithKey(data []byte, top, key string) []bool {
+	var doc yaml.Node
+	if yaml.Unmarshal(data, &doc) != nil || len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
+		return nil
+	}
+	m := doc.Content[0]
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value != top || m.Content[i+1].Kind != yaml.SequenceNode {
+			continue
+		}
+		var out []bool
+		for _, item := range m.Content[i+1].Content {
+			has := false
+			for j := 0; item.Kind == yaml.MappingNode && j+1 < len(item.Content); j += 2 {
+				has = has || item.Content[j].Value == key
+			}
+			out = append(out, has)
+		}
+		return out
+	}
+	return nil
+}
+
 // RepoFile is one of project.yml's repos: a GitHub repository, owner/name,
 // its github connection by name, and optionally the github connection that
 // publishes the public books' exports to the books-export branch (publish:).
@@ -994,6 +1020,16 @@ func ParseProjectFile(path, name string, data []byte) (ProjectFile, error) {
 		f.TeamSite.Present = true
 	}
 	f.ChatService.Present = f.ChatService.Present || hasTopKey(data, "chat-service")
+	for i, has := range listItemsWithKey(data, "members", "delivery") {
+		if i < len(f.Members) {
+			f.Members[i].Delivery.Present = f.Members[i].Delivery.Present || has
+		}
+	}
+	for i, has := range listItemsWithKey(data, "rooms", "bindings") {
+		if i < len(f.Rooms) {
+			f.Rooms[i].Bindings.Present = f.Rooms[i].Bindings.Present || has
+		}
+	}
 	// The same for books' retired keys.
 	if f.Books != nil {
 		f.BooksImporters.Present = f.Books.Importers.Present || hasNestedKey(data, "books", "importers")

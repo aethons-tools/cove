@@ -205,7 +205,7 @@ func TestProjectFileNormalize(t *testing.T) {
 }
 
 // The keys only Discord used still parse, so the plan can refuse each by
-// name; a null chat-service counts.
+// name; a null value counts.
 func TestProjectFileDiscordKeys(t *testing.T) {
 	f, err := ParseProjectFile("projects/app/project.yml", "app", []byte("kind: project\nversion: 1\nchat-service: acme\n"+
 		"members: [{user: bob, delivery: [{service: discord, address: \"123\"}]}]\n"+
@@ -216,8 +216,15 @@ func TestProjectFileDiscordKeys(t *testing.T) {
 	if !f.ChatService.Present || !f.Members[0].Delivery.Present || !f.Rooms[0].Bindings.Present {
 		t.Fatalf("keys not seen: %+v", f)
 	}
-	if f, err := ParseProjectFile("projects/app/project.yml", "app", []byte("kind: project\nversion: 1\nchat-service:\n")); err != nil || !f.ChatService.Present {
-		t.Fatalf("null chat-service = %+v, %v", f, err)
+	f, err = ParseProjectFile("projects/app/project.yml", "app", []byte("kind: project\nversion: 1\nchat-service:\n"+
+		"members: [{user: zed}, {user: bob, delivery: null}]\nrooms:\n  - key: zz\n    bindings:\n  - key: aa\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Sorted: bob before zed, aa before zz.
+	if !f.ChatService.Present || !f.Members[0].Delivery.Present || f.Members[1].Delivery.Present ||
+		f.Rooms[0].Bindings.Present || !f.Rooms[1].Bindings.Present {
+		t.Fatalf("null keys not seen: %+v", f)
 	}
 }
 
