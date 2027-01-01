@@ -71,6 +71,33 @@ describe("model specs", () => {
     expect((screen.getByLabelText(/^Principal credential/) as HTMLSelectElement).value).toBe("retired");
   });
 
+  it("offers only the allowed efforts, harness default first", async () => {
+    base();
+    let sent: Record<string, unknown> = {};
+    server.use(
+      http.get("/app/admin/api/model-specs/fast", () => HttpResponse.json(spec())),
+      http.post("/app/admin/api/model-specs/fast", async ({ request }) => { sent = await request.json() as Record<string, unknown>; return HttpResponse.json(spec({ fields: specFields({ effort: "xhigh" }) })); }),
+    );
+    const user = userEvent.setup();
+    renderAdmin(adminBoot, at);
+    await user.click(await screen.findByText("Edit model-spec", { selector: "summary" }));
+    const pick = screen.getByLabelText(/^Effort/) as HTMLSelectElement;
+    expect([...pick.options].map((o) => o.value)).toEqual(["", "low", "medium", "high", "xhigh", "max"]);
+    expect(pick.value).toBe("");
+    await user.selectOptions(pick, "xhigh");
+    await user.click(screen.getByRole("button", { name: "Save model-spec" }));
+    await waitFor(() => expect(sent).toMatchObject({ effort: "xhigh" }));
+  });
+
+  it("keeps a stored effort outside the allowed set selected", async () => {
+    base();
+    server.use(http.get("/app/admin/api/model-specs/fast", () => HttpResponse.json(spec({ fields: specFields({ effort: "huge" }) }))));
+    const user = userEvent.setup();
+    renderAdmin(adminBoot, at);
+    await user.click(await screen.findByText("Edit model-spec", { selector: "summary" }));
+    expect((screen.getByLabelText(/^Effort/) as HTMLSelectElement).value).toBe("huge");
+  });
+
   it("shows a refusal inline and keeps the typed settings", async () => {
     base();
     server.use(

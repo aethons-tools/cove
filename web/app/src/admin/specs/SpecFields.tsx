@@ -5,8 +5,13 @@ import type { SpecChoices, SpecFields as Fields } from "../api/types";
 // creating.
 export type SpecValues = Fields & { name?: string };
 
+// efforts are the model.effort levels modelspec.Validate accepts
+// (modelspec.Efforts), lowest first.
+const efforts = ["low", "medium", "high", "xhigh", "max"];
+
 // SpecFields is the model-spec form body shared by create (with a Name) and
-// edit. Principal choices are credential names only.
+// edit. Principal choices are credential names only. A stored effort outside
+// efforts stays selected so the save's refusal names it.
 export function SpecFields({ value, onChange, choices }: { value: SpecValues; onChange: (v: SpecValues) => void; choices: SpecChoices }) {
   const text = (k: keyof SpecValues) => (e: { currentTarget: { value: string } }) => onChange({ ...value, [k]: e.currentTarget.value });
   const area = (k: keyof Fields, label: string, description: string, placeholder?: string) =>
@@ -19,7 +24,7 @@ export function SpecFields({ value, onChange, choices }: { value: SpecValues; on
       <TextInput label="Version constraint" description="runtime check; empty = exactly the version" placeholder="2.x" spellCheck={false} value={value.versionConstraint} onChange={text("versionConstraint")} />
       <NativeSelect label="Principal credential" required value={value.principal} onChange={text("principal")} data={[{ value: "", label: "—" }, ...choices.principals]} />
       <TextInput label="Model id" description="empty = harness default" placeholder="claude-opus-5-5" spellCheck={false} value={value.modelId} onChange={text("modelId")} />
-      <TextInput label="Effort" description="empty = harness default" spellCheck={false} value={value.effort} onChange={text("effort")} />
+      <NativeSelect label="Effort" description="Claude Code's --effort level" value={value.effort} onChange={text("effort")} data={[{ value: "", label: "harness default" }, ...efforts, ...(value.effort && !efforts.includes(value.effort) ? [value.effort] : [])]} />
       <NativeSelect label="Policy mode" description="Claude permission mode" value={value.mode} onChange={text("mode")} data={[{ value: "", label: "unset = bypassPermissions (legacy)" }, ...choices.modes]} />
       <NativeSelect label="Assistant" description="the session assistant this spec's roles get" value={value.assistant} onChange={text("assistant")} data={[{ value: "", label: "None" }, ...choices.assistants]} />
       <NativeSelect label="Claude provider" required value={value.provider} onChange={text("provider")} data={choices.providers} />

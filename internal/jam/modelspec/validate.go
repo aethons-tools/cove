@@ -110,6 +110,9 @@ func Validate(m Spec, checkPrincipal func(Principal) error) error {
 			return err
 		}
 	}
+	if err := CheckEffort(m.Model.Effort); err != nil {
+		return err
+	}
 	if err := CheckPermissionMode(m.Policy.Mode); err != nil {
 		return err
 	}
