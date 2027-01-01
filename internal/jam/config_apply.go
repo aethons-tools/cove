@@ -113,11 +113,7 @@ func planAndWriteConfig(ctx context.Context, store Store, tree *ConfigTree, env 
 		}
 		kitMu.Lock()
 		locked = true
-		// The steps read the tracker themselves: the re-plan doesn't refuse
-		// a rate limit they met.
-		replan := env
-		replan.CutoverReady = nil
-		again := planConfigFor(store, tree, replan, opt)
+		again := planConfigFor(store, tree, env, opt)
 		if err := checkPlan(again, plan.Digest); err != nil {
 			return res, err
 		}

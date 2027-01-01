@@ -174,9 +174,7 @@ func errCutoverUnitsByPlan(project string, c ProjectUnitCounts) error {
 
 // planCutovers decides each project update against its units
 // (checkWorkChange): a cutover becomes the cutover action, with its units
-// counted, refused when its last resync would fail (its connection's rate
-// limit, or its last read; not checked when ready is false, the re-plan
-// after the steps, which read the tracker themselves).
+// counted.
 func (p *planner) planCutovers() {
 	for i := range p.plan.Ops {
 		op := &p.plan.Ops[i]
@@ -203,13 +201,6 @@ func (p *planner) planCutovers() {
 		c := CutoverPlan{Project: was.ID, Name: was.Name, KeyPrefix: now.Work.KeyPrefix, Units: counts.Tracked, Open: counts.Open}
 		if was.Requisitioner != nil {
 			c.Block = *copyRequisitioner(was.Requisitioner)
-		}
-		// A project whose block names no tracker has none to read: its
-		// steps convert its units as they are.
-		if f := p.in.Env.CutoverReady; f != nil && c.Block.NamesTracker() {
-			if err := f(c.Block.Connection); err != nil {
-				p.refuse("%s: cutover: the last resync of %s would fail: %s", op.Path, c.Tracker(), err)
-			}
 		}
 		op.Action, op.Summary = ConfigCutover, c.Summary()
 		p.plan.Cutovers = append(p.plan.Cutovers, c)

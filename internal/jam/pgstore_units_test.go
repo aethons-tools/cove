@@ -166,7 +166,7 @@ func TestPgUnitsBackfill(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	u, ok := units.UnitByKey("ACME-1")
+	u, ok := units.UnitByKey([]ident.ID{p.ID}, "ACME-1")
 	if !ok {
 		t.Fatal("no unit for con_x ACME-1")
 	}
@@ -199,7 +199,7 @@ func TestPgUnitsBackfill(t *testing.T) {
 		t.Errorf("UnitByLog = %s, %v", got.ID, ok)
 	}
 	// 0045 then gave it its ref's key.
-	if got, ok := units.UnitByKey("ACME-1"); !ok || got.ID != u.ID {
+	if got, ok := units.UnitByKey([]ident.ID{p.ID}, "ACME-1"); !ok || got.ID != u.ID {
 		t.Errorf("UnitByKey = %s, %v", got.ID, ok)
 	}
 	evs := units.Events(u.ID, 0, 0)
@@ -226,7 +226,7 @@ func TestPgUnitsBackfill(t *testing.T) {
 		t.Errorf("pr.observed id = %q", ids[6])
 	}
 
-	g, ok := units.UnitByKey("acme/app#12")
+	g, ok := units.UnitByKey([]ident.ID{p.ID}, "acme/app#12")
 	if !ok {
 		t.Fatal("no unit for con_y acme/app#12")
 	}
@@ -238,7 +238,7 @@ func TestPgUnitsBackfill(t *testing.T) {
 	}
 
 	// The session's last turn has the plain ids, so its live stop ends it.
-	r, ok := units.UnitByKey("ACME-2")
+	r, ok := units.UnitByKey([]ident.ID{p.ID}, "ACME-2")
 	if !ok {
 		t.Fatal("no unit for con_x ACME-2")
 	}
@@ -263,7 +263,7 @@ func TestPgUnitsBackfill(t *testing.T) {
 	}
 
 	// The archived log's unit is native, without the ref's URL.
-	k, ok := units.UnitByKey("K-1")
+	k, ok := units.UnitByKey([]ident.ID{p.ID}, "K-1")
 	if !ok || k.Log != live.ID {
 		t.Fatalf("con_z K-1 = %+v, %v", k, ok)
 	}
@@ -383,7 +383,7 @@ func TestPgUnitsKeyBackfill(t *testing.T) {
 		t.Fatal(err)
 	}
 	for key, id := range map[string]ident.ID{"AET-7": "wrk_b", "AET-3": "wrk_a", "acme/app#12": "wrk_gh"} {
-		if u, ok := units.UnitByKey(key); !ok || u.ID != id {
+		if u, ok := units.UnitByKey([]ident.ID{p.ID}, key); !ok || u.ID != id {
 			t.Errorf("UnitByKey(%s) = %s, %v; want %s", key, u.ID, ok, id)
 		}
 	}

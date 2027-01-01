@@ -314,7 +314,7 @@ func parseCron(s string) (cron.Schedule, error) {
 // lookups.
 type alarmUnits interface {
 	Unit(id ident.ID) (UnitState, bool)
-	UnitByKey(key string) (UnitState, bool)
+	UnitByKey(projects []ident.ID, key string) (UnitState, bool)
 }
 
 // checkAlarmOn parses inst's alarm on list and checks it names only what the

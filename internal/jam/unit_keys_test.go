@@ -210,7 +210,7 @@ func TestCutOverUnitByAlias(t *testing.T) {
 	if _, err := f.units.Append(context.Background(), u.ID, NewUnitEvent(UnitSourceJam, time.Now(), UnitCutoverData{Key: "acme/board#12", Status: UnitTodo})); err != nil {
 		t.Fatal(err)
 	}
-	if got, ok := f.units.UnitByKey("acme/old#7"); !ok || got.ID != u.ID {
+	if got, ok := f.units.UnitByKey([]ident.ID{f.project.ID}, "acme/old#7"); !ok || got.ID != u.ID {
 		t.Fatalf("UnitByKey(acme/old#7) = %s, %v; want the cut-over unit", got.ID, ok)
 	}
 	if pl := f.mustPlan(f.personal, "work:acme/old#7"); pl.Channel.ID != log.ID {

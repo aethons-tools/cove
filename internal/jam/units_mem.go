@@ -38,7 +38,7 @@ type MemUnitStore struct {
 	byRef   map[unitKey]ident.ID // the refs' current keys
 	byIssue map[unitKey]ident.ID // the refs' tracker ids
 	aliases map[unitKey]ident.ID // keys a ref held before (unit_aliases)
-	byKey   map[string]ident.ID  // the keys of the units that are Jam's own
+	byKey   map[string]ident.ID  // the units' keys (rowKey), as units.key holds them
 }
 
 type memUnit struct {
@@ -231,9 +231,7 @@ func (m *MemUnitStore) append(unit ident.ID, seq int64, evs []UnitEvent) (UnitSt
 		}
 	}
 	m.indexRef(unit, u.state.issueRef(), st.issueRef(), oldKeys)
-	if st.UnitKey != "" {
-		m.byKey[st.UnitKey] = unit
-	}
+	m.indexKey(unit, u.state, st)
 	for _, ev := range fresh {
 		u.ids[ev.ID] = ev.Seq
 	}
@@ -264,7 +262,7 @@ func (m *MemUnitStore) checkRef(unit ident.ID, old, next *UnitRef) error {
 }
 
 // checkKey reports whether unit may hold key as Jam's own: no other unit
-// holds it, as its key or its issue's ("" = no key). The caller holds m.mu.
+// holds it, as its key or as an alias ("" = no key). The caller holds m.mu.
 func (m *MemUnitStore) checkKey(unit ident.ID, key string) error {
 	if key == "" {
 		return nil
@@ -272,17 +270,39 @@ func (m *MemUnitStore) checkKey(unit ident.ID, key string) error {
 	if holder, ok := m.byKey[key]; ok && holder != unit {
 		return fmt.Errorf("key %s: %w", key, ErrUnitRefTaken)
 	}
-	for _, u := range m.units {
-		if r := u.state.issueRef(); u.state.ID != unit && u.state.UnitKey == "" && r != nil && r.Key == key {
-			return fmt.Errorf("key %s: %w", key, ErrUnitRefTaken)
-		}
-	}
 	for k, holder := range m.aliases {
 		if k.key == key && holder != unit {
 			return fmt.Errorf("key %s, an alias: %w", key, ErrUnitRefTaken)
 		}
 	}
 	return nil
+}
+
+// rowKey is the key a unit in state s holds, as putUnitRowTx writes
+// units.key: its own, or its issue's ("" = none).
+func rowKey(s UnitState) string {
+	if s.UnitKey != "" || s.Ref != nil {
+		return s.Key()
+	}
+	return ""
+}
+
+// indexKey re-indexes unit's key from state old to state next. A unit of
+// Jam's own holds its key (checkKey kept it unique); a tracker-backed unit
+// holds its issue's key unless another unit holds it first (a unit of the
+// same key on another connection, or one of Jam's own). The caller holds
+// m.mu.
+func (m *MemUnitStore) indexKey(unit ident.ID, old, next UnitState) {
+	was, now := rowKey(old), rowKey(next)
+	if was != "" && was != now && m.byKey[was] == unit {
+		delete(m.byKey, was)
+	}
+	if now == "" {
+		return
+	}
+	if holder, ok := m.byKey[now]; !ok || holder == unit {
+		m.byKey[now] = unit
+	}
 }
 
 // indexRef re-indexes unit from ref old to ref next, keeping each key it
@@ -342,6 +362,7 @@ func (m *MemUnitStore) CreateRef(_ context.Context, project ident.ID, ref *UnitR
 	st := ApplyUnitEvent(UnitState{}, ev, m.labels)
 	m.units[id] = &memUnit{n: len(m.units), state: st, events: []UnitEvent{ev}, ids: map[string]int64{ev.ID: 1}}
 	m.indexRef(id, nil, st.Ref, nil)
+	m.indexKey(id, UnitState{}, st)
 	sig := m.signalLocked(st, ev, now)
 	m.mu.Unlock()
 	m.publish(sig)
@@ -383,7 +404,7 @@ func (m *MemUnitStore) Create(_ context.Context, project ident.ID, f UnitFields,
 	}
 	st := ApplyUnitEvent(UnitState{}, ev, m.labels)
 	m.units[id] = &memUnit{n: len(m.units), state: st, events: []UnitEvent{ev}, ids: map[string]int64{ev.ID: 1}}
-	m.byKey[st.UnitKey] = id
+	m.indexKey(id, UnitState{}, st)
 	sig := m.signalLocked(st, ev, now)
 	m.mu.Unlock()
 	m.publish(sig)
@@ -439,26 +460,18 @@ func projectKeyPrefix(prefixes UnitKeyPrefixes, project ident.ID) (string, error
 	return prefix, nil
 }
 
-// UnitByKey implements UnitStore: by a unit of Jam's own's key, then by a
-// tracker-backed unit's issue key (the earliest unit's, should two
-// connections hold it), then by an alias (the newest unit's).
-func (m *MemUnitStore) UnitByKey(key string) (UnitState, bool) {
+// UnitByKey implements UnitStore: among the units of projects, by a
+// unit's key, then by an alias (the newest unit's).
+func (m *MemUnitStore) UnitByKey(projects []ident.ID, key string) (UnitState, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if id, ok := m.byKey[key]; ok {
+	if id, ok := m.byKey[key]; ok && slices.Contains(projects, m.units[id].state.Project) {
 		return m.units[id].state.Clone(), true
 	}
 	var found *memUnit
-	for k, id := range m.byRef {
-		if u := m.units[id]; k.key == key && !u.state.Own() && (found == nil || u.n < found.n) {
+	for k, id := range m.aliases {
+		if u := m.units[id]; k.key == key && slices.Contains(projects, u.state.Project) && (found == nil || u.n > found.n) {
 			found = u
-		}
-	}
-	if found == nil {
-		for k, id := range m.aliases {
-			if u := m.units[id]; k.key == key && (found == nil || u.n > found.n) {
-				found = u
-			}
 		}
 	}
 	if found == nil {

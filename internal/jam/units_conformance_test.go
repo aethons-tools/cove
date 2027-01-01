@@ -66,6 +66,9 @@ func (p *unitSignals) count() int {
 }
 
 // testUnitStore runs the UnitStore behaviour every implementation shares.
+// inA scopes a key lookup to prj_a, the conformance units' project.
+var inA = []ident.ID{"prj_a"}
+
 func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnderTest) {
 	ctx := context.Background()
 	t.Run("native", func(t *testing.T) { testUnitStoreNative(t, newStore) })
@@ -280,7 +283,7 @@ func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnder
 			t.Errorf("signal key = %q, want the new key", got)
 		}
 		for _, key := range []string{"BLD-3", "AET-42"} {
-			if got, ok := st.UnitByKey(key); !ok || got.ID != u.ID {
+			if got, ok := st.UnitByKey(inA, key); !ok || got.ID != u.ID {
 				t.Errorf("UnitByKey(%s) = %s, %v; want %s", key, got.ID, ok, u.ID)
 			}
 		}
@@ -290,12 +293,12 @@ func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnder
 		if err != nil || other.ID == u.ID {
 			t.Fatalf("Create AET-42 for another issue = %s, %v", other.ID, err)
 		}
-		if got, _ := st.UnitByKey("AET-42"); got.ID != other.ID {
+		if got, _ := st.UnitByKey(inA, "AET-42"); got.ID != other.ID {
 			t.Errorf("UnitByKey(AET-42) = %s, want the unit that holds it now, %s", got.ID, other.ID)
 		}
 		// When that unit's key changes in turn, the key is its alias.
 		appendOK(t, st, other.ID, NewUnitEvent("linear", minute(1), IssueObservedData{Updated: minute(1), Key: ptrTo("OPS-1")}))
-		if got, _ := st.UnitByKey("AET-42"); got.ID != other.ID {
+		if got, _ := st.UnitByKey(inA, "AET-42"); got.ID != other.ID {
 			t.Errorf("UnitByKey(AET-42) = %s, want its last holder, %s", got.ID, other.ID)
 		}
 	})
@@ -305,7 +308,7 @@ func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnder
 		appendOK(t, st, u.ID, NewUnitEvent("linear", minute(1), IssueObservedData{Updated: minute(1), Key: ptrTo("BLD-3")}))
 		appendOK(t, st, u.ID, NewUnitEvent("linear", minute(2), IssueObservedData{Updated: minute(2), Key: ptrTo("AET-42")}))
 		for _, key := range []string{"AET-42", "BLD-3"} {
-			if got, ok := st.UnitByKey(key); !ok || got.ID != u.ID {
+			if got, ok := st.UnitByKey(inA, key); !ok || got.ID != u.ID {
 				t.Errorf("UnitByKey(%s) = %s, %v; want %s", key, got.ID, ok, u.ID)
 			}
 		}
@@ -325,7 +328,7 @@ func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnder
 				t.Errorf("taking another unit's %s = %v, want ErrUnitRefTaken", name, err)
 			}
 		}
-		if got, _ := st.UnitByKey("AET-42"); got.ID != u.ID {
+		if got, _ := st.UnitByKey(inA, "AET-42"); got.ID != u.ID {
 			t.Errorf("AET-42 is now %s's", got.ID)
 		}
 		if got, _ := st.Unit(other.ID); got.Seq != 1 {
@@ -346,10 +349,12 @@ func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnder
 		if proj.ID == other.ID {
 			t.Fatalf("grp/other#3 got grp/proj#3's unit %s", proj.ID)
 		}
-		for key, want := range map[string]ident.ID{"grp/proj#3": proj.ID, "grp/other#3": other.ID} {
-			if got, ok := st.UnitByKey(key); !ok || got.ID != want {
-				t.Errorf("UnitByKey(%s) = %s, %v; want %s", key, got.ID, ok, want)
-			}
+		if got, ok := st.UnitByKey(inA, "grp/proj#3"); !ok || got.ID != proj.ID {
+			t.Errorf("UnitByKey(grp/proj#3) = %s, %v; want %s", got.ID, ok, proj.ID)
+		}
+		// A reference unit is in no project, so no project's lookup finds it.
+		if got, ok := st.UnitByKey(inA, "grp/other#3"); ok {
+			t.Errorf("UnitByKey(grp/other#3) = %s; want none in prj_a", got.ID)
 		}
 	})
 

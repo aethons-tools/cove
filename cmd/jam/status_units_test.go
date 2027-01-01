@@ -13,8 +13,8 @@ import (
 	"github.com/aethons-tools/cove/internal/metafore/status"
 )
 
-// unitBoardFixture is a store with project acme, whose Requisitioner reads
-// Linear team COV, and project beta, with none; and their units.
+// unitBoardFixture is a store with project acme, which has a requisitioner
+// block, and project beta, with none; and their units.
 type unitBoardFixture struct {
 	st         *jam.MemStore
 	units      *jam.MemUnitStore
@@ -30,7 +30,7 @@ func newUnitBoardFixture(t *testing.T) *unitBoardFixture {
 	}
 	f.acme, _ = jam.ProjectIDOf(f.st, "acme")
 	f.beta, _ = jam.ProjectIDOf(f.st, "beta")
-	f.block(t, "acme", &jam.ProjectRequisitioner{Linear: &jam.LinearBlock{Team: "COV"}})
+	f.block(t, "acme", &jam.ProjectRequisitioner{Role: "worker"})
 	return f
 }
 
@@ -112,8 +112,8 @@ func TestUnitBoardLists(t *testing.T) {
 	f.unit(t, f.beta, "COV-13", observed("Beta's", "Todo", jam.UnitReady))
 
 	got, own := f.list(t, string(f.acme))
-	if own != "COV" {
-		t.Errorf("own team = %q; want COV", own)
+	if own != "" {
+		t.Errorf("own team = %q; want none, with no work block", own)
 	}
 	for _, k := range []string{"COV-5", "COV-6", "COV-7", "COV-11", "COV-12", "COV-13", "OTH-9", "OTH-10", "4b1e-id"} {
 		if _, ok := got[k]; ok {
@@ -178,20 +178,19 @@ func TestUnitBoardParent(t *testing.T) {
 	}
 }
 
-// A GitHub board's canceled blocker (closed as not planned) is satisfied,
-// and a unit's team is its repository.
-func TestUnitBoardGitHub(t *testing.T) {
+// A canceled blocker still blocks, a GitHub issue's (closed as not
+// planned) too; and a GitHub unit's team is its repository.
+func TestUnitBoardCanceledBlocker(t *testing.T) {
 	f := newUnitBoardFixture(t)
-	f.block(t, "beta", &jam.ProjectRequisitioner{GitHub: &jam.GitHubBlock{Repo: "acme/app"}})
 	b := f.unit(t, f.beta, "acme/app#2", observed("Not planned", "closed", jam.UnitCanceled))
 	open := observed("Open", "open", jam.UnitReady)
 	open.Blockers = &[]ident.ID{b}
 	f.unit(t, f.beta, "acme/app#1", open)
 
-	got, own := f.list(t, string(f.beta))
+	got, _ := f.list(t, string(f.beta))
 	i, ok := got["acme/app#1"]
-	if own != "acme/app" || !ok || i.Team != "acme/app" || len(i.Blockers) != 1 || !i.Blockers[0].Satisfied || i.Blockers[0].Team != "acme/app" {
-		t.Fatalf("board = %+v, own team %q; want acme/app#1 with its satisfied blocker", got, own)
+	if !ok || i.Team != "acme/app" || len(i.Blockers) != 1 || i.Blockers[0].Satisfied || i.Blockers[0].Team != "acme/app" {
+		t.Fatalf("board = %+v; want acme/app#1 with its unsatisfied blocker", got)
 	}
 }
 

@@ -23,13 +23,9 @@ var moreRelationsBlocker = status.BoardBlocker{Identifier: "more relations than 
 type unitBoard struct {
 	units   jam.UnitStore
 	project ident.ID
-	// canceledSatisfies: a canceled blocker satisfies its dependents (GitHub,
-	// closed as not planned), as jam.BlockerSatisfied says.
-	canceledSatisfies bool
 }
 
 // newUnitBoard is project's board over units, and its own team: its
-// requisitioner block's tracker team key or repository (ownTeam), else its
 // key-prefix. It is userui.ErrNoBoard for a removed project, and for one
 // with no units on its board, no work block, and no requisitioner block.
 func newUnitBoard(st jam.Store, units jam.UnitStore, project string) (unitBoard, string, error) {
@@ -37,16 +33,11 @@ func newUnitBoard(st jam.Store, units jam.UnitStore, project string) (unitBoard,
 	if !ok || p.Status == jam.StatusRemoved {
 		return unitBoard{}, "", userui.ErrNoBoard
 	}
-	b := unitBoard{units: units, project: p.ID}
-	own := p.Work.KeyPrefix
 	no := false
-	if r := p.Requisitioner; r != nil {
-		b.canceledSatisfies = r.TrackerKind() == "github"
-		own = cmp.Or(ownTeam(*r), own)
-	} else if own == "" && len(units.List(jam.UnitFilter{Project: p.ID, Reference: &no, Gone: &no, Limit: 1})) == 0 {
+	if p.Requisitioner == nil && p.Work.KeyPrefix == "" && len(units.List(jam.UnitFilter{Project: p.ID, Reference: &no, Gone: &no, Limit: 1})) == 0 {
 		return unitBoard{}, "", userui.ErrNoBoard
 	}
-	return b, own, nil
+	return unitBoard{units: units, project: p.ID}, p.Work.KeyPrefix, nil
 }
 
 // ListBoard implements status.BoardLister: the project's open units that
@@ -76,7 +67,7 @@ func (b unitBoard) ListBoard(_ context.Context, doneSince time.Time) ([]status.B
 			}
 		}
 		for _, id := range u.Blockers {
-			issue.Blockers = append(issue.Blockers, b.blocker(u, id))
+			issue.Blockers = append(issue.Blockers, b.blocker(id))
 		}
 		if u.Held {
 			issue.Blockers = append(issue.Blockers, moreRelationsBlocker)
@@ -86,19 +77,19 @@ func (b unitBoard) ListBoard(_ context.Context, doneSince time.Time) ([]status.B
 	return out, nil
 }
 
-// blocker is the blocker that unit id is to unit, with its project, which
+// blocker is the blocker that unit id is, with its project, which
 // the status API reads to show a blocker in another project to its members
 // only. A tracker-backed one gone as deleted or unreadable, or one the token
 // can't read (a reference unit with no state), shows the state unknown and
 // no team.
-func (b unitBoard) blocker(unit jam.UnitState, id ident.ID) status.BoardBlocker {
+func (b unitBoard) blocker(id ident.ID) status.BoardBlocker {
 	u, ok := b.units.Unit(id)
 	if !ok { // the adapter creates every blocker's unit first
 		return status.BoardBlocker{Identifier: string(id), State: "unknown"}
 	}
 	bb := status.BoardBlocker{
 		Identifier: u.Key(), Title: u.Title, URL: unitURL(u), State: unitState(u), Team: unitTeam(u),
-		Satisfied: jam.UnitBlockerSatisfied(unit, u, b.canceledSatisfies), Project: string(u.Project),
+		Satisfied: jam.BlockerSatisfied(u), Project: string(u.Project),
 	}
 	if !u.Own() && (u.Gone == jam.GoneDeleted || u.Gone == jam.GoneUnreadable || u.State == "") {
 		bb.State, bb.Team = "unknown", ""
@@ -106,7 +97,7 @@ func (b unitBoard) blocker(unit jam.UnitState, id ident.ID) status.BoardBlocker 
 	return bb
 }
 
-// unitTeam is the prefix of u's key, as ownTeam names the project's: "AET"
+// unitTeam is the prefix of u's key, as the key prefix names the project's: "AET"
 // for AET-42, and for a tracker-backed unit's issue key "owner/repo" for
 // owner/repo#12, "group/project" for group/project#12; "" for a unit with
 // neither key.
