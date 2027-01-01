@@ -690,7 +690,7 @@ func (s *BookRequests) TreeApprove(ctx context.Context, p Project, w BookWriter,
 	if err != nil {
 		return rq, err
 	}
-	s.tellAuthor(p, w, rq, fmt.Sprintf("Request %s is approved at version %d: plan its build.", id, rq.Version))
+	s.tellAuthor(p, w, rq, fmt.Sprintf("Request %s is approved at version %d: plan its build.", id, version))
 	// A spec whose unit is already done lands at once (decision 5).
 	s.landDoneUnit(ctx, p, rq)
 	return s.treeRequest(ctx, p, id)

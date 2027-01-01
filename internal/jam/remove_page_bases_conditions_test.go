@@ -2,6 +2,8 @@ package jam
 
 import (
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -44,5 +46,31 @@ func TestRemovePageBasesConditions(t *testing.T) {
 	RemovePageBasesConditions(tr, nil)
 	if open := tr.OpenKeys(RemovePageBasesKind); len(open) != 0 {
 		t.Fatalf("after a move that succeeded: open %v; want none", open)
+	}
+}
+
+// removePageBasesFailures finds each project in an error built as
+// MoveRemovePageBases builds it: the joined RemovePageBasesErrors, each over
+// the store's wrapped failure, for one failing project or several.
+func TestRemovePageBasesFailures(t *testing.T) {
+	built := func(projects ...string) error {
+		var errs []error
+		for _, p := range projects {
+			err := fmt.Errorf("pgstore: books: %s: %w", "move remove-page bases", errors.New("tree: bad edits"))
+			errs = append(errs, &RemovePageBasesError{Project: p, Err: err})
+		}
+		return errors.Join(errs...)
+	}
+	for _, want := range [][]string{{"prj_a"}, {"prj_a", "prj_b"}} {
+		var got []string
+		for _, f := range removePageBasesFailures(built(want...)) {
+			got = append(got, f.Project)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("removePageBasesFailures = %v; want %v", got, want)
+		}
+	}
+	if got := removePageBasesFailures(nil); len(got) != 0 {
+		t.Errorf("removePageBasesFailures(nil) = %v; want none", got)
 	}
 }

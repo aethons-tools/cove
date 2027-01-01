@@ -266,6 +266,36 @@ func TestWorkEditKeepsUnseenBlockers(t *testing.T) {
 	if got := blockers(); len(got) != 0 {
 		t.Errorf("after both's [] blockers = %v, want none", got)
 	}
+	// Replacing the list drops a blocker whose unit can't be found, or is in
+	// no project, though alice can't see it either.
+	ref, err := e.units.CreateRef(t.Context(), "", &jam.UnitRef{Connection: "linear", Key: "EXT-1"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lost := e.create(t, `{"title":"Lost"}`)
+	p2, _ := e.units.UnitByKey(e.projects(), "PRJ-2")
+	all := []ident.ID{e.oth1.ID, ref.ID, ident.ID(lost.ID)}
+	if _, err := e.units.Append(t.Context(), p2.ID, jam.NewUnitEvent(jam.UnitSourceJam, time.Now(), jam.UnitEditedData{Blockers: &all})); err != nil {
+		t.Fatal(err)
+	}
+	e.Deps.Units = hidingUnits{MemUnitStore: e.units, hide: ident.ID(lost.ID)}
+	decodeAs[WorkUnit](t, e.do(e.p, "PATCH", "/app/user/api/work/PRJ-2", `{"fields":{"blockers":[]}}`))
+	if got, want := blockers(), []ident.ID{e.oth1.ID}; !reflect.DeepEqual(got, want) {
+		t.Errorf("after alice's [] over a lost and a projectless blocker, blockers = %v, want %v", got, want)
+	}
+}
+
+// hidingUnits is a units store that can't find unit hide.
+type hidingUnits struct {
+	*jam.MemUnitStore
+	hide ident.ID
+}
+
+func (h hidingUnits) Unit(id ident.ID) (jam.UnitState, bool) {
+	if id == h.hide {
+		return jam.UnitState{}, false
+	}
+	return h.MemUnitStore.Unit(id)
 }
 
 // A tracker-backed unit is edited and moved in its tracker, not in Jam.

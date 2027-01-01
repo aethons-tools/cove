@@ -724,8 +724,8 @@ func (s *PgUnitStore) KeyPrefixUse(prefix string) KeyPrefixUse {
 }
 
 // UnitByKey implements UnitStore: among the units of projects, by a
-// unit's key, then by a key a unit's ref held before (the newest unit's,
-// should two connections hold it).
+// unit's key, then by an alias, a key a unit's ref held before (the newest
+// unit's, should two hold it).
 func (s *PgUnitStore) UnitByKey(projects []ident.ID, key string) (UnitState, bool) {
 	if len(projects) == 0 {
 		return UnitState{}, false

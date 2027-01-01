@@ -225,7 +225,7 @@ type (
 	WorkerStartedData struct {
 		Session ident.ID `json:"session"`
 		Label   string   `json:"label"`
-		Stint   int      `json:"stint,omitempty"` // the session's nth stint on the unit (WorkerStint; 0 = its first)
+		Stint   int      `json:"stint,omitempty"` // the session's nth stint on the unit (WorkerStint: 1 for its first; 0, from before stints, is a first too)
 	}
 	WorkerStoppedData struct {
 		Session ident.ID `json:"session"`

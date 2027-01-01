@@ -443,6 +443,36 @@ func TestTreeApproveEndedAuthorNotCalledIn(t *testing.T) {
 	}
 }
 
+// A running session with the author's label in another project is not the
+// author (runningSession's SameProject): it is neither named nor called in.
+func TestTreeApproveAuthorLabelInOtherProjectNotWoken(t *testing.T) {
+	f := newTreeFixture(t)
+	f.otherWrites()
+	f.other.Phase = PhaseGone
+	if err := f.store.PutInstance(f.other); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.CreateProject("beta"); err != nil {
+		t.Fatal(err)
+	}
+	twin := Instance{ActorID: string(ident.New(ident.Session)), Project: "beta", Role: "impl", Name: f.other.Name, Phase: PhaseLive}
+	if err := f.store.PutInstance(twin); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.approveSeven(); err != nil {
+		t.Fatal(err)
+	}
+	want := fmt.Sprintf("Request ACME-7 is approved at version %d: plan its build.", f.treeRequest("ACME-7").Version)
+	m, ok := f.authorTold(want)
+	if !ok || len(intercom.Mentions(m)) > 0 {
+		t.Fatalf("work log = %+v; want %q naming no one", f.log(), want)
+	}
+	u, _ := f.units.Unit(f.unit.ID)
+	if isMember(f.store, u.Log, ident.ID(twin.ActorID)) {
+		t.Error("the other project's session was called in")
+	}
+}
+
 func TestTreeApproveTellsPersonAuthor(t *testing.T) {
 	f := newTreeFixture(t)
 	ctx := context.Background()
