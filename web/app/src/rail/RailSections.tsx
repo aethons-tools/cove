@@ -18,8 +18,8 @@ import { NothingInScope } from "../scope/NothingInScope";
 // marks the open conversation, activeSession the open session. scope hides
 // the Me and Agents rows out of the viewer's scope (app-scope.md); the
 // History isn't filtered. It leaves out the Work section and Me's work logs:
-// the Jam app reads those in its Work tab (the architecture book's The member
-// tabs, pl5s). A reorder still saves the hidden work logs' places.
+// the Jam app reads those in its Work tab (the architecture book's stage
+// page, The flyout). A reorder still saves the hidden work logs' places.
 export function RailSections({ rail, scope, active, activeSession, rowProps, cardProps }: {
   rail: RailResponse;
   scope?: ScopeResponse;

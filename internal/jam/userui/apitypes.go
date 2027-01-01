@@ -1342,7 +1342,7 @@ type BookRequestRefusal struct {
 }
 
 // WorkTree is GET /app/user/api/work: the Work tab's tree (the architecture
-// book's member tabs page, The work tree).
+// book's stage page, The work tree).
 type WorkTree struct {
 	Units []WorkTreeRow `json:"units"`
 }

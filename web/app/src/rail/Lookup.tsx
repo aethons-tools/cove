@@ -15,7 +15,7 @@ import { hasSession, linkProps, type RailOpen } from "./open";
 // (metafore/books/architecture/usage/jam/rail-api.md#looking-up): a box at the
 // top of the rail; while it has text, LookupResults take the sections' place.
 // The Jam app leaves out finished work logs: the Work tab's tree finds a
-// unit that is done (the architecture book's The member tabs, pl5s).
+// unit that is done (the architecture book's stage page, The flyout).
 
 // LookupBox is the rail's lookup box; clearing it brings the sections back.
 export function LookupBox({ q, onChange }: { q: string; onChange: (q: string) => void }) {

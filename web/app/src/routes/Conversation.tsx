@@ -7,7 +7,7 @@ import { workPath } from "../paths";
 // Conversation is Comms' open conversation, with Session info under it. A
 // work log opens with its unit in the Work tab instead (its label is the
 // unit's key), so a link to one in a message, a push, or a mention still
-// lands on the log (the architecture book's The member tabs, pl5s).
+// lands on the log (the architecture book's stage page, The address).
 export function Conversation() {
   const { channel = "" } = useParams();
   const c = useConversation(channel).data?.pages[0];
