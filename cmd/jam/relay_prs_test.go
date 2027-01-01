@@ -742,6 +742,10 @@ func TestPRWatcherMergeMovesAnOwnUnitPastAnUnreadablePR(t *testing.T) {
 	if got, moves := k.status(own), k.doneMoves(own); got != jam.UnitDone || !slices.Equal(moves, []string{"pr:acme/app#5:done"}) {
 		t.Fatalf("status %s, moves to done %v: want done once, named by #5's merge", got, moves)
 	}
+	evs := k.units.Events(own, 0, 100)
+	if i := slices.IndexFunc(evs, func(ev jam.UnitEvent) bool { return ev.ID == "pr:acme/app#5:done" }); k.ic.PartyOf(ident.ID(evs[i].Actor)).Label != "ann" {
+		t.Fatalf("move = %+v, want it by ann, who merged #5", evs[i])
+	}
 	back := jam.NewUnitEvent(jam.UnitSourceJam, time.Now(), jam.StatusMovedData{Status: jam.UnitInProgress, From: jam.UnitDone})
 	if _, err := k.units.Append(context.Background(), own, back); err != nil {
 		t.Fatal(err)
@@ -749,6 +753,24 @@ func TestPRWatcherMergeMovesAnOwnUnitPastAnUnreadablePR(t *testing.T) {
 	k.tick()
 	if got := k.status(own); got != jam.UnitInProgress {
 		t.Fatalf("status = %s, want in-progress, as the person moved it", got)
+	}
+}
+
+// A PR the watcher skips doesn't move a unit of Jam's own whose PR merged
+// before, with no move to done held back: a person kept it open.
+func TestPRWatcherSkipLeavesAnOwnUnitWithAnOldMerge(t *testing.T) {
+	k := newPRKit(t)
+	own := k.addOwnUnit(k.acme, k.log.ID, prURL)
+	k.reportPR(own, "https://example.com/not-a-pr")
+	k.reportPR(own, "https://github.com/acme/app/pull/9") // not in the repo
+	if _, err := k.units.Append(context.Background(), own,
+		jam.NewUnitEvent(jam.UnitSourceJam, time.Now(), jam.PRObservedData{URL: prURL, Number: 5, Title: "Fix the thing", State: jam.PRMerged}),
+		jam.NewUnitEvent(jam.UnitSourceJam, time.Now(), jam.StatusMovedData{Status: jam.UnitInProgress, From: jam.UnitInReview})); err != nil {
+		t.Fatal(err)
+	}
+	k.tick()
+	if got, moves := k.status(own), k.doneMoves(own); got != jam.UnitInProgress || len(moves) != 0 {
+		t.Fatalf("status %s, moves to done %v: want in-progress, as the person kept it", got, moves)
 	}
 }
 

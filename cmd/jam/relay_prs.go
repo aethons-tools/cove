@@ -83,6 +83,9 @@ type prWatcher struct {
 	// approvals is, by unitPRKey, each user's approvals of an open merge
 	// request as the unit's events hold them, by GitLab user id.
 	approvals map[string]map[int64]*mrApproval
+	// heldDone is, by unit, who merged or closed the PR whose move to done
+	// another PR, still open, held back (settleDone).
+	heldDone map[ident.ID]ident.ID
 }
 
 // Run polls, and reads the PRs its signals name, until ctx ends.
@@ -276,8 +279,10 @@ func (w *prWatcher) read(ctx context.Context, named map[string]bool) error {
 				case errors.Is(err, codehost.ErrNoPullRequest), errors.Is(err, errNotGitHubPR),
 					errors.Is(err, codehost.ErrNoMergeRequest), errors.Is(err, errNotGitLabMR):
 					w.skip(pr.URL, err)
-					if err := w.settleDone(ctx, u.ID, pr.URL, false, ""); err != nil {
-						errs = append(errs, fmt.Errorf("%s: %w", pr.URL, err))
+					if from, ok := w.heldDone[u.ID]; ok {
+						if err := w.settleDone(ctx, u.ID, pr.URL, false, from); err != nil {
+							errs = append(errs, fmt.Errorf("%s: %w", pr.URL, err))
+						}
 					}
 				default:
 					errs = append(errs, fmt.Errorf("%s: %w", pr.URL, err))
@@ -451,29 +456,36 @@ func (w *prWatcher) watch(ctx context.Context, u jam.UnitState, ch jam.Channel, 
 //     done or canceled already;
 //   - at least one of its PRs has merged, pr among them when merged;
 //   - none of its PRs but pr is still open. A PR closed without merging
-//     isn't open, nor is one the watcher skipped (skip): it never merges.
+//     isn't open, nor is one the watcher doesn't read (doneID) or skipped
+//     (skip): it never merges.
 //
 // pr is the PR whose merge or close watch is about to record, or the one
-// read just skipped.
-//
-// watch calls it before it records a merge or a close, which stops the
-// PR's reads, so a crash between the two moves the unit on the next read;
-// read calls it when it skips a PR. Every call names the move by the last
-// of the unit's merged PRs (doneID), so a repeat is a no-op, even after a
-// person moved the unit on.
+// read just skipped. watch calls it before it records the merge or close,
+// which stops the PR's reads, so a crash between the two moves the unit on
+// the next read. When a PR still open holds the move back, heldDone keeps
+// from for read to call it again once it skips that PR; only then, so a
+// skip alone never moves a unit whose PRs merged long ago. A restart
+// forgets heldDone. Every call names the move by the last of the unit's
+// merged PRs (doneID), so a repeat is a no-op, even after a person moved
+// the unit on.
 func (w *prWatcher) settleDone(ctx context.Context, unit ident.ID, pr string, merged bool, from ident.ID) error {
+	delete(w.heldDone, unit)
 	u, ok := w.units.Unit(unit)
 	if !ok || !u.Own() || u.Status == jam.UnitDone || u.Status == jam.UnitCanceled {
 		return nil
 	}
 	var id string
 	for _, p := range u.PRs {
+		d, reads := w.doneID(p.URL)
 		switch {
+		case !reads:
 		case p.URL == pr && merged, p.State == jam.PRMerged:
-			if d, ok := w.doneID(p.URL); ok {
-				id = d
-			}
+			id = d
 		case p.URL != pr && p.State == jam.PROpen && !w.skipped[p.URL]:
+			if w.heldDone == nil {
+				w.heldDone = map[ident.ID]ident.ID{}
+			}
+			w.heldDone[unit] = from
 			return nil
 		}
 	}
