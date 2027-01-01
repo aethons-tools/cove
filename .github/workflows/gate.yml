@@ -251,7 +251,7 @@ jobs:
 
       - name: test -race
         run: |
-          go test -race ./internal/jam/managers
+          go test -race -count=1 ./internal/jam/managers
           go test -race -count=200 -run TestHubLateResultOnReplacedStream ./internal/jam/managers
 
       - uses: actions/cache/save@v6
