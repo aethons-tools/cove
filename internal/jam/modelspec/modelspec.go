@@ -130,6 +130,21 @@ func CheckPermissionMode(mode string) error {
 	return fmt.Errorf("policy.mode %q is not a supported Claude permission mode (want one of %s)", mode, strings.Join(permissionModes, ", "))
 }
 
+// efforts are the Choice.Effort levels Claude Code's --effort flag takes.
+var efforts = []string{"low", "medium", "high", "xhigh", "max"}
+
+// Efforts lists the accepted Choice.Effort values (a copy), lowest first.
+func Efforts() []string { return slices.Clone(efforts) }
+
+// CheckEffort reports why effort is not an accepted Choice.Effort (nil when it
+// is, or when it is empty).
+func CheckEffort(effort string) error {
+	if effort == "" || slices.Contains(efforts, effort) {
+		return nil
+	}
+	return fmt.Errorf("model.effort %q is not a Claude Code effort level (want one of %s)", effort, strings.Join(efforts, ", "))
+}
+
 // Claude is the claude per-type body.
 type Claude struct {
 	Provider string `json:"provider" yaml:"provider"` // anthropic | vertex | bedrock
