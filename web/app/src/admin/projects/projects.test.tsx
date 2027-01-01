@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { QueryClient } from "@tanstack/react-query";
 import { server } from "../../test/server";
 import { adminBoot, renderAdmin } from "../test/render";
 import { ADMIN } from "../paths";
@@ -22,7 +21,7 @@ describe("outside a branch", () => {
     tree();
     server.use(
       http.get("/app/admin/api/projects", () => HttpResponse.json({ projects: [{ name: "acme", members: 2, roles: 1, rooms: 0 }] })),
-      http.get("/app/admin/api/projects/acme", () => HttpResponse.json(project({ chatService: "disc" }))),
+      http.get("/app/admin/api/projects/acme", () => HttpResponse.json(project())),
     );
     const user = userEvent.setup();
     renderAdmin(adminBoot, ADMIN + "config/projects");
@@ -34,7 +33,6 @@ describe("outside a branch", () => {
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
-    expect(screen.getAllByText(/disc/).length).toBeGreaterThan(0);
   });
 });
 
@@ -92,35 +90,18 @@ describe("a project's overview", () => {
     const user = userEvent.setup();
     const { router } = renderAdmin(adminBoot, at);
     await user.click(await screen.findByRole("button", { name: "Delete" }));
-    expect(await screen.findByText("Delete project acme? Its roster, escalation and chat service go with it; its channels are archived (history stays readable) and its name is freed.")).toBeInTheDocument();
+    expect(await screen.findByText("Delete project acme? Its roster and escalation go with it; its channels are archived (history stays readable) and its name is freed.")).toBeInTheDocument();
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(router.state.location.pathname).toBe(ADMIN + "config/projects"));
   });
 
-  it("sets the chat service", async () => {
+  it("shows no chat service on the overview", async () => {
     tree();
-    let sent: unknown;
-    server.use(
-      http.get("/app/admin/api/projects/acme", () => HttpResponse.json(project())),
-      http.post("/app/admin/api/projects/acme/chat-service", async ({ request }) => { sent = await request.json(); return HttpResponse.json(project({ chatService: "disc" })); }),
-    );
-    const user = userEvent.setup();
+    server.use(http.get("/app/admin/api/projects/acme", () => HttpResponse.json(project())));
     renderAdmin(adminBoot, at);
-    await user.selectOptions(await screen.findByLabelText("Chat service"), "disc");
-    await user.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(sent).toEqual({ service: "disc" }));
-    expect(await screen.findByText("chat: disc")).toBeInTheDocument();
-  });
-
-  it("shows the server's chat service after a refetch", async () => {
-    tree();
-    let n = 0;
-    server.use(http.get("/app/admin/api/projects/acme", () => HttpResponse.json(project({ chatService: ++n === 1 ? "" : "disc" }))));
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    renderAdmin(adminBoot, at, client);
-    expect(await screen.findByLabelText("Chat service")).toHaveValue("");
-    await client.refetchQueries({ queryKey: ["admin", "project", "acme"] });
-    await waitFor(() => expect(screen.getByLabelText("Chat service")).toHaveValue("disc"));
+    expect(await screen.findByRole("button", { name: "Rename" })).toBeInTheDocument();
+    expect(screen.queryByText(/chat service/i)).toBeNull();
+    expect(screen.queryByText("tracker @-mentions only")).toBeNull();
   });
 
   it("edits and clears the agent context", async () => {

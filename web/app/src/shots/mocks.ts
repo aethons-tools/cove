@@ -18,7 +18,7 @@ import { card } from "../test/card";
 import { draftPage, draftView, kit, kitView } from "../admin/kits/fixtures";
 import type { KitsResponse } from "../admin/api/types";
 import type { ChannelLog, Dashboard, Health, SearchResult } from "../admin/api/types";
-import type { ChainRow, MemberRow, ProjectsResponse, SquawkRow, UserDetail, UserRow, UsersResponse } from "../admin/api/types";
+import type { ChainRow, MemberRow, ProjectsResponse, RoomRow, SquawkRow, UserDetail, UserRow, UsersResponse } from "../admin/api/types";
 import { treeShotPages, treeShotRequest, treeShotView } from "../books/tree/fixtures";
 import { jamMap } from "../status/model/fixture";
 import type { StatusTicket, StatusView } from "../api/types";
@@ -477,17 +477,16 @@ const helperThinking: EventStream = { eventStream: [
 // ROOT/concepts/escalation, ROOT/configuration/projects and
 // ROOT/configuration/users): acme with three members, two rooms, a default
 // escalation chain and an infra chain that names someone who isn't a member.
-const member = (userId: string, name: string, handle: string, inbox: string): MemberRow => ({ userId, name, handle,
-  delivery: inbox ? [{ service: "discord", address: inbox }] : [], deliverySpec: inbox ? "discord:" + inbox : "" });
-const acmeMembers = [member("usr_1", "alice", "alice", "1188201945"), member("usr_2", "bob", "bob", ""), member("usr_3", "carol", "carol", "1188202271")];
+const member = (userId: string, name: string, handle: string): MemberRow => ({ userId, name, handle, delivery: [], deliverySpec: "" });
+const acmeMembers = [member("usr_1", "alice", "alice"), member("usr_2", "bob", "bob"), member("usr_3", "carol", "carol")];
 const chainRow = (category: string, tiers: [string[], string][], unknown: string[] = []): ChainRow => ({ category,
   tiers: tiers.map(([targets, timeout]) => ({ targets: targets.map((text) => ({ text, unknown: unknown.includes(text) })), timeout })),
   spec: tiers.map(([targets, timeout]) => targets.join(",") + "@" + timeout).join("\n") });
 const acmeDefaultChain = chainRow("", [[["user:alice", "user:bob"], "15m"], [["user:carol"], "1h"]]);
 const acmeChains = [acmeDefaultChain, chainRow("infra", [[["user:carol", "user:sre"], "10m"]], ["user:sre"])];
-const acmeProject = project({ chatService: "disc", context: filledContext, members: acmeMembers, roles: 2, agents: 5, liveAgents: 3,
-  rooms: [{ name: "eng", connection: "disc", kind: "discord", ref: "1188190033", postOnly: false },
-    { name: "ops", connection: "acme-linear", kind: "linear", ref: "ACME-1", postOnly: false }],
+const room = (name: string): RoomRow => ({ name, connection: "", kind: "", ref: "", postOnly: false });
+const acmeProject = project({ context: filledContext, members: acmeMembers, roles: 2, agents: 5, liveAgents: 3,
+  rooms: [room("eng"), room("ops")],
   escalation: acmeChains, defaultChain: acmeDefaultChain, inUseBy: "3 member(s)", acceptSessionsFrom: ["executive"], writers: ["editor"] });
 const squawk = (at: string, from: string, fromId: string, channel: string, body: string): SquawkRow => ({ at, from, fromId, fromShortId: "",
   agentId: fromId.startsWith("ses_") ? fromId : "", channel, channelId: "chn_" + channel, channelShortId: "", project: "acme", body, plain: false, to: [] });
@@ -500,13 +499,12 @@ const acmeSquawks = [
 const projectList: ProjectsResponse = { projects: [{ name: "acme", members: 3, roles: 2, rooms: 2 }, { name: "default", members: 0, roles: 0, rooms: 0 },
   { name: "website", members: 1, roles: 1, rooms: 0 }] };
 const userRow = (id: string, name: string, logins: string[], accounts: UserRow["accounts"], projects: string[]): UserRow => ({ id, name, logins, accounts, projects });
-const aliceUser = userRow("usr_1", "alice", ["auth0|6512a9e0"], [{ id: "acc_1", shortId: "acc_aa0001", connection: "acme-linear", serviceUid: "", handle: "alice" },
-  { id: "acc_2", shortId: "acc_aa0002", connection: "disc", serviceUid: "801234567890123456", handle: "" }], ["acme", "website"]);
+const aliceUser = userRow("usr_1", "alice", ["auth0|6512a9e0"], [{ id: "acc_1", shortId: "acc_aa0001", connection: "acme-linear", serviceUid: "", handle: "alice" }], ["acme", "website"]);
 const userList: UsersResponse = { users: [aliceUser,
   userRow("usr_2", "bob", ["auth0|6512aa14"], [{ id: "acc_3", shortId: "acc_aa0003", connection: "acme-linear", serviceUid: "", handle: "bob" }], ["acme"]),
   userRow("usr_3", "carol", [], [{ id: "acc_4", shortId: "acc_aa0004", connection: "acme-linear", serviceUid: "", handle: "carol" }], ["acme"])] };
 const aliceDetail: UserDetail = { user: aliceUser, removed: false, loginSpec: aliceUser.logins.join("\n"),
-  oidcSpec: "https://acme.eu.auth0.com/:auth0|6512a9e0", connections: [{ name: "acme-linear", kind: "linear" }, { name: "disc", kind: "discord" }],
+  oidcSpec: "https://acme.eu.auth0.com/:auth0|6512a9e0", connections: [{ name: "acme-linear", kind: "linear" }],
   appTokens: [], // none: a token's "last used" is relative to now, so the shot would drift
   notes: { markdown: "", html: "" } };
 

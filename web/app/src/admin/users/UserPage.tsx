@@ -101,7 +101,7 @@ function UserBody({ d, refKey, byName }: { d: UserDetail; refKey: unknown[]; byN
         </SimpleGrid>
       )}
       {!d.removed && (
-        <Section title="Accounts" sub="this person on connected services: a tracker handle, a Discord user id">
+        <Section title="Accounts" sub="this person on connected services: a code host login">
           <DataTable rows={u.accounts} rowKey={(a) => a.id} empty="No accounts." columns={[
             { key: "c", label: "Connection", render: (a) => a.connection },
             { key: "uid", label: "User id", render: (a) => <Text size="sm" ff="monospace">{a.serviceUid || "—"}</Text> },
@@ -116,7 +116,7 @@ function UserBody({ d, refKey, byName }: { d: UserDetail; refKey: unknown[]; byN
               resetOnSuccess={() => { setUid(""); setHandle(""); }}>
               <NativeSelect label="Connection" required value={conn} onChange={(e) => setConn(e.currentTarget.value)}
                 data={d.connections.map((c) => ({ value: c.name, label: `${c.name} (${c.kind})` }))} />
-              <TextInput label="User id" description="the service's id, e.g. a Discord user id" value={uid} onChange={(e) => setUid(e.currentTarget.value)} />
+              <TextInput label="User id" description="the service's id, e.g. a GitHub user id" value={uid} onChange={(e) => setUid(e.currentTarget.value)} />
               <TextInput label="Handle" description="the service's mention handle, without the @" value={handle} onChange={(e) => setHandle(e.currentTarget.value)} />
             </EditForm>
           </details>
