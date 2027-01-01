@@ -21,11 +21,14 @@
 //     extraKnownMarketplaces; every other key is kept.
 //
 // It runs as the agent user after the sealed boot, reads only the image, and
-// never touches the network. Every write replaces a path by renaming a
-// complete copy over it and never writes through a symlink in the volume. It
-// parses every JSON file before changing anything, so an unparseable one
-// leaves the volume as it was. A stamp of the image's registries, written
-// last, makes a start on an unchanged image a no-op.
+// never touches the network. It parses every JSON file before changing
+// anything, so an unparseable one leaves the volume as it was. Every file
+// write renames a complete, synced copy over the path; a directory is copied
+// beside its place, the old one moved aside and the copy renamed in, so a
+// crash between those two renames leaves the directory missing until the next
+// start. No write goes through a symlink in the volume. A stamp of the image's
+// registries, written last, makes a start on an unchanged image a no-op, and
+// its absence after any failure or crash makes the next start sync again.
 package pluginsync
 
 import (
@@ -196,6 +199,19 @@ func syncTrees(seedPlugins, dataPlugins string) error {
 // renames the copy into place and only then removes the old one. A copy that
 // fails leaves dst as it was.
 func replaceTree(src, dst string) error {
+	// A crash leaves its temp dir behind; drop those first so copies don't pile
+	// up in the volume. MkdirTemp's suffix is digits, so the glob matches only
+	// this dst's temp dirs.
+	prefix := filepath.Join(filepath.Dir(dst), "."+filepath.Base(dst)+".tmp")
+	stale, err := filepath.Glob(globEscape(prefix) + "[0-9]*")
+	if err != nil {
+		return err
+	}
+	for _, p := range stale {
+		if err := os.RemoveAll(p); err != nil {
+			return err
+		}
+	}
 	stage, err := os.MkdirTemp(filepath.Dir(dst), "."+filepath.Base(dst)+".tmp*")
 	if err != nil {
 		return err
@@ -221,6 +237,18 @@ func replaceTree(src, dst string) error {
 		return err
 	}
 	return nil // the deferred RemoveAll drops the old tree
+}
+
+// globEscape escapes filepath.Glob's metacharacters in s.
+func globEscape(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if strings.ContainsRune(`*?[\\`, r) {
+			b.WriteByte('\\')
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }
 
 // ensureDir makes dir (under root, which must exist or be creatable) a real
@@ -302,6 +330,10 @@ func copyFile(src, dst string, mode fs.FileMode) error {
 		return err
 	}
 	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	if err := out.Sync(); err != nil {
 		out.Close()
 		return err
 	}
@@ -493,6 +525,11 @@ func writeReplace(path string, b []byte, mode fs.FileMode) error {
 		return err
 	}
 	if err := tmp.Chmod(mode); err != nil {
+		tmp.Close()
+		os.Remove(tmp.Name())
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
 		tmp.Close()
 		os.Remove(tmp.Name())
 		return err

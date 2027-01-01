@@ -351,6 +351,31 @@ func TestSyncFailedCopyKeepsOldDirectory(t *testing.T) {
 	}
 }
 
+// A temp dir a crashed sync left beside a plugin directory is removed by the
+// next sync, so copies don't pile up in the volume (COV-792).
+func TestSyncRemovesStaleTempDirs(t *testing.T) {
+	dir := t.TempDir()
+	data := filepath.Join(dir, "agent-data")
+	seed := filepath.Join(dir, "seed")
+	writeImage(t, seed, data, map[string]string{"alpha": "1.0.0"})
+	versions := filepath.Join(data, "plugins", "cache", "mkt", "alpha")
+	stale := filepath.Join(versions, ".1.0.0.tmp123456")
+	mustWrite(t, filepath.Join(stale, "old", "x"), "old")
+	mustWrite(t, filepath.Join(stale, "new", "x"), "new")
+	other := filepath.Join(versions, ".1.0.0.tmp.keep")
+	mustWrite(t, other, "not ours")
+
+	if _, err := Sync(seed, data); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(stale); !os.IsNotExist(err) {
+		t.Errorf("stale temp dir kept: %v", err)
+	}
+	if _, err := os.Lstat(other); err != nil {
+		t.Errorf("removed an entry that isn't a temp dir: %v", err)
+	}
+}
+
 // snapshot maps every path under root to its file content, link target or
 // "dir", so a test can tell whether anything under root changed.
 func snapshot(t *testing.T, root string) map[string]string {
