@@ -77,12 +77,15 @@ type prWatcher struct {
 
 	mu       sync.Mutex
 	held     map[string]bool            // prKeys and shaKeys signals named that a rate limit kept from a read
-	skipped  map[string]bool            // PR URLs already warned unreadable
+	skipped  map[string]bool            // PR URLs warned unreadable, until read again
 	ciWarned map[string]string          // PR URL → the head and error its CI read was last warned for (ciWarnKey)
 	posted   map[string]map[string]bool // unit and open PR URL (unitPRKey) → event ids appended and posted
 	// approvals is, by unitPRKey, each user's approvals of an open merge
 	// request as the unit's events hold them, by GitLab user id.
 	approvals map[string]map[int64]*mrApproval
+	// heldDone is, by unit, who merged or closed the PR whose move to done
+	// another PR, still open, held back (settleDone).
+	heldDone map[ident.ID]ident.ID
 }
 
 // Run polls, and reads the PRs its signals name, until ctx ends.
@@ -267,13 +270,20 @@ func (w *prWatcher) read(ctx context.Context, named map[string]bool) error {
 				var rl *codehost.RateLimitError
 				switch {
 				case err == nil:
+					delete(w.skipped, pr.URL)
 				case errors.As(err, &rl):
 					return err // the gate is closed; held stays for the read after it
 				case errors.As(err, new(*ciReadError)):
+					delete(w.skipped, pr.URL)
 					w.warnCI(pr.URL, err)
 				case errors.Is(err, codehost.ErrNoPullRequest), errors.Is(err, errNotGitHubPR),
 					errors.Is(err, codehost.ErrNoMergeRequest), errors.Is(err, errNotGitLabMR):
 					w.skip(pr.URL, err)
+					if from, ok := w.heldDone[u.ID]; ok {
+						if err := w.settleDone(ctx, u.ID, pr.URL, false, from); err != nil {
+							errs = append(errs, fmt.Errorf("%s: %w", pr.URL, err))
+						}
+					}
 				default:
 					errs = append(errs, fmt.Errorf("%s: %w", pr.URL, err))
 				}
@@ -428,10 +438,8 @@ func (w *prWatcher) watch(ctx context.Context, u jam.UnitState, ch jam.Channel, 
 		if err != nil {
 			return err
 		}
-		if obs.State == jam.PRMerged {
-			if err := w.mergedDone(ctx, u.ID, key+"done", from); err != nil {
-				return err
-			}
+		if err := w.settleDone(ctx, u.ID, p.URL, obs.State == jam.PRMerged, from); err != nil {
+			return err
 		}
 		if err := w.record(ctx, u.ID, ch, key+string(obs.State), from, body, obs); err != nil {
 			return err
@@ -442,20 +450,63 @@ func (w *prWatcher) watch(ctx context.Context, u jam.UnitState, ch jam.Channel, 
 	return w.retitled(ctx, u.ID, p, obs, ciErr)
 }
 
-// mergedDone moves unit to done for its pull request's merge, by from, when
-// it is Jam's own and not done or canceled already; a tracker-backed unit's
-// tracker moves it. It runs before the merge is recorded, which stops the
-// PR's reads, so a crash between the two moves it on the next read; id
-// makes that read's move a no-op when this one was appended.
-func (w *prWatcher) mergedDone(ctx context.Context, unit ident.ID, id string, from ident.ID) error {
+// settleDone moves unit to done, by from, once its pull requests have
+// settled, when:
+//   - it is Jam's own (a tracker-backed unit's tracker moves it), and not
+//     done or canceled already;
+//   - at least one of its PRs has merged, pr among them when merged;
+//   - none of its PRs but pr is still open. A PR closed without merging
+//     isn't open, nor is one the watcher doesn't read (doneID) or skipped
+//     (skip): it never merges.
+//
+// pr is the PR whose merge or close watch is about to record, or the one
+// read just skipped. watch calls it before it records the merge or close,
+// which stops the PR's reads, so a crash between the two moves the unit on
+// the next read. When a PR still open holds the move back, heldDone keeps
+// from for read to call it again once it skips that PR; only then, so a
+// skip alone never moves a unit whose PRs merged long ago. A restart
+// forgets heldDone. Every call names the move by the last of the unit's
+// merged PRs (doneID), so a repeat is a no-op, even after a person moved
+// the unit on.
+func (w *prWatcher) settleDone(ctx context.Context, unit ident.ID, pr string, merged bool, from ident.ID) error {
+	delete(w.heldDone, unit)
 	u, ok := w.units.Unit(unit)
 	if !ok || !u.Own() || u.Status == jam.UnitDone || u.Status == jam.UnitCanceled {
+		return nil
+	}
+	var id string
+	for _, p := range u.PRs {
+		d, reads := w.doneID(p.URL)
+		switch {
+		case !reads:
+		case p.URL == pr && merged, p.State == jam.PRMerged:
+			id = d
+		case p.URL != pr && p.State == jam.PROpen && !w.skipped[p.URL]:
+			if w.heldDone == nil {
+				w.heldDone = map[ident.ID]ident.ID{}
+			}
+			w.heldDone[unit] = from
+			return nil
+		}
+	}
+	if id == "" {
 		return nil
 	}
 	ev := jam.NewUnitEvent(jam.UnitSourceJam, time.Time{}, jam.StatusMovedData{Status: jam.UnitDone, From: u.Status})
 	ev.ID, ev.Actor = id, string(from)
 	_, err := w.units.Append(ctx, unit, ev)
 	return err
+}
+
+// doneID is the id of the move to done for the merge of PR url
+// (settleDone), false when url isn't one this watcher reads.
+func (w *prWatcher) doneID(url string) (string, bool) {
+	if w.gl != nil {
+		project, iid, err := w.gitlabMR(url)
+		return "mr:" + mrKey(project, iid) + ":done", err == nil
+	}
+	repo, n, err := githubPR(url)
+	return fmt.Sprintf("pr:%s#%d:done", repo, n), err == nil
 }
 
 // ciRead records the CI d that a read of PR url's CI at head found, when
