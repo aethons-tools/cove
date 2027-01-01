@@ -21,10 +21,8 @@ import { floatAt, kindSaver, loadKind, peekSaver, restoreFrom } from "./layout";
 export interface InnerProps {
   kind: TabKind;
   param: string;
-  // peek makes the inner dock a peek's, of its peek's parts; session is
-  // whether its conversation has a session.
+  // peek makes the inner dock a peek's, of its peek's parts.
   peek?: boolean;
-  session?: boolean;
   // onReady hands over the inner dock's api (tests, and the stage to bring a
   // part forward).
   onReady?(api: DockviewApi): void;
@@ -32,10 +30,10 @@ export interface InnerProps {
 
 const theme = { name: "jam", className: "dockview-theme-jam" };
 
-export function Inner({ kind, param, peek = false, session = false, onReady }: InnerProps) {
+export function Inner({ kind, param, peek = false, onReady }: InnerProps) {
   // dropped is the parts a part took out of the tab's (useDropPart).
   const [dropped, setDropped] = useState<Part[]>([]);
-  const parts = useMemo(() => partsOfKind(kind, peek ? { session } : undefined).filter((p) => !dropped.includes(p)), [kind, peek, session, dropped]);
+  const parts = useMemo(() => partsOfKind(kind, peek).filter((p) => !dropped.includes(p)), [kind, peek, dropped]);
   const drop = useCallback((p: Part) => setDropped((d) => (d.includes(p) ? d : [...d, p])), []);
   const inner = useMemo(() => ({ kind, param, peek, parts, drop }), [kind, param, peek, parts, drop]);
   const detach = useRef<(() => void) | null>(null);

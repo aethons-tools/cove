@@ -68,10 +68,6 @@ export const PART_DEFS: Record<Part, { title: string; component: ComponentType<P
 // named by or, else the first part laid out.
 export interface Place { part: Part; of?: Part; or?: Part; direction?: "left" | "right" | "below" | "within"; size?: number }
 
-// PeekOptions say what a peek's parts depend on: whether its conversation
-// has a session.
-export interface PeekOptions { session?: boolean }
-
 // MenuProps are what a kind's tab menu gets: its tab's param.
 export interface MenuProps { param: string }
 
@@ -93,7 +89,7 @@ export interface KindDef {
   // a saved arrangement whose parts don't name one predates it, and takes
   // it in its default place.
   later?: Part[];
-  peek(o: PeekOptions): Part[];
+  peek(): Part[];
   // wrap, when the kind has one, is drawn around its tab's (or peek's)
   // inner dock: what its parts share (a work tab's edit session).
   wrap?: ComponentType<{ param: string; children: ReactNode }>;
@@ -221,8 +217,8 @@ export function parseFloatId(id: string): { float: FloatKind; param: string } | 
 }
 
 // partsOfKind is the kind's parts; a peek's are its peek's.
-export const partsOfKind = (kind: TabKind, peek?: PeekOptions): Part[] =>
-  peek ? KIND_DEFS[kind].peek(peek) : partsOf(KIND_DEFS[kind].arrangement);
+export const partsOfKind = (kind: TabKind, peek = false): Part[] =>
+  peek ? KIND_DEFS[kind].peek() : partsOf(KIND_DEFS[kind].arrangement);
 
 // tabId is the id of kind's tab for param; parseTabId is its inverse, null
 // for an id of no kind or with no param.

@@ -132,9 +132,9 @@ describe("Stage", () => {
     expect(await screen.findByText("Item · COV-1")).toBeInTheDocument();
     expect(screen.queryByText("Books · COV-1")).toBeNull();
 
-    act(() => stage.open("conversation", "chn_a", "peek", { session: true }));
+    act(() => stage.open("conversation", "chn_a", "peek"));
     expect(api().panels.filter((p) => p.id === PEEK)).toHaveLength(1);
-    expect(peek().params).toMatchObject({ kind: "conversation", param: "chn_a", session: true });
+    expect(peek().params).toMatchObject({ kind: "conversation", param: "chn_a" });
     // Its inner dock has the conversation alone, no session status.
     expect((await within(peek().view.content.element).findAllByText("Conversation")).length).toBeGreaterThan(0);
     expect(within(peek().view.content.element).queryByText("Session status")).toBeNull();

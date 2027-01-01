@@ -259,13 +259,6 @@ describe("Inner", () => {
     expect(await screen.findByText("Every part is open")).toBeInTheDocument();
     first.unmount();
 
-    // With a session too, a conversation's peek shows the conversation
-    // alone: no session status.
-    const withSession = mount({ kind: "conversation", param: "chn_a", peek: true, session: true });
-    await waitFor(() => expect(api.getPanel("conversation")).toBeDefined());
-    expect(ids()).toEqual(["conversation"]);
-    withSession.unmount();
-
     // A work peek shows the item, with its log under it.
     saveAt(kindLayoutKey("work"), { grid: "kept" } as never);
     mount({ kind: "work", param: "COV-1", peek: true });

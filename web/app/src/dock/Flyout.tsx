@@ -315,10 +315,10 @@ function WorkList({ projects, opener }: { projects?: string[]; opener: Opener })
 // it in a tab.
 function ConversationsList({ opener }: { opener: Opener }) {
   const open = useMemo<RailOpen>(() => ({
-    conversation: (id, session) => opener.peek("conversation", id, { session }),
+    conversation: (id) => opener.peek("conversation", id),
     session: (id) => opener.peek("session", id),
     twice: {
-      conversation: (id, session) => opener.tab("conversation", id, { session }),
+      conversation: (id) => opener.tab("conversation", id),
       session: (id) => opener.tab("session", id),
     },
   }), [opener]);
