@@ -68,7 +68,7 @@ func eqStrings(a, b []string) bool {
 	return strings.Join(a, "|") == strings.Join(b, "|")
 }
 
-// A worker swap appends worker.started (once per session), and a session's
+// A worker swap appends worker.started (once per stint), and a session's
 // end appends worker.stopped and, for the claim's holder, claim.released.
 func TestIntercomAppendsWorkerEvents(t *testing.T) {
 	f := newICFixture(t)
@@ -115,6 +115,56 @@ func TestIntercomAppendsWorkerEvents(t *testing.T) {
 	}
 	if evs := units.Events(u.ID, 4, 1); len(evs) != 1 || evs[0].Data != (ClaimReleasedData{Session: a, Reason: ReleaseEnded}) {
 		t.Fatalf("claim.released = %+v", evs)
+	}
+}
+
+// A session that takes its unit back after another worker ended starts a new
+// stint, with its own worker.started, so the stream and the work log agree
+// on the worker (A → B → A); its end stops that stint.
+func TestIntercomWorkerStintPerTakeover(t *testing.T) {
+	f := newICFixture(t)
+	units, u := f.withUnits()
+	f.ticket.RaisedAt = time.Unix(1000, 0)
+	a := ident.ID(f.ticket.ActorID)
+	b := f.ticket
+	b.ActorID, b.Name, b.RaisedAt = string(ident.New(ident.Session)), "bee", time.Unix(2000, 0)
+	if err := f.store.PutInstance(b); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []func() error{
+		func() error { return f.ic.SetUp(f.ticket) },
+		func() error { return f.ic.SetUp(b) },
+		func() error { return f.ic.Ended(b) },
+		func() error { return f.ic.SetUp(f.ticket) }, // A posts again: it takes the unit back
+		func() error { return f.ic.SetUp(f.ticket) }, // again: a no-op
+	} {
+		if err := step(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ch, ok, err := f.ic.ticketChannel(f.ticket, false)
+	if err != nil || !ok || ch.Worker != a {
+		t.Fatalf("work log = %+v, %v, %v; want worker %s", ch, ok, err, a)
+	}
+	st, _ := units.Unit(u.ID)
+	if w, ok := st.CurrentWorker(); !ok || w.Session != a || len(st.Workers) != 3 {
+		t.Fatalf("stream's workers = %+v", st.Workers)
+	}
+	if err := f.ic.Ended(f.ticket); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"worker.started start:" + string(a),
+		"worker.started start:" + b.ActorID,
+		"worker.stopped stop:" + b.ActorID,
+		"worker.started start:" + string(a) + "#2",
+		"worker.stopped stop:" + string(a) + "#2",
+	}
+	if got := kinds(units, u.ID, 1); !eqStrings(got, want) {
+		t.Fatalf("events = %q\nwant %q", got, want)
+	}
+	if st, _ = units.Unit(u.ID); len(st.Workers) != 3 || !st.Workers[2].Stopped {
+		t.Fatalf("after A's end: %+v", st.Workers)
 	}
 }
 

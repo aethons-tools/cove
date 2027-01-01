@@ -225,10 +225,12 @@ type (
 	WorkerStartedData struct {
 		Session ident.ID `json:"session"`
 		Label   string   `json:"label"`
+		Stint   int      `json:"stint,omitempty"` // the session's nth stint on the unit (WorkerStint; 0 = its first)
 	}
 	WorkerStoppedData struct {
 		Session ident.ID `json:"session"`
-		Reason  string   `json:"reason"` // ReleaseEnded or ReleaseLost
+		Reason  string   `json:"reason"`          // ReleaseEnded or ReleaseLost
+		Stint   int      `json:"stint,omitempty"` // the stint it stops, as its worker.started's
 	}
 	UnitReportedData struct {
 		State   string   `json:"state"` // a Report* state
@@ -395,9 +397,9 @@ func NewUnitEvent(source string, at time.Time, d any) UnitEvent {
 	case ClaimReleasedData:
 		ev.ID = "release:" + string(d.Session)
 	case WorkerStartedData:
-		ev.ID = "start:" + string(d.Session)
+		ev.ID = "start:" + string(d.Session) + stintSuffix(d.Stint)
 	case WorkerStoppedData:
-		ev.ID = "stop:" + string(d.Session)
+		ev.ID = "stop:" + string(d.Session) + stintSuffix(d.Stint)
 	case UnitBlockedData:
 		ev.ID = "block:" + string(d.Session)
 	case PushStartedData:
@@ -406,6 +408,33 @@ func NewUnitEvent(source string, at time.Time, d any) UnitEvent {
 		ev.ID = fmt.Sprintf("push-failed:%d", d.Push)
 	}
 	return ev
+}
+
+// stintSuffix ends a worker event's id with its stint: none for a session's
+// first (the id every stint had before stints), "#<n>" for a later one. The
+// "#" keeps it apart from the ":<n>" that migration 0034 gave a session's
+// backfilled earlier stints.
+func stintSuffix(stint int) string {
+	if stint <= 1 {
+		return ""
+	}
+	return fmt.Sprintf("#%d", stint)
+}
+
+// WorkerStint is the stint of session on s that a worker event is about: its
+// current one while it is s's current worker, else the one it would start
+// (1 for its first).
+func WorkerStint(s UnitState, session ident.ID) int {
+	n := 0
+	for _, w := range s.Workers {
+		if w.Session == session {
+			n++
+		}
+	}
+	if w, ok := s.CurrentWorker(); ok && w.Session == session {
+		return n
+	}
+	return n + 1
 }
 
 // ObservedEventID is an issue.observed event's id: what was observed.

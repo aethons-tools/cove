@@ -363,7 +363,7 @@ func (p unitsPass) sweep(ctx context.Context, live map[ident.ID]jam.Instance) {
 		}
 		if w, ok := s.CurrentWorker(); ok {
 			if _, ok := live[w.Session]; !ok {
-				evs = append(evs, jam.NewUnitEvent(jam.UnitSourceJam, now, jam.WorkerStoppedData{Session: w.Session, Reason: jam.ReleaseLost}))
+				evs = append(evs, jam.NewUnitEvent(jam.UnitSourceJam, now, jam.WorkerStoppedData{Session: w.Session, Reason: jam.ReleaseLost, Stint: jam.WorkerStint(s, w.Session)}))
 			}
 		}
 		if len(evs) == 0 {
