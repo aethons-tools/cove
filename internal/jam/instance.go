@@ -116,6 +116,9 @@ type Recovery struct {
 	Next     time.Time `json:"next"`               // the next re-raise attempt
 	Attempts int       `json:"attempts,omitempty"` // failed re-raises so far
 	Reason   string    `json:"reason,omitempty"`   // why it is recovering ("lost", "agent exited")
+	// InPlace: an upgrade's restart, re-raised only on its own manager; one
+	// that would move waits (wouldMoveError) rather than drop its state.
+	InPlace bool `json:"inPlace,omitempty"`
 }
 
 // InstanceCounter counts live instances in a Store — the slice-1 capacity signal

@@ -103,7 +103,10 @@ describe("the session header", () => {
   it("warns in Restart's confirmation, and after, when it moves the session and drops its state", async () => {
     const warning = "This moves the session to another manager and drops its stored state: m1 is not in role jam-ic's placement.";
     const posts = serve(head({ restartWarning: warning }));
-    server.use(http.post("/app/user/api/sessions/:id/restart", () => { posts.push("restart"); return HttpResponse.json({ warning }); }));
+    server.use(http.post("/app/user/api/sessions/:id/restart", async ({ request }) => {
+      posts.push(`restart ${JSON.stringify(await request.json())}`);
+      return HttpResponse.json({ warning });
+    }));
     const user = userEvent.setup();
     renderApp(boot, "/app/user/c/chn_s");
     await user.click(await screen.findByRole("button", { name: "More actions" }));
@@ -111,8 +114,31 @@ describe("the session header", () => {
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText(`Restart intercom-spider? ${warning}`)).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Restart" }));
-    await waitFor(() => expect(posts).toEqual(["restart"]));
+    await waitFor(() => expect(posts).toEqual(['restart {"move":true}']));
     expect(await screen.findByText(warning)).toBeInTheDocument();
+  });
+
+  it("asks again with the server's warning when a Restart it didn't warn of would move the session", async () => {
+    const warning = "This moves the session to another manager and drops its stored state: m1 has no docker, which its kit asks for.";
+    const posts = serve(head());
+    server.use(http.post("/app/user/api/sessions/:id/restart", async ({ request }) => {
+      const body = (await request.json()) as { move?: boolean };
+      posts.push(`restart ${JSON.stringify(body)}`);
+      return body.move
+        ? HttpResponse.json({ warning })
+        : HttpResponse.json({ error: warning, code: "would_move" }, { status: 409 });
+    }));
+    const user = userEvent.setup();
+    renderApp(boot, "/app/user/c/chn_s");
+    await user.click(await screen.findByRole("button", { name: "More actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Restart" }));
+    const d1 = await screen.findByRole("dialog");
+    expect(within(d1).getByText(/Its studio restarts/)).toBeInTheDocument();
+    await user.click(within(d1).getByRole("button", { name: "Restart" }));
+    const d2 = await screen.findByText(`Restart intercom-spider? ${warning}`);
+    await waitFor(() => expect(posts).toEqual(["restart {}"]));
+    await user.click(within(d2.closest("[role=dialog]") as HTMLElement).getByRole("button", { name: "Restart" }));
+    await waitFor(() => expect(posts).toEqual(["restart {}", 'restart {"move":true}']));
   });
 
   it("offers Upgrade for every kind, highlighted when its image is stale, and shows the pending state", async () => {

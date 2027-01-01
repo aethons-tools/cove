@@ -112,6 +112,7 @@ func (f *fakeOps) Teardown(_ context.Context, id string) error {
 
 func (f *fakeOps) Restart(_ context.Context, id string) error {
 	f.restarted = append(f.restarted, id)
+	delete(f.moves, id) // moved: it stays on its new manager
 	return nil
 }
 

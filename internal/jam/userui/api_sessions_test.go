@@ -87,7 +87,12 @@ func TestAPISessionRestartWarnsOfAMove(t *testing.T) {
 	if hd := decodeAs[SessionHead](t, sessAPI(t, e, p, "GET", personal.ActorID, "", true)); hd.RestartWarning != warning {
 		t.Errorf("operator's head warning %q, want %q", hd.RestartWarning, warning)
 	}
-	res := decodeAs[SessionActionResult](t, sessAPI(t, e, p, "POST", personal.ActorID+"/restart", "{}", true))
+	// Unaccepted (a stale head showed no warning): refused, nothing restarted.
+	r := sessAPI(t, e, p, "POST", personal.ActorID+"/restart", "{}", true)
+	if r.Code != http.StatusConflict || !strings.Contains(r.Body.String(), `"code":"would_move"`) || !strings.Contains(r.Body.String(), "m1 is not in role pair") || len(ops.restarted) != 0 {
+		t.Errorf("unaccepted restart = %d %s, restarted %v; want 409 would_move, none", r.Code, r.Body, ops.restarted)
+	}
+	res := decodeAs[SessionActionResult](t, sessAPI(t, e, p, "POST", personal.ActorID+"/restart", `{"move":true}`, true))
 	if res.Warning != warning || len(ops.restarted) != 1 {
 		t.Errorf("restart answer %+v, restarted %v; want the warning, restarted", res, ops.restarted)
 	}

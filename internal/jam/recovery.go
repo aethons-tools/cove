@@ -144,9 +144,10 @@ func (s *Supervisor) recoverDue(ctx context.Context, inst Instance, now time.Tim
 	switch {
 	case err == nil, errors.Is(err, errRecoveryOvertaken):
 		return // re-raised, or ended meanwhile: nothing more to do
-	case transientRaiseErr(err):
+	case errors.As(err, new(wouldMoveError)), transientRaiseErr(err):
 		// Waiting on infrastructure (a kit still building, no manager
-		// available) uses up no attempt: only the age limit ends it.
+		// available), or for an in-place re-raise's manager to be placed
+		// again, uses up no attempt: only the age limit ends it.
 		if s.log != nil {
 			s.log.Info("recovery: re-raise deferred", "id", inst.ActorID, "err", err.Error())
 		}
@@ -166,7 +167,7 @@ func (s *Supervisor) recoverDue(ctx context.Context, inst Instance, now time.Tim
 		return
 	}
 	s.patchInstance(inst.ActorID, func(i *Instance) {
-		i.Recovery = &Recovery{Since: rec.Since, Next: now.Add(recoveryBackoff(attempts)), Attempts: attempts, Reason: rec.Reason}
+		i.Recovery = &Recovery{Since: rec.Since, Next: now.Add(recoveryBackoff(attempts)), Attempts: attempts, Reason: rec.Reason, InPlace: rec.InPlace}
 	})
 }
 
@@ -175,8 +176,15 @@ func (s *Supervisor) recoverDue(ctx context.Context, inst Instance, now time.Tim
 // it, then restores what the session had: its inbox cursor, focus, ticket
 // report, alarms and escalation category. One its role's placement no longer
 // lists, or whose manager lacks the docker its kit asks for, is placed afresh
-// by the role's placement (MovedFrom), with empty state.
+// by the role's placement (MovedFrom), with empty state — unless an
+// upgrade's restart (Recovery.InPlace) recovers it: that one isn't moved
+// (wouldMoveError) and waits, as for a manager.
 func (s *Supervisor) reraise(ctx context.Context, inst Instance) error {
+	if inst.Recovery != nil && inst.Recovery.InPlace {
+		if why := s.moveReason(inst); why != "" {
+			return wouldMoveError{why}
+		}
+	}
 	spec := RaiseSpec{
 		ActorID: inst.ActorID, Project: inst.Project, Role: inst.Role, Unit: inst.Unit, UnitID: inst.UnitID, UnitTitle: inst.UnitTitle, UnitURL: inst.UnitURL,
 		Mission: inst.Mission, Prompt: inst.RaisePrompt,
@@ -228,9 +236,9 @@ var ErrEnding = errors.New("session asked to end; it ends at its turn's end")
 // ending it is the only way to replace its studio.
 var ErrNotRestartable = errors.New("session was raised before restart existed; end it instead")
 
-// wouldMoveError is an upgrade's Restart of a session that recovery would
-// move off its manager, dropping its stored state (why: RestartMove's
-// reason): the upgrade pass skips it.
+// wouldMoveError is an upgrade's Restart, or its re-raise, of a session that
+// recovery would move off its manager, dropping its stored state (why:
+// RestartMove's reason): the upgrade pass skips it; recovery waits.
 type wouldMoveError struct{ why string }
 
 func (e wouldMoveError) Error() string {
@@ -269,14 +277,16 @@ func (s *Supervisor) RestartMove(inst Instance) string {
 // torn down for its reconciler to re-raise (its state kept); any other is
 // recovered at once — its studio torn down and re-raised on the next
 // reconcile pass, resuming its conversation. One recovery would move off its
-// manager (RestartMove) moves, with empty state.
+// manager (RestartMove) moves, with empty state, even one an upgrade's restart
+// held on its manager.
 func (s *Supervisor) Restart(ctx context.Context, actorID string) error {
 	return s.restart(ctx, actorID, false)
 }
 
 // restartInPlace is the upgrade pass's Restart: it checks the session's
 // placement again, refusing (wouldMoveError) a restart that would move it
-// off its manager and drop its state.
+// off its manager and drop its state, and marks its recovery in place, so a
+// placement change before the re-raise doesn't move it either.
 func (s *Supervisor) restartInPlace(ctx context.Context, actorID string) error {
 	return s.restart(ctx, actorID, true)
 }
@@ -301,9 +311,10 @@ func (s *Supervisor) restart(ctx context.Context, actorID string, inPlace bool) 
 		}
 	}
 	if inst.Phase == PhaseRecovering {
+		now := s.now()
 		s.patchInstance(actorID, func(i *Instance) {
 			if i.Recovery != nil {
-				i.Recovery.Next = s.now()
+				i.Recovery.Next, i.Recovery.InPlace = now, inPlace
 			}
 		})
 		return nil
@@ -317,7 +328,7 @@ func (s *Supervisor) restart(ctx context.Context, actorID string, inPlace bool) 
 	now := s.now()
 	s.patchInstance(actorID, func(i *Instance) {
 		if i.Recovery != nil {
-			i.Recovery.Next = now
+			i.Recovery.Next, i.Recovery.InPlace = now, inPlace
 		}
 	})
 	return nil

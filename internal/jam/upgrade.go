@@ -18,8 +18,9 @@ const (
 	UpgradeTeardownFailed = "teardown-failed"
 	UpgradeError          = "error"
 	// UpgradeWaitingManager: the manager holding a session's state (not a
-	// standing one's) is no longer configured, or its role's placement no
-	// longer lists it, so it isn't restarted.
+	// standing one's) is no longer configured, its role's placement no
+	// longer lists it, or it lacks the docker the session's kit asks for, so
+	// it isn't restarted.
 	UpgradeWaitingManager = "waiting-for-manager"
 )
 
@@ -336,13 +337,16 @@ func (s *Supervisor) runUpgrades(ctx context.Context) {
 	}
 }
 
-// setUpgrade records id's pending state and why (if it's still pending).
-func (s *Supervisor) setUpgrade(id, state, detail string) {
+// setUpgrade records id's pending state and why (if it's still pending),
+// reporting whether either changed.
+func (s *Supervisor) setUpgrade(id, state, detail string) (changed bool) {
 	s.upgMu.Lock()
 	defer s.upgMu.Unlock()
-	if u, ok := s.upgrades[id]; ok {
+	if u, ok := s.upgrades[id]; ok && (u.state != state || u.detail != detail) {
 		u.state, u.detail = state, detail
+		return true
 	}
+	return false
 }
 
 // AdvanceUpgrades runs one pass over every pending upgrade (runUpgrades calls
@@ -465,18 +469,19 @@ func (s *Supervisor) imageReady(ctx context.Context, id string, u pendingUpgrade
 // is on its own manager, where recovery re-raises it.
 //
 //  1. A session that ended, or asked to, drops the upgrade.
-//  2. Its manager must still be configured and listed by its role's
-//     placement; otherwise the upgrade waits "waiting-for-manager", so a
-//     restart never lands it on a manager without its volumes.
+//  2. Its manager must still be configured, listed by its role's placement,
+//     and have the docker its kit asks for; otherwise the upgrade waits
+//     "waiting-for-manager", so a restart never lands it on a manager
+//     without its volumes.
 //  3. Prepare on that manager, as advanceUpgrade does.
 //  4. Wait until it is idle (UpgradeBusy) unless forced.
 //  5. Restart through recovery (restartInPlace): its studio is torn down and
 //     the reconcile loop re-raises it under the same id on the same manager,
 //     keeping its instance, volumes, ticket and record. The restart checks
 //     the placement again: one that would move the session off its state
-//     (its placement changed since step 2, or its manager lacks the docker
-//     its kit asks for) is skipped, "waiting-for-manager", and retried next
-//     pass. A failed teardown stays "teardown-failed", retried next pass; a
+//     (its placement changed since step 2) is skipped, "waiting-for-manager",
+//     and retried next pass. Its recovery is in place (Recovery.InPlace): a
+//     change before the re-raise holds it on its manager rather than move it. A failed teardown stays "teardown-failed", retried next pass; a
 //     failed re-raise is recovery's.
 func (s *Supervisor) advanceSessionUpgrade(ctx context.Context, id string, u pendingUpgrade, inst Instance) {
 	if inst.Phase == PhaseGone || inst.Phase == PhaseTerminating || !recoverable(inst) {
@@ -489,8 +494,8 @@ func (s *Supervisor) advanceSessionUpgrade(ctx context.Context, id string, u pen
 		s.setUpgrade(id, UpgradeWaitingManager, manager+" is not configured")
 		return
 	}
-	if s.unplaced(inst) {
-		s.setUpgrade(id, UpgradeWaitingManager, manager+" is not in role "+inst.Role+"'s placement")
+	if why := s.moveReason(inst); why != "" {
+		s.setUpgrade(id, UpgradeWaitingManager, why)
 		return
 	}
 	cur, ok := s.imageReady(ctx, id, u, inst.Project, inst.Role, manager)
@@ -505,8 +510,9 @@ func (s *Supervisor) advanceSessionUpgrade(ctx context.Context, id string, u pen
 	if err := s.restartInPlace(ctx, id); errors.As(err, &moved) {
 		// Its placement changed since the check above: skip it rather than
 		// move it off its state.
-		s.logWarn("upgrade restart skipped: the session would move off its state; retrying next pass", "id", id, "why", moved.why)
-		s.setUpgrade(id, UpgradeWaitingManager, moved.why)
+		if s.setUpgrade(id, UpgradeWaitingManager, moved.why) {
+			s.logWarn("upgrade restart skipped: the session would move off its state; retrying next pass", "id", id, "why", moved.why)
+		}
 		return
 	} else if err != nil {
 		s.logWarn("upgrade restart failed; retrying next pass", "id", id, "err", err.Error())

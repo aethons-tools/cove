@@ -15,13 +15,14 @@ const STATE_COLOR: Record<string, string | undefined> = { wait: "yellow.8", dim:
 
 // confirmText is the question an ending (or forgetting) action asks first,
 // as the old header's hx-confirm did; null = run at once. A Restart that
-// moves the session to another manager says it drops its stored state.
-function confirmText(a: Action, h: SessionHead): string | null {
+// moves the session to another manager says it drops its stored state
+// (move: the head's warning, or the server's when the head was stale).
+function confirmText(a: Action, h: SessionHead, move: string): string | null {
   switch (a) {
     case "clear": return "Clear this session's conversation? The agent keeps its files and memory but forgets the conversation.";
     case "release": return "Release this session? It ends now.";
-    case "restart": return h.restartWarning
-      ? `Restart ${h.label}? ${h.restartWarning}`
+    case "restart": return move
+      ? `Restart ${h.label}? ${move}`
       : `Restart ${h.label}? Its studio restarts; the session and its work are kept.`;
     case "end": return `End ${h.label}? It ends now, for good.`;
     case "upgrade": return `Upgrade ${h.label} to the current image?`;
@@ -33,20 +34,34 @@ const actionLabel = (a: Action) => a[0]!.toUpperCase() + a.slice(1);
 // SessionHeader is a session's header: who it is, what it's doing, what it
 // costs, its pane's tabs (when onTab is given), and its actions; linked makes
 // the name a link to the session view, and a ticket opens its unit of work's
-// page. The server re-checks every action; a refusal shows its message.
+// page. The server re-checks every action; a refusal shows its message. A
+// Restart says it accepts a move it warned of; one the server finds would
+// move, unwarned (a stale head), asks again with the server's warning.
 export function SessionHeader({ head: h, tab, onTab, linked }: { head: SessionHead; tab?: PaneTab | null; onTab?: (t: PaneTab) => void; linked?: boolean }) {
   const client = useQueryClient();
   const [asking, setAsking] = useState<Action | null>(null);
-  const run = useMutation<SessionActionResult | undefined, ApiError, Action>({
-    mutationFn: (a) => apiPost<SessionActionResult | undefined>(`sessions/${encodeURIComponent(h.id)}/${a}`, {}),
+  const [moveWarning, setMoveWarning] = useState<string | null>(null);
+  const move = moveWarning ?? h.restartWarning;
+  // move: a Restart accepting the move it warned of.
+  const run = useMutation<SessionActionResult | undefined, ApiError, { a: Action; move?: boolean }>({
+    mutationFn: ({ a, move }) => apiPost<SessionActionResult | undefined>(`sessions/${encodeURIComponent(h.id)}/${a}`, move ? { move } : {}),
     onSuccess: (res) => {
       if (res?.warning) notifications.show({ color: "yellow", message: res.warning });
       // An ended session's head now 404s: the view drops it.
       for (const key of ["session", "rail", "conversation", "presence"]) void client.invalidateQueries({ queryKey: [key] });
     },
-    onError: (e) => notifications.show({ color: "red", message: e.message }),
+    onError: (e, { a }) => {
+      if (a === "restart" && e.code === "would_move") {
+        setMoveWarning(e.message);
+        setAsking("restart");
+        void client.invalidateQueries({ queryKey: ["session"] });
+        return;
+      }
+      notifications.show({ color: "red", message: e.message });
+    },
   });
-  const press = (a: Action) => (confirmText(a, h) ? setAsking(a) : run.mutate(a));
+  const press = (a: Action) => (confirmText(a, h, move) ? setAsking(a) : run.mutate({ a }));
+  const close = () => { setAsking(null); setMoveWarning(null); };
   const tabs = PANE_TABS;
   const menu = h.ops || h.canRelease || h.canRestart || h.canEnd || h.canUpgrade;
   // A stale image highlights Upgrade, and dots the ⋯ menu that holds it.
@@ -89,7 +104,7 @@ export function SessionHeader({ head: h, tab, onTab, linked }: { head: SessionHe
         {h.ssh && <Button component="a" href={vscodiumLink(h.id)} size="compact-xs" variant="default"
           title="Open this session's studio in VSCodium (needs the Jam extension)">Open in VSCodium</Button>}
         {h.ops && <Button size="compact-xs" variant="default" title="Stop the agent's current turn" disabled={!h.canInterrupt}
-          loading={run.isPending && run.variables === "interrupt"} onClick={() => press("interrupt")}>Interrupt</Button>}
+          loading={run.isPending && run.variables?.a === "interrupt"} onClick={() => press("interrupt")}>Interrupt</Button>}
         {menu && (
           <Indicator disabled={!stale} color="yellow" size={8} offset={4}>
             <Menu position="bottom-end">
@@ -108,14 +123,14 @@ export function SessionHeader({ head: h, tab, onTab, linked }: { head: SessionHe
           </Indicator>
         )}
       </Group>
-      <Modal opened={asking !== null} onClose={() => setAsking(null)} title="Confirm" size="sm">
+      <Modal opened={asking !== null} onClose={close} title="Confirm" size="sm">
         {asking && (
           <Stack>
-            <Text size="sm">{confirmText(asking, h)}</Text>
+            <Text size="sm">{confirmText(asking, h, move)}</Text>
             <Group justify="flex-end">
-              <Button variant="default" onClick={() => setAsking(null)}>Cancel</Button>
+              <Button variant="default" onClick={close}>Cancel</Button>
               <Button color={asking === "release" || asking === "restart" || asking === "end" ? "red" : undefined}
-                onClick={() => { run.mutate(asking); setAsking(null); }}>{actionLabel(asking)}</Button>
+                onClick={() => { run.mutate({ a: asking, move: asking === "restart" && !!move }); close(); }}>{actionLabel(asking)}</Button>
             </Group>
           </Stack>
         )}

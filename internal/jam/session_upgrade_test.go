@@ -362,3 +362,72 @@ func TestRestartInPlaceRefusesAMove(t *testing.T) {
 		t.Fatalf("operator's restart: phase %s, want recovering", got.Phase)
 	}
 }
+
+// An upgrade's restart holds the session on its manager until it is
+// re-raised: a role that drops the manager after the restart, before the
+// reconcile pass, leaves it recovering there (no attempt used) rather than
+// moved with empty state; listed again, it is re-raised there. An operator's
+// Restart of the held session still moves it.
+func TestSessionUpgradeHoldsItsManagerUntilReraised(t *testing.T) {
+	for _, operator := range []bool{false, true} {
+		t.Run(map[bool]string{false: "relisted", true: "operator"}[operator], func(t *testing.T) {
+			sup, store, p, id := sessionUpgradeKit(t, "")
+			clk := time.Unix(1000, 0).UTC()
+			sup.now = func() time.Time { return clk }
+			ctx := context.Background()
+			_ = sup.QueueUpgrade(id, false)
+			sup.AdvanceUpgrades(ctx) // prepares
+			sup.AdvanceUpgrades(ctx) // restarts
+			setPlacement(t, store, "default", "dev", PlacementPolicy{Managers: []string{"m0"}})
+			if err := sup.Reconcile(ctx); err != nil {
+				t.Fatal(err)
+			}
+			got, _ := store.GetInstance(id)
+			if got.Phase != PhaseRecovering || got.Manager != "m1" || got.Recovery == nil || !got.Recovery.InPlace || got.Recovery.Attempts != 0 {
+				t.Fatalf("placement dropped m1: %+v recovery %+v; want held recovering on m1", got, got.Recovery)
+			}
+			if len(p.by["m0"].raised) != 0 {
+				t.Fatalf("raised on m0: %v", p.by["m0"].raised)
+			}
+			if operator {
+				if err := sup.Restart(ctx, id); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				setPlacement(t, store, "default", "dev", PlacementPolicy{Managers: []string{"m0", "m1"}})
+				clk = clk.Add(RecoveryBackoffInitial)
+			}
+			if err := sup.Reconcile(ctx); err != nil {
+				t.Fatal(err)
+			}
+			want := map[bool]string{false: "m1", true: "m0"}[operator]
+			if got, _ := store.GetInstance(id); got.Phase != PhaseLive || got.Manager != want {
+				t.Fatalf("re-raised = phase %s manager %s; want live on %s", got.Phase, got.Manager, want)
+			}
+		})
+	}
+}
+
+// A session whose kit now asks for docker its manager lacks waits
+// waiting-for-manager before its image is prepared, and the pass logs no
+// skip: the restart it would need moves it.
+func TestSessionUpgradeWaitsForDockerBeforePreparing(t *testing.T) {
+	sup, store, p, id := sessionUpgradeKit(t, "")
+	var logs strings.Builder
+	sup.log = slog.New(slog.NewTextHandler(&logs, nil))
+	if _, err := EnsureStudioKit(store, "web", studio.StudioKit{Kind: studio.Kind, Egress: []string{"github.com"}, Docker: true}); err != nil {
+		t.Fatal(err)
+	}
+	_ = sup.QueueUpgrade(id, false)
+	sup.AdvanceUpgrades(context.Background())
+	sup.AdvanceUpgrades(context.Background())
+	if st := sup.UpgradeState(id); st != UpgradeWaitingManager+": m1 has no docker, which its kit asks for" {
+		t.Fatalf("state=%q", st)
+	}
+	if p.by["m1"].prepareCalls != 0 || len(p.tornDown) != 0 {
+		t.Fatalf("prepares=%d torn=%v; want neither", p.by["m1"].prepareCalls, p.tornDown)
+	}
+	if strings.Contains(logs.String(), "upgrade restart skipped") {
+		t.Fatalf("logged a skip:\n%s", logs.String())
+	}
+}
