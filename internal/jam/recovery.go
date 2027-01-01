@@ -136,8 +136,14 @@ func (s *Supervisor) recoverDue(ctx context.Context, inst Instance, now time.Tim
 		return
 	}
 	if !s.recoverableHere(inst) || now.Sub(rec.Since) >= RecoveryMaxAge {
-		// Its manager went away (its state with it), or it has waited too long.
-		s.giveUpRecovery(ctx, inst)
+		// Its manager went away (its state with it), or it has waited too
+		// long. A held one is ended too, not moved: an upgrade never moves a
+		// session off its state, and its ticket, marked blocked, says why.
+		why := "re-raise gave up"
+		if rec.Held != "" {
+			why = "held on its manager past the recovery age limit rather than moved: " + rec.Held
+		}
+		s.giveUpRecovery(ctx, inst, why)
 		return
 	}
 	err := s.reraise(ctx, inst)
@@ -147,13 +153,24 @@ func (s *Supervisor) recoverDue(ctx context.Context, inst Instance, now time.Tim
 	case errors.As(err, new(wouldMoveError)), transientRaiseErr(err):
 		// Waiting on infrastructure (a kit still building, no manager
 		// available), or for an in-place re-raise's manager to be placed
-		// again, uses up no attempt: only the age limit ends it.
-		if s.log != nil {
-			s.log.Info("recovery: re-raise deferred", "id", inst.ActorID, "err", err.Error())
+		// again, uses up no attempt: only the age limit ends it. It is logged
+		// when its reason changes, not every pass.
+		var held string
+		if wm := (wouldMoveError{}); errors.As(err, &wm) {
+			held = wm.why
+		}
+		if s.log != nil && err.Error() != rec.Deferred {
+			if held != "" {
+				s.log.Warn("recovery: held on its manager rather than moved; an operator's Restart moves it",
+					"id", inst.ActorID, "manager", inst.Manager, "why", held)
+			} else {
+				s.log.Info("recovery: re-raise deferred", "id", inst.ActorID, "err", err.Error())
+			}
 		}
 		s.patchInstance(inst.ActorID, func(i *Instance) {
 			if i.Recovery != nil {
 				i.Recovery.Next = now.Add(RecoveryBackoffInitial)
+				i.Recovery.Held, i.Recovery.Deferred = held, err.Error()
 			}
 		})
 		return
@@ -163,7 +180,7 @@ func (s *Supervisor) recoverDue(ctx context.Context, inst Instance, now time.Tim
 		s.log.Warn("recovery: re-raise failed", "id", inst.ActorID, "attempt", attempts, "err", err.Error())
 	}
 	if attempts >= RecoveryMaxAttempts {
-		s.giveUpRecovery(ctx, inst)
+		s.giveUpRecovery(ctx, inst, "re-raise gave up")
 		return
 	}
 	s.patchInstance(inst.ActorID, func(i *Instance) {
@@ -217,15 +234,15 @@ func (s *Supervisor) reraise(ctx context.Context, inst Instance) error {
 }
 
 // giveUpRecovery ends a session whose re-raises keep failing: a final
-// teardown, its unfinished ticket marked blocked, its slot released.
-func (s *Supervisor) giveUpRecovery(ctx context.Context, inst Instance) {
-	s.blockUnfinished(ctx, inst, "re-raise gave up")
+// teardown, its unfinished ticket marked blocked (why), its slot released.
+func (s *Supervisor) giveUpRecovery(ctx context.Context, inst Instance, why string) {
+	s.blockUnfinished(ctx, inst, why)
 	s.patchInstance(inst.ActorID, func(i *Instance) { i.Phase = PhaseTerminating })
 	if err := s.Teardown(ctx, inst.ActorID); err != nil && s.log != nil {
 		s.log.Warn("recovery: teardown after giving up failed", "id", inst.ActorID, "err", err.Error())
 	}
 	if s.log != nil {
-		s.log.Warn("recovery: gave up re-raising the session; ended it", "id", inst.ActorID)
+		s.log.Warn("recovery: gave up re-raising the session; ended it", "id", inst.ActorID, "why", why)
 	}
 }
 

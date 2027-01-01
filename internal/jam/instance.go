@@ -119,6 +119,12 @@ type Recovery struct {
 	// InPlace: an upgrade's restart, re-raised only on its own manager; one
 	// that would move waits (wouldMoveError) rather than drop its state.
 	InPlace bool `json:"inPlace,omitempty"`
+	// Held is why an in-place recovery waits rather than move (wouldMoveError's
+	// reason, "m1 is not in role dev's placement"), shown on its card and in
+	// attention; "" when it isn't held. Deferred is why its last re-raise was
+	// put off (held, or waiting on infrastructure), logged only when it changes.
+	Held     string `json:"held,omitempty"`
+	Deferred string `json:"deferred,omitempty"`
 }
 
 // InstanceCounter counts live instances in a Store — the slice-1 capacity signal

@@ -386,6 +386,9 @@ func TestSessionUpgradeHoldsItsManagerUntilReraised(t *testing.T) {
 			if got.Phase != PhaseRecovering || got.Manager != "m1" || got.Recovery == nil || !got.Recovery.InPlace || got.Recovery.Attempts != 0 {
 				t.Fatalf("placement dropped m1: %+v recovery %+v; want held recovering on m1", got, got.Recovery)
 			}
+			if want := "m1 is not in role dev's placement"; got.Recovery.Held != want {
+				t.Fatalf("Held = %q; want %q", got.Recovery.Held, want)
+			}
 			if len(p.by["m0"].raised) != 0 {
 				t.Fatalf("raised on m0: %v", p.by["m0"].raised)
 			}
@@ -405,6 +408,48 @@ func TestSessionUpgradeHoldsItsManagerUntilReraised(t *testing.T) {
 				t.Fatalf("re-raised = phase %s manager %s; want live on %s", got.Phase, got.Manager, want)
 			}
 		})
+	}
+}
+
+// A held in-place recovery is logged once, not every pass, and ends at the
+// recovery age limit rather than move: its ticket, marked blocked, says it
+// was held and why.
+func TestSessionUpgradeHeldRecoveryEndsAtTheAgeLimit(t *testing.T) {
+	sup, store, p, id := sessionUpgradeKit(t, "")
+	var logs strings.Builder
+	sup.log = slog.New(slog.NewTextHandler(&logs, nil))
+	tb := &fakeTicketBlocker{}
+	sup.SetTicketBlocker(tb)
+	sup.patchInstance(id, func(i *Instance) { i.Unit = "AET-1" })
+	clk := time.Unix(1000, 0).UTC()
+	sup.now = func() time.Time { return clk }
+	ctx := context.Background()
+	_ = sup.QueueUpgrade(id, false)
+	sup.AdvanceUpgrades(ctx) // prepares
+	sup.AdvanceUpgrades(ctx) // restarts
+	setPlacement(t, store, "default", "dev", PlacementPolicy{Managers: []string{"m0"}})
+	for range 3 {
+		if err := sup.Reconcile(ctx); err != nil {
+			t.Fatal(err)
+		}
+		clk = clk.Add(RecoveryBackoffInitial)
+	}
+	if n := strings.Count(logs.String(), "recovery: held on its manager"); n != 1 {
+		t.Fatalf("logged the hold %d times; want once:\n%s", n, logs.String())
+	}
+	clk = clk.Add(RecoveryMaxAge)
+	if err := sup.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := store.GetInstance(id); ok && got.Phase != PhaseGone {
+		t.Fatalf("past the age limit: phase %s manager %s; want ended", got.Phase, got.Manager)
+	}
+	if len(p.by["m0"].raised) != 0 {
+		t.Fatalf("raised on m0: %v", p.by["m0"].raised)
+	}
+	want := "AET-1:held on its manager past the recovery age limit rather than moved: m1 is not in role dev's placement"
+	if len(tb.calls) != 1 || tb.calls[0] != want {
+		t.Fatalf("ticket blocked %q; want [%q]", tb.calls, want)
 	}
 }
 

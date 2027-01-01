@@ -481,8 +481,10 @@ func (s *Supervisor) imageReady(ctx context.Context, id string, u pendingUpgrade
 //     the placement again: one that would move the session off its state
 //     (its placement changed since step 2) is skipped, "waiting-for-manager",
 //     and retried next pass. Its recovery is in place (Recovery.InPlace): a
-//     change before the re-raise holds it on its manager rather than move it. A failed teardown stays "teardown-failed", retried next pass; a
-//     failed re-raise is recovery's.
+//     change before the re-raise holds it on its manager rather than move it
+//     (Recovery.Held), until the recovery age limit ends it. A failed
+//     teardown stays "teardown-failed", retried next pass; a failed re-raise
+//     is recovery's.
 func (s *Supervisor) advanceSessionUpgrade(ctx context.Context, id string, u pendingUpgrade, inst Instance) {
 	if inst.Phase == PhaseGone || inst.Phase == PhaseTerminating || !recoverable(inst) {
 		s.DropUpgrade(id)
