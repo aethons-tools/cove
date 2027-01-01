@@ -52,44 +52,34 @@ func (h *handler) apiStatus(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusNotFound, "not_found", "no such project")
 		return
 	}
-	board, ownTeam, err := h.d.Status.Board(r.Context(), string(proj.ID))
+	now := time.Now()
+	var m *status.Map
+	var pages map[string]StatusPage
+	var snap *jam.TreeSnap
+	b, err := h.readBoard(r.Context(), proj, now.Add(-doneWindow), now, func() (map[string]books.Request, error) {
+		var reqs map[string]books.Request
+		var err error
+		m, reqs, pages, snap, err = h.statusBooks(r.Context(), proj)
+		return reqs, err
+	})
+	var berr booksError
 	switch {
 	case errors.Is(err, ErrNoBoard):
 		writeAPIError(w, http.StatusNotFound, "not_found", "the project has no board")
 		return
+	case errors.As(err, &berr):
+		h.lg.Error("status view: books store failed", "project", name, "err", berr.error)
+		writeAPIError(w, http.StatusInternalServerError, "internal", "books unavailable")
+		return
 	case err != nil:
 		h.statusFailed(w, name, "tracker", err)
-		return
-	}
-	now := time.Now()
-	issues, err := board.ListBoard(r.Context(), now.Add(-doneWindow))
-	if err != nil {
-		h.statusFailed(w, name, "tracker", err)
-		return
-	}
-	m, reqs, pages, snap, err := h.statusBooks(r.Context(), proj)
-	if err != nil {
-		h.lg.Error("status view: books store failed", "project", name, "err", err)
-		writeAPIError(w, http.StatusInternalServerError, "internal", "books unavailable")
-		return
-	}
-	parents, err := h.parentRequests(r.Context(), proj, issues)
-	if err != nil {
-		h.lg.Error("status view: books store failed", "project", name, "err", err)
-		writeAPIError(w, http.StatusInternalServerError, "internal", "books unavailable")
-		return
-	}
-	held, err := h.heldBySpecs(r.Context(), proj, issues, now)
-	if err != nil {
-		h.lg.Error("status view: books store failed", "project", name, "err", err)
-		writeAPIError(w, http.StatusInternalServerError, "internal", "books unavailable")
 		return
 	}
 	member := func(project string) bool {
 		other, ok := h.d.Store.GetProject(project)
 		return ok && slices.Contains(p.Projects, other.Name)
 	}
-	v := statusView(proj, m, pageDistricts(m, snap), reqs, parents, held, pages, treeChanges(snap, issues, now), issues, ownTeam, member, now)
+	v := statusView(proj, m, pageDistricts(m, snap), b.reqs, b.parents, b.held, pages, treeChanges(snap, b.issues, now), b.issues, b.ownTeam, member, now)
 	agents := h.statusAgents(r, p, proj.Name)
 	v.CanEditMap = slices.Contains(proj.Books.Approvers, p.UserID)
 	v.Agents = make([]string, len(agents))
@@ -341,42 +331,77 @@ type ticketPlace struct {
 	waitsOn []string
 }
 
-// boardStatuses is, by ticket identifier, where the status view puts each
-// ticket of proj's board, listed with those done since doneSince, and what
-// it waits on: classified as statusView classifies it, with proj's
-// requests, its tickets' parents' requests, and the specs that hold them.
-// A project with no board is ErrNoBoard.
-func (h *handler) boardStatuses(ctx context.Context, proj jam.Project, doneSince, now time.Time) (map[string]ticketPlace, error) {
-	board, _, err := h.d.Status.Board(ctx, string(proj.ID))
+// statusBoard is what the status view classifies a project's board with:
+// its tickets, its own team (StatusSource), its requests by request id, its
+// tickets' parents' requests (parentRequests), the specs that hold them
+// (heldBySpecs), and its tickets by identifier.
+type statusBoard struct {
+	issues        []status.BoardIssue
+	ownTeam       string
+	reqs, parents map[string]books.Request
+	held          map[string]bool
+	byID          map[string]status.BoardIssue
+}
+
+// request is i's request as status.Classify takes it (ticketRequest).
+func (b statusBoard) request(proj jam.Project, i status.BoardIssue) *status.Request {
+	return ticketRequest(proj, i, b.reqs, b.parents, b.held, b.byID)
+}
+
+// booksError is a failure of Jam's books store, as against the tracker's.
+type booksError struct{ error }
+
+func (e booksError) Unwrap() error { return e.error }
+
+// readBoard reads proj's board, listed with the tickets done since
+// doneSince, and what the status view classifies it with: its requests as
+// readReqs reads them, its tickets' parents' requests and the specs that
+// hold them. A project with no board is ErrNoBoard; a books store failure
+// is a booksError, any other the tracker's.
+func (h *handler) readBoard(ctx context.Context, proj jam.Project, doneSince, now time.Time,
+	readReqs func() (map[string]books.Request, error)) (statusBoard, error) {
+	board, ownTeam, err := h.d.Status.Board(ctx, string(proj.ID))
 	if err != nil {
-		return nil, err
+		return statusBoard{}, err
 	}
 	issues, err := board.ListBoard(ctx, doneSince)
 	if err != nil {
-		return nil, err
+		return statusBoard{}, err
 	}
-	reqs, err := h.statusRequests(ctx, proj)
-	if err != nil {
-		return nil, err
+	b := statusBoard{issues: issues, ownTeam: ownTeam, byID: make(map[string]status.BoardIssue, len(issues))}
+	if b.reqs, err = readReqs(); err != nil {
+		return statusBoard{}, booksError{err}
 	}
-	parents, err := h.parentRequests(ctx, proj, issues)
-	if err != nil {
-		return nil, err
+	if b.parents, err = h.parentRequests(ctx, proj, issues); err != nil {
+		return statusBoard{}, booksError{err}
 	}
-	held, err := h.heldBySpecs(ctx, proj, issues, now)
-	if err != nil {
-		return nil, err
+	if b.held, err = h.heldBySpecs(ctx, proj, issues, now); err != nil {
+		return statusBoard{}, booksError{err}
 	}
-	byID := make(map[string]status.BoardIssue, len(issues))
 	for _, i := range issues {
-		byID[i.Identifier] = i
+		b.byID[i.Identifier] = i
 	}
-	out := make(map[string]ticketPlace, len(issues))
-	for _, i := range issues {
+	return b, nil
+}
+
+// boardStatuses is, by ticket identifier, where the status view puts each
+// ticket of proj's board, listed with those done since doneSince, and what
+// it waits on: classified as statusView classifies it, with proj's
+// requests, its tickets' parents' requests, and the specs that hold them
+// (readBoard). A project with no board is ErrNoBoard.
+func (h *handler) boardStatuses(ctx context.Context, proj jam.Project, doneSince, now time.Time) (map[string]ticketPlace, error) {
+	b, err := h.readBoard(ctx, proj, doneSince, now, func() (map[string]books.Request, error) {
+		return h.statusRequests(ctx, proj)
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]ticketPlace, len(b.issues))
+	for _, i := range b.issues {
 		if i.Role == status.RoleCanceled {
 			continue
 		}
-		req := ticketRequest(proj, i, reqs, parents, held, byID)
+		req := b.request(proj, i)
 		out[i.Identifier] = ticketPlace{status: string(status.Classify(i, req)), waitsOn: status.WaitsOn(i, req)}
 	}
 	return out, nil
