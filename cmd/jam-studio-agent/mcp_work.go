@@ -36,7 +36,7 @@ type itemEditFields struct {
 	Title          *string   `json:"title,omitempty" jsonschema:"the new title"`
 	Body           *string   `json:"body,omitempty" jsonschema:"the new body, Markdown"`
 	Parent         *string   `json:"parent,omitempty" jsonschema:"the new parent, by key or wrk_ id; empty for none"`
-	Blockers       *[]string `json:"blockers,omitempty" jsonschema:"the whole list of blockers, by key or wrk_ id"`
+	Blockers       *[]string `json:"blockers,omitempty" jsonschema:"the whole list of blockers, by key or wrk_ id; it keeps the blockers in projects you can't see"`
 	AddBlockers    []string  `json:"add_blockers,omitempty" jsonschema:"blockers to add"`
 	RemoveBlockers []string  `json:"remove_blockers,omitempty" jsonschema:"blockers to remove"`
 	Priority       *int      `json:"priority,omitempty" jsonschema:"1 (urgent) to 4 (low), or 0 for none"`
@@ -120,7 +120,7 @@ func addWorkTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "item_edit",
-		Description: "Edit a unit of your project: one edit with the fields given that differ from the unit's (title, body, parent, blockers, priority, labels, pages, owner, lane; not its status: item_move). blockers, labels, and pages are whole lists; add_ and remove_ lists change them in place. With id, a retry appends nothing more. With seq, the unit's seq you read, Jam edits only while the unit is still at it, else refuses (409); without seq, Jam reads the unit again when another write lands first, and still refuses (409) after 5 tries. Refused (422) with the rule it breaks. Answers the unit.",
+		Description: "Edit a unit of your project: one edit with the fields given that differ from the unit's (title, body, parent, blockers, priority, labels, pages, owner, lane; not its status: item_move). blockers, labels, and pages are whole lists (a whole blockers list keeps the blockers in projects you can't see); add_ and remove_ lists change them in place. With id, a retry appends nothing more. With seq, the unit's seq you read, Jam edits only while the unit is still at it, else refuses (409); without seq, Jam reads the unit again when another write lands first, and still refuses (409) after 5 tries. Refused (422) with the rule it breaks. Answers the unit.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in itemEditIn) (*mcp.CallToolResult, any, error) {
 		if cfgErr != nil {
 			return nil, nil, cfgErr

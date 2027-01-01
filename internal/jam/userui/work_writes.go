@@ -351,6 +351,13 @@ func (h *handler) editOf(c workCaller, u jam.UnitState, f WorkEditFields) (jam.U
 			if err != nil {
 				return d, err
 			}
+			// The whole list keeps the blockers in projects c can't see,
+			// as remove_blockers can't name them; a dangling id goes.
+			kept := slices.DeleteFunc(slices.Clone(u.Blockers), func(id ident.ID) bool {
+				b, ok := h.d.Units.Unit(id)
+				return !ok || b.Project == "" || c.sees(b.Project)
+			})
+			ids = append(kept, ids...)
 			whole = &ids
 		}
 		add, err := h.unitIDs(c, "blocker", f.AddBlockers)

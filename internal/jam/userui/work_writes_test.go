@@ -239,6 +239,35 @@ func TestWorkEdit(t *testing.T) {
 	}
 }
 
+// item_edit's whole blockers list keeps the blockers the caller can't see,
+// as remove_blockers can't name them; a caller who sees them replaces them.
+func TestWorkEditKeepsUnseenBlockers(t *testing.T) {
+	e := newWritesEnv(t)
+	both := e.p
+	both.Projects = []string{"proj", "other"}
+	e.create(t, `{"title":"First"}`)
+	decodeAs[WorkUnit](t, e.do(both, "POST", "/app/user/api/projects/proj/work", `{"title":"Second","blockers":["OTH-1","PRJ-1"]}`))
+	blockers := func() []ident.ID {
+		u, _ := e.units.UnitByKey(e.projects(), "PRJ-2")
+		return u.Blockers
+	}
+	p1, _ := e.units.UnitByKey(e.projects(), "PRJ-1")
+	// alice can't see OTH-1: replacing the list keeps it.
+	decodeAs[WorkUnit](t, e.do(e.p, "PATCH", "/app/user/api/work/PRJ-2", `{"fields":{"blockers":[]}}`))
+	if got, want := blockers(), []ident.ID{e.oth1.ID}; !reflect.DeepEqual(got, want) {
+		t.Errorf("after alice's [] blockers = %v, want %v", got, want)
+	}
+	decodeAs[WorkUnit](t, e.do(e.p, "PATCH", "/app/user/api/work/PRJ-2", `{"fields":{"blockers":["PRJ-1"]}}`))
+	if got, want := blockers(), []ident.ID{e.oth1.ID, p1.ID}; !reflect.DeepEqual(got, want) {
+		t.Errorf("after alice's [PRJ-1] blockers = %v, want %v", got, want)
+	}
+	// A member of both projects replaces it.
+	decodeAs[WorkUnit](t, e.do(both, "PATCH", "/app/user/api/work/PRJ-2", `{"fields":{"blockers":[]}}`))
+	if got := blockers(); len(got) != 0 {
+		t.Errorf("after both's [] blockers = %v, want none", got)
+	}
+}
+
 // A tracker-backed unit is edited and moved in its tracker, not in Jam.
 func TestWorkEditTrackerUnit(t *testing.T) {
 	e := newWritesEnv(t)

@@ -248,7 +248,8 @@ type WorkEdit struct {
 
 // WorkEditFields are the fields an edit sets; an absent one stays as it is.
 // Blockers, labels and pages are whole lists; the add_ and remove_ lists
-// change them in place. An empty parent, owner or lane is none.
+// change them in place. A whole blockers list keeps the blockers in
+// projects the caller doesn't see. An empty parent, owner or lane is none.
 type WorkEditFields struct {
 	Title          *string   `json:"title,omitempty"`
 	Body           *string   `json:"body,omitempty"`
