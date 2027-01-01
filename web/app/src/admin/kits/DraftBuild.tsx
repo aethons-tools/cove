@@ -34,7 +34,7 @@ export function DraftBuild({ kit, d, guard }: { kit: string; d: DraftView; guard
   const acted = useRef(false);
   const show = (v: DraftBuildView) => {
     setB(v);
-    setLog(v.log);
+    setLog((v.log_skipped ? "…\n" : "") + v.log);
     end.current = v.log_end;
   };
 

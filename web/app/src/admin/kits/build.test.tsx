@@ -115,6 +115,14 @@ describe("the Build card", () => {
     expect(within(c).getByLabelText("Build log")).toHaveTextContent("#1 go");
   });
 
+  it("marks a log it opens on with its start skipped", async () => {
+    base(page(), () => draftBuild({ id: "kdb_1", state: "failed", tree: "t1", error: "step 9 exited 1", current: true, log: "#9 tail\n", log_from: 4096, log_end: 4104, log_skipped: true }));
+    renderAdmin(adminBoot, at);
+    const c = await card();
+    expect(await within(c).findByText("failed: step 9 exited 1")).toBeInTheDocument();
+    expect(within(c).getByLabelText("Build log").textContent).toBe("…\n#9 tail\n");
+  });
+
   it("cancels a running build", async () => {
     let cancelled = false;
     base(page(), () => cancelled
