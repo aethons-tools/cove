@@ -225,7 +225,7 @@ function movePeek(api: DockviewApi, dx: number) {
 export function FlyoutLists({ list, projects, opener, follow = false }: { list: FlyoutList; projects?: string[]; opener: Opener; follow?: boolean }) {
   if (list === "books") return <BooksList projects={projects} opener={opener} />;
   if (list === "work") return <WorkList projects={projects} opener={opener} />;
-  if (follow) return <Rail />;
+  if (follow) return <Rail drawer />;
   return <ConversationsList opener={opener} />;
 }
 

@@ -21,12 +21,12 @@ import { hasSession, linkProps, type RailOpen } from "./open";
 // the stage's flyout (dock/Flyout.tsx), open peeks and its twice opens a
 // tab, and it marks none. It keeps neither the app badge nor the chimes:
 // each shell's RailSignals does, the rail being in the flyout or the
-// drawer.
-export function Rail({ open }: { open?: RailOpen } = {}) {
+// drawer. With drawer, it is the drawer's rail (useRail's drawer).
+export function Rail({ open, drawer = false }: { open?: RailOpen; drawer?: boolean } = {}) {
   const params = useParams();
   const channel = open ? undefined : params.channel;
   const session = open ? undefined : params.session;
-  const { data, error, isPending } = useRail(channel);
+  const { data, error, isPending } = useRail(channel, { drawer });
   const { data: scope, isLoading: scopeLoading } = useScope();
   const here = useLocation();
   const [picking, picker] = useDisclosure(false);
