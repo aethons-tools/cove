@@ -451,8 +451,9 @@ func TestPages(t *testing.T) {
 }
 
 // testCatalog is a book site's catalog.json: architecture has a page in
-// three versions, one moved to Markdown, one only in prereleases, and one
-// that jam has too.
+// three versions, one moved to Markdown, one only in prereleases, one only
+// in a prerelease and a version its book doesn't list, and one that jam has
+// too.
 const testCatalog = `{"books": [
 	{"name": "architecture", "title": "Architecture", "versions": [
 		{"name": "released", "prerelease": false}, {"name": "next", "prerelease": true}, {"name": "goal", "prerelease": true}]},
@@ -463,6 +464,8 @@ const testCatalog = `{"books": [
 	{"book": "architecture", "version": "released", "path": "usage/jam/wake-on.adoc", "title": "Waking a session", "url": "/architecture/released/usage/jam/wake-on.html"},
 	{"book": "architecture", "version": "goal", "path": "usage/new.md", "title": "New", "url": "/architecture/goal/usage/new.html"},
 	{"book": "architecture", "version": "next", "path": "usage/new.md", "title": "New", "url": "/architecture/next/usage/new.html"},
+	{"book": "architecture", "version": "old", "path": "usage/draft.md", "title": "Draft", "url": "/architecture/old/usage/draft.html"},
+	{"book": "architecture", "version": "next", "path": "usage/draft.md", "title": "Draft", "url": "/architecture/next/usage/draft.html"},
 	{"book": "architecture", "version": "released", "path": "usage/b.md", "title": "B", "url": "/architecture/released/usage/b.html"},
 	{"book": "jam", "version": "released", "path": "usage/b.md", "title": "B", "url": "/jam/released/usage/b.html"}]}`
 
@@ -477,6 +480,7 @@ func TestCatalogPages(t *testing.T) {
 		{"usage/jam/wake-on.adoc", "/architecture/released/usage/jam/wake-on.html"},
 		{"usage/new.md", "/architecture/next/usage/new.html"}, // only in prereleases: the first
 		{"usage/new.adoc", "/architecture/next/usage/new.html"},
+		{"usage/draft.md", "/architecture/next/usage/draft.html"}, // a listed prerelease over a version the book doesn't list
 		{"usage/b.md", ""},        // a path in two books
 		{"usage/none.md", ""},     // in no book
 		{"usage/jam/wake-on", ""}, // neither .md nor .adoc
