@@ -130,3 +130,21 @@ func (s *subagents) apply(l subagentLine) {
 		delete(s.calls, id)
 	}
 }
+
+// SubagentCount counts one actor's subagents from its events in order, as
+// Presence.Subagents does for the status card.
+type SubagentCount struct{ s subagents }
+
+// Observe applies ev, reporting whether the count changed.
+func (c *SubagentCount) Observe(ev Event) bool {
+	l, ok := deriveSubagents(ev)
+	if !ok {
+		return false
+	}
+	before := c.s.count()
+	c.s.apply(l)
+	return c.s.count() != before
+}
+
+// N is how many subagents are running now.
+func (c *SubagentCount) N() int { return c.s.count() }

@@ -113,6 +113,7 @@ func TestAPISessionHiddenIsUniform(t *testing.T) {
 		{"POST", "/frame", `{"name":"ide"}`},
 		{"GET", "/thinking?stream=" + strings.Repeat("a", 32) + "&before=3", ""},
 		{"GET", "/thinking/raw?stream=" + strings.Repeat("a", 32) + "&seq=1", ""},
+		{"GET", "/timeline", ""},
 	} {
 		hidden := sessAPI(t, e, bob, tc.method, personal.ActorID+tc.path, tc.body, false)
 		gone := sessAPI(t, e, bob, tc.method, missing+tc.path, tc.body, false)
