@@ -289,16 +289,19 @@ jobs:
         run: ./scripts/app.sh
 
       # The browser is ubuntu-latest's Google Chrome (chromedp runs it
-      # headless). Each test skips when it finds no browser or no bundle, which
-      # would pass having tested nothing, so any skip fails this step.
+      # headless). Each test skips when it finds no browser or no bundle, and a
+      # package whose tests -run no longer matches prints only a warning: both
+      # would pass having tested nothing, so either fails this step. shell:
+      # bash sets pipefail, so a failing test isn't hidden behind tee.
       - name: test-browser
+        shell: bash
         run: |
           JAM_BROWSER="$(command -v google-chrome)"
           export JAM_BROWSER
           "$JAM_BROWSER" --version
           go test -tags browser ./internal/jam/userui/ ./internal/jam/adminui/ -run Browser -v 2>&1 | tee /tmp/browser.log
-          if grep -- '--- SKIP' /tmp/browser.log; then
-            echo "::error::browser tests skipped"
+          if grep -e '--- SKIP' -e 'no tests to run' /tmp/browser.log; then
+            echo "::error::browser tests skipped or none ran"
             exit 1
           fi
 
