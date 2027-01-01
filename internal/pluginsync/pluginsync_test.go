@@ -2,6 +2,8 @@ package pluginsync
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -281,18 +283,100 @@ func TestSyncImageWithoutPluginsIsNoop(t *testing.T) {
 	}
 }
 
+// An unparseable settings.json fails the sync before anything changes: no
+// plugin tree, registry or stamp is written (COV-792).
 func TestSyncLeavesUnparseableSettings(t *testing.T) {
 	dir := t.TempDir()
 	data := filepath.Join(dir, "agent-data")
 	seed := filepath.Join(dir, "seed")
 	writeImage(t, seed, data, map[string]string{"alpha": "1.0.0"})
 	mustWrite(t, filepath.Join(data, settingsFile), `{not json`)
+	mustWrite(t, filepath.Join(data, "plugins", installedFile), `{"version":2,"plugins":{}}`)
+	before := snapshot(t, data)
+
 	if _, err := Sync(seed, data); err == nil {
 		t.Fatal("want an error for unparseable settings")
 	}
-	if got := read(t, filepath.Join(data, settingsFile)); got != `{not json` {
-		t.Errorf("settings rewritten: %s", got)
+	if after := snapshot(t, data); !reflect.DeepEqual(after, before) {
+		t.Errorf("volume changed:\n%v\nwant\n%v", after, before)
 	}
+}
+
+// A copy that fails partway leaves the volume's old plugin directory whole,
+// writes no stamp, and leaves no temp copy behind; the next start retries
+// (COV-792).
+func TestSyncFailedCopyKeepsOldDirectory(t *testing.T) {
+	dir := t.TempDir()
+	data := filepath.Join(dir, "agent-data")
+	oldSeed := filepath.Join(dir, "old")
+	writeImage(t, oldSeed, data, map[string]string{"alpha": "1.0.0"})
+	firstBoot(t, oldSeed, data)
+
+	newSeed := filepath.Join(dir, "new")
+	writeImage(t, newSeed, data, map[string]string{"alpha": "1.0.0"})
+	mustWrite(t, filepath.Join(newSeed, "plugins", "cache", "mkt", "alpha", "1.0.0", "a.txt"), "new")
+	mustWrite(t, filepath.Join(newSeed, "plugins", "cache", "mkt", "alpha", "1.0.0", "z.txt"), "new")
+	versionDir := filepath.Join(data, "plugins", "cache", "mkt", "alpha", "1.0.0")
+	before := snapshot(t, filepath.Join(data, "plugins"))
+
+	copies := 0
+	copyRegular = func(src, dst string, mode fs.FileMode) error {
+		if filepath.Base(src) == "z.txt" {
+			return errors.New("disk full")
+		}
+		copies++
+		return copyFile(src, dst, mode)
+	}
+	t.Cleanup(func() { copyRegular = copyFile })
+
+	if _, err := Sync(newSeed, data); err == nil {
+		t.Fatal("want the copy's error")
+	}
+	if copies == 0 {
+		t.Fatal("the copy failed before copying anything: not partway")
+	}
+	if after := snapshot(t, filepath.Join(data, "plugins")); !reflect.DeepEqual(after, before) {
+		t.Errorf("plugins changed:\n%v\nwant\n%v", after, before)
+	}
+	if _, err := os.Stat(filepath.Join(versionDir, ".claude-plugin", "plugin.json")); err != nil {
+		t.Errorf("old plugin directory damaged: %v", err)
+	}
+
+	copyRegular = copyFile
+	if changed, err := Sync(newSeed, data); err != nil || !changed {
+		t.Fatalf("retry Sync = %v, %v; want a change", changed, err)
+	}
+	if got := read(t, filepath.Join(versionDir, "z.txt")); got != "new" {
+		t.Errorf("z.txt = %q after retry", got)
+	}
+}
+
+// snapshot maps every path under root to its file content, link target or
+// "dir", so a test can tell whether anything under root changed.
+func snapshot(t *testing.T, root string) map[string]string {
+	t.Helper()
+	m := map[string]string{}
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(root, p)
+		switch {
+		case d.Type()&fs.ModeSymlink != 0:
+			l, err := os.Readlink(p)
+			m[rel] = "-> " + l
+			return err
+		case d.IsDir():
+			m[rel] = "dir"
+		default:
+			m[rel] = read(t, p)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
 }
 
 func mustWrite(t *testing.T, path, s string) {

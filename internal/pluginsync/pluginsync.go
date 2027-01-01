@@ -21,10 +21,11 @@
 //     extraKnownMarketplaces; every other key is kept.
 //
 // It runs as the agent user after the sealed boot, reads only the image, and
-// never touches the network. Every write replaces a path (rename or remove,
-// then create) and never writes through a symlink in the volume. A stamp of
-// the image's registries in the volume makes a start on an unchanged image a
-// no-op.
+// never touches the network. Every write replaces a path by renaming a
+// complete copy over it and never writes through a symlink in the volume. It
+// parses every JSON file before changing anything, so an unparseable one
+// leaves the volume as it was. A stamp of the image's registries, written
+// last, makes a start on an unchanged image a no-op.
 package pluginsync
 
 import (
@@ -80,26 +81,51 @@ func Sync(seed, data string) (bool, error) {
 		return false, nil
 	}
 
+	// Merge every registry and settings.json before changing anything, so an
+	// unparseable file fails the sync with the volume untouched. A plugins dir
+	// that isn't a real directory is replaced below, so its files count as
+	// missing.
+	fromVolume := isRealDir(dataPlugins)
+	writes := []pending{}
+	w, err := merged(filepath.Join(dataPlugins, installedFile), fromVolume, installed, mergeInstalled)
+	if err != nil {
+		return false, err
+	}
+	writes = append(writes, w)
+	if known != nil {
+		w, err := merged(filepath.Join(dataPlugins, knownFile), fromVolume, known, mergeKnown)
+		if err != nil {
+			return false, err
+		}
+		writes = append(writes, w)
+	}
+	if seedSettings != nil {
+		w, err := merged(filepath.Join(data, settingsFile), true, seedSettings, mergeSettings)
+		if err != nil {
+			return false, err
+		}
+		writes = append(writes, w)
+	}
+
 	if err := ensureDir(data, dataPlugins); err != nil {
 		return false, err
 	}
 	if err := syncTrees(seedPlugins, dataPlugins); err != nil {
 		return false, err
 	}
-	if err := mergeFile(filepath.Join(dataPlugins, installedFile), installed, mergeInstalled); err != nil {
-		return false, err
-	}
-	if known != nil {
-		if err := mergeFile(filepath.Join(dataPlugins, knownFile), known, mergeKnown); err != nil {
+	for _, w := range writes {
+		if err := writeReplace(w.path, w.data, w.mode); err != nil {
 			return false, err
 		}
 	}
-	if seedSettings != nil {
-		if err := mergeFile(filepath.Join(data, settingsFile), seedSettings, mergeSettings); err != nil {
-			return false, err
-		}
-	}
+	// The stamp goes last: a sync that failed anywhere runs again next start.
 	return true, writeReplace(filepath.Join(dataPlugins, stampFile), []byte(stamp), 0o644)
+}
+
+// isRealDir reports whether dir is a directory and not a symlink to one.
+func isRealDir(dir string) bool {
+	fi, err := os.Lstat(dir)
+	return err == nil && fi.IsDir()
 }
 
 func readOptional(path string) ([]byte, error) {
@@ -140,10 +166,7 @@ func syncTrees(seedPlugins, dataPlugins string) error {
 		if err := ensureDir(dataPlugins, filepath.Dir(dst)); err != nil {
 			return err
 		}
-		if err := os.RemoveAll(dst); err != nil {
-			return err
-		}
-		if err := copyTree(filepath.Join(seedPlugins, rel), dst); err != nil {
+		if err := replaceTree(filepath.Join(seedPlugins, rel), dst); err != nil {
 			return err
 		}
 	}
@@ -161,11 +184,43 @@ func syncTrees(seedPlugins, dataPlugins string) error {
 		if _, err := os.Lstat(dst); err == nil {
 			continue
 		}
-		if err := copyTree(filepath.Join(seedPlugins, e.Name()), dst); err != nil {
+		if err := replaceTree(filepath.Join(seedPlugins, e.Name()), dst); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// replaceTree puts a copy of src at dst, replacing whatever dst holds, all or
+// nothing: it copies src to a temp sibling of dst, moves any old dst aside,
+// renames the copy into place and only then removes the old one. A copy that
+// fails leaves dst as it was.
+func replaceTree(src, dst string) error {
+	stage, err := os.MkdirTemp(filepath.Dir(dst), "."+filepath.Base(dst)+".tmp*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(stage)
+	staged := filepath.Join(stage, "new")
+	if err := copyTree(src, staged); err != nil {
+		return err
+	}
+	old := filepath.Join(stage, "old")
+	hadOld := true
+	if err := os.Rename(dst, old); errors.Is(err, fs.ErrNotExist) {
+		hadOld = false
+	} else if err != nil {
+		return err
+	}
+	if err := os.Rename(staged, dst); err != nil {
+		if hadOld {
+			if rerr := os.Rename(old, dst); rerr != nil {
+				return errors.Join(err, rerr)
+			}
+		}
+		return err
+	}
+	return nil // the deferred RemoveAll drops the old tree
 }
 
 // ensureDir makes dir (under root, which must exist or be creatable) a real
@@ -226,12 +281,15 @@ func copyTree(src, dst string) error {
 		case d.IsDir():
 			return os.Mkdir(target, info.Mode().Perm()|0o700)
 		case d.Type().IsRegular():
-			return copyFile(p, target, info.Mode().Perm())
+			return copyRegular(p, target, info.Mode().Perm())
 		default:
 			return nil // sockets, devices: not plugin content
 		}
 	})
 }
+
+// copyRegular copies one regular file; tests swap it to fail a copy partway.
+var copyRegular = copyFile
 
 func copyFile(src, dst string, mode fs.FileMode) error {
 	in, err := os.Open(src)
@@ -250,41 +308,48 @@ func copyFile(src, dst string, mode fs.FileMode) error {
 	return out.Close()
 }
 
-// mergeFile merges the image's JSON object img into the volume's file at path
-// with merge, and writes the result in place of the file. A missing or empty
-// file merges into {}; an unparseable one is an error and is left untouched.
-// The rewrite keeps the file's key order and doesn't HTML-escape, so a
-// hand-edited file changes only where the merge changed it.
-func mergeFile(path string, img []byte, merge func(cur, img *object) error) error {
+// pending is a file write that merged worked out.
+type pending struct {
+	path string
+	data []byte
+	mode fs.FileMode
+}
+
+// merged merges the image's JSON object img into the volume's file at path
+// with merge, and returns the write that replaces the file. A missing or empty
+// file, or any file when fromVolume is false, merges into {}; an unparseable
+// one is an error. The result keeps the file's key order and doesn't
+// HTML-escape, so a hand-edited file changes only where the merge changed it.
+func merged(path string, fromVolume bool, img []byte, merge func(cur, img *object) error) (pending, error) {
 	imgObj := &object{}
 	if err := json.Unmarshal(img, imgObj); err != nil {
-		return fmt.Errorf("pluginsync: image %s: %w", filepath.Base(path), err)
+		return pending{}, fmt.Errorf("pluginsync: image %s: %w", filepath.Base(path), err)
 	}
 	cur := &object{}
 	mode := fs.FileMode(0o644)
-	if fi, err := os.Lstat(path); err == nil && fi.Mode().IsRegular() {
+	if fi, err := os.Lstat(path); fromVolume && err == nil && fi.Mode().IsRegular() {
 		mode = fi.Mode().Perm()
 		b, err := os.ReadFile(path)
 		if err != nil {
-			return err
+			return pending{}, err
 		}
 		if len(bytes.TrimSpace(b)) > 0 {
 			if err := json.Unmarshal(b, cur); err != nil { // null is {}
-				return fmt.Errorf("pluginsync: %s: %w", path, err)
+				return pending{}, fmt.Errorf("pluginsync: %s: %w", path, err)
 			}
 		}
 	}
 	if err := merge(cur, imgObj); err != nil {
-		return fmt.Errorf("pluginsync: %s: %w", path, err)
+		return pending{}, fmt.Errorf("pluginsync: %s: %w", path, err)
 	}
 	var out bytes.Buffer
 	enc := json.NewEncoder(&out)
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(cur); err != nil {
-		return err
+		return pending{}, err
 	}
-	return writeReplace(path, out.Bytes(), mode)
+	return pending{path, out.Bytes(), mode}, nil
 }
 
 // mergeInstalled takes the image's plugins entries over the volume's, and the
