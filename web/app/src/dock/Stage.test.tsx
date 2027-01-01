@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MantineProvider } from "@mantine/core";
-import { useEffect, type ReactNode } from "react";
+import { StrictMode, useEffect, type ReactNode } from "react";
 import { LocalSelectionTransfer, PanelTransfer } from "dockview-react";
 import { http, HttpResponse } from "msw";
 import { Stage, StageProvider, useStage, type StageValue } from "./Stage";
@@ -35,8 +35,9 @@ function Grab() {
 }
 
 // mount draws the stage under what its parts need: the bootstrap, the
-// query client, and a router.
-const mount = (home = "jam", before?: ReactNode) => {
+// query client, and a router; under StrictMode when strict, as the dev
+// server draws it.
+const mount = (home = "jam", before?: ReactNode, strict = false) => {
   const router = createMemoryRouter([{
     path: "*",
     element: (
@@ -48,11 +49,12 @@ const mount = (home = "jam", before?: ReactNode) => {
     ),
   }], { initialEntries: ["/app/user/"] });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const app = (
     <MantineProvider theme={theme} env="test">
       <QueryClientProvider client={client}><BootContext value={boot}><RouterProvider router={router} /></BootContext></QueryClientProvider>
-    </MantineProvider>,
+    </MantineProvider>
   );
+  return render(strict ? <StrictMode>{app}</StrictMode> : app);
 };
 
 const api = () => stage.api!;
@@ -191,6 +193,20 @@ describe("Stage", () => {
     };
     expect(drag("an-inner-dock")).toBe(false);
     expect(drag(api().id, "map:jam")).toBe(true);
+  });
+
+  it("keeps its api through StrictMode's fake unmount, and detaches it on a real one", async () => {
+    const first = mount("jam", undefined, true);
+    await ready();
+    expect(ids()).toEqual(["map:jam"]);
+    expect(await screen.findByRole("group", { name: "Jam map" })).toBeInTheDocument();
+    act(() => stage.open("book", "jam/help"));
+    expect(ids()).toEqual(["book:jam/help", "map:jam"]);
+    // A real unmount detaches: the layout's pending save is flushed.
+    await act(() => new Promise((r) => setTimeout(r)));
+    expect(localStorage.getItem(LAYOUT_KEY)).toBeNull();
+    first.unmount();
+    expect(Object.keys(JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? "{}").layout?.panels ?? {})).toContain("book:jam/help");
   });
 
   it("saves its layout as v2 without the peek, and restores it", async () => {

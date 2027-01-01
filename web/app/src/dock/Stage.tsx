@@ -398,12 +398,19 @@ export function Stage() {
   const s = useContext(StageContext);
   if (!s) throw new Error("Stage outside StageProvider");
   const { attach, closePeek } = s;
+  // dockview calls onReady once and keeps its api through StrictMode's
+  // fake unmount, so a remount attaches the api it kept again.
+  const ready = useRef<DockviewApi | null>(null);
   const detach = useRef<(() => void) | null>(null);
   const onReady = useCallback((e: DockviewReadyEvent) => {
+    ready.current = e.api;
     detach.current?.();
     detach.current = attach(e.api);
   }, [attach]);
-  useEffect(() => () => { detach.current?.(); detach.current = null; }, []);
+  useEffect(() => {
+    if (!detach.current && ready.current) detach.current = attach(ready.current);
+    return () => { detach.current?.(); detach.current = null; };
+  }, [attach]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented) closePeek(); };
     document.addEventListener("keydown", onKey);
