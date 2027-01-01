@@ -82,10 +82,11 @@ function windowId(id: string, params: unknown): string | undefined {
 }
 
 // openBox is where the floating window id opens on api's stage: at its
-// saved box, fitted inside the stage, else at fallback.
-function openBox(api: DockviewApi, id: string, fallback: Partial<Box>): Partial<Box> {
+// saved box, no further left than left when given, fitted inside the stage,
+// else at fallback.
+function openBox(api: DockviewApi, id: string, fallback: Partial<Box>, left?: number): Partial<Box> {
   const box = floatAt(id)?.box;
-  return box ? fitBox(box, { width: api.width, height: api.height }) : fallback;
+  return box ? fitBox(left === undefined ? box : { ...box, x: Math.max(box.x, left) }, { width: api.width, height: api.height }) : fallback;
 }
 
 const sameBox = (a: Box | undefined, b: Box) => !!a && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
@@ -129,7 +130,7 @@ export function StageProvider({ home, children }: { home?: string; children: Rea
         floating: openBox(api, tabId(kind, param), {
           width: 560, height: 640,
           ...(box && box.width > 0 ? { x: Math.max(box.left + 48, opts.left ?? 0), y: box.top + 48 } : opts.left ? { x: opts.left, y: 48 } : {}),
-        }),
+        }, opts.left),
       });
       p.group.locked = "no-drop-target";
       return;
