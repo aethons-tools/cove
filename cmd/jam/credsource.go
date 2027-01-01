@@ -163,18 +163,6 @@ func (s serveCredentials) serveUses() (map[string][]adminui.CredentialUse, map[s
 	if c.Runtime.SignalHub != nil {
 		add("runtime.signal-hub.cred", c.Runtime.SignalHub.Cred, true)
 	}
-	if d := c.Runtime.Discord; d != nil {
-		add("runtime.discord.bot-token-cred", d.BotTokenCred, true)
-		if d.Connection != "" {
-			// Serve opens the Discord connection at startup: its credential
-			// is the connection's, which the config repo names.
-			for _, conn := range s.st.ListConnections() {
-				if conn.Kind == "discord" && conn.Name == d.Connection && conn.CredName != "" {
-					sinceStart[conn.CredName] = true
-				}
-			}
-		}
-	}
 	if c.Pool != nil {
 		add("pool.cred-name", c.Pool.CredName, false)
 	}

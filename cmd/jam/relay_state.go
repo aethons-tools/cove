@@ -2,11 +2,11 @@ package main
 
 import (
 	"encoding/json"
+	"log/slog"
 	"os"
 	"strings"
 	"sync"
 
-	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/relay"
 )
 
@@ -159,10 +159,9 @@ func newFileMarkers(path string) (*fileMarkers, error) {
 // copyEgressMark deep-copies an EgressMark's nested Pending maps so a caller can
 // mutate the returned mark without touching fileMarkers' stored state, and so a
 // stored mark can't be mutated by the caller after SetEgress. This is load-
-// bearing: Jam runs two relay engines (discord + push) sharing one
-// *fileMarkers, and one engine's SetEgress marshals the whole map while the
-// other engine mutates its own Pending — without this copy that's a concurrent
-// map iteration/write (fatal).
+// bearing for engines sharing one *fileMarkers: one engine's SetEgress
+// marshals the whole map while another mutates its own Pending — without
+// this copy that's a concurrent map iteration/write (fatal).
 func copyEgressMark(mk relay.EgressMark) relay.EgressMark {
 	if mk.Pending == nil {
 		return mk
@@ -243,12 +242,63 @@ func (fm *fileMarkers) settleCutover(service string, cutover int64, seqOf func(i
 	return skipped, fm.SetEgress(service, mk)
 }
 
-// deliveredBody is m's body as posted to a markdown-rendering surface of
-// flavor f: markdown (the default) passes through byte-for-byte; text/plain is
-// escaped so the surface shows it literally.
-func deliveredBody(m intercom.Squawk, f intercom.Flavor) string {
-	if m.ContentType == intercom.ContentPlain {
-		return intercom.EscapeMarkdown(m.Body, f)
+// dropService removes every cursor of service and reports how many it removed.
+func (c *fileCursors) dropService(service string) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n := 0
+	for k := range c.m {
+		if strings.HasPrefix(k, service+"/") {
+			delete(c.m, k)
+			n++
+		}
 	}
-	return m.Body
+	if n == 0 {
+		return 0, nil
+	}
+	return n, c.save()
+}
+
+// drop removes service's egress mark and reports whether it had one.
+func (fm *fileMarkers) drop(service string) (bool, error) {
+	fm.mu.Lock()
+	defer fm.mu.Unlock()
+	if _, ok := fm.m[service]; !ok {
+		return false, nil
+	}
+	delete(fm.m, service)
+	data, err := json.MarshalIndent(fm.m, "", "  ")
+	if err != nil {
+		return false, err
+	}
+	return true, os.WriteFile(fm.path, data, 0o600)
+}
+
+// dropDiscordRelayState drops what an older Jam's Discord relay kept in the
+// relay state files — its ingress cursors, its egress mark and the receipts
+// file (receiptsPath) — logging each thing it drops. Jam has no Discord relay
+// (the architecture book's upgrading page, "Upgrading past Discord").
+func dropDiscordRelayState(cursors *fileCursors, markers *fileMarkers, receiptsPath string, log *slog.Logger) error {
+	const service = "discord"
+	n, err := cursors.dropService(service)
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		log.Info("relay: dropped the Discord relay's ingress cursors", "count", n)
+	}
+	had, err := markers.drop(service)
+	if err != nil {
+		return err
+	}
+	if had {
+		log.Info("relay: dropped the Discord relay's egress mark")
+	}
+	switch err := os.Remove(receiptsPath); {
+	case err == nil:
+		log.Info("relay: dropped the Discord relay's receipts", "path", receiptsPath)
+	case !os.IsNotExist(err):
+		return err
+	}
+	return nil
 }

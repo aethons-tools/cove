@@ -193,7 +193,7 @@ func (w *prWatcher) gitlabAuthor(ch jam.Channel, by codehost.GitLabUser) (ident.
 	if by.ID == 0 {
 		uid, label = "ghost", "ghost"
 	}
-	from, ok := w.dir.author(codehost.KindGitLab, ch, "", uid, label)
+	from, ok := w.dir.author(codehost.KindGitLab, ch, uid, label)
 	if !ok {
 		return "", fmt.Errorf("record the author %s", label)
 	}

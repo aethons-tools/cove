@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam"
 )
@@ -24,24 +23,18 @@ type notifier interface {
 // outlives the session, so the reclaim notice still arrives after teardown.
 //
 // Each nag carries the id jam.NagMessageID, so wake-on can tell an owner's
-// "keep"/"release" reply to a nag from any other reply. The nag advertises
-// those replies only when the owner could send one wake-on will act on: the
-// project chats over discord and a reply from the owner is attributed to them
-// (jam.DiscordAuthorOf) — they are bound to their Discord user id, or, unbound,
-// their discord inbox is theirs alone.
+// "keep"/"release" reply to a nag from any other reply, and advertises those
+// replies: the dm has only the owner and the session, so a reply there is
+// the owner's, signed in to the Jam app.
 type intercomNagger struct {
-	log    notifier
-	roster jam.Store        // nil: never offer keep/release
-	now    func() time.Time // nil = time.Now
+	log notifier
+	now func() time.Time // nil = time.Now
 }
 
 func (n intercomNagger) Nag(_ context.Context, inst jam.Instance, idle time.Duration) error {
 	body := fmt.Sprintf(
-		"Your personal session %s (%s) has been idle for %s. Reply to this message to pick it back up, or release it with: jam session release %s",
+		`Your personal session %s (%s) has been idle for %s. Reply to this message to pick it back up, or release it with: jam session release %s Reply "keep" to keep it, or "release" to end it.`,
 		inst.ActorID, inst.Role, formatIdle(idle), inst.ActorID)
-	if n.ownerAttributable(inst) {
-		body += ` Reply "keep" to keep it, or "release" to end it.`
-	}
 	return n.send(inst, jam.NagMessageID(inst.ActorID, n.clock()), body)
 }
 
@@ -72,38 +65,6 @@ func (n intercomNagger) NotifyEnded(_ context.Context, inst jam.Instance, reason
 		return nil
 	}
 	return n.send(inst, "", fmt.Sprintf("Your personal session %s (%s) ended itself: %s", inst.ActorID, inst.Role, reason))
-}
-
-// ownerAttributable reports whether, in a discord-chat project, a reply from
-// inst's owner to a nag in their inbox would be attributed to them
-// (jam.DiscordAuthorOf, by their bound id or by their unshared inbox) — the
-// condition under which the reply can act on the session.
-func (n intercomNagger) ownerAttributable(inst jam.Instance) bool {
-	if n.roster == nil {
-		return false
-	}
-	p, ok := n.roster.GetProject(inst.Project)
-	if !ok || jam.ChatKind(n.roster, p) != "discord" {
-		return false
-	}
-	owner := inst.OwnerID
-	if owner == "" {
-		if owner, ok = n.roster.LookupName(ident.User, inst.Owner); !ok {
-			return false
-		}
-	}
-	m, ok := jam.MemberOf(n.roster, p.ID, owner)
-	if !ok {
-		return false
-	}
-	inbox, ok := m.Inbox("discord")
-	if !ok {
-		return false
-	}
-	// Ask the attribution rule itself about a reply from the owner's own
-	// account (their bound id, or none) in their own inbox.
-	got, _, ok := jam.DiscordAuthorOf(n.roster, p.ID, inbox, m.DiscordUID)
-	return ok && got.User.ID == m.User.ID
 }
 
 func (n intercomNagger) clock() time.Time {

@@ -38,7 +38,6 @@ import (
 	"github.com/aethons-tools/cove/internal/books/anchors"
 	"github.com/aethons-tools/cove/internal/cli"
 	"github.com/aethons-tools/cove/internal/codehost"
-	"github.com/aethons-tools/cove/internal/discord"
 	"github.com/aethons-tools/cove/internal/escalate"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
@@ -1816,13 +1815,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	for _, d := range cfg.deprecated {
 		deprecated(d[0], d[1])
 	}
-	if unknown := unknownServeKeys(data); len(unknown) > 0 {
-		fmt.Fprintf(stderr, "jam: warning: ignoring unknown jam.yml key(s): %s\n", strings.Join(unknown, ", "))
-	}
-	if cfg.staleDestinations {
-		fmt.Fprintln(stderr, "jam: warning: ignoring the destinations: list in jam.yml")
-		fmt.Fprintln(stderr, "jam: note: destinations are managed in the config repo (see `jam config`); destinations: here takes only the destinations domain ({domain, tls})")
-	}
+	warnIgnoredServeKeys(stderr, cfg, data)
 	if err := cfg.validateAdminExposure(); err != nil {
 		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
@@ -1831,18 +1824,11 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
-	if cfg.ignoredResyncInterval() {
-		fmt.Fprintln(stderr, "jam: warning: ignoring runtime.dispatch.resync-interval: no tracker adapter resyncs any longer (the architecture book's requisitioner-config.md#config-runtimedispatch)")
-	}
 	if err := cfg.validateStorage(); err != nil {
 		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	if err := cfg.validateStorePostgres(); err != nil {
-		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
-		return 1
-	}
-	if err := cfg.validateDiscord(); err != nil {
 		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
@@ -2523,8 +2509,8 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	go stdg.Run(context.Background())
 	log.Info("Jam standing reconciler: resident", "interval", standing.DefaultInterval)
 
-	// The intercom — the /squawks + /escalate endpoints, the wake-on engine and
-	// the Discord relay — runs always (message log via Postgres is always present):
+	// The intercom — the /squawks + /escalate endpoints and the wake-on
+	// engine — runs always (message log via Postgres is always present):
 	// a personal session converses with its owner over it.
 
 	// httpHandler is the cove-facing HTTP handler mounted on the :443 mux below:
@@ -2566,7 +2552,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// Personal-session idle ladder: nag the owner past the role's idle-after
 	// (squawks sent as the cove, delivered by the relay), optionally reclaim
 	// past reclaim-after.
-	nagger := intercomNagger{log: ic, roster: st}
+	nagger := intercomNagger{log: ic}
 	eng.SetIdleLadder(st /*RoleLookup*/, sup /*NagRecorder*/, nagger)
 	// Sessions wake sessions (intercom slice 3c), up to the agent-to-agent
 	// limit (runtime.agent-wakes; count 0: never wake): past it, session
@@ -2613,20 +2599,17 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		log.Warn("wait-max is deprecated and ignored: no session is torn down for waiting (use a role's idle timeout)", "wait-max", wcfg.MaxWait)
 	}
 
-	// Relay state shared by the Discord and push relay engines (one cursors
-	// file, one markers file, one directory). Every directory field is set
-	// before any engine starts.
+	// Relay state of the push relay engine (its cursors file, markers file
+	// and directory). Every directory field is set before the engine starts.
 	var (
 		relayCursors *fileCursors
 		relayMarkers *fileMarkers
-		discordTok   string
 	)
 	runPush := vapid != nil
 	dir := &directory{store: st, ic: ic, log: log, pushOn: runPush, pushFocus: pushFocus}
-	runDiscord := cfg.Runtime.Discord != nil
-	var stateDir string
-	if runDiscord || runPush {
-		if stateDir, err = cfg.stateDir(); err != nil {
+	if runPush {
+		stateDir, err := cfg.stateDir()
+		if err != nil {
 			fmt.Fprintln(stderr, "jam:", err)
 			return 1
 		}
@@ -2634,7 +2617,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "jam: state-dir:", err)
 			return 1
 		}
-		cursorsPath, markersPath, _ := relayStatePaths(stateDir)
+		cursorsPath, markersPath, receiptsPath := relayStatePaths(stateDir)
 		if relayCursors, err = newFileCursors(cursorsPath); err != nil {
 			fmt.Fprintln(stderr, "jam: relay cursors:", err)
 			return 1
@@ -2657,40 +2640,20 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		// log moves to the cutover (see intercom.md, the cutover). Push is
 		// not settled: it is seeded at the channel log's tail when first
 		// enabled (below), so it never held a legacy mark or legacy pending ids.
-		for _, service := range []string{"linear", "discord"} {
-			skipped, err := relayMarkers.settleCutover(service, chlog.CutoverSeq(), chlog.SeqOf)
-			if err != nil {
-				fmt.Fprintln(stderr, "jam: relay markers:", err)
-				return 1
-			}
-			if skipped > 0 {
-				log.Warn("relay: legacy squawks not yet delivered at the cutover are skipped", "service", service, "seqs", skipped)
-			}
+		skipped, err := relayMarkers.settleCutover("linear", chlog.CutoverSeq(), chlog.SeqOf)
+		if err != nil {
+			fmt.Fprintln(stderr, "jam: relay markers:", err)
+			return 1
+		}
+		if skipped > 0 {
+			log.Warn("relay: legacy squawks not yet delivered at the cutover are skipped", "service", "linear", "seqs", skipped)
+		}
+		// Jam has no Discord relay: drop what an older Jam kept for it.
+		if err := dropDiscordRelayState(relayCursors, relayMarkers, receiptsPath, log); err != nil {
+			fmt.Fprintln(stderr, "jam: relay state:", err)
+			return 1
 		}
 	}
-	var discordReceipts *fileReceipts
-	if runDiscord {
-		_, _, receiptsPath := relayStatePaths(stateDir)
-		dconn, dcred, err := resolveServeConnection(st, "runtime.discord", "discord", cfg.Runtime.Discord.Connection, cfg.Runtime.Discord.BotTokenCred, cfg.demandSet(st))
-		if err != nil {
-			fmt.Fprintln(stderr, "jam:", err)
-			return 1
-		}
-		tok, err := storeCreds.Resolve(dcred)
-		if err != nil {
-			fmt.Fprintln(stderr, "jam: discord connection credential:", err)
-			return 1
-		}
-		discordTok = tok
-		log.Info("Jam relay (discord): connection", "connection", dconn.Name, "id", dconn.ID)
-		dir.discord = dconn.ID
-		if discordReceipts, err = newFileReceipts(receiptsPath); err != nil {
-			fmt.Fprintln(stderr, "jam: relay receipts:", err)
-			return 1
-		}
-		dir.receipts = discordReceipts // wires directory.routeDiscord (COV-183): reply→cove lookup
-	}
-
 	// The PR watchers, one per github or gitlab connection the blocks read
 	// pull requests with (pr-watcher.md).
 	watchers := newPRWatcherSet(connGates, log)
@@ -2702,7 +2665,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		if c.Kind == "gitlab" {
 			kind = "gitlab"
 		}
-		_, cred, err := resolveServeConnection(st, field, kind, c.Name, "", cfg.demandSet(st))
+		_, cred, err := resolveServeConnection(st, field, kind, c.Name, cfg.demandSet(st))
 		if err != nil {
 			return nil, err
 		}
@@ -2748,33 +2711,6 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	eeng := escalate.New(st /*Registry*/, jam.ProjectMembers{Store: st} /*Projects*/, sup /*State*/, ic /*Caller*/, escalate.Config{PollInterval: epoll}, log)
 	go eeng.Run(context.Background())
 	log.Info("Jam escalation engine: resident", "poll-interval", epoll)
-
-	// relay discord engine: a resident engine over the same Log, markers file,
-	// cursors, and directory as the push one — delivers outbound Log messages
-	// to Discord (egress) AND polls every discord project's inbox channels for
-	// human replies, routing a reply back to the cove it answers via the receipt
-	// store (ingress). The engine keys EgressMark by Service(), so the push and
-	// "discord" marks live side by side in the one
-	// markers file. Gated on runtime.discord; no Requisitioner needed.
-	if runDiscord {
-		dsurf := &discordSurface{
-			dial: func(channels []string) discordClient {
-				return discord.NewRESTClient(discordTok, channels)
-			},
-			channelsFor: func(project string) []string { return discordPolledChannels(st, project) },
-			receipts:    discordReceipts,
-			log:         log,
-		}
-		if relayMarkers.needsSeed("discord") { // seed: don't re-deliver the backlog to Discord (see needsSeed doc)
-			if err := relayMarkers.SetEgress("discord", relay.EgressMark{LastSeq: logTailSeq(chlog)}); err != nil {
-				fmt.Fprintln(stderr, "jam: discord egress seed:", err)
-				return 1
-			}
-		}
-		deng := relay.New(dsurf, chlog, relayMarkers, relayCursors, dir, relay.Config{EgressEnabled: true}, log)
-		go deng.Run(context.Background())
-		log.Info("Jam relay (discord): resident, egress ON")
-	}
 
 	// relay push engine: egress only, over the same Log, markers and
 	// directory — each notified person's devices (Web Push), signed with the

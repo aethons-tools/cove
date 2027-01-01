@@ -5,9 +5,8 @@
 // Service and appends foreign events (human replies) back into the Log
 // (idempotently). This package is the pure engine + its contract: it imports
 // ONLY internal/intercom + stdlib and is proven hermetically against fakes. The
-// concrete Surface implementations live with their Services (Discord in
-// cmd/jam, push in internal/jam/push); the
-// Jam-backed Directory and the wiring live in cmd/jam.
+// concrete Surface implementations live with their Services (push in
+// internal/jam/push); the Jam-backed Directory and the wiring live in cmd/jam.
 package relay
 
 import (
@@ -22,20 +21,20 @@ import (
 // Delivery is one External-bound message already resolved to a concrete
 // Service surface.
 type Delivery struct {
-	Service      string // "discord" | "push" — the owning Service
-	Address      string // the surface to post onto (a Discord channel id)
+	Service      string // the owning Service, such as "push"
+	Address      string // the surface to post onto (a push device's address)
 	BodyPrefix   string // literal string prepended to m.Body at delivery ("" = none); Surfaces sets it, Deliver renders it
-	SenderName   string // the From actor's display identity (Discord webhook username override)
+	SenderName   string // the From actor's display identity
 	SenderAvatar string
 }
 
 // Event is one Service-native foreign artifact (a human reply), pre-routing.
 type Event struct {
-	ForeignID      string // stable Service id (a Discord snowflake) — the dedup anchor
+	ForeignID      string // stable Service id — the dedup anchor
 	Surface        string // Service-native surface it occurred on (ticket/channel id)
 	Author         string // Service-native author handle
-	AuthorID       string // Service-native immutable author id (Discord user snowflake); "" if unknown
-	AuthorBot      bool   // the author is a bot (Discord author.bot); a bot is never a roster human
+	AuthorID       string // Service-native immutable author id; "" if unknown
+	AuthorBot      bool   // the author is a bot; a bot is never a roster human
 	Body           string
 	ReplyToForeign string // Service id of the artifact replied to ("" = top-level)
 	At             time.Time
@@ -43,12 +42,12 @@ type Event struct {
 }
 
 // Surface is the egress+ingress+lifecycle contract for ONE Service; the
-// concrete client (the Discord webhook client) is wired at cmd.
+// concrete client is wired at cmd.
 type Surface interface {
 	// Service selects which External Log targets this engine owns; keys markers/cursors.
 	Service() string
 	// EGRESS: render+deliver one already-resolved message; return the Service-native id (receipt).
-	// m.ID is passed as the Service-side dedup key (Discord nonce).
+	// m.ID is passed as the Service-side dedup key.
 	// An error wrapping ErrPermanent is never retried: the delivery is skipped.
 	Deliver(ctx context.Context, d Delivery, m intercom.Squawk) (foreignID string, err error)
 	// INGRESS: foreign events strictly after `since`, plus the opaque watermark to persist next.
@@ -94,7 +93,7 @@ type Routed struct {
 	From      ident.ID
 	ReplyTo   string
 	Origin    ident.ID // the connection
-	OriginRef string   // the ref on it (a ticket key, a Discord channel id)
+	OriginRef string   // the ref on it (a ticket key)
 }
 
 // Directory maps between the channel log and Services (the concrete impl,

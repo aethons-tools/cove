@@ -43,11 +43,11 @@ func post(t *testing.T, lg intercom.Store, m intercom.Squawk) intercom.Squawk {
 
 func TestNewRebuildsSeenForItsService(t *testing.T) {
 	lg := openLog(t)
-	for _, id := range []string{"in:linear:c1", "in:linear:c2", "in:discord:c3", ""} {
+	for _, id := range []string{"in:linear:c1", "in:linear:c2", "in:github:c3", ""} {
 		post(t, lg, intercom.Squawk{ID: id})
 	}
 	e := New(&fakeSurface{service: "linear"}, lg, &fakeMarkers{}, &fakeCursors{}, &fakeDirectory{}, Config{}, nil)
-	if !e.seen["in:linear:c1"] || !e.seen["in:linear:c2"] || e.seen["in:discord:c3"] || len(e.seen) != 2 {
+	if !e.seen["in:linear:c1"] || !e.seen["in:linear:c2"] || e.seen["in:github:c3"] || len(e.seen) != 2 {
 		t.Fatalf("seen = %v, want this Service's two inbound ids", e.seen)
 	}
 }

@@ -233,21 +233,21 @@ func TestConfigPlanAsksSecretStores(t *testing.T) {
 	}
 }
 
-// The Discord connection resolves at startup with a credential only a store
-// has: the connection names it, so it is demanded without a credentials:
-// entry.
-func TestDiscordConnectionWithStoreOnlyCredential(t *testing.T) {
-	cfg := serveConfig{CredentialsFile: writeCredFile(t, "credentials:\n  bot-tok: { value: discord-token }\n")}
+// A PR watcher's connection resolves at startup with a credential only a
+// store has: the connection names it, so it is demanded without a
+// credentials: entry.
+func TestConnectionWithStoreOnlyCredential(t *testing.T) {
+	cfg := serveConfig{CredentialsFile: writeCredFile(t, "credentials:\n  gh-tok: { value: github-token }\n")}
 	st := jam.NewMemStore()
-	if _, err := st.CreateConnection(jam.Connection{Kind: "discord", Name: "discord-main", CredName: "bot-tok"}); err != nil {
+	if _, err := st.CreateConnection(jam.Connection{Kind: "github", Name: "github-main", CredName: "gh-tok"}); err != nil {
 		t.Fatal(err)
 	}
-	conn, cred, err := resolveServeConnection(st, "runtime.discord", "discord", "discord-main", "", cfg.demandSet(st))
-	if err != nil || conn.Name != "discord-main" || cred != "bot-tok" {
+	conn, cred, err := resolveServeConnection(st, "pull-requests connection github-main", "github", "github-main", cfg.demandSet(st))
+	if err != nil || conn.Name != "github-main" || cred != "gh-tok" {
 		t.Fatalf("resolve = %+v %q %v", conn, cred, err)
 	}
 	tok, err := jam.NewStoreResolver(storeChain(t, cfg)).Resolve(cred)
-	if err != nil || tok != "discord-token" {
+	if err != nil || tok != "github-token" {
 		t.Fatalf("token = %q, %v", tok, err)
 	}
 }
