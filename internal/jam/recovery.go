@@ -331,10 +331,13 @@ func (s *Supervisor) restart(ctx context.Context, actorID string, inPlace bool) 
 		}
 	}
 	if inst.Phase == PhaseRecovering {
+		// Its held or deferred reason is stale once it is restarted: the
+		// next re-raise records afresh why it waits, and logs it.
 		now := s.now()
 		s.patchInstance(actorID, func(i *Instance) {
 			if i.Recovery != nil {
 				i.Recovery.Next, i.Recovery.InPlace = now, inPlace
+				i.Recovery.Held, i.Recovery.Deferred = "", ""
 			}
 		})
 		return nil
