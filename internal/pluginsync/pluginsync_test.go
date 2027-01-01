@@ -408,6 +408,48 @@ func TestSyncRemovesStaleTempDirsOfDroppedVersions(t *testing.T) {
 	}
 }
 
+// The temp dir sweep never follows a symlink out of the volume: a folder
+// matching the temp name beyond a symlinked marketplace or plugin dir stays.
+func TestSyncStaleTempSweepSkipsSymlinks(t *testing.T) {
+	dir := t.TempDir()
+	data := filepath.Join(dir, "agent-data")
+	seed := filepath.Join(dir, "seed")
+	writeImage(t, seed, data, map[string]string{"alpha": "1.0.0"})
+	outside := filepath.Join(dir, "workspace")
+	kept := []string{
+		filepath.Join(outside, "proj", ".build.tmp1"),
+		filepath.Join(outside, ".clone.tmp2"),
+	}
+	for _, p := range kept {
+		mustWrite(t, filepath.Join(p, "x"), "keep")
+	}
+	cache := filepath.Join(data, "plugins", "cache")
+	if err := os.MkdirAll(filepath.Join(cache, "mkt2"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(cache, "linked")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(cache, "mkt2", "plug")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(data, "plugins", "marketplaces")); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := removeStaleTemps(filepath.Join(data, "plugins")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Sync(seed, data); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range kept {
+		if _, err := os.Lstat(p); err != nil {
+			t.Errorf("removed %s outside the volume: %v", p, err)
+		}
+	}
+}
+
 // snapshot maps every path under root to its file content, link target or
 // "dir", so a test can tell whether anything under root changed.
 func snapshot(t *testing.T, root string) map[string]string {
