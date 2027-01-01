@@ -296,7 +296,8 @@ func (r *Router) PurgeState(ctx context.Context, actorID string) error {
 // available manager that lists actorID as a state owner (every studio a
 // manager raises has state there), returning the first error. It is for a
 // teardown with no instance record, so the manager is not known; an
-// unavailable manager is skipped.
+// unavailable manager is skipped. A manager whose state listing fails fails
+// the removal, even one that never ran the session: the caller retries.
 func (r *Router) RemoveStudio(ctx context.Context, actorID string) error {
 	var first error
 	for _, m := range r.available() {

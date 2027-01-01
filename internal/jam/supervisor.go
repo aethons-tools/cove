@@ -2185,6 +2185,9 @@ func (s *Supervisor) Resume(ctx context.Context, actorID string) error {
 func (s *Supervisor) Teardown(ctx context.Context, actorID string) error {
 	inst, ok := s.store.GetInstance(actorID)
 	if !ok {
+		if s.raising(actorID) {
+			return nil // a raise in flight: its studio isn't recorded yet, and isn't ours to remove
+		}
 		if sr, ok := s.launcher.(StudioRemover); ok {
 			if err := sr.RemoveStudio(ctx, actorID); err != nil {
 				return fmt.Errorf("teardown unrecorded studio: %w", err)
@@ -2767,4 +2770,10 @@ func (s *Supervisor) RoleImages(project, role string) ([]RoleImage, error) {
 		out = append(out, RoleImage{Manager: n, Kit: cur.Kit, HasKit: cur.HasKit, Tag: cur.Tag})
 	}
 	return out, nil
+}
+
+// raising reports whether actorID has an identity but no instance yet: a raise
+// in flight enrolls its identity and creates its studio before recording it.
+func (s *Supervisor) raising(actorID string) bool {
+	return slices.ContainsFunc(s.store.ListActors(), func(a Actor) bool { return a.ID == actorID })
 }

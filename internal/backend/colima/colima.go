@@ -4,6 +4,7 @@
 package colima
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -355,11 +356,20 @@ func (c *Colima) GetStatus(name string) (backend.State, error) {
 	if err := c.preflight(); err != nil {
 		return backend.StateAbsent, err
 	}
-	out, err := c.r.Output("docker", c.dargs("inspect", "-f", "{{.State.Running}}", name)...)
-	if err != nil {
-		return backend.StateAbsent, nil // no such container
+	// Only docker's "No such …" is absent: any other inspect failure (daemon
+	// busy, timeout) errors, so a caller never takes it for a missing studio.
+	var out, stderr bytes.Buffer
+	if err := c.r.RunIO(nil, &out, &stderr, "docker", c.dargs("inspect", "-f", "{{.State.Running}}", name)...); err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if strings.Contains(msg, "No such object") || strings.Contains(msg, "No such container") {
+			return backend.StateAbsent, nil
+		}
+		if msg != "" {
+			err = fmt.Errorf("%w: %s", err, msg)
+		}
+		return backend.StateAbsent, fmt.Errorf("docker inspect %s: %w", name, err)
 	}
-	if strings.TrimSpace(out) == "true" {
+	if strings.TrimSpace(out.String()) == "true" {
 		return backend.StateRunning, nil
 	}
 	return backend.StateStopped, nil

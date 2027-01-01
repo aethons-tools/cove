@@ -666,6 +666,22 @@ func TestTeardownWithoutRecordRemovesStudio(t *testing.T) {
 	}
 }
 
+// A teardown of an id whose raise is in flight (an identity, no instance yet)
+// leaves the new studio alone (COV-1305).
+func TestTeardownWithoutRecordSparesRaiseInFlight(t *testing.T) {
+	rl := &removerLauncher{fakeLauncher: &fakeLauncher{}}
+	sup, store, _ := supTestKit(t, rl)
+	if err := store.AddActor(Actor{ID: "w1", TokenHash: "deadbeef", Grants: []Grant{{Project: "default", Role: "guest"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := sup.Teardown(context.Background(), "w1"); err != nil {
+		t.Fatal(err)
+	}
+	if len(rl.removed) != 0 {
+		t.Fatalf("removed=%v; want the raising studio left alone", rl.removed)
+	}
+}
+
 // Teardown keeps the ended session's record, gone, as it removes its
 // instance: the rail's lookup and the session view read it (COV-446).
 func TestTeardownKeepsEndedSession(t *testing.T) {
