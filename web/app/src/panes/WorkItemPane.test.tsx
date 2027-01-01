@@ -192,7 +192,10 @@ describe("the work item pane", () => {
     const user = userEvent.setup();
     const { unmount } = draw(<WorkItemPane unitKey="ACME-42" mode="dialog" onClose={() => {}} />, true);
     await user.click(await screen.findByRole("button", { name: "Status: in progress" }));
-    const menu = await screen.findByRole("menu");
+    // hidden: in jsdom every box is empty, so once Floating UI places the
+    // menu its hide middleware takes the target for hidden and the menu
+    // turns display: none; a visible-only query would race that.
+    const menu = await screen.findByRole("menu", { hidden: true });
     const node = menu.closest(".jam-pane");
     expect(node).toHaveClass("jam-look");
     expect(node).not.toHaveAttribute("data-mantine-color-scheme");
