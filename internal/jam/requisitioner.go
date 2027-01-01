@@ -312,10 +312,12 @@ func gitlabInstance(raw string) string {
 // when f is nil — the admin console's Dispatch write. f is checked as the
 // config plan checks a project.yml block (its own rules, its role,
 // connections and credentials, one tracker per project), and a refusal
-// names the field. credExists says whether a secret store has a
-// credential; units are the project's units, which decide whether the
-// change would cut it over or strand them (CheckWorkWrite; nil: none).
-func SetRequisitioner(store Store, project string, f *RequisitionerFile, credExists func(string) bool, units UnitStore) error {
+// names the field. lookup says whether a secret store has a
+// credential, or the error of a store that failed to answer for it, which
+// refuses it as credFailed does; units are the project's units, which decide
+// whether the change would cut it over or strand them (CheckWorkWrite; nil:
+// none).
+func SetRequisitioner(store Store, project string, f *RequisitionerFile, lookup func(string) (bool, error), units UnitStore) error {
 	p, ok := store.GetProject(project)
 	if !ok {
 		return fmt.Errorf("%w: %q", ErrProjectNotFound, project)
@@ -336,6 +338,15 @@ func SetRequisitioner(store Store, project string, f *RequisitionerFile, credExi
 	if p.Work.KeyPrefix == "" {
 		return errors.New("requisitioner: a project with a requisitioner block needs work.key-prefix: its units are Jam's own (projects.md#the-work-block)")
 	}
+	creds := map[string]credLookup{} // each name looked up once
+	cred := func(name string) credLookup {
+		l, ok := creds[name]
+		if !ok {
+			l.ok, l.err = lookup(name)
+			creds[name] = l
+		}
+		return l
+	}
 	refs := requisitionerRefs{
 		hasRole: func(proj Project, role string) bool {
 			_, ok := store.GetRole(proj.Name, role)
@@ -350,7 +361,8 @@ func SetRequisitioner(store Store, project string, f *RequisitionerFile, credExi
 			}
 			return Connection{}, false
 		},
-		credExists: credExists,
+		credExists: func(name string) bool { return cred(name).ok },
+		credErr:    func(name string) error { return cred(name).err },
 	}
 	r, err := refs.resolve(f)
 	if err != nil {
