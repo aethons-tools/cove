@@ -6,13 +6,33 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/adminui"
+	"github.com/aethons-tools/cove/internal/jam/appui"
 )
+
+// rawDo sends a raw-body request with headers, same-origin, as operator op-1.
+func rawDo(t *testing.T, h http.Handler, method, path, body string, hdr map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	var rd io.Reader
+	if body != "" {
+		rd = strings.NewReader(body)
+	}
+	r := httptest.NewRequest(method, path, rd)
+	r.Header.Set("Origin", "http://example.com") // httptest's Host
+	for k, v := range hdr {
+		r.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, appui.WithPrincipal(r, appui.Principal{Admin: true, Operator: jam.Operator{ID: "op-1"}}))
+	return rec
+}
 
 // logBuilder builds every draft at once, writing a line to its log.
 type logBuilder struct{}
