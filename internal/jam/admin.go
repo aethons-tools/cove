@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam/condition"
 	"github.com/aethons-tools/cove/internal/jam/gitsource"
 	"github.com/aethons-tools/cove/internal/jam/snippet"
@@ -56,11 +55,6 @@ type GrantSummary struct {
 type EscalationView struct {
 	Default    []EscalationTier            `json:"default"`
 	ByCategory map[string][]EscalationTier `json:"by_category,omitempty"`
-}
-
-// ChatServiceView is the GET /admin/projects/{project}/chat-service response.
-type ChatServiceView struct {
-	Service string `json:"service"`
 }
 
 // RoleSummary is a GET /admin/roles item.
@@ -653,15 +647,6 @@ func NewAdminHandler(store Store, sup *Supervisor, alloc SessionAllocator, auth 
 	mux.HandleFunc("GET /admin/projects/{project}/escalation", func(w http.ResponseWriter, r *http.Request) {
 		p, _ := store.GetProject(r.PathValue("project"))
 		writeJSON(w, http.StatusOK, EscalationView{Default: p.Escalation, ByCategory: p.EscalationByCategory})
-	})
-
-	mux.HandleFunc("GET /admin/projects/{project}/chat-service", func(w http.ResponseWriter, r *http.Request) {
-		p, _ := store.GetProject(r.PathValue("project"))
-		v := ChatServiceView{}
-		if c, ok := store.GetConnection(ident.ID(p.ChatService)); ok && p.ChatService != "" {
-			v.Service = c.Name
-		}
-		writeJSON(w, http.StatusOK, v)
 	})
 
 	mux.HandleFunc("GET /admin/kits", func(w http.ResponseWriter, r *http.Request) {

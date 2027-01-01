@@ -18,7 +18,7 @@ import (
 // alone, and --full-ids shows full ids instead.
 func TestShortIDsAndFullIDs(t *testing.T) {
 	store := jam.NewMemStore()
-	conn, err := store.CreateConnection(jam.Connection{Kind: "discord", Name: "discord"})
+	conn, err := store.CreateConnection(jam.Connection{Kind: "github", Name: "github"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,10 +48,10 @@ func TestShortIDsAndFullIDs(t *testing.T) {
 	}
 	exec(1, "account", "unlink", "acc_aa0002")
 
-	if got, want := exec(0, "account", "list"), "account\tacc_aa0001\tdiscord\tuid=123\tuser=alice\n"; got != want {
+	if got, want := exec(0, "account", "list"), "account\tacc_aa0001\tgithub\tuid=123\tuser=alice\n"; got != want {
 		t.Errorf("account list = %q, want %q", got, want)
 	}
-	if got, want := exec(0, "--full-ids", "account", "list"), "account\t"+string(acc.ID)+"\tdiscord\tuid=123\tuser=alice\n"; got != want {
+	if got, want := exec(0, "--full-ids", "account", "list"), "account\t"+string(acc.ID)+"\tgithub\tuid=123\tuser=alice\n"; got != want {
 		t.Errorf("--full-ids account list = %q, want %q", got, want)
 	}
 	if got, want := exec(0, "user", "list"), "user\talice\n"; got != want {
@@ -97,7 +97,7 @@ func TestShortIDLookupFailsAfterAChange(t *testing.T) {
 		want string
 	}{
 		{[]string{"studio", "raise", "--id", "w1", "--role", "guest"}, "raised w1 as session ses_1 (phase=live)\n"},
-		{[]string{"account", "add", "--connection", "discord", "--uid", "456"}, "account\tacc_1\t"},
+		{[]string{"account", "add", "--connection", "github", "--uid", "456"}, "account\tacc_1\t"},
 	} {
 		var out, errb bytes.Buffer
 		if code := run(append(tc.argv, "--admin-url", ts.URL), func(string) string { return "" }, &out, &errb); code != 0 {

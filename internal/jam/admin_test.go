@@ -384,34 +384,13 @@ func TestAdminEscalationCategoryRoutes(t *testing.T) {
 	}
 }
 
-// TestChatServiceRoute sets a project's chat service in the store then GETs it
-// back, asserting the read route reflects a real MemStore, and that
-// operator auth (non-loopback) is enforced on the route like every other
-// /admin/* route.
-func TestChatServiceRoute(t *testing.T) {
+// TestChatServiceRouteGone: a project has no chat service, so the admin API
+// has no route for it.
+func TestChatServiceRouteGone(t *testing.T) {
 	h, store := newTestAdmin(t)
 	mustCreateProject(t, store, "acme")
-
-	if err := store.SetChatService("acme", "discord"); err != nil {
-		t.Fatal(err)
-	}
-	var got ChatServiceView
-	getJSON(t, h, "/admin/projects/acme/chat-service", &got)
-	if got.Service != "discord" {
-		t.Fatalf("chat-service view = %+v, want discord", got)
-	}
-	p, ok := store.GetProject("acme")
-	if !ok || ChatKind(store, p) != "discord" {
-		t.Fatalf("store project chat-service = %q (ok=%v), want a discord connection", p.ChatService, ok)
-	}
-
-	// operator auth is enforced on this route, like every other /admin/* route.
-	r := httptest.NewRequest("GET", "/admin/projects/acme/chat-service", nil)
-	r.RemoteAddr = "10.0.0.9:1234"
-	rec2 := httptest.NewRecorder()
-	h.ServeHTTP(rec2, r)
-	if rec2.Code != http.StatusForbidden {
-		t.Fatalf("non-loopback GET chat-service = %d, want 403", rec2.Code)
+	if rec := doReq(t, h, "GET", "/admin/projects/acme/chat-service", nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("GET chat-service = %d, want 404", rec.Code)
 	}
 }
 

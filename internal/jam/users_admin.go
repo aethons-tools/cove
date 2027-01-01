@@ -50,10 +50,13 @@ type AccountView struct {
 
 // MemberView is one project member.
 type MemberView struct {
-	UserID   ident.ID          `json:"user_id"`
-	User     string            `json:"user"`
-	Delivery []DeliveryProfile `json:"delivery,omitempty"`
+	UserID ident.ID `json:"user_id"`
+	User   string   `json:"user"`
 }
+
+// errDiscordAccount refuses reading or writing an account on a discord
+// connection.
+var errDiscordAccount = errors.New("an account on a discord connection can't be read or changed: Jam no longer connects to Discord")
 
 // ErrUserBusy refuses renaming or removing a user who owns a live personal
 // session.
@@ -95,9 +98,22 @@ func ResolveRegistryRef(store Store, k ident.Kind, ref string) (ident.ID, error)
 	return "", fmt.Errorf("%w: %q", ErrProjectNotFound, ref)
 }
 
+// AccountConnections are the live connections whose accounts the admin
+// plane reads and writes: every one but a discord connection.
+func AccountConnections(store Store) []Connection {
+	return slices.DeleteFunc(store.ListConnections(), func(c Connection) bool { return c.Kind == DiscordKind })
+}
+
+// OnDiscord reports whether account a is on a discord connection, which the
+// admin plane neither reads nor writes.
+func OnDiscord(store Store, a Account) bool {
+	c, _ := store.GetConnection(a.ConnectionID)
+	return c.Kind == DiscordKind
+}
+
 func NewUserView(store Store, u User) UserView {
 	v := UserView{User: u}
-	for _, c := range store.ListConnections() {
+	for _, c := range AccountConnections(store) {
 		for _, a := range store.ListAccounts(c.ID) {
 			if a.UserID == u.ID {
 				v.Accounts = append(v.Accounts, AccountView{Account: a, Connection: c.Name, User: u.Name})
@@ -173,6 +189,9 @@ func UpsertAccountChecked(store Store, b AccountBody) (Account, error) {
 	if err != nil {
 		return Account{}, err
 	}
+	if c, _ := store.GetConnection(conn); c.Kind == DiscordKind {
+		return Account{}, errDiscordAccount
+	}
 	var uid ident.ID
 	if b.User != "" {
 		if uid, err = ResolveRegistryRef(store, ident.User, b.User); err != nil {
@@ -245,9 +264,8 @@ func registerUsers(mux *http.ServeMux, store Store, log *slog.Logger) {
 		}
 		out := []MemberView{}
 		for _, uid := range store.ListMembers(p.ID) {
-			ms, _ := store.GetMembership(p.ID, uid)
 			e, _ := store.Resolve(uid)
-			out = append(out, MemberView{UserID: uid, User: e.Label(), Delivery: ms.Delivery})
+			out = append(out, MemberView{UserID: uid, User: e.Label()})
 		}
 		slices.SortFunc(out, func(a, b MemberView) int { return strings.Compare(a.User, b.User) })
 		writeJSON(w, http.StatusOK, out)
@@ -260,7 +278,7 @@ func registerUsers(mux *http.ServeMux, store Store, log *slog.Logger) {
 		writeJSON(w, http.StatusOK, out)
 	})
 	mux.HandleFunc("GET /admin/accounts", func(w http.ResponseWriter, r *http.Request) {
-		conns := store.ListConnections()
+		conns := AccountConnections(store)
 		if ref := r.URL.Query().Get("connection"); ref != "" {
 			id, err := ResolveRegistryRef(store, ident.Connection, ref)
 			if err != nil {
@@ -268,6 +286,10 @@ func registerUsers(mux *http.ServeMux, store Store, log *slog.Logger) {
 				return
 			}
 			c, _ := store.GetConnection(id)
+			if c.Kind == DiscordKind {
+				fail(w, errDiscordAccount)
+				return
+			}
 			conns = []Connection{c}
 		}
 		out := []AccountView{}
@@ -295,6 +317,10 @@ func registerUsers(mux *http.ServeMux, store Store, log *slog.Logger) {
 		acc, err := ident.Parse(r.PathValue("account"))
 		if err != nil || acc.Kind() != ident.Account {
 			fail(w, fmt.Errorf("%w: %q", ErrAccountNotFound, r.PathValue("account")))
+			return
+		}
+		if a, ok := store.GetAccount(acc); ok && OnDiscord(store, a) {
+			fail(w, errDiscordAccount)
 			return
 		}
 		var uid ident.ID

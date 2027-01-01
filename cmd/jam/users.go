@@ -202,11 +202,7 @@ func cmdProjectMember(args []string, g cli.Globals, stdout, stderr io.Writer) in
 
 // memberLine renders a member by name, with their full id under --full-ids.
 func memberLine(m jam.MemberView, ids idShower) string {
-	line := "member\t" + m.User + ids.named(string(m.UserID))
-	for _, d := range m.Delivery {
-		line += "\tdelivery=" + d.Service + ":" + d.Address
-	}
-	return line
+	return "member\t" + m.User + ids.named(string(m.UserID))
 }
 
 // cmdAccount manages accounts: `account list|add|link|unlink`.
@@ -219,7 +215,7 @@ func cmdAccount(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("account "+sub, flag.ContinueOnError)
 	client := clientFlags(fs, stderr)
 	conn := fs.String("connection", "", "connection name or id (list: filter; add: required)")
-	uid := fs.String("uid", "", "the service's user id, e.g. a Discord user id (add)")
+	uid := fs.String("uid", "", "the service's immutable user id (add)")
 	handle := fs.String("handle", "", "the service's handle, e.g. a GitHub or GitLab login (add)")
 	label := fs.String("label", "", "display label (add)")
 	user := fs.String("user", "", "link the account to this user (add)")
@@ -404,12 +400,7 @@ func cmdRoom(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// roomLine renders a room: name, short id, connection, ref, and whether it
-// only posts there (another channel receives that ref's replies).
+// roomLine renders a room: its name and short id.
 func roomLine(v jam.RoomView, ids idShower) string {
-	line := fmt.Sprintf("room\t%s\t%s\t%s\tref=%s", v.Name, ids.id(string(v.ID)), v.Connection, v.Ref)
-	if v.PostOnly {
-		line += "\tpost-only"
-	}
-	return line
+	return fmt.Sprintf("room\t%s\t%s", v.Name, ids.id(string(v.ID)))
 }

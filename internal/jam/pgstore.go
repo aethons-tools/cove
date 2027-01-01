@@ -1310,30 +1310,6 @@ func (s *PostgresStore) SetProjectBooks(project string, b ProjectBooks) error {
 	return s.putProject(p)
 }
 
-func (s *PostgresStore) SetChatService(project, ref string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	p, created, err := s.prepareSetChatService(project, ref)
-	if err != nil {
-		return err
-	}
-	if err := s.registryTx("SetChatService", func(ctx context.Context, tx pgx.Tx) error {
-		for _, c := range created {
-			if err := putConnectionTx(ctx, tx, c); err != nil {
-				return err
-			}
-		}
-		return upsertProjectTx(ctx, tx, p)
-	}); err != nil {
-		return err
-	}
-	for _, c := range created {
-		s.applyPutConnection(c)
-	}
-	s.applyPutProject(p)
-	return nil
-}
-
 // putProject upserts a project's row and, on success, updates the cache.
 func (s *PostgresStore) putProject(p Project) error {
 	if err := s.registryTx("putProject", func(ctx context.Context, tx pgx.Tx) error {

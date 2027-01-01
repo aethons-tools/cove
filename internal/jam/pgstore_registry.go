@@ -112,7 +112,29 @@ func (s *PostgresStore) SetConnectionCred(id ident.ID, cred string) error {
 }
 
 func (s *PostgresStore) RemoveConnection(id ident.ID) error {
-	return s.putConnectionWith("RemoveConnection", func() (Connection, error) { return s.prepareRemoveConnection(id) })
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, err := s.prepareRemoveConnection(id)
+	if err != nil {
+		return err
+	}
+	if err := s.registryTx("RemoveConnection", func(ctx context.Context, tx pgx.Tx) error {
+		for _, a := range r.Accounts {
+			if err := putAccountTx(ctx, tx, a); err != nil {
+				return err
+			}
+		}
+		for _, ch := range r.Channels {
+			if err := putChannelTx(ctx, tx, ch); err != nil {
+				return err
+			}
+		}
+		return putConnectionTx(ctx, tx, r.Connection)
+	}); err != nil {
+		return err
+	}
+	s.applyRemoveConnection(r)
+	return nil
 }
 
 func (s *PostgresStore) putConnectionWith(op string, prepare func() (Connection, error)) error {

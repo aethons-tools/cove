@@ -12,7 +12,7 @@ import (
 // POST /admin/ids/short maps the asked-for ids that have short ids.
 func TestAdminIDs(t *testing.T) {
 	h, store := newTestAdmin(t)
-	conn, err := store.CreateConnection(Connection{Kind: "discord", Name: "discord"})
+	conn, err := store.CreateConnection(Connection{Kind: "github", Name: "github"})
 	if err != nil {
 		t.Fatal(err)
 	}

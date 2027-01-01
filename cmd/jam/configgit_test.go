@@ -129,7 +129,7 @@ func seedJam(t *testing.T, st *jam.MemStore) {
 	cfgMust(t, err)
 	_, err = st.CreateUser(jam.User{ID: ident.New(ident.User), Name: "alice", Status: jam.StatusLive})
 	cfgMust(t, err)
-	conn, err := st.CreateConnection(jam.Connection{ID: ident.New(ident.Connection), Kind: "discord", Name: "acme", CredName: "acme-bot", Status: jam.StatusLive})
+	_, err = st.CreateConnection(jam.Connection{ID: ident.New(ident.Connection), Kind: "github", Name: "acme", CredName: "acme-bot", Status: jam.StatusLive})
 	cfgMust(t, err)
 	if _, _, err := jam.PushStudioKit(st, "web-dev", "kind: studio\n"); err != nil {
 		t.Fatal(err)
@@ -140,9 +140,8 @@ func seedJam(t *testing.T, st *jam.MemStore) {
 	cfgMust(t, st.CreateProject("app"))
 	p, _ := st.GetProject("app")
 	cfgMust(t, st.SetEscalationPolicy("app", "", []jam.EscalationTier{{Targets: []string{"user:" + string(bob.ID)}, Timeout: time.Hour}}))
-	cfgMust(t, st.PutMembership(jam.Membership{ProjectID: p.ID, UserID: bob.ID, Delivery: []jam.DeliveryProfile{{Service: "discord", Address: "bob#1"}}}))
-	_, err = st.CreateChannel(jam.Channel{ID: ident.New(ident.Channel), ProjectID: p.ID, Kind: jam.SourceRoom, Key: "ops", Label: "Ops", Status: jam.StatusLive,
-		Bindings: []jam.Binding{{ConnectionID: conn.ID, Ref: "ACME-1", Mode: jam.BindBoth}}})
+	cfgMust(t, st.PutMembership(jam.Membership{ProjectID: p.ID, UserID: bob.ID}))
+	_, err = st.CreateChannel(jam.Channel{ID: ident.New(ident.Channel), ProjectID: p.ID, Kind: jam.SourceRoom, Key: "ops", Label: "Ops", Status: jam.StatusLive})
 	cfgMust(t, err)
 	cfgMust(t, st.SetProjectContext("app", sessionctx.Layer{Core: "goals"}, nil))
 	cfgMust(t, st.PutRole("app", jam.Role{Name: "ic", Kit: "app", Scope: jam.Scope{Destinations: []string{"gh"}, TTL: time.Hour}}))

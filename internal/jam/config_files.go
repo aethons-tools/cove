@@ -613,39 +613,29 @@ type EscalationTierFile struct {
 	Timeout string   `yaml:"timeout,omitempty"`
 }
 
-// DeliveryFile is one delivery address of a member.
-type DeliveryFile struct {
-	Service string `yaml:"service"`
-	Address string `yaml:"address"`
-}
-
-// MemberFile is a project member, by user name.
+// MemberFile is a project member, by user name. Delivery is the retired
+// delivery key: the plan refuses it.
 type MemberFile struct {
-	User     string         `yaml:"user"`
-	Delivery []DeliveryFile `yaml:"delivery,omitempty"`
+	User     string     `yaml:"user"`
+	Delivery ignoredKey `yaml:"delivery,omitempty"`
 }
 
-// RoomBindingFile binds a room to a connection's external ref.
-type RoomBindingFile struct {
-	Connection string `yaml:"connection"`
-	Ref        string `yaml:"ref"`
-	Mode       string `yaml:"mode,omitempty"` // "" = both
-}
-
-// RoomFile is a project room.
+// RoomFile is a project room. Bindings is the retired bindings key: the plan
+// refuses it.
 type RoomFile struct {
-	Key      string            `yaml:"key"`
-	Label    string            `yaml:"label,omitempty"` // "" = the key
-	Bindings []RoomBindingFile `yaml:"bindings,omitempty"`
+	Key      string     `yaml:"key"`
+	Label    string     `yaml:"label,omitempty"` // "" = the key
+	Bindings ignoredKey `yaml:"bindings,omitempty"`
 }
 
 // ProjectFile is projects/<name>/project.yml; Context is that project's
 // context.md, loaded alongside it.
 type ProjectFile struct {
-	Kind                 string                          `yaml:"kind"`
-	Version              int                             `yaml:"version"`
-	Name                 string                          `yaml:"name,omitempty"`
-	ChatService          string                          `yaml:"chat-service,omitempty"`
+	Kind    string `yaml:"kind"`
+	Version int    `yaml:"version"`
+	Name    string `yaml:"name,omitempty"`
+	// ChatService is the retired chat-service key: the plan refuses it.
+	ChatService          ignoredKey                      `yaml:"chat-service,omitempty"`
 	AcceptSessionsFrom   []string                        `yaml:"accept-sessions-from,omitempty"`
 	Escalation           []EscalationTierFile            `yaml:"escalation,omitempty"`
 	EscalationByCategory map[string][]EscalationTierFile `yaml:"escalation-by-category,omitempty"`
@@ -717,6 +707,32 @@ func hasNestedKey(data []byte, top, key string) bool {
 		}
 	}
 	return false
+}
+
+// listItemsWithKey reports, for each item of the sequence at data's
+// top-level key top, whether that item's mapping has key, whatever its value
+// (nil when top holds no sequence).
+func listItemsWithKey(data []byte, top, key string) []bool {
+	var doc yaml.Node
+	if yaml.Unmarshal(data, &doc) != nil || len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
+		return nil
+	}
+	m := doc.Content[0]
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value != top || m.Content[i+1].Kind != yaml.SequenceNode {
+			continue
+		}
+		var out []bool
+		for _, item := range m.Content[i+1].Content {
+			has := false
+			for j := 0; item.Kind == yaml.MappingNode && j+1 < len(item.Content); j += 2 {
+				has = has || item.Content[j].Value == key
+			}
+			out = append(out, has)
+		}
+		return out
+	}
+	return nil
 }
 
 // RepoFile is one of project.yml's repos: a GitHub repository, owner/name,
@@ -930,23 +946,14 @@ func normalizeTiers(field string, tiers []EscalationTierFile) error {
 	return nil
 }
 
-// normalize puts the file in canonical form: members, rooms and each room's
-// bindings sorted, a room label equal to its key and a binding mode of both
-// dropped, durations canonical.
+// normalize puts the file in canonical form: members and rooms sorted, a
+// room label equal to its key dropped, durations canonical.
 func (f *ProjectFile) normalize() error {
 	slices.SortStableFunc(f.Members, func(a, b MemberFile) int { return strings.Compare(a.User, b.User) })
 	slices.SortStableFunc(f.Rooms, func(a, b RoomFile) int { return strings.Compare(a.Key, b.Key) })
 	for i := range f.Rooms {
-		slices.SortStableFunc(f.Rooms[i].Bindings, func(a, b RoomBindingFile) int {
-			return cmp.Or(strings.Compare(a.Connection, b.Connection), strings.Compare(a.Ref, b.Ref))
-		})
 		if f.Rooms[i].Label == f.Rooms[i].Key {
 			f.Rooms[i].Label = ""
-		}
-		for j := range f.Rooms[i].Bindings {
-			if f.Rooms[i].Bindings[j].Mode == "both" {
-				f.Rooms[i].Bindings[j].Mode = ""
-			}
 		}
 	}
 	if err := normalizeTiers("escalation", f.Escalation); err != nil {
@@ -1011,6 +1018,17 @@ func ParseProjectFile(path, name string, data []byte) (ProjectFile, error) {
 	// ~), so the key's presence is read from the document itself.
 	if !f.TeamSite.Present && hasTopKey(data, "team-site") {
 		f.TeamSite.Present = true
+	}
+	f.ChatService.Present = f.ChatService.Present || hasTopKey(data, "chat-service")
+	for i, has := range listItemsWithKey(data, "members", "delivery") {
+		if i < len(f.Members) {
+			f.Members[i].Delivery.Present = f.Members[i].Delivery.Present || has
+		}
+	}
+	for i, has := range listItemsWithKey(data, "rooms", "bindings") {
+		if i < len(f.Rooms) {
+			f.Rooms[i].Bindings.Present = f.Rooms[i].Bindings.Present || has
+		}
 	}
 	// The same for books' retired keys.
 	if f.Books != nil {

@@ -6,36 +6,6 @@ import (
 	"time"
 )
 
-// ParseDeliverySpec parses `service:address[:user-id]` (the CLI's --delivery
-// and the UI's delivery lines) and validates it.
-func ParseDeliverySpec(s string) (DeliveryProfile, error) {
-	svc, rest, ok := strings.Cut(s, ":")
-	if !ok || svc == "" || rest == "" {
-		return DeliveryProfile{}, fmt.Errorf("want service:address[:user-id]")
-	}
-	addr, uid, hasUID := strings.Cut(rest, ":")
-	if addr == "" {
-		return DeliveryProfile{}, fmt.Errorf("want service:address[:user-id]")
-	}
-	if hasUID && uid == "" {
-		return DeliveryProfile{}, fmt.Errorf("empty user id")
-	}
-	p := DeliveryProfile{Service: svc, Address: addr, UserID: uid}
-	if err := ValidateDelivery([]DeliveryProfile{p}); err != nil {
-		return DeliveryProfile{}, err
-	}
-	return p, nil
-}
-
-// FormatDeliverySpec renders p back into ParseDeliverySpec syntax.
-func FormatDeliverySpec(p DeliveryProfile) string {
-	s := p.Service + ":" + p.Address
-	if p.UserID != "" {
-		s += ":" + p.UserID
-	}
-	return s
-}
-
 // ParseOIDCSpec parses `issuer:subject`. The issuer is commonly a URL that
 // itself contains colons, so the split is on the final colon. Both must be
 // non-empty.

@@ -27,22 +27,20 @@ const ghDest = "kind: destination\nversion: 1\nroute: /gh/\nupstream: https://ap
 var fullTreeFiles = map[string]string{
 	"users/bob.yml":        "kind: user\nversion: 1\nlogins: [bob@example.com]\n",
 	"users/alice.yml":      "kind: user\nversion: 1\n",
-	"connections/acme.yml": "kind: connection\nversion: 1\nservice: discord\ncred: acme-bot\n",
+	"connections/acme.yml": "kind: connection\nversion: 1\nservice: github\ncred: acme-bot\n",
 	"destinations/gh.yml":  ghDest,
 	"model-specs/fast.yml": "kind: model-spec\nversion: 1\ntype: claude\nharness-version: 2.1.3\nprincipal: {credential: anthropic}\nclaude: {provider: anthropic}\n",
 	"kits/web-dev/kit.yml": "kind: studio\negress: [registry.npmjs.org]\n",
 	"kits/app/kit.yml":     "kind: studio\nbase: {kit: ../web-dev}\n",
 	"projects/app/project.yml": `kind: project
 version: 1
-chat-service: acme
-members: [{user: bob, delivery: [{service: discord, address: "111"}]}, {user: alice}]
+members: [{user: bob}, {user: alice}]
 escalation: [{targets: [user:alice], timeout: 30m}]
 escalation-by-category:
   infra: [{targets: [user:bob]}]
 rooms:
   - key: ops
     label: Operations
-    bindings: [{connection: acme, ref: "c-ops"}]
 `,
 	"projects/app/context.md": "Ship it.\n",
 	"projects/app/roles/ic.yml": `kind: role
@@ -58,20 +56,20 @@ context: {core: Be brief.}
 }
 
 // unnormalizedTreeFiles is written the way a person might: an unnormalized
-// egress domain, a 90m duration, a room label equal to its key, an explicit
-// mode both, a delivery, and context cores without a trailing newline.
+// egress domain, a 90m duration, a room label equal to its key, and context
+// cores without a trailing newline.
 var unnormalizedTreeFiles = map[string]string{
 	"users/bob.yml":        "kind: user\nversion: 1\n",
-	"connections/acme.yml": "kind: connection\nversion: 1\nservice: discord\n",
+	"connections/acme.yml": "kind: connection\nversion: 1\nservice: github\n",
 	"destinations/gh.yml":  ghDest + "note: GitHub\n",
 	"model-specs/fast.yml": "kind: model-spec\nversion: 1\ntype: claude\nharness-version: 2.1.3\nprincipal: {credential: anthropic}\nclaude: {provider: anthropic}\n",
 	"kits/web-dev/kit.yml": "kind: studio\n",
 	"kits/app/kit.yml":     "kind: studio\nbase: {kit: ../web-dev}\n",
 	"projects/app/project.yml": `kind: project
 version: 1
-members: [{user: bob, delivery: [{service: discord, address: "111"}]}]
+members: [{user: bob}]
 escalation: [{targets: [user:bob], timeout: 90m}]
-rooms: [{key: ops, label: ops, bindings: [{connection: acme, ref: c1, mode: both}]}]
+rooms: [{key: ops, label: ops}]
 `,
 	"projects/app/context.md": "Ship it.",
 	"projects/app/roles/ic.yml": `kind: role
@@ -243,7 +241,7 @@ func TestPlanSeededDefaultModelSpec(t *testing.T) {
 
 func TestPlanReapplyIsUnchanged(t *testing.T) {
 	st := NewMemStore()
-	tr := treeOf(t, unnormalizedTreeFiles) // egress GitHub.com, ttl 90m, room label == key, mode both, a delivery, core without "\n"
+	tr := treeOf(t, unnormalizedTreeFiles) // egress GitHub.com, ttl 90m, room label == key, core without "\n"
 	if len(tr.Refusals) > 0 {
 		t.Fatal(tr.Refusals)
 	}
@@ -351,50 +349,75 @@ func TestPlanDigestStable(t *testing.T) {
 func TestPlanConnectionServiceCannotChange(t *testing.T) {
 	st := NewMemStore()
 	applyPlan(t, st, planOn(t, st, treeOf(t, map[string]string{"connections/acme.yml": "kind: connection\nversion: 1\nservice: linear\n"})))
-	p := planOn(t, st, treeOf(t, map[string]string{"connections/acme.yml": "kind: connection\nversion: 1\nservice: discord\n"}))
-	if !slices.Contains(p.Refusals, "connections/acme.yml: service cannot change (linear → discord); remove the file, apply, then add it back") {
+	p := planOn(t, st, treeOf(t, map[string]string{"connections/acme.yml": "kind: connection\nversion: 1\nservice: github\n"}))
+	if !slices.Contains(p.Refusals, "connections/acme.yml: service cannot change (linear → github); remove the file, apply, then add it back") {
 		t.Fatal(p.Refusals)
 	}
 }
 
-func TestPlanProjectUpdateKeepsDeliveryBindingAndArchivesRooms(t *testing.T) {
+// A project update leaves an unchanged member as stored (a delivery an older
+// Jam stored included, until the store upgrade drops it), archives the rooms
+// it drops and relabels the ones it keeps, dropping a binding an older Jam
+// stored on them.
+func TestPlanProjectUpdateKeepsMembersAndArchivesRooms(t *testing.T) {
 	st := NewMemStore()
 	base := map[string]string{
-		"users/bob.yml":        "kind: user\nversion: 1\n",
-		"connections/acme.yml": "kind: connection\nversion: 1\nservice: discord\n",
+		"users/bob.yml": "kind: user\nversion: 1\n",
 		"projects/app/project.yml": `kind: project
 version: 1
-members: [{user: bob, delivery: [{service: discord, address: "111"}]}]
-rooms: [{key: ops, bindings: [{connection: acme, ref: c1}]}, {key: old}]
+members: [{user: bob}]
+rooms: [{key: ops}, {key: old}]
 `,
 	}
 	applyPlan(t, st, planOn(t, st, treeOf(t, base)))
 	proj, _ := st.GetProject("app")
 	bob, _ := st.liveUserNamed("bob")
-	ms, _ := st.GetMembership(proj.ID, bob.ID)
-	ms.Delivery[0].UserID = "999" // only a migration binds one; PutMembership clears it
+	old := Connection{ID: ident.New(ident.Connection), Kind: DiscordKind, Name: "discord", Status: StatusLive}
+	ops, _ := st.ChannelByKey(proj.ID, SourceRoom, "ops")
 	st.mu.Lock()
-	st.applyPutMembership(ms)
+	st.applyPutMembership(Membership{ProjectID: proj.ID, UserID: bob.ID, Delivery: []DeliveryProfile{{Service: DiscordKind, Address: "111"}}})
+	st.applyPutConnection(old)
+	ops.Bindings = []Binding{{ConnectionID: old.ID, Ref: "c1", Mode: BindBoth}}
+	st.applyPutChannel(ops)
 	st.mu.Unlock()
 	base["projects/app/project.yml"] = `kind: project
 version: 1
-members: [{user: bob, delivery: [{service: discord, address: "111"}]}]
-rooms: [{key: ops, label: Ops, bindings: [{connection: acme, ref: c1}]}]
+members: [{user: bob}]
+rooms: [{key: ops, label: Ops}]
 `
 	p := planOn(t, st, treeOf(t, base))
 	if o := opOf(p, ConfigKindProject, "app"); o.Action != ConfigUpdate {
 		t.Fatalf("%+v %v", o, p.Refusals)
 	}
 	if len(p.write.Memberships) != 0 {
-		t.Fatalf("an unchanged delivery is not rewritten: %+v", p.write.Memberships)
+		t.Fatalf("an unchanged member is not rewritten: %+v", p.write.Memberships)
 	}
 	applyPlan(t, st, p)
-	if ms, _ := st.GetMembership(proj.ID, bob.ID); ms.Delivery[0].UserID != "999" {
-		t.Fatalf("delivery binding lost: %+v", ms)
-	}
 	rooms := st.ListChannels(proj.ID, SourceRoom)
-	if len(rooms) != 1 || rooms[0].Key != "ops" || rooms[0].Label != "Ops" {
+	if len(rooms) != 1 || rooms[0].Key != "ops" || rooms[0].Label != "Ops" || len(rooms[0].Bindings) != 0 {
 		t.Fatalf("rooms %+v", rooms)
+	}
+}
+
+// The plan refuses each field only Discord used, naming it.
+func TestPlanRefusesDiscordFields(t *testing.T) {
+	for _, c := range []struct{ name, file, data, want string }{
+		{"connection", "connections/chat.yml", "kind: connection\nversion: 1\nservice: discord\n",
+			"connections/chat.yml: service: discord: Jam no longer connects to Discord; remove the file"},
+		{"chat-service", "projects/app/project.yml", "kind: project\nversion: 1\nchat-service: chat\n",
+			"projects/app/project.yml: chat-service: Jam no longer connects to Discord; remove it"},
+		{"delivery", "projects/app/project.yml", "kind: project\nversion: 1\nmembers: [{user: bob, delivery: [{service: discord, address: \"111\"}]}]\n",
+			"projects/app/project.yml: members[bob].delivery: Jam no longer connects to Discord; remove it"},
+		{"bindings", "projects/app/project.yml", "kind: project\nversion: 1\nrooms: [{key: ops, bindings: [{connection: chat, ref: c1}]}]\n",
+			"projects/app/project.yml: rooms[ops].bindings: Jam no longer connects to Discord; remove it"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			files := map[string]string{"users/bob.yml": "kind: user\nversion: 1\n", c.file: c.data}
+			p := planOn(t, NewMemStore(), treeOf(t, files))
+			if !slices.Contains(p.Refusals, c.want) {
+				t.Fatalf("refusals = %v, want %q", p.Refusals, c.want)
+			}
+		})
 	}
 }
 
@@ -431,66 +454,6 @@ func TestPlanRefusesStandingShortIDName(t *testing.T) {
 	want := `projects/app/roles/ic.yml: standing session name "SES_AAOOO3" can't look like a short id: a short id resolves before a label`
 	if !slices.Contains(p.Refusals, want) {
 		t.Fatalf("refusals = %v, want %q", p.Refusals, want)
-	}
-}
-
-// roomTree is project app (with connection acme) holding the given rooms YAML.
-func roomTree(rooms string) map[string]string {
-	return map[string]string{
-		"connections/acme.yml":     "kind: connection\nversion: 1\nservice: discord\n",
-		"projects/app/project.yml": "kind: project\nversion: 1\nrooms:\n" + rooms,
-	}
-}
-
-func TestPlanRoomRenameKeepsItsBinding(t *testing.T) {
-	st := NewMemStore()
-	applyPlan(t, st, planOn(t, st, treeOf(t, roomTree("  - {key: ops, bindings: [{connection: acme, ref: c1}]}\n"))))
-	renamed := treeOf(t, roomTree("  - {key: operations, bindings: [{connection: acme, ref: c1}]}\n"))
-	p := planOn(t, st, renamed)
-	applyPlan(t, st, p)
-	proj, _ := st.GetProject("app")
-	if rooms := st.ListChannels(proj.ID, SourceRoom); len(rooms) != 1 || rooms[0].Key != "operations" || len(rooms[0].Bindings) != 1 {
-		t.Fatalf("rooms %+v", rooms)
-	}
-	if again := planOn(t, st, renamed); again.Counts()[ConfigUnchanged] != len(again.Ops) {
-		t.Fatalf("re-plan %+v", again.Ops)
-	}
-}
-
-func TestPlanBindingMovesBetweenRooms(t *testing.T) {
-	st := NewMemStore()
-	applyPlan(t, st, planOn(t, st, treeOf(t, roomTree("  - {key: b}\n  - {key: z, bindings: [{connection: acme, ref: c1}]}\n"))))
-	moved := treeOf(t, roomTree("  - {key: b, bindings: [{connection: acme, ref: c1}]}\n  - {key: z}\n"))
-	p := planOn(t, st, moved)
-	applyPlan(t, st, p)
-	proj, _ := st.GetProject("app")
-	rooms := st.ListChannels(proj.ID, SourceRoom)
-	if len(rooms) != 2 || len(rooms[0].Bindings) != 1 || len(rooms[1].Bindings) != 0 {
-		t.Fatalf("rooms %+v", rooms)
-	}
-	// Bindings release before they are taken: a store checking the ingress
-	// uniqueness per write (Postgres) never sees c1 on two live rooms.
-	held := map[ident.ID]bool{}
-	for _, c := range p.write.Channels {
-		has := slices.ContainsFunc(c.Bindings, func(b Binding) bool { return b.Ref == "c1" }) && c.Status == StatusLive
-		delete(held, c.ID)
-		if has {
-			held[c.ID] = true
-		}
-		if len(held) > 1 {
-			t.Fatalf("c1 held twice mid-write: %+v", p.write.Channels)
-		}
-	}
-}
-
-func TestPlanRoomBindingOrderIsNotAChange(t *testing.T) {
-	st := NewMemStore()
-	files := roomTree("  - {key: ops, bindings: [{connection: acme, ref: c2}, {connection: acme, ref: c1}]}\n")
-	applyPlan(t, st, planOn(t, st, treeOf(t, files)))
-	files["projects/app/project.yml"] = "kind: project\nversion: 1\nrooms:\n  - {key: ops, bindings: [{connection: acme, ref: c1}, {connection: acme, ref: c2}]}\n"
-	p := planOn(t, st, treeOf(t, files))
-	if o := opOf(p, ConfigKindProject, "app"); o.Action != ConfigUnchanged || len(p.write.Channels) != 0 {
-		t.Fatalf("%+v %+v", o, p.write.Channels)
 	}
 }
 
@@ -946,7 +909,7 @@ func TestPlanRoleCache(t *testing.T) {
 func TestPlanRefusesCredentialNoStoreHas(t *testing.T) {
 	env := ConfigEnv{CredExists: func(n string) bool { return n == "stored" }}
 	for _, tc := range []struct{ name, path, file string }{
-		{"connection cred", "connections/acme.yml", "kind: connection\nversion: 1\nservice: discord\ncred: %s\n"},
+		{"connection cred", "connections/acme.yml", "kind: connection\nversion: 1\nservice: github\ncred: %s\n"},
 		{"connection webhook-cred", "connections/lin.yml", "kind: connection\nversion: 1\nservice: linear\ncred: stored\nwebhook-cred: %s\n"},
 		{"destination", "destinations/gh.yml", ghDest + "cred_name: %s\n"},
 		{"model spec", "model-specs/fast.yml", "kind: model-spec\nversion: 1\ntype: claude\nharness-version: 2.1.3\nprincipal: {credential: %s}\nclaude: {provider: anthropic}\n"},

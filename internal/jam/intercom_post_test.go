@@ -522,3 +522,13 @@ func TestReplyToRoundTrips(t *testing.T) {
 		t.Errorf("unknown channel = %q", to)
 	}
 }
+
+// bindStoredRoom gives room id the bindings bs, as an older Jam stored them:
+// a room binds nothing now, so no write can.
+func bindStoredRoom(s *MemStore, id ident.ID, bs ...Binding) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ch := copyChannel(s.channels[id])
+	ch.Bindings = bs
+	s.applyPutChannel(ch)
+}

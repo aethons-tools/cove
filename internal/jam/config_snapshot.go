@@ -732,7 +732,11 @@ func planSnapshotRegistry(s ConfigSnapshot, existing []Connection) (humanPlan, *
 				return bad("connection %q: %v", c.Name, err)
 			}
 		} else {
-			created, err := m.prepareCreateConnection(c)
+			prepare := m.prepareCreateConnection
+			if c.Kind == DiscordKind {
+				prepare = m.prepareNewConnection
+			}
+			created, err := prepare(c)
 			if err != nil || created.ID != c.ID {
 				return bad("connection %q: %v", c.Name, err)
 			}
@@ -817,7 +821,7 @@ func planSnapshotRegistry(s ConfigSnapshot, existing []Connection) (humanPlan, *
 				}
 			}
 		} else {
-			created, err := m.prepareCreateChannel(c)
+			created, err := m.prepareRestoreChannel(c)
 			if err != nil || created.ID != c.ID {
 				return bad("channel %q: %v", c.Key, err)
 			}

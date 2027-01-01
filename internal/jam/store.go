@@ -47,7 +47,7 @@ type Store interface {
 	// CreateProject records a new, empty project (ErrProjectExists if present).
 	// RemoveProject deletes one, refusing with ErrProjectInUse while a role or
 	// grant references it. ListProjects lists the records. Project-scoped
-	// writes (roles, grants, roster, escalation, chat service) require the
+	// writes (roles, grants, roster, escalation) require the
 	// project to exist, except DefaultProject, which they materialize.
 	CreateProject(name string) error
 	RemoveProject(name string) error
@@ -149,9 +149,6 @@ type Store interface {
 
 	GetProject(name string) (Project, bool)
 	SetEscalationPolicy(project, category string, tiers []EscalationTier) error
-	// SetChatService sets project's chat service to a connection, by id or
-	// name, or by chat kind for its implicit connection ("" clears).
-	SetChatService(project, ref string) error
 	// SetAcceptSessionsFrom replaces project's accept-sessions-from list:
 	// project names or ids, or "*" (empty: no other project's sessions).
 	SetAcceptSessionsFrom(project string, from []string) error

@@ -942,10 +942,10 @@ func (m *memState) planChatServices(plan *humanPlan) {
 		if perr == nil {
 			plan.report.Notes = append(plan.report.Notes, fmt.Sprintf("project %q: chat service connection %s does not exist here; cleared", name, cs))
 			p.ChatService = ""
-		} else if slices.Contains(ChatKinds, cs) {
+		} else if cs == DiscordKind {
 			p.ChatService = string(connOfKind(cs).ID)
 		} else {
-			plan.report.Notes = append(plan.report.Notes, fmt.Sprintf("project %q: chat service %q is not a chat kind %v; cleared", name, cs, ChatKinds))
+			plan.report.Notes = append(plan.report.Notes, fmt.Sprintf("project %q: chat service %q is not a chat kind [%s]; cleared", name, cs, DiscordKind))
 			p.ChatService = ""
 		}
 		if i, ok := planned[name]; ok {

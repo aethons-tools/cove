@@ -14,7 +14,7 @@ const dispatchPath = "/app/admin/api/projects/donuts/requisitioner"
 
 // dispatchSeed is a config with project donuts (roles jam-go and worker),
 // project other (role worker), and connections linear-don (linear),
-// gh-donuts (github), gl-donuts (gitlab) and disc (discord).
+// gh-donuts (github) and gl-donuts (gitlab).
 func dispatchSeed(t *testing.T) jam.Store {
 	t.Helper()
 	seed := newStore(t)
@@ -29,7 +29,6 @@ func dispatchSeed(t *testing.T) jam.Store {
 		{Kind: "linear", Name: "linear-don", CredName: "linear-tok"},
 		{Kind: "github", Name: "gh-donuts", CredName: "gh-tok"},
 		{Kind: "gitlab", Name: "gl-donuts", CredName: "gl-tok"},
-		{Kind: "discord", Name: "disc", CredName: "disc-tok"},
 	} {
 		if _, err := seed.CreateConnection(c); err != nil {
 			t.Fatal(err)
@@ -144,7 +143,6 @@ func TestDispatchAPIRefusals(t *testing.T) {
 		{"bad poll", func(s *adminui.DispatchSave) { s.PollInterval = ptr("soon") }, "requisitioner.poll-interval"},
 		{"unknown pull requests", func(s *adminui.DispatchSave) { s.PullRequests = ptr("ghost") }, "requisitioner.pull-requests"},
 		{"linear pull requests", func(s *adminui.DispatchSave) { s.PullRequests = ptr("linear-don") }, "requisitioner.pull-requests"},
-		{"chat pull requests", func(s *adminui.DispatchSave) { s.PullRequests = ptr("disc") }, "requisitioner.pull-requests"},
 		{"gitlab-url on github", func(s *adminui.DispatchSave) { s.GitLabURL = ptr("https://gl.example.com") }, "requisitioner.gitlab-url"},
 		{"bad gitlab-url", func(s *adminui.DispatchSave) { s.PullRequests, s.GitLabURL = ptr("gl-donuts"), ptr("gl.example.com") }, "requisitioner.gitlab-url"},
 	} {

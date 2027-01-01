@@ -81,7 +81,7 @@ type ConfigRoleWrite struct {
 type ConfigWrite struct {
 	Connections          []Connection
 	Users                []User
-	Accounts             []Account // accounts a user removal unlinks
+	Accounts             []Account // accounts a user removal unlinks, or a discord connection's removal removes
 	Destinations         []Destination
 	RemoveDestinations   []string
 	ModelSpecs           []ModelSpec
@@ -94,7 +94,7 @@ type ConfigWrite struct {
 	Projects             []Project    // upserts; StatusRemoved = a tombstone
 	RemoveMemberships    []Membership // by ProjectID + UserID
 	Memberships          []Membership
-	Channels             []Channel         // rooms: creates, rebinds, archives
+	Channels             []Channel         // rooms: creates, relabels, archives; and the channels a discord connection's removal unbinds
 	RemoveRoles          []ConfigRoleWrite // by ProjectID + Role.Name
 	Roles                []ConfigRoleWrite
 	JamContext           *sessionctx.Layer // nil = untouched; empty = cleared

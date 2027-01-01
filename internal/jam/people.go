@@ -12,16 +12,12 @@ import (
 // (users, memberships, accounts). This replaces the per-project roster view
 // of "humans" (intercom 1a-3e).
 
-// Member is a live user who is a member of a project: their per-project
-// delivery addresses, their logins on the code hosts (the handles of their
-// github and gitlab accounts), and the Discord user id of their discord
-// account.
+// Member is a live user who is a member of a project, with their logins on
+// the code hosts (the handles of their github and gitlab accounts).
 type Member struct {
-	User       User
-	Delivery   []DeliveryProfile
-	Handle     string            // their code host login: on the project's tracker's kind, else github's, else gitlab's; "" = none
-	Handles    map[string]string // code host kind → their login on that kind's connection
-	DiscordUID string            // their discord account's user id; "" = unbound
+	User    User
+	Handle  string            // their code host login: on the project's tracker's kind, else github's, else gitlab's; "" = none
+	Handles map[string]string // code host kind → their login on that kind's connection
 }
 
 // handleKinds are the connection kinds a member's handle (their login) is
@@ -30,17 +26,6 @@ var handleKinds = []string{"github", "gitlab"}
 
 // HandleOn is the member's login on the code host of kind ("" = none).
 func (m Member) HandleOn(kind string) string { return m.Handles[kind] }
-
-// Inbox is the member's address on service (for "discord", the inbox channel
-// Jam posts their chats to).
-func (m Member) Inbox(service string) (string, bool) {
-	for _, d := range m.Delivery {
-		if d.Service == service && d.Address != "" {
-			return d.Address, true
-		}
-	}
-	return "", false
-}
 
 // linkedAccount is user's live account on the connection of kind that match
 // selects (lowest id, for determinism).
@@ -65,8 +50,7 @@ func MemberOf(store Store, project, user ident.ID) (Member, bool) {
 	if !ok || u.Status != StatusLive || !store.IsMember(project, user) {
 		return Member{}, false
 	}
-	ms, _ := store.GetMembership(project, user)
-	m := Member{User: u, Delivery: slices.Clone(ms.Delivery)}
+	m := Member{User: u}
 	for _, kind := range handleKinds {
 		if a, ok := linkedAccount(store, kind, user, func(a Account) bool { return a.Handle != "" }); ok {
 			if m.Handles == nil {
@@ -79,9 +63,6 @@ func MemberOf(store Store, project, user ident.ID) (Member, bool) {
 		m.Handle = m.HandleOn(c.Kind)
 	} else {
 		m.Handle = cmp.Or(m.HandleOn("github"), m.HandleOn("gitlab"))
-	}
-	if a, ok := linkedAccount(store, "discord", user, func(a Account) bool { return a.ServiceUID != "" }); ok {
-		m.DiscordUID = a.ServiceUID
 	}
 	return m, true
 }
@@ -131,10 +112,9 @@ func (p ProjectMembers) Members(project string) []Member {
 // AddPerson makes the person h describes a member of project, in registry
 // terms — a convenience for tests and tooling with a pre-registry shape:
 // the user named h.Name (created if new) gains h's login and OIDC bindings,
-// becomes a member with h's delivery addresses, and has h's tracker handle
-// and Discord user id as their linked accounts (a service identity another
-// user holds is ErrAccountLinked). It never strips identity the user already
-// has.
+// becomes a member, and has h's tracker handle as their linked account (a
+// handle another user holds is ErrAccountLinked). h's delivery, which only
+// Discord used, is ignored. It never strips identity the user already has.
 func AddPerson(store Store, project string, h Human) error {
 	p, ok := store.GetProject(orDefaultProject(project))
 	if !ok {
@@ -145,9 +125,6 @@ func AddPerson(store Store, project string, h Human) error {
 			return err
 		}
 		p, _ = store.GetProject(DefaultProject)
-	}
-	if err := ValidateDelivery(h.Delivery); err != nil {
-		return err
 	}
 	if err := ValidateIdentity(h.Identity); err != nil {
 		return err
@@ -178,13 +155,7 @@ func AddPerson(store Store, project string, h Human) error {
 			return err
 		}
 	}
-	ms := Membership{ProjectID: p.ID, UserID: u.ID}
-	for _, d := range h.Delivery {
-		if d.Address != "" {
-			ms.Delivery = append(ms.Delivery, DeliveryProfile{Service: d.Service, Address: d.Address})
-		}
-	}
-	if err := store.PutMembership(ms); err != nil {
+	if err := store.AddMember(p.ID, u.ID); err != nil {
 		return err
 	}
 	if h.Handle != "" { // on the project's tracker's kind (a linear handle is no member's handle), else github's: a login (created)
@@ -193,11 +164,6 @@ func AddPerson(store Store, project string, h Human) error {
 			kind = c.Kind
 		}
 		if err := linkPersonAccount(store, kind, u.ID, Account{Handle: h.Handle}); err != nil {
-			return err
-		}
-	}
-	if ids := h.discordUserIDs(); len(ids) > 0 {
-		if err := linkPersonAccount(store, "discord", u.ID, Account{ServiceUID: ids[0]}); err != nil {
 			return err
 		}
 	}

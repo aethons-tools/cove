@@ -84,14 +84,10 @@ func TestProjectsAPI(t *testing.T) {
 func TestProjectSectionsAPI(t *testing.T) {
 	seed := newStore(t)
 	mustCreateProject(t, seed, "acme")
-	if _, err := seed.CreateConnection(jam.Connection{Kind: "discord", Name: "disc", CredName: "tok"}); err != nil {
-		t.Fatal(err)
-	}
 	h := editOn(t, editSetup{seed: seed}).H
 	var d adminui.ProjectDetail
-	apiDo(t, h, "POST", "/app/admin/api/projects/acme/chat-service", map[string]string{"service": "disc"}, &d)
-	if d.ChatService != "disc" {
-		t.Errorf("chat service = %q", d.ChatService)
+	if rec := apiDo(t, h, "POST", "/app/admin/api/projects/acme/chat-service", map[string]string{"service": "disc"}, nil); rec.Code != 404 && rec.Code != 405 {
+		t.Errorf("chat-service write = %d %s, want it gone", rec.Code, rec.Body)
 	}
 	apiDo(t, h, "POST", "/app/admin/api/projects/acme/context", map[string]string{"yaml": "core: hi\n"}, &d)
 	if d.Context.Core != "hi" || d.Context.Empty {
@@ -101,8 +97,8 @@ func TestProjectSectionsAPI(t *testing.T) {
 	if !d.Context.Empty {
 		t.Errorf("cleared context = %+v", d.Context)
 	}
-	apiDo(t, h, "POST", "/app/admin/api/projects/acme/rooms", map[string]string{"name": "eng", "connection": "disc", "ref": "123"}, &d)
-	if len(d.Rooms) != 1 || d.Rooms[0].Name != "eng" || d.Rooms[0].Ref != "123" {
+	apiDo(t, h, "POST", "/app/admin/api/projects/acme/rooms", map[string]string{"name": "eng"}, &d)
+	if len(d.Rooms) != 1 || d.Rooms[0] != (adminui.RoomRow{Name: "eng"}) {
 		t.Fatalf("rooms = %+v", d.Rooms)
 	}
 	rec := apiDo(t, h, "POST", "/app/admin/api/projects/acme/escalation", map[string]string{"category": "x", "tiers": "user:a@soon"}, nil)
@@ -143,21 +139,17 @@ func TestProjectMembersAPI(t *testing.T) {
 	h := e.H
 	alice, _ := e.Store().LookupName(ident.User, "alice") // the branch's id
 	var d adminui.ProjectDetail
-	apiDo(t, h, "POST", "/app/admin/api/projects/acme/members", map[string]any{"user": "alice", "delivery": "discord:chan-1", "add": true}, &d)
-	if len(d.Members) != 1 || d.Members[0].UserID != string(alice) || d.Members[0].DeliverySpec != "discord:chan-1" {
+	apiDo(t, h, "POST", "/app/admin/api/projects/acme/members", map[string]any{"user": "alice", "delivery": "", "add": true}, &d)
+	if len(d.Members) != 1 || d.Members[0].UserID != string(alice) || d.Members[0].DeliverySpec != "" {
 		t.Fatalf("members = %+v", d.Members)
 	}
-	apiDo(t, h, "POST", "/app/admin/api/projects/acme/members", map[string]any{"user": "alice", "delivery": "", "add": true}, &d)
-	if d.Members[0].DeliverySpec != "discord:chan-1" {
-		t.Errorf("re-add lost delivery: %+v", d.Members[0])
-	}
 	apiDo(t, h, "POST", "/app/admin/api/projects/acme/members", map[string]any{"user": string(alice), "delivery": ""}, &d)
-	if d.Members[0].DeliverySpec != "" {
-		t.Errorf("edit kept delivery: %+v", d.Members[0])
+	if len(d.Members) != 1 {
+		t.Errorf("re-add = %+v", d.Members)
 	}
-	rec := apiDo(t, h, "POST", "/app/admin/api/projects/acme/members", map[string]any{"user": "alice", "delivery": "discord:user:42"}, nil)
-	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "is an account") {
-		t.Errorf("discord user id = %d %s", rec.Code, rec.Body)
+	rec := apiDo(t, h, "POST", "/app/admin/api/projects/acme/members", map[string]any{"user": "alice", "delivery": "discord:chan-1"}, nil)
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "delivery: Jam no longer delivers") {
+		t.Errorf("a delivery = %d %s", rec.Code, rec.Body)
 	}
 	// The refusal changed nothing, so the workspace (and its ids) is kept.
 	if again, _ := e.Store().LookupName(ident.User, "alice"); again != alice {

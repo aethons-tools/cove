@@ -209,34 +209,6 @@ func TestListTargetsGitHubTicketSessions(t *testing.T) {
 	}
 }
 
-// A room binds only a discord channel: a binding on a tracker's connection
-// (github, gitlab, or linear) is refused, and a room's default connection
-// is the discord one.
-func TestRoomsBindOnlyDiscord(t *testing.T) {
-	s := NewMemStore()
-	if err := s.CreateProject("acme"); err != nil {
-		t.Fatal(err)
-	}
-	for _, k := range []string{"github", "gitlab", "linear"} {
-		if _, err := s.CreateConnection(Connection{Kind: k, Name: k + "-acme"}); err != nil {
-			t.Fatal(err)
-		}
-		if _, _, err := PutRoom(s, "acme", RoomBody{Name: "eng", Connection: k + "-acme", Ref: "acme/board#3"}); err == nil {
-			t.Errorf("a room on the %s connection was bound", k)
-		}
-		if _, _, err := PutRoom(s, "acme", RoomBody{Name: "eng", Connection: k, Ref: "ACME-1"}); err == nil {
-			t.Errorf("a room on the %s kind was bound", k)
-		}
-	}
-	v, _, err := PutRoom(s, "acme", RoomBody{Name: "eng", Ref: "1234"})
-	if err != nil || v.Kind != "discord" || v.Ref != "1234" {
-		t.Fatalf("default-connection room = %+v, %v; want on the discord connection", v, err)
-	}
-	if _, ok := s.ConnectionOfKind("linear"); !ok {
-		t.Fatal("the linear connection went")
-	}
-}
-
 func TestMemberHandleFromGitHubAccount(t *testing.T) {
 	s := NewMemStore()
 	if err := s.CreateProject("acme"); err != nil {

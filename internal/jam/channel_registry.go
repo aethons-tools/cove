@@ -97,8 +97,8 @@ const (
 	BindEgress BindingMode = "egress"
 )
 
-// Binding is a surface a channel is rendered on: a ref (a Discord channel
-// id) on a connection.
+// Binding is a surface a channel is rendered on: a ref (a tracker issue's
+// key) on a connection. A room binds nothing.
 type Binding struct {
 	ConnectionID ident.ID    `json:"connection_id"`
 	Ref          string      `json:"ref"`
@@ -322,6 +322,17 @@ func (m *memState) boundConnection(conn ident.ID) (Channel, bool) {
 // prepareCreateChannel validates c as a new live channel and mints its id
 // when empty. Caller holds mu.
 func (m *memState) prepareCreateChannel(c Channel) (Channel, error) {
+	return m.prepareChannel(c, false)
+}
+
+// prepareRestoreChannel is prepareCreateChannel for a restore, which keeps
+// the bindings an older Jam stored for Discord: a room's, and any on a
+// discord connection. Caller holds mu.
+func (m *memState) prepareRestoreChannel(c Channel) (Channel, error) {
+	return m.prepareChannel(c, true)
+}
+
+func (m *memState) prepareChannel(c Channel, restore bool) (Channel, error) {
 	c = copyChannel(c)
 	id, err := m.newEntityID(c.ID, ident.Channel)
 	if err != nil {
@@ -340,7 +351,11 @@ func (m *memState) prepareCreateChannel(c Channel) (Channel, error) {
 	if err := m.checkChannelKey(c.ProjectID, c.Kind, c.Key, c.ID); err != nil {
 		return Channel{}, err
 	}
-	if err := m.checkBindings(c.Bindings, c.ID); err != nil {
+	check := m.checkBindings
+	if restore {
+		check = m.checkStoredBindings
+	}
+	if err := check(c.Kind, c.Bindings, c.ID); err != nil {
 		return Channel{}, err
 	}
 	return c, nil
@@ -356,7 +371,23 @@ func (m *memState) checkChannelKey(project ident.ID, kind SourceKind, key string
 	return nil
 }
 
-func (m *memState) checkBindings(bs []Binding, self ident.ID) error {
+// checkBindings checks bs as the bindings of a channel of kind: a room binds
+// nothing, and a binding is on a live connection of a binding kind, once,
+// holding ingress no other channel holds.
+func (m *memState) checkBindings(kind SourceKind, bs []Binding, self ident.ID) error {
+	if kind == SourceRoom && len(bs) > 0 {
+		return fmt.Errorf("channel: a room binds nothing; it lives only in Jam")
+	}
+	return m.checkBindingsOn(bs, self, bindingKinds)
+}
+
+// checkStoredBindings is checkBindings for what an older Jam stored: a room
+// may bind, and a binding may be on a discord connection.
+func (m *memState) checkStoredBindings(_ SourceKind, bs []Binding, self ident.ID) error {
+	return m.checkBindingsOn(bs, self, append([]string{DiscordKind}, bindingKinds...))
+}
+
+func (m *memState) checkBindingsOn(bs []Binding, self ident.ID, kinds []string) error {
 	for i, b := range bs {
 		if b.Ref == "" {
 			return fmt.Errorf("channel: binding ref is required")
@@ -368,8 +399,8 @@ func (m *memState) checkBindings(bs []Binding, self ident.ID) error {
 		if err != nil {
 			return err
 		}
-		if !slices.Contains(bindingKinds, c.Kind) {
-			return fmt.Errorf("channel: connection %q is a %s connection; a binding is on one of %v", c.Name, c.Kind, bindingKinds)
+		if !slices.Contains(kinds, c.Kind) {
+			return fmt.Errorf("channel: connection %q is a %s connection; a binding is on one of %v", c.Name, c.Kind, kinds)
 		}
 		if slices.ContainsFunc(bs[:i], func(x Binding) bool { return x.ConnectionID == b.ConnectionID && x.Ref == b.Ref }) {
 			return fmt.Errorf("channel: binding %s on %s given twice", b.Ref, b.ConnectionID)
@@ -413,7 +444,7 @@ func (m *memState) prepareSetChannelBindings(id ident.ID, bs []Binding) (Channel
 	if err != nil {
 		return Channel{}, err
 	}
-	if err := m.checkBindings(bs, id); err != nil {
+	if err := m.checkBindings(c.Kind, bs, id); err != nil {
 		return Channel{}, err
 	}
 	c.Bindings = slices.Clone(bs)
@@ -456,13 +487,16 @@ func (m *memState) prepareReopenChannel(id ident.ID) (Channel, error) {
 		return Channel{}, fmt.Errorf("%w: %s", ErrChannelNotFound, id)
 	}
 	c = copyChannel(c)
+	if c.Kind == SourceRoom {
+		c.Bindings = nil // what an older Jam stored: a room binds nothing
+	}
 	if _, live := m.liveProjectByID(c.ProjectID); !live {
 		return Channel{}, fmt.Errorf("%w: %s", ErrProjectNotFound, c.ProjectID)
 	}
 	if err := m.checkChannelKey(c.ProjectID, c.Kind, c.Key, c.ID); err != nil {
 		return Channel{}, err
 	}
-	if err := m.checkBindings(c.Bindings, c.ID); err != nil {
+	if err := m.checkBindings(c.Kind, c.Bindings, c.ID); err != nil {
 		return Channel{}, err
 	}
 	c.Status = StatusLive

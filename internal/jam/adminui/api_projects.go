@@ -73,7 +73,7 @@ func projectDetailOf(ctx context.Context, store jam.Store, img jam.ImageResolver
 		return ProjectDetail{}, false
 	}
 	out := ProjectDetail{Name: name, InUseBy: d.InUseBy, Renamable: name != "default",
-		ChatService: d.ChatService, ChatServices: append([]string{}, d.ChatServices...), Members: []MemberRow{}, Rooms: []RoomRow{},
+		ChatServices: []string{""}, Members: []MemberRow{}, Rooms: []RoomRow{},
 		Roles: len(d.Roles), Agents: d.Agents, LiveAgents: d.LiveCoves, Escalation: []ChainRow{}, DefaultChain: chainRowOf(d.DefaultChain),
 		Context: contextPanelOf(d.Context), LogConfigured: d.LogConfigured, Squawks: squawkRowsOf(d.Squawks),
 		AcceptSessionsFrom: []string{}, OtherProjects: []string{}, Writers: []string{}, Approvers: []string{},
@@ -94,14 +94,10 @@ func projectDetailOf(ctx context.Context, store jam.Store, img jam.ImageResolver
 	}
 	slices.Sort(out.RoleNames)
 	for _, m := range d.Members {
-		row := MemberRow{UserID: string(m.UserID), Name: m.Name, Handle: m.Handle, Delivery: []DeliveryRow{}, DeliverySpec: m.DeliverySpec}
-		for _, p := range m.Delivery {
-			row.Delivery = append(row.Delivery, DeliveryRow{Service: p.Service, Address: p.Address})
-		}
-		out.Members = append(out.Members, row)
+		out.Members = append(out.Members, MemberRow{UserID: string(m.UserID), Name: m.Name, Handle: m.Handle, Delivery: []DeliveryRow{}})
 	}
 	for _, r := range d.Rooms {
-		out.Rooms = append(out.Rooms, RoomRow{Name: r.Name, Connection: r.Connection, Kind: r.Kind, Ref: r.Ref, PostOnly: r.PostOnly})
+		out.Rooms = append(out.Rooms, RoomRow{Name: r.Name})
 	}
 	for _, c := range d.Escalation {
 		out.Escalation = append(out.Escalation, chainRowOf(c))
@@ -175,12 +171,11 @@ func apiProjects(api *http.ServeMux, src frameSource, msgs SquawkReader, wk work
 	// edit runs one section write on {project} (a POST's JSON body decoded
 	// into fields) and answers with the project, as registerProjectEdits does.
 	type fields struct {
-		ContextSave                                                     // the context write's
-		Service, User, Delivery, Name, Connection, Ref, Category, Tiers string
-		Add                                                             bool
-		Projects                                                        []string // accept-sessions-from's
-		ProjectBooksSave                                                         // books's
-		ProjectWorkSave                                                          // work's
+		ContextSave                                            // the context write's
+		User, Delivery, Name, Connection, Ref, Category, Tiers string
+		Projects                                               []string // accept-sessions-from's
+		ProjectBooksSave                                                // books's
+		ProjectWorkSave                                                 // work's
 	}
 	edit := func(what string, apply func(r *http.Request, project string, f fields) error) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -216,11 +211,8 @@ func apiProjects(api *http.ServeMux, src frameSource, msgs SquawkReader, wk work
 	api.HandleFunc("DELETE "+apiPrefix+"projects/{project}/context", edit("context cleared", func(_ *http.Request, project string, _ fields) error {
 		return jam.SetProjectContextChecked(store, project, jam.ContextBody{})
 	}))
-	api.HandleFunc("POST "+apiPrefix+"projects/{project}/chat-service", edit("chat service set", func(_ *http.Request, project string, f fields) error {
-		return store.SetChatService(project, strings.TrimSpace(f.Service))
-	}))
 	api.HandleFunc("POST "+apiPrefix+"projects/{project}/members", edit("member put", func(_ *http.Request, project string, f fields) error {
-		return putMember(store, project, f.User, f.Delivery, f.Add)
+		return putMember(store, project, f.User, f.Delivery)
 	}))
 	api.HandleFunc("DELETE "+apiPrefix+"projects/{project}/members/{user}", edit("member removed", func(r *http.Request, project string, _ fields) error {
 		return removeMember(store, project, r.PathValue("user"))

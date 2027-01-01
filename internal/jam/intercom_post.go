@@ -400,10 +400,9 @@ func (ic *Intercom) ticketChannel(inst Instance, create bool) (Channel, bool, er
 
 // takeRoomBinding binds work log ch to its issue for ingress
 // (conversations-sessions.adoc#migration): a log with no binding takes it,
-// and a room that holds it keeps posting to the issue (BindEgress, as a
-// post-only room) while the log gets the issue's replies. The room keeps its
-// history. A log that already has a binding, or one keyed on no issue, is
-// left as it is.
+// and a room that holds it (stored by an older Jam) gives up its bindings,
+// since a room binds nothing. The room keeps its history. A log that already
+// has a binding, or one keyed on no issue, is left as it is.
 func (ic *Intercom) takeRoomBinding(ch Channel) error {
 	if len(ch.Bindings) > 0 {
 		return nil
@@ -421,17 +420,11 @@ func (ic *Intercom) takeRoomBinding(ch Channel) error {
 			}
 			return nil
 		}
-		bs := slices.Clone(holder.Bindings)
-		for i := range bs {
-			if bs[i] == b {
-				bs[i].Mode = BindEgress
-			}
-		}
-		if err := ic.store.SetChannelBindings(holder.ID, bs); err != nil {
+		if err := ic.store.SetChannelBindings(holder.ID, nil); err != nil {
 			return err
 		}
 		if ic.log != nil {
-			ic.log.Info("intercom: the work log takes its issue's replies from a room, which still posts to it", "ticket", unit, "room", holder.Key)
+			ic.log.Info("intercom: the work log takes its issue's replies from a room, which gives up its bindings", "ticket", unit, "room", holder.Key)
 		}
 	}
 	return ic.store.SetChannelBindings(ch.ID, []Binding{b})

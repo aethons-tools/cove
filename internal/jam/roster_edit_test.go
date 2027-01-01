@@ -5,23 +5,6 @@ import (
 	"time"
 )
 
-func TestDeliverySpecRoundTrip(t *testing.T) {
-	for _, s := range []string{"discord:chan-1", "discord:chan-1:123456", "linear:alice"} {
-		p, err := ParseDeliverySpec(s)
-		if err != nil {
-			t.Fatalf("%q: %v", s, err)
-		}
-		if got := FormatDeliverySpec(p); got != s {
-			t.Errorf("round trip %q → %q", s, got)
-		}
-	}
-	for _, bad := range []string{"discord", ":x", "discord:", "discord:c:", "linear:x:123", "discord:c:notdigits"} {
-		if _, err := ParseDeliverySpec(bad); err == nil {
-			t.Errorf("%q accepted", bad)
-		}
-	}
-}
-
 func TestOIDCSpecRoundTrip(t *testing.T) {
 	id, err := ParseOIDCSpec("https://idp.example:443/realm:sub-1")
 	if err != nil || id.Issuer != "https://idp.example:443/realm" || id.Subject != "sub-1" {

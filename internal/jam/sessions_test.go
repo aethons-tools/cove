@@ -68,19 +68,15 @@ func newSessionKit(t *testing.T) *sessionKit {
 	if err := store.PutRole("acme", Role{Name: "pair", Scope: Scope{Destinations: []string{"anthropic"}, TTL: time.Hour}}); err != nil {
 		t.Fatal(err)
 	}
-	discord := func(inbox string) []DeliveryProfile { return []DeliveryProfile{{Service: "discord", Address: inbox}} }
 	for _, h := range []Human{
-		{Name: "alice", Handle: "@alice", Login: "auth0|alice", Delivery: discord("111")},
-		{Name: "bob", Handle: "@bob", Login: "auth0|bob", Delivery: discord("222")},
+		{Name: "alice", Handle: "@alice", Login: "auth0|alice"},
+		{Name: "bob", Handle: "@bob", Login: "auth0|bob"},
 		{Name: "carol", Handle: "@carol"},
-		{Name: "dave", Handle: "@dave", Login: "auth0|dave"}, // linked, but no discord delivery profile
+		{Name: "dave", Handle: "@dave", Login: "auth0|dave"},
 	} {
 		if err := AddPerson(store, "acme", h); err != nil {
 			t.Fatal(err)
 		}
-	}
-	if err := store.SetChatService("acme", "discord"); err != nil {
-		t.Fatal(err)
 	}
 	l := &fakeLauncher{liveness: LivenessAlive}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -289,20 +285,6 @@ func TestPersonalSessionRequestsAreNewSessions(t *testing.T) {
 	}
 	if id, err := ident.Parse(a.ID); err != nil || id.Kind() != ident.Session {
 		t.Fatalf("id %q is not a session id", a.ID)
-	}
-}
-
-// A personal session talks to its owner over the intercom, which the user
-// area always delivers: neither a non-discord project nor an owner without a
-// discord delivery profile is refused.
-func TestPersonalSessionRequest_NoDiscordNeeded(t *testing.T) {
-	k := newSessionKit(t)
-	if err := k.store.SetChatService("acme", ""); err != nil {
-		t.Fatal(err)
-	}
-	*k.op = "auth0|dave" // linked, but no discord delivery profile
-	if res, code, body := k.request(t); code != http.StatusCreated || res.Owner != "dave" {
-		t.Fatalf("no discord = %d %s, want 201 owned by dave", code, body)
 	}
 }
 

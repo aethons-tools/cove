@@ -32,8 +32,8 @@ type User struct {
 	OperatorNotes string `json:"operator_notes,omitempty"`
 }
 
-// Connection is one configured instance of an external service (a Discord
-// bot, a code host). CredName names the credential Jam uses for it;
+// Connection is one configured instance of an external service (a tracker,
+// a code host). CredName names the credential Jam uses for it;
 // the value never enters the registry.
 type Connection struct {
 	ID       ident.ID `json:"id"`
@@ -49,16 +49,16 @@ type Connection struct {
 }
 
 // ConnectionKinds are the services a connection may be.
-var ConnectionKinds = []string{"linear", "discord", "github", "gitlab", AccessKind}
+var ConnectionKinds = []string{"linear", "github", "gitlab", AccessKind}
 
-// RoomKinds are the connection kinds a room may bind: discord. A binding on
-// any other (a tracker issue's, from before a project's cutover) is refused,
-// and one already stored is ignored (RoomBindingsIgnored).
-var RoomKinds = []string{"discord"}
+// DiscordKind is the retired discord service. The config plan refuses a
+// connection of it and deletes a stored one with its accounts; nothing reads
+// or writes its accounts until the store upgrade drops what is stored.
+const DiscordKind = "discord"
 
-// bindingKinds are the connection kinds a channel other than a room may
-// bind: a work log's is its ticket's.
-var bindingKinds = []string{"linear", "discord", "github", "gitlab"}
+// bindingKinds are the connection kinds a channel may bind: a work log's is
+// its ticket's. A room binds nothing.
+var bindingKinds = []string{"linear", "github", "gitlab"}
 
 // AccessKind is the connection kind whose credential holds a Cloudflare
 // Access service token, <client id>:<client secret>. Nothing in Jam reads
@@ -151,9 +151,8 @@ type Account struct {
 	Status       Status   `json:"status"`
 }
 
-// Membership makes a user a member of a project. Delivery holds the user's
-// per-project delivery addresses (Service and Address; the service account
-// itself is an Account).
+// Membership makes a user a member of a project. Delivery holds the
+// delivery addresses an older Jam stored for Discord; nothing sets it.
 type Membership struct {
 	ProjectID ident.ID          `json:"project_id"`
 	UserID    ident.ID          `json:"user_id"`
@@ -178,8 +177,8 @@ func (e Entry) Label() string {
 	return e.Name
 }
 
-// ErrAccountLinked refuses binding a service identity (a tracker handle, a
-// Discord user id) that already belongs to another user.
+// ErrAccountLinked refuses binding a service identity (a tracker or code
+// host handle) that already belongs to another user.
 var ErrAccountLinked = errors.New("account is linked to another user")
 
 var (
@@ -254,7 +253,8 @@ type RegistryStore interface {
 	// it (credentials.md#demand-and-supply), not here.
 	SetConnectionCred(id ident.ID, cred string) error
 	// RemoveConnection tombstones the connection; ErrConnectionInUse while any
-	// account belongs to it or a project uses it as its chat service.
+	// account belongs to it or a project or channel uses it. A discord
+	// connection goes with its accounts and bindings.
 	RemoveConnection(id ident.ID) error
 	GetConnection(id ident.ID) (Connection, bool)
 	ListConnections() []Connection
@@ -276,7 +276,7 @@ type RegistryStore interface {
 
 	// AddMember makes a live user a member of a project (a no-op if already).
 	AddMember(project, user ident.ID) error
-	// PutMembership adds or replaces a membership, delivery included.
+	// PutMembership adds or replaces a membership.
 	PutMembership(m Membership) error
 	GetMembership(project, user ident.ID) (Membership, bool)
 	// RemoveMember ends a membership (ErrMembershipNotFound if there is none).

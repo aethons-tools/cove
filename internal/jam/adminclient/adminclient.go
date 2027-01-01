@@ -345,15 +345,6 @@ func (c *Client) GetEscalationPolicy(project string) (jam.EscalationView, error)
 	return v, err
 }
 
-// GetChatService returns project's configured chat service ("" if none).
-func (c *Client) GetChatService(project string) (string, error) {
-	var v jam.ChatServiceView
-	if err := c.do("GET", "/admin/projects/"+url.PathEscape(project)+"/chat-service", nil, &v); err != nil {
-		return "", err
-	}
-	return v.Service, nil
-}
-
 // CoveRaiseParams are the inputs to raising a managed cove. Scope/kit come from
 // the named role.
 type CoveRaiseParams struct {
