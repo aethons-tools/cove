@@ -456,7 +456,7 @@ func (s *Supervisor) resolveAlarmUnits() {
 		for _, a := range inst.Alarms {
 			on, changed, unresolved := resolveAlarmOnUnits(s.store, s.units, inst, a.On)
 			if len(unresolved) > 0 && s.log != nil {
-				s.log.Warn("alarm unit entries name no unit of the session's project: they match no signal", "actor", inst.ActorID, "alarm", a.Name, "entries", unresolved)
+				s.log.Warn("alarm unit entries name no unit of the session's project: they stay by key", "actor", inst.ActorID, "alarm", a.Name, "entries", unresolved)
 			}
 			if changed {
 				todo[inst.ActorID] = append(todo[inst.ActorID], resolved{a.Name, a.On, on})
