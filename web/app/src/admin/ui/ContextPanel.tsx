@@ -1,4 +1,4 @@
-import { ActionIcon, Alert, Badge, Box, Button, Code, CopyButton, Group, Stack, Text, Textarea, TextInput } from "@mantine/core";
+import { ActionIcon, Alert, Badge, Box, Button, Code, CopyButton, Group, Stack, Text, Textarea, TextInput, Tooltip } from "@mantine/core";
 import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../../api/client";
 import { CloseIcon, FoldedIcon, UnfoldedIcon } from "../../icons";
@@ -221,7 +221,7 @@ function LeafRow({ leaf: l, i, editing, problems, maxReadWhen, autoFocus, onTogg
           <span className="when">{l.readWhen}</span>
           <span>{kib(bytes(l.body)).toFixed(1)} KiB</span>
         </button>
-        {editing && <ActionIcon variant="subtle" color="gray" aria-label={`Remove ${label}`} onClick={onRemove}><CloseIcon size={20} /></ActionIcon>}
+        {editing && <Tooltip label="Remove"><ActionIcon variant="subtle" color="gray" aria-label={`Remove ${label}`} onClick={onRemove}><CloseIcon size={20} /></ActionIcon></Tooltip>}
       </div>
       {l.open && (
         <div className="body">

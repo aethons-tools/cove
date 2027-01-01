@@ -91,6 +91,38 @@ describe("the Build card", () => {
     expect(within(c).getByRole("button", { name: "Build" })).toBeEnabled();
   });
 
+  it("keeps a build it started when the opening read answers after it", async () => {
+    base(page(), () => draftBuild({ id: "kdb_2", state: "running", tree: "t1", current: true, log: "", log_from: 6, log_end: 6 }));
+    let answer!: () => void;
+    const held = new Promise<void>((r) => { answer = r; });
+    server.use(
+      http.get(api + "/build", async ({ request }) => {
+        if (new URL(request.url).searchParams.get("since") !== "0") return;
+        await held;
+        return HttpResponse.json(draftBuild({ id: "kdb_1", state: "failed", tree: "t1", error: "old one", current: true }));
+      }),
+      http.post(api + "/build", () => HttpResponse.json(draftBuild({ id: "kdb_2", state: "running", tree: "t1", current: true, log: "#1 go\n", log_end: 6 }))),
+    );
+    const user = userEvent.setup();
+    renderAdmin(adminBoot, at);
+    await user.click(await buildButton());
+    const c = await card();
+    expect(await within(c).findByText("running…")).toBeInTheDocument();
+    answer();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(within(c).queryByText("failed: old one")).toBeNull();
+    expect(within(c).getByText("running…")).toBeInTheDocument();
+    expect(within(c).getByLabelText("Build log")).toHaveTextContent("#1 go");
+  });
+
+  it("marks a log it opens on with its start skipped", async () => {
+    base(page(), () => draftBuild({ id: "kdb_1", state: "failed", tree: "t1", error: "step 9 exited 1", current: true, log: "#9 tail\n", log_from: 4096, log_end: 4104, log_skipped: true }));
+    renderAdmin(adminBoot, at);
+    const c = await card();
+    expect(await within(c).findByText("failed: step 9 exited 1")).toBeInTheDocument();
+    expect(within(c).getByLabelText("Build log").textContent).toBe("…\n#9 tail\n");
+  });
+
   it("cancels a running build", async () => {
     let cancelled = false;
     base(page(), () => cancelled

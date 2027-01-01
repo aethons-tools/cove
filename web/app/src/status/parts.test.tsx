@@ -142,7 +142,9 @@ describe("the map tab's project", () => {
     act(() => api().getPanel("map:jam")!.api.setActive());
     const group = api().getPanel("map:jam")!.group;
     const index = group.panels.findIndex((p) => p.id === "map:jam");
-    await user.click(await tabOf("map:jam").findByRole("button", { name: "Open another project" }));
+    const menu = await tabOf("map:jam").findByRole("button", { name: "Open another project" });
+    expect(menu.querySelector("svg.tabler-icon-chevron-down")).toHaveAttribute("width", "20");
+    await user.click(menu);
     expect(await screen.findByRole("menuitem", { name: "jam" })).toHaveAttribute("aria-current", "true");
     await user.click(screen.getByRole("menuitem", { name: "other" }));
     expect(ids()).toEqual(["map:other", "work:COV-1"]);

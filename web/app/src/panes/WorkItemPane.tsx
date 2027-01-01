@@ -19,7 +19,7 @@ import { ConversationPane } from "./ConversationPane";
 import { statusColor } from "./look";
 import { Split } from "./Split";
 import "./look.css";
-import { DropdownIcon } from "../icons";
+import { UnfoldedIcon } from "../icons";
 
 // useWork is GET api/work/{key}: the unit of work's record.
 export const useWork = (key: string) => useQuery<WorkUnit, ApiError>({
@@ -239,7 +239,7 @@ function StatusMenu({ u, color, took }: { u: WorkUnit; color: string; took: (u: 
       <Menu.Target>
         <button type="button" className="btn" disabled={busy} aria-busy={busy} aria-label={`Status: ${u.status.replace("-", " ")}`}
           style={{ display: "inline-flex", alignItems: "center", gap: 6, boxShadow: `inset 0 0 0 1px ${color}` }}>
-          <span className="dot" style={{ background: color }} aria-hidden />{u.status.replace("-", " ")} <DropdownIcon />
+          <span className="dot" style={{ background: color }} aria-hidden />{u.status.replace("-", " ")} <UnfoldedIcon />
         </button>
       </Menu.Target>
       <Menu.Dropdown aria-label="Move to">

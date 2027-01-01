@@ -1,6 +1,6 @@
-import { ActionIcon, NativeSelect, TextInput } from "@mantine/core";
+import { ActionIcon, NativeSelect, TextInput, Tooltip } from "@mantine/core";
 import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { CloseIcon, DropdownIcon, FoldedIcon, UnfoldedIcon } from "../../icons";
+import { CloseIcon, FoldedIcon, UnfoldedIcon } from "../../icons";
 import "./quietgrid.css";
 
 // TextKey is a key of R whose value is a string: what a column edits.
@@ -98,8 +98,10 @@ export function QuietGrid<R extends object>({ columns, rows, onChange, blank, no
           <tr className={expand?.open(r) ? "open" : undefined}>
             {expand && (
               <td className="tog">
-                <button type="button" data-toggle={row} aria-expanded={expand.open(r)} aria-label={`Details, row ${row + 1}`}
-                  onClick={() => onChange(rows.map((x, i) => (i === row ? expand.toggle(x) : x)))}>{expand.open(r) ? <UnfoldedIcon size={20} /> : <FoldedIcon size={20} />}</button>
+                <Tooltip label={expand.open(r) ? "Hide details" : "Show details"}>
+                  <button type="button" data-toggle={row} aria-expanded={expand.open(r)} aria-label={`Details, row ${row + 1}`}
+                    onClick={() => onChange(rows.map((x, i) => (i === row ? expand.toggle(x) : x)))}>{expand.open(r) ? <UnfoldedIcon size={20} /> : <FoldedIcon size={20} />}</button>
+                </Tooltip>
               </td>
             )}
             {columns.map((c, col) => {
@@ -128,7 +130,7 @@ export function QuietGrid<R extends object>({ columns, rows, onChange, blank, no
                   ) : (
                     <button type="button" data-cell={`${row}:${col}`} aria-label={`${label}: ${val(r, c.key) || "empty"}`} aria-describedby={errId} className={`cell${c.mono ? " mono" : ""}${c.choices ? " choice" : ""}`} onClick={() => setEditing(at)}>
                       {c.show ? <span>{c.show(r)}</span> : val(r, c.key) ? <span>{val(r, c.key)}</span> : <span className="empty">{c.placeholder}</span>}
-                      {c.choices && <span className="caret"><DropdownIcon /></span>}
+                      {c.choices && <span className="caret"><UnfoldedIcon /></span>}
                     </button>
                   )}
                   {err && !on && <div className="err" id={errId}>{err}</div>}
@@ -137,7 +139,7 @@ export function QuietGrid<R extends object>({ columns, rows, onChange, blank, no
             })}
             {!readOnly && (
               <td>
-                <ActionIcon variant="subtle" color="gray" mt={5} data-remove={row} aria-label={`Remove ${noun} ${row + 1}`} onClick={() => remove(row)}><CloseIcon size={20} /></ActionIcon>
+                <Tooltip label={`Remove ${noun}`}><ActionIcon variant="subtle" color="gray" mt={5} data-remove={row} aria-label={`Remove ${noun} ${row + 1}`} onClick={() => remove(row)}><CloseIcon size={20} /></ActionIcon></Tooltip>
               </td>
             )}
           </tr>

@@ -1,6 +1,5 @@
-import css from "./tokens.css?raw";
-
-// The accents tokens.css defines, by <html data-accent>, in the Theme menu's order.
+// The accents tokens.css defines, by data-accent (on <html>, or on an element
+// such as a Theme menu swatch), in the Theme menu's order.
 export const ACCENTS = [
   { id: "jam", name: "Jam magenta" },
   { id: "indigo", name: "Indigo" },
@@ -42,16 +41,4 @@ export function saveAccent(id: AccentId): void {
   } catch {
     // Storage blocked: this page only.
   }
-}
-
-// accentSwatch is the accent's --accent as tokens.css writes it (a
-// light-dark() pair), for the Theme menu's swatch of an accent not on <html>.
-export function accentSwatch(id: AccentId): string | undefined {
-  const sel = `:root[data-accent="${id}"]`;
-  for (const m of css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^}]*)\}/g)) {
-    if (!m[1]!.split(",").some((s) => s.trim() === sel)) continue;
-    const v = /(?:^|;)\s*--accent:\s*([^;]+)/.exec(m[2]!);
-    if (v) return v[1]!.trim();
-  }
-  return undefined;
 }

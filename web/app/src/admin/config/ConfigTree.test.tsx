@@ -43,8 +43,11 @@ describe("the Config tree", () => {
     serveTree();
     const user = userEvent.setup();
     const { router, unmount } = renderAdmin(adminBoot, ADMIN + "config/tracking");
-    await user.click(await screen.findByRole("button", { name: "Expand Users" }));
+    await user.hover(await screen.findByRole("button", { name: "Expand Users" }));
+    expect(await screen.findByRole("tooltip", { name: "Expand" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Expand Users" }));
     expect(await screen.findByRole("link", { name: "alice" })).toBeInTheDocument();
+    expect(await screen.findByRole("tooltip", { name: "Collapse" })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe(ADMIN + "config/tracking");
     unmount();
     renderAdmin(adminBoot, ADMIN + "config/tracking");

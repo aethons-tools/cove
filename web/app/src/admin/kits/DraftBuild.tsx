@@ -29,16 +29,20 @@ export function DraftBuild({ kit, d, guard }: { kit: string; d: DraftView; guard
   const [busy, setBusy] = useState(false);
   // end is the log offset the next poll reads from.
   const end = useRef(0);
+  // acted is whether a Build or Cancel has answered: the opening read, if
+  // it answers later, is older and dropped.
+  const acted = useRef(false);
   const show = (v: DraftBuildView) => {
     setB(v);
-    setLog(v.log);
+    setLog((v.log_skipped ? "…\n" : "") + v.log);
     end.current = v.log_end;
   };
 
   // On opening, the branch's latest build of this draft.
   useEffect(() => {
     let live = true;
-    adminApi.get<DraftBuildView>(`${url}?since=0`).then((v) => { if (live) show(v); }, (e: unknown) => { if (live) setErr(message(e)); });
+    acted.current = false;
+    adminApi.get<DraftBuildView>(`${url}?since=0`).then((v) => { if (live && !acted.current) show(v); }, (e: unknown) => { if (live && !acted.current) setErr(message(e)); });
     return () => { live = false; };
   }, [url]);
 
@@ -70,6 +74,7 @@ export function DraftBuild({ kit, d, guard }: { kit: string; d: DraftView; guard
     setBusy(true);
     try {
       const v = await fn();
+      acted.current = true;
       setErr("");
       show(v);
     } catch (e: unknown) {

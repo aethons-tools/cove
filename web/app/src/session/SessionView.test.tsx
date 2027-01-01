@@ -223,6 +223,7 @@ describe("the session pane", () => {
     expect(await within(aside).findByText("12 (3 episodes)")).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Status" })).toHaveAttribute("aria-selected", "true");
     expect(saved("ses_1")).toEqual({ tab: "status", place: "right" });
+    expect(within(aside).getByRole("button", { name: "Close the pane" }).querySelector("svg.tabler-icon-x")).toHaveAttribute("width", "20");
     await user.click(within(aside).getByRole("button", { name: "Move the pane right or below" }));
     expect(aside.closest("[data-place]")).toHaveAttribute("data-place", "below");
     expect(screen.getByRole("separator")).toHaveAttribute("aria-orientation", "horizontal");

@@ -61,7 +61,9 @@ describe("an agent's page", () => {
     );
     const user = userEvent.setup();
     renderAdmin(adminBoot, at);
-    await user.click(await screen.findByRole("button", { name: "Remove grant acme/coder" }));
+    await user.hover(await screen.findByRole("button", { name: "Remove grant acme/coder" }));
+    expect(await screen.findByRole("tooltip", { name: "Remove grant" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Remove grant acme/coder" }));
     expect(await screen.findByText("Remove coder grant on acme from ses_aa0001?")).toBeInTheDocument();
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" }));
     expect(await screen.findByText("no grants")).toBeInTheDocument();

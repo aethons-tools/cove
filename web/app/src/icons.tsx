@@ -42,4 +42,3 @@ export const DockIcon = icon(IconPictureInPictureOff);
 export const CloseIcon = icon(IconX);
 export const FoldedIcon = icon(IconChevronRight);
 export const UnfoldedIcon = icon(IconChevronDown);
-export const DropdownIcon = UnfoldedIcon;

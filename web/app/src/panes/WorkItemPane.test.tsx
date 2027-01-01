@@ -82,6 +82,12 @@ describe("the work item pane", () => {
     expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
   });
 
+  it("draws the status menu's caret as IconChevronDown", async () => {
+    serve();
+    draw(<WorkItemPane unitKey="ACME-42" mode="pane" />);
+    expect((await screen.findByRole("button", { name: "Status: in progress" })).querySelector("svg.tabler-icon-chevron-down")).toBeInTheDocument();
+  });
+
   it("leaves its work log out with log false, keeping the log's actions in its header", async () => {
     serve();
     server.use(http.get("/app/user/api/conversations/:c", () => HttpResponse.json({ ...log, canJoin: true })));

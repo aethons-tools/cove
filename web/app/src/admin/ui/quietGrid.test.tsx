@@ -104,6 +104,8 @@ describe("QuietGrid", () => {
   it("removes a row", async () => {
     const user = userEvent.setup();
     show(<Grid />);
+    await user.hover(screen.getByRole("button", { name: "Remove resource 1" }));
+    expect(await screen.findByRole("tooltip", { name: "Remove resource" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Remove resource 1" }));
     expect(last()).toEqual([two[1]]);
     expect(cell("Name, row 1")).toHaveAccessibleName("Name, row 1: board");
@@ -127,7 +129,7 @@ describe("QuietGrid", () => {
 
   it("shows a fixed-choice column's caret, and an empty cell's placeholder", () => {
     show(<Grid initial={[{ name: "x", kind: "doc", ref: "" }]} />);
-    expect(cell("Kind, row 1").querySelector(".caret svg")).toHaveAttribute("aria-hidden", "true");
+    expect(cell("Kind, row 1").querySelector(".caret svg.tabler-icon-chevron-down")).toHaveAttribute("aria-hidden", "true");
     expect(cell("Name, row 1").querySelector(".caret")).toBeNull();
     expect(cell("Ref, row 1")).toHaveTextContent("owner/repo, URL, …");
   });
