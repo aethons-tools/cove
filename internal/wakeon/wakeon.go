@@ -480,6 +480,11 @@ func (e *Engine) tick(ctx context.Context) {
 			}
 			continue
 		}
+		if ending(inst) {
+			// Its teardown or recovery is the supervisor's: no stream takes a
+			// Wake (dropped, then resent every tick), and nothing here pauses it.
+			continue
+		}
 		if inst.Activity == jam.ActivityRunning || inst.Activity == jam.ActivityHolding {
 			// holding (turn over, background tasks running) is woken like running
 			// and, like running, never paused or reaped here.
@@ -556,6 +561,16 @@ func (e *Engine) tick(ctx context.Context) {
 			}
 		}
 	}
+}
+
+// ending reports whether inst is past Live: its teardown or recovery is in
+// flight, or done.
+func ending(inst jam.Instance) bool {
+	switch inst.Phase {
+	case jam.PhaseTerminating, jam.PhaseLost, jam.PhaseRecovering, jam.PhaseGone:
+		return true
+	}
+	return false
 }
 
 // signal brings due the alarms signal s matches, on every session with an
