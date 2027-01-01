@@ -864,8 +864,21 @@ export interface SessionHead {
   canCompact: boolean;
   canClear: boolean;
   restartLabel: string; // always "Restart" (kept for older clients)
+  /**
+   * RestartWarning is what Restart's confirmation warns of when it moves the
+   * session to another manager and drops its stored state; "" = it stays (operators).
+   */
+  restartWarning: string;
   upgradeState: string;
   imageStale: boolean; // its image is stale: Upgrade is highlighted (operators)
+}
+/**
+ * SessionActionResult is a session action's 200 answer (POST
+ * api/sessions/{id}/{action}): a restart that moved the session to another
+ * manager says so, its stored state dropped.
+ */
+export interface SessionActionResult {
+  warning: string;
 }
 /**
  * SessionPane is one tab of a session's pane (GET api/sessions/{id}/pane/{tab}).

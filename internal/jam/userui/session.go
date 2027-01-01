@@ -33,6 +33,9 @@ type SessionOps interface {
 	// Restart restarts a session's studio, keeping the session (a standing
 	// one is re-raised by its reconciler, any other recovered).
 	Restart(ctx context.Context, actorID string) error
+	// RestartMove is the warning a Restart of inst gives when it moves the
+	// session to another manager and drops its stored state ("" it stays).
+	RestartMove(inst jam.Instance) string
 	// Command sends a session-control press (interrupt, compact, clear),
 	// resuming a paused session first; by is who pressed it.
 	Command(ctx context.Context, inst jam.Instance, c jam.SessionCommand, by string) error
@@ -129,6 +132,9 @@ func (h *handler) sessionHead(r *http.Request, p jam.Participant, inst jam.Insta
 		hd.Ops = true
 		hd.CanRelease = mayRelease(inst, p, op)
 		hd.CanRestart, hd.RestartLabel = op, "Restart"
+		if op {
+			hd.RestartWarning = h.d.Ops.RestartMove(inst)
+		}
 		hd.CanEnd = op && inst.SessionKind != jam.SessionKindPersonal // Release is how a personal session ends
 		if op {
 			hd.CanUpgrade = true

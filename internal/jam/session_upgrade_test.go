@@ -291,3 +291,188 @@ func TestSessionUpgradeWaitsWhileRoleDropsManager(t *testing.T) {
 		t.Fatalf("listed again: phase %s, want restarted", got.Phase)
 	}
 }
+
+// flipStore runs flip once, at the Nth GetInstance after it is armed.
+type flipStore struct {
+	Store
+	n    int
+	flip func()
+}
+
+func (f *flipStore) GetInstance(id string) (Instance, bool) {
+	if f.n--; f.n == 0 {
+		f.flip()
+	}
+	return f.Store.GetInstance(id)
+}
+
+// The upgrade pass checks the session's placement again when it restarts it:
+// a role that drops the session's manager after the pass's first check (here,
+// as Restart reads the session) skips the session, waiting-for-manager and
+// logged, rather than moving it off its state; the next pass retries.
+func TestSessionUpgradeSkipsWhenPlacementChangesBeforeRestart(t *testing.T) {
+	sup, store, p, id := sessionUpgradeKit(t, "")
+	var logs strings.Builder
+	sup.log = slog.New(slog.NewTextHandler(&logs, nil))
+	ctx := context.Background()
+	_ = sup.QueueUpgrade(id, false)
+	sup.AdvanceUpgrades(ctx) // prepared
+	// The pass reads the session twice: advanceUpgrade, then Restart.
+	fs := &flipStore{Store: store, n: 2, flip: func() {
+		setPlacement(t, store, "default", "dev", PlacementPolicy{Managers: []string{"m0"}})
+	}}
+	sup.store = fs
+	sup.AdvanceUpgrades(ctx)
+	sup.store = store
+	if fs.n > 0 {
+		t.Fatalf("placement never changed (%d reads short)", fs.n)
+	}
+	if st := sup.UpgradeState(id); st != UpgradeWaitingManager+": m1 is not in role dev's placement" || len(p.tornDown) != 0 {
+		t.Fatalf("state=%q torn=%v", st, p.tornDown)
+	}
+	if got, _ := store.GetInstance(id); got.Phase != PhaseLive || got.Recovery != nil {
+		t.Fatalf("instance %+v; want untouched", got)
+	}
+	if !strings.Contains(logs.String(), "upgrade restart skipped") {
+		t.Fatalf("the skip isn't logged:\n%s", logs.String())
+	}
+	setPlacement(t, store, "default", "dev", PlacementPolicy{Managers: []string{"m0", "m1"}})
+	sup.AdvanceUpgrades(ctx)
+	if got, _ := store.GetInstance(id); got.Phase != PhaseRecovering {
+		t.Fatalf("listed again: phase %s, want restarted", got.Phase)
+	}
+}
+
+// An operator's Restart still moves a session its role's placement no longer
+// lists; only the upgrade pass's restart refuses.
+func TestRestartInPlaceRefusesAMove(t *testing.T) {
+	sup, store, _, id := sessionUpgradeKit(t, "")
+	setPlacement(t, store, "default", "dev", PlacementPolicy{Managers: []string{"m0"}})
+	var moved wouldMoveError
+	if err := sup.restartInPlace(context.Background(), id); !errors.As(err, &moved) || moved.why != "m1 is not in role dev's placement" {
+		t.Fatalf("restartInPlace = %v, want a refused move", err)
+	}
+	if got, _ := store.GetInstance(id); got.Phase != PhaseLive {
+		t.Fatalf("after the refusal: phase %s, want live", got.Phase)
+	}
+	if err := sup.Restart(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := store.GetInstance(id); got.Phase != PhaseRecovering {
+		t.Fatalf("operator's restart: phase %s, want recovering", got.Phase)
+	}
+}
+
+// An upgrade's restart holds the session on its manager until it is
+// re-raised: a role that drops the manager after the restart, before the
+// reconcile pass, leaves it recovering there (no attempt used) rather than
+// moved with empty state; listed again, it is re-raised there. An operator's
+// Restart of the held session still moves it.
+func TestSessionUpgradeHoldsItsManagerUntilReraised(t *testing.T) {
+	for _, operator := range []bool{false, true} {
+		t.Run(map[bool]string{false: "relisted", true: "operator"}[operator], func(t *testing.T) {
+			sup, store, p, id := sessionUpgradeKit(t, "")
+			clk := time.Unix(1000, 0).UTC()
+			sup.now = func() time.Time { return clk }
+			ctx := context.Background()
+			_ = sup.QueueUpgrade(id, false)
+			sup.AdvanceUpgrades(ctx) // prepares
+			sup.AdvanceUpgrades(ctx) // restarts
+			setPlacement(t, store, "default", "dev", PlacementPolicy{Managers: []string{"m0"}})
+			if err := sup.Reconcile(ctx); err != nil {
+				t.Fatal(err)
+			}
+			got, _ := store.GetInstance(id)
+			if got.Phase != PhaseRecovering || got.Manager != "m1" || got.Recovery == nil || !got.Recovery.InPlace || got.Recovery.Attempts != 0 {
+				t.Fatalf("placement dropped m1: %+v recovery %+v; want held recovering on m1", got, got.Recovery)
+			}
+			if want := "m1 is not in role dev's placement"; got.Recovery.Held != want {
+				t.Fatalf("Held = %q; want %q", got.Recovery.Held, want)
+			}
+			if len(p.by["m0"].raised) != 0 {
+				t.Fatalf("raised on m0: %v", p.by["m0"].raised)
+			}
+			if operator {
+				if err := sup.Restart(ctx, id); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				setPlacement(t, store, "default", "dev", PlacementPolicy{Managers: []string{"m0", "m1"}})
+				clk = clk.Add(RecoveryBackoffInitial)
+			}
+			if err := sup.Reconcile(ctx); err != nil {
+				t.Fatal(err)
+			}
+			want := map[bool]string{false: "m1", true: "m0"}[operator]
+			if got, _ := store.GetInstance(id); got.Phase != PhaseLive || got.Manager != want {
+				t.Fatalf("re-raised = phase %s manager %s; want live on %s", got.Phase, got.Manager, want)
+			}
+		})
+	}
+}
+
+// A held in-place recovery is logged once, not every pass, and ends at the
+// recovery age limit rather than move: its ticket, marked blocked, says it
+// was held and why.
+func TestSessionUpgradeHeldRecoveryEndsAtTheAgeLimit(t *testing.T) {
+	sup, store, p, id := sessionUpgradeKit(t, "")
+	var logs strings.Builder
+	sup.log = slog.New(slog.NewTextHandler(&logs, nil))
+	tb := &fakeTicketBlocker{}
+	sup.SetTicketBlocker(tb)
+	sup.patchInstance(id, func(i *Instance) { i.Unit = "AET-1" })
+	clk := time.Unix(1000, 0).UTC()
+	sup.now = func() time.Time { return clk }
+	ctx := context.Background()
+	_ = sup.QueueUpgrade(id, false)
+	sup.AdvanceUpgrades(ctx) // prepares
+	sup.AdvanceUpgrades(ctx) // restarts
+	setPlacement(t, store, "default", "dev", PlacementPolicy{Managers: []string{"m0"}})
+	for range 3 {
+		if err := sup.Reconcile(ctx); err != nil {
+			t.Fatal(err)
+		}
+		clk = clk.Add(RecoveryBackoffInitial)
+	}
+	if n := strings.Count(logs.String(), "recovery: held on its manager"); n != 1 {
+		t.Fatalf("logged the hold %d times; want once:\n%s", n, logs.String())
+	}
+	clk = clk.Add(RecoveryMaxAge)
+	if err := sup.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := store.GetInstance(id); ok && got.Phase != PhaseGone {
+		t.Fatalf("past the age limit: phase %s manager %s; want ended", got.Phase, got.Manager)
+	}
+	if len(p.by["m0"].raised) != 0 {
+		t.Fatalf("raised on m0: %v", p.by["m0"].raised)
+	}
+	want := "AET-1:held on its manager past the recovery age limit rather than moved: m1 is not in role dev's placement"
+	if len(tb.calls) != 1 || tb.calls[0] != want {
+		t.Fatalf("ticket blocked %q; want [%q]", tb.calls, want)
+	}
+}
+
+// A session whose kit now asks for docker its manager lacks waits
+// waiting-for-manager before its image is prepared, and the pass logs no
+// skip: the restart it would need moves it.
+func TestSessionUpgradeWaitsForDockerBeforePreparing(t *testing.T) {
+	sup, store, p, id := sessionUpgradeKit(t, "")
+	var logs strings.Builder
+	sup.log = slog.New(slog.NewTextHandler(&logs, nil))
+	if _, err := EnsureStudioKit(store, "web", studio.StudioKit{Kind: studio.Kind, Egress: []string{"github.com"}, Docker: true}); err != nil {
+		t.Fatal(err)
+	}
+	_ = sup.QueueUpgrade(id, false)
+	sup.AdvanceUpgrades(context.Background())
+	sup.AdvanceUpgrades(context.Background())
+	if st := sup.UpgradeState(id); st != UpgradeWaitingManager+": m1 has no docker, which its kit asks for" {
+		t.Fatalf("state=%q", st)
+	}
+	if p.by["m1"].prepareCalls != 0 || len(p.tornDown) != 0 {
+		t.Fatalf("prepares=%d torn=%v; want neither", p.by["m1"].prepareCalls, p.tornDown)
+	}
+	if strings.Contains(logs.String(), "upgrade restart skipped") {
+		t.Fatalf("logged a skip:\n%s", logs.String())
+	}
+}

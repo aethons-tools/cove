@@ -131,6 +131,18 @@ func TestEventsStreamsPresenceSignal(t *testing.T) {
 	readUntil(t, sc, "event: presence") // throttled, not dropped
 }
 
+// A recovery held on its manager (an upgrade's, which won't move it) says
+// where, why, and that an operator's Restart moves it.
+func TestHeldRecoveryRow(t *testing.T) {
+	held := jam.Instance{ActorID: "held", Phase: jam.PhaseRecovering, Manager: "m1",
+		Recovery: &jam.Recovery{InPlace: true, Held: "m1 is not in role dev's placement"}}
+	rows := sessionRows([]string{"held"}, []jam.Instance{held}, nil, kitPrep{}, byID)
+	want := SessionRow{"held", "is held on m1 (m1 is not in role dev's placement); an operator's Restart moves it and drops its state", "", "wait"}
+	if len(rows) != 1 || rows[0] != want {
+		t.Fatalf("rows = %+v; want [%+v]", rows, want)
+	}
+}
+
 // byID labels a session by its full id.
 func byID(i jam.Instance) string { return i.ActorID }
 

@@ -136,23 +136,41 @@ func (s *Supervisor) recoverDue(ctx context.Context, inst Instance, now time.Tim
 		return
 	}
 	if !s.recoverableHere(inst) || now.Sub(rec.Since) >= RecoveryMaxAge {
-		// Its manager went away (its state with it), or it has waited too long.
-		s.giveUpRecovery(ctx, inst)
+		// Its manager went away (its state with it), or it has waited too
+		// long. A held one is ended too, not moved: an upgrade never moves a
+		// session off its state, and its ticket, marked blocked, says why.
+		why := "re-raise gave up"
+		if rec.Held != "" {
+			why = "held on its manager past the recovery age limit rather than moved: " + rec.Held
+		}
+		s.giveUpRecovery(ctx, inst, why)
 		return
 	}
 	err := s.reraise(ctx, inst)
 	switch {
 	case err == nil, errors.Is(err, errRecoveryOvertaken):
 		return // re-raised, or ended meanwhile: nothing more to do
-	case transientRaiseErr(err):
+	case errors.As(err, new(wouldMoveError)), transientRaiseErr(err):
 		// Waiting on infrastructure (a kit still building, no manager
-		// available) uses up no attempt: only the age limit ends it.
-		if s.log != nil {
-			s.log.Info("recovery: re-raise deferred", "id", inst.ActorID, "err", err.Error())
+		// available), or for an in-place re-raise's manager to be placed
+		// again, uses up no attempt: only the age limit ends it. It is logged
+		// when its reason changes, not every pass.
+		var held string
+		if wm := (wouldMoveError{}); errors.As(err, &wm) {
+			held = wm.why
+		}
+		if s.log != nil && err.Error() != rec.Deferred {
+			if held != "" {
+				s.log.Warn("recovery: held on its manager rather than moved; an operator's Restart moves it",
+					"id", inst.ActorID, "manager", inst.Manager, "why", held)
+			} else {
+				s.log.Info("recovery: re-raise deferred", "id", inst.ActorID, "err", err.Error())
+			}
 		}
 		s.patchInstance(inst.ActorID, func(i *Instance) {
 			if i.Recovery != nil {
 				i.Recovery.Next = now.Add(RecoveryBackoffInitial)
+				i.Recovery.Held, i.Recovery.Deferred = held, err.Error()
 			}
 		})
 		return
@@ -162,11 +180,11 @@ func (s *Supervisor) recoverDue(ctx context.Context, inst Instance, now time.Tim
 		s.log.Warn("recovery: re-raise failed", "id", inst.ActorID, "attempt", attempts, "err", err.Error())
 	}
 	if attempts >= RecoveryMaxAttempts {
-		s.giveUpRecovery(ctx, inst)
+		s.giveUpRecovery(ctx, inst, "re-raise gave up")
 		return
 	}
 	s.patchInstance(inst.ActorID, func(i *Instance) {
-		i.Recovery = &Recovery{Since: rec.Since, Next: now.Add(recoveryBackoff(attempts)), Attempts: attempts, Reason: rec.Reason}
+		i.Recovery = &Recovery{Since: rec.Since, Next: now.Add(recoveryBackoff(attempts)), Attempts: attempts, Reason: rec.Reason, InPlace: rec.InPlace}
 	})
 }
 
@@ -175,8 +193,15 @@ func (s *Supervisor) recoverDue(ctx context.Context, inst Instance, now time.Tim
 // it, then restores what the session had: its inbox cursor, focus, ticket
 // report, alarms and escalation category. One its role's placement no longer
 // lists, or whose manager lacks the docker its kit asks for, is placed afresh
-// by the role's placement (MovedFrom), with empty state.
+// by the role's placement (MovedFrom), with empty state — unless an
+// upgrade's restart (Recovery.InPlace) recovers it: that one isn't moved
+// (wouldMoveError) and waits, as for a manager.
 func (s *Supervisor) reraise(ctx context.Context, inst Instance) error {
+	if inst.Recovery != nil && inst.Recovery.InPlace {
+		if why := s.moveReason(inst); why != "" {
+			return wouldMoveError{why}
+		}
+	}
 	spec := RaiseSpec{
 		ActorID: inst.ActorID, Project: inst.Project, Role: inst.Role, Unit: inst.Unit, UnitID: inst.UnitID, UnitTitle: inst.UnitTitle, UnitURL: inst.UnitURL,
 		Mission: inst.Mission, Prompt: inst.RaisePrompt,
@@ -209,15 +234,15 @@ func (s *Supervisor) reraise(ctx context.Context, inst Instance) error {
 }
 
 // giveUpRecovery ends a session whose re-raises keep failing: a final
-// teardown, its unfinished ticket marked blocked, its slot released.
-func (s *Supervisor) giveUpRecovery(ctx context.Context, inst Instance) {
-	s.blockUnfinished(ctx, inst, "re-raise gave up")
+// teardown, its unfinished ticket marked blocked (why), its slot released.
+func (s *Supervisor) giveUpRecovery(ctx context.Context, inst Instance, why string) {
+	s.blockUnfinished(ctx, inst, why)
 	s.patchInstance(inst.ActorID, func(i *Instance) { i.Phase = PhaseTerminating })
 	if err := s.Teardown(ctx, inst.ActorID); err != nil && s.log != nil {
 		s.log.Warn("recovery: teardown after giving up failed", "id", inst.ActorID, "err", err.Error())
 	}
 	if s.log != nil {
-		s.log.Warn("recovery: gave up re-raising the session; ended it", "id", inst.ActorID)
+		s.log.Warn("recovery: gave up re-raising the session; ended it", "id", inst.ActorID, "why", why)
 	}
 }
 
@@ -228,11 +253,62 @@ var ErrEnding = errors.New("session asked to end; it ends at its turn's end")
 // ending it is the only way to replace its studio.
 var ErrNotRestartable = errors.New("session was raised before restart existed; end it instead")
 
+// wouldMoveError is an upgrade's Restart, or its re-raise, of a session that
+// recovery would move off its manager, dropping its stored state (why:
+// RestartMove's reason): the upgrade pass skips it; recovery waits.
+type wouldMoveError struct{ why string }
+
+func (e wouldMoveError) Error() string {
+	return "restart would move the session to another manager and drop its stored state: " + e.why
+}
+
+// moveReason is why recovery would re-raise inst on another manager, leaving
+// its stored state behind (reraise's MovedFrom), or "" when it stays: its
+// role's placement no longer lists its manager, or that manager lacks the
+// docker its kit asks for. A standing session's reconciler raises it again
+// by its pin, so it never moves here.
+func (s *Supervisor) moveReason(inst Instance) string {
+	switch {
+	case inst.SessionKind == SessionKindStanding:
+		return ""
+	case s.unplaced(inst):
+		return inst.Manager + " is not in role " + inst.Role + "'s placement"
+	case s.lacksKitDocker(inst):
+		return inst.Manager + " has no docker, which its kit asks for"
+	}
+	return ""
+}
+
+// RestartMove is the warning a Restart of inst gives first when it would move
+// the session to another manager and drop its stored state, or "" when it
+// stays on its manager.
+func (s *Supervisor) RestartMove(inst Instance) string {
+	why := s.moveReason(inst)
+	if why == "" {
+		return ""
+	}
+	return "This moves the session to another manager and drops its stored state: " + why + "."
+}
+
 // Restart restarts a session's studio, keeping the session: a standing one is
 // torn down for its reconciler to re-raise (its state kept); any other is
 // recovered at once — its studio torn down and re-raised on the next
-// reconcile pass, resuming its conversation.
+// reconcile pass, resuming its conversation. One recovery would move off its
+// manager (RestartMove) moves, with empty state, even one an upgrade's restart
+// held on its manager.
 func (s *Supervisor) Restart(ctx context.Context, actorID string) error {
+	return s.restart(ctx, actorID, false)
+}
+
+// restartInPlace is the upgrade pass's Restart: it checks the session's
+// placement again, refusing (wouldMoveError) a restart that would move it
+// off its manager and drop its state, and marks its recovery in place, so a
+// placement change before the re-raise doesn't move it either.
+func (s *Supervisor) restartInPlace(ctx context.Context, actorID string) error {
+	return s.restart(ctx, actorID, true)
+}
+
+func (s *Supervisor) restart(ctx context.Context, actorID string, inPlace bool) error {
 	inst, ok := s.store.GetInstance(actorID)
 	if !ok || inst.Phase == PhaseGone {
 		return fmt.Errorf("no session %q", actorID)
@@ -246,10 +322,16 @@ func (s *Supervisor) Restart(ctx context.Context, actorID string) error {
 	if inst.SessionKind == SessionKindStanding {
 		return s.Teardown(ctx, actorID)
 	}
+	if inPlace {
+		if why := s.moveReason(inst); why != "" {
+			return wouldMoveError{why}
+		}
+	}
 	if inst.Phase == PhaseRecovering {
+		now := s.now()
 		s.patchInstance(actorID, func(i *Instance) {
 			if i.Recovery != nil {
-				i.Recovery.Next = s.now()
+				i.Recovery.Next, i.Recovery.InPlace = now, inPlace
 			}
 		})
 		return nil
@@ -263,7 +345,7 @@ func (s *Supervisor) Restart(ctx context.Context, actorID string) error {
 	now := s.now()
 	s.patchInstance(actorID, func(i *Instance) {
 		if i.Recovery != nil {
-			i.Recovery.Next = now
+			i.Recovery.Next, i.Recovery.InPlace = now, inPlace
 		}
 	})
 	return nil

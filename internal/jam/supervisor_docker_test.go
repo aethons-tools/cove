@@ -92,6 +92,10 @@ func TestRestartMovesSessionOffManagerWithoutDocker(t *testing.T) {
 		t.Fatal(err)
 	}
 	withKit(t, sup, store, "dock", true)
+	inst, _ := store.GetInstance("w1")
+	if got := sup.RestartMove(inst); !strings.HasSuffix(got, "drops its stored state: a has no docker, which its kit asks for.") {
+		t.Fatalf("warning %q", got)
+	}
 	if err := sup.Restart(context.Background(), "w1"); err != nil {
 		t.Fatal(err)
 	}

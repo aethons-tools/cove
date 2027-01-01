@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/aethons-tools/cove/internal/jam"
+	"github.com/aethons-tools/cove/internal/jam/appui"
 	"github.com/aethons-tools/cove/internal/jam/sessionevents"
 )
 
@@ -68,9 +69,15 @@ func (h *handler) apiSessionPane(w http.ResponseWriter, r *http.Request) {
 }
 
 // apiSessionAction runs a session action (see sessionOutcome); the app
-// refetches the head, which 404s once the session is gone.
+// refetches the head, which 404s once the session is gone. A restart that
+// moves the session to another manager, dropping its stored state, must
+// say it accepts that ("move": true), else it answers 409 would_move with
+// the warning, restarting nothing; done, it answers 200 with the warning
+// (SessionActionResult). Any other success answers 204.
 func (h *handler) apiSessionAction(w http.ResponseWriter, r *http.Request) {
-	var req struct{}
+	var req struct {
+		Move bool `json:"move"` // a restart: moving the session is accepted
+	}
 	if !decodeJSON(w, r, &req) {
 		return
 	}
@@ -82,7 +89,20 @@ func (h *handler) apiSessionAction(w http.ResponseWriter, r *http.Request) {
 		noSession(w)
 		return
 	}
-	status, code, msg := h.sessionOutcome(r, p, inst, r.PathValue("action"))
+	action := r.PathValue("action")
+	var warning string
+	if pr, _ := appui.PrincipalFrom(r); action == "restart" && pr.Admin {
+		warning = h.d.Ops.RestartMove(inst) // before: a restart that moves clears it
+		if warning != "" && !req.Move {
+			writeAPIError(w, http.StatusConflict, "would_move", warning)
+			return
+		}
+	}
+	status, code, msg := h.sessionOutcome(r, p, inst, action)
+	if status == http.StatusNoContent && warning != "" {
+		h.writeJSON(w, r, http.StatusOK, SessionActionResult{Warning: warning})
+		return
+	}
 	if status == http.StatusNoContent {
 		w.WriteHeader(status)
 		return

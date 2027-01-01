@@ -36,6 +36,9 @@ func cardOf(inst jam.Instance, st sessionevents.Status, known bool, inits int, t
 	case jam.PhaseRaising:
 		return set(CardThinking, "starting")
 	case jam.PhaseRecovering:
+		if inst.Recovery != nil && inst.Recovery.Held != "" {
+			return set(CardIdle, "held") // an operator's Restart moves it
+		}
 		return set(CardThinking, "recovering")
 	case jam.PhaseIdled:
 		if jam.NeedsPerson(inst) && inst.Activity != jam.ActivityBlocked {
