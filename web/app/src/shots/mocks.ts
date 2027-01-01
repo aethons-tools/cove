@@ -701,7 +701,10 @@ const searchReview: SearchResult = { q: "review", tooShort: false, total: 6, jum
 const channelLog: ChannelLog = { configured: true, legacy: false, filtered: false, badDate: false, rows: acmeSquawks };
 
 // The status view on Jam's own map, a ticket or more of every status
-// (architecture/usage/jam/status-page.md's screenshot).
+// (architecture/usage/jam/status-page.md's screenshot). On a wide screen
+// each of the stage's parts is its own .status-view, so shoot the stage:
+// `just manual-shot user/p/acme/status --out /tmp/s.png --width 1800
+// --height 900 --scale 1 --selector .jam-stage-box`.
 const statusTicket = (identifier: string, status: string, district: string, title: string, state: string, waitsOn: string[] = []): StatusTicket =>
   ({ identifier, title, url: "", state, status, district, pages: [], specUrl: "", changes: [], labels: [], owner: "", lane: "", own: false, waitsOn, blockers: [] });
 const acmeStatus: StatusView = {
