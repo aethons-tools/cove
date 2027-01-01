@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -206,6 +207,64 @@ func TestSignalUnit(t *testing.T) {
 	}
 	if a := mustAlarm(t, store, "pr"); a.LastSignal != "unit:COV-812 ci.changed" {
 		t.Fatalf("last signal = %q", a.LastSignal)
+	}
+}
+
+// renamedUnit is a unit of the default project whose issue was renamed from
+// COV-820 to COV-821 before it cut over: COV-820 is its alias.
+func renamedUnit(t *testing.T, sup *Supervisor, store Store) UnitState {
+	t.Helper()
+	units := sup.units.(*MemUnitStore)
+	p, _ := store.GetProject("default")
+	u, err := units.CreateRef(context.Background(), p.ID, &UnitRef{Connection: "conn", Key: "COV-820"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := units.Append(context.Background(), u.ID, NewUnitEvent("conn", time.Now(), IssueObservedData{Updated: time.Now(), Key: ptrTo("COV-821")})); err != nil {
+		t.Fatal(err)
+	}
+	if u, err = units.Append(context.Background(), u.ID, jamEv(UnitCutoverData{Key: "COV-821", Status: UnitTodo})); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := ownUnitByKey(units, p.ID, "COV-820"); !ok || got.ID != u.ID {
+		t.Fatalf("COV-820 = %s, %v; want the renamed unit", got.ID, ok)
+	}
+	return u
+}
+
+// An alarm set on a unit's key is stored by the unit's id, so it fires on
+// the unit's signals, which carry its current key, after a rename.
+func TestSignalUnitRenamed(t *testing.T) {
+	sup, store, now, h, tok, _, _ := unitAlarmKit(t, "")
+	u := renamedUnit(t, sup, store)
+	if rec := putOn(h, tok, "unit:COV-820 ci.changed"); rec.Code != 200 {
+		t.Fatalf("PUT %d %s", rec.Code, rec.Body)
+	}
+	if a := mustAlarm(t, store, "pr"); a.On[0] != "unit:"+string(u.ID)+" ci.changed" {
+		t.Fatalf("on = %q, want the unit's id", a.On)
+	}
+	_ = sup.Report(context.Background(), "w1", ActivityWaiting)
+	sig := signal.Signal{V: signal.Version, ID: "s1", Source: signal.SourceUnit, Unit: &signal.Unit{Unit: string(u.ID), Key: "COV-821", Kind: "ci.changed", Seq: 4}}
+	if due, _ := sup.SignalAlarms("w1", sig, *now); !due {
+		t.Fatal("the renamed unit's ci.changed didn't bring the alarm due")
+	}
+}
+
+// An alarm stored with a unit entry's key, before Jam stored them by id, is
+// resolved to the unit's id when the supervisor gets its units; other
+// entries, and a key no unit has, stay as written.
+func TestResolveAlarmUnitsOnLoad(t *testing.T) {
+	sup, store, _, _, _, own, _ := unitAlarmKit(t, "")
+	u := renamedUnit(t, sup, store)
+	inst, _ := store.GetInstance("w1")
+	inst.Alarms = []Alarm{{Name: "pr", Schedule: "@hourly", On: []string{"unit:COV-820 ci.changed", "unit:COV-812", "unit:COV-999", "studio:w1"}}}
+	if err := store.PutInstance(inst); err != nil {
+		t.Fatal(err)
+	}
+	sup.SetUnits(sup.units.(*MemUnitStore))
+	want := []string{"unit:" + string(u.ID) + " ci.changed", "unit:" + string(own.ID), "unit:COV-999", "studio:w1"}
+	if a := mustAlarm(t, store, "pr"); !slices.Equal(a.On, want) {
+		t.Fatalf("on = %q, want %q", a.On, want)
 	}
 }
 

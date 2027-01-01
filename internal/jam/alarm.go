@@ -326,7 +326,8 @@ type alarmUnits interface {
 // none). A linear entry, or a gitlab entry naming an issue, never parses:
 // Jam reads no tracker.
 // It returns the list to store: an intercom or studio entry's short id
-// becomes the full id (ids.md#where-a-short-id-works), which signals carry.
+// becomes the full id (ids.md#where-a-short-id-works), and a unit entry's
+// key its unit's id (alarmOnUnitID), which signals carry.
 func checkAlarmOn(store Store, units alarmUnits, inst Instance, on []string) ([]string, error) {
 	entries, err := filter.ParseList(on)
 	if err != nil {
@@ -341,6 +342,7 @@ func checkAlarmOn(store Store, units alarmUnits, inst Instance, on []string) ([]
 		if out[i], e.Subject, err = alarmOnFullID(store, on[i], e); err != nil {
 			return nil, fmt.Errorf("on entry %q: %w", on[i], err)
 		}
+		out[i], e.Subject = alarmOnUnitID(store, units, inst, out[i], e)
 		if err := alarmOnScope(store, units, inst, req, e); err != nil {
 			return nil, fmt.Errorf("on entry %q: %w", on[i], err)
 		}
@@ -364,13 +366,62 @@ func alarmOnFullID(store Store, s string, e filter.Entry) (string, string, error
 	case err != nil:
 		return "", "", err
 	}
+	return withOnSubject(s, string(id)), string(id), nil
+}
+
+// alarmOnUnitID is entry s, parsed as e, and its subject, with a unit
+// entry's key read as the id of the unit of inst's project it names
+// (ownUnitByKey): a signal carries the unit's current key, not a key it
+// held before a rename (an alias), but always its id. Any other entry, or a
+// key no unit of the project has, stays as written.
+func alarmOnUnitID(store Store, units alarmUnits, inst Instance, s string, e filter.Entry) (string, string) {
+	if e.Source != signal.SourceUnit || units == nil {
+		return s, e.Subject
+	}
+	if id, err := ident.Parse(e.Subject); err == nil && id.Kind() == ident.WorkUnit {
+		return s, e.Subject
+	}
+	p, ok := store.GetProject(orDefaultProject(inst.Project))
+	if !ok {
+		return s, e.Subject
+	}
+	u, ok := ownUnitByKey(units, p.ID, e.Subject)
+	if !ok {
+		return s, e.Subject
+	}
+	return withOnSubject(s, string(u.ID)), string(u.ID)
+}
+
+// withOnSubject is on entry s with its subject replaced by subject, its
+// source and whats kept.
+func withOnSubject(s, subject string) string {
 	head, whats, _ := strings.Cut(strings.TrimSpace(s), " ")
 	src, _, _ := strings.Cut(head, ":")
-	s = src + ":" + string(id)
+	s = src + ":" + subject
 	if whats != "" {
 		s += " " + whats
 	}
-	return s, string(id), nil
+	return s
+}
+
+// resolveAlarmOnUnits is on with each unit entry's key read as its unit's id
+// (alarmOnUnitID), and whether any changed: an alarm stored before Jam
+// stored unit entries by id. An entry that no longer parses stays as written.
+func resolveAlarmOnUnits(store Store, units alarmUnits, inst Instance, on []string) ([]string, bool) {
+	var out []string
+	for i, s := range on {
+		e, err := filter.Parse(s)
+		if err != nil {
+			continue
+		}
+		if r, _ := alarmOnUnitID(store, units, inst, s, e); r != s {
+			if out == nil {
+				out = slices.Clone(on)
+			}
+			out[i] = r
+		}
+	}
+	return out, out != nil
 }
 
 // alarmOnScope refuses an entry naming what inst may not. req is its
@@ -439,17 +490,24 @@ func ownProjectUnit(store Store, units alarmUnits, inst Instance, req *ProjectRe
 // alarmSignalMatch reports whether signal s matches one of a's on entries
 // that inst may still name: Jam checks the scope again when a signal
 // matches (a channel the session has left no longer counts), and a github
-// or gitlab signal counts only on one of the project's connections. Each
-// stored entry is parsed on its own: one that no longer parses (a linear
-// entry set before trackers went) matches nothing, and the others still
-// match.
-func alarmSignalMatch(store Store, units alarmUnits, inst Instance, req *ProjectRequisitioner, a Alarm, s signal.Signal) bool {
+// or gitlab signal counts only on one of the project's connections. A unit
+// entry's scope is unitOK, whether s's unit is one of inst's project
+// (ownProjectUnit), which the caller looks up beforehand. Each stored entry
+// is parsed on its own: one that no longer parses (a linear entry set
+// before trackers went) matches nothing, and the others still match.
+func alarmSignalMatch(store Store, inst Instance, req *ProjectRequisitioner, a Alarm, s signal.Signal, unitOK bool) bool {
 	for _, on := range a.On {
 		e, err := filter.Parse(on)
-		if err != nil {
+		if err != nil || !filter.Match(e, s) || !onProjectConnection(store, req, s) {
 			continue
 		}
-		if filter.Match(e, s) && alarmOnScope(store, units, inst, req, e) == nil && onProjectConnection(store, req, s) {
+		if e.Source == signal.SourceUnit {
+			if unitOK {
+				return true
+			}
+			continue
+		}
+		if alarmOnScope(store, nil, inst, req, e) == nil {
 			return true
 		}
 	}

@@ -429,8 +429,60 @@ const ticketBlockTimeout = 15 * time.Second
 func (s *Supervisor) SetTicketBlocker(t TicketBlocker) { s.tickets = t }
 
 // SetUnits has alarms look up the units their unit entries name
-// (alarms.md#alarm-signals-on). Call before serving.
-func (s *Supervisor) SetUnits(u UnitStore) { s.units = u }
+// (alarms.md#alarm-signals-on), and stores each alarm's unit entries set by
+// key by their unit's id (resolveAlarmUnits). Call before serving.
+func (s *Supervisor) SetUnits(u UnitStore) {
+	s.units = u
+	s.resolveAlarmUnits()
+}
+
+// resolveAlarmUnits rewrites each live session's alarm unit entries named by
+// a key to their unit's id (alarmOnUnitID), as SetAlarm stores them: an
+// alarm set before Jam did keeps firing after its unit is renamed. The
+// units are looked up before instMu; a failed write is logged.
+func (s *Supervisor) resolveAlarmUnits() {
+	if s.units == nil {
+		return
+	}
+	type resolved struct {
+		name     string
+		was, now []string
+	}
+	todo := map[string][]resolved{}
+	for _, inst := range s.store.ListInstances() {
+		if inst.Phase == PhaseGone {
+			continue
+		}
+		for _, a := range inst.Alarms {
+			if on, changed := resolveAlarmOnUnits(s.store, s.units, inst, a.On); changed {
+				todo[inst.ActorID] = append(todo[inst.ActorID], resolved{a.Name, a.On, on})
+			}
+		}
+	}
+	s.instMu.Lock()
+	defer s.instMu.Unlock()
+	for actorID, rs := range todo {
+		inst, ok := s.store.GetInstance(actorID)
+		if !ok {
+			continue
+		}
+		alarms, changed := slices.Clone(inst.Alarms), false
+		for _, r := range rs {
+			// Only an alarm still as it was: one set again since is already resolved.
+			i := slices.IndexFunc(alarms, func(a Alarm) bool { return a.Name == r.name && slices.Equal(a.On, r.was) })
+			if i >= 0 {
+				alarms[i].On, changed = r.now, true
+			}
+		}
+		if !changed {
+			continue
+		}
+		inst.Alarms = alarms
+		if err := s.store.PutInstance(inst); err != nil && s.log != nil {
+			s.log.Warn("alarm unit entries not resolved to ids", "actor", actorID, "error", err.Error())
+		}
+	}
+}
 
 // blockUnfinished marks inst's ticket blocked before it is torn down
 // (best-effort, time-bounded: a failure is logged and the teardown goes
@@ -1746,6 +1798,14 @@ func (s *Supervisor) FireAlarms(actorID string, now time.Time) ([]Alarm, error) 
 // A one-shot alarm already fired is left to retire. It reports whether an
 // alarm came due by now; the caller then runs the wake-on engine's check.
 func (s *Supervisor) SignalAlarms(actorID string, sig signal.Signal, now time.Time) (bool, error) {
+	// A unit signal's unit is looked up before instMu (a session's project
+	// never changes), so a slow units store holds up no other alarm write.
+	unitOK := false
+	if sig.Unit != nil {
+		if inst, ok := s.store.GetInstance(actorID); ok {
+			unitOK = ownProjectUnit(s.store, s.units, inst, nil, sig.Unit.Unit)
+		}
+	}
 	s.instMu.Lock()
 	defer s.instMu.Unlock()
 	inst, ok := s.store.GetInstance(actorID)
@@ -1759,7 +1819,7 @@ func (s *Supervisor) SignalAlarms(actorID string, sig signal.Signal, now time.Ti
 	alarms := slices.Clone(inst.Alarms)
 	changed, due := false, false
 	for i, a := range alarms {
-		if len(a.On) == 0 || (a.OneShot() && !a.FiredAt.IsZero()) || !alarmSignalMatch(s.store, s.units, inst, req, a, sig) {
+		if len(a.On) == 0 || (a.OneShot() && !a.FiredAt.IsZero()) || !alarmSignalMatch(s.store, inst, req, a, sig, unitOK) {
 			continue
 		}
 		a.signalMatched(SignalLabel(sig), now)
