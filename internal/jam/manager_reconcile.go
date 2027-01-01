@@ -3,6 +3,7 @@ package jam
 import (
 	"cmp"
 	"context"
+	"errors"
 	"slices"
 	"time"
 )
@@ -71,7 +72,7 @@ func (s *Supervisor) ReconcileManager(name string, inv ManagerInventory) Manager
 			continue
 		}
 		out.Strays = append(out.Strays, st)
-		s.warn("manager reports a studio Jam does not know; left running", "manager", name, "actor", st.ActorID, "location", st.Location)
+		s.warn("manager reports a studio Jam does not know; torn down after the grace period unless Jam learns it", "manager", name, "grace", strayGrace.String(), "actor", st.ActorID, "location", st.Location)
 	}
 	slices.SortFunc(out.Strays, func(a, b ManagedStudio) int {
 		return cmp.Or(cmp.Compare(a.ActorID, b.ActorID), cmp.Compare(a.Location, b.Location))
@@ -125,8 +126,8 @@ func (s *Supervisor) ForgetManager(name string) []string {
 }
 
 // markStrays records when each of manager name's strays was first reported,
-// keeping the time across reconnects, and forgets the strays name no longer
-// reports.
+// keeping the earliest time across reconnects (and across managers reporting
+// the same id), and forgets the strays name no longer reports.
 func (s *Supervisor) markStrays(name string, strays []ManagedStudio) {
 	s.strayMu.Lock()
 	defer s.strayMu.Unlock()
@@ -136,9 +137,12 @@ func (s *Supervisor) markStrays(name string, strays []ManagedStudio) {
 	reported := map[string]bool{}
 	for _, st := range strays {
 		reported[st.ActorID] = true
-		if m, ok := s.strays[st.ActorID]; !ok || m.manager != name {
-			s.strays[st.ActorID] = strayMark{manager: name, since: s.now()}
+		m, ok := s.strays[st.ActorID]
+		if !ok {
+			m.since = s.now()
 		}
+		m.manager = name
+		s.strays[st.ActorID] = m
 	}
 	for id, m := range s.strays {
 		if m.manager == name && !reported[id] {
@@ -156,9 +160,11 @@ func (s *Supervisor) reapStrays(ctx context.Context) {
 	now := s.now()
 	s.strayMu.Lock()
 	var due []string
+	on := map[string]string{} // id → the manager that last reported it
 	for id, m := range s.strays {
 		if now.Sub(m.since) >= strayGrace {
 			due = append(due, id)
+			on[id] = m.manager
 		}
 	}
 	s.strayMu.Unlock()
@@ -177,6 +183,17 @@ func (s *Supervisor) reapStrays(ctx context.Context) {
 		}
 		if s.raising(id) {
 			continue // its instance lands shortly, and the next pass forgets it
+		}
+		if c, ok := s.launcher.(managerChecker); ok {
+			// RemoveStudio skips a manager that is away: wait for it rather
+			// than count a removal that didn't happen.
+			switch err := c.ManagerErr(on[id]); {
+			case errors.Is(err, ErrUnknownManager):
+				s.forgetStray(id)
+				continue
+			case err != nil:
+				continue
+			}
 		}
 		if err := s.Teardown(ctx, id); err != nil {
 			s.warn("tearing down a stray studio failed; retrying next pass", "actor", id, "err", err.Error())

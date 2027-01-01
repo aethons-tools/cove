@@ -3,6 +3,7 @@ package jam
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"slices"
@@ -182,6 +183,15 @@ func TestReconcileTearsDownStraysAfterGrace(t *testing.T) {
 	if !slices.Equal(rl.removed, []string{"gone1"}) {
 		t.Fatalf("removed = %v, want [gone1]", rl.removed)
 	}
+	if len(rl.tornDown) != 0 {
+		t.Fatalf("tornDown = %v: a recorded studio must never get a full teardown", rl.tornDown)
+	}
+	if _, ok := store.GetInstance("x1"); !ok {
+		t.Fatal("x1's instance must be kept")
+	}
+	if _, ok := sup.strays["raising1"]; !ok {
+		t.Fatal("a stray with a raise in flight stays marked until its instance lands")
+	}
 	if err := sup.Reconcile(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -210,5 +220,64 @@ func TestReconcileStrayForgottenAndRetried(t *testing.T) {
 	}
 	if !slices.Equal(rl.removed, []string{"b1", "b1"}) {
 		t.Fatalf("removed = %v, want b1 tried twice and a1 forgotten", rl.removed)
+	}
+}
+
+// checkedRemover is a removerLauncher that knows its managers' availability
+// (as fleet.Router does).
+type checkedRemover struct {
+	*removerLauncher
+	mgrErr map[string]error
+}
+
+func (c *checkedRemover) ManagerErr(name string) error { return c.mgrErr[name] }
+
+// A due stray whose manager is away waits for it (RemoveStudio would skip
+// it and remove nothing); one whose manager is no longer registered is
+// forgotten.
+func TestReconcileStrayWaitsForItsManager(t *testing.T) {
+	rl := &checkedRemover{removerLauncher: &removerLauncher{fakeLauncher: &fakeLauncher{}}, mgrErr: map[string]error{
+		"m": fmt.Errorf("%w: m", ErrManagerUnavailable),
+		"n": fmt.Errorf("%w: n", ErrUnknownManager),
+	}}
+	sup, _, _ := supTestKit(t, rl)
+	now := time.Unix(10000, 0)
+	sup.now = func() time.Time { return now }
+	sup.ReconcileManager("m", ManagerInventory{Studios: []ManagedStudio{{ActorID: "a1", Location: "L"}}})
+	sup.ReconcileManager("n", ManagerInventory{Studios: []ManagedStudio{{ActorID: "b1", Location: "L"}}})
+	now = now.Add(strayGrace)
+	if err := sup.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(rl.removed) != 0 {
+		t.Fatalf("removed = %v, want none", rl.removed)
+	}
+	if _, ok := sup.strays["b1"]; ok {
+		t.Fatal("a stray on an unregistered manager must be forgotten")
+	}
+	delete(rl.mgrErr, "m") // m is back
+	if err := sup.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(rl.removed, []string{"a1"}) {
+		t.Fatalf("removed = %v, want [a1] once m is back", rl.removed)
+	}
+}
+
+// Another manager reporting the same stray keeps its first-seen time.
+func TestReconcileStrayKeepsEarliestAcrossManagers(t *testing.T) {
+	rl := &removerLauncher{fakeLauncher: &fakeLauncher{}}
+	sup, _, _ := supTestKit(t, rl)
+	now := time.Unix(10000, 0)
+	sup.now = func() time.Time { return now }
+	sup.ReconcileManager("m", ManagerInventory{Studios: []ManagedStudio{{ActorID: "a1", Location: "L"}}})
+	now = now.Add(strayGrace / 2)
+	sup.ReconcileManager("n", ManagerInventory{Studios: []ManagedStudio{{ActorID: "a1", Location: "L"}}})
+	now = now.Add(strayGrace / 2)
+	if err := sup.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(rl.removed, []string{"a1"}) {
+		t.Fatalf("removed = %v, want [a1]", rl.removed)
 	}
 }
