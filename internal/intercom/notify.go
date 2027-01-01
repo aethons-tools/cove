@@ -7,8 +7,8 @@ import (
 
 // Notifier wraps a Store and publishes an `intercom` signal on the bus after
 // each successful Append (signal-hub.md#what-publishes-a-signal), so live views (the
-// /app/user SSE stream), the wake-on engine and the notify relay act on
-// change instead of polling. The signal names the squawk, its channel and
+// /app/user SSE stream) and the wake-on engine act on change instead of
+// polling. The signal names the squawk, its channel and
 // the sessions among its audience, never its content: consumers re-read what
 // they are authorized to see. Publishing never blocks or fails the append.
 type Notifier struct {

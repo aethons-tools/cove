@@ -8,7 +8,6 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam"
-	"github.com/aethons-tools/cove/internal/jam/notify"
 	"github.com/aethons-tools/cove/internal/jam/push"
 	"github.com/aethons-tools/cove/internal/relay"
 )
@@ -17,9 +16,9 @@ import (
 // (intercom slice 2b): a squawk is rendered onto its channel's surfaces —
 // ticket and room bindings, a chat's members' inboxes — and a foreign event
 // is routed by its surface (a room's channel) or by the receipt of the post
-// it replies to (Discord). It is the Discord, push and notify engines'
+// it replies to (Discord). It is the Discord and push engines'
 // directory. The push service is egress only: a squawk's notified people's
-// devices. So is notify: the same people's open Jam streams.
+// devices.
 type directory struct {
 	store     jam.Store
 	ic        *jam.Intercom
@@ -28,7 +27,6 @@ type directory struct {
 	log       *slog.Logger  // optional: debug attribution notes
 	pushOn    bool          // runtime.push is set: Surfaces("push") lists devices
 	pushFocus *push.Focus   // who has which conversation open (nil: nobody's suppressed)
-	notifyOn  bool          // the user app is served: Surfaces("notify") lists recipients
 }
 
 func (d *directory) debug(msg string, args ...any) {
@@ -38,8 +36,7 @@ func (d *directory) debug(msg string, args ...any) {
 }
 
 // Projects lists the projects a relay engine polls, by id. Discord covers every
-// project whose chat service is discord. Push and notify poll nothing (no
-// ingress).
+// project whose chat service is discord. Push polls nothing (no ingress).
 func (d *directory) Projects(service string) []string {
 	if service != "discord" {
 		return nil
@@ -72,14 +69,11 @@ func isSession(id ident.ID) bool {
 }
 
 // Surfaces lists where m goes on service, minus the surface it came from:
-// on Discord (directory.surfaces), push (pushSurfaces) and notify
-// (notifySurfaces).
+// on Discord (directory.surfaces) and push (pushSurfaces).
 func (d *directory) Surfaces(service string, m intercom.Squawk) []relay.Delivery {
 	switch service {
 	case push.Service:
 		return d.pushSurfaces(m) // asks notify: not paused for parts
-	case notify.Service:
-		return d.notifySurfaces(m) // likewise
 	case "discord":
 		return d.surfaces(service, m)
 	}
@@ -163,8 +157,7 @@ func (d *directory) pushSurfaces(m intercom.Squawk) []relay.Delivery {
 	return out
 }
 
-// Route maps a Discord event into the channel log (push and notify have no
-// ingress).
+// Route maps a Discord event into the channel log (push has no ingress).
 func (d *directory) Route(service, project string, e relay.Event) (relay.Routed, bool) {
 	if service == "discord" {
 		return d.routeDiscord(e)

@@ -12,7 +12,6 @@ import (
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/appui"
-	"github.com/aethons-tools/cove/internal/jam/notify"
 	"github.com/aethons-tools/cove/internal/jam/push"
 )
 
@@ -261,9 +260,9 @@ func TestUserAreaFailsClosedWithoutParticipant(t *testing.T) {
 	}
 }
 
-func TestBootstrapPushFocusWithNotify(t *testing.T) {
+func TestBootstrapPushFocusWithoutWebPush(t *testing.T) {
 	e, p := fixture()
-	rec := apiGet(t, Handler(e.Deps, nil, WithNotify(notify.NewHub(nil)), WithPushFocus(push.NewFocus(time.Now))), &p, "/app/user/api/bootstrap")
+	rec := apiGet(t, Handler(e.Deps, nil, WithPushFocus(push.NewFocus(time.Now))), &p, "/app/user/api/bootstrap")
 	var b struct {
 		PushFocus bool `json:"pushFocus"`
 	}
