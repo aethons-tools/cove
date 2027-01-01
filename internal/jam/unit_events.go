@@ -40,14 +40,20 @@ func (ic *Intercom) unitOf(inst Instance) (UnitState, bool) {
 	return ic.jamUnit(p.ID, inst.Unit)
 }
 
-// workerStarted appends worker.started for inst, now its unit's worker
-// (best effort: a failure is logged).
+// workerStarted appends worker.started for inst, now its unit's worker,
+// unless it already is the stream's: each stint has its own, so a session
+// that takes its unit back after another worker starts a new stint (best
+// effort: a failure is logged).
 func (ic *Intercom) workerStarted(inst Instance) {
 	u, ok := ic.unitOf(inst)
 	if !ok {
 		return
 	}
-	ev := NewUnitEvent(UnitSourceJam, ic.now(), WorkerStartedData{Session: ident.ID(inst.ActorID), Label: sessionLabel(inst)})
+	self := ident.ID(inst.ActorID)
+	if w, ok := u.CurrentWorker(); ok && w.Session == self {
+		return
+	}
+	ev := NewUnitEvent(UnitSourceJam, ic.now(), WorkerStartedData{Session: self, Label: sessionLabel(inst), Stint: WorkerStint(u, self)})
 	_, err := ic.units.Append(context.Background(), u.ID, ev)
 	ic.appendFailed("worker.started", u.ID, err)
 }
@@ -63,7 +69,7 @@ func (ic *Intercom) sessionEnded(inst Instance) {
 	self, now := ident.ID(inst.ActorID), ic.now()
 	var evs []UnitEvent
 	if w, ok := u.CurrentWorker(); ok && w.Session == self {
-		evs = append(evs, NewUnitEvent(UnitSourceJam, now, WorkerStoppedData{Session: self, Reason: ReleaseEnded}))
+		evs = append(evs, NewUnitEvent(UnitSourceJam, now, WorkerStoppedData{Session: self, Reason: ReleaseEnded, Stint: WorkerStint(u, self)}))
 	}
 	if u.Claim != nil && u.Claim.Session == self {
 		evs = append(evs, NewUnitEvent(UnitSourceJam, now, ClaimReleasedData{Session: self, Reason: ReleaseEnded}))
