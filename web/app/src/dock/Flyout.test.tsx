@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MantineProvider } from "@mantine/core";
@@ -400,5 +400,28 @@ describe("the flyout's handle", () => {
     fireEvent.pointerUp(document, { pointerId: 1 });
     await user.dblClick(handle());
     expect(peekLeft()).toMatchObject({ left: 356 });
+  });
+
+  it("puts the peek back where it was when a drag narrows the flyout again", async () => {
+    // Give the stage and the peek boxes, so dockview keeps the peek inside
+    // the stage, 600 pixels wide, as it does in a browser: its left edge
+    // goes no further than 500.
+    const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      if (!this.classList.contains("dv-resize-container")) return DOMRect.fromRect({ width: 600, height: 600 });
+      return DOMRect.fromRect({ x: Number.parseFloat((this as HTMLElement).style.left) || 0, width: 120, height: 300 });
+    });
+    try {
+      localStorage.setItem("jam-flyout-width", "400");
+      const user = await opened();
+      await user.click(await within(list("Work")!).findByText("COV-1"));
+      expect(peekLeft()).toMatchObject({ left: 416 });
+      drag(400, 900);
+      expect(peekLeft()).toMatchObject({ left: 500 });
+      fireEvent.pointerMove(document, { clientX: 400, pointerId: 1 });
+      fireEvent.pointerUp(document, { pointerId: 1 });
+      expect(peekLeft()).toMatchObject({ left: 416 });
+    } finally {
+      rect.mockRestore();
+    }
   });
 });
