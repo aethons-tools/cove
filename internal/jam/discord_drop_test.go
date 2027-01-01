@@ -10,7 +10,7 @@ import (
 )
 
 // An older backup's Discord data is dropped on import, each thing logged:
-// the discord connection and its account, a member's and a roster human's
+// the discord connection and its account (kept removed), a member's and a roster human's
 // delivery addresses, a channel's bindings and a project's chat service.
 // The rest stays.
 func TestDropSnapshotDiscord(t *testing.T) {
@@ -21,16 +21,22 @@ func TestDropSnapshotDiscord(t *testing.T) {
 		Projects: []Project{{ID: pid, Name: "acme", ChatService: ignoredKey{true},
 			Roster: Roster{Humans: []Human{{Name: "bob", Delivery: ignoredKey{true}}}}}},
 		Connections: []Connection{{ID: disc, Kind: "discord", Name: "discord", Status: StatusLive}, {ID: lin, Kind: "linear", Name: "linear", Status: StatusLive}},
-		Accounts: []Account{{ID: ident.New(ident.Account), ConnectionID: disc, ServiceUID: "111", UserID: uid},
-			{ID: ident.New(ident.Account), ConnectionID: lin, Handle: "@alice", UserID: uid}},
+		Accounts: []Account{{ID: ident.New(ident.Account), ConnectionID: disc, ServiceUID: "111", UserID: uid, Status: StatusLive},
+			{ID: ident.New(ident.Account), ConnectionID: lin, Handle: "@alice", UserID: uid, Status: StatusLive}},
 		Memberships: []Membership{{ProjectID: pid, UserID: uid, Delivery: ignoredKey{true}}},
 		Channels:    []Channel{{ID: room, ProjectID: pid, Kind: SourceRoom, Key: "ops", Bindings: ignoredKey{true}}},
 	}
 	var logged bytes.Buffer
 	DropSnapshotDiscord(&snap, slog.New(slog.NewTextHandler(&logged, nil)))
 
-	if len(snap.Connections) != 1 || snap.Connections[0].ID != lin || len(snap.Accounts) != 1 || snap.Accounts[0].ConnectionID != lin {
-		t.Fatalf("connections %+v, accounts %+v; want only linear's", snap.Connections, snap.Accounts)
+	if len(snap.Connections) != 2 || len(snap.Accounts) != 2 {
+		t.Fatalf("connections %+v, accounts %+v; want both kept", snap.Connections, snap.Accounts)
+	}
+	if snap.Connections[0].Status != StatusRemoved || snap.Accounts[0].Status != StatusRemoved {
+		t.Errorf("discord connection %+v, account %+v; want them removed", snap.Connections[0], snap.Accounts[0])
+	}
+	if snap.Connections[1].Status != StatusLive || snap.Accounts[1].Status != StatusLive {
+		t.Errorf("linear connection %+v, account %+v; want them live", snap.Connections[1], snap.Accounts[1])
 	}
 	if snap.Projects[0].ChatService.Present || snap.Projects[0].Roster.Humans[0].Delivery.Present ||
 		snap.Memberships[0].Delivery.Present || snap.Channels[0].Bindings.Present {
@@ -40,7 +46,7 @@ func TestDropSnapshotDiscord(t *testing.T) {
 		t.Fatalf("memberships %+v, channels %+v; want them kept", snap.Memberships, snap.Channels)
 	}
 	for _, want := range []string{
-		`msg="config import: dropped a discord connection and its accounts" connection=` + string(disc) + ` name=discord status=live accounts=1`,
+		`msg="config import: removed a discord connection and its accounts" connection=` + string(disc) + ` name=discord status=live accounts=1`,
 		`msg="config import: dropped a member's delivery addresses" project=` + string(pid) + ` user=` + string(uid),
 		`msg="config import: dropped a channel's bindings" channel=` + string(room) + ` kind=room key=ops`,
 		`msg="config import: dropped a project's chat service" project=` + string(pid) + ` name=acme`,

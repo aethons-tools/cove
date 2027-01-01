@@ -280,13 +280,14 @@ func runRegistryConformance(t *testing.T, newStore func(t *testing.T) jam.Store)
 	t.Run("import_drops_what_an_older_jam_stored_for_discord", func(t *testing.T) {
 		// An older Jam's backup: a discord connection with an account on
 		// it, a member's delivery address, a room bound to a Discord
-		// channel and a project's chat service.
+		// channel and a project's chat service. The connection and account
+		// are kept removed, so the account's past messages keep its name.
 		pid, uid, cid, aid, rid := ident.New(ident.Project), ident.New(ident.User), ident.New(ident.Connection), ident.New(ident.Account), ident.New(ident.Channel)
 		dec := json.NewDecoder(strings.NewReader(fmt.Sprintf(`{"version": %d,
 			"projects": [{"id": %q, "name": "acme", "roster": {}, "chat_service": %q}],
 			"users": [{"id": %q, "name": "alice", "status": "live"}],
 			"connections": [{"id": %q, "kind": "discord", "name": "discord", "status": "live"}],
-			"accounts": [{"id": %q, "connection_id": %q, "service_uid": "111", "user_id": %q, "status": "live"}],
+			"accounts": [{"id": %q, "connection_id": %q, "service_uid": "111", "handle": "alice.d", "user_id": %q, "status": "live"}],
 			"memberships": [{"project_id": %q, "user_id": %q, "delivery": [{"service": "discord", "address": "inbox-a"}]}],
 			"channels": [{"id": %q, "project_id": %q, "kind": "room", "key": "ops", "label": "Ops", "status": "live",
 				"bindings": [{"connection_id": %q, "ref": "42", "mode": "both"}]}]}`,
@@ -300,11 +301,17 @@ func runRegistryConformance(t *testing.T, newStore func(t *testing.T) jam.Store)
 		if err := s.ImportConfig(snap); err != nil {
 			t.Fatalf("ImportConfig: %v", err)
 		}
-		if _, ok := s.GetConnection(cid); ok {
-			t.Fatal("the discord connection must be dropped")
+		if c, ok := s.GetConnection(cid); !ok || c.Status != jam.StatusRemoved {
+			t.Fatalf("discord connection = %+v, %v; want it removed", c, ok)
 		}
-		if _, ok := s.GetAccount(aid); ok {
-			t.Fatal("the account on it must be dropped")
+		if a, ok := s.GetAccount(aid); !ok || a.Status != jam.StatusRemoved {
+			t.Fatalf("account = %+v, %v; want it removed", a, ok)
+		}
+		if e, _ := s.Resolve(aid); e.Name != "alice.d" {
+			t.Fatalf("the account resolves to %+v; want its handle", e)
+		}
+		if len(s.ListConnections()) != 0 || len(s.ListAccounts(cid)) != 0 {
+			t.Fatalf("live connections %+v, accounts %+v; want none", s.ListConnections(), s.ListAccounts(cid))
 		}
 		if !s.IsMember(pid, uid) {
 			t.Fatal("alice stays a member")
@@ -316,7 +323,7 @@ func runRegistryConformance(t *testing.T, newStore func(t *testing.T) jam.Store)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, key := range []string{`"chat_service"`, `"delivery"`, `"bindings"`, `"discord"`} {
+		for _, key := range []string{`"chat_service"`, `"delivery"`, `"bindings"`} {
 			if strings.Contains(string(out), key) {
 				t.Fatalf("export holds %s: %s", key, out)
 			}

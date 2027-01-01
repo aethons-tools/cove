@@ -2,11 +2,13 @@
 -- The store reads each thing it drops first, and logs it once this has run
 -- (discordDrops in pgstore_discord.go). Each room keeps its name, members and history.
 
--- discord connections and the accounts on them. Their participants rows
--- stay: a channel membership or a squawk may still name one.
+-- discord connections and the accounts on them: removed, not deleted, so a
+-- past message or room membership still shows its author's name.
 DROP TABLE channel_bindings;
-DELETE FROM accounts WHERE connection_id IN (SELECT id FROM connections WHERE kind = 'discord');
-DELETE FROM connections WHERE kind = 'discord';
+UPDATE accounts SET status = 'removed', doc = doc || '{"status":"removed"}'
+WHERE status <> 'removed' AND connection_id IN (SELECT id FROM connections WHERE kind = 'discord');
+UPDATE connections SET status = 'removed', doc = doc || '{"status":"removed"}'
+WHERE kind = 'discord' AND status <> 'removed';
 
 -- members' delivery addresses.
 ALTER TABLE memberships DROP COLUMN delivery;

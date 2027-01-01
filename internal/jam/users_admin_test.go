@@ -248,8 +248,8 @@ func TestAdminDiscordAccountsDropped(t *testing.T) {
 			t.Errorf("%s %s = %d %s, want 404", r.method, r.path, rec.Code, rec.Body)
 		}
 	}
-	if _, ok := store.GetAccount(acc.ID); ok {
-		t.Fatal("the account must be dropped")
+	if a, ok := store.GetAccount(acc.ID); !ok || a.Status != StatusRemoved || a.UserID != uid {
+		t.Fatalf("account = %+v, %v; want it removed, still naming alice", a, ok)
 	}
 }
 

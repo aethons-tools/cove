@@ -13,7 +13,8 @@ var migrationDrops = map[int]func(ctx context.Context, tx pgx.Tx) ([]dropNote, e
 }
 
 // discordDrops is what migration 0057 drops of what an older Jam stored for
-// Discord: discord connections and the accounts on them, members' delivery
+// Discord: discord connections and the accounts on them (removed, kept as
+// tombstones so past messages keep their authors' names), members' delivery
 // addresses, channel bindings, each project's chat service and its roster
 // humans' delivery addresses (the architecture book's upgrading page,
 // "Upgrading past Discord").
@@ -46,9 +47,10 @@ func discordDrops(ctx context.Context, tx pgx.Tx) ([]dropNote, error) {
 		msg, query string
 		keys       []string
 	}{
-		{"pgstore: dropped a discord connection and its accounts",
-			`SELECT c.id, c.name, c.status, (SELECT count(*) FROM accounts a WHERE a.connection_id = c.id)
-			 FROM connections c WHERE c.kind = 'discord' ORDER BY c.id`,
+		{"pgstore: removed a discord connection and its accounts",
+			`SELECT c.id, c.name, c.status, (SELECT count(*) FROM accounts a WHERE a.connection_id = c.id AND a.status <> 'removed') AS n
+			 FROM connections c WHERE c.kind = 'discord'
+			 AND (c.status <> 'removed' OR EXISTS (SELECT 1 FROM accounts a WHERE a.connection_id = c.id AND a.status <> 'removed')) ORDER BY c.id`,
 			[]string{"connection", "name", "status", "accounts"}},
 		{"pgstore: dropped a member's delivery addresses",
 			`SELECT project_id, user_id, jsonb_array_length(delivery) FROM memberships

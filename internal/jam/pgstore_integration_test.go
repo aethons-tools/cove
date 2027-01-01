@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -138,7 +139,8 @@ func TestPostgresHumansMigration(t *testing.T) {
 
 // TestPostgresDropsDiscordAtUpgrade: a store an older Jam left with Discord
 // data drops it at first start (migration 0057) and logs each thing it
-// drops: the discord connection and its account, a member's delivery
+// drops: the discord connection and its account (kept removed, so past
+// messages keep their author's name), a member's delivery
 // addresses, channel bindings and a project's chat service. Each room keeps
 // its name, members and history, and the rest of the registry stays.
 func TestPostgresDropsDiscordAtUpgrade(t *testing.T) {
@@ -177,8 +179,8 @@ func TestPostgresDropsDiscordAtUpgrade(t *testing.T) {
 		`INSERT INTO connections (id, kind, name, status, doc) VALUES
 			('` + disc + `', 'discord', 'discord', 'live', '{"id":"` + disc + `","kind":"discord","name":"discord","status":"live"}'),
 			('` + lin + `', 'linear', 'linear', 'live', '{"id":"` + lin + `","kind":"linear","name":"linear","status":"live"}')`,
-		`INSERT INTO accounts (id, connection_id, service_uid, user_id, status, doc) VALUES ('` + acc + `', '` + disc + `', '111', '` + usr + `', 'live',
-			'{"id":"` + acc + `","connection_id":"` + disc + `","service_uid":"111","user_id":"` + usr + `","status":"live"}')`,
+		`INSERT INTO accounts (id, connection_id, service_uid, handle, user_id, status, doc) VALUES ('` + acc + `', '` + disc + `', '111', 'alice.d', '` + usr + `', 'live',
+			'{"id":"` + acc + `","connection_id":"` + disc + `","service_uid":"111","handle":"alice.d","user_id":"` + usr + `","status":"live"}')`,
 		`INSERT INTO memberships (project_id, user_id, delivery) VALUES ('` + prj + `', '` + usr + `', '[{"service":"discord","address":"inbox-a"}]')`,
 		`INSERT INTO channels (id, project_id, kind, key, status, doc) VALUES
 			('` + room + `', '` + prj + `', 'room', 'ops', 'live', '{"id":"` + room + `","project_id":"` + prj + `","kind":"room","key":"ops","label":"Ops","status":"live",
@@ -207,7 +209,7 @@ func TestPostgresDropsDiscordAtUpgrade(t *testing.T) {
 	t.Cleanup(s.Close)
 
 	for _, want := range []string{
-		`msg="pgstore: dropped a discord connection and its accounts" connection=` + disc + ` name=discord status=live accounts=1`,
+		`msg="pgstore: removed a discord connection and its accounts" connection=` + disc + ` name=discord status=live accounts=1`,
 		`msg="pgstore: dropped a member's delivery addresses" project=` + prj + ` user=` + usr + ` addresses=1`,
 		`msg="pgstore: dropped a channel's bindings" channel=` + room + ` kind=room key=ops bindings=1`,
 		`msg="pgstore: dropped a channel's bindings" channel=` + work + ` kind=work key=` + lin + `/ACME-1 bindings=1`,
@@ -217,11 +219,18 @@ func TestPostgresDropsDiscordAtUpgrade(t *testing.T) {
 			t.Errorf("log lacks %s:\n%s", want, logged.String())
 		}
 	}
-	if _, ok := s.GetConnection(disc); ok {
-		t.Error("the discord connection is left")
+	if c, ok := s.GetConnection(disc); !ok || c.Status != jam.StatusRemoved {
+		t.Errorf("discord connection = %+v, %v; want it removed", c, ok)
 	}
-	if _, ok := s.GetAccount(acc); ok {
-		t.Error("the account on it is left")
+	if a, ok := s.GetAccount(acc); !ok || a.Status != jam.StatusRemoved {
+		t.Errorf("account = %+v, %v; want it removed", a, ok)
+	}
+	// A past message from the account keeps its author's name.
+	if e, _ := s.Resolve(acc); e.Name != "alice.d" {
+		t.Errorf("the account resolves to %+v; want its handle", e)
+	}
+	if len(s.ListAccounts(disc)) != 0 || slices.ContainsFunc(s.ListConnections(), func(c jam.Connection) bool { return c.ID == disc }) {
+		t.Error("the discord connection or its account is still live")
 	}
 	if c, ok := s.GetConnection(lin); !ok || c.Status != jam.StatusLive {
 		t.Errorf("linear connection = %+v, %v; want it kept", c, ok)

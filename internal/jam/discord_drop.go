@@ -1,9 +1,6 @@
 package jam
 
-import (
-	"log/slog"
-	"slices"
-)
+import "log/slog"
 
 // What an older Jam stored for Discord is dropped at the first start of a
 // Jam without it (the architecture book's upgrading page, "Upgrading past
@@ -31,7 +28,8 @@ func logDrops(log *slog.Logger, ds []dropNote) {
 }
 
 // DropSnapshotDiscord drops from s what an older Jam stored for Discord —
-// discord connections and the accounts on them, members' and roster humans'
+// discord connections and the accounts on them (removed, kept so past
+// messages keep their authors' names), members' and roster humans'
 // delivery addresses, channel bindings and each project's chat service —
 // logging each thing it drops. An import drops them either way
 // (importPlan); call it first to log them.
@@ -41,23 +39,24 @@ func DropSnapshotDiscord(s *ConfigSnapshot, log *slog.Logger) {
 
 func dropSnapshotDiscord(s *ConfigSnapshot) []dropNote {
 	var out []dropNote
-	var conns []string
-	s.Connections = slices.DeleteFunc(s.Connections, func(c Connection) bool {
+	for i := range s.Connections {
+		c := &s.Connections[i]
 		if c.Kind != discordService {
-			return false
+			continue
 		}
-		conns = append(conns, string(c.ID))
 		n := 0
-		for _, a := range s.Accounts {
-			if a.ConnectionID == c.ID {
+		for j := range s.Accounts {
+			if a := &s.Accounts[j]; a.ConnectionID == c.ID && a.Status != StatusRemoved {
+				a.Status = StatusRemoved
 				n++
 			}
 		}
-		out = append(out, dropNote{"config import: dropped a discord connection and its accounts",
-			[]any{"connection", string(c.ID), "name", c.Name, "status", string(c.Status), "accounts", n}})
-		return true
-	})
-	s.Accounts = slices.DeleteFunc(s.Accounts, func(a Account) bool { return slices.Contains(conns, string(a.ConnectionID)) })
+		if c.Status != StatusRemoved || n > 0 {
+			out = append(out, dropNote{"config import: removed a discord connection and its accounts",
+				[]any{"connection", string(c.ID), "name", c.Name, "status", string(c.Status), "accounts", n}})
+		}
+		c.Status = StatusRemoved
+	}
 	for i := range s.Memberships {
 		if ms := &s.Memberships[i]; ms.Delivery.Present {
 			ms.Delivery = ignoredKey{}
