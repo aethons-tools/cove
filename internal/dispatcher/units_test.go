@@ -283,8 +283,8 @@ func TestUnitsRaiseFailure(t *testing.T) {
 	rig.u.Pass(context.Background())
 
 	st := rig.state(u.ID)
-	if st.Claim != nil || st.Status != jam.UnitNeedsInput {
-		t.Fatalf("claim %+v, status %s; want none and needs-input", st.Claim, st.Status)
+	if st.Claim != nil || st.Status != jam.UnitTodo {
+		t.Fatalf("claim %+v, status %s; want none and todo", st.Claim, st.Status)
 	}
 	evs := rig.store.Events(u.ID, 0, 0)
 	last := evs[len(evs)-1]
@@ -294,6 +294,88 @@ func TestUnitsRaiseFailure(t *testing.T) {
 	}
 	if kinds := rig.kinds(u.ID); !slices.Equal(kinds[len(kinds)-2:], []jam.UnitEventKind{jam.KindUnitClaimed, jam.KindRaiseFailed}) {
 		t.Fatalf("events %v", kinds)
+	}
+}
+
+// A failed raise backs the block off: it claims no unit until 30 seconds
+// pass, then doubling with each further failure up to 30 minutes.
+func TestUnitsRaiseFailureBacksOff(t *testing.T) {
+	rig := newUnitsRig(t)
+	rig.r.err = errors.New("no studio manager")
+	first := rig.unit(jam.UnitFields{Priority: 1})
+	second := rig.unit(jam.UnitFields{Priority: 2})
+	rig.unit(jam.UnitFields{Priority: 3}) // each unit's third failure moves it to needs-input
+	rig.u.Pass(context.Background())
+	if got, want := rig.raised(), keys(first); !slices.Equal(got, want) {
+		t.Fatalf("raised %v, want %v: a failed raise ends the pass's claims", got, want)
+	}
+	if st := rig.state(second.ID); st.Claim != nil || st.Status != jam.UnitTodo {
+		t.Fatalf("the next unit: claim %+v, status %s; want unclaimed and todo", st.Claim, st.Status)
+	}
+
+	// Each wait: the pass just before it claims nothing; the pass at it
+	// claims (and fails again).
+	waits := []time.Duration{30 * time.Second, time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 16 * time.Minute, 30 * time.Minute, 30 * time.Minute}
+	for i, w := range waits {
+		n := len(rig.r.specs)
+		rig.now = rig.now.Add(w - time.Second)
+		rig.u.Pass(context.Background())
+		if len(rig.r.specs) != n {
+			t.Fatalf("failure %d: raised at %v, before the %v backoff ran out", i+1, w-time.Second, w)
+		}
+		rig.now = rig.now.Add(time.Second)
+		rig.u.Pass(context.Background())
+		if len(rig.r.specs) != n+1 {
+			t.Fatalf("failure %d: raises %d after the %v backoff, want %d", i+1, len(rig.r.specs), w, n+1)
+		}
+	}
+	if len(rig.adm.granted) != len(rig.r.specs) || len(rig.adm.released) != len(rig.adm.granted) {
+		t.Fatalf("granted %d, released %d, raises %d: a backed-off pass takes no slot", len(rig.adm.granted), len(rig.adm.released), len(rig.r.specs))
+	}
+}
+
+// A successful raise resets the backoff: the next failure waits 30 seconds.
+func TestUnitsRaiseSuccessResetsBackoff(t *testing.T) {
+	rig := newUnitsRig(t)
+	rig.r.err = errors.New("boom")
+	rig.unit(jam.UnitFields{Priority: 1})
+	rig.u.Pass(context.Background())
+	rig.now = rig.now.Add(30 * time.Second)
+	rig.u.Pass(context.Background()) // fails again: the backoff is 1 minute
+	rig.now = rig.now.Add(time.Minute)
+	rig.r.err = nil
+	rig.u.Pass(context.Background()) // raises
+	if n := len(rig.r.specs); n != 3 {
+		t.Fatalf("raises %d, want 3", n)
+	}
+
+	rig.r.err = errors.New("boom")
+	rig.unit(jam.UnitFields{Priority: 2})
+	rig.u.Pass(context.Background()) // fails: the backoff is 30 seconds again
+	rig.unit(jam.UnitFields{Priority: 3})
+	rig.now = rig.now.Add(30 * time.Second)
+	rig.u.Pass(context.Background())
+	if n := len(rig.r.specs); n != 5 {
+		t.Fatalf("raises %d, want 5: the backoff after a success is 30 seconds", n)
+	}
+}
+
+// A unit's third failed raise since its last worker moves it to
+// needs-input; the two before return it to todo.
+func TestUnitsThirdRaiseFailureNeedsInput(t *testing.T) {
+	rig := newUnitsRig(t)
+	rig.r.err = errors.New("no studio manager")
+	u := rig.unit(jam.UnitFields{})
+	for i, want := range []jam.UnitStatus{jam.UnitTodo, jam.UnitTodo, jam.UnitNeedsInput} {
+		rig.u.Pass(context.Background())
+		if st := rig.state(u.ID); st.Claim != nil || st.Status != want {
+			t.Fatalf("failure %d: claim %+v, status %s; want none and %s", i+1, st.Claim, st.Status, want)
+		}
+		rig.now = rig.now.Add(raiseBackoffMax)
+	}
+	rig.u.Pass(context.Background())
+	if n := len(rig.r.specs); n != 3 {
+		t.Fatalf("raises %d, want 3: a unit in needs-input isn't raised", n)
 	}
 }
 
@@ -390,8 +472,8 @@ func TestUnitsStoppedMidPassRecordsARaiseFailure(t *testing.T) {
 	if !ok || d.Error != "boom" || !slices.Equal(rig.adm.released, []string{string(d.Session)}) {
 		t.Fatalf("last event %+v, released %v; want raise.failed boom and its slot released", evs[len(evs)-1], rig.adm.released)
 	}
-	if st := rig.state(u.ID); st.Claim != nil || st.Status != jam.UnitNeedsInput {
-		t.Fatalf("claim %+v, status %s; want none and needs-input", st.Claim, st.Status)
+	if st := rig.state(u.ID); st.Claim != nil || st.Status != jam.UnitTodo {
+		t.Fatalf("claim %+v, status %s; want none and todo", st.Claim, st.Status)
 	}
 	if st := rig.state(next.ID); st.Claim != nil || st.Status != jam.UnitTodo || len(rig.adm.granted) != 1 {
 		t.Fatalf("the next unit: claim %+v, status %s, granted %v; want unclaimed, todo, one grant", st.Claim, st.Status, rig.adm.granted)

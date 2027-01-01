@@ -100,15 +100,15 @@ func TestProjectUnitStatusRules(t *testing.T) {
 			evs:    []UnitEvent{observed(1, UnitReady), claimed("ses_a"), observed(2, "")},
 			status: UnitInProgress, claim: "ses_a"},
 		// Scenario A: a fast raise failure; the claim's in-progress comes back
-		// after needs-input, and is matched, so needs-input stands.
+		// after todo, and is matched, so todo stands.
 		{name: "a raise failure isn't undone by the claim's echo",
 			evs:    []UnitEvent{observed(1, UnitReady), claimed("ses_a"), pushed(1, UnitInProgress), raiseFailed(), observed(2, UnitInProgress)},
-			status: UnitNeedsInput, echoes: nil},
+			status: UnitTodo, echoes: nil},
 		// The first review's stale read: the raise failure's comment bumps the
 		// issue, and a read that finds its status unchanged carries none.
 		{name: "a stale read after a raise failure doesn't undo it",
 			evs:    []UnitEvent{observed(1, UnitReady), claimed("ses_a"), pushed(1, UnitInProgress), observed(2, UnitInProgress), raiseFailed(), observed(3, "")},
-			status: UnitNeedsInput},
+			status: UnitTodo},
 		// Scenario B: a person moves the issue Done and back to In Review, the
 		// status Jam pushed; that echo was used up, so it is a move.
 		{name: "a person's move back to a status Jam pushed is a move",
@@ -126,15 +126,15 @@ func TestProjectUnitStatusRules(t *testing.T) {
 				observed(1, UnitInProgress), observed(2, UnitInReview)},
 			status: UnitDone, claim: "ses_a"},
 		// Pushes drain before import after a rate limit: [in-progress,
-		// needs-input, in-progress] and a read of in-progress match the newest.
+		// todo, in-progress] and a read of in-progress match the newest.
 		{name: "a status twice in the echoes matches the newest",
-			evs: []UnitEvent{claimed("ses_a"), pushed(1, UnitInProgress), raiseFailed(), pushed(2, UnitNeedsInput), claimed("ses_b"), pushed(3, UnitInProgress),
+			evs: []UnitEvent{claimed("ses_a"), pushed(1, UnitInProgress), raiseFailed(), pushed(2, UnitTodo), claimed("ses_b"), pushed(3, UnitInProgress),
 				observed(1, UnitInProgress)},
 			status: UnitInProgress, claim: "ses_b"},
 		{name: "so a person's later move to an older echo's status is a move",
-			evs: []UnitEvent{claimed("ses_a"), pushed(1, UnitInProgress), raiseFailed(), pushed(2, UnitNeedsInput), claimed("ses_b"), pushed(3, UnitInProgress),
-				observed(1, UnitInProgress), observed(2, UnitNeedsInput)},
-			status: UnitNeedsInput, claim: "ses_b"},
+			evs: []UnitEvent{claimed("ses_a"), pushed(1, UnitInProgress), raiseFailed(), pushed(2, UnitTodo), claimed("ses_b"), pushed(3, UnitInProgress),
+				observed(1, UnitInProgress), observed(2, UnitTodo)},
+			status: UnitTodo, claim: "ses_b"},
 		{name: "a failed push drops its echo",
 			evs:    []UnitEvent{claimed("ses_a"), pushed(1, UnitInProgress), reported(ReportDone), pushed(2, UnitDone), jamEv(PushFailedData{Push: 1, Error: "bad state"})},
 			status: UnitDone, echoes: []UnitStatus{UnitDone}, claim: "ses_a"},
@@ -144,7 +144,7 @@ func TestProjectUnitStatusRules(t *testing.T) {
 			status: UnitInProgress, claim: "ses_a"},
 		{name: "an out-of-date observation sets nothing",
 			evs:    []UnitEvent{observed(5, UnitReady), claimed("ses_a"), raiseFailed(), observed(3, UnitInProgress)},
-			status: UnitNeedsInput},
+			status: UnitTodo},
 		{name: "an observation as new as the last isn't out of date",
 			evs:    []UnitEvent{observed(5, UnitReady), observed(5, UnitInReview)},
 			status: UnitInReview},
@@ -171,7 +171,18 @@ func TestProjectUnitStatusRules(t *testing.T) {
 		{name: "a person moves a released unit back to ready",
 			evs:    []UnitEvent{claimed("ses_a"), pushed(1, UnitInProgress), observed(1, UnitInProgress), jamEv(ClaimReleasedData{Session: "ses_a", Reason: ReleaseLost}), observed(2, UnitReady)},
 			status: UnitReady},
-		{name: "a raise failure clears the claim", evs: []UnitEvent{claimed("ses_a"), raiseFailed()}, status: UnitNeedsInput},
+		{name: "a raise failure clears the claim and returns it to todo", evs: []UnitEvent{claimed("ses_a"), raiseFailed()}, status: UnitTodo},
+		{name: "a second raise failure returns it to todo", evs: []UnitEvent{claimed("ses_a"), raiseFailed(), claimed("ses_b"), raiseFailed()}, status: UnitTodo},
+		{name: "the third raise failure moves it to needs-input",
+			evs:    []UnitEvent{claimed("ses_a"), raiseFailed(), claimed("ses_b"), raiseFailed(), claimed("ses_c"), raiseFailed()},
+			status: UnitNeedsInput},
+		{name: "a failure after the third stays needs-input",
+			evs:    []UnitEvent{claimed("ses_a"), raiseFailed(), claimed("ses_b"), raiseFailed(), claimed("ses_c"), raiseFailed(), claimed("ses_d"), raiseFailed()},
+			status: UnitNeedsInput},
+		{name: "a worker's start restarts the count",
+			evs: []UnitEvent{claimed("ses_a"), raiseFailed(), claimed("ses_b"), raiseFailed(), claimed("ses_c"), jamEv(WorkerStartedData{Session: "ses_c"}),
+				jamEv(WorkerStoppedData{Session: "ses_c", Reason: ReleaseEnded}), claimed("ses_d"), raiseFailed()},
+			status: UnitTodo},
 		{name: "a report sets the status", evs: []UnitEvent{claimed("ses_a"), reported(ReportInReview)}, status: UnitInReview, claim: "ses_a"},
 		{name: "an unfinished session's end blocks the unit", evs: []UnitEvent{jamEv(UnitBlockedData{Session: "ses_a", Reason: "ended unfinished"})}, status: UnitBlocked},
 	}

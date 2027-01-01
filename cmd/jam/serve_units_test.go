@@ -211,7 +211,7 @@ func TestServeUnitsBlock(t *testing.T) {
 	}
 }
 
-// A raise that fails releases the claim and moves the unit to needs-input.
+// A raise that fails releases the claim and moves the unit back to todo.
 func TestServeUnitsRaiseFailure(t *testing.T) {
 	s := newUnitsServe(t)
 	s.raiser.err = errNoStudio
@@ -220,7 +220,7 @@ func TestServeUnitsRaiseFailure(t *testing.T) {
 	if r := s.raiser.raised(); len(r) != 1 || r[0].Unit != key {
 		t.Fatalf("raised %+v", r)
 	}
-	if u := s.unit(key); u.Status != jam.UnitNeedsInput || u.Claim != nil {
+	if u := s.unit(key); u.Status != jam.UnitTodo || u.Claim != nil {
 		t.Fatalf("after the failed raise: %+v", u)
 	}
 }
