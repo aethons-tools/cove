@@ -2,9 +2,10 @@
 // every page path under it; Vite builds for it, see vite.config.ts's base).
 export const APP = "/app/user/";
 
-// workPath is the Work tab with the unit of work with issue key open (a
-// GitHub key, owner/repo#<n>, is one escaped segment; the architecture book's stage page,
-// The address). The old /app/user/w/<key> redirects to it.
+// workPath is the stage's work tab with the unit of work with issue key
+// open (a GitHub key, owner/repo#<n>, is one escaped segment; the
+// architecture book's stage page, The address). The old /app/user/w/<key>
+// redirects to it.
 export const workPath = (key: string) => `${APP}work/${encodeURIComponent(key)}`;
 
 // statusPath is the status view of the project named project.

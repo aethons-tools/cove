@@ -5,8 +5,9 @@ import type { WorkTree, WorkTreePrefs } from "../../api/types";
 import { APP } from "../../paths";
 import { isGrouping, isSorting, type Grouping, type Sorting } from "./model";
 
-// workTabPath is the Work tab, with the unit key open (the architecture book's stage page,
-// "The address"); search, such as ?books=all, is kept as given.
+// workTabPath is the stage's work tab, with the unit key open (the
+// architecture book's stage page, "The address"); search, such as
+// ?books=all, is kept as given.
 export const workTabPath = (key = "", search = "") =>
   `${APP}work` + (key ? `/${encodeURIComponent(key)}` : "") + search;
 
