@@ -114,17 +114,15 @@ export function withoutPeek(layout: SerializedDockview, peek: string): Serialize
   return out;
 }
 
-const noSave: Saver = { schedule() {}, flush() {}, cancel() {} };
-
 // stageSaver saves the stage's layout, without its peek.
 export const stageSaver = (get: () => SerializedDockview, peek: string, ms = SAVE_MS): Saver =>
   saver(() => withoutPeek(get(), peek), (l) => saveAt(LAYOUT_KEY, l), ms);
 
-// kindSaver saves kind's arrangement from an inner dock; a peek's saves
-// nothing (peekSaver saves it), and neither does an arrangement with no
-// parts, which would leave every later tab of the kind empty.
-export const kindSaver = (kind: string, get: () => SerializedDockview, peek = false, ms = SAVE_MS): Saver =>
-  peek ? noSave : saver(get, (l) => { if (hasParts(l)) saveAt(kindLayoutKey(kind), l); }, ms);
+// kindSaver saves kind's arrangement from a tab's inner dock (peekSaver saves
+// a peek's), unless it has no parts, which would leave every later tab of
+// the kind empty.
+export const kindSaver = (kind: string, get: () => SerializedDockview, ms = SAVE_MS): Saver =>
+  saver(get, (l) => { if (hasParts(l)) saveAt(kindLayoutKey(kind), l); }, ms);
 
 // peekSaver saves the arrangement of the peek of the thing with tab id id,
 // unless it has no parts.
