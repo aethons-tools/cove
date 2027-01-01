@@ -104,6 +104,8 @@ describe("QuietGrid", () => {
   it("removes a row", async () => {
     const user = userEvent.setup();
     show(<Grid />);
+    await user.hover(screen.getByRole("button", { name: "Remove resource 1" }));
+    expect(await screen.findByRole("tooltip", { name: "Remove resource" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Remove resource 1" }));
     expect(last()).toEqual([two[1]]);
     expect(cell("Name, row 1")).toHaveAccessibleName("Name, row 1: board");

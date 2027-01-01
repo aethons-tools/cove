@@ -1,4 +1,4 @@
-import { ActionIcon, Badge, Box, Group, Loader, NavLink, ScrollArea, TextInput } from "@mantine/core";
+import { ActionIcon, Badge, Box, Group, Loader, NavLink, ScrollArea, TextInput, Tooltip } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { NavLink as RouterLink, useLocation } from "react-router";
@@ -42,7 +42,7 @@ export function ConfigTree() {
       <Box key={n.path}>
         <Group gap={0} wrap="nowrap" pl={depth * 14}>
           {n.group
-            ? <ActionIcon variant="subtle" size="sm" color="gray" aria-label={`${expanded ? "Collapse" : "Expand"} ${n.label}`} aria-expanded={expanded} onClick={() => toggle(n.path)}>{expanded ? <UnfoldedIcon size={20} /> : <FoldedIcon size={20} />}</ActionIcon>
+            ? <Tooltip label={expanded ? "Collapse" : "Expand"}><ActionIcon variant="subtle" size="sm" color="gray" aria-label={`${expanded ? "Collapse" : "Expand"} ${n.label}`} aria-expanded={expanded} onClick={() => toggle(n.path)}>{expanded ? <UnfoldedIcon size={20} /> : <FoldedIcon size={20} />}</ActionIcon></Tooltip>
             : <Box w={22} />}
           <NavLink component={RouterLink} to={nodeHref(n.path)} end caseSensitive active={here} label={n.label} py={4}
             rightSection={n.badge > 0 ? <Badge size="sm" color={n.badgeRed ? "red" : "yellow"} aria-label={n.badgeTitle || `${n.badge}`}>{n.badge}</Badge> : null} />
