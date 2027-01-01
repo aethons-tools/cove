@@ -68,6 +68,23 @@ JSON
 cat >"$WORK/leak-page-ON-spaced.json" <<'JSON'
 {"pages":[{"id":"p1","title":"A","front":[{"key":"internal","value":" ON "}],"doc":{"type":"doc","content":[]}}]}
 JSON
+# Quoted, commented and tagged values YAML reads as true.
+cat >"$WORK/leak-page-squoted.json" <<'JSON'
+{"pages":[{"id":"p1","title":"A","front":[{"key":"internal","value":"'yes'"}],"doc":{"type":"doc","content":[]}}]}
+JSON
+cat >"$WORK/leak-page-dquoted.json" <<'JSON'
+{"pages":[{"id":"p1","title":"A","front":[{"key":"internal","value":"\"true\""}],"doc":{"type":"doc","content":[]}}]}
+JSON
+cat >"$WORK/leak-page-comment.json" <<'JSON'
+{"pages":[{"id":"p1","title":"A","front":[{"key":"internal","value":"true # team"}],"doc":{"type":"doc","content":[]}}]}
+JSON
+cat >"$WORK/leak-page-tagged.json" <<'JSON'
+{"pages":[{"id":"p1","title":"A","front":[{"key":"internal","value":"!!bool true"}],"doc":{"type":"doc","content":[]}}]}
+JSON
+# internal: false is not team-only, embeds.
+cat >"$WORK/page-internal-false.json" <<'JSON'
+{"pages":[{"id":"p1","title":"A","front":[{"key":"internal","value":"false"}],"doc":{"type":"doc","content":[]}}]}
+JSON
 # internal: no is YAML false: not team-only, embeds.
 cat >"$WORK/page-internal-no.json" <<'JSON'
 {"pages":[{"id":"p1","title":"A","front":[{"key":"internal","value":"no"}],"doc":{"type":"doc","content":[]}}]}
@@ -136,15 +153,17 @@ else
 fi
 assert_eq "local file: gh not run" "" "$(cat "$WORK/gh.args")"
 
-# --- internal: no is not team-only ---
-fresh
-run MANUAL_FILE="$WORK/page-internal-no.json" MANUAL_REQUIRED=1
-assert_eq "internal: no: exit" 0 "$rc"
-if cmp -s "$out/book.json" "$WORK/page-internal-no.json"; then
-  ok "internal: no: embedded"
-else
-  bad "internal: no: not embedded"
-fi
+# --- internal: no or false is not team-only ---
+for v in no false; do
+  fresh
+  run MANUAL_FILE="$WORK/page-internal-$v.json" MANUAL_REQUIRED=1
+  assert_eq "internal: $v: exit" 0 "$rc"
+  if cmp -s "$out/book.json" "$WORK/page-internal-$v.json"; then
+    ok "internal: $v: embedded"
+  else
+    bad "internal: $v: not embedded"
+  fi
+done
 
 # --- no source ---
 fresh
@@ -186,7 +205,7 @@ for f in bad empty badfile badfile-newline noid nodoc; do
 done
 
 # --- leaks refuse, required or not ---
-for f in leak-block leak-phrase leak-page leak-page-True leak-page-yes leak-page-on leak-page-y leak-page-ON-spaced; do
+for f in leak-block leak-phrase leak-page leak-page-True leak-page-yes leak-page-on leak-page-y leak-page-ON-spaced leak-page-squoted leak-page-dquoted leak-page-comment leak-page-tagged; do
   for req in "" 1; do
     fresh
     before="$(snap)"
