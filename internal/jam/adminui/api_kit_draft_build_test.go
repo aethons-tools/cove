@@ -68,6 +68,22 @@ func TestDraftBuildRoutes(t *testing.T) {
 	if want := `msg="ui kit draft build-started" operator=op-1 kit=app tree=` + v.Tree[:12] + " build=" + v.ID + "\n"; !strings.Contains(logs.String(), want) {
 		t.Errorf("logs missing %q:\n%s", want, logs.String())
 	}
+	// Building the unchanged draft again, once built, reuses the image: no
+	// build starts.
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		rec = rawDo(t, h, "GET", "/app/admin/api/kits/app/draft/build?since=0", "", nil)
+		if json.Unmarshal(rec.Body.Bytes(), &v) == nil && v.State == jam.DraftBuildSucceeded || time.Now().After(deadline) {
+			break
+		}
+	}
+	logs.Reset()
+	rec = rawDo(t, h, "POST", "/app/admin/api/kits/app/draft/build", string(b), map[string]string{"Content-Type": "application/json"})
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &v) != nil || v.State != jam.DraftBuildSucceeded {
+		t.Fatalf("again = %d %s", rec.Code, rec.Body)
+	}
+	if want := `msg="ui kit draft build-reused" operator=op-1 kit=app tree=` + v.Tree[:12] + " build=" + v.ID + " reused=image\n"; !strings.Contains(logs.String(), want) || strings.Contains(logs.String(), "build-started") {
+		t.Errorf("logs missing %q:\n%s", want, logs.String())
+	}
 	builds.Wait(5 * time.Second)
 	rec = rawDo(t, h, "GET", "/app/admin/api/kits/app/draft/build?since=0", "", nil)
 	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &v) != nil || v.State != jam.DraftBuildSucceeded || !strings.Contains(v.Log, "#1 building") {

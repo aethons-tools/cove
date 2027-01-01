@@ -58,7 +58,11 @@ func apiKitDraftBuild(api *http.ServeMux, store jam.Store, builds *jam.KitDraftB
 			buildFail(w, r, log, err)
 			return
 		}
-		log.Info("ui kit draft build-started", "operator", jam.OperatorID(r), "kit", name, "tree", shortDigest(v.Tree), "build", v.ID)
+		if v.Reused != "" {
+			log.Info("ui kit draft build-reused", "operator", jam.OperatorID(r), "kit", name, "tree", shortDigest(v.Tree), "build", v.ID, "reused", v.Reused)
+		} else {
+			log.Info("ui kit draft build-started", "operator", jam.OperatorID(r), "kit", name, "tree", shortDigest(v.Tree), "build", v.ID)
+		}
 		writeJSON(w, http.StatusOK, v)
 	})
 	api.HandleFunc("GET "+base, func(w http.ResponseWriter, r *http.Request) {

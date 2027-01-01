@@ -870,7 +870,7 @@ func TestDraftBuildSameInputsShareOneBuild(t *testing.T) {
 	}
 	<-fb.started
 	vb, err := b.StartOn(DraftSource{Branch: "jam/b", Store: sb}, "app", eb, "op", "")
-	if err != nil || vb.ID != va.ID {
+	if err != nil || vb.ID != va.ID || va.Reused != "" || vb.Reused != DraftBuildReusedRunning {
 		t.Fatalf("b = %+v, %v; want a's running build %s", vb, err, va.ID)
 	}
 	// Same tree, other parents (web v2): refused while the other runs.
@@ -903,11 +903,11 @@ func TestDraftBuildReusesSucceeded(t *testing.T) {
 	}
 	fb.setPresent("sha256:img", true)
 	v2, err := b.StartOn(src, "app", ea, "op", "")
-	if err != nil || v2.ID != v1.ID || v2.State != DraftBuildSucceeded || fb.builds() != 1 {
+	if err != nil || v2.ID != v1.ID || v2.State != DraftBuildSucceeded || v2.Reused != DraftBuildReusedImage || fb.builds() != 1 {
 		t.Fatalf("again = %+v, %v (%d builds)", v2, err, fb.builds())
 	}
 	fb.setPresent("sha256:img", false)
-	if v3, err := b.StartOn(src, "app", ea, "op", ""); err != nil || v3.ID == v1.ID {
+	if v3, err := b.StartOn(src, "app", ea, "op", ""); err != nil || v3.ID == v1.ID || v3.Reused != "" {
 		t.Fatalf("image gone: %+v, %v", v3, err)
 	}
 }
