@@ -15,7 +15,7 @@ import (
 )
 
 // observeJam is a fake Jam's observe routes: it records the last request
-// and answers each view with a recognizable body; session "denied" gets 403
+// and "nobody" 404, and "quiet" 204.
 // and "nobody" 404.
 type observeJam struct{ method, uri string }
 
@@ -36,6 +36,10 @@ func (j *observeJam) env(t *testing.T, observe bool) func(string) string {
 			_, _ = io.WriteString(w, `{"messages":[{"body":"hi","out":true}]}`)
 		case strings.HasSuffix(r.URL.Path, "/streams"):
 			_, _ = io.WriteString(w, `{"streams":[{"stream_id":"s1"}]}`)
+		case strings.Contains(r.URL.Path, "/quiet/"):
+			w.WriteHeader(http.StatusNoContent)
+		case strings.HasSuffix(r.URL.Path, "/timeline"):
+			_, _ = io.WriteString(w, `{"lanes":[{"id":"status"}],"spans":[],"marks":[],"truncated":false}`)
 		case strings.HasSuffix(r.URL.Path, "/events"):
 			_, _ = io.WriteString(w, `{"stream_id":"s1","events":[{"type":"result"}],"next_after_seq":9,"more":false}`)
 		default:
@@ -121,6 +125,10 @@ func TestObserveToolsCallJam(t *testing.T) {
 		{"observe_events", map[string]any{"session": "ses_1", "since": "2026-11-15T00:00:00Z", "until": "2026-11-16T00:00:00Z", "after_seq": 2},
 			"/squawks/observe/sessions/ses_1/events?after_seq=2&since=2026-11-15T00%3A00%3A00Z&until=2026-11-16T00%3A00%3A00Z", `"events"`},
 		{"observe_events", map[string]any{"session": "ses_1", "slim": true}, "/squawks/observe/sessions/ses_1/events?slim=true", `"next_after_seq":9`},
+		{"observe_timeline", map[string]any{"session": "ses_1"}, "/squawks/observe/sessions/ses_1/timeline", `"lanes"`},
+		{"observe_timeline", map[string]any{"session": "ses_1", "since": "2026-11-15T00:00:00Z", "until": "2026-11-15T06:00:00Z"},
+			"/squawks/observe/sessions/ses_1/timeline?since=2026-11-15T00%3A00%3A00Z&until=2026-11-15T06%3A00%3A00Z", `"truncated":false`},
+		{"observe_timeline", map[string]any{"session": "quiet"}, "/squawks/observe/sessions/quiet/timeline", "Nothing in that window"},
 	} {
 		text, isErr := toolText(t, sess, c.tool, c.args)
 		if isErr || !strings.Contains(text, c.answers) || j.method != http.MethodGet || j.uri != c.uri {
@@ -134,6 +142,8 @@ func TestObserveToolsCallJam(t *testing.T) {
 	}{
 		{"observe_streams", "denied", nil, "scope.observe"},
 		{"observe_streams", "nobody", nil, "unknown session"},
+		{"observe_timeline", "nobody", nil, "unknown session"},
+		{"observe_timeline", "../x", nil, "not a session id"},
 		{"observe_activity", "ses_1", map[string]any{"dir": "sideways"}, "dir: forward or backward"},
 		{"observe_streams", "../x", nil, "not a session id"},
 		{"observe_streams", "", nil, "session is required"},

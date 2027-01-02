@@ -12,11 +12,13 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam/sessionevents"
+	"github.com/aethons-tools/cove/internal/jam/sessionview"
 )
 
 // The observe endpoints (the architecture book's session-observe.md):
 // a session whose role has scope.observe reads other sessions, read-only —
-// the listing, a session's activity, its streams and their events. Every
+// the listing, a session's activity, its streams and their events, and its
+// timeline. Every
 // route is a GET; nothing here writes to the intercom or the session store.
 
 // Observe limits.
@@ -172,6 +174,8 @@ func (h *SquawksHandler) observeRoute(w http.ResponseWriter, r *http.Request, in
 		writeJSON(w, http.StatusOK, out)
 	case "events":
 		h.observeEvents(w, r, id, streams)
+	case "timeline":
+		h.observeTimeline(w, r, id)
 	default:
 		http.Error(w, "not found", http.StatusNotFound)
 	}
@@ -282,6 +286,43 @@ func (h *SquawksHandler) observedSession(shorts *sessionIDs, id string, since, u
 func observedTotals(t sessionevents.Totals) ObservedTotals {
 	return ObservedTotals{Turns: t.Turns, Episodes: t.Episodes, ToolCalls: t.ToolCalls, Errors: t.Errors,
 		InputTokens: t.InputTokens, OutputTokens: t.OutputTokens, CostUSD: t.CostUSD}
+}
+
+// observeTimeline is id's timeline, live or ended, as the session view's
+// Timeline tab serves it (session-view.md#timeline): sessionview.TimelineView
+// for ?since=&until= (RFC 3339; until defaults to now, since to the hour
+// before until), 204 when the window has nothing to draw, 400 for a bad
+// parameter or a window over sessionview.TimelineMaxWindow.
+func (h *SquawksHandler) observeTimeline(w http.ResponseWriter, r *http.Request, id string) {
+	until, ok := observeTime(r, "until", h.now())
+	if !ok {
+		http.Error(w, "until: not an RFC 3339 time", http.StatusBadRequest)
+		return
+	}
+	since, ok := observeTime(r, "since", until.Add(-time.Hour))
+	switch {
+	case !ok:
+		http.Error(w, "since: not an RFC 3339 time", http.StatusBadRequest)
+		return
+	case !since.Before(until):
+		http.Error(w, "since: not before until", http.StatusBadRequest)
+		return
+	case until.Sub(since) > sessionview.TimelineMaxWindow:
+		http.Error(w, "the window is longer than 24 hours", http.StatusBadRequest)
+		return
+	}
+	inst, running := h.store.GetInstance(id)
+	running = running && inst.Phase != PhaseGone
+	v, empty, err := sessionview.LoadTimeline(h.events, id, since, until, running)
+	if err != nil {
+		h.observeFailed(w, "timeline", id, err)
+		return
+	}
+	if empty {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
 }
 
 func (h *SquawksHandler) observeEvents(w http.ResponseWriter, r *http.Request, id string, streams []sessionevents.StreamInfo) {
