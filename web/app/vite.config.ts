@@ -3,6 +3,7 @@ import { defineConfig, type ProxyOptions } from "vite";
 import react from "@vitejs/plugin-react";
 import { excalidrawFonts } from "./build/excalidrawFonts.ts";
 import { excalidrawUnload } from "./build/excalidrawUnload.ts";
+import { dockviewUnload } from "./build/dockviewUnload.ts";
 
 // The dev server (`just app-dev`) proxies the API, auth and shared static
 // routes to a running `jam serve` (JAM_URL; dev/jam.dev.yml's admin-listen),
@@ -18,7 +19,7 @@ const toJam: ProxyOptions = {
 
 export default defineConfig({
   base: "/app/",
-  plugins: [react(), excalidrawFonts(), excalidrawUnload()],
+  plugins: [react(), excalidrawFonts(), excalidrawUnload(), dockviewUnload()],
   build: {
     outDir: process.env.APP_OUT_DIR ?? "dist",
     emptyOutDir: true,
@@ -40,5 +41,7 @@ export default defineConfig({
   // Full-app renders (Mantine + router + MSW) run seconds each under a
   // parallel run: a 15 s ceiling instead of the 5 s default. CSS stays empty,
   // except a CSS file's raw text, which src/look/tokens.test.ts reads.
-  test: { environment: "jsdom", setupFiles: ["./src/test/setup.ts"], css: { include: [/\.css\?raw$/] }, testTimeout: 15_000 },
+  // Dockview runs through the plugins, so the stage's popout test sees
+  // dockviewUnload's rewrite.
+  test: { environment: "jsdom", server: { deps: { inline: [/dockview/] } }, setupFiles: ["./src/test/setup.ts"], css: { include: [/\.css\?raw$/] }, testTimeout: 15_000 },
 });
