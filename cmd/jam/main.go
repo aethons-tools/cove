@@ -2554,6 +2554,10 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// and posts a notice in the session's channel.
 	eng.SetTunnels(tunnels, holdNotifier{log: ic})
 	eng.SetTickets(unitBlocker /*TicketCloser*/, sup /*ReportRecorder*/)
+	// A standing session whose messages have waited
+	// runtime.wake.not-waking-after without a turn raises standing.not-waking
+	// (detection only).
+	eng.SetNotWaking(conds)
 	// Keep a waiting session's prompt cache warm per its role's cache
 	// profile, then ask it to compact; compact it if it doesn't.
 	compactor := keepWarmCompactor{ops: sessionOps{store: st, sup: sup, res: sup, cmd: rsrv, lines: sup, log: log}}

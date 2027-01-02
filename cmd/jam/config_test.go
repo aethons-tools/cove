@@ -557,11 +557,11 @@ func TestWakeSettingsPrecedence(t *testing.T) {
 		yaml string
 		want wakeon.Config
 	}{
-		{"defaults", "runtime: {}\n", wakeon.Config{CollabHoldMax: 8 * time.Hour}},
-		{"wake", "runtime:\n  wake:\n    poll-interval: 5s\n    wait-max: 2h\n    warm-timeout: 90s\n    collaboration-hold-max: 30m\n",
-			wakeon.Config{PollInterval: 5 * time.Second, MaxWait: 2 * time.Hour, WarmTimeout: 90 * time.Second, CollabHoldMax: 30 * time.Minute}},
-		{"wake only", "runtime:\n  wake:\n    warm-timeout: 90s\n", wakeon.Config{WarmTimeout: 90 * time.Second, CollabHoldMax: 8 * time.Hour}},
-		{"no hold cap", "runtime:\n  wake:\n    collaboration-hold-max: 0s\n", wakeon.Config{}},
+		{"defaults", "runtime: {}\n", wakeon.Config{CollabHoldMax: 8 * time.Hour, NotWakingAfter: 15 * time.Minute}},
+		{"wake", "runtime:\n  wake:\n    poll-interval: 5s\n    wait-max: 2h\n    warm-timeout: 90s\n    collaboration-hold-max: 30m\n    not-waking-after: 1h\n",
+			wakeon.Config{PollInterval: 5 * time.Second, MaxWait: 2 * time.Hour, WarmTimeout: 90 * time.Second, CollabHoldMax: 30 * time.Minute, NotWakingAfter: time.Hour}},
+		{"wake only", "runtime:\n  wake:\n    warm-timeout: 90s\n", wakeon.Config{WarmTimeout: 90 * time.Second, CollabHoldMax: 8 * time.Hour, NotWakingAfter: 15 * time.Minute}},
+		{"no hold cap, not-waking off", "runtime:\n  wake:\n    collaboration-hold-max: 0s\n    not-waking-after: 0s\n", wakeon.Config{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, err := parseServeConfig([]byte(tc.yaml))
@@ -580,7 +580,7 @@ func TestValidateWake(t *testing.T) {
 	if err := (serveConfig{}).validateWake(); err != nil {
 		t.Fatalf("unset runtime.wake: %v", err)
 	}
-	for _, y := range []string{"poll-interval: soon", "wait-max: x", "warm-timeout: 1parsec", "collaboration-hold-max: long", "collaboration-hold-max: -1h"} {
+	for _, y := range []string{"poll-interval: soon", "wait-max: x", "warm-timeout: 1parsec", "collaboration-hold-max: long", "collaboration-hold-max: -1h", "not-waking-after: soon", "not-waking-after: -1m"} {
 		c, err := parseServeConfig([]byte("runtime:\n  wake:\n    " + y + "\n"))
 		if err != nil {
 			t.Fatal(err)
