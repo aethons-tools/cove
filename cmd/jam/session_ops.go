@@ -24,10 +24,11 @@ type resumer interface {
 	Resume(ctx context.Context, actorID string) error
 }
 
-// statusLineSetter sets a session's mission and focus (the supervisor).
+// statusLineSetter sets a session's mission and clears its focus for a
+// person (the supervisor).
 type statusLineSetter interface {
 	SetMission(actorID, mission string) error
-	SetFocus(actorID, focus string) error
+	ClearFocus(actorID string) error
 }
 
 // errNoStream is a command with no live Attach stream to carry it.
@@ -120,7 +121,7 @@ func (o sessionOps) Command(ctx context.Context, inst jam.Instance, c jam.Sessio
 		if err := o.lines.SetMission(inst.ActorID, ""); err != nil {
 			l.Warn("clear: reset mission", "actor", inst.ActorID, "err", err.Error())
 		}
-		if err := o.lines.SetFocus(inst.ActorID, ""); err != nil {
+		if err := o.lines.ClearFocus(inst.ActorID); err != nil {
 			l.Warn("clear: reset focus", "actor", inst.ActorID, "err", err.Error())
 		}
 	}
