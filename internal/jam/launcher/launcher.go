@@ -496,6 +496,15 @@ func (l *Launcher) TeardownCapture(ctx context.Context, inst jam.Instance) (stri
 	return tail, nil
 }
 
+// ForceStop kills and removes inst's container at once (jam.ForceStopper),
+// for a teardown stuck past jam.TeardownStuckAfter: no unpause and no log
+// capture, either of which may be what hangs. Every volume is kept, the
+// studio's docker cache too.
+func (l *Launcher) ForceStop(ctx context.Context, inst jam.Instance) error {
+	l.cfg.Log.Warn("force-stopping a studio whose teardown is stuck", "id", inst.ActorID, "container", inst.Location)
+	return l.cfg.Ops.RemoveContainer(inst.Location)
+}
+
 // captureAgentLog returns the last few KB of jam-studio-agent's log from the cove, or
 // "" if it can't be read (container gone, no ssh, no log yet). Best-effort.
 func (l *Launcher) captureAgentLog(container string) string {

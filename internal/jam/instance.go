@@ -109,6 +109,8 @@ type Instance struct {
 	Recoverable        bool          `json:"recoverable,omitempty"`         // raised since recovery existed: a crash re-raises it (PhaseRecovering) instead of ending it
 	RaisePrompt        string        `json:"raise_prompt,omitempty"`        // the prompt it was raised with, kept so a recovery can re-raise it
 	Recovery           *Recovery     `json:"recovery,omitempty"`            // set while PhaseRecovering: when its studio died and the next re-raise attempt
+	TeardownSince      time.Time     `json:"teardown_since,omitzero"`       // when its teardown began (the first Supervisor.Teardown of it); zero = none begun
+	TeardownError      string        `json:"teardown_error,omitempty"`      // the last failed teardown attempt's error; "" = none failed
 }
 
 // Recovery is a recovering session's re-raise state.

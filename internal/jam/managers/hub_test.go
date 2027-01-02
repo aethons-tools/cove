@@ -198,6 +198,7 @@ type testLauncher struct {
 	mu     sync.Mutex
 	creds  []jam.LaunchCreds
 	torn   []string
+	forced []string
 	egress []*jam.EgressPolicy
 }
 
@@ -212,6 +213,13 @@ func (l *testLauncher) Teardown(_ context.Context, inst jam.Instance) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.torn = append(l.torn, inst.ActorID)
+	return nil
+}
+
+func (l *testLauncher) ForceStop(_ context.Context, inst jam.Instance) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.forced = append(l.forced, inst.ActorID)
 	return nil
 }
 

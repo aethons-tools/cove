@@ -32,6 +32,7 @@ var (
 	_ jam.KitDraftBuilder  = (*Router)(nil)
 	_ jam.ImageFactsReader = (*Router)(nil)
 	_ jam.DockerChecker    = (*Router)(nil)
+	_ jam.ForceStopper     = (*Router)(nil)
 
 	_ jam.ManagedDraftBuilder = (*Router)(nil)
 	_ jam.ManagedImageReader  = (*Router)(nil)
@@ -183,6 +184,23 @@ func (r *Router) Teardown(ctx context.Context, inst jam.Instance) error {
 		return nil
 	case !m.Available():
 		return fmt.Errorf("%w: %s", jam.ErrManagerUnavailable, name)
+	}
+	return m.Teardown(ctx, inst)
+}
+
+// ForceStop forwards to inst's manager, as Teardown does; a manager that
+// can't force-stop gets a plain teardown.
+func (r *Router) ForceStop(ctx context.Context, inst jam.Instance) error {
+	m, name, ok := r.route(inst)
+	switch {
+	case !ok:
+		r.log.Warn("force-stop: manager not configured; nothing to remove", "manager", name, "actor", inst.ActorID)
+		return nil
+	case !m.Available():
+		return fmt.Errorf("%w: %s", jam.ErrManagerUnavailable, name)
+	}
+	if fs, ok := m.(jam.ForceStopper); ok {
+		return fs.ForceStop(ctx, inst)
 	}
 	return m.Teardown(ctx, inst)
 }

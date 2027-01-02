@@ -21,6 +21,7 @@ var (
 	_ jam.ImageTagger      = (*Remote)(nil)
 	_ jam.KitDraftBuilder  = (*Remote)(nil)
 	_ jam.ImageFactsReader = (*Remote)(nil)
+	_ jam.ForceStopper     = (*Remote)(nil)
 )
 
 // lookupTimeout bounds the calls whose interfaces carry no context.
@@ -135,6 +136,13 @@ func (r *Remote) Teardown(ctx context.Context, inst jam.Instance) error {
 		r.log.Warn("cove agent log (tail, captured on teardown)", "id", inst.ActorID, "manager", r.name, "log", res.AgentLog)
 	}
 	return err
+}
+
+// ForceStop asks the manager to kill and remove inst's container at once,
+// keeping its volumes (jam.ForceStopper). A manager too old to know the op
+// answers an error: the teardown stays stuck, and attention says why.
+func (r *Remote) ForceStop(ctx context.Context, inst jam.Instance) error {
+	return r.do(ctx, wire.OpForceStop, wire.InstanceRequest{Instance: inst}, nil)
 }
 
 func (r *Remote) Pause(ctx context.Context, inst jam.Instance) error {

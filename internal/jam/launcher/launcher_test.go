@@ -902,6 +902,29 @@ func TestApplyEgressWithoutOpErrors(t *testing.T) {
 	}
 }
 
+// ForceStop removes the container at once: no unpause, no log capture, and
+// every volume kept, the docker cache too.
+func TestForceStopRemovesContainerOnly(t *testing.T) {
+	ops := &fakeOps{}
+	r := &runner.Fake{}
+	l := New(Config{
+		Ops: ops, Runner: r, JamHost: "h", RuntimeAddr: "h:443", IdentityFile: "k", KnownHostsDir: "/kh",
+		Inventory: readyInv(), Docker: true, clock: &fakeClock{},
+	})
+	if err := l.ForceStop(context.Background(), jam.Instance{ActorID: "s1", Location: "jam-studio-s1"}); err != nil {
+		t.Fatal(err)
+	}
+	if ops.removed != "jam-studio-s1" {
+		t.Fatalf("removed = %q, want the container", ops.removed)
+	}
+	if ops.unpaused != "" || len(r.Calls) != 0 {
+		t.Fatalf("ForceStop unpaused %q, ran %v; want neither", ops.unpaused, r.Calls)
+	}
+	if len(ops.volsRemoved) != 0 {
+		t.Fatalf("ForceStop removed volumes %v, want none", ops.volsRemoved)
+	}
+}
+
 func TestTeardownUnpausesBeforeRemoving(t *testing.T) {
 	ops := &fakeOps{}
 	if err := newLauncher(ops).Teardown(context.Background(), jam.Instance{Location: "jam-studio-w1", ActorID: "w1"}); err != nil {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -69,6 +70,35 @@ func (e *e2eEnv) connect(t *testing.T, l *testLauncher, inv []jam.ManagedStudio)
 	})
 	eventually(t, "m1 connected", func() bool { return e.available("m1") })
 	return errc, stop
+}
+
+// A teardown stuck past jam.TeardownStuckAfter reaches the manager as a
+// force-stop, not a teardown, and finishes.
+func TestE2EForceStopViaSupervisor(t *testing.T) {
+	e := newE2E(t, nil)
+	l := &testLauncher{loc: "box-7"}
+	e.connect(t, l, nil)
+
+	inst, _, _, err := e.sup.Raise(context.Background(), jam.RaiseSpec{ActorID: "w1", Role: "guest"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inst.Phase, inst.TeardownSince = jam.PhaseTerminating, e.clock.Add(-jam.TeardownStuckAfter)
+	if err := e.store.PutInstance(inst); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.sup.Teardown(context.Background(), "w1"); err != nil {
+		t.Fatal(err)
+	}
+	l.mu.Lock()
+	forced, torn := slices.Clone(l.forced), slices.Clone(l.torn)
+	l.mu.Unlock()
+	if len(forced) != 1 || forced[0] != "w1" || len(torn) != 0 {
+		t.Fatalf("forced = %v, torn = %v; want one force-stop of w1 and no teardown", forced, torn)
+	}
+	if _, ok := e.store.GetInstance("w1"); ok {
+		t.Fatal("a force-stop must finish the teardown")
+	}
 }
 
 func TestE2ERaiseTeardownViaSupervisor(t *testing.T) {

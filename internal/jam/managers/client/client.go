@@ -365,6 +365,18 @@ func (c *conn) serve(ctx context.Context, id uint64, op string, data []byte) {
 			err = l.Teardown(ctx, r.Instance)
 		}
 		c.reply(id, wire.TeardownResult{AgentLog: tail}, err)
+	case wire.OpForceStop:
+		fs, ok := l.(jam.ForceStopper)
+		if !ok {
+			c.reply(id, nil, unsupported(op))
+			return
+		}
+		var r wire.InstanceRequest
+		if err := decodeReq(data, &r); err != nil {
+			c.reply(id, nil, err)
+			return
+		}
+		c.reply(id, wire.Empty{}, fs.ForceStop(ctx, r.Instance))
 	case wire.OpPause, wire.OpUnpause:
 		var r wire.InstanceRequest
 		if err := decodeReq(data, &r); err != nil {

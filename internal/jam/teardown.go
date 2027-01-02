@@ -1,0 +1,111 @@
+package jam
+
+import (
+	"cmp"
+	"context"
+	"sync"
+	"time"
+)
+
+// A stuck teardown (coves.md, "A stuck teardown"): each attempt waits at most
+// TeardownAttemptTimeout for the studio's manager; a studio still terminating
+// TeardownStuckAfter after its teardown began is force-stopped, and listed
+// under attention.
+const (
+	TeardownAttemptTimeout = 2 * time.Minute
+	TeardownStuckAfter     = 5 * time.Minute
+)
+
+// teardownSettle bounds how long a reconcile pass waits, after it has renewed
+// every lease, for the teardown attempts it started: a manager that answers at
+// once finishes its teardown within the pass, and one that doesn't is left to
+// finish beside the next passes. Never more than half the reconcile interval.
+const teardownSettle = 5 * time.Second
+
+// ForceStopper is the optional launcher surface that kills and removes a
+// studio's container at once, skipping what a teardown does first (unpausing
+// it, capturing its agent log), and keeps all of its volumes. The supervisor
+// uses it for a teardown stuck past TeardownStuckAfter. An absent container
+// is not an error.
+type ForceStopper interface {
+	ForceStop(ctx context.Context, inst Instance) error
+}
+
+// TeardownStuck reports whether inst's teardown is stuck at now: it is still
+// terminating more than TeardownStuckAfter after its teardown began.
+func TeardownStuck(inst Instance, now time.Time) bool {
+	return inst.Phase == PhaseTerminating && !inst.TeardownSince.IsZero() && now.Sub(inst.TeardownSince) > TeardownStuckAfter
+}
+
+// stopStudio removes inst's studio for a teardown, waiting at most
+// TeardownAttemptTimeout for its manager: a force-stop once the teardown is
+// stuck past TeardownStuckAfter (and the launcher can), a plain launcher
+// teardown before then.
+func (s *Supervisor) stopStudio(ctx context.Context, inst Instance) error {
+	ctx, cancel := context.WithTimeout(ctx, cmp.Or(s.tearWait, TeardownAttemptTimeout))
+	defer cancel()
+	begun := !inst.TeardownSince.IsZero()
+	if fs, ok := s.launcher.(ForceStopper); ok && begun && s.now().Sub(inst.TeardownSince) >= TeardownStuckAfter {
+		s.warn("teardown stuck: force-stopping the studio", "id", inst.ActorID, "manager", inst.Manager,
+			"since", inst.TeardownSince.UTC().Format(time.RFC3339), "last_err", inst.TeardownError)
+		return fs.ForceStop(ctx, inst)
+	}
+	return s.launcher.Teardown(ctx, inst)
+}
+
+// reconcileTeardowns runs a teardown attempt for each of ids beside the
+// reconcile pass, at most one in flight per studio (an id whose last attempt
+// is still running is skipped), and waits for them at most teardownSettle
+// (or half the reconcile interval, if less). A manager that never answers
+// thus holds up neither the pass nor the other studios' teardowns; its
+// attempt gives up after TeardownAttemptTimeout, and a later pass retries.
+func (s *Supervisor) reconcileTeardowns(ctx context.Context, ids []string) {
+	var wg sync.WaitGroup
+	for _, id := range ids {
+		if !s.startTeardown(id) {
+			continue
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer s.endTeardown(id)
+			if err := s.Teardown(ctx, id); err != nil {
+				s.warn("reconcile teardown failed", "id", id, "err", err.Error())
+			}
+		}()
+	}
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+	wait := teardownSettle
+	if s.reconcile > 0 {
+		wait = min(wait, s.reconcile/2)
+	}
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	select {
+	case <-done:
+	case <-t.C:
+	case <-ctx.Done():
+	}
+}
+
+// startTeardown marks a reconcile teardown of id in flight, reporting false
+// when one already is.
+func (s *Supervisor) startTeardown(id string) bool {
+	s.tearMu.Lock()
+	defer s.tearMu.Unlock()
+	if s.tearing[id] {
+		return false
+	}
+	if s.tearing == nil {
+		s.tearing = map[string]bool{}
+	}
+	s.tearing[id] = true
+	return true
+}
+
+func (s *Supervisor) endTeardown(id string) {
+	s.tearMu.Lock()
+	defer s.tearMu.Unlock()
+	delete(s.tearing, id)
+}

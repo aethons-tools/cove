@@ -312,6 +312,9 @@ type Supervisor struct {
 	defaultStudioKit *KitRef
 
 	kitRefs   kitRefCache          // CurrentImage's resolved kit refs
+	tearWait  time.Duration        // how long one teardown attempt waits for the manager: TeardownAttemptTimeout (tests shorten it)
+	tearMu    sync.Mutex           // guards tearing
+	tearing   map[string]bool      // actor id → a reconcile-started teardown attempt is in flight (reconcileTeardowns)
 	imgLogMu  sync.Mutex           // guards imgLogged
 	imgLogged map[string]time.Time // project/role → last CurrentImage error logged
 	// resetter is the standing reconciler (SetStandingResetter); nil → a
@@ -368,7 +371,7 @@ func NewSupervisor(store Store, launcher Launcher, holder string, ttl, reconcile
 		now = time.Now
 	}
 	return &Supervisor{store: store, launcher: launcher, holder: holder, ttl: ttl, reconcile: reconcile, now: now, log: log,
-		upgrades: map[string]*pendingUpgrade{}, upgradeKick: make(chan struct{}, 1)}
+		upgrades: map[string]*pendingUpgrade{}, upgradeKick: make(chan struct{}, 1), tearWait: TeardownAttemptTimeout}
 }
 
 // NewHolderID mints a per-process lease-holder id: <hostname>/<pid>/<4 hex>.
@@ -2243,15 +2246,22 @@ func (s *Supervisor) Teardown(ctx context.Context, actorID string) error {
 		s.tunnels.CloseAll(actorID)
 	}
 	s.blockUnfinished(ctx, inst, "session torn down")
-	if inst.Phase != PhaseTerminating && inst.Phase != PhaseLost {
-		inst.Phase = PhaseTerminating
-		s.patchInstance(actorID, func(i *Instance) {
-			if i.Phase != PhaseTerminating && i.Phase != PhaseLost {
+	if begun := inst.Phase == PhaseTerminating || inst.Phase == PhaseLost; !begun || inst.TeardownSince.IsZero() {
+		now := s.now()
+		if cur, ok := s.patchInstance(actorID, func(i *Instance) {
+			begun := i.Phase == PhaseTerminating || i.Phase == PhaseLost
+			if !begun {
 				i.Phase = PhaseTerminating
 			}
-		})
+			if !begun || i.TeardownSince.IsZero() {
+				i.TeardownSince = now
+			}
+		}); ok {
+			inst.Phase, inst.TeardownSince = cur.Phase, cur.TeardownSince
+		}
 	}
-	if err := s.launcher.Teardown(ctx, inst); err != nil {
+	if err := s.stopStudio(ctx, inst); err != nil {
+		s.patchInstance(actorID, func(i *Instance) { i.TeardownError = err.Error() })
 		return fmt.Errorf("teardown launcher: %w", err)
 	}
 	if err := s.revokeActor(actorID); err != nil {
@@ -2348,6 +2358,7 @@ func (s *Supervisor) PrepareImage(ctx context.Context, project, role, manager st
 // a connector report, activity, or heartbeat that landed meanwhile.
 func (s *Supervisor) Reconcile(ctx context.Context) error {
 	now := s.now()
+	var tear []string // teardowns this pass starts beside it, once every lease is renewed (reconcileTeardowns)
 	for _, inst := range s.store.ListInstances() {
 		if inst.Phase == PhaseGone {
 			continue
@@ -2369,8 +2380,8 @@ func (s *Supervisor) Reconcile(ctx context.Context) error {
 		if inst.Phase == PhaseIdled {
 			// Paused on purpose: the wake-on engine owns its lifecycle
 			// (resume/teardown), unless its manager is gone.
-			if s.ownsDecision(inst, now) {
-				s.reapIfManagerGone(ctx, inst)
+			if s.ownsDecision(inst, now) && s.reapIfManagerGone(inst) {
+				tear = append(tear, inst.ActorID)
 			}
 			continue
 		}
@@ -2378,14 +2389,13 @@ func (s *Supervisor) Reconcile(ctx context.Context) error {
 			// An instance already mid-teardown (Done reported, or reconciler-
 			// declared Lost) must be finished, never renewed or adopted. Resume
 			// teardown idempotently regardless of lease state.
-			if err := s.Teardown(ctx, inst.ActorID); err != nil && s.log != nil {
-				s.log.Warn("reconcile resume-teardown failed", "id", inst.ActorID, "err", err.Error())
-			}
+			tear = append(tear, inst.ActorID)
 			continue
 		}
 		if inst.Lease.Expiry.After(now) {
 			if inst.Lease.Holder == s.holder {
-				if s.reapIfManagerGone(ctx, inst) {
+				if s.reapIfManagerGone(inst) {
+					tear = append(tear, inst.ActorID)
 					continue
 				}
 				// Renew our own lease. Only the lease holder re-applies egress, so
@@ -2405,9 +2415,7 @@ func (s *Supervisor) Reconcile(ctx context.Context) error {
 				}
 				continue
 			}
-			if derr := s.Teardown(ctx, inst.ActorID); derr != nil && s.log != nil {
-				s.log.Warn("reconcile teardown failed", "id", inst.ActorID, "err", derr.Error())
-			}
+			tear = append(tear, inst.ActorID)
 			continue
 		}
 		if live == LivenessAlive {
@@ -2417,6 +2425,7 @@ func (s *Supervisor) Reconcile(ctx context.Context) error {
 	}
 	s.reapStrays(ctx)
 	s.notifyIdleTimeouts()
+	s.reconcileTeardowns(ctx, tear)
 	return nil
 }
 
@@ -2426,13 +2435,13 @@ func (s *Supervisor) ownsDecision(inst Instance, now time.Time) bool {
 	return !inst.Lease.Expiry.After(now) || inst.Lease.Holder == s.holder
 }
 
-// reapIfManagerGone declares a Live or Idled inst Lost and tears it down when
-// it is recorded on a named manager the launcher no longer has (only a
-// PlacingLauncher knows). A raise that succeeded after its manager was
-// force-revoked (ForgetManager ran first) leaves such a record, which no
-// manager will ever probe and whose own lease would be renewed forever.
-// Reports whether it reaped.
-func (s *Supervisor) reapIfManagerGone(ctx context.Context, inst Instance) bool {
+// reapIfManagerGone declares a Live or Idled inst Lost when it is recorded on
+// a named manager the launcher no longer has (only a PlacingLauncher knows).
+// A raise that succeeded after its manager was force-revoked (ForgetManager
+// ran first) leaves such a record, which no manager will ever probe and whose
+// own lease would be renewed forever. Reports whether it reaped: the caller
+// then tears it down.
+func (s *Supervisor) reapIfManagerGone(inst Instance) bool {
 	name := cmp.Or(inst.Manager, LocalManager) // legacy "" records were the old local manager
 	pl, ok := s.launcher.(PlacingLauncher)
 	if !ok || pl.HasManager(name) {
@@ -2446,8 +2455,8 @@ func (s *Supervisor) reapIfManagerGone(ctx context.Context, inst Instance) bool 
 	if !ok || cur.Phase != PhaseLost {
 		return false
 	}
-	if err := s.Teardown(ctx, inst.ActorID); err != nil && s.log != nil {
-		s.log.Warn("reconcile teardown of studio on a removed manager failed", "id", inst.ActorID, "manager", name, "err", err.Error())
+	if s.log != nil {
+		s.log.Info("reconcile: tearing down a studio on a removed manager", "id", inst.ActorID, "manager", name)
 	}
 	return true
 }
