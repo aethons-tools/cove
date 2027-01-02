@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/aethons-tools/cove/internal/intercom"
 )
 
 // fake is GitHub and a book site in one server.
@@ -144,7 +146,7 @@ func TestOffsetMismatchStaysPlain(t *testing.T) {
 	if want := "Fixed [COV-485](/app/user/work/COV-485) today."; got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
-	if want := []Link{{Start: 6, End: 13, Kind: KindTicket, Key: "COV-485", URL: "/app/user/work/COV-485"}}; fmt.Sprint(links) != fmt.Sprint(want) {
+	if want := []Link{{Start: 6, End: 13, WrapStart: 6, WrapEnd: 13, Kind: KindTicket, Key: "COV-485", URL: "/app/user/work/COV-485"}}; fmt.Sprint(links) != fmt.Sprint(want) {
 		t.Fatalf("links %+v, want %+v", links, want)
 	}
 }
@@ -375,9 +377,14 @@ func TestCodeFencesAndSpans(t *testing.T) {
 		{"an autolink", "see <https://x/COV-1>", "see <https://x/COV-1>"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			got, _ := link(t, r, unitMap(), c.text, at(c.text, KindTicket, "COV-1"))
+			got, links := link(t, r, unitMap(), c.text, at(c.text, KindTicket, "COV-1"))
 			if got != c.want {
 				t.Fatalf("got %q, want %q", got, c.want)
+			}
+			// The links part records enough to undo each link.
+			m := intercom.Squawk{Body: got, Parts: []intercom.Part{intercom.LinksPart(links)}}
+			if un := intercom.Unlinked(m); un != c.text {
+				t.Fatalf("unlinked %q, want %q", un, c.text)
 			}
 		})
 	}
