@@ -18,6 +18,7 @@ func (h *handler) sessionRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /app/user/api/sessions/{id}/{action}", h.apiSessionAction)
 	mux.HandleFunc("GET /app/user/api/sessions/{id}/thinking", h.apiThinkingPage)
 	mux.HandleFunc("GET /app/user/api/sessions/{id}/thinking/raw", h.apiThinkingRaw)
+	mux.HandleFunc("GET /app/user/api/sessions/{id}/timeline", h.apiTimeline)
 }
 
 // noSession is every "no such session": the same for one the viewer may

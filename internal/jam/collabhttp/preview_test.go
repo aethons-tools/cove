@@ -461,6 +461,8 @@ func TestPreviewDialErrorPages(t *testing.T) {
 	}{
 		{attach.ErrDialBackTimeout, 504, "studio could not open the preview (is its image current?)"},
 		{attach.ErrStudioNotConnected, 503, "studio not connected"},
+		{attach.ErrPortNotExposed, 404, "port not exposed (the studio does not allow port 5173)"},
+		{fmt.Errorf("%w: refused", attach.ErrPortNotAnswering), 502, "the app at port 5173 is not answering"},
 		{attach.ErrTooManyTunnels, 429, "too many"},
 		{attach.ErrTooManyPreviewTunnels, 429, "kept for SSH"},
 		{errors.New("connection refused"), 502, "the app at port 5173 is not answering"},
@@ -627,7 +629,9 @@ func TestPreviewWebSocketClosedOnUnexpose(t *testing.T) {
 // An operator's preview connection is closed on unexpose too.
 func TestPreviewOperatorClosedOnUnexpose(t *testing.T) {
 	ph := newPreviewHarness(t, wsApp(t))
-	ph.auth.o.Operator = func(_ context.Context, tok string) (string, bool) { return "op1", tok == "op-token" }
+	ph.auth.o.Operator = func(_ context.Context, tok string) (string, time.Time, bool) {
+		return "op1", time.Time{}, tok == "op-token"
+	}
 	code := ph.auth.bounce(t, "", "op-token", "https://"+appHost+"/", appHost)
 	w := ph.auth.trade(appHost, code, "/")
 	conn, br := ph.openWS(t, w.Result().Cookies()[0])
@@ -635,6 +639,32 @@ func TestPreviewOperatorClosedOnUnexpose(t *testing.T) {
 		t.Fatalf("CloseUnexposed closed %d", n)
 	}
 	expectEOFWithin(t, conn, br, time.Second)
+}
+
+// An operator's preview connection runs while its token is valid; the sweep
+// closes it once the token has expired, and the session no longer names it.
+func TestPreviewSweepClosesExpiredOperator(t *testing.T) {
+	ph := newPreviewHarness(t, wsApp(t))
+	exp := ph.clock.Now().Add(time.Hour)
+	ph.auth.o.Operator = func(_ context.Context, tok string) (string, time.Time, bool) { return "op1", exp, tok == "op-token" }
+	code := ph.auth.bounce(t, "", "op-token", "https://"+appHost+"/", appHost)
+	w := ph.auth.trade(appHost, code, "/")
+	c := w.Result().Cookies()[0]
+	conn, br := ph.openWS(t, c)
+	if n := ph.live.Sweep(ph.st, exp.Add(-time.Second), ph.d.Log); n != 0 {
+		t.Fatalf("sweep with a valid token closed %d", n)
+	}
+	if n := ph.live.Sweep(ph.st, exp, ph.d.Log); n != 1 {
+		t.Fatalf("sweep closed %d", n)
+	}
+	expectEOFWithin(t, conn, br, time.Second)
+	if line := ph.logged(); !strings.Contains(line, `msg="preview connection revoked"`) || !strings.Contains(line, `reason="token expired"`) {
+		t.Fatalf("revoke log %q", line)
+	}
+	ph.clock.Set(exp)
+	if _, _, err := principalOn(ph.auth.PreviewAuth, appHost, c); !errors.Is(err, ErrNoCredentials) {
+		t.Fatalf("session after expiry: %v, want ErrNoCredentials", err)
+	}
 }
 
 func TestPreviewSweepRevokes(t *testing.T) {

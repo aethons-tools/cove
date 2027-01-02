@@ -1,9 +1,10 @@
 import { Alert, Anchor, Badge, Button, Group, Stack, Text, Title } from "@mantine/core";
 import { useState } from "react";
-import type { TreeBookRequest } from "../../api/types";
+import type { BookFinding, TreeBookRequest } from "../../api/types";
 import { workPath } from "../../paths";
 import { ChangeList } from "../ChangeList";
 import { stateOf } from "../PagePanel";
+import { RequestRefused } from "../api";
 import { BooksLink } from "../where";
 import { editTreeRequest, moveTreeRequest } from "./api";
 import type { TreeEditing } from "./useTreeEdit";
@@ -25,28 +26,48 @@ export function TreeRequestPanel({ project, request, edit, pageHref, onMoved }: 
   onMoved: (r: TreeBookRequest) => void;
 }) {
   const [busy, setBusy] = useState<string>();
-  const [failed, setFailed] = useState<string>();
+  // failed is the last refused write, by the key of the button that sent it,
+  // with the findings Jam named.
+  const [failed, setFailed] = useState<{ key: string; message: string; findings: BookFinding[] }>();
   const check = stateOf(request.state);
   const errors = (request.state?.errors ?? 0) > 0 || request.findings.some((f) => f.level === "error");
   const building = request.lifecycle === "building";
   const editing = !!edit && edit.session?.id === request.id;
-  const others = [...new Set([...(request.state?.conflicts ?? []), ...(request.state?.notAfter ?? [])])].filter((id) => !request.after.includes(id));
+  const writing = editing ? edit.session?.writeAfter : undefined;
+  const others = [...new Set([...(request.state?.conflicts ?? []), ...(request.state?.notAfter ?? [])])]
+    .filter((id) => !request.after.includes(id) && !writing?.after.includes(id));
   const stale = request.findings.filter((f) => f.code === "stale");
   const listed = request.findings.filter((f) => !(f.code === "stale" && f.node));
 
-  const run = async (key: string, send: () => Promise<TreeBookRequest>) => {
+  // run sends a write; refused, if given, is told of its refusal too.
+  const run = async (key: string, send: () => Promise<TreeBookRequest>, refused?: (e: unknown) => void) => {
     setBusy(key);
     setFailed(undefined);
     try {
       onMoved(await send());
     } catch (e) {
-      setFailed(e instanceof Error ? e.message : String(e));
+      setFailed({ key, message: e instanceof Error ? e.message : String(e), findings: e instanceof RequestRefused ? e.findings : [] });
+      refused?.(e);
     } finally {
       setBusy(undefined);
     }
   };
-  const findingLink = (f: TreeBookRequest["findings"][number]) =>
+  const findingLink = (f: BookFinding) =>
     f.page ? pageHref(f.page, f.node) : undefined;
+  // A refused Write after shows by its button, with the edits it names: in
+  // the editor it opened, until the Save that writes it.
+  const afterFailed = writing
+    ? { id: writing.after.at(-1) ?? "", message: writing.message, findings: writing.findings }
+    : failed?.key.startsWith("after-") ? { ...failed, id: failed.key.slice("after-".length) } : undefined;
+  // writeAfter writes the spec after id. Refused for stale edits, it opens
+  // the spec in the editor written after id, where the writer redoes them.
+  const writeAfter = (id: string) => {
+    const after = [...request.after, id];
+    return run(`after-${id}`, () => editTreeRequest(project, request.id, { version: request.version, ops: [{ op: "fields", after }] }), (e) => {
+      const stale = e instanceof RequestRefused && e.status === 409 && e.findings.some((f) => f.code === "stale");
+      if (stale && edit && request.moves.includes("edit")) edit.start(request, { after, message: e.message, findings: e.findings });
+    });
+  };
   return (
     <Stack gap="sm" className="book-panel" component="aside" aria-label="Spec">
       <section>
@@ -121,11 +142,35 @@ export function TreeRequestPanel({ project, request, edit, pageHref, onMoved }: 
           <Group gap={6} mt={4}>
             {others.map((id) => (
               <Button key={id} size="compact-xs" variant="default" loading={busy === `after-${id}`} disabled={!!busy}
-                onClick={() => void (editing ? edit.writeAfter(id) : run(`after-${id}`, () => editTreeRequest(project, request.id, { version: request.version, ops: [{ op: "fields", after: [...request.after, id] }] })))}>
+                onClick={() => void (editing ? edit.writeAfter(id) : writeAfter(id))}>
                 Write after {id}
               </Button>
             ))}
           </Group>
+        )}
+        {writing && (
+          <Text size="sm" mt={4}>Saving writes this spec after {writing.after.join(", ")}. Redo the changes that no longer apply, or keep their pages as shown.</Text>
+        )}
+        {afterFailed && (
+          <Stack gap={4} mt={4} role="alert" aria-label="Write after refused">
+            <Text size="sm" c="red">Jam refused Write after {afterFailed.id}: {afterFailed.message}</Text>
+            {afterFailed.findings.length > 0 && (
+              <ul aria-label="Refused for">
+                {afterFailed.findings.map((f, i) => {
+                  const to = findingLink(f);
+                  const page = f.page;
+                  return (
+                    <li key={i}>
+                      {to ? <Anchor component={BooksLink} to={to} size="sm">{f.message}</Anchor> : <Text span size="sm">{f.message}</Text>}
+                      {writing && page && f.node && (
+                        <Button size="compact-xs" variant="default" ml={6} onClick={() => void edit?.keepPage(page)}>Keep the page as shown</Button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Stack>
         )}
       </section>
       <section>
@@ -161,7 +206,7 @@ export function TreeRequestPanel({ project, request, edit, pageHref, onMoved }: 
             </Group>
           </section>
         )}
-      {failed && <Text size="sm" c="red" role="alert">{failed}</Text>}
+      {failed && !afterFailed && <Text size="sm" c="red" role="alert">{failed.message}</Text>}
     </Stack>
   );
 }

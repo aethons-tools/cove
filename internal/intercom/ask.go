@@ -46,6 +46,25 @@ func IsTurnEnd(m Squawk) bool {
 	return false
 }
 
+// FilesOnlyPartType marks a squawk whose body Jam filled with its files'
+// names because the sender sent files with no text: no data, at most one.
+// A client shows the files alone, and never hides typed text that happens
+// to equal the names.
+const FilesOnlyPartType = "application/vnd.jam.files-only+json"
+
+// FilesOnlyPart is the mark for a body Jam filled with the file names.
+func FilesOnlyPart() Part { return Part{Type: FilesOnlyPartType} }
+
+// IsFilesOnly reports whether m's body is the file names Jam filled in.
+func IsFilesOnly(m Squawk) bool {
+	for _, p := range m.Parts {
+		if p.Type == FilesOnlyPartType && p.Ref == "" {
+			return true
+		}
+	}
+	return false
+}
+
 // AskOption is one answer an ask offers.
 type AskOption struct {
 	ID     string `json:"id"`
@@ -179,9 +198,10 @@ func withAsk(m Squawk, ev AskEvent) Squawk {
 
 // validateParts checks m's parts: inline only (no attachments yet), known
 // types, at most one ask whose data decodes, at most one turn-end mark, at
-// most one mentions list, at most one links list, at most one by mark.
+// most one mentions list, at most one links list, at most one by mark, at
+// most one files-only mark.
 func validateParts(parts []Part) error {
-	asks, refs, boards, turnEnds, mentions, links, bys := 0, 0, 0, 0, 0, 0, 0
+	asks, refs, boards, turnEnds, mentions, links, bys, filesOnly := 0, 0, 0, 0, 0, 0, 0, 0
 	for _, p := range parts {
 		if p.Ref != "" {
 			if err := validateRef(p); err != nil {
@@ -234,6 +254,12 @@ func validateParts(parts []Part) error {
 		if p.Type == TurnEndPartType {
 			if turnEnds++; turnEnds > 1 || len(p.Data) > 0 {
 				return fmt.Errorf("%w: turn-end part", ErrInvalid)
+			}
+			continue
+		}
+		if p.Type == FilesOnlyPartType {
+			if filesOnly++; filesOnly > 1 || len(p.Data) > 0 {
+				return fmt.Errorf("%w: files-only part", ErrInvalid)
 			}
 			continue
 		}

@@ -247,6 +247,35 @@ func TestPluginCheckIntervalDefaultAndFloor(t *testing.T) {
 	}
 }
 
+func TestKitSourceCheckIntervalDefaultOffAndFloor(t *testing.T) {
+	for cfg, want := range map[string]time.Duration{
+		"": 15 * time.Minute,
+		"runtime:\n  kit-source-check-interval: 1m\n":  time.Minute,
+		"runtime:\n  kit-source-check-interval: 2h\n":  2 * time.Hour,
+		"runtime:\n  kit-source-check-interval: off\n": 0,
+	} {
+		c, err := parseServeConfig([]byte(cfg))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := c.kitSourceCheckInterval(); err != nil || got != want {
+			t.Errorf("%q: kitSourceCheckInterval = %s, %v; want %s", cfg, got, err, want)
+		}
+	}
+	for _, v := range []string{"59s", "0s", "-5m", "soon"} {
+		c, err := parseServeConfig([]byte("runtime:\n  kit-source-check-interval: " + v + "\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.kitSourceCheckInterval(); err == nil || !strings.Contains(err.Error(), "runtime.kit-source-check-interval") {
+			t.Errorf("%s: err = %v; want a runtime.kit-source-check-interval error", v, err)
+		}
+	}
+	if got := unknownServeKeys([]byte("runtime:\n  kit-source-check-interval: off\n")); len(got) != 0 {
+		t.Fatalf("unknown keys = %v, want none", got)
+	}
+}
+
 func TestRuntimeIsAKnownServeKey(t *testing.T) {
 	// runtime: must not be reported as an unknown key.
 	if got := unknownServeKeys([]byte("runtime:\n  lease-ttl: 1m\n")); len(got) != 0 {
@@ -528,10 +557,11 @@ func TestWakeSettingsPrecedence(t *testing.T) {
 		yaml string
 		want wakeon.Config
 	}{
-		{"defaults", "runtime: {}\n", wakeon.Config{}},
-		{"wake", "runtime:\n  wake:\n    poll-interval: 5s\n    wait-max: 2h\n    warm-timeout: 90s\n",
-			wakeon.Config{PollInterval: 5 * time.Second, MaxWait: 2 * time.Hour, WarmTimeout: 90 * time.Second}},
-		{"wake only", "runtime:\n  wake:\n    warm-timeout: 90s\n", wakeon.Config{WarmTimeout: 90 * time.Second}},
+		{"defaults", "runtime: {}\n", wakeon.Config{CollabHoldMax: 8 * time.Hour, NotWakingAfter: 15 * time.Minute}},
+		{"wake", "runtime:\n  wake:\n    poll-interval: 5s\n    wait-max: 2h\n    warm-timeout: 90s\n    collaboration-hold-max: 30m\n    not-waking-after: 1h\n",
+			wakeon.Config{PollInterval: 5 * time.Second, MaxWait: 2 * time.Hour, WarmTimeout: 90 * time.Second, CollabHoldMax: 30 * time.Minute, NotWakingAfter: time.Hour}},
+		{"wake only", "runtime:\n  wake:\n    warm-timeout: 90s\n", wakeon.Config{WarmTimeout: 90 * time.Second, CollabHoldMax: 8 * time.Hour, NotWakingAfter: 15 * time.Minute}},
+		{"no hold cap, not-waking off", "runtime:\n  wake:\n    collaboration-hold-max: 0s\n    not-waking-after: 0s\n", wakeon.Config{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, err := parseServeConfig([]byte(tc.yaml))
@@ -550,7 +580,7 @@ func TestValidateWake(t *testing.T) {
 	if err := (serveConfig{}).validateWake(); err != nil {
 		t.Fatalf("unset runtime.wake: %v", err)
 	}
-	for _, y := range []string{"poll-interval: soon", "wait-max: x", "warm-timeout: 1parsec"} {
+	for _, y := range []string{"poll-interval: soon", "wait-max: x", "warm-timeout: 1parsec", "collaboration-hold-max: long", "collaboration-hold-max: -1h", "not-waking-after: soon", "not-waking-after: -1m"} {
 		c, err := parseServeConfig([]byte("runtime:\n  wake:\n    " + y + "\n"))
 		if err != nil {
 			t.Fatal(err)
@@ -1191,6 +1221,20 @@ func TestValidateBlobs(t *testing.T) {
 	none, _ := parseServeConfig([]byte("listen: :443\n"))
 	if err := none.validateBlobs(); err != nil {
 		t.Fatalf("absent blobs must validate: %v", err)
+	}
+}
+
+// With both credentials bad, the error names the access key every time: they
+// are checked in a fixed order, not a map's.
+func TestValidateBlobsCredOrder(t *testing.T) {
+	c, err := parseServeConfig([]byte("credentials:\n  bk:\nblobs:\n  endpoint: https://s3.example.com\n  bucket: jam\n  access-key-cred: nope\n  secret-key-cred: nada\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 50 {
+		if err := c.validateBlobs(); err == nil || !strings.Contains(err.Error(), "access-key-cred") {
+			t.Fatalf("err = %v, want the access key named", err)
+		}
 	}
 }
 

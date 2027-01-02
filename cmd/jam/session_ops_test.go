@@ -115,8 +115,8 @@ func (s *stubLines) SetMission(id, mission string) error {
 	return s.err
 }
 
-func (s *stubLines) SetFocus(id, focus string) error {
-	s.calls = append(s.calls, "focus:"+id+"="+focus)
+func (s *stubLines) ClearFocus(id string) error {
+	s.calls = append(s.calls, "focus:"+id+"=")
 	return s.err
 }
 

@@ -73,7 +73,7 @@ func projectDetailOf(ctx context.Context, store jam.Store, img jam.ImageResolver
 		return ProjectDetail{}, false
 	}
 	out := ProjectDetail{Name: name, InUseBy: d.InUseBy, Renamable: name != "default",
-		ChatServices: []string{""}, Members: []MemberRow{}, Rooms: []RoomRow{},
+		Members: []MemberRow{}, Rooms: []RoomRow{},
 		Roles: len(d.Roles), Agents: d.Agents, LiveAgents: d.LiveCoves, Escalation: []ChainRow{}, DefaultChain: chainRowOf(d.DefaultChain),
 		Context: contextPanelOf(d.Context), LogConfigured: d.LogConfigured, Squawks: squawkRowsOf(d.Squawks),
 		AcceptSessionsFrom: []string{}, OtherProjects: []string{}, Writers: []string{}, Approvers: []string{},
@@ -94,7 +94,7 @@ func projectDetailOf(ctx context.Context, store jam.Store, img jam.ImageResolver
 	}
 	slices.Sort(out.RoleNames)
 	for _, m := range d.Members {
-		out.Members = append(out.Members, MemberRow{UserID: string(m.UserID), Name: m.Name, Handle: m.Handle, Delivery: []DeliveryRow{}})
+		out.Members = append(out.Members, MemberRow{UserID: string(m.UserID), Name: m.Name, Handle: m.Handle})
 	}
 	for _, r := range d.Rooms {
 		out.Rooms = append(out.Rooms, RoomRow{Name: r.Name})

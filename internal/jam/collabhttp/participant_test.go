@@ -180,6 +180,7 @@ func TestAppTokenBearer(t *testing.T) {
 	member, operator := mint(""), mint("op-1")
 	clock := now
 	pr := collabhttp.AppTokenBearer(st, func() time.Time { return clock }, nil)
+	var expires time.Time
 	call := func(hdr string) (string, string, error) {
 		req := httptest.NewRequest("GET", "/me/studios/x/ssh", nil)
 		if hdr != "" {
@@ -189,13 +190,16 @@ func TestAppTokenBearer(t *testing.T) {
 		if err == nil && (p.UserID != alice.ID || who != "alice") {
 			t.Errorf("%q: principal %+v %q", hdr, p, who)
 		}
+		expires = p.Expires
 		return p.Operator, who, err
 	}
-	if op, _, err := call("Bearer " + member); err != nil || op != "" {
-		t.Fatalf("member: op=%q err=%v", op, err)
+	if op, _, err := call("Bearer " + member); err != nil || op != "" || !expires.IsZero() {
+		t.Fatalf("member: op=%q expires=%v err=%v", op, expires, err)
 	}
-	if op, _, err := call("Bearer " + operator); err != nil || op != "op-1" {
-		t.Fatalf("operator: op=%q err=%v", op, err)
+	// An operator token's expiry rides on the principal, so the sweep closes
+	// what it opens then.
+	if op, _, err := call("Bearer " + operator); err != nil || op != "op-1" || !expires.Equal(now.Add(jam.AppTokenTTL)) {
+		t.Fatalf("operator: op=%q expires=%v err=%v", op, expires, err)
 	}
 	if _, _, err := call(""); !errors.Is(err, collabhttp.ErrNoCredentials) {
 		t.Fatalf("missing: %v", err)

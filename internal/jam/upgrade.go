@@ -380,7 +380,7 @@ func (s *Supervisor) AdvanceUpgrades(ctx context.Context) {
 //     await) an off-pass PrepareImage and stay "preparing". Nothing is torn
 //     down and the session's backoff is untouched.
 //  2. Re-check right before teardown: the studio (if any) must be this
-//     session's and idle (UpgradeBusy) unless forced; a busy one stays
+//     session's and idle (upgradeBusy) unless forced; a busy one stays
 //     "waiting-for-idle".
 //  3. Restart: a plain Teardown (state kept); a failure stays
 //     "teardown-failed" and the next pass retries. Then drop the upgrade and
@@ -420,7 +420,7 @@ func (s *Supervisor) advanceUpgrade(ctx context.Context, id string, u pendingUpg
 			s.setUpgrade(id, UpgradeError, "actor id held by another cove")
 			return
 		}
-		if busy := UpgradeBusy(inst); busy != "" && !u.force {
+		if busy := s.upgradeBusy(inst); busy != "" && !u.force {
 			s.setUpgrade(id, UpgradeWaitingIdle, busy)
 			return
 		}
@@ -436,6 +436,19 @@ func (s *Supervisor) advanceUpgrade(ctx context.Context, id string, u pendingUpg
 		return
 	}
 	s.logInfo("session upgraded", "id", id, "image", cur.Key())
+}
+
+// upgradeBusy is UpgradeBusy, and a live studio with open tunnels: an SSH or
+// preview connection is a person working in it, whom a teardown would cut
+// off. It names the count, "N open connection(s)".
+func (s *Supervisor) upgradeBusy(inst Instance) string {
+	if busy := UpgradeBusy(inst); busy != "" || inst.Phase != PhaseLive || s.tunnels == nil {
+		return busy
+	}
+	if n := s.tunnels.Live(inst.ActorID); n > 0 {
+		return fmt.Sprintf("%d open connection(s)", n)
+	}
+	return ""
 }
 
 // imageReady reports whether the image a raise of project/role would run now
@@ -474,7 +487,7 @@ func (s *Supervisor) imageReady(ctx context.Context, id string, u pendingUpgrade
 //     "waiting-for-manager", so a restart never lands it on a manager
 //     without its volumes.
 //  3. Prepare on that manager, as advanceUpgrade does.
-//  4. Wait until it is idle (UpgradeBusy) unless forced.
+//  4. Wait until it is idle (upgradeBusy) unless forced.
 //  5. Restart through recovery (restartInPlace): its studio is torn down and
 //     the reconcile loop re-raises it under the same id on the same manager,
 //     keeping its instance, volumes, ticket and record. The restart checks
@@ -504,7 +517,7 @@ func (s *Supervisor) advanceSessionUpgrade(ctx context.Context, id string, u pen
 	if !ok {
 		return
 	}
-	if busy := UpgradeBusy(inst); busy != "" && !u.force {
+	if busy := s.upgradeBusy(inst); busy != "" && !u.force {
 		s.setUpgrade(id, UpgradeWaitingIdle, busy)
 		return
 	}

@@ -83,6 +83,8 @@ func appPath(old string) string {
 		path = "health/intercom"
 	case (s[0] == "health" || s[0] == "search") && len(s) == 1:
 		path = s[0]
+	case s[0] == "health" && len(s) == 2 && s[1] == "intercom": // already the app's Channel log
+		path = "health/intercom"
 	default:
 		return ""
 	}

@@ -159,6 +159,33 @@ func TestCheckDemandedCredentialsAcrossStores(t *testing.T) {
 	}
 }
 
+// A credentials file that doesn't exist is named as not found when a
+// demanded credential is missing, by its absolute path; a file that exists but
+// lacks the name keeps the no-store-has-them error; and a missing file with
+// nothing demanded still lets serve start.
+func TestCheckDemandedCredentialsMissingFile(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	abs := filepath.Join(dir, "absent.yml")
+	for _, path := range []string{abs, "absent.yml"} {
+		err := openAndCheckCredentials(t, serveConfig{CredentialsFile: path, Credentials: map[string]credSpec{"gh-pat": {}}})
+		if err == nil || err.Error() != "credentials file not found: "+abs {
+			t.Fatalf("path %q: err = %v, want credentials file not found: %s", path, err, abs)
+		}
+	}
+
+	present := writeCredFile(t, "credentials:\n  other: { value: sekret }\n")
+	err := openAndCheckCredentials(t, serveConfig{CredentialsFile: present, Credentials: map[string]credSpec{"gh-pat": {}}})
+	if err == nil || !strings.Contains(err.Error(), "no secret store has them") || !strings.Contains(err.Error(), "gh-pat") ||
+		strings.Contains(err.Error(), "not found") || strings.Contains(err.Error(), "sekret") {
+		t.Fatalf("err = %v, want the no-store-has-them error", err)
+	}
+
+	if err := openAndCheckCredentials(t, serveConfig{CredentialsFile: abs}); err != nil {
+		t.Fatalf("nothing demanded: err = %v, want none", err)
+	}
+}
+
 // A file that doesn't load at startup fails serve. Without secret-stores, the
 // error names the credentials file, not the store serve makes of it.
 func TestOpenSecretStoresFailsOnABadFile(t *testing.T) {
@@ -196,7 +223,7 @@ func TestConfigPlanAsksSecretStores(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := jam.ConfigEnv{CredExists: cfg.credSupplied(storeHas(chain, slog.Default())), CredLookup: cfg.credLookup(storeLookup(chain, slog.Default()))}
+	env := jam.ConfigEnv{CredExists: cfg.credSupplied(storeHas(chain, slog.Default(), false)), CredLookup: cfg.credLookup(storeLookup(chain, slog.Default()))}
 	plan := func(files map[string]string) jam.ConfigPlan {
 		t.Helper()
 		dir := t.TempDir()
@@ -311,8 +338,28 @@ func TestConfigPlanProbesGCPStore(t *testing.T) {
 	if len(ps.lookups) != 0 || !slices.Equal(ps.probes, []string{"found", "gone", "broken"}) {
 		t.Fatalf("lookups %v, probes %v; want only probes", ps.lookups, ps.probes)
 	}
-	storeHas(chain, slog.Default())("found")
+	storeHas(chain, slog.Default(), false)("found")
 	if !slices.Equal(ps.lookups, []string{"found"}) {
 		t.Fatalf("lookups %v; want storeHas to look up", ps.lookups)
+	}
+}
+
+// A config branch's edits check their credentials with storeHas probing: a
+// name only a gcp store has is found by its probe and never looked up, so the
+// store holds no value for it; a store that can't probe is still asked.
+func TestBranchEditCredCheckProbesGCPStore(t *testing.T) {
+	ps := &probeStore{has: map[string]bool{"gcp-only": true}}
+	cfg := serveConfig{CredentialsFile: writeCredFile(t, "credentials:\n  gh-pat: { value: sekret-gh }\n")}
+	file, err := openSecretStores(cfg, &runner.Fake{}, jam.NewStoreHealth(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	chain := jam.WatchStores(append(file, ps), jam.NewStoreHealth(nil))
+	exists := cfg.credSupplied(storeHas(chain, slog.Default(), true))
+	if !exists("gcp-only") || !exists("gh-pat") || exists("gone") || exists("broken") {
+		t.Fatal("want gcp-only and gh-pat found, gone and broken not")
+	}
+	if len(ps.lookups) != 0 || !slices.Equal(ps.probes, []string{"gcp-only", "gone", "broken"}) {
+		t.Fatalf("lookups %v, probes %v; want only probes", ps.lookups, ps.probes)
 	}
 }

@@ -41,7 +41,7 @@ func TestProjectsAPI(t *testing.T) {
 	if rec := apiDo(t, h, "GET", "/app/admin/api/projects/acme", nil, &d); rec.Code != 200 || d.Name != "acme" || !d.Renamable || d.Context.Scope != "project" {
 		t.Fatalf("get = %d %+v", rec.Code, d)
 	}
-	if d.Members == nil || d.Rooms == nil || d.Escalation == nil || d.Squawks == nil || d.ChatServices == nil {
+	if d.Members == nil || d.Rooms == nil || d.Escalation == nil || d.Squawks == nil {
 		t.Errorf("nil lists: %+v", d)
 	}
 	if rec := apiDo(t, h, "POST", "/app/admin/api/projects/acme/rename", map[string]string{"name": "acme2"}, &c); rec.Code != 200 || c.Path != "config/projects/acme2" {
@@ -140,7 +140,7 @@ func TestProjectMembersAPI(t *testing.T) {
 	alice, _ := e.Store().LookupName(ident.User, "alice") // the branch's id
 	var d adminui.ProjectDetail
 	apiDo(t, h, "POST", "/app/admin/api/projects/acme/members", map[string]any{"user": "alice", "delivery": "", "add": true}, &d)
-	if len(d.Members) != 1 || d.Members[0].UserID != string(alice) || d.Members[0].DeliverySpec != "" {
+	if len(d.Members) != 1 || d.Members[0].UserID != string(alice) {
 		t.Fatalf("members = %+v", d.Members)
 	}
 	apiDo(t, h, "POST", "/app/admin/api/projects/acme/members", map[string]any{"user": string(alice), "delivery": ""}, &d)
@@ -460,4 +460,30 @@ func TestProjectWorkAPI(t *testing.T) {
 	mustCreateProject(t, store, "acme")
 	rec = apiDo(t, live, "PUT", path, adminui.ProjectWorkSave{KeyPrefix: "COV"}, nil)
 	wantNoRepo(t, rec.Code, rec.Body.Bytes())
+}
+
+// On a branch, a key prefix is checked against the units the live Jam
+// holds for the project, keyed by the live project's id (the branch's
+// scratch store gives the project an id of its own): a project with units
+// a tracker backs is refused the prefix, as on main.
+func TestProjectWorkAPIBranchUnits(t *testing.T) {
+	seed := newStore(t)
+	mustCreateProject(t, seed, "acme")
+	units := jam.NewMemUnitStore(nil, nil)
+	e := editOn(t, editSetup{seed: seed, opts: []adminui.Option{adminui.WithUnits(units)}})
+	mustCreateProject(t, e.Live, "acme")
+	acme, _ := e.Live.GetProject("acme")
+	if b, _ := e.Store().GetProject("acme"); b.ID == acme.ID {
+		t.Fatalf("the branch's project has the live id %s; the test needs them apart", b.ID)
+	}
+	if _, err := units.CreateRef(t.Context(), acme.ID, &jam.UnitRef{Connection: "linear", Key: "ACM-1", Issue: "uuid-1"}, false); err != nil {
+		t.Fatal(err)
+	}
+	rec := apiDo(t, e.H, "PUT", "/app/admin/api/projects/acme/work", adminui.ProjectWorkSave{KeyPrefix: "ACM"}, nil)
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "project acme still has 1 units a tracker backs") {
+		t.Errorf("put = %d %s; want the cutover refusal", rec.Code, rec.Body)
+	}
+	if p, _ := e.Store().GetProject("acme"); p.Work.KeyPrefix != "" {
+		t.Errorf("stored = %+v; want no prefix", p.Work)
+	}
 }

@@ -14,15 +14,15 @@ func runWrites(t *testing.T, newStore func(t *testing.T) books.Store) {
 	ctx := context.Background()
 	const prj = "prj_a"
 
-	// imported is a store holding fixture("c1").
-	imported := func(t *testing.T) books.Store {
+	// replaced is a store holding fixture("c1").
+	replaced := func(t *testing.T) books.Store {
 		s := newStore(t)
 		replace(t, s, prj, fixture("c1"), true)
 		return s
 	}
 
-	t.Run("an import's requests are approved at version 1", func(t *testing.T) {
-		s := imported(t)
+	t.Run("a Replace's requests are approved at version 1", func(t *testing.T) {
+		s := replaced(t)
 		rs, err := s.Requests(ctx, prj)
 		if err != nil {
 			t.Fatal(err)
@@ -33,25 +33,25 @@ func runWrites(t *testing.T, newStore func(t *testing.T) books.Store) {
 			}
 		}
 		if revs := revisions(t, s, prj, "help", "start.md"); revs[0].Request != "" {
-			t.Errorf("an import's revision has request %q; want none", revs[0].Request)
+			t.Errorf("a Replace's revision has request %q; want none", revs[0].Request)
 		}
 	})
 
-	t.Run("an imported request is the spec of no unit", func(t *testing.T) {
-		s := imported(t)
-		notFound(t, "Spec of an imported request's unit", func() error { _, err := s.Spec(ctx, prj, "wrk_1"); return err })
+	t.Run("a replaced request is the spec of no unit", func(t *testing.T) {
+		s := replaced(t)
+		notFound(t, "Spec of a replaced request's unit", func() error { _, err := s.Spec(ctx, prj, "wrk_1"); return err })
 		notFound(t, "Spec of no unit", func() error { _, err := s.Spec(ctx, prj, ""); return err })
 	})
 
 	t.Run("the map's version and YAML", func(t *testing.T) {
-		s := imported(t)
+		s := replaced(t)
 		m := mustMap(t, s)
 		if m.Version != 1 || string(m.YAML) != MapYAML {
 			t.Errorf("Map = version %d, YAML %q; want 1 and the fixture's", m.Version, m.YAML)
 		}
 		replace(t, s, prj, fixture("c2"), false)
 		if m := mustMap(t, s); m.Version != 1 {
-			t.Errorf("Map's version after the same import = %d; want 1", m.Version)
+			t.Errorf("Map's version after the same Replace = %d; want 1", m.Version)
 		}
 		set := fixture("c3")
 		set.MapYAML = []byte("# a comment\n" + MapYAML)
@@ -93,7 +93,7 @@ func runWrites(t *testing.T, newStore func(t *testing.T) books.Store) {
 		}
 	})
 
-	t.Run("writes need an import", func(t *testing.T) {
+	t.Run("writes need a Replace", func(t *testing.T) {
 		s := newStore(t)
 		notFound(t, "SetMap", func() error { _, err := s.SetMap(ctx, prj, []byte("title: x\ndistricts: []\n"), 0); return err })
 		notFound(t, "MapVersion", func() error { _, err := s.MapVersion(ctx, prj); return err })

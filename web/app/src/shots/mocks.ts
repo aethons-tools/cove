@@ -1,5 +1,5 @@
 // The mock API that `just manual-shot` serves the app on
-// (vite.shot.config.ts, build/mockApi.ts; metafore/books/architecture/manual.md): each key is
+// (vite.shot.config.ts, build/mockApi.ts; the architecture book's manual.md): each key is
 // "METHOD /path" (with its query, or without to match any), each value the
 // JSON answer, built from the tests' fixtures, or a function of the request's
 // body that returns it (build/mockApi.ts' Handler). A request with no entry
@@ -14,6 +14,7 @@ import { agents as projectAgents, role } from "../admin/roles/fixtures";
 import { emptyContext } from "../admin/projects/fixtures";
 import type { AppTokensResponse, AskCard, Bootstrap, ChannelRow, LookupResponse, RailResponse, Conversation, MessageRow, ScopeRequest, ScopeResponse, SessionActivity, SessionHead, SessionPane, ThinkingEvent, WorkTree, WorkTreeRow, WorkUnit } from "../api/types";
 import type { EventStream } from "../../build/mockApi";
+import type { TimelineSpan, TimelineView } from "../session/timeline/model";
 import { card } from "../test/card";
 import { draftPage, draftView, kit, kitView } from "../admin/kits/fixtures";
 import type { KitsResponse } from "../admin/api/types";
@@ -163,9 +164,9 @@ const coder01: AgentDetail = {
   hasActor: true, grants: [{ project: "acme", role: "coder", destinations: ["anthropic", "github"] }], tokenExpiry: "Nov 13 08:30",
   raised: "Nov 12 08:30", lastSeen: "Nov 12 10:42:07", lease: "jam-1", backend: "docker", location: "default", waitingSince: "", waitSeq: 0,
   escalationTier: 0, tierPingedAt: "", escalationCategory: "", nags: 0, lastNagAt: "", commitSeq: 18, egressId: "kit:9f3a1c", egressKnown: true, egressFailures: 0,
-  access: { enabled: true, requester: { id: "usr_1", name: "alice" }, membersPreview: "members", membersSsh: "none", roleProject: "acme", roleName: "coder",
+  access: { enabled: true, sshOn: true, requester: { id: "usr_1", name: "alice" }, membersPreview: "members", membersSsh: "none", roleProject: "acme", roleName: "coder",
     shares: [{ userId: "usr_2", user: "carol", rights: ["ssh"], expiresAt: "2026-11-12 18:00 UTC", expired: false, grantedBy: "op:alice" }],
-    live: [{ name: "alice", right: "preview", since: "10:12" }], previewsOn: true,
+    live: [{ name: "alice", right: "preview", since: "10:12", count: 2 }], previewsOn: true,
     previews: [{ name: "web", port: 5173, url: "https://web-ses-01jc3d9q7r.preview.jam.example.com/" }] },
   sessionsEnabled: true, streams: [{ streamId: "3c7e1a90b2d44f6e", started: "Nov 12 08:31", lastEvent: "Nov 12 10:42:07", events: 412 }],
   squawksConfigured: true, squawksMore: false, canEdit: true, setupEnabled: true,
@@ -446,6 +447,54 @@ const helperEvents: ThinkingEvent[] = [
   ev(209, "10:12:23", { kind: "tool_result", tool: "Edit", toolUseId: "t3", text: "ok", detail: "The file notes/1.14.md has been updated." }),
   ev(210, "10:12:25", { kind: "tool_call", tool: "Bash", toolUseId: "t4", text: "npm run build --prefix notes", detail: "npm run build --prefix notes" }),
 ];
+// helper's timeline (the Timeline tab): the hour to 10:13, three turns with
+// their tool calls, a background build, a subagent, and the marks.
+const tlAt = (hms: string) => `2026-11-10T${hms}Z`;
+const tlSpan = (lane: string, start: string, end: string | null, over: Partial<TimelineSpan> = {}): TimelineSpan =>
+  ({ lane, start: tlAt(start), end: end && tlAt(end), stream, seq: 0, ...over });
+const helperTimeline: TimelineView = {
+  since: tlAt("09:13:00"), until: tlAt("10:13:00"), truncated: false,
+  lanes: [
+    { id: "status", kind: "status", label: "Status", parent: "" },
+    { id: "model", kind: "model", label: "Model", parent: "" },
+    { id: "tool:Bash", kind: "tool", label: "Bash", parent: "" },
+    { id: "tool:Read", kind: "tool", label: "Read", parent: "" },
+    { id: "tool:Edit", kind: "tool", label: "Edit", parent: "" },
+    { id: "bg:b1", kind: "background", label: "npm run watch --prefix notes", parent: "" },
+    { id: "agent:a1", kind: "subagent", label: "Check the changelog for breaking changes", parent: "" },
+    { id: "agent:a1/model", kind: "model", label: "Model", parent: "agent:a1" },
+    { id: "agent:a1/tool:Grep", kind: "tool", label: "Grep", parent: "agent:a1" },
+  ],
+  spans: [
+    tlSpan("status", "09:13:00", "09:21:40", { state: "idle" }),
+    tlSpan("status", "09:21:40", "09:22:05", { state: "starting" }),
+    tlSpan("status", "09:22:05", "09:34:10", { state: "working" }),
+    tlSpan("status", "09:34:10", "09:41:00", { state: "idle-subagent" }),
+    tlSpan("status", "09:41:00", "09:52:30", { state: "idle" }),
+    tlSpan("status", "09:52:30", "09:53:50", { state: "compacting" }),
+    tlSpan("status", "09:53:50", "10:12:04", { state: "idle" }),
+    tlSpan("status", "10:12:04", null, { state: "working" }),
+    tlSpan("model", "09:22:05", "09:23:30"), tlSpan("model", "09:25:00", "09:27:10"), tlSpan("model", "09:30:00", "09:33:40"),
+    tlSpan("model", "10:12:04", "10:12:09"), tlSpan("model", "10:12:11", "10:12:14"), tlSpan("model", "10:12:23", "10:12:25"),
+    tlSpan("tool:Bash", "09:23:30", "09:25:00", { label: "git log --oneline v1.13..main" }),
+    tlSpan("tool:Bash", "09:27:10", "09:27:40", { label: "npm test --prefix notes", error: true }),
+    tlSpan("tool:Bash", "10:12:09", "10:12:11", { label: "gh pr view 61 --json body -q .body" }),
+    tlSpan("tool:Bash", "10:12:25", null, { label: "npm run build --prefix notes" }),
+    tlSpan("tool:Read", "09:27:40", "09:30:00", { label: "CHANGELOG.md" }),
+    tlSpan("tool:Read", "10:12:14", "10:12:14", { label: "docs/upgrade.md" }),
+    tlSpan("tool:Edit", "09:33:40", "09:34:10", { label: "notes/1.14.md" }),
+    tlSpan("tool:Edit", "10:12:22", "10:12:23", { label: "notes/1.14.md" }),
+    tlSpan("bg:b1", "09:24:00", "09:58:00"),
+    tlSpan("agent:a1", "09:30:10", "09:41:00", { label: "Check the changelog for breaking changes" }),
+    tlSpan("agent:a1/model", "09:30:10", "09:33:00"), tlSpan("agent:a1/model", "09:35:00", "09:40:30"),
+    tlSpan("agent:a1/tool:Grep", "09:33:00", "09:35:00", { label: "BREAKING in CHANGELOG.md" }),
+  ],
+  marks: [
+    { at: tlAt("09:21:40"), kind: "wake", label: "squawk" },
+    { at: tlAt("09:52:30"), kind: "command", label: "Compact — pressed by alice" },
+    { at: tlAt("10:12:04"), kind: "wake", label: "squawk, alarm" },
+  ],
+};
 // helper's activity: alice's messages and its answers, in her dm with it
 // and in the ops room, with each turn's thinking folded between.
 const inHome = { id: "chn_helper", kind: "dm", label: "helper" };
@@ -477,14 +526,14 @@ const helperThinking: EventStream = { eventStream: [
 // ROOT/concepts/escalation, ROOT/configuration/projects and
 // ROOT/configuration/users): acme with three members, two rooms, a default
 // escalation chain and an infra chain that names someone who isn't a member.
-const member = (userId: string, name: string, handle: string): MemberRow => ({ userId, name, handle, delivery: [], deliverySpec: "" });
+const member = (userId: string, name: string, handle: string): MemberRow => ({ userId, name, handle });
 const acmeMembers = [member("usr_1", "alice", "alice"), member("usr_2", "bob", "bob"), member("usr_3", "carol", "carol")];
 const chainRow = (category: string, tiers: [string[], string][], unknown: string[] = []): ChainRow => ({ category,
   tiers: tiers.map(([targets, timeout]) => ({ targets: targets.map((text) => ({ text, unknown: unknown.includes(text) })), timeout })),
   spec: tiers.map(([targets, timeout]) => targets.join(",") + "@" + timeout).join("\n") });
 const acmeDefaultChain = chainRow("", [[["user:alice", "user:bob"], "15m"], [["user:carol"], "1h"]]);
 const acmeChains = [acmeDefaultChain, chainRow("infra", [[["user:carol", "user:sre"], "10m"]], ["user:sre"])];
-const room = (name: string): RoomRow => ({ name, connection: "", kind: "", ref: "", postOnly: false });
+const room = (name: string): RoomRow => ({ name, kind: "" });
 const acmeProject = project({ context: filledContext, members: acmeMembers, roles: 2, agents: 5, liveAgents: 3,
   rooms: [room("eng"), room("ops")],
   escalation: acmeChains, defaultChain: acmeDefaultChain, inUseBy: "3 member(s)", acceptSessionsFrom: ["executive"], writers: ["editor"] });
@@ -677,6 +726,7 @@ const health: Health = {
       fix: "check the credentials file has anthropic-key, then restart jam serve" },
     { key: "manager.disk:mac-mini", severity: "warning", summary: diskFull, age: "3h", lasted: "",
       detail: "reclaimable: images 18.0GiB, build cache 6.5GiB, volumes 0B",
+      silence: { by: "Dana Okafor", until: "Nov 12 14:44", left: "4h", comment: "Silenced for 4h from Jam's Health tab" },
       fix: "free disk in the manager's VM (jam-colima cleans up automatically above its high mark), or grow the VM disk (colima stop; colima start --disk <GiB>)" },
   ],
   resolved: [
@@ -684,6 +734,8 @@ const health: Health = {
     { key: "pool.account.refresh:solo", severity: "warning", summary: "pool account solo cannot refresh its token", fix: "", detail: "", age: "3d", lasted: "2h" },
   ],
   silences: "https://alerts.acme.example/#/silences",
+  canSilence: true,
+  silenceNote: "",
 };
 const hit = (title: string, sub: string, path: string) => ({ title, sub, path, exact: false });
 const searchReview: SearchResult = { q: "review", tooShort: false, total: 6, jump: "", groups: [
@@ -699,7 +751,7 @@ const searchReview: SearchResult = { q: "review", tooShort: false, total: 6, jum
 const channelLog: ChannelLog = { configured: true, legacy: false, filtered: false, badDate: false, rows: acmeSquawks };
 
 // The status view on Jam's own map, a ticket or more of every status
-// (architecture/usage/jam/status-page.md's screenshot). On a wide screen
+// (the architecture book's status-page.md, its screenshot). On a wide screen
 // each of the stage's parts is its own .status-view, so shoot the stage:
 // `just manual-shot user/p/acme/status --out /tmp/s.png --width 1800
 // --height 900 --scale 1 --selector .jam-stage-box`.
@@ -789,6 +841,7 @@ export const mocks: Record<string, unknown> = {
   "GET /app/user/api/sessions/ses_helper/pane/thinking": helperPane("thinking", {
     streams: [{ id: stream, firstAt: "2026-11-10T09:00:00Z", events: 210 }, { id: "9e03d6b1c4a27f50", firstAt: "2026-11-09T15:40:00Z", events: 96 }] }),
   "GET /app/user/session/ses_helper/thinking/events": helperThinking,
+  "GET /app/user/api/sessions/ses_helper/timeline": helperTimeline,
   "GET /app/user/api/sessions/ses_helper/pane/previews": helperPane("previews", { previews: [
     { name: "notes", url: "https://notes--helper.jam-previews.example/", port: 4000, frame: true },
     { name: "api", url: "https://api--helper.jam-previews.example/", port: 8080, frame: true },

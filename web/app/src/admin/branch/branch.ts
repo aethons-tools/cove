@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-// The config branch the admin console edits (metafore/books/architecture/usage/jam/config-branches.md):
+// The config branch the admin console edits (the architecture book's config-branches.md):
 // "" = the followed branch, read-only. Per tab (sessionStorage: it survives
 // a reload, and another tab's switch never changes where this one saves),
 // and sent on every admin API request (the server serves only config paths

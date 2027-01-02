@@ -3,6 +3,7 @@ package standing
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -34,6 +35,9 @@ type fakeWorld struct {
 	sessions map[string]string
 	// renamed maps a renamed project's name to the name its id was made from.
 	renamed map[string]string
+	// managerDown makes every PurgeState error as fleet.Router does with an
+	// unrelated manager down, after purging the state it can reach.
+	managerDown bool
 }
 
 // LookupName gives every project a fake id: "prj-<name>" (the name it had
@@ -169,6 +173,9 @@ func (w *fakeWorld) PurgeState(_ context.Context, id string) error {
 	}
 	delete(w.state, id)
 	w.purged = append(w.purged, id)
+	if w.managerDown {
+		return fmt.Errorf("%w: other", jam.ErrManagerUnavailable)
+	}
 	return nil
 }
 
@@ -413,6 +420,22 @@ func TestSweep_PurgesUndeclaredState(t *testing.T) {
 	}
 }
 
+// A purge that reaches the state's owner but errors because an unrelated
+// manager is down still forgets the record once no available manager lists
+// the id: the next pass no longer sees it, so it would leak (COV-1316).
+func TestSweep_ForgetsRecordWithUnrelatedManagerDown(t *testing.T) {
+	r, w, _, _ := kit()
+	ctx := context.Background()
+	w.state["ses_gone"] = true
+	w.state["ses_stuck"] = true
+	w.failPurge["ses_stuck"] = true
+	w.managerDown = true
+	r.Tick(ctx)
+	if !slices.Equal(w.purged, []string{"ses_gone"}) || !slices.Equal(w.forgot, []string{"ses_gone"}) {
+		t.Fatalf("purged=%v forgot=%v; want ses_gone's state purged and record forgotten, ses_stuck's kept", w.purged, w.forgot)
+	}
+}
+
 // Every session keeps state now (uniform sessions): the sweep never purges
 // the state of a session that still has an instance — a live or recovering
 // ticket session — only once it is gone.
@@ -512,6 +535,50 @@ func TestTick_RaiseFailureReleasesAndBacksOff(t *testing.T) {
 	r.Tick(ctx)
 	if len(w.raised) != raises+1 {
 		t.Fatal("backoff not reset after the name had a live cove")
+	}
+}
+
+// Each failed raise counts in the session's start streak, which a raise
+// ends; a backed-off pass (no raise attempted) doesn't count.
+func TestTick_RecordsStartFailures(t *testing.T) {
+	r, w, _, advance := kit()
+	starts := jam.NewFailStreaks()
+	r.SetStartFailures(starts)
+	w.declare("acme", "reviewer", bot)
+	w.failRaise[botID] = true
+	ctx := context.Background()
+	r.Tick(ctx)
+	r.Tick(ctx) // backing off: no attempt
+	if n := starts.Count(botID); n != 1 {
+		t.Fatalf("after one failed raise: streak %d, want 1", n)
+	}
+	advance(30 * time.Second)
+	r.Tick(ctx)
+	if n := starts.Count(botID); n != 2 {
+		t.Fatalf("after two failed raises: streak %d, want 2", n)
+	}
+	w.failRaise[botID] = false
+	advance(time.Minute)
+	r.Tick(ctx)
+	if n := starts.Count(botID); n != 0 {
+		t.Fatalf("after a raise: streak %d, want 0", n)
+	}
+
+	// A pass that finds the session live ends a streak, as does the
+	// teardown of a dismissed session.
+	starts.Fail(botID)
+	r.Tick(ctx)
+	if n := starts.Count(botID); n != 0 {
+		t.Fatalf("after a pass that found it live: streak %d, want 0", n)
+	}
+	starts.Fail(botID)
+	w.declare("acme", "reviewer")
+	r.Tick(ctx)
+	if _, ok := w.insts[botID]; ok {
+		t.Fatal("dismissed session not torn down")
+	}
+	if n := starts.Count(botID); n != 0 {
+		t.Fatalf("after the dismissed session's teardown: streak %d, want 0", n)
 	}
 }
 

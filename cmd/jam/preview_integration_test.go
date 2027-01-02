@@ -185,7 +185,7 @@ func TestStudioPreviewEndToEnd(t *testing.T) {
 	})
 	h := collabhttp.Preview(collabhttp.Deps{
 		Store: store, Tunnels: tunnels, Log: quiet, Live: live,
-		Resume: sup.Resume, Connected: asrv.Connected,
+		Resume: sup.ResumeForCollab, Connected: asrv.Connected,
 		Exposures: sup.Exposures,
 		PreviewURL: func(actorID, name string) (string, error) {
 			host, err := preview.Host(domain, name, actorID)

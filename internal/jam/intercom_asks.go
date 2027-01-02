@@ -104,25 +104,45 @@ func (ic *Intercom) resolveOf(ch Channel, refs []string) ([]ident.ID, error) {
 	return out, nil
 }
 
-// AmendAsk rewords p's open ask (empty question/options keep theirs).
-func (ic *Intercom) AmendAsk(p Poster, askID, question string, options []intercom.AskOption) (intercom.Ask, error) {
-	return ic.askerEvent(p, intercom.AskEvent{Event: intercom.AskEventAmend, AskID: askID, Question: question, Options: options})
+// AmendAsk rewords p's open ask (empty question/options keep theirs). A new
+// question is linked as Ask's is, and its links part records its links.
+func (ic *Intercom) AmendAsk(ctx context.Context, p Poster, askID, question string, options []intercom.AskOption) (intercom.Ask, error) {
+	a, err := ic.askerAsk(p, askID)
+	if err != nil {
+		return intercom.Ask{}, err
+	}
+	ev := intercom.AskEvent{Event: intercom.AskEventAmend, AskID: askID, Question: question, Options: options}
+	linkedEv := ev
+	var linked []intercom.Part
+	if question != "" {
+		linkedEv.Question, linked = ic.linkOutbound(ctx, p.ID, intercom.ContentMarkdown, question)
+	}
+	got, err := ic.postAskEvent(a, p.ID, linkedEv, "", linked...)
+	if errors.Is(err, intercom.ErrInvalid) && linked != nil {
+		got, err = ic.postAskEvent(a, p.ID, ev, "")
+	}
+	return got, err
 }
 
 // WithdrawAsk closes p's open ask unanswered.
 func (ic *Intercom) WithdrawAsk(p Poster, askID, reason string) (intercom.Ask, error) {
-	return ic.askerEvent(p, intercom.AskEvent{Event: intercom.AskEventWithdraw, AskID: askID, Reason: reason})
+	a, err := ic.askerAsk(p, askID)
+	if err != nil {
+		return intercom.Ask{}, err
+	}
+	return ic.postAskEvent(a, p.ID, intercom.AskEvent{Event: intercom.AskEventWithdraw, AskID: askID, Reason: reason}, "")
 }
 
-func (ic *Intercom) askerEvent(p Poster, ev intercom.AskEvent) (intercom.Ask, error) {
-	a, ok := ic.lg.GetAsk(ev.AskID)
+// askerAsk is ask askID, which p must have asked.
+func (ic *Intercom) askerAsk(p Poster, askID string) (intercom.Ask, error) {
+	a, ok := ic.lg.GetAsk(askID)
 	if !ok {
-		return intercom.Ask{}, fmt.Errorf("%w: %q", intercom.ErrAskNotFound, ev.AskID)
+		return intercom.Ask{}, fmt.Errorf("%w: %q", intercom.ErrAskNotFound, askID)
 	}
 	if a.Asker != p.ID {
 		return intercom.Ask{}, fmt.Errorf("%w: not your ask", intercom.ErrAskForbidden)
 	}
-	return ic.postAskEvent(a, p.ID, ev, "")
+	return a, nil
 }
 
 // AnswerAsk records person user's answer to the ask's version: they must be a
@@ -141,13 +161,14 @@ func (ic *Intercom) AnswerAsk(user ident.ID, askID string, version int, choice, 
 	return ic.postAskEvent(a, user, ev, ic.label(user))
 }
 
-// postAskEvent appends ev on ask a, from from, to its channel's members.
-func (ic *Intercom) postAskEvent(a intercom.Ask, from ident.ID, ev intercom.AskEvent, byLabel string) (intercom.Ask, error) {
+// postAskEvent appends ev on ask a, from from, to its channel's members,
+// with parts after its ask part.
+func (ic *Intercom) postAskEvent(a intercom.Ask, from ident.ID, ev intercom.AskEvent, byLabel string, parts ...intercom.Part) (intercom.Ask, error) {
 	ch, ok := ic.store.GetChannel(a.Channel)
 	if !ok {
 		return intercom.Ask{}, fmt.Errorf("%w: %q", intercom.ErrAskNotFound, a.ID)
 	}
-	m := intercom.Squawk{From: from, Body: intercom.AskBody(ev, a, byLabel), ContentType: intercom.ContentPlain, Parts: []intercom.Part{intercom.AskPart(ev)}}
+	m := intercom.Squawk{From: from, Body: intercom.AskBody(ev, a, byLabel), ContentType: intercom.ContentPlain, Parts: append([]intercom.Part{intercom.AskPart(ev)}, parts...)}
 	if ch.Status != StatusLive && ev.Event == intercom.AskEventWithdraw {
 		// Closing an ask in a channel archived under it: recorded, heard by
 		// no one.

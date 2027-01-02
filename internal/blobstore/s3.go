@@ -71,15 +71,19 @@ func (s *S3) Put(ctx context.Context, key string, r io.Reader, size int64, conte
 }
 
 func (s *S3) Open(ctx context.Context, key string) (Object, Info, error) {
-	info, err := s.Stat(ctx, key)
-	if err != nil {
-		return nil, Info{}, err
-	}
 	obj, err := s.c.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
 	if err != nil {
 		return nil, Info{}, notFound(err)
 	}
-	return obj, info, nil
+	// GetObject is lazy: the object's own Stat fails a missing object here,
+	// before anything is served, and records the info its later seeks need
+	// (a separate s.Stat left it to stat again on the first seek to the end).
+	st, err := obj.Stat()
+	if err != nil {
+		obj.Close()
+		return nil, Info{}, notFound(err)
+	}
+	return obj, toInfo(st), nil
 }
 
 func (s *S3) Stat(ctx context.Context, key string) (Info, error) {
@@ -87,7 +91,11 @@ func (s *S3) Stat(ctx context.Context, key string) (Info, error) {
 	if err != nil {
 		return Info{}, notFound(err)
 	}
-	return Info{Size: st.Size, ContentType: st.ContentType, ETag: st.ETag, Modified: st.LastModified}, nil
+	return toInfo(st), nil
+}
+
+func toInfo(st minio.ObjectInfo) Info {
+	return Info{Size: st.Size, ContentType: st.ContentType, ETag: st.ETag, Modified: st.LastModified}
 }
 
 func (s *S3) Delete(ctx context.Context, key string) error {

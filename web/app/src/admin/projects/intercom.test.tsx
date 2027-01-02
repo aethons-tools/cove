@@ -23,7 +23,7 @@ describe("project intercom", () => {
     let sent: unknown;
     server.use(
       http.get("/app/admin/api/projects/acme", ({ request }) => HttpResponse.json(project({ rooms: new URL(request.url).searchParams.get("section") === "intercom" ? [] : [] }))),
-      http.post("/app/admin/api/projects/acme/rooms", async ({ request }) => { sent = await request.json(); return HttpResponse.json(project({ rooms: [{ name: "eng", connection: "", kind: "", ref: "", postOnly: false }] })); }),
+      http.post("/app/admin/api/projects/acme/rooms", async ({ request }) => { sent = await request.json(); return HttpResponse.json(project({ rooms: [{ name: "eng", kind: "" }] })); }),
       http.delete("/app/admin/api/projects/acme/rooms/eng", () => HttpResponse.json(project({ rooms: [] }))),
     );
     const user = userEvent.setup();

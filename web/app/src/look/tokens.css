@@ -95,7 +95,7 @@
 [data-accent="green"] {
   --accent: light-dark(#1f883d, #238636);
   --on-accent: light-dark(#ffffff, #ffffff);
-  --accent-text: light-dark(#1a7f37, #3fb950);
+  --accent-text: light-dark(#1a7e37, #3fb950);
 }
 
 :root[data-accent="ocean"],

@@ -14,12 +14,13 @@ import (
 )
 
 type fakePersister struct {
-	mu      sync.Mutex
-	saved   map[string]Condition // key+since → latest
-	fail    bool
-	loaded  []Condition
-	pruned  []time.Time
-	saveLog []string // log of save states: "open" or "resolved"
+	mu        sync.Mutex
+	saved     map[string]Condition // key+since → latest
+	fail      bool
+	loaded    []Condition
+	pruned    []time.Time
+	saveLog   []string // log of save states: "open" or "resolved"
+	pruneErrs int      // the next pruneErrs Prune calls fail
 }
 
 func newFake() *fakePersister { return &fakePersister{saved: map[string]Condition{}} }
@@ -44,8 +45,20 @@ func (f *fakePersister) Save(ctx context.Context, c Condition) error {
 }
 
 func (f *fakePersister) Prune(ctx context.Context, before time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.pruned = append(f.pruned, before)
+	if f.pruneErrs > 0 {
+		f.pruneErrs--
+		return errors.New("db down")
+	}
 	return nil
+}
+
+func (f *fakePersister) prunes() []time.Time {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]time.Time(nil), f.pruned...)
 }
 
 type clock struct{ t time.Time }
@@ -217,6 +230,19 @@ func TestTrackerNilSafe(t *testing.T) {
 	if tr.IsOpen("k:a") || tr.Open() != nil || tr.Resolved() != nil {
 		t.Fatal("nil tracker returned data")
 	}
+	if err := tr.Flush(context.Background()); err != nil {
+		t.Fatalf("nil Flush: %v", err)
+	}
+	if err := tr.Load(context.Background()); err != nil {
+		t.Fatalf("nil Load: %v", err)
+	}
+	done := make(chan struct{})
+	go func() { tr.Run(context.Background(), time.Millisecond); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("nil Run did not return at once")
+	}
 }
 
 func TestTrackerConcurrentFlushOrdering(t *testing.T) {
@@ -349,4 +375,42 @@ func TestOpenKeys(t *testing.T) {
 	if nilT.OpenKeys("a.b") != nil {
 		t.Fatal("nil tracker must return nil")
 	}
+}
+
+func TestReconcile(t *testing.T) {
+	c := &clock{t: time.Unix(1_000, 0)}
+	tr := newTracker(newFake(), c)
+	tr.Raise(cond("k:stale", Warning))
+	tr.Raise(cond("k:kept", Warning))
+	tr.Raise(cond("other:x", Warning))
+	tr.Fail(cond("k:flaky", Warning), 2) // one failure: counted, not open
+	since, _ := tr.Get("k:kept")
+	c.add(time.Minute)
+
+	tr.Reconcile("k", []Condition{cond("k:kept", Critical), cond("k:new", Warning), cond("other:y", Warning)})
+	if got := tr.OpenKeys("k"); len(got) != 2 || got[0] != "k:kept" || got[1] != "k:new" {
+		t.Fatalf("OpenKeys(k) = %v; want [k:kept k:new]", got)
+	}
+	if kept, _ := tr.Get("k:kept"); !kept.Since.Equal(since.Since) || kept.Severity != Critical || !kept.LastSeen.Equal(c.t) {
+		t.Fatalf("kept = %+v; want since kept, severity updated, last seen bumped", kept)
+	}
+	if !tr.IsOpen("other:x") || tr.IsOpen("other:y") {
+		t.Fatal("Reconcile touched another kind")
+	}
+	if res := tr.Resolved(); len(res) != 1 || res[0].Key != "k:stale" {
+		t.Fatalf("Resolved = %v; want [k:stale]", keys(res))
+	}
+	// A key it cleared starts its failure count again (as Ok); one it
+	// didn't (never open) keeps it.
+	tr.Fail(cond("k:flaky", Warning), 2)
+	if !tr.IsOpen("k:flaky") {
+		t.Fatal("Reconcile reset the failure count of a key that was not open")
+	}
+
+	tr.Reconcile("k", nil)
+	if got := tr.OpenKeys("k"); len(got) != 0 {
+		t.Fatalf("OpenKeys(k) after empty Reconcile = %v", got)
+	}
+	var nilT *Tracker
+	nilT.Reconcile("k", []Condition{cond("k:a", Warning)})
 }

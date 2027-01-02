@@ -130,6 +130,21 @@ func CheckPermissionMode(mode string) error {
 	return fmt.Errorf("policy.mode %q is not a supported Claude permission mode (want one of %s)", mode, strings.Join(permissionModes, ", "))
 }
 
+// efforts are the Choice.Effort levels Claude Code's --effort flag takes.
+var efforts = []string{"low", "medium", "high", "xhigh", "max"}
+
+// Efforts lists the accepted Choice.Effort values (a copy), lowest first.
+func Efforts() []string { return slices.Clone(efforts) }
+
+// CheckEffort reports why effort is not an accepted Choice.Effort (nil when it
+// is, or when it is empty).
+func CheckEffort(effort string) error {
+	if effort == "" || slices.Contains(efforts, effort) {
+		return nil
+	}
+	return fmt.Errorf("model.effort %q is not a Claude Code effort level (want one of %s)", effort, strings.Join(efforts, ", "))
+}
+
 // Claude is the claude per-type body.
 type Claude struct {
 	Provider string `json:"provider" yaml:"provider"` // anthropic | vertex | bedrock
@@ -219,7 +234,7 @@ func CredentialEnvKey(key string) bool { return credentialEnvKeys[key] }
 // by committing model-specs/claude-default.yml to the config repo.
 //
 // renovate: datasource=npm depName=@anthropic-ai/claude-code
-const DefaultClaudeVersion = "2.1.322"
+const DefaultClaudeVersion = "2.1.358"
 
 // LegacyDefaultVersion is the version constraint claude-default was seeded with
 // before the version split (COV-242); MigrateLegacy keeps it as a migrated

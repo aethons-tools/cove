@@ -42,7 +42,7 @@ export interface FloatRef { kind: "item" | "district" | "ticket"; param: string 
 // of its messages.
 export interface StageRef { kind: TabKind; param?: string; part?: Part; floats?: FloatRef[]; at?: string; params?: BookParams; board?: string }
 
-const TAB_PARTS: Record<string, Part> = { thinking: "thinking", previews: "previews", artifacts: "artifacts", status: "session-status" };
+const TAB_PARTS: Record<string, Part> = { thinking: "thinking", timeline: "timeline", previews: "previews", artifacts: "artifacts", status: "session-status" };
 const partTab = (part: Part) => Object.keys(TAB_PARTS).find((k) => TAB_PARTS[k] === part);
 
 // tabAt is the tab the location opens; null for a route the stage doesn't
@@ -196,13 +196,15 @@ export function openRef(s: StageValue, api: DockviewApi, ref: StageRef, o: { hom
   for (const f of ref.floats ?? []) s.float(f.kind, f.param);
 }
 
+const boardChannelKey = (id: string | undefined) => ["board", id, "channel"];
+
 // useBoardChannel is the channel of the whiteboard id (none: no board),
 // and whether it failed to load (the board isn't the person's to read). Its
 // query is its own: BoardPage, which shows a failed one, refetches the
 // board's as it mounts, which would draw the stage again.
 export function useBoardChannel(id: string | undefined): { channel?: string; failed: boolean } {
   const q = useQuery<BoardInfo, ApiError>({
-    queryKey: ["board", id, "channel"], queryFn: () => apiGet<BoardInfo>(`boards/${encodeURIComponent(id!)}`), enabled: !!id, staleTime: Infinity,
+    queryKey: boardChannelKey(id), queryFn: () => apiGet<BoardInfo>(`boards/${encodeURIComponent(id!)}`), enabled: !!id, staleTime: Infinity,
   });
   return { channel: q.data?.channel, failed: !!id && q.isError };
 }
@@ -258,6 +260,11 @@ export function DockRoute({ home, epoch = 0 }: { home?: string; epoch?: number }
         // Under a page the stage doesn't hold, the stage is hidden: the
         // address is the page's.
         if (!at || namesTab(at, params) || (written && namesTab(written, params))) return;
+        // A board's tab is its channel's, which opens once the board
+        // loads: a tab that turns active before then (the map, as the
+        // stage lays out) isn't a pick, and a board that fails to load is
+        // a page.
+        if (at.board && !client.getQueryData<BoardInfo>(boardChannelKey(at.board))?.channel) return;
         const to = tabRoute(tabRef(params));
         // The address is to from here on, though the location renders it
         // later: a tab the person picks before then compares with it.

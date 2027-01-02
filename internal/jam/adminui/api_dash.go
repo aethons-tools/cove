@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/jam"
+	"github.com/aethons-tools/cove/internal/jam/appui"
 	"github.com/aethons-tools/cove/internal/numfmt"
 )
 
@@ -15,7 +16,7 @@ import (
 
 // dashAPI is what the dashboard reads beside the store: the Studio Managers
 // (nil: no Managers panel), the supervisor (the studio table) and
-// Alertmanager's URL (Health's Silences link).
+// Alertmanager's URL (Health's silences).
 type dashAPI struct {
 	managers func() []jam.ManagerStatus
 	sup      *jam.Supervisor
@@ -114,14 +115,6 @@ func cleanupLine(c jam.CleanupRecord) string {
 	return s
 }
 
-func healthRowsOf(rows []healthRow) []HealthRow {
-	out := []HealthRow{}
-	for _, c := range rows {
-		out = append(out, HealthRow{Key: c.Key, Severity: string(c.Severity), Summary: c.Summary, Fix: c.Fix, Detail: c.Detail, Age: c.Age, Lasted: c.Lasted})
-	}
-	return out
-}
-
 func searchResultOf(d searchData) SearchResult {
 	out := SearchResult{Q: d.Q, TooShort: d.TooShort, Total: d.Total, Groups: []SearchGroup{}, Jump: appPath(d.exactJump())}
 	for _, g := range d.Groups {
@@ -155,11 +148,37 @@ func apiDash(api *http.ServeMux, src frameSource, msgs SquawkReader, da dashAPI,
 		writeJSON(w, http.StatusOK, d)
 	})
 	api.HandleFunc("GET "+apiPrefix+"health", func(w http.ResponseWriter, r *http.Request) {
-		h := healthData(src.conds, da.amURL)
-		open, _ := h["Open"].([]healthRow)
-		resolved, _ := h["Resolved"].([]healthRow)
-		silences, _ := h["Silences"].(string)
-		writeJSON(w, http.StatusOK, Health{Open: healthRowsOf(open), Resolved: healthRowsOf(resolved), Silences: silences})
+		writeJSON(w, http.StatusOK, healthOf(r.Context(), src.conds, da.amURL))
+	})
+	api.HandleFunc("POST "+apiPrefix+"health/silence", func(w http.ResponseWriter, r *http.Request) {
+		var f SilenceRequest
+		if !decodeJSON(w, r, &f) {
+			return
+		}
+		switch {
+		case !silenceHours[f.Hours]:
+			writeAPIError(w, http.StatusBadRequest, "bad_request", "a silence lasts 4 or 24 hours")
+			return
+		case !src.conds.IsOpen(f.Key):
+			writeAPIError(w, http.StatusNotFound, "not_found", "no open condition "+f.Key)
+			return
+		case da.amURL == "":
+			writeAPIError(w, http.StatusConflict, "conflict", amOffNote)
+			return
+		}
+		// createdBy names the operator as the app's principal menu does.
+		p, _ := appui.PrincipalFrom(r)
+		by := p.DisplayName()
+		if by == "" {
+			by = "jam"
+		}
+		if err := (alertmanager{da.amURL}).silence(r.Context(), f.Key, by, time.Duration(f.Hours)*time.Hour); err != nil {
+			log.Warn("ui silence failed", "operator", by, "key", f.Key, "err", err)
+			writeAPIError(w, http.StatusBadGateway, "bad_gateway", "Alertmanager didn't take the silence; Jam's log has why")
+			return
+		}
+		log.Info("ui condition silenced", "operator", by, "key", f.Key, "hours", f.Hours)
+		writeJSON(w, http.StatusOK, healthOf(r.Context(), src.conds, da.amURL))
 	})
 	api.HandleFunc("GET "+apiPrefix+"intercom", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()

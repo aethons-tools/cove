@@ -1,7 +1,7 @@
 import type { RailResponse, ScopeResponse } from "../api/types";
 
 // The viewer's app scope: the projects, and Common, that the app shows them
-// (metafore/books/architecture/usage/jam/app-scope.md). Common is what
+// (the architecture book's app-scope.md). Common is what
 // belongs to no project: a row's empty project.
 
 // inScope reports whether a row of project is in scope; with no scope

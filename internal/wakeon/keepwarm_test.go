@@ -166,6 +166,21 @@ func TestKeepWarm_CompactDue(t *testing.T) {
 	}
 }
 
+// COV-442: compact-due keeps its own one-minute lead, not the 1h cache's
+// ten: a keep-warm wake due five minutes before keep-warm runs out is still a
+// keep-warm wake.
+func TestKeepWarm_CompactDueLeadIsOneMinute(t *testing.T) {
+	e, wake, _, _, _ := warmEngine(waitingWarm(jam.KeepWarm{Until: warmNow.Add(5 * time.Minute), Next: warmNow}), nil,
+		fakeSizes{"a1": {Tokens: 40000}})
+	e.tick(context.Background())
+	wantWake(t, wake, jam.WakeKeepWarm)
+
+	e, wake, _, _, _ = warmEngine(waitingWarm(jam.KeepWarm{Until: warmNow.Add(jam.CompactDueLead), Next: warmNow}), nil,
+		fakeSizes{"a1": {Tokens: 40000}})
+	e.tick(context.Background())
+	wantWake(t, wake, jam.WakeCompactDue)
+}
+
 // A paused studio is resumed first, and woken once it is live again.
 func TestKeepWarm_ResumesPausedSession(t *testing.T) {
 	inst := waitingWarm(jam.KeepWarm{Until: warmNow.Add(3 * time.Hour), Next: warmNow})

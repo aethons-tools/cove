@@ -1194,7 +1194,9 @@ type TreeBookPage struct {
 	// Goal and Base are set with v=<request id>: Goal is the request's goal
 	// page unmarked, Base the page with only the requests in its after
 	// applied (absent for a page the request adds). Page stays the as-is
-	// page (the version's for a page only the version has).
+	// page (the version's for a page only the version has). With
+	// after=<id>,… too, every field reads the request as written after
+	// those ids: its edits that no longer apply there are left out.
 	Goal *tree.Page `json:"goal,omitempty"`
 	Base *tree.Page `json:"base,omitempty"`
 }

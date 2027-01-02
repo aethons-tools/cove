@@ -73,3 +73,16 @@ func TestSecretStoresIsAHostKey(t *testing.T) {
 		t.Fatalf("diff %v, want none", got)
 	}
 }
+
+// A later file that sets part of a host key leaves out only the paths it
+// sets; one that replaces it (a non-map over a map, or a map over a non-map)
+// leaves out the whole key.
+func TestLayeredHostKeysSplit(t *testing.T) {
+	repo := map[string]any{"store-postgres": map[string]any{"host": "db1", "database": "jam"}, "tls": "/etc/tls",
+		"admin-tls": map[string]any{"cert": "c"}}
+	local := map[string]any{"store-postgres": map[string]any{"password-cred": "pg"}, "tls": map[string]any{"cert": "c"},
+		"admin-tls": "/etc/admin-tls"}
+	if got := LayeredHostKeys(repo, local); !slices.Equal(got, []string{"dev-identity", "tls", "admin-tls", "store-postgres.password-cred", "config"}) {
+		t.Fatalf("host keys %v", got)
+	}
+}

@@ -322,28 +322,17 @@ type ContextSave struct {
 	Resources []ContextResource  `json:"resources,omitempty"`
 }
 
-// DeliveryRow is where a member gets DMs: service:address.
-type DeliveryRow struct {
-	Service string `json:"service"`
-	Address string `json:"address"`
-}
-
 // MemberRow is one project member.
 type MemberRow struct {
-	UserID       string        `json:"userId"`
-	Name         string        `json:"name"`
-	Handle       string        `json:"handle"` // code host login; "" = none
-	Delivery     []DeliveryRow `json:"delivery"`
-	DeliverySpec string        `json:"deliverySpec"` // the edit form's lines
+	UserID string `json:"userId"`
+	Name   string `json:"name"`
+	Handle string `json:"handle"` // code host login; "" = none
 }
 
 // RoomRow is one room of a project.
 type RoomRow struct {
-	Name       string `json:"name"`
-	Connection string `json:"connection"`
-	Kind       string `json:"kind"`
-	Ref        string `json:"ref"`
-	PostOnly   bool   `json:"postOnly"` // another channel receives this ref's replies
+	Name string `json:"name"`
+	Kind string `json:"kind"`
 }
 
 // TargetRow is one escalation target; Unknown names nobody on the roster.
@@ -392,8 +381,6 @@ type ProjectDetail struct {
 	Name          string        `json:"name"`
 	InUseBy       string        `json:"inUseBy"` // what still references it ("" = deletable)
 	Renamable     bool          `json:"renamable"`
-	ChatService   string        `json:"chatService"`  // "" = none
-	ChatServices  []string      `json:"chatServices"` // the select's options, "" first
 	Members       []MemberRow   `json:"members"`
 	Rooms         []RoomRow     `json:"rooms"`
 	Roles         int           `json:"roles"`
@@ -1207,11 +1194,13 @@ type ShareRow struct {
 	GrantedBy string   `json:"grantedBy"`
 }
 
-// LiveRow is one open connection into a studio.
+// LiveRow is a studio's open connections of one user and right: Count of
+// them, the oldest open since Since.
 type LiveRow struct {
 	Name  string `json:"name"`
 	Right string `json:"right"`
 	Since string `json:"since"`
+	Count int    `json:"count"`
 }
 
 // PreviewRow is one preview a studio exposes.
@@ -1230,6 +1219,7 @@ type UserRefRow struct {
 // AccessCard is who can reach a running studio and why.
 type AccessCard struct {
 	Enabled        bool         `json:"enabled"` // studio collaboration is on
+	SSHOn          bool         `json:"sshOn"`   // SSH collaboration and share grants are on (the SSH CA is set)
 	Requester      *UserRefRow  `json:"requester" tstype:"UserRefRow | null"`
 	MembersPreview string       `json:"membersPreview"`
 	MembersSSH     string       `json:"membersSsh"`
@@ -1415,6 +1405,17 @@ type HealthRow struct {
 	Detail   string `json:"detail"`
 	Age      string `json:"age"`
 	Lasted   string `json:"lasted"`
+	// Silence is the Alertmanager silence covering an open condition; nil
+	// when none (or Alertmanager can't be read).
+	Silence *HealthSilence `json:"silence"`
+}
+
+// HealthSilence is an active Alertmanager silence of a condition's alerts.
+type HealthSilence struct {
+	By      string `json:"by"`    // its createdBy
+	Until   string `json:"until"` // when it ends: "Jan 2 15:04"
+	Left    string `json:"left"`  // how long until then
+	Comment string `json:"comment"`
 }
 
 // Health is the Health tab: open conditions and the last 7 days' resolved.
@@ -1422,6 +1423,17 @@ type Health struct {
 	Open     []HealthRow `json:"open"`
 	Resolved []HealthRow `json:"resolved"`
 	Silences string      `json:"silences"` // Alertmanager's silences page; "" = not configured
+	// CanSilence: Alertmanager answered, so the tab offers to silence.
+	CanSilence bool `json:"canSilence"`
+	// SilenceNote says why it can't: Alertmanager not configured, or unreachable.
+	SilenceNote string `json:"silenceNote"`
+}
+
+// SilenceRequest silences an open condition's alerts in Alertmanager for
+// Hours (4 or 24), as the operator. It answers the Health tab.
+type SilenceRequest struct {
+	Key   string `json:"key"`
+	Hours int    `json:"hours"`
 }
 
 // ChannelLog is the channel log (or the frozen legacy log), newest first,

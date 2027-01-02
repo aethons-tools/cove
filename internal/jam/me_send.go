@@ -108,7 +108,11 @@ func (h *ParticipantSendHandler) Send(p Participant, req SendRequest) (intercom.
 		return intercom.Squawk{}, sendErr(http.StatusBadRequest, "bad_request", "attachments are off")
 	}
 	if req.Body == "" && len(parts) > 0 {
-		req.Body = h.att.Names(req.Attachments)
+		body, mark, err := h.att.FilesOnly(p.UserID, req.Attachments)
+		if err != nil {
+			return intercom.Squawk{}, sendErr(http.StatusBadRequest, "bad_request", "invalid attachments")
+		}
+		req.Body, parts = body, append(parts, mark)
 	}
 	if req.Body == "" {
 		return intercom.Squawk{}, sendErr(http.StatusBadRequest, "bad_request", "empty body")

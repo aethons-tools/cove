@@ -205,3 +205,21 @@ func TestValidatePartsTurnEnd(t *testing.T) {
 		t.Fatal("IsTurnEnd")
 	}
 }
+
+// A files-only part marks a body Jam filled with the file names: no data, at
+// most one.
+func TestValidatePartsFilesOnly(t *testing.T) {
+	fo := FilesOnlyPart()
+	if err := validateParts([]Part{fo}); err != nil {
+		t.Fatalf("one files-only part: %v", err)
+	}
+	if err := validateParts([]Part{fo, fo}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("two files-only parts: %v, want ErrInvalid", err)
+	}
+	if err := validateParts([]Part{{Type: FilesOnlyPartType, Data: []byte(`{}`)}}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a files-only part with data: %v, want ErrInvalid", err)
+	}
+	if !IsFilesOnly(Squawk{Parts: []Part{fo}}) || IsFilesOnly(Squawk{Body: "x"}) {
+		t.Fatal("IsFilesOnly")
+	}
+}

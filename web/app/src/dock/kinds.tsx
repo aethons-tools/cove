@@ -2,7 +2,7 @@ import type { ComponentType, ReactNode } from "react";
 import type { DockviewApi } from "dockview-react";
 import { booksPath, conversationPath, sessionPath, statusPath, workPath } from "../paths";
 import { ConversationPart, SessionStatusPart } from "../rail/parts";
-import { ActivityPart, ArtifactsPart, PreviewsPart, ThinkingPart } from "../session/parts";
+import { ActivityPart, ArtifactsPart, PreviewsPart, ThinkingPart, TimelinePart } from "../session/parts";
 import { BooksPart, ItemPart, LogPart, WorkDetailsPart, WorkSpecPart } from "../work/parts";
 import { WorkEditProvider } from "../work/edit";
 import { itemFloat } from "../work/float";
@@ -24,7 +24,7 @@ export const isTabKind = (v: unknown): v is TabKind => typeof v === "string" && 
 
 export const PARTS = [
   "map", "status-lists", "agent-chats",
-  "conversation", "session-status", "activity", "thinking", "previews", "artifacts",
+  "conversation", "session-status", "activity", "thinking", "timeline", "previews", "artifacts",
   "toc", "page", "details",
   "item", "log", "books", "spec",
 ] as const;
@@ -51,6 +51,7 @@ export const PART_DEFS: Record<Part, { title: string; component: ComponentType<P
   "session-status": { title: "Session status", component: SessionStatusPart },
   activity: { title: "Activity", component: ActivityPart },
   thinking: { title: "Thinking", component: ThinkingPart },
+  timeline: { title: "Timeline", component: TimelinePart },
   previews: { title: "Previews", component: PreviewsPart },
   artifacts: { title: "Artifacts", component: ArtifactsPart },
   toc: { title: "Contents", component: TocPart },
@@ -64,13 +65,9 @@ export const PART_DEFS: Record<Part, { title: string; component: ComponentType<P
 
 // Place is where a part goes in its kind's default arrangement: the first
 // part fills the dock; each other goes beside (left, right, below) or with
-// (within) the part named by of, or, when that one isn't laid out, the part
-// named by or, else the first part laid out.
-export interface Place { part: Part; of?: Part; or?: Part; direction?: "left" | "right" | "below" | "within"; size?: number }
-
-// PeekOptions say what a peek's parts depend on: whether its conversation
-// has a session.
-export interface PeekOptions { session?: boolean }
+// (within) the first part named by of that's laid out, else the first part
+// laid out.
+export interface Place { part: Part; of?: Part[]; direction?: "left" | "right" | "below" | "within"; size?: number }
 
 // MenuProps are what a kind's tab menu gets: its tab's param.
 export interface MenuProps { param: string }
@@ -93,20 +90,24 @@ export interface KindDef {
   // a saved arrangement whose parts don't name one predates it, and takes
   // it in its default place.
   later?: Part[];
-  peek(o: PeekOptions): Part[];
+  peek(): Part[];
   // wrap, when the kind has one, is drawn around its tab's (or peek's)
   // inner dock: what its parts share (a work tab's edit session).
   wrap?: ComponentType<{ param: string; children: ReactNode }>;
 }
 
 // A session's parts beside its conversation or activity: the session pane's
-// three in one group on its right, and session-status under it.
+// four in one group on its right, and session-status under it. Timeline
+// came later (SESSION_LATER).
 const SESSION_PARTS: Place[] = [
   { part: "thinking", direction: "right", size: 360 },
-  { part: "previews", of: "thinking", direction: "within" },
-  { part: "artifacts", of: "thinking", direction: "within" },
+  { part: "timeline", of: ["thinking", "previews", "artifacts"], direction: "within" },
+  { part: "previews", of: ["thinking"], direction: "within" },
+  { part: "artifacts", of: ["thinking"], direction: "within" },
   { part: "session-status", direction: "below", size: 200 },
 ];
+
+const SESSION_LATER: Part[] = ["timeline"];
 
 const partsOf = (places: Place[]) => places.map((p) => p.part);
 
@@ -137,7 +138,8 @@ export const KIND_DEFS: Record<TabKind, KindDef> = {
     useName: useConversationName,
     route: (p) => conversationPath(p),
     arrangement: [{ part: "conversation" }, ...SESSION_PARTS],
-    peek: (o) => (o.session ? ["conversation", "session-status"] : ["conversation"]),
+    later: SESSION_LATER,
+    peek: () => ["conversation"],
   },
   session: {
     icon: SessionIcon,
@@ -145,6 +147,7 @@ export const KIND_DEFS: Record<TabKind, KindDef> = {
     useName: useSessionName,
     route: (p) => sessionPath(p),
     arrangement: [{ part: "activity" }, ...SESSION_PARTS],
+    later: SESSION_LATER,
     peek: () => ["activity", ...partsOf(SESSION_PARTS)],
   },
   book: {
@@ -155,7 +158,7 @@ export const KIND_DEFS: Record<TabKind, KindDef> = {
     arrangement: [
       { part: "toc", size: 260 },
       { part: "page", direction: "right" },
-      { part: "details", of: "page", direction: "below", size: 220 },
+      { part: "details", of: ["page"], direction: "below", size: 220 },
     ],
     peek: () => ["toc", "page", "details"],
   },
@@ -166,9 +169,9 @@ export const KIND_DEFS: Record<TabKind, KindDef> = {
     arrangement: [
       { part: "item" },
       { part: "books", direction: "right", size: 420 },
-      { part: "log", of: "item", direction: "below", size: 280 },
-      { part: "details", of: "books", direction: "below", size: 220 },
-      { part: "spec", of: "details", or: "books", direction: "below", size: 260 },
+      { part: "log", of: ["item"], direction: "below", size: 280 },
+      { part: "details", of: ["books"], direction: "below", size: 220 },
+      { part: "spec", of: ["details", "books"], direction: "below", size: 260 },
     ],
     later: ["log", "details", "spec"],
     // The log hides itself in a peek of a unit with no work log (LogPart).
@@ -221,8 +224,8 @@ export function parseFloatId(id: string): { float: FloatKind; param: string } | 
 }
 
 // partsOfKind is the kind's parts; a peek's are its peek's.
-export const partsOfKind = (kind: TabKind, peek?: PeekOptions): Part[] =>
-  peek ? KIND_DEFS[kind].peek(peek) : partsOf(KIND_DEFS[kind].arrangement);
+export const partsOfKind = (kind: TabKind, peek = false): Part[] =>
+  peek ? KIND_DEFS[kind].peek() : partsOf(KIND_DEFS[kind].arrangement);
 
 // tabId is the id of kind's tab for param; parseTabId is its inverse, null
 // for an id of no kind or with no param.
@@ -256,9 +259,9 @@ export function knownLater(panels: Record<string, { params?: unknown }>): Set<st
 // only the parts in only (a peek's) when it's given.
 export function arrange(api: DockviewApi, kind: TabKind, only?: Part[]): void {
   const first = (): string | undefined => api.panels[0]?.id;
-  for (const { part, of, or, direction, size } of KIND_DEFS[kind].arrangement) {
+  for (const { part, of, direction, size } of KIND_DEFS[kind].arrangement) {
     if (only && !only.includes(part)) continue;
-    const ref = [of, or].find((p) => p && api.getPanel(p)) ?? first();
+    const ref = of?.find((p) => api.getPanel(p)) ?? first();
     const sizing = size === undefined ? {} : direction === "below" ? { initialHeight: size } : { initialWidth: size };
     api.addPanel({
       id: part, component: part, title: PART_DEFS[part].title, params: partParams(kind),

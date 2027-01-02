@@ -14,6 +14,14 @@ import (
 // was), so a client can tell it from a 404 for a route that is off.
 const NoSuchStudio = "no such studio"
 
+// PortNotExposed is in the 404 body for a tunnel the studio refused because
+// the port is not on its allow-list, PortNotAnswering in the 502 body for one
+// it refused because nothing answered on the port (SSH's body is exactly it).
+const (
+	PortNotExposed   = "port not exposed"
+	PortNotAnswering = "not answering"
+)
+
 // GrantView is a share grant as the API and UI show it.
 type GrantView struct {
 	User          string    `json:"user"` // the grantee's name
@@ -70,4 +78,34 @@ type LiveConn struct {
 	Name    string    `json:"name"` // display name
 	Since   time.Time `json:"since"`
 	Right   string    `json:"right"` // "ssh" or "preview"
+}
+
+// LiveGroup is a studio's open connections of one user and right: Count of
+// them, the oldest since Since.
+type LiveGroup struct {
+	User  string
+	Name  string
+	Right string
+	Since time.Time
+	Count int
+}
+
+// GroupLive collapses open connections to one LiveGroup per (user, right),
+// in the order each pair first appears (List's oldest first).
+func GroupLive(live []LiveConn) []LiveGroup {
+	out := []LiveGroup{}
+	at := map[[2]string]int{}
+	for _, l := range live {
+		k := [2]string{l.User, l.Right}
+		if i, ok := at[k]; ok {
+			out[i].Count++
+			if l.Since.Before(out[i].Since) {
+				out[i].Since = l.Since
+			}
+			continue
+		}
+		at[k] = len(out)
+		out = append(out, LiveGroup{User: l.User, Name: l.Name, Right: l.Right, Since: l.Since, Count: 1})
+	}
+	return out
 }

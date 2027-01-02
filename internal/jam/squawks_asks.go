@@ -105,7 +105,7 @@ func (h *SquawksHandler) handleAmend(w http.ResponseWriter, r *http.Request, p P
 	if !decodeAsk(w, r, &req) {
 		return
 	}
-	a, err := h.ic.AmendAsk(p, req.AskID, req.Question, req.Options)
+	a, err := h.ic.AmendAsk(r.Context(), p, req.AskID, req.Question, req.Options)
 	if !h.askError(w, p, err) {
 		return
 	}

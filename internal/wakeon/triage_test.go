@@ -3,6 +3,7 @@ package wakeon
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -32,6 +33,10 @@ type fakeTriager struct {
 	err     error
 	release chan struct{} // nil: answer at once
 	ignore  bool          // with release: wait for it even past the deadline
+	timeout time.Duration // 0: a second
+
+	replyRelease chan struct{} // nil: post a reply at once
+	replyErr     error
 
 	mu      sync.Mutex
 	calls   int
@@ -39,7 +44,12 @@ type fakeTriager struct {
 	replyIn []ident.ID
 }
 
-func (f *fakeTriager) TriageTimeout(string) (time.Duration, bool) { return time.Second, !f.off }
+func (f *fakeTriager) TriageTimeout(string) (time.Duration, bool) {
+	if f.timeout > 0 {
+		return f.timeout, !f.off
+	}
+	return time.Second, !f.off
+}
 
 func (f *fakeTriager) Triage(ctx context.Context, _ jam.Instance, _ intercom.Squawk) (triage.Result, error) {
 	f.mu.Lock()
@@ -60,11 +70,20 @@ func (f *fakeTriager) Triage(ctx context.Context, _ jam.Instance, _ intercom.Squ
 }
 
 func (f *fakeTriager) Reply(_ context.Context, _ jam.Instance, m intercom.Squawk, reply string) error {
+	if f.replyRelease != nil {
+		<-f.replyRelease
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.replies = append(f.replies, reply)
 	f.replyIn = append(f.replyIn, m.Channel)
-	return nil
+	return f.replyErr
+}
+
+func (f *fakeTriager) replied() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.replies)
 }
 
 func (f *fakeTriager) count() int {
@@ -221,6 +240,91 @@ func TestTriage_FailureAndTimeoutWake(t *testing.T) {
 	}
 }
 
+// A call that ignores its context wakes the session at its deadline
+// (timeout and grace), not on the next poll: a timer kicks the tick.
+func TestTriage_OverdueKicksAtDeadline(t *testing.T) {
+	stuck := &fakeTriager{release: make(chan struct{}), ignore: true, timeout: 50 * time.Millisecond}
+	defer close(stuck.release)
+	k := newTriageKit(stuck, jam.Instance{}, intercom.Squawk{})
+	start := time.Now()
+	k.e.tick(context.Background())
+	select {
+	case <-k.e.kick:
+	case <-time.After(stuck.timeout + triageGrace + time.Second):
+		t.Fatal("no kick at the overdue deadline")
+	}
+	if d := time.Since(start); d < stuck.timeout+triageGrace {
+		t.Fatalf("kicked after %v, before the deadline", d)
+	}
+	k.now = k.now.Add(stuck.timeout + triageGrace)
+	k.e.tick(context.Background())
+	if !contains(k.wake.woke, string(trSelf)) {
+		t.Fatal("the kicked tick must wake the session")
+	}
+}
+
+// The quiet result is cached before its reply posts: a slow post doesn't
+// make the delivery overdue, and the batch shows the reply. A triage that
+// went overdue (and woke the session) posts no reply.
+func TestTriage_ReplyAfterResult(t *testing.T) {
+	tr := &fakeTriager{result: triage.Result{Reply: "You're welcome!"}, replyRelease: make(chan struct{})}
+	k := newTriageKit(tr, jam.Instance{}, intercom.Squawk{})
+	k.e.tick(context.Background())
+	waitFor(t, func() bool { _, quiet := k.e.Quiet(string(trSelf), 6); return quiet }, "the quiet result")
+	k.now = k.now.Add(time.Hour) // the post outlasts the deadline
+	k.e.tick(context.Background())
+	if contains(k.wake.woke, string(trSelf)) {
+		t.Fatal("a slow reply post must not make the delivery overdue")
+	}
+	close(tr.replyRelease)
+	waitFor(t, func() bool { return tr.replied() == 1 }, "the reply")
+	if reply, _ := k.e.Quiet(string(trSelf), 6); reply != "You're welcome!" {
+		t.Fatalf("reply = %q, want it shown", reply)
+	}
+
+	late := &fakeTriager{result: triage.Result{Reply: "You're welcome!"}, release: make(chan struct{}), ignore: true}
+	k = newTriageKit(late, jam.Instance{}, intercom.Squawk{})
+	k.e.tick(context.Background())
+	k.now = k.now.Add(time.Second + triageGrace)
+	k.e.tick(context.Background())
+	if !contains(k.wake.woke, string(trSelf)) {
+		t.Fatal("an overdue triage must wake the session")
+	}
+	close(late.release)
+	select {
+	case <-k.e.kick: // runTriage's, after it returned
+	case <-time.After(time.Second):
+		t.Fatal("the late triage never finished")
+	}
+	time.Sleep(20 * time.Millisecond)
+	if n := late.replied(); n != 0 {
+		t.Fatalf("an overdue triage posted %d replies, want 0", n)
+	}
+}
+
+// A reply already posted by an earlier triage of the same message (its id
+// is a duplicate) is kept for the batch; any other post failure drops it.
+func TestTriage_ReplyPostErrors(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err  error
+		want string
+	}{
+		"duplicate id": {fmt.Errorf("%w: %q", intercom.ErrDuplicateID, "assistant:x:6"), "You're welcome!"},
+		"other error":  {errors.New("store down"), ""},
+	} {
+		tr := &fakeTriager{result: triage.Result{Reply: "You're welcome!"}, replyErr: tc.err}
+		k := newTriageKit(tr, jam.Instance{}, intercom.Squawk{})
+		if k.settle(t) {
+			t.Errorf("%s: a quiet result must not wake", name)
+		}
+		waitFor(t, func() bool { return tr.replied() == 1 }, "the reply")
+		waitFor(t, func() bool { reply, _ := k.e.Quiet(string(trSelf), 6); return reply == tc.want }, name+": the batch's reply")
+		if _, quiet := k.e.Quiet(string(trSelf), 6); !quiet {
+			t.Errorf("%s: the result must stay quiet", name)
+		}
+	}
+}
+
 // Messages that always wake: Jam doesn't call the model for them.
 func TestTriage_AlwaysWakes(t *testing.T) {
 	answer := intercom.AskPart(intercom.AskEvent{Event: intercom.AskEventAnswer, AskID: "ask1", Choice: "yes"})
@@ -329,11 +433,14 @@ func TestTriage_ReplyRules(t *testing.T) {
 		if k.settle(t) {
 			t.Errorf("%s: a quiet result must not wake", name)
 		}
+		if tc.posted { // posted after the result is cached
+			waitFor(t, func() bool { return tr.replied() == 1 }, name+": the reply")
+		}
 		reply, quiet := k.e.Quiet(string(trSelf), 6)
 		if !quiet {
 			t.Errorf("%s: the result must stay quiet", name)
 		}
-		if got := len(tr.replies) == 1; got != tc.posted {
+		if got := tr.replied() == 1; got != tc.posted {
 			t.Errorf("%s: posted = %v, want %v", name, got, tc.posted)
 			continue
 		}

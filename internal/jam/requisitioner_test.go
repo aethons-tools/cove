@@ -118,12 +118,12 @@ func TestRequisitionerGitLabSharedConnection(t *testing.T) {
 		t.Fatal("zoo's block not stored")
 	}
 	f := &RequisitionerFile{Role: "ic", MaxConcurrent: 1, PullRequests: "gl-acme", GitLabURL: "https://gl.example.com"}
-	err := SetRequisitioner(st, "elm", f, func(string) bool { return true }, nil)
+	err := SetRequisitioner(st, "elm", f, func(string) (bool, error) { return true, nil }, nil)
 	if err == nil || !strings.Contains(err.Error(), "requisitioner.gitlab-url https://gl.example.com:") {
 		t.Fatalf("SetRequisitioner = %v", err)
 	}
 	f.GitLabURL = "https://gitlab.com"
-	if err := SetRequisitioner(st, "elm", f, func(string) bool { return true }, nil); err != nil {
+	if err := SetRequisitioner(st, "elm", f, func(string) (bool, error) { return true, nil }, nil); err != nil {
 		t.Fatalf("SetRequisitioner agreeing = %v", err)
 	}
 }
@@ -279,6 +279,41 @@ func TestPlanRequisitionerCredStoreFailed(t *testing.T) {
 		if strings.Contains(r, "hunter2") || strings.Contains(r, "UNAVAILABLE") || strings.Contains(r, "no secret store has it") {
 			t.Errorf("refusal %q quotes the store's error or says no store has it", r)
 		}
+	}
+}
+
+// The admin console's Dispatch write refuses a block whose connection's
+// credential a store failed to answer for as the plan does: naming that
+// store, not saying no store has it, and without the store's error text.
+func TestSetRequisitionerCredStoreFailed(t *testing.T) {
+	st := NewMemStore()
+	applyPlan(t, st, planOn(t, st, treeOf(t, reqTreeFiles())))
+	f := &RequisitionerFile{Role: "jam-go", MaxConcurrent: 2, PullRequests: "gh-don"}
+	asked := map[string]int{}
+	lookup := func(n string) (bool, error) {
+		asked[n]++
+		if n == "gh-don-hook" {
+			return false, &secretstore.StoreError{Store: "managed", Credential: n, Err: errors.New("503 UNAVAILABLE: hunter2")}
+		}
+		return true, nil
+	}
+	err := SetRequisitioner(st, "donuts", f, lookup, nil)
+	want := "requisitioner.pull-requests: gh-don's webhook-cred: credential gh-don-hook: secret store managed failed to answer (see the serve log)"
+	if err == nil || err.Error() != want {
+		t.Fatalf("SetRequisitioner = %v\nwant %s", err, want)
+	}
+	for n, c := range asked {
+		if c != 1 {
+			t.Errorf("%s looked up %d times, want once", n, c)
+		}
+	}
+	if p, _ := st.GetProject("donuts"); p.Requisitioner.MaxConcurrent != 3 {
+		t.Errorf("refused write stored %+v", p.Requisitioner)
+	}
+	// A store that answers no: no store has it.
+	err = SetRequisitioner(st, "donuts", f, func(n string) (bool, error) { return n != "gh-don-hook", nil }, nil)
+	if want := "requisitioner.pull-requests: gh-don's webhook-cred: credential gh-don-hook: no secret store has it"; err == nil || err.Error() != want {
+		t.Errorf("SetRequisitioner = %v\nwant %s", err, want)
 	}
 }
 

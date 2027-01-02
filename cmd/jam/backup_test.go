@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/aethons-tools/cove/internal/jam"
@@ -143,5 +144,66 @@ func TestImportRejectsUnknownField(t *testing.T) {
 				t.Fatalf("stderr should name the field: %s", errb.String())
 			}
 		})
+	}
+}
+
+// An unknown key inside a destination entry fails the import too, naming the
+// key, in JSON and YAML, flat or inside an endpoint.
+func TestImportRejectsUnknownDestinationKey(t *testing.T) {
+	for name, body := range map[string]string{
+		"flat.json":     `{"version": 1, "destinations": [{"name": "a", "route": "/a/", "upstream": "https://a", "routez": "x"}]}`,
+		"endpoint.json": `{"version": 1, "destinations": [{"name": "a", "endpoints": [{"name": "a", "route": "/a/", "routez": "x"}]}]}`,
+		"flat.yaml":     "version: 1\ndestinations:\n  - name: a\n    route: /a/\n    upstream: https://a\n    routez: x\n",
+		"endpoint.yaml": "version: 1\ndestinations:\n  - name: a\n    endpoints:\n      - name: a\n        route: /a/\n        routez: x\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), name)
+			if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			dstTS := newBackupServer(t, jam.NewMemStore())
+			var out, errb bytes.Buffer
+			if code := run([]string{"import", "--admin-url", dstTS.URL, file}, func(string) string { return "" }, &out, &errb); code == 0 {
+				t.Fatal("import with an unknown destination key should fail")
+			}
+			if !bytes.Contains(errb.Bytes(), []byte("routez")) {
+				t.Fatalf("stderr should name the key: %s", errb.String())
+			}
+		})
+	}
+}
+
+// A YAML restore file with a second document fails the import rather than
+// importing the first and dropping the rest.
+func TestImportRejectsSecondYAMLDocument(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "backup.yaml")
+	if err := os.WriteFile(file, []byte("version: 1\n---\nversion: 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dstTS := newBackupServer(t, jam.NewMemStore())
+	var out, errb bytes.Buffer
+	if code := run([]string{"import", "--admin-url", dstTS.URL, file}, func(string) string { return "" }, &out, &errb); code == 0 {
+		t.Fatal("import with a second YAML document should fail")
+	}
+	if !bytes.Contains(errb.Bytes(), []byte("second YAML document")) {
+		t.Fatalf("stderr should say why: %s", errb.String())
+	}
+}
+
+// A known destination still decodes strictly, in JSON and YAML alike.
+func TestUnmarshalSnapshotKnownDestination(t *testing.T) {
+	want := jam.Destination{Name: "a", CredName: "c", Endpoints: []jam.Endpoint{{Name: "a", Route: "/a/", Upstream: "https://a", IdentityIn: jam.ApplyBearer, Apply: jam.ApplyBearer}}}
+	for _, format := range []string{"json", "yaml"} {
+		data, err := marshalSnapshot(jam.ConfigSnapshot{Version: 1, Destinations: []jam.Destination{want}}, format)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, err := unmarshalSnapshot(data, "")
+		if err != nil {
+			t.Fatalf("%s: %v", format, err)
+		}
+		if len(s.Destinations) != 1 || !reflect.DeepEqual(s.Destinations[0], want) {
+			t.Fatalf("%s: destinations = %+v, want [%+v]", format, s.Destinations, want)
+		}
 	}
 }

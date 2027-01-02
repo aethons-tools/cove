@@ -13,5 +13,6 @@ scrape_configs:
       credentials_file: /etc/prometheus/secrets/scrape-token
     tls_config:
       ca_file: /etc/prometheus/secrets/jam-ca.pem
-      server_name: "@JAM_HOST@"
-    static_configs: [{targets: ["@JAM_HOST@:443"]}]
+    # @JAM_HOST@ is host or host:port; with no port, https scrapes 443. The
+    # certificate is checked against the host part (no server_name needed).
+    static_configs: [{targets: ["@JAM_HOST@"]}]

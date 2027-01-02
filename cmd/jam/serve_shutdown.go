@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/jam"
+	"github.com/aethons-tools/cove/internal/jam/condition"
 )
 
 // buildShutdownWait bounds how long serve waits for cancelled kit draft
@@ -16,8 +17,9 @@ import (
 const buildShutdownWait = 15 * time.Second
 
 // startStepDieWait is how long a start step a signal stopped (startStep)
-// leaves serve's handler to stop the builds and end the process.
-const startStepDieWait = buildShutdownWait + 5*time.Second
+// leaves serve's handler to stop the builds, wait for the conditions flush
+// and end the process.
+const startStepDieWait = buildShutdownWait + condsShutdownWait + 5*time.Second
 
 // shutdownSignals delivers SIGTERM and SIGINT, which serve handles
 // (stopBuildsOnSignal). A SIGINT ignored when serve started (a shell's
@@ -68,12 +70,19 @@ func startStep(step func(ctx context.Context), wait time.Duration, die func(os.S
 	die(sig)
 }
 
-// stopBuildsOnSignal waits for a shutdown signal, then cancels the kit draft
-// builds (stop; each docker child is interrupted) and waits up to
-// buildShutdownWait for them to stop; a second signal ends the wait at once.
-// It then calls die with the last signal (dieBySignal in serve). builds is
-// nil without a launcher that builds: die then follows the signal at once.
-func stopBuildsOnSignal(sigs <-chan os.Signal, stop context.CancelFunc, builds *jam.KitDraftBuilds, log *slog.Logger, die func(os.Signal)) {
+// condsShutdownWait bounds how long serve waits for the conditions
+// tracker's final flush; the flush bounds itself by
+// condition.DefaultFlushTimeout.
+const condsShutdownWait = condition.DefaultFlushTimeout + 2*time.Second
+
+// stopBuildsOnSignal waits for a shutdown signal, then cancels serve's
+// context (stop: the kit draft builds, each docker child interrupted, and the
+// conditions tracker's Run) and waits up to buildShutdownWait for the builds
+// to stop, then up to condsShutdownWait for flushed, closed once the
+// tracker's final flush is done; a second signal ends the waits at once. It
+// then calls die with the last signal (dieBySignal in serve). builds is nil
+// without a launcher that builds, flushed nil without a tracker to wait for.
+func stopBuildsOnSignal(sigs <-chan os.Signal, stop context.CancelFunc, builds *jam.KitDraftBuilds, flushed <-chan struct{}, log *slog.Logger, die func(os.Signal)) {
 	sig := <-sigs
 	stop()
 	if builds != nil {
@@ -87,6 +96,17 @@ func stopBuildsOnSignal(sigs <-chan os.Signal, stop context.CancelFunc, builds *
 			}
 		case sig = <-sigs:
 			log.Warn("serve: second signal, not waiting for kit draft builds", "signal", sig.String())
+			die(sig)
+			return
+		}
+	}
+	if flushed != nil {
+		select {
+		case <-flushed:
+		case <-time.After(condsShutdownWait):
+			log.Warn("conditions not flushed at shutdown", "waited", condsShutdownWait.String())
+		case sig = <-sigs:
+			log.Warn("serve: second signal, not waiting for the conditions flush", "signal", sig.String())
 		}
 	}
 	die(sig)

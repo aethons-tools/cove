@@ -3,10 +3,10 @@
 // "jam-pane:<session>" and "jam-pane:last" (the layout a session never
 // opened starts from) hold {tab, place, w, h}.
 
-export const PANE_TABS = ["thinking", "previews", "artifacts", "status"] as const;
+export const PANE_TABS = ["thinking", "timeline", "previews", "artifacts", "status"] as const;
 export type PaneTab = (typeof PANE_TABS)[number];
 export const TAB_LABEL: Record<PaneTab, string> = {
-  thinking: "Thinking", previews: "Previews", artifacts: "Artifacts", status: "Status",
+  thinking: "Thinking", timeline: "Timeline", previews: "Previews", artifacts: "Artifacts", status: "Status",
 };
 export const isTab = (v: unknown): v is PaneTab => typeof v === "string" && (PANE_TABS as readonly string[]).includes(v);
 

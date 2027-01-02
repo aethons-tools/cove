@@ -110,15 +110,12 @@ func (w *prWatcher) readCI(ctx context.Context, repo string, pr codehost.PullReq
 	return jam.CIChangedData{URL: url, SHA: pr.Head, Result: res, Failed: failed, Link: strings.TrimSuffix(pr.HTMLURL, "/") + "/checks"}, nil
 }
 
-// ciRetries is how many times recordCI reads a unit again after it moved.
-const ciRetries = 5
-
 // recordCI appends d as a ci.changed, on its own, when it differs from the
 // unit's PR's ci, at the seq it read; when the unit has moved on, it reads
-// it and compares again, up to ciRetries times, then leaves it to the next
+// it and compares again, up to appendRetries times, then leaves it to the next
 // read. A unit with no PR at d's URL appends nothing.
 func (w *prWatcher) recordCI(ctx context.Context, unit ident.ID, d jam.CIChangedData) error {
-	for range ciRetries + 1 {
+	for range appendRetries + 1 {
 		u, ok := w.units.Unit(unit)
 		if !ok {
 			return nil

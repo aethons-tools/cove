@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -255,5 +256,26 @@ func TestAttachmentsServeFullIDOnly(t *testing.T) {
 	}
 	if rec := serveBlob(a, f.alice.ID, ident.ID(short)); rec.Code != http.StatusNotFound {
 		t.Errorf("Serve by short ref = %d, want 404", rec.Code)
+	}
+}
+
+// failDelete is a store whose Delete fails.
+type failDelete struct{ blobstore.Store }
+
+func (failDelete) Delete(context.Context, string) error { return errors.New("bucket down") }
+
+// An over-cap upload whose bytes can't be deleted leaves an orphan object
+// (tolerated): it is logged at warn with the blob id, so an operator can
+// find it.
+func TestAttachmentsUploadTooLargeLogsOrphan(t *testing.T) {
+	f := newICFixture(t)
+	a := NewAttachments(f.log, failDelete{blobstore.NewMem()}, f.ic, 4)
+	var logs strings.Builder
+	a.SetLogger(slog.New(slog.NewTextHandler(&logs, nil)))
+	if _, err := a.Upload(context.Background(), f.alice.ID, "big.bin", "", strings.NewReader("12345"), -1); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("over the cap: %v", err)
+	}
+	if out := logs.String(); !strings.Contains(out, "level=WARN") || !strings.Contains(out, "blob=blb_") || !strings.Contains(out, "bucket down") {
+		t.Fatalf("log = %q, want a warning naming the blob", out)
 	}
 }

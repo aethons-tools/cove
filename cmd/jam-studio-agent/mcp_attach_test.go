@@ -147,3 +147,71 @@ func TestIsRef(t *testing.T) {
 		}
 	}
 }
+
+// A relative attach path is read from $HOME, not the MCP server's cwd; with
+// HOME unset it is refused.
+func TestMCPSendAttachRelativeToHome(t *testing.T) {
+	j := &attachJam{}
+	getenv := j.env(t)
+	_ = os.WriteFile(filepath.Join(getenv("HOME"), "notes.txt"), []byte("hi"), 0o600)
+	sess := connectMCP(t, getenv)
+	callTool(t, sess, "send", map[string]any{"text": "x", "attach": []any{"notes.txt"}})
+	if len(j.bodies) != 1 || j.bodies[0] != "hi" {
+		t.Fatalf("uploads = %v", j.bodies)
+	}
+	noHome := connectMCP(t, func(k string) string {
+		if k == "HOME" {
+			return ""
+		}
+		return getenv(k)
+	})
+	if res, err := noHome.CallTool(context.Background(), mcpParams("send", map[string]any{"text": "x", "attach": []any{"notes.txt"}})); err == nil && !res.IsError {
+		t.Fatal("a relative path with HOME unset should fail")
+	}
+}
+
+// fetch with no path and HOME unset is refused (it would write under the
+// cwd); an existing ~/attachments is tightened to 0700.
+func TestMCPFetchHomeDir(t *testing.T) {
+	j := &attachJam{}
+	getenv := j.env(t)
+	dir := filepath.Join(getenv("HOME"), "attachments")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	callTool(t, connectMCP(t, getenv), "fetch", map[string]any{"ref": "blb_aa0001"})
+	if st, _ := os.Stat(dir); st.Mode().Perm() != 0o700 {
+		t.Fatalf("dir mode = %v, want 0700", st.Mode().Perm())
+	}
+	noHome := connectMCP(t, func(k string) string {
+		if k == "HOME" {
+			return ""
+		}
+		return getenv(k)
+	})
+	j.path = ""
+	for _, in := range []map[string]any{{"ref": "blb_aa0002"}, {"ref": "blb_aa0002", "path": "x.log"}} {
+		if res, err := noHome.CallTool(context.Background(), mcpParams("fetch", in)); err == nil && !res.IsError {
+			t.Fatalf("fetch %v with HOME unset should fail", in)
+		}
+	}
+	if j.path != "" {
+		t.Fatalf("fetch with HOME unset downloaded %s first", j.path)
+	}
+}
+
+// A relative fetch path is under $HOME, as a relative attach path is, so
+// fetch then attach of "x.log" name the same file.
+func TestMCPFetchRelativeToHome(t *testing.T) {
+	j := &attachJam{}
+	getenv := j.env(t)
+	sess := connectMCP(t, getenv)
+	out := callTool(t, sess, "fetch", map[string]any{"ref": "blb_aa0001", "path": "x.log"})
+	if p, want := out["path"], filepath.Join(getenv("HOME"), "x.log"); p != want {
+		t.Fatalf("path = %v, want %s", p, want)
+	}
+	callTool(t, sess, "send", map[string]any{"text": "x", "attach": []any{"x.log"}})
+	if len(j.bodies) != 1 || j.bodies[0] != "log lines\n" {
+		t.Fatalf("uploads = %q", j.bodies)
+	}
+}

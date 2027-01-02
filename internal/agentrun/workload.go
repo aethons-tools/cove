@@ -180,6 +180,8 @@ type Workload struct {
 	streamOut io.Writer
 	// afterBusy is every episode's idleTracker.afterBusy (tests only).
 	afterBusy func()
+	// spawned, if set, is handed each episode's idleTracker (tests only).
+	spawned func(*idleTracker)
 	// contextCore is the written CORE.md path; "" = no context in effect.
 	contextCore string
 	// ctxr refreshes the context; nil = no live refresh.
@@ -548,6 +550,9 @@ func (w *Workload) spawn(ctx context.Context, h studioagent.Handle, turn uint32,
 	split := &lineSplitter{max: maxEventLine, emit: func(line []byte, dropped uint64) { h.Event(turn, line, dropped) }}
 	tr := newIdleTracker(w.cfg.Harness.ParseEvent, func(msg string, a ...any) { w.log.Warn(msg, a...) })
 	tr.afterBusy = w.afterBusy
+	if w.spawned != nil {
+		w.spawned(tr)
+	}
 	// A reply means a conversation exists: one to continue after a restart,
 	// and (fresh) the one a pending Clear asked for.
 	onReply := []func(){w.markConversation}

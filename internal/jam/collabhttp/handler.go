@@ -63,7 +63,8 @@ type Deps struct {
 	// Live is the open-SSH-connection registry; share both planes' one so an
 	// unshare on either closes the user's connections. nil = a private one.
 	Live *Live
-	// Resume unpauses an idled studio (Supervisor.Resume) and Connected
+	// Resume unpauses an idled studio without restarting its wait timers
+	// (Supervisor.ResumeForCollab) and Connected
 	// reports whether a studio's attach stream is up. With both set, an
 	// allowed cert or tunnel request on an idled studio resumes it and waits
 	// up to WakeWait (DefaultWakeWait when <= 0) for it to reconnect; with
@@ -322,6 +323,10 @@ func (h *handler) ssh(w http.ResponseWriter, r *http.Request) {
 			code, msg = http.StatusTooManyRequests, err.Error()
 		case errors.Is(err, attach.ErrTunnelsClosed):
 			code, msg = http.StatusConflict, err.Error()
+		case errors.Is(err, attach.ErrPortNotExposed):
+			code, msg = http.StatusNotFound, collabwire.PortNotExposed
+		case errors.Is(err, attach.ErrPortNotAnswering):
+			code, msg = http.StatusBadGateway, collabwire.PortNotAnswering
 		}
 		h.d.Log.Warn("ssh tunnel refused", "user", a.auditUser(), "session", a.inst.ActorID, "right", "ssh", "port", SSHPort, "err", err.Error())
 		http.Error(w, msg, code)
@@ -346,7 +351,7 @@ func (h *handler) ssh(w http.ResponseWriter, r *http.Request) {
 	start := h.d.Now()
 	remove := h.d.Live.add(&liveEntry{
 		LiveConn: collabwire.LiveConn{Session: a.inst.ActorID, User: a.auditUser(), Name: a.name, Since: start},
-		userID:   a.p.UserID, operator: a.p.Operator != "", right: collab.SSH, port: int(SSHPort), close: closeBoth,
+		userID:   a.p.UserID, operator: a.p.Operator != "", expires: a.p.Expires, right: collab.SSH, port: int(SSHPort), close: closeBoth,
 	})
 	defer remove()
 	// An unshare removes the grant before it closes registered connections,

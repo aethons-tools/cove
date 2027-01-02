@@ -370,6 +370,25 @@ func TestRestartRecoversAtOnce(t *testing.T) {
 	}
 }
 
+// Restart of a recovering session clears why it was held or deferred, so a
+// stale reason neither shows it held nor suppresses the next deferral's log.
+func TestRestartClearsHeldAndDeferred(t *testing.T) {
+	f := &fakeLauncher{liveness: LivenessAlive}
+	sup, store, clk := supTestKit(t, f)
+	raiseWorker(t, sup)
+	sup.patchInstance("w1", func(i *Instance) {
+		i.Phase = PhaseRecovering
+		i.Recovery = &Recovery{Since: *clk, Next: clk.Add(time.Hour), Held: "m1 is not in role dev's placement", Deferred: "restart would move the session"}
+	})
+	if err := sup.Restart(context.Background(), "w1"); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := store.GetInstance("w1")
+	if got.Recovery == nil || got.Recovery.Held != "" || got.Recovery.Deferred != "" || !got.Recovery.Next.Equal(*clk) {
+		t.Fatalf("after restart = %+v", got.Recovery)
+	}
+}
+
 // raceLauncher runs during a Raise whatever onRaise does (say, an operator's
 // End landing while a re-raise is in flight).
 type raceLauncher struct {
@@ -553,5 +572,103 @@ func TestRestartMovesSessionOffItsRolePlacement(t *testing.T) {
 	}
 	if spec := p.by["b"].gotSpec; spec.MovedFrom != "a" || !strings.HasPrefix(spec.Prompt, "Jam moved this session from manager a to manager b") {
 		t.Fatalf("spec on b = %+v", spec)
+	}
+}
+
+// hangKit is a supervisor whose fake manager never answers a teardown of
+// hung, with a live studio "live" whose lease each pass must renew. A pass
+// waits at most 100ms for the teardowns it starts.
+func hangKit(t *testing.T, hung string) (*Supervisor, Store, *time.Time, *tearLauncher) {
+	t.Helper()
+	f := newTearLauncher()
+	f.hang[hung] = true
+	sup, store, clk := supTestKit(t, f)
+	sup.reconcile = 200 * time.Millisecond
+	t.Cleanup(func() { releaseTeardowns(t, sup, f) })
+	if _, _, _, err := sup.Raise(context.Background(), RaiseSpec{ActorID: "live", Role: "guest"}); err != nil {
+		t.Fatal(err)
+	}
+	return sup, store, clk, f
+}
+
+// reconcileNotHeldUp runs two passes, each of which must finish well before
+// a teardown attempt's timeout, and checks live's lease was renewed and
+// hung's teardown has had one attempt, still in flight.
+func reconcileNotHeldUp(t *testing.T, sup *Supervisor, store Store, clk *time.Time, f *tearLauncher, hung string) {
+	t.Helper()
+	for pass := 1; pass <= 2; pass++ {
+		live, _ := store.GetInstance("live")
+		live.Lease.Expiry = clk.Add(time.Second)
+		if err := store.PutInstance(live); err != nil {
+			t.Fatal(err)
+		}
+		start := time.Now()
+		if err := sup.Reconcile(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if d := time.Since(start); d > 10*time.Second {
+			t.Fatalf("pass %d took %v: a hanging teardown held it up", pass, d)
+		}
+		if got, _ := store.GetInstance("live"); !got.Lease.Expiry.Equal(clk.Add(60 * time.Second)) {
+			t.Fatalf("pass %d: live lease expiry = %v, want renewed to %v", pass, got.Lease.Expiry, clk.Add(60*time.Second))
+		}
+	}
+	if n, _ := f.calls(hung); n != 1 {
+		t.Fatalf("%s teardown attempts = %d, want 1 in flight across both passes", hung, n)
+	}
+	if len(f.purged) != 0 {
+		t.Fatalf("purged %v: a teardown must keep the state", f.purged)
+	}
+}
+
+// A lost session whose recovery's teardown never answers doesn't hold up
+// the pass: it runs beside it, at most one attempt in flight, and the
+// session stays lost for a later pass.
+func TestReconcileNotHeldUpByHangingRecovery(t *testing.T) {
+	sup, store, clk, f := hangKit(t, "w1")
+	raiseWorker(t, sup)
+	inst, _ := store.GetInstance("w1")
+	inst.Phase = PhaseLost
+	if err := store.PutInstance(inst); err != nil {
+		t.Fatal(err)
+	}
+	reconcileNotHeldUp(t, sup, store, clk, f, "w1")
+	if got, ok := store.GetInstance("w1"); !ok || got.Phase != PhaseLost {
+		t.Fatalf("w1 = %+v (ok %v), want still lost while its teardown hangs", got, ok)
+	}
+}
+
+// A recovery that gives up while its final teardown never answers doesn't
+// hold up the pass: the session is terminating, its teardown beside the pass.
+func TestReconcileNotHeldUpByHangingGiveUp(t *testing.T) {
+	sup, store, clk, f := hangKit(t, "w1")
+	raiseWorker(t, sup)
+	inst, _ := store.GetInstance("w1")
+	inst.Phase = PhaseRecovering
+	inst.Recovery = &Recovery{Since: clk.Add(-RecoveryMaxAge), Next: *clk, Reason: "lost"}
+	if err := store.PutInstance(inst); err != nil {
+		t.Fatal(err)
+	}
+	reconcileNotHeldUp(t, sup, store, clk, f, "w1")
+	if got, ok := store.GetInstance("w1"); !ok || got.Phase != PhaseTerminating {
+		t.Fatalf("w1 = %+v (ok %v), want terminating while its teardown hangs", got, ok)
+	}
+}
+
+// markRecovering's teardown waits at most an attempt's timeout for a manager
+// that doesn't answer, leaving the session as it was.
+func TestMarkRecoveringTeardownTimesOut(t *testing.T) {
+	sup, store, _, _ := hangKit(t, "w1")
+	sup.tearWait = 50 * time.Millisecond
+	inst := raiseWorker(t, sup)
+	start := time.Now()
+	if err := sup.markRecovering(context.Background(), inst, "lost"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("markRecovering = %v, want a deadline exceeded", err)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Fatalf("markRecovering took %v, want about the attempt timeout", d)
+	}
+	if got, _ := store.GetInstance("w1"); got.Phase != PhaseLive {
+		t.Fatalf("w1 phase = %s, want left live", got.Phase)
 	}
 }

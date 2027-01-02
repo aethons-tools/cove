@@ -358,31 +358,19 @@ export interface ContextSave {
   resources?: ContextResource[];
 }
 /**
- * DeliveryRow is where a member gets DMs: service:address.
- */
-export interface DeliveryRow {
-  service: string;
-  address: string;
-}
-/**
  * MemberRow is one project member.
  */
 export interface MemberRow {
   userId: string;
   name: string;
   handle: string; // code host login; "" = none
-  delivery: DeliveryRow[];
-  deliverySpec: string; // the edit form's lines
 }
 /**
  * RoomRow is one room of a project.
  */
 export interface RoomRow {
   name: string;
-  connection: string;
   kind: string;
-  ref: string;
-  postOnly: boolean; // another channel receives this ref's replies
 }
 /**
  * TargetRow is one escalation target; Unknown names nobody on the roster.
@@ -437,8 +425,6 @@ export interface ProjectDetail {
   name: string;
   inUseBy: string; // what still references it ("" = deletable)
   renamable: boolean;
-  chatService: string; // "" = none
-  chatServices: string[]; // the select's options, "" first
   members: MemberRow[];
   rooms: RoomRow[];
   roles: number /* int */;
@@ -1336,12 +1322,14 @@ export interface ShareRow {
   grantedBy: string;
 }
 /**
- * LiveRow is one open connection into a studio.
+ * LiveRow is a studio's open connections of one user and right: Count of
+ * them, the oldest open since Since.
  */
 export interface LiveRow {
   name: string;
   right: string;
   since: string;
+  count: number /* int */;
 }
 /**
  * PreviewRow is one preview a studio exposes.
@@ -1363,6 +1351,7 @@ export interface UserRefRow {
  */
 export interface AccessCard {
   enabled: boolean; // studio collaboration is on
+  sshOn: boolean; // SSH collaboration and share grants are on (the SSH CA is set)
   requester?: UserRefRow | null;
   membersPreview: string;
   membersSsh: string;
@@ -1563,6 +1552,20 @@ export interface HealthRow {
   detail: string;
   age: string;
   lasted: string;
+  /**
+   * Silence is the Alertmanager silence covering an open condition; nil
+   * when none (or Alertmanager can't be read).
+   */
+  silence?: HealthSilence;
+}
+/**
+ * HealthSilence is an active Alertmanager silence of a condition's alerts.
+ */
+export interface HealthSilence {
+  by: string; // its createdBy
+  until: string; // when it ends: "Jan 2 15:04"
+  left: string; // how long until then
+  comment: string;
 }
 /**
  * Health is the Health tab: open conditions and the last 7 days' resolved.
@@ -1571,6 +1574,22 @@ export interface Health {
   open: HealthRow[];
   resolved: HealthRow[];
   silences: string; // Alertmanager's silences page; "" = not configured
+  /**
+   * CanSilence: Alertmanager answered, so the tab offers to silence.
+   */
+  canSilence: boolean;
+  /**
+   * SilenceNote says why it can't: Alertmanager not configured, or unreachable.
+   */
+  silenceNote: string;
+}
+/**
+ * SilenceRequest silences an open condition's alerts in Alertmanager for
+ * Hours (4 or 24), as the operator. It answers the Health tab.
+ */
+export interface SilenceRequest {
+  key: string;
+  hours: number /* int */;
 }
 /**
  * ChannelLog is the channel log (or the frozen legacy log), newest first,

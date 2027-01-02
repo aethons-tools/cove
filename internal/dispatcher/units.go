@@ -41,6 +41,9 @@ type Units struct {
 	cfg        UnitsConfig
 	lastPoll   time.Time // when the last pass started; zero before the first
 	lastResult string    // "ok", or why the last pass failed
+	failures   int       // failed raises since the last that succeeded
+	backoff    time.Time // no unit is claimed before it (after a failed raise)
+	backoffLog time.Time // the backoff already logged, so each is logged once
 }
 
 // SpecBriefer answers the part of a ticket session's brief that holds the
@@ -105,6 +108,14 @@ type UnitsConfig struct {
 // must be before a pass releases it as lost (work-unit-stream.md#events).
 const claimLostAfter = 5 * time.Minute
 
+// raiseBackoffInitial is how long a block claims no unit after a failed
+// raise; each further failure doubles it, up to raiseBackoffMax
+// (requisitioner.md#the-flow-per-poll).
+const (
+	raiseBackoffInitial = 30 * time.Second
+	raiseBackoffMax     = 30 * time.Minute
+)
+
 // unitSignalSettle is how long a burst of unit signals gathers into one pass.
 const unitSignalSettle = 200 * time.Millisecond
 
@@ -133,8 +144,8 @@ func (u *Units) Update(cfg UnitsConfig) {
 	u.mu.Unlock()
 }
 
-// LastPoll is when the last pass started and its result: "ok", or why it
-// failed. Zero and "" before the first.
+// LastPoll is when the last pass started and its result: "ok", "backing
+// off until …" after a failed raise, or why it failed. Zero and "" before the first.
 func (u *Units) LastPoll() (time.Time, string) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -224,6 +235,32 @@ func (u *Units) Pass(ctx context.Context) {
 	p.run(ctx)
 }
 
+// backingOff reports whether a failed raise's backoff still holds the
+// block's claims, until when, and whether it is the first pass to see it.
+func (u *Units) backingOff() (until time.Time, ok, first bool) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if !u.now().Before(u.backoff) {
+		return u.backoff, false, false
+	}
+	first = !u.backoffLog.Equal(u.backoff)
+	u.backoffLog = u.backoff
+	return u.backoff, true, first
+}
+
+// raised records a raise's outcome: a failure backs the block off, doubling
+// with each in a row up to raiseBackoffMax; a success resets it.
+func (u *Units) raised(ok bool) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if ok {
+		u.failures, u.backoff = 0, time.Time{}
+		return
+	}
+	u.failures++
+	u.backoff = u.now().Add(min(raiseBackoffInitial<<min(u.failures-1, 16), raiseBackoffMax))
+}
+
 func (u *Units) result(r string) {
 	u.mu.Lock()
 	u.lastResult = r
@@ -241,6 +278,13 @@ func (p unitsPass) run(ctx context.Context) {
 		}
 		if ctx.Err() != nil {
 			return // stopped: it claims nothing more
+		}
+		if until, ok, first := p.backingOff(); ok {
+			if first {
+				p.log.Info("requisitioner: backing off after a failed raise", "project", p.cfg.Project, "role", p.cfg.Role, "until", until)
+			}
+			p.result("backing off until " + until.Format(time.RFC3339))
+			return // the ready units wait in todo
 		}
 		// From the grant on, the unit is raised or released even if the
 		// Requisitioner is stopped meanwhile.
@@ -379,7 +423,7 @@ func (p unitsPass) sweep(ctx context.Context, live map[ident.ID]jam.Instance) {
 
 // raise claims unit for session, while its stream is where the list read
 // it, then raises the session. It reports whether the session was raised;
-// on a raise failure it appends raise.failed.
+// on a raise failure it appends raise.failed, and the block backs off.
 func (p unitsPass) raise(ctx context.Context, unit jam.UnitState, session ident.ID) bool {
 	key := unit.Key()
 	claim := jam.NewUnitEvent(jam.UnitSourceJam, p.now(), jam.UnitClaimedData{Session: session, Role: p.cfg.Role})
@@ -392,6 +436,7 @@ func (p unitsPass) raise(ctx context.Context, unit jam.UnitState, session ident.
 		return false
 	}
 	err := p.raiseClaimed(ctx, unit, session)
+	p.raised(err == nil)
 	if err == nil {
 		p.log.Info("requisitioner: raised cove", "issue", key, "actor", session)
 		return true

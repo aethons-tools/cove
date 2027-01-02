@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 // oldFlatFile is a destination file with every field, as Jam rendered it
@@ -170,5 +172,38 @@ func TestDestinationFileRefusals(t *testing.T) {
 		if _, err := ParseDestinationFile("destinations/o.yml", "o", []byte(in)); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+}
+
+// A lax decode ignores an unknown key in a destination, in JSON and YAML, as
+// always; a strict one refuses it, naming the key, flat or inside an endpoint.
+// For YAML, strictness is the calling decoder's (KnownFields).
+func TestDestinationStrictDecodeRefusesUnknownKey(t *testing.T) {
+	for _, tc := range []struct{ name, json, yaml string }{
+		{"flat", `{"name":"a","route":"/a/","upstream":"https://a","routez":"x"}`, "name: a\nroute: /a/\nupstream: https://a\nroutez: x\n"},
+		{"endpoint", `{"name":"a","endpoints":[{"name":"a","route":"/a/","upstream":"https://a","routez":"x"}]}`, "name: a\nendpoints:\n  - name: a\n    route: /a/\n    upstream: https://a\n    routez: x\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var d Destination
+			if err := json.Unmarshal([]byte(tc.json), &d); err != nil || d.Primary().Route != "/a/" {
+				t.Fatalf("lax JSON: %+v, %v", d, err)
+			}
+			if _, err := UnmarshalDestinationJSONStrict([]byte(tc.json)); err == nil || !strings.Contains(err.Error(), "routez") {
+				t.Fatalf("strict JSON: err = %v, want one naming routez", err)
+			}
+			d = Destination{}
+			if err := yaml.Unmarshal([]byte(tc.yaml), &d); err != nil || d.Primary().Route != "/a/" {
+				t.Fatalf("lax YAML: %+v, %v", d, err)
+			}
+			dec := yaml.NewDecoder(strings.NewReader(tc.yaml))
+			dec.KnownFields(true)
+			if err := dec.Decode(&d); err == nil || !strings.Contains(err.Error(), "routez") {
+				t.Fatalf("strict YAML: err = %v, want one naming routez", err)
+			}
+		})
+	}
+	d, err := UnmarshalDestinationJSONStrict([]byte(oldFlatJSON[0]))
+	if err != nil || !reflect.DeepEqual(d, oldFlatDest()) {
+		t.Fatalf("strict JSON of a known destination: %+v, %v", d, err)
 	}
 }

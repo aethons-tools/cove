@@ -82,10 +82,11 @@ function windowId(id: string, params: unknown): string | undefined {
 }
 
 // openBox is where the floating window id opens on api's stage: at its
-// saved box, fitted inside the stage, else at fallback.
-function openBox(api: DockviewApi, id: string, fallback: Partial<Box>): Partial<Box> {
+// saved box, no further left than left when given, fitted inside the stage,
+// else at fallback.
+function openBox(api: DockviewApi, id: string, fallback: Partial<Box>, left?: number): Partial<Box> {
   const box = floatAt(id)?.box;
-  return box ? fitBox(box, { width: api.width, height: api.height }) : fallback;
+  return box ? fitBox(left === undefined ? box : { ...box, x: Math.max(box.x, left) }, { width: api.width, height: api.height }) : fallback;
 }
 
 const sameBox = (a: Box | undefined, b: Box) => !!a && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
@@ -125,11 +126,11 @@ export function StageProvider({ home, children }: { home?: string; children: Rea
       const box = api.activeGroup?.api.boundingBox;
       const p = api.addPanel({
         id: PEEK, component: "tab", title: KIND_DEFS[kind].title(param),
-        params: { kind, param, peek: true, session: !!opts.session } satisfies TabParams,
+        params: { kind, param, peek: true } satisfies TabParams,
         floating: openBox(api, tabId(kind, param), {
           width: 560, height: 640,
           ...(box && box.width > 0 ? { x: Math.max(box.left + 48, opts.left ?? 0), y: box.top + 48 } : opts.left ? { x: opts.left, y: 48 } : {}),
-        }),
+        }, opts.left),
       });
       p.group.locked = "no-drop-target";
       return;
@@ -285,7 +286,7 @@ function TabPanel({ params, api }: IDockviewPanelProps<TabParams>) {
   const visible = useSyncExternalStore(subscribe, () => api.isVisible);
   const tab = useMemo(() => ({ params, visible, setParams: (patch: Record<string, unknown>) => api.updateParameters(patch) }), [params, visible, api]);
   if (!isTabKind(params.kind) || !params.param) return null;
-  const inner = <Inner kind={params.kind} param={params.param} peek={!!params.peek} session={!!params.session} />;
+  const inner = <Inner kind={params.kind} param={params.param} peek={!!params.peek} />;
   // A peek shows none of the parts a wrap is for (a work peek's item and log).
   const Wrap = params.peek ? undefined : KIND_DEFS[params.kind].wrap;
   return <TabContext.Provider value={tab}>{Wrap ? <Wrap param={params.param}>{inner}</Wrap> : inner}</TabContext.Provider>;

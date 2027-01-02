@@ -21,6 +21,7 @@ var (
 	_ jam.ImageTagger      = (*Remote)(nil)
 	_ jam.KitDraftBuilder  = (*Remote)(nil)
 	_ jam.ImageFactsReader = (*Remote)(nil)
+	_ jam.ForceStopper     = (*Remote)(nil)
 )
 
 // lookupTimeout bounds the calls whose interfaces carry no context.
@@ -133,6 +134,23 @@ func (r *Remote) Teardown(ctx context.Context, inst jam.Instance) error {
 	err := r.do(ctx, wire.OpTeardown, wire.InstanceRequest{Instance: inst}, &res)
 	if res.AgentLog != "" {
 		r.log.Warn("cove agent log (tail, captured on teardown)", "id", inst.ActorID, "manager", r.name, "log", res.AgentLog)
+	}
+	return err
+}
+
+// ForceStop asks the manager to kill and remove inst's container at once,
+// keeping its volumes (jam.ForceStopper). A manager too old to know the op
+// answers "unknown op force-stop", which reads as jam.ErrForceStopUnsupported:
+// the supervisor then falls back to a plain teardown.
+func (r *Remote) ForceStop(ctx context.Context, inst jam.Instance) error {
+	return r.forceStopErr(r.do(ctx, wire.OpForceStop, wire.InstanceRequest{Instance: inst}, nil))
+}
+
+// forceStopErr reads an older manager's "unknown op force-stop" reply as
+// jam.ErrForceStopUnsupported; a newer manager sends that sentinel's code.
+func (r *Remote) forceStopErr(err error) error {
+	if we, ok := errors.AsType[*wire.Error](err); ok && we.Code == "" && we.Message == "unknown op "+wire.OpForceStop {
+		return fmt.Errorf("manager %s: %w", r.name, jam.ErrForceStopUnsupported)
 	}
 	return err
 }

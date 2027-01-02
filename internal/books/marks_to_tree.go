@@ -292,7 +292,8 @@ func sortedFiles(files []File) []File {
 // children. An entry whose link names no page, or a page of another book
 // (pages are the resolver's, by id), is dropped with an info: a book's nav
 // names only its own pages (ValidateTree). One with children loses only its
-// link: it stays, as a group of them. A link to a part of a page names the
+// link: it stays, as a group of them. One with no title and no link gives
+// its children its place, with an info. A link to a part of a page names the
 // page, with an info.
 func navEntries(folder, navPath, text string, resolver tree.LinkResolver, pages tree.Pages) ([]NavEntry, []tree.Problem) {
 	// A scratch counter: the nav page's ids are thrown away, and so are its
@@ -340,6 +341,10 @@ func navEntries(folder, navPath, text string, resolver tree.LinkResolver, pages 
 				}
 			}
 			switch {
+			case dead == "" && e.Page == "" && e.URL == "" && e.Title == "":
+				// A nav entry names a page or a URL, or titles a group.
+				info("an entry with no title and no link is dropped; its entries take its place")
+				out = append(out, e.Children...)
 			case dead == "":
 				out = append(out, e)
 			case len(e.Children) > 0:
@@ -360,9 +365,14 @@ func navEntries(folder, navPath, text string, resolver tree.LinkResolver, pages 
 	return nil, problems
 }
 
-// firstLink is the href of the first link in a paragraph.
+// firstLink is the href of the first link in a paragraph: a link mark, or a
+// title link ([](page.md), which takes its page's title).
 func firstLink(n *tree.Node) string {
 	for _, c := range n.Content {
+		if c.Type == tree.TypeTitleLink {
+			s, _ := c.Attrs["href"].(string)
+			return s
+		}
 		for _, m := range c.Marks {
 			if m.Type == tree.MarkLink {
 				s, _ := m.Attrs["href"].(string)

@@ -296,7 +296,7 @@
     docs    stdio  docs-mcp                     -
     remote  http   https://mcp.example.com/mcp  Authorization
   intercom (jam-studio-agent mcp, always loaded): alarm_clear, alarm_list, alarm_set, amend, ask, asks, board_apply, board_create, board_read, board_snapshot, boards, book_pages, book_put, book_read, call_in, commit, end, escalate, expose, exposures, fetch, focus, idle_timeout, item_create, item_edit, item_list, item_move, item_read, keep_list, keep_start, keep_stop, leave, list_targets, map_edit, map_read, mission, read, report, request_create, request_edit, request_propose, request_read, request_remove, send, spec_edit, spec_propose, spec_read, spec_remove, turn_end, unexpose, withdraw
-    with scope.observe: observe_activity, observe_events, observe_sessions, observe_streams
+    with scope.observe: observe_activity, observe_events, observe_sessions, observe_streams, observe_timeline
 -- same as a raise now
 
 == policy (config)

@@ -5,11 +5,17 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"time"
 )
 
 // Operator is the identity behind an admin-API request. Operator identity (humans
 // managing Jam) is a separate plane from actor identity (enrollment tokens).
-type Operator struct{ ID string }
+type Operator struct {
+	ID string
+	// Expires is when the credential that named the operator lapses (its
+	// token's exp); zero when it never does (loopback trust).
+	Expires time.Time
+}
 
 type operatorCtxKey struct{}
 
@@ -22,8 +28,14 @@ func WithOperator(r *http.Request, op Operator) *http.Request {
 // OperatorID returns the authenticated operator's id from the request context,
 // or "" if the request was not authenticated.
 func OperatorID(r *http.Request) string {
+	return OperatorFrom(r).ID
+}
+
+// OperatorFrom returns the authenticated operator from the request context,
+// or the zero Operator if the request was not authenticated.
+func OperatorFrom(r *http.Request) Operator {
 	op, _ := r.Context().Value(operatorCtxKey{}).(Operator)
-	return op.ID
+	return op
 }
 
 // OperatorAuthenticator resolves the operator behind an admin request, or rejects it.

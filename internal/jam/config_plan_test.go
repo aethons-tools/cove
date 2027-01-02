@@ -309,6 +309,29 @@ func TestPlanServeConfigDiffHostKeyDefaults(t *testing.T) {
 	}
 }
 
+// A later file that sets part of a host key hides only that part: the rest
+// of the key comes from jam.yml, so the diff reports it and config write
+// keeps it.
+func TestPlanServeConfigDiffSplitHostKey(t *testing.T) {
+	running := map[string]any{"display-name": "A", "store-postgres": map[string]any{"host": "db1", "database": "jam"}}
+	local := map[string]any{"store-postgres": map[string]any{"password-cred": "pg"}}
+	hostKeys := LayeredHostKeys(running, local)
+	serve := ServeConfigWithout(MergeServeConfigs(running, local), hostKeys)
+	in := ConfigPlanInput{Tree: treeOf(t, map[string]string{"jam.yml": "display-name: A\nstore-postgres:\n  host: db2\n  database: jam\n"}),
+		Env: ConfigEnv{CredExists: allCreds.CredExists, Serve: serve, ServeHostKeys: hostKeys}, Commit: ConfigDirCommit, Now: time.Now()}
+	if sc := PlanConfig(in).ServeConfig; sc.State != "differs" || !slices.Equal(sc.Keys, []string{"store-postgres.host"}) {
+		t.Fatalf("changed host: %+v", sc)
+	}
+	in.Tree = treeOf(t, map[string]string{"jam.yml": "display-name: A\nstore-postgres:\n  host: db1\n  database: jam\n"})
+	if sc := PlanConfig(in).ServeConfig; sc.State != "same" {
+		t.Fatalf("unchanged: %+v", sc)
+	}
+	exp, err := ExportConfigTree(NewMemStore().ExportConfig(), nil, serve, false)
+	if want := "display-name: A\nstore-postgres:\n  database: jam\n  host: db1\n"; err != nil || exp.Files["jam.yml"] != want {
+		t.Fatalf("jam.yml: %v %q", err, exp.Files["jam.yml"])
+	}
+}
+
 func TestPlanServeConfigDiff(t *testing.T) {
 	in := ConfigPlanInput{Tree: treeOf(t, map[string]string{"jam.yml": "display-name: A\n"}), Env: ConfigEnv{
 		CredExists: allCreds.CredExists, Serve: map[string]any{"display-name": "B"}}, Commit: ConfigDirCommit, Now: time.Now()}

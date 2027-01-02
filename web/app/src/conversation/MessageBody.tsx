@@ -33,7 +33,7 @@ export function MessageBody({ html, plain }: { html: string; plain: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { if (ref.current && !plain) addCodeButtons(ref.current); }, [html, plain]);
   return (
-    // eslint-disable-next-line no-restricted-syntax -- the one allowed site: squawkrender's sanitized HTML (spec §4, metafore/books/architecture/web-app.md)
+    // eslint-disable-next-line no-restricted-syntax -- the one allowed site: squawkrender's sanitized HTML (spec §4, the architecture book's web-app.md)
     <div ref={ref} className={plain ? "jam-body plain" : "jam-body md"} dangerouslySetInnerHTML={{ __html: html }} />
   );
 }

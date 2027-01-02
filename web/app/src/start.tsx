@@ -7,20 +7,24 @@ import { Notifications } from "@mantine/notifications";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createBrowserRouter, RouterProvider } from "react-router";
 import { cssVariables, theme } from "./theme";
-import { applyAccent } from "./look/accent";
+import { applyAccent, watchAccent } from "./look/accent";
 import { routes } from "./App";
 import { loadBootstrap } from "./bootstrap";
 import { ApiError, shouldRetry } from "./api/client";
 import { Problem } from "./Problem";
 import { initSounds } from "./sounds/sounds";
+import { guardFileDrops } from "./composer/dropguard";
 
 // start renders the app into el once the bootstrap is in hand.
 export async function start(el: HTMLElement): Promise<void> {
-  // The saved accent before the first render, so the page never flashes jam.
+  // The saved accent before the first render, so the page never flashes jam,
+  // and the one another tab picks from then on.
   applyAccent();
+  watchAccent();
   const root = createRoot(el);
   initSounds();
   registerSW();
+  guardFileDrops(document);
   let boot;
   try {
     boot = await loadBootstrap();

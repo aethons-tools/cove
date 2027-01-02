@@ -29,12 +29,18 @@ import (
 	"github.com/aethons-tools/cove/internal/jam/attach"
 	"github.com/aethons-tools/cove/internal/jam/collab"
 	"github.com/aethons-tools/cove/internal/jam/collabhttp"
+	"github.com/aethons-tools/cove/internal/jam/collabwire"
 	"github.com/aethons-tools/cove/internal/jam/sshca"
 )
 
-// testHeader carries the test caller: a user name, "op:<id>" for an operator,
-// or "!invalid" / "!unbound" for the principal's error cases.
+// testHeader carries the test caller: a user name, "op:<id>" for an operator
+// ("op:temp"'s token expires at tempOpExpiry, the others' never), or
+// "!invalid" / "!unbound" for the principal's error cases.
 const testHeader = "X-Test-Caller"
+
+// tempOpExpiry is when operator temp's token expires: an hour after testDeps'
+// clock.
+var tempOpExpiry = time.Unix(1_000_000, 0).Add(time.Hour)
 
 type fakeTunnels struct {
 	conn net.Conn
@@ -99,6 +105,8 @@ func testDeps(t *testing.T) (collabhttp.Deps, *jam.MemStore) {
 				return collab.Principal{}, "", collabhttp.ErrInvalidToken
 			case who == "!unbound":
 				return collab.Principal{}, "", collabhttp.ErrUnbound
+			case who == "op:temp":
+				return collab.Principal{Operator: "temp", Expires: tempOpExpiry}, who, nil
 			case strings.HasPrefix(who, "op:"):
 				return collab.Principal{Operator: strings.TrimPrefix(who, "op:")}, who, nil
 			}
@@ -315,7 +323,7 @@ func TestUpgradeSplicesAndNotifies(t *testing.T) {
 }
 
 func TestUpgradeMapsBrokerErrors(t *testing.T) {
-	for err, want := range map[error]int{attach.ErrStudioNotConnected: 503, attach.ErrDialBackTimeout: 504, attach.ErrTooManyTunnels: 429} {
+	for err, want := range map[error]int{attach.ErrStudioNotConnected: 503, attach.ErrDialBackTimeout: 504, attach.ErrTooManyTunnels: 429, attach.ErrPortNotExposed: 404, fmt.Errorf("%w: refused", attach.ErrPortNotAnswering): 502} {
 		d, _ := testDeps(t)
 		d.Tunnels = fakeTunnels{err: err}
 		rec := httptest.NewRecorder()
@@ -476,5 +484,21 @@ func TestUpgradeTunnelsClosed(t *testing.T) {
 	collabhttp.Routes("/me", d).ServeHTTP(rec, withTestPrincipal(req, "alice"))
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("%d %q", rec.Code, rec.Body)
+	}
+}
+
+// jam ssh tells a refused port from a missing studio by the body.
+func TestUpgradeRefusedPortBodies(t *testing.T) {
+	for err, want := range map[error]string{attach.ErrPortNotExposed: collabwire.PortNotExposed, fmt.Errorf("%w: refused", attach.ErrPortNotAnswering): collabwire.PortNotAnswering} {
+		d, _ := testDeps(t)
+		d.Tunnels = fakeTunnels{err: err}
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", "/me/studios/ses_a/ssh", nil)
+		req.Header.Set("Connection", "Upgrade")
+		req.Header.Set("Upgrade", "jam-tunnel")
+		collabhttp.Routes("/me", d).ServeHTTP(rec, withTestPrincipal(req, "alice"))
+		if got := strings.TrimSpace(rec.Body.String()); got != want {
+			t.Errorf("%v → body %q, want %q", err, got, want)
+		}
 	}
 }

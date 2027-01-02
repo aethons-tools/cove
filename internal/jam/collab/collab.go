@@ -30,6 +30,10 @@ const (
 type Principal struct {
 	Operator string   // operator id when the caller is on the operator plane; "" if not
 	UserID   ident.ID // roster user, when known
+	// Expires is when the credential that named an operator lapses (its
+	// token's exp); zero when it never does. Connections and preview
+	// sessions an operator opens end then (collabhttp.Live.Sweep).
+	Expires time.Time
 }
 
 // Reason names the rule that allowed an access.

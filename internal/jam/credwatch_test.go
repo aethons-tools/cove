@@ -69,3 +69,78 @@ func TestWatchedResolverKeepsPoolAndIdentity(t *testing.T) {
 	var _ IdentityCredResolver = w
 	var _ PoolCredResolver = w
 }
+
+// The pool credential counts per credential, not per identity: failures
+// from different identities add up, and any identity's success clears.
+func TestWatchedResolverCountsPerCredentialNotIdentity(t *testing.T) {
+	tr := condition.New(condition.Options{})
+	base := &flakyCreds{err: errors.New("pool: no accounts configured")}
+	w := NewWatchedResolver(base, tr, nil)
+	key := condition.Key("cred.unavailable", "anthropic-sub")
+	for i := 0; i < CredFailThreshold; i++ {
+		_, _ = w.ResolveFor("anthropic-sub", "id"+string(rune('a'+i)))
+	}
+	if !tr.IsOpen(key) {
+		t.Fatal("failures across identities did not add up to the threshold")
+	}
+	base.err = nil
+	_, _ = w.ResolveFor("anthropic-sub", "id-other")
+	if tr.IsOpen(key) {
+		t.Fatal("another identity's success did not clear")
+	}
+}
+
+// identityCreds is an identity-aware resolver that records the identity
+// hashes it is asked for.
+type identityCreds struct {
+	err  error
+	seen []string
+}
+
+func (f *identityCreds) Resolve(name string) (string, error) {
+	return "", errors.New("Resolve called on an identity-aware base")
+}
+
+func (f *identityCreds) ResolveFor(name, identityHash string) (string, error) {
+	f.seen = append(f.seen, identityHash)
+	if f.err != nil {
+		return "", f.err
+	}
+	return "VAL-" + identityHash, nil
+}
+
+func TestWatchedResolverForwardsIdentityHash(t *testing.T) {
+	base := &identityCreds{}
+	w := NewWatchedResolver(base, condition.New(condition.Options{}), nil)
+	if v, err := w.ResolveFor("anthropic-sub", "idhash"); err != nil || v != "VAL-idhash" {
+		t.Fatalf("ResolveFor = %q, %v; want the base's identity-aware value", v, err)
+	}
+	if len(base.seen) != 1 || base.seen[0] != "idhash" {
+		t.Fatalf("base saw identities %v, want [idhash]", base.seen)
+	}
+}
+
+// ResolveFor failures alone reach the threshold, and its success clears.
+func TestWatchedResolverCountsResolveForFailures(t *testing.T) {
+	tr := condition.New(condition.Options{})
+	base := &identityCreds{err: errors.New("boom")}
+	w := NewWatchedResolver(base, tr, nil)
+	key := condition.Key("cred.unavailable", "anthropic-sub")
+	for i := 0; i < CredFailThreshold-1; i++ {
+		_, _ = w.ResolveFor("anthropic-sub", "idhash")
+	}
+	if tr.IsOpen(key) {
+		t.Fatal("raised below threshold")
+	}
+	if _, err := w.ResolveFor("anthropic-sub", "idhash"); err == nil {
+		t.Fatal("ResolveFor hid the base's error")
+	}
+	if c, ok := tr.Get(key); !ok || c.Severity != condition.Critical {
+		t.Fatalf("condition = %+v, ok=%v; want critical at the threshold", c, ok)
+	}
+	base.err = nil
+	_, _ = w.ResolveFor("anthropic-sub", "idhash")
+	if tr.IsOpen(key) {
+		t.Fatal("ResolveFor success did not clear")
+	}
+}

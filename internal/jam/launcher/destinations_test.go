@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/aethons-tools/cove/internal/basedigest"
 	"github.com/aethons-tools/cove/internal/install"
@@ -113,7 +112,7 @@ func newDestLauncher(ops *fakeOps, domain string, logw *bytes.Buffer) *Launcher 
 		IdentityFile: "k", KnownHostsDir: "/kh", DestinationsDomain: domain,
 		Inventory: readyInv(),
 		Log:       slog.New(slog.NewTextHandler(logw, nil)),
-		sleep:     func(time.Duration) {},
+		clock:     &fakeClock{},
 	})
 }
 

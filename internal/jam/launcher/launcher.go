@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -108,7 +109,7 @@ type Config struct {
 	// one job per build, its steps, and its end (Progress). nil = none.
 	Track TrackFunc
 
-	sleep func(time.Duration) // wait-for-sshd backoff; nil → time.Sleep
+	clock clock // waitForSSH's budget and backoff; nil → the wall clock
 	// assemble stages a KitDefinition's build context into buildDir. nil → the
 	// real assemble.AssembleContext from the definition + PublicKey; a seam so
 	// PrepareKit tests stay hermetic.
@@ -133,8 +134,8 @@ var (
 )
 
 func New(cfg Config) *Launcher {
-	if cfg.sleep == nil {
-		cfg.sleep = time.Sleep
+	if cfg.clock == nil {
+		cfg.clock = wallClock{}
 	}
 	if cfg.WorkDir == "" {
 		cfg.WorkDir = "/home/agent/workspace"
@@ -231,7 +232,7 @@ func (l *Launcher) Raise(ctx context.Context, spec jam.RaiseSpec, creds jam.Laun
 			IdentityFile:   l.cfg.IdentityFile,
 			KnownHostsFile: filepath.Join(l.cfg.KnownHostsDir, name),
 		}
-		if err := l.waitForSSH(tgt); err != nil {
+		if err := l.waitForSSH(ctx, tgt); err != nil {
 			return fmt.Errorf("wait for sshd: %w", err)
 		}
 		// The role's egress policy lands before jam-studio-agent (and so the agent)
@@ -495,6 +496,24 @@ func (l *Launcher) TeardownCapture(ctx context.Context, inst jam.Instance) (stri
 	return tail, nil
 }
 
+// ForceStop kills and removes inst's container at once (jam.ForceStopper),
+// for a teardown stuck past jam.TeardownStuckAfter: no unpause and no log
+// capture, either of which may be what hangs (`docker rm -f` kills a paused
+// container too). Its state volumes are kept; the studio's docker cache goes,
+// best-effort, as in Teardown.
+func (l *Launcher) ForceStop(ctx context.Context, inst jam.Instance) error {
+	l.cfg.Log.Warn("force-stopping a studio whose teardown is stuck", "id", inst.ActorID, "container", inst.Location)
+	if err := l.cfg.Ops.RemoveContainer(inst.Location); err != nil {
+		return err
+	}
+	if l.cfg.Docker {
+		if err := l.cfg.Ops.RemoveVolumes(naming.DockerVolume(inst.Location)); err != nil {
+			l.cfg.Log.Warn("force-stop: removing the studio's docker cache failed", "id", inst.ActorID, "error", err.Error())
+		}
+	}
+	return nil
+}
+
 // captureAgentLog returns the last few KB of jam-studio-agent's log from the cove, or
 // "" if it can't be read (container gone, no ssh, no log yet). Best-effort.
 func (l *Launcher) captureAgentLog(container string) string {
@@ -536,38 +555,84 @@ func (l *Launcher) Unpause(ctx context.Context, inst jam.Instance) error {
 	return l.cfg.Ops.Unpause(inst.Location)
 }
 
-// sshWait bounds waitForSSH: it probes for at least sshWaitBudget of backoff,
-// starting at sshWaitStep and growing by it to at most sshWaitMaxStep. A
-// cold container can take well over 30s to bring sshd up (COV-784).
+// sshWait bounds waitForSSH: it probes until sshWaitBudget of wall clock has
+// passed, backing off from sshWaitStep by sshWaitStep to at most
+// sshWaitMaxStep. A cold container can take well over 30s to bring sshd up
+// (COV-784). Each probe gives up connecting after sshProbeConnectTimeout, so
+// a hung connect can't outlast the budget by more than that.
 const (
-	sshWaitBudget  = 2 * time.Minute
-	sshWaitStep    = time.Second
-	sshWaitMaxStep = 5 * time.Second
+	sshWaitBudget          = 2 * time.Minute
+	sshWaitStep            = time.Second
+	sshWaitMaxStep         = 5 * time.Second
+	sshProbeConnectTimeout = 10 * time.Second
 )
 
-// waitForSSH polls sshd with a trivial command until it answers or the wait
-// budget runs out. A failure carries the last probe's stderr, so the cause
+// waitForSSH polls sshd with a trivial command until it answers, the wait
+// budget runs out, or ctx is done. Each failed probe's stderr is logged at
+// debug level; a failure carries the last probe's stderr, so the cause
 // reaches the ticket and not just ssh's exit status.
-func (l *Launcher) waitForSSH(tgt sshargs.Target) error {
-	probe := append(sshargs.Base(tgt), "true")
+func (l *Launcher) waitForSSH(ctx context.Context, tgt sshargs.Target) error {
+	probe := append(sshargs.Probe(tgt, sshProbeConnectTimeout), "true")
+	start := l.cfg.clock.Now()
 	var stderr bytes.Buffer
 	var err error
-	var waited time.Duration
-	for step := sshWaitStep; ; step = min(step+sshWaitStep, sshWaitMaxStep) {
+	for n, step := 1, sshWaitStep; ; n, step = n+1, min(step+sshWaitStep, sshWaitMaxStep) {
 		stderr.Reset()
-		if err = l.cfg.Runner.RunIO(nil, nil, &stderr, "ssh", probe...); err == nil {
+		if err = l.runProbe(ctx, &stderr, probe); err == nil {
 			return nil
 		}
-		if waited >= sshWaitBudget {
+		if ctx.Err() != nil {
+			err = ctx.Err()
 			break
 		}
-		l.cfg.sleep(step)
-		waited += step
+		l.cfg.Log.Debug("wait for sshd: probe failed", "host", tgt.Host, "port", tgt.Port,
+			"probe", n, "error", err.Error(), "stderr", lastLines(stderr.String(), 3))
+		if l.cfg.clock.Now().Sub(start) >= sshWaitBudget {
+			break
+		}
+		if err = l.cfg.clock.Sleep(ctx, step); err != nil {
+			break
+		}
 	}
 	if tail := lastLines(stderr.String(), 3); tail != "" {
 		return fmt.Errorf("%w: %s", err, tail)
 	}
 	return err
+}
+
+// runProbe runs one ssh probe under ctx: a runner that can stop a running
+// command on cancel (runner.ContextRunner) gets ctx, any other is only
+// refused once ctx is done.
+func (l *Launcher) runProbe(ctx context.Context, stderr io.Writer, probe []string) error {
+	if cr, ok := l.cfg.Runner.(runner.ContextRunner); ok {
+		return cr.RunIOContext(ctx, nil, nil, stderr, "ssh", probe...)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return l.cfg.Runner.RunIO(nil, nil, stderr, "ssh", probe...)
+}
+
+// clock is waitForSSH's time source: Now measures its budget, and Sleep
+// waits out a backoff step or returns ctx.Err() as soon as ctx is done.
+type clock interface {
+	Now() time.Time
+	Sleep(ctx context.Context, d time.Duration) error
+}
+
+type wallClock struct{}
+
+func (wallClock) Now() time.Time { return time.Now() }
+
+func (wallClock) Sleep(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // lastLines returns s's last n non-blank lines, trimmed and joined by "; ".

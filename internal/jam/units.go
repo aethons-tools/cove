@@ -663,6 +663,10 @@ type UnitState struct {
 	Updated  time.Time    `json:"updated,omitzero"`
 	DoneAt   time.Time    `json:"done_at,omitzero"`
 	Seq      int64        `json:"seq"`
+
+	// RaiseFailures counts its raise.failed events since its last
+	// worker.started.
+	RaiseFailures int `json:"raise_failures,omitempty"`
 }
 
 // CurrentWorker is the unit's current worker (ok=false: none).
@@ -757,6 +761,11 @@ func (l UnitLabels) of(project ident.ID) LabelPrefixes {
 	return p
 }
 
+// raiseFailuresToNeedsInput is the unit's raise.failed, counted since its
+// last worker.started, that moves it to needs-input instead of back to todo,
+// so a unit no raise can start reaches a person.
+const raiseFailuresToNeedsInput = 3
+
 // ProjectUnit is the state evs give, applied in order (the events of one
 // unit, from its unit.created).
 func ProjectUnit(evs []UnitEvent, labels UnitLabels) UnitState {
@@ -812,8 +821,13 @@ func ApplyUnitEvent(s UnitState, ev UnitEvent, labels UnitLabels) UnitState {
 		}
 	case RaiseFailedData:
 		s.Claim = nil
-		s.Status = UnitNeedsInput
+		s.RaiseFailures++
+		s.Status = UnitTodo
+		if s.RaiseFailures >= raiseFailuresToNeedsInput {
+			s.Status = UnitNeedsInput
+		}
 	case WorkerStartedData:
+		s.RaiseFailures = 0
 		if w, ok := s.CurrentWorker(); ok && w.Session == d.Session {
 			break
 		}

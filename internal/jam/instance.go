@@ -67,12 +67,13 @@ type Instance struct {
 	LaunchSecretHash string    `json:"launch_secret_hash,omitempty"` // hash of the per-instance launch secret (COV-153)
 	RaisedAt         time.Time `json:"raised_at"`
 	LastSeen         time.Time `json:"last_seen"`
-	WaitingSince     time.Time `json:"waiting_since,omitempty"`   // set when Activity enters Waiting (B1)
-	WaitSeq          int64     `json:"wait_seq,omitempty"`        // wake-on baseline (squawk log append Seq): set to the log tail at raise and on entering Running, advanced by the wake-on engine past each reply it wakes the cove for, kept on entering Waiting; a reply wakes iff its Seq > this. Old persisted wait_cursor (pre-Seq) is ignored, defaulting to 0 — safe on ephemeral coves (wakes on anything after 0).
-	CommitSeq        int64     `json:"commit_seq,omitempty"`      // durable inbox consume offset, as the append-order Seq of the last squawk the cove has committed as processed; the ordering key for AdvanceCommitCursor and read anchor=cursor. Set at raise to the log tail, advanced by /squawks/commit. Old persisted commit_seq-less stores default to 0 (read-from-start) — harmless on ephemeral coves.
-	CommitCursor     string    `json:"commit_cursor,omitempty"`   // the committed message id — CommitSeq's id, kept for the commit/read response echo so callers get an id back with no seq→id reverse lookup. A deliberate denormalization: always kept in lockstep with CommitSeq by AdvanceCommitCursor. NOT itself compared for ordering (see CommitSeq). Old persisted commit_cursor id loads fine.
-	EscalationTier   int       `json:"escalation_tier,omitempty"` // last-pinged tier index; meaningful only when TierPingedAt is non-zero
-	TierPingedAt     time.Time `json:"tier_pinged_at,omitempty"`  // when EscalationTier was pinged; zero = no escalation open
+	WaitingSince     time.Time `json:"waiting_since,omitempty"`    // set when Activity enters Waiting (B1)
+	CollabResumedAt  time.Time `json:"collab_resumed_at,omitzero"` // the last collaboration wake (ResumeForCollab), which keeps WaitingSince: wake-on gives it its own warm window before pausing again
+	WaitSeq          int64     `json:"wait_seq,omitempty"`         // wake-on baseline (squawk log append Seq): set to the log tail at raise and on entering Running, advanced by the wake-on engine past each reply it wakes the cove for, kept on entering Waiting; a reply wakes iff its Seq > this. Old persisted wait_cursor (pre-Seq) is ignored, defaulting to 0 — safe on ephemeral coves (wakes on anything after 0).
+	CommitSeq        int64     `json:"commit_seq,omitempty"`       // durable inbox consume offset, as the append-order Seq of the last squawk the cove has committed as processed; the ordering key for AdvanceCommitCursor and read anchor=cursor. Set at raise to the log tail, advanced by /squawks/commit. Old persisted commit_seq-less stores default to 0 (read-from-start) — harmless on ephemeral coves.
+	CommitCursor     string    `json:"commit_cursor,omitempty"`    // the committed message id — CommitSeq's id, kept for the commit/read response echo so callers get an id back with no seq→id reverse lookup. A deliberate denormalization: always kept in lockstep with CommitSeq by AdvanceCommitCursor. NOT itself compared for ordering (see CommitSeq). Old persisted commit_cursor id loads fine.
+	EscalationTier   int       `json:"escalation_tier,omitempty"`  // last-pinged tier index; meaningful only when TierPingedAt is non-zero
+	TierPingedAt     time.Time `json:"tier_pinged_at,omitempty"`   // when EscalationTier was pinged; zero = no escalation open
 	// EscalationAsked: the session called escalate (asked for a person) since
 	// it was last woken — it opens an escalation while it waits, like a
 	// needs-input report (intercom slice 4). Cleared when a turn starts.
@@ -108,6 +109,8 @@ type Instance struct {
 	Recoverable        bool          `json:"recoverable,omitempty"`         // raised since recovery existed: a crash re-raises it (PhaseRecovering) instead of ending it
 	RaisePrompt        string        `json:"raise_prompt,omitempty"`        // the prompt it was raised with, kept so a recovery can re-raise it
 	Recovery           *Recovery     `json:"recovery,omitempty"`            // set while PhaseRecovering: when its studio died and the next re-raise attempt
+	TeardownSince      time.Time     `json:"teardown_since,omitzero"`       // when its teardown began (the first Supervisor.Teardown of it); zero = none begun
+	TeardownError      string        `json:"teardown_error,omitempty"`      // the last failed teardown attempt's error; "" = none failed
 }
 
 // Recovery is a recovering session's re-raise state.

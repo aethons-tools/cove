@@ -58,10 +58,24 @@ func newFocusKit(t *testing.T) *focusKit {
 // call it started.
 func (k *focusKit) event(t *testing.T, turn uint32, raw string) {
 	t.Helper()
-	k.seq++
-	k.duty.Observe(sessionevents.Event{ActorID: "w1", StreamID: focusStream, Seq: k.seq, Kind: sessionevents.KindEvent,
-		Turn: turn, Raw: []byte(raw), Index: sessionevents.DeriveIndex([]byte(raw))})
+	k.observe("w1", focusStream, turn, raw)
 	k.settle(t)
+}
+
+// observe feeds one stream-json line of actorID's stream and turn to the
+// duty, without waiting.
+func (k *focusKit) observe(actorID, stream string, turn uint32, raw string) {
+	k.seq++
+	k.duty.Observe(sessionevents.Event{ActorID: actorID, StreamID: stream, Seq: k.seq, Kind: sessionevents.KindEvent,
+		Turn: turn, Raw: []byte(raw), Index: sessionevents.DeriveIndex([]byte(raw))})
+}
+
+// held reports whether the duty holds state for actorID.
+func (k *focusKit) held(actorID string) bool {
+	k.duty.mu.Lock()
+	defer k.duty.mu.Unlock()
+	_, ok := k.duty.sessions[actorID]
+	return ok
 }
 
 // settle waits until no call is in flight.
@@ -308,6 +322,146 @@ func TestFocusDutyTurnsInOneProcess(t *testing.T) {
 	k.event(t, 1, says("turn D"))
 	if n := len(k.calls()); n != 4 {
 		t.Fatalf("turn D: %d calls, want 4", n)
+	}
+}
+
+// A line after a result that isn't the next turn's start (a system line, a
+// wake, a command) keeps the turn's end call waiting on a call in flight:
+// it still runs, with the ended turn's lines.
+func TestFocusDutyEndCallOutlivesLinesAfterResult(t *testing.T) {
+	k := newFocusKit(t)
+	release := make(chan struct{})
+	first := true
+	ask := k.duty.Ask
+	k.duty.Ask = func(ctx context.Context, id, input string) (string, error) {
+		if first {
+			first = false
+			<-release
+		}
+		return ask(ctx, id, input)
+	}
+	k.observe("w1", focusStream, 1, says("starting"))
+	k.observe("w1", focusStream, 1, says("the end"))
+	k.observe("w1", focusStream, 1, turnResult)
+	k.observe("w1", focusStream, 1, `{"type":"system","subtype":"background_tasks_changed","tasks":[]}`)
+	k.observe("w1", focusStream, 1, `{"type":"cove","subtype":"command","command":"interrupt"}`)
+	k.observe("w1", focusStream, 1, `{"type":"cove","subtype":"wake","reasons":[]}`)
+	close(release)
+	k.settle(t)
+	got := k.calls()
+	if len(got) != 2 || !strings.HasSuffix(got[1], "starting\nthe end") {
+		t.Fatalf("calls %q, want the turn's end call with its lines", got)
+	}
+	if k.held("w1") {
+		t.Fatal("the duty keeps a finished turn's state")
+	}
+}
+
+// A person's Clear isn't the agent's own focus: the assistant is asked in
+// the next turn.
+func TestFocusDutyClearBetweenTurns(t *testing.T) {
+	k := newFocusKit(t)
+	k.event(t, 1, says("turn A"))
+	k.event(t, 1, turnResult)
+	must(t, k.sup.ClearFocus("w1"))
+	if f, by := k.focus(t); f != "" || by != "" {
+		t.Fatalf("after the Clear: focus %q by %q", f, by)
+	}
+	k.clk = k.clk.Add(2 * time.Minute)
+	k.event(t, 1, `{"type":"user","message":{"content":"a new task"}}`)
+	k.event(t, 1, says("turn B"))
+	if f, by := k.focus(t); len(k.calls()) != 3 || f != "writing the focus duty" || by != intercom.ByAssistant {
+		t.Fatalf("turn B: %d calls, focus %q by %q", len(k.calls()), f, by)
+	}
+}
+
+// A stream that ends without a result leaves no state behind: lines after a
+// result open no turn, and a session with no event for focusIdle is dropped.
+func TestFocusDutyDropsStaleState(t *testing.T) {
+	k := newFocusKit(t)
+	k.event(t, 1, says("turn A"))
+	k.event(t, 1, turnResult)
+	k.event(t, 1, `{"type":"system","subtype":"background_tasks_changed","tasks":[]}`)
+	k.event(t, 1, `{"type":"assistant","parent_tool_use_id":"toolu_9","message":{"content":[{"type":"text","text":"a background subagent"}]}}`)
+	if k.held("w1") {
+		t.Fatal("lines after a result opened a turn")
+	}
+
+	k.event(t, 2, says("a process that dies mid-turn"))
+	if !k.held("w1") {
+		t.Fatal("no state for a running turn")
+	}
+	k.clk = k.clk.Add(focusIdle - time.Second)
+	k.observe("w2", focusStream, 1, says("another session"))
+	if !k.held("w1") {
+		t.Fatal("a running turn's state dropped before focusIdle")
+	}
+	k.clk = k.clk.Add(time.Minute)
+	k.observe("w2", focusStream, 1, says("another session"))
+	if k.held("w1") {
+		t.Fatal("a dead process's state kept past focusIdle")
+	}
+	// An agent focus for a session the duty hasn't seen goes too.
+	must(t, k.store.PutInstance(Instance{ActorID: "w3", Project: DefaultProject, Role: "coder"}))
+	must(t, k.sup.SetFocus("w3", "never runs"))
+	k.clk = k.clk.Add(focusIdle + time.Minute)
+	k.observe("w2", focusStream, 1, says("another session"))
+	if k.held("w3") {
+		t.Fatal("an unseen session's agent focus kept past focusIdle")
+	}
+}
+
+// After a crash, the new process starts from nothing the old one left: not
+// its lines, and a focus its agent sets before its first event is its own.
+func TestFocusDutyNewStreamAfterCrash(t *testing.T) {
+	const next = "fedcba9876543210fedcba9876543210"
+	k := newFocusKit(t)
+	k.event(t, 1, says("OLD PROCESS"))
+	k.clk = k.clk.Add(2 * time.Minute)
+	k.observe("w1", next, 2, says("new process"))
+	k.settle(t)
+	if got := k.calls(); len(got) != 2 || strings.Contains(got[1], "OLD PROCESS") {
+		t.Fatalf("the new process's call: %q", got)
+	}
+
+	// It crashes mid-turn too; the next one sets its focus before its events.
+	k.clk = k.clk.Add(2 * time.Minute)
+	must(t, k.sup.SetFocus("w1", "the agent's own"))
+	k.observe("w1", focusStream, 3, says("third process"))
+	k.settle(t)
+	k.clk = k.clk.Add(2 * time.Minute)
+	k.event(t, 3, says("more"))
+	k.event(t, 3, turnResult)
+	if f, by := k.focus(t); len(k.calls()) != 2 || f != "the agent's own" || by != "" {
+		t.Fatalf("after the agent's focus: %d calls, focus %q by %q", len(k.calls()), f, by)
+	}
+}
+
+// A call in flight when the process dies sets no line once a new process
+// has started: the new agent's focus stays.
+func TestFocusDutyCallInFlightAcrossRestart(t *testing.T) {
+	const next = "fedcba9876543210fedcba9876543210"
+	k := newFocusKit(t)
+	release := make(chan struct{})
+	k.duty.Ask = func(context.Context, string, string) (string, error) {
+		<-release
+		return "the dead process's line", nil
+	}
+	k.observe("w1", focusStream, 1, says("a process that dies"))
+	k.observe("w1", next, 2, `{"type":"system","subtype":"init"}`)
+	must(t, k.sup.SetFocus("w1", "the new agent's own"))
+	set := make(chan bool)
+	k.duty.Set = func(id, line string, allow func() bool) (bool, error) {
+		ok, err := k.sup.SetAssistantFocus(id, line, allow)
+		set <- ok
+		return ok, err
+	}
+	close(release)
+	if <-set {
+		t.Fatal("the dead process's call set its line")
+	}
+	if f, by := k.focus(t); f != "the new agent's own" || by != "" {
+		t.Fatalf("focus = %q by %q", f, by)
 	}
 }
 

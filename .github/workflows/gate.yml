@@ -7,8 +7,9 @@ name: gate
 # where the queue waits for `gate`; no step reads pull-request-only context.
 #
 # Scope: the hermetic checks only — `go test ./...`, scripts/lint.sh and the
-# headless-Chrome browser tests (`just test-browser`). The real-ssh integration
-# suite is deliberately out (it is tracked separately).
+# headless-Chrome browser tests (`just test-browser`), plus the real-ssh sshargs
+# integration test (runners have ssh and sshd). The rest of `just integration`
+# and the docker class (`just integration-docker`) stay out.
 #
 # On a pull request, a leg whose inputs the PR doesn't touch is skipped (the
 # `gate-changes` job decides); push and merge_group runs always run every leg.
@@ -104,30 +105,34 @@ jobs:
             go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
             go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-
 
-      # scripts/lint.sh skips shellcheck/hadolint when they are absent, so a
-      # runner without them would pass this gate having linted nothing. Install
-      # both, then run with STRICT=1 so a missing linter is a hard failure
-      # rather than a silent skip.
+      # scripts/lint.sh skips shellcheck/hadolint/nft/squid when they are
+      # absent, so a runner without them would pass this gate having linted
+      # nothing. Install all four, then run with STRICT=1 so a missing linter
+      # is a hard failure rather than a silent skip. (nft -c needs
+      # CAP_NET_ADMIN; lint.sh gets it through the runner's passwordless sudo.)
       #
       # A stalled Ubuntu mirror once hung `apt-get update` until the job's
-      # 10-minute cap. ubuntu-latest ships shellcheck, so apt runs only when
-      # it is missing: install from the image's package index first, refresh
-      # the index only if that fails, and bound every fetch (retries,
-      # timeouts, and this step's own cap) so a bad mirror fails fast here.
+      # 10-minute cap. ubuntu-latest ships shellcheck, but not nftables or
+      # squid: install from the image's package index first, refresh the
+      # index only if that fails, and bound every fetch (retries, timeouts,
+      # and this step's own cap) so a bad mirror fails fast here.
       - name: Install linters
         timeout-minutes: 5
         env:
           # hadolint pin. Renovate keeps this in lockstep with the copies in
           # scripts/setup-test-tools.sh and images/jam-studio/Dockerfile (one
           # customManager watches all three), so image/CI/local never drift.
-          HADOLINT_VERSION: v2.15.1
+          HADOLINT_VERSION: v2.20.0
         run: |
-          if ! command -v shellcheck >/dev/null; then
-            apt=(sudo DEBIAN_FRONTEND=noninteractive timeout 120 apt-get
-              -o Acquire::Retries=3 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15)
-            "${apt[@]}" install -y --no-install-recommends shellcheck ||
-              { "${apt[@]}" update -y && "${apt[@]}" install -y --no-install-recommends shellcheck; }
-          fi
+          # squid's package starts the daemon on install; the job has no use
+          # for it, so policy-rc.d keeps it (and any other service) stopped.
+          printf '#!/bin/sh\nexit 101\n' | sudo tee /usr/sbin/policy-rc.d >/dev/null
+          sudo chmod 0755 /usr/sbin/policy-rc.d
+          pkgs=(shellcheck nftables squid)
+          apt=(sudo DEBIAN_FRONTEND=noninteractive timeout 120 apt-get
+            -o Acquire::Retries=3 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15)
+          "${apt[@]}" install -y --no-install-recommends "${pkgs[@]}" ||
+            { "${apt[@]}" update -y && "${apt[@]}" install -y --no-install-recommends "${pkgs[@]}"; }
           curl -fsSL --retry 3 --connect-timeout 15 --max-time 120 -o /tmp/hadolint \
             "https://github.com/hadolint/hadolint/releases/download/${HADOLINT_VERSION}/hadolint-Linux-x86_64"
           sudo install -m 0755 /tmp/hadolint /usr/local/bin/hadolint
@@ -144,6 +149,22 @@ jobs:
       # Mirrors `just test` — hermetic, no docker/network/ssh.
       - name: test
         run: go test ./...
+
+      # The sshargs part of `just integration`: the ssh argv builders against
+      # a throwaway unprivileged sshd. Each test skips when it finds no sshd
+      # or cannot start one, which would pass having tested nothing, so a
+      # skip fails this step. shell: bash sets pipefail.
+      - name: sshargs integration test
+        shell: bash
+        run: |
+          if ! [ -x /usr/sbin/sshd ]; then
+            sudo DEBIAN_FRONTEND=noninteractive timeout 120 apt-get install -y --no-install-recommends openssh-server
+          fi
+          go test -tags integration ./internal/sshargs/ -run RealSSH -count=1 -v 2>&1 | tee /tmp/sshargs.log
+          if grep -e '--- SKIP' -e 'no tests to run' /tmp/sshargs.log; then
+            echo "::error::sshargs integration tests skipped or none ran"
+            exit 1
+          fi
 
       # Mirrors `just test-install` — hermetic shell test for the root install.sh
       # (stubs gh/uname, serves a local fixture release). No network/release.

@@ -37,7 +37,8 @@ func (c *Client) allowed(port int32) bool {
 	return slices.Contains(c.tunnelPorts, port)
 }
 
-// dialBack serves one OpenTunnel: only allow-listed ports, only 127.0.0.1. It
+// dialBack serves one OpenTunnel: only allow-listed ports, only 127.0.0.1
+// (otherwise it refuses the tunnel, so Jam answers at once). It
 // opens a Tunnel stream to Jam (same conn and auth metadata as Attach), claims
 // the tunnel with open{id}, and pipes bytes until either side closes or ctx
 // ends. Closing the local conn is what unblocks the local→Jam read; when the
@@ -45,6 +46,7 @@ func (c *Client) allowed(port int32) bool {
 func (c *Client) dialBack(ctx context.Context, cc grpc.ClientConnInterface, md metadata.MD, ot *attachpb.OpenTunnel) {
 	if !c.allowed(ot.GetPort()) {
 		c.log.Warn("tunnel refused: port not allowed", "port", ot.GetPort())
+		c.refuse(ctx, cc, md, ot.GetId(), attachpb.TunnelReasonNotExposed)
 		return
 	}
 	dial := c.cfg.TunnelDial
@@ -55,6 +57,7 @@ func (c *Client) dialBack(ctx context.Context, cc grpc.ClientConnInterface, md m
 	local, err := dial(ctx, net.JoinHostPort("127.0.0.1", strconv.Itoa(int(ot.GetPort()))))
 	if err != nil {
 		c.log.Warn("tunnel: local dial failed", "port", ot.GetPort(), "err", err.Error())
+		c.refuse(ctx, cc, md, ot.GetId(), attachpb.TunnelReasonNotAnswering+": "+err.Error())
 		return
 	}
 	sctx, cancel := context.WithCancel(metadata.NewOutgoingContext(ctx, md))
@@ -112,6 +115,33 @@ func (c *Client) dialBack(ctx context.Context, cc grpc.ClientConnInterface, md m
 				case <-t.C:
 				}
 			}
+			return
+		}
+	}
+}
+
+// refuse claims a tunnel only to refuse it: a Tunnel stream marked
+// MDTunnelRefused carrying open{id}, then close{reason} (attachpb's
+// tunnel.go). It returns once Jam ends the stream, or after
+// tunnelDrainTimeout.
+func (c *Client) refuse(ctx context.Context, cc grpc.ClientConnInterface, md metadata.MD, id, reason string) {
+	md = metadata.Join(md, metadata.Pairs(attachpb.MDTunnelRefused, "1"))
+	sctx, cancel := context.WithTimeout(metadata.NewOutgoingContext(ctx, md), tunnelDrainTimeout)
+	defer cancel()
+	stream, err := attachpb.NewRuntimeClient(cc).Tunnel(sctx)
+	if err != nil {
+		c.log.Warn("tunnel: open stream to refuse failed", "err", err.Error())
+		return
+	}
+	if stream.Send(&attachpb.TunnelFrame{Msg: &attachpb.TunnelFrame_Open{Open: &attachpb.TunnelOpen{Id: id}}}) != nil ||
+		stream.Send(&attachpb.TunnelFrame{Msg: &attachpb.TunnelFrame_Close{Close: &attachpb.TunnelClose{Reason: reason}}}) != nil {
+		return
+	}
+	_ = stream.CloseSend()
+	// Cancelling before Jam has read the frames could discard them: wait for
+	// Jam to end the stream.
+	for {
+		if _, err := stream.Recv(); err != nil {
 			return
 		}
 	}

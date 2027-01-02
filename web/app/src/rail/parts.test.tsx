@@ -79,7 +79,7 @@ function Where() {
 
 // Tab holds a tab's params and whether it's in front, as the stage's tab
 // panel does.
-function Tab({ kind, param, peek, session, hidden }: { kind: TabKind; param: string; peek?: boolean; session?: boolean; hidden?: boolean }) {
+function Tab({ kind, param, peek, hidden }: { kind: TabKind; param: string; peek?: boolean; hidden?: boolean }) {
   const [p, setP] = useState<TabParams>({ kind, param });
   const [visible, setVisible] = useState(!hidden);
   useEffect(() => { params = p; });
@@ -87,12 +87,12 @@ function Tab({ kind, param, peek, session, hidden }: { kind: TabKind; param: str
   const tab = useMemo(() => ({ params: p, visible, setParams: (patch: Record<string, unknown>) => setP((o) => ({ ...o, ...patch })) }), [p, visible]);
   return (
     <TabContext.Provider value={tab}>
-      <Inner kind={kind} param={param} peek={peek} session={session} onReady={(a) => { api = a; }} />
+      <Inner kind={kind} param={param} peek={peek} onReady={(a) => { api = a; }} />
     </TabContext.Provider>
   );
 }
 
-const mount = (kind: TabKind, param: string, at = "/app/user/", o: { peek?: boolean; session?: boolean; hidden?: boolean } = {}) => render(
+const mount = (kind: TabKind, param: string, at = "/app/user/", o: { peek?: boolean; hidden?: boolean } = {}) => render(
   <MantineProvider theme={theme} env="test">
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <BootContext.Provider value={boot}>
@@ -232,14 +232,11 @@ describe("a conversation tab's parts", () => {
     expect(api.getPanel("artifacts")!.api.isVisible).toBe(false);
   });
 
-  it("works the same in a peek, with only conversation and session-status", async () => {
-    const user = userEvent.setup();
-    mount("conversation", "chn_ops", "/app/user/c/chn_ops?tab=artifacts", { peek: true, session: true });
+  it("shows only the conversation in a peek", async () => {
+    mount("conversation", "chn_ops", "/app/user/c/chn_ops?tab=artifacts", { peek: true });
     await ready();
-    expect(api.panels.map((p) => p.id).sort()).toEqual(["conversation", "session-status"]);
-    await waitFor(async () => expect(await pressed()).toEqual(["editor"]));
-    await user.click(within(await status()).getByRole("button", { name: "review-bot" }));
-    expect(await within(part("session-status")).findByText("facts of ses_rb")).toBeInTheDocument();
+    expect(api.panels.map((p) => p.id)).toEqual(["conversation"]);
+    expect(api.getPanel("session-status")).toBeUndefined();
     expect(api.getPanel("artifacts")).toBeUndefined();
   });
 });

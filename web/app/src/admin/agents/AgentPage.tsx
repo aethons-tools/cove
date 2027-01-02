@@ -171,7 +171,7 @@ function Access({ d, onUnshare }: { d: AgentDetail; onUnshare: (user: string) =>
             ...(a.requester ? [["Requester", <><Anchor component={Link} to={nodeHref("config/users/" + enc(a.requester.id))}>{a.requester.name}</Anchor> <Text span c="dimmed">· preview and ssh on their personal session</Text></>] as [string, ReactNode]] : []),
             ["Members", <>preview: {a.membersPreview} · ssh: {a.membersSsh} <Text span c="dimmed">· the <Anchor component={Link} to={roleHref(a.roleProject, a.roleName)}>{a.roleProject}/{a.roleName}</Anchor> role's policy for project members</Text></>],
           ]} />
-          <DataTable rows={a.shares} rowKey={(s) => s.userId} empty={<>Not shared with anyone. <Text span c="dimmed">jam studio share {d.id} --with user:&lt;name&gt; --rights ssh</Text></>} columns={[
+          <DataTable rows={a.shares} rowKey={(s) => s.userId} empty={<>Not shared with anyone. <Text span c="dimmed">{shareHint(d.id, a)}</Text></>} columns={[
             { key: "u", label: "Shared with", render: (s) => <Anchor component={Link} to={nodeHref("config/users/" + enc(s.userId))}>{s.user}</Anchor> },
             { key: "r", label: "Rights", render: (s) => s.rights.join(", ") },
             { key: "e", label: "Expires", render: (s) => <>{s.expired && <Text span c="dimmed">expired </Text>}{s.expiresAt}</> },
@@ -179,10 +179,10 @@ function Access({ d, onUnshare }: { d: AgentDetail; onUnshare: (user: string) =>
             { key: "x", label: "", render: (s) => <ConfirmAction live label="Unshare" confirm={`Unshare ${shown} from ${s.user}? Their open SSH connections close unless they have access another way.`} onConfirm={() => onUnshare(s.userId)} /> },
           ]} />
           <Table>
-            <Table.Thead><Table.Tr><Table.Th>Connected</Table.Th><Table.Th>Right</Table.Th><Table.Th>Since</Table.Th></Table.Tr></Table.Thead>
+            <Table.Thead><Table.Tr><Table.Th>Connected</Table.Th><Table.Th>Right</Table.Th><Table.Th>Open</Table.Th><Table.Th>Since</Table.Th></Table.Tr></Table.Thead>
             <Table.Tbody>
-              {a.live.length === 0 && <Table.Tr><Table.Td colSpan={3} c="dimmed">No open connections.</Table.Td></Table.Tr>}
-              {a.live.map((l, i) => <Table.Tr key={i}><Table.Td>{l.name}</Table.Td><Table.Td>{l.right}</Table.Td><Table.Td>{l.since}</Table.Td></Table.Tr>)}
+              {a.live.length === 0 && <Table.Tr><Table.Td colSpan={4} c="dimmed">No open connections.</Table.Td></Table.Tr>}
+              {a.live.map((l, i) => <Table.Tr key={i}><Table.Td>{l.name}</Table.Td><Table.Td>{l.right}</Table.Td><Table.Td>{l.count}</Table.Td><Table.Td>{l.since}</Table.Td></Table.Tr>)}
             </Table.Tbody>
           </Table>
           {a.previewsOn ? (
@@ -198,6 +198,14 @@ function Access({ d, onUnshare }: { d: AgentDetail; onUnshare: (user: string) =>
       )}
     </Section>
   );
+}
+
+// shareHint is the Access card's command for sharing a studio, with the
+// rights this Jam serves: none without SSH collaboration (sharing needs the
+// SSH CA), preview only while previews are on.
+export function shareHint(id: string, a: AgentDetail["access"]): string {
+  if (!a.sshOn) return "Sharing needs SSH collaboration on this Jam.";
+  return `jam studio share ${id} --with user:<name> --rights ${a.previewsOn ? "preview,ssh" : "ssh"}`;
 }
 
 // SetupCard reads the studio's setup only once opened (an image read on the

@@ -74,7 +74,7 @@ func TestShutdownCancelsDraftBuilds(t *testing.T) {
 	builds, stop := runningBuild(t, bb)
 	sigs := make(chan os.Signal)
 	got := make(chan died, 1)
-	go stopBuildsOnSignal(sigs, stop, builds, slog.New(slog.DiscardHandler), func(s os.Signal) {
+	go stopBuildsOnSignal(sigs, stop, builds, nil, slog.New(slog.DiscardHandler), func(s os.Signal) {
 		v, _ := builds.Status("app", "", 0)
 		got <- died{s, v}
 	})
@@ -100,7 +100,7 @@ func TestShutdownSecondSignalExitsAtOnce(t *testing.T) {
 	defer close(bb.release)
 	sigs := make(chan os.Signal)
 	got := make(chan died, 1)
-	go stopBuildsOnSignal(sigs, stop, builds, slog.New(slog.DiscardHandler), func(s os.Signal) {
+	go stopBuildsOnSignal(sigs, stop, builds, nil, slog.New(slog.DiscardHandler), func(s os.Signal) {
 		v, _ := builds.Status("app", "", 0)
 		got <- died{s, v}
 	})
@@ -121,7 +121,7 @@ func TestShutdownWithoutBuildsExits(t *testing.T) {
 	sigs := make(chan os.Signal, 1)
 	stopped := make(chan struct{})
 	got := make(chan os.Signal, 1)
-	go stopBuildsOnSignal(sigs, func() { close(stopped) }, nil, slog.New(slog.DiscardHandler), func(s os.Signal) { got <- s })
+	go stopBuildsOnSignal(sigs, func() { close(stopped) }, nil, nil, slog.New(slog.DiscardHandler), func(s os.Signal) { got <- s })
 	sigs <- os.Interrupt
 	select {
 	case s := <-got:
@@ -153,7 +153,7 @@ func shutdownChild(mode string) {
 		signal.Ignore(os.Interrupt)
 	}
 	sigs := shutdownSignals() // installed before any signal is sent
-	go stopBuildsOnSignal(sigs, func() { mark("stopped;") }, nil, slog.New(slog.DiscardHandler), func(s os.Signal) {
+	go stopBuildsOnSignal(sigs, func() { mark("stopped;") }, nil, nil, slog.New(slog.DiscardHandler), func(s os.Signal) {
 		mark(s.String())
 		dieBySignal(s)
 	})
@@ -239,5 +239,41 @@ func TestStartStepCarriesOnWithoutASignal(t *testing.T) {
 	}, 0, func(s os.Signal) { t.Errorf("die(%v) with no signal", s) })
 	if !ran {
 		t.Error("the step didn't run with a live context")
+	}
+}
+
+// serve dies only once the conditions tracker's final flush is done; a
+// second signal stops that wait at once.
+func TestShutdownWaitsForConditionsFlush(t *testing.T) {
+	sigs := make(chan os.Signal, 2)
+	flushed := make(chan struct{})
+	got := make(chan os.Signal, 1)
+	go stopBuildsOnSignal(sigs, func() {}, nil, flushed, slog.New(slog.DiscardHandler), func(s os.Signal) { got <- s })
+	sigs <- syscall.SIGTERM
+	select {
+	case s := <-got:
+		t.Fatalf("died by %v before the conditions flushed", s)
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(flushed)
+	select {
+	case s := <-got:
+		if s != syscall.SIGTERM {
+			t.Fatalf("died by %v, want SIGTERM", s)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("serve did not exit after the flush")
+	}
+
+	go stopBuildsOnSignal(sigs, func() {}, nil, make(chan struct{}), slog.New(slog.DiscardHandler), func(s os.Signal) { got <- s })
+	sigs <- syscall.SIGTERM
+	sigs <- os.Interrupt
+	select {
+	case s := <-got:
+		if s != os.Interrupt {
+			t.Fatalf("died by %v, want SIGINT", s)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a second signal did not end the flush wait")
 	}
 }

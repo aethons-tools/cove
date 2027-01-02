@@ -1,4 +1,4 @@
-// The status view's map grid (metafore/books/architecture/usage/jam/status-view.md):
+// The status view's map grid (the architecture book's status-view.md):
 // a district's footprint, the lot for tickets no district covers, and the
 // rectangle the districts cover, and a colour shade.
 import type { StatusDistrict } from "../api/types";

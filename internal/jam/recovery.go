@@ -98,7 +98,8 @@ func recoveryBackoff(attempts int) time.Duration {
 // markRecovering tears inst's dead studio down, keeping the session: its
 // instance goes PhaseRecovering with its first re-raise due after
 // RecoveryBackoffInitial. Its state, channels, ticket and slot are left as
-// they are. A launcher failure leaves it as it was, for the next pass.
+// they are. The teardown waits at most TeardownAttemptTimeout for its
+// manager; a launcher failure leaves it as it was, for the next pass.
 func (s *Supervisor) markRecovering(ctx context.Context, inst Instance, reason string) error {
 	if s.sink != nil {
 		s.sink.RequestTeardown(inst.ActorID)
@@ -106,7 +107,10 @@ func (s *Supervisor) markRecovering(ctx context.Context, inst Instance, reason s
 	if s.tunnels != nil {
 		s.tunnels.CloseAll(inst.ActorID)
 	}
-	if err := s.launcher.Teardown(ctx, inst); err != nil {
+	tctx, cancel := s.attemptCtx(ctx)
+	err := s.launcher.Teardown(tctx, inst)
+	cancel()
+	if err != nil {
 		return err
 	}
 	if err := s.revokeActor(inst.ActorID); err != nil {
@@ -128,12 +132,29 @@ func (s *Supervisor) markRecovering(ctx context.Context, inst Instance, reason s
 	return nil
 }
 
+// recoverJob is a reconcile pass's markRecovering of inst, run beside the
+// pass (reconcileTeardowns).
+func (s *Supervisor) recoverJob(inst Instance, reason string) tearJob {
+	return tearJob{inst.ActorID, func(ctx context.Context) {
+		if err := s.markRecovering(ctx, inst, reason); err != nil {
+			s.warn("reconcile: recovering a lost session failed", "id", inst.ActorID, "err", err.Error())
+		}
+	}}
+}
+
+// giveUpJob is a reconcile pass's giveUpRecovery of inst, run beside the
+// pass (reconcileTeardowns).
+func (s *Supervisor) giveUpJob(inst Instance, why string) tearJob {
+	return tearJob{inst.ActorID, func(ctx context.Context) { s.giveUpRecovery(ctx, inst, why) }}
+}
+
 // recoverDue re-raises a recovering inst once its attempt is due, recording a
-// failure's backoff, or gives up past the limits.
-func (s *Supervisor) recoverDue(ctx context.Context, inst Instance, now time.Time) {
+// failure's backoff, or gives up past the limits: it then reports the pass's
+// job that ends the session (giveUpJob), for the pass to run beside it.
+func (s *Supervisor) recoverDue(ctx context.Context, inst Instance, now time.Time) (giveUp tearJob, ok bool) {
 	rec := cmp.Or(inst.Recovery, &Recovery{Since: now, Next: now})
 	if now.Before(rec.Next) {
-		return
+		return tearJob{}, false
 	}
 	if !s.recoverableHere(inst) || now.Sub(rec.Since) >= RecoveryMaxAge {
 		// Its manager went away (its state with it), or it has waited too
@@ -146,13 +167,12 @@ func (s *Supervisor) recoverDue(ctx context.Context, inst Instance, now time.Tim
 		case rec.Held != "":
 			why = "held on its manager past the recovery age limit rather than moved: " + rec.Held
 		}
-		s.giveUpRecovery(ctx, inst, why)
-		return
+		return s.giveUpJob(inst, why), true
 	}
 	err := s.reraise(ctx, inst)
 	switch {
 	case err == nil, errors.Is(err, errRecoveryOvertaken):
-		return // re-raised, or ended meanwhile: nothing more to do
+		return tearJob{}, false // re-raised, or ended meanwhile: nothing more to do
 	case errors.As(err, new(wouldMoveError)), transientRaiseErr(err):
 		// Waiting on infrastructure (a kit still building, no manager
 		// available), or for an in-place re-raise's manager to be placed
@@ -176,19 +196,19 @@ func (s *Supervisor) recoverDue(ctx context.Context, inst Instance, now time.Tim
 				i.Recovery.Held, i.Recovery.Deferred = held, err.Error()
 			}
 		})
-		return
+		return tearJob{}, false
 	}
 	attempts := rec.Attempts + 1
 	if s.log != nil {
 		s.log.Warn("recovery: re-raise failed", "id", inst.ActorID, "attempt", attempts, "err", err.Error())
 	}
 	if attempts >= RecoveryMaxAttempts {
-		s.giveUpRecovery(ctx, inst, "re-raise gave up")
-		return
+		return s.giveUpJob(inst, "re-raise gave up"), true
 	}
 	s.patchInstance(inst.ActorID, func(i *Instance) {
 		i.Recovery = &Recovery{Since: rec.Since, Next: now.Add(recoveryBackoff(attempts)), Attempts: attempts, Reason: rec.Reason, InPlace: rec.InPlace}
 	})
+	return tearJob{}, false
 }
 
 // reraise raises inst again under its id, with the spec it was raised with,
@@ -298,9 +318,14 @@ func (s *Supervisor) RestartMove(inst Instance) string {
 // recovered at once — its studio torn down and re-raised on the next
 // reconcile pass, resuming its conversation. One recovery would move off its
 // manager (RestartMove) moves, with empty state, even one an upgrade's restart
-// held on its manager.
+// held on its manager. A Restart that lands drops the session's pending
+// upgrade: the new studio runs the current image anyway.
 func (s *Supervisor) Restart(ctx context.Context, actorID string) error {
-	return s.restart(ctx, actorID, false)
+	if err := s.restart(ctx, actorID, false); err != nil {
+		return err
+	}
+	s.DropUpgrade(actorID)
+	return nil
 }
 
 // restartInPlace is the upgrade pass's Restart: it checks the session's
@@ -331,10 +356,13 @@ func (s *Supervisor) restart(ctx context.Context, actorID string, inPlace bool) 
 		}
 	}
 	if inst.Phase == PhaseRecovering {
+		// Its held or deferred reason is stale once it is restarted: the
+		// next re-raise records afresh why it waits, and logs it.
 		now := s.now()
 		s.patchInstance(actorID, func(i *Instance) {
 			if i.Recovery != nil {
 				i.Recovery.Next, i.Recovery.InPlace = now, inPlace
+				i.Recovery.Held, i.Recovery.Deferred = "", ""
 			}
 		})
 		return nil

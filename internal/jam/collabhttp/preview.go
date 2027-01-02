@@ -566,9 +566,15 @@ func (p *previewProxy) dial(ctx context.Context, _, addr string) (net.Conn, erro
 		return nil, err
 	}
 	pc := &previewConn{Conn: conn}
+	// The pool is keyed by (user, port, session, right), not by login, so a
+	// connection carries the expiry of whichever request dialed it: a
+	// request under a later token of the same operator may reuse it past
+	// an earlier token's expiry (each request still needs an unexpired
+	// session), and after a re-login an idle connection may be cut at the
+	// old expiry, when the next request dials afresh.
 	pc.remove = p.h.d.Live.add(&liveEntry{
 		LiveConn: collabwire.LiveConn{Session: t.actorID, User: t.user, Name: t.name, Since: p.h.d.Now()},
-		userID:   t.p.UserID, operator: t.p.Operator != "",
+		userID:   t.p.UserID, operator: t.p.Operator != "", expires: t.p.Expires,
 		right: t.right, port: t.port, viaPreview: true,
 		close: func() { _ = pc.Close() },
 	})
@@ -625,6 +631,10 @@ func (p *previewProxy) proxyError(w http.ResponseWriter, r *http.Request, err er
 		code, msg = http.StatusTooManyRequests, err.Error()
 	case errors.Is(err, attach.ErrTunnelsClosed):
 		code, msg = http.StatusConflict, err.Error()
+	case errors.Is(err, attach.ErrPortNotExposed):
+		code, msg = http.StatusNotFound, fmt.Sprintf("%s (the studio does not allow port %d)", collabwire.PortNotExposed, req.port)
+	case errors.Is(err, attach.ErrPortNotAnswering):
+		code, msg = http.StatusBadGateway, fmt.Sprintf("the app at port %d is %s", req.port, collabwire.PortNotAnswering)
 	}
 	p.h.d.Log.Warn("preview proxy failed", "user", req.user, "session", req.session, "port", req.port, "right", string(req.right), "status", code, "err", err.Error())
 	w.Header().Set("Content-Security-Policy", p.csp)

@@ -12,23 +12,27 @@ import (
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
 
+	"github.com/aethons-tools/cove/internal/jam/attach"
 	"github.com/aethons-tools/cove/internal/jam/attach/attachpb"
 )
 
 // tunnelRuntime is a fake Runtime whose Attach pushes one OpenTunnel and whose
 // Tunnel records the claim, sends "ping" to the studio, then records the next
-// data frame (or, if closeAfterOpen, sends a TunnelClose instead).
+// data frame (or, if closeAfterOpen, sends a TunnelClose instead). A claim
+// marked refused records the close reason that must follow open in refused.
 type tunnelRuntime struct {
 	attachpb.UnimplementedRuntimeServer
 	port           int32
 	closeAfterOpen bool
 	opened         chan string
 	gotData        chan string
+	refused        chan string
 }
 
 func newTunnelRuntime(port int32) *tunnelRuntime {
-	return &tunnelRuntime{port: port, opened: make(chan string, 1), gotData: make(chan string, 1)}
+	return &tunnelRuntime{port: port, opened: make(chan string, 1), gotData: make(chan string, 1), refused: make(chan string, 1)}
 }
 
 func (f *tunnelRuntime) Attach(s attachpb.Runtime_AttachServer) error {
@@ -43,6 +47,14 @@ func (f *tunnelRuntime) Tunnel(s attachpb.Runtime_TunnelServer) error {
 		return err
 	}
 	f.opened <- fr.GetOpen().GetId()
+	if md, _ := metadata.FromIncomingContext(s.Context()); len(md.Get(attachpb.MDTunnelRefused)) > 0 {
+		if fr, err = s.Recv(); err == nil && fr.GetClose() != nil {
+			f.refused <- fr.GetClose().GetReason()
+		} else {
+			f.refused <- "no close after open"
+		}
+		return nil
+	}
 	if f.closeAfterOpen {
 		_ = s.Send(&attachpb.TunnelFrame{Msg: &attachpb.TunnelFrame_Close{Close: &attachpb.TunnelClose{Reason: "jam closed"}}})
 		return nil
@@ -107,6 +119,8 @@ func TestDialBackPipesToLoopbackPort(t *testing.T) {
 	}
 }
 
+// A port not on the allow-list is never dialed: the studio claims the id
+// only to refuse it, "port not exposed".
 func TestDialBackRefusesPortNotOnAllowList(t *testing.T) {
 	f := newTunnelRuntime(22)
 	called := make(chan struct{}, 1)
@@ -114,18 +128,43 @@ func TestDialBackRefusesPortNotOnAllowList(t *testing.T) {
 		called <- struct{}{}
 		return nil, errors.New("x")
 	})
-	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	_ = <-runBlocked(ctx, c)
+	runBlocked(ctx, c)
 	select {
-	case <-f.opened:
-		t.Fatal("opened a tunnel for a port not on the allow-list")
-	default:
+	case reason := <-f.refused:
+		if reason != attachpb.TunnelReasonNotExposed {
+			t.Fatalf("refused with %q, want %q", reason, attachpb.TunnelReasonNotExposed)
+		}
+	case <-ctx.Done():
+		t.Fatal("port not on the allow-list was not refused")
+	}
+	if id := <-f.opened; id != "t1" {
+		t.Fatalf("refusal claimed id %q", id)
 	}
 	select {
 	case <-called:
 		t.Fatal("dialed a refused port")
 	default:
+	}
+}
+
+// An allowed port whose local dial fails is refused "not answering: <err>".
+func TestDialBackRefusesWhenLocalDialFails(t *testing.T) {
+	f := newTunnelRuntime(2222)
+	c := tunnelClient(t, f, func(context.Context, string) (net.Conn, error) {
+		return nil, errors.New("connection refused")
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	runBlocked(ctx, c)
+	select {
+	case reason := <-f.refused:
+		if reason != attachpb.TunnelReasonNotAnswering+": connection refused" {
+			t.Fatalf("refused with %q", reason)
+		}
+	case <-ctx.Done():
+		t.Fatal("failed local dial was not refused")
 	}
 }
 
@@ -277,6 +316,10 @@ func (f *scriptRuntime) Tunnel(s attachpb.Runtime_TunnelServer) error {
 	if err != nil {
 		return err
 	}
+	if md, _ := metadata.FromIncomingContext(s.Context()); len(md.Get(attachpb.MDTunnelRefused)) > 0 {
+		f.opened <- fr.GetOpen().GetId() + " refused"
+		return nil
+	}
 	f.opened <- fr.GetOpen().GetId()
 	<-s.Context().Done()
 	return nil
@@ -327,7 +370,7 @@ func TestDialBackFollowsSetTunnelPorts(t *testing.T) {
 	if got := drain(dialed); !slices.Equal(got, []string{"127.0.0.1:5173"}) {
 		t.Fatalf("dialed %v, want only the first (exposed) open", got)
 	}
-	if got := drain(f.opened); !slices.Equal(got, []string{"t1"}) {
+	if got := drain(f.opened); !slices.Equal(got, []string{"t1", "t2 refused"}) {
 		t.Fatalf("claimed %v", got)
 	}
 }
@@ -378,8 +421,50 @@ func TestFormerIDEPortRefusedUnlessListed(t *testing.T) {
 		t.Fatalf("dialed %v for a port not allow-listed", got)
 	}
 	select {
-	case <-f.opened:
-		t.Fatal("opened a tunnel to a port not allow-listed")
+	case reason := <-f.refused:
+		if reason != attachpb.TunnelReasonNotExposed {
+			t.Fatalf("refused with %q", reason)
+		}
 	default:
+		t.Fatal("a port not allow-listed was not refused")
+	}
+}
+
+// End to end, Jam's broker against this agent: a port the studio does not
+// allow fails Open with ErrPortNotExposed, and one whose local dial fails with
+// ErrPortNotAnswering, both at once rather than after the dial-back wait.
+func TestBrokerOpenFailsAtOnceWhenAgentRefuses(t *testing.T) {
+	_, srv, dialOpt, tok, secret := serverHarness(t)
+	b := attach.NewTunnelBroker(srv.PushOpenTunnel, attach.TunnelOptions{DialBack: 10 * time.Second})
+	srv.SetTunnelBroker(b)
+	c := New(Config{Addr: "bufnet", Token: tok, LaunchSecret: secret, Heartbeat: 20 * time.Millisecond,
+		DialOptions: []grpc.DialOption{dialOpt, grpc.WithTransportCredentials(insecure.NewCredentials())},
+		TunnelDial: func(context.Context, string) (net.Conn, error) {
+			return nil, errors.New("connection refused")
+		}}, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	runBlocked(ctx, c)
+
+	open := func(port int32) error {
+		_, err := b.Open(ctx, "w1", port)
+		return err
+	}
+	var err error
+	if !eventually(func() bool { err = open(5173); return !errors.Is(err, attach.ErrStudioNotConnected) }) {
+		t.Fatal("studio never connected")
+	}
+	if !errors.Is(err, attach.ErrPortNotExposed) {
+		t.Fatalf("open 5173: %v, want ErrPortNotExposed", err)
+	}
+	start := time.Now()
+	if err := open(2222); !errors.Is(err, attach.ErrPortNotAnswering) {
+		t.Fatalf("open 2222: %v, want ErrPortNotAnswering", err)
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("refusal took %v: Jam waited for the dial-back", d)
+	}
+	if n := b.Live("w1"); n != 0 {
+		t.Fatalf("Live = %d after refusals, want 0", n)
 	}
 }

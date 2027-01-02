@@ -15,6 +15,7 @@ import (
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 
 	"github.com/aethons-tools/cove/internal/jam"
@@ -37,7 +38,10 @@ type Server struct {
 	log   *slog.Logger
 	mu    sync.Mutex
 	conns map[string]chan *attachpb.ControlDown
-	ports map[string][]int32 // latest exposed-port set per actor (absent = none known)
+	// streams is each registered stream's origin, logged when a new stream
+	// replaces it.
+	streams map[string]streamOrigin
+	ports   map[string][]int32 // latest exposed-port set per actor (absent = none known)
 	// exposureSource seeds an actor's set on connect when none is stored
 	// (called under mu, so it must not call back into the Server).
 	exposureSource func(actorID string) []int32
@@ -105,7 +109,7 @@ var _ jam.ExposureSink = (*Server)(nil)
 var _ jam.IdleSink = (*Server)(nil)
 
 func NewServer(store jam.Store, sup *jam.Supervisor, log *slog.Logger) *Server {
-	return &Server{store: store, sup: sup, log: log, conns: map[string]chan *attachpb.ControlDown{}, ports: map[string][]int32{}, portsOwed: map[string]bool{}, owedNotify: map[string]chan struct{}{}, idle: map[string]*idlePush{}}
+	return &Server{store: store, sup: sup, log: log, conns: map[string]chan *attachpb.ControlDown{}, streams: map[string]streamOrigin{}, ports: map[string][]int32{}, portsOwed: map[string]bool{}, owedNotify: map[string]chan struct{}{}, idle: map[string]*idlePush{}}
 }
 
 // authenticate resolves the actorID from stream metadata: bearer identity token
@@ -138,7 +142,7 @@ func (s *Server) Attach(stream attachpb.Runtime_AttachServer) error {
 	if err != nil {
 		return err
 	}
-	ch, notify := s.register(actorID)
+	ch, notify := s.register(actorID, peerAddr(stream.Context()))
 	defer s.deregister(actorID, ch)
 	_ = s.sup.Heartbeat(actorID) // the cove is talking to us now
 
@@ -230,11 +234,14 @@ func (s *Server) Attach(stream attachpb.Runtime_AttachServer) error {
 // register installs a fresh send channel for actorID, superseding (and closing)
 // any prior one — a reconnect replaces the old stream (the lease-steal analog).
 // The map always points at an OPEN channel.
-func (s *Server) register(actorID string) (chan *attachpb.ControlDown, chan struct{}) {
+func (s *Server) register(actorID, peer string) (chan *attachpb.ControlDown, chan struct{}) {
 	ch := make(chan *attachpb.ControlDown, sendBuffer)
+	origin := streamOrigin{peer: peer, at: time.Now()}
 	s.mu.Lock()
 	old := s.conns[actorID]
+	prev := s.streams[actorID]
 	s.conns[actorID] = ch
+	s.streams[actorID] = origin
 	// Seed the studio's tunnel allow-list from the stored exposures. It is not
 	// queued on ch: the send loop delivers it through notify/flushPorts, which
 	// runs ahead of any OpenTunnel (see portsOwed).
@@ -257,9 +264,28 @@ func (s *Server) register(actorID string) (chan *attachpb.ControlDown, chan stru
 	s.portsOwed[actorID] = true
 	s.mu.Unlock()
 	if old != nil {
+		// A reconnect, or a second agent in the studio taking the stream
+		// from the live one (COV-530): make it visible.
+		s.log.Warn("attach: a new control stream replaces a live one", "actor", actorID,
+			"old_peer", prev.peer, "old_since", prev.at.UTC().Format(time.RFC3339),
+			"new_peer", origin.peer)
 		close(old) // old send loop sees !ok and exits; map no longer references it
 	}
 	return ch, notify
+}
+
+// streamOrigin is where and when a control stream connected.
+type streamOrigin struct {
+	peer string
+	at   time.Time
+}
+
+// peerAddr is the stream's remote address, "" when unknown.
+func peerAddr(ctx context.Context) string {
+	if p, ok := peer.FromContext(ctx); ok && p.Addr != nil {
+		return p.Addr.String()
+	}
+	return ""
 }
 
 // flushOwed sends on stream what actorID is owed, in order: its IdleTimeout,
@@ -300,6 +326,7 @@ func (s *Server) deregister(actorID string, ch chan *attachpb.ControlDown) {
 	defer s.mu.Unlock()
 	if s.conns[actorID] == ch {
 		delete(s.conns, actorID)
+		delete(s.streams, actorID)
 		delete(s.portsOwed, actorID)
 		delete(s.owedNotify, actorID)
 		delete(s.idle, actorID)

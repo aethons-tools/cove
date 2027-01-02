@@ -14,6 +14,7 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam/sessionevents"
+	"github.com/aethons-tools/cove/internal/jam/sessionview"
 )
 
 const (
@@ -79,6 +80,7 @@ func TestObserveNeedsTheGrant(t *testing.T) {
 		"/squawks/observe/sessions/" + id + "/activity",
 		"/squawks/observe/sessions/" + id + "/streams",
 		"/squawks/observe/sessions/" + id + "/events",
+		"/squawks/observe/sessions/" + id + "/timeline",
 		"/squawks/observe/sessions/nobody/events",
 		"/squawks/observe/sessions?since=junk",
 	}
@@ -573,7 +575,7 @@ func TestObserveIsReadOnly(t *testing.T) {
 	f := newObsFixture(t)
 	f.reply(f.ticket, f.alice.ID, "hello")
 	before, _ := f.store.GetInstance(f.ticket.ActorID)
-	for _, p := range []string{"sessions", "sessions/" + f.ticket.ActorID + "/activity", "sessions/" + f.ticket.ActorID + "/streams", "sessions/" + f.ticket.ActorID + "/events"} {
+	for _, p := range []string{"sessions", "sessions/" + f.ticket.ActorID + "/activity", "sessions/" + f.ticket.ActorID + "/streams", "sessions/" + f.ticket.ActorID + "/events", "sessions/" + f.ticket.ActorID + "/timeline?since=" + url.QueryEscape(f.t0.Format(time.RFC3339)) + "&until=" + url.QueryEscape(f.t0.Add(2*time.Hour).Format(time.RFC3339))} {
 		if code := f.get(f.standing, "/squawks/observe/"+p, nil); code != http.StatusOK {
 			t.Fatalf("%s = %d", p, code)
 		}
@@ -584,5 +586,65 @@ func TestObserveIsReadOnly(t *testing.T) {
 	}
 	if r := f.read(f.ticket, "anchor=start"); len(r.Squawks) != 1 {
 		t.Errorf("observed inbox = %+v", r.Squawks)
+	}
+}
+
+// A session's timeline is the session view's (sessionview.LoadTimeline),
+// with its window rules and status codes, by full or short id.
+func TestObserveTimeline(t *testing.T) {
+	f := newObsFixture(t)
+	rfc := func(d time.Duration) string { return url.QueryEscape(f.t0.Add(d).Format(time.RFC3339)) }
+	path := func(id, q string) string { return "/squawks/observe/sessions/" + id + "/timeline" + q }
+	window := "?since=" + rfc(-time.Minute) + "&until=" + rfc(2*time.Hour)
+	want, _, err := sessionview.LoadTimeline(f.events, f.ticket.ActorID, f.t0.Add(-time.Minute), f.t0.Add(2*time.Hour), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantJSON, _ := json.Marshal(want)
+	for _, id := range []string{f.ticket.ActorID, f.shortOf(f.ticket.ActorID), strings.ToUpper(f.shortOf(f.ticket.ActorID))} {
+		rec := f.do(http.MethodGet, path(id, window), f.standing, "")
+		if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != string(wantJSON) {
+			t.Errorf("timeline by %s = %d %s, want %s", id, rec.Code, rec.Body, wantJSON)
+		}
+	}
+	var v sessionview.TimelineView
+	if code := f.get(f.standing, path(f.ticket.ActorID, window), &v); code != http.StatusOK ||
+		len(v.Spans) != 4 || v.Spans[3].Stream != obsStreamNew || v.Spans[3].End != nil || // the running session's idle stays open
+		!slices.ContainsFunc(v.Marks, func(m sessionview.TimelineMark) bool { return m.Kind == sessionview.MarkRestart }) {
+		t.Errorf("timeline = %d %+v", code, v)
+	}
+	for _, tc := range []struct {
+		name, id, query string
+		code            int
+	}{
+		{"no events in the window", f.ticket.ActorID, "?since=" + rfc(-3*time.Hour) + "&until=" + rfc(-2*time.Hour), http.StatusNoContent},
+		{"since defaults to the hour before until", f.ticket.ActorID, "?until=" + rfc(30*time.Minute), http.StatusOK},
+		{"until defaults to now", f.ticket.ActorID, "?since=" + rfc(-time.Minute), http.StatusOK},
+		{"until defaults to now, over 24 hours after since", f.ticket.ActorID, "?since=" + rfc(-24*time.Hour), http.StatusBadRequest},
+		{"a window over 24 hours", f.ticket.ActorID, "?since=" + rfc(-23*time.Hour) + "&until=" + rfc(2*time.Hour), http.StatusBadRequest},
+		{"since not before until", f.ticket.ActorID, "?since=" + rfc(time.Hour) + "&until=" + rfc(time.Hour), http.StatusBadRequest},
+		{"a bad since", f.ticket.ActorID, "?since=yesterday", http.StatusBadRequest},
+		{"a bad until", f.ticket.ActorID, "?until=1100", http.StatusBadRequest},
+		{"an unknown session", "nobody", window, http.StatusNotFound},
+		{"a short id no session has", "ses_zz9999", window, http.StatusNotFound},
+	} {
+		if code := f.get(f.standing, path(tc.id, tc.query), nil); code != tc.code {
+			t.Errorf("%s: %s = %d, want %d", tc.name, tc.query, code, tc.code)
+		}
+	}
+	if code := f.get(f.ticket, path(f.ticket.ActorID, window), nil); code != http.StatusForbidden {
+		t.Errorf("without the grant = %d, want 403", code)
+	}
+
+	// An ended session's last span is closed.
+	gone := f.ticket
+	gone.Phase = PhaseGone
+	if err := f.store.PutInstance(gone); err != nil {
+		t.Fatal(err)
+	}
+	v = sessionview.TimelineView{}
+	if code := f.get(f.standing, path(f.ticket.ActorID, window), &v); code != http.StatusOK ||
+		len(v.Spans) == 0 || v.Spans[len(v.Spans)-1].End == nil {
+		t.Errorf("ended timeline = %d %+v", code, v)
 	}
 }

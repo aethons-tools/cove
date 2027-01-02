@@ -13,7 +13,8 @@ const TreeEditor = lazy(() => import("./editor/TreeEditor"));
 
 // TreeEditPage is the open page in edit mode, in the page editor, over
 // panel in the pane's split: its draft is made from the request's goal page the first time it
-// opens in this edit. A page the request adds opens whole, with no change
+// opens in this edit, read as written after the session's writeAfter when it
+// has one. A page the request adds opens whole, with no change
 // marks. The editor scrolls in a panel of its own (books-editing), its
 // toolbar always at the panel's top.
 export function TreeEditPage({ project, request, entry, edit, pages, context, here, panel, split }: {
@@ -27,8 +28,8 @@ export function TreeEditPage({ project, request, entry, edit, pages, context, he
   panel: ReactNode;
   split: string; // the pane's split, PageSplit's
 }) {
-  const q = useTreePage(project, entry.id, request);
   const session = edit.session!;
+  const q = useTreePage(project, entry.id, request, session.writeAfter?.after);
   if (q.isPending) return <Loader m="md" size="sm" />;
   if (!q.data) return <Problem error={q.error!} here={here} />;
   const d = edit.draft(entry.id, () => draftOf(q.data));

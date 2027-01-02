@@ -82,10 +82,10 @@ func TestIntercomAskRules(t *testing.T) {
 	if _, err := f.ic.AnswerAsk(f.bob.ID, a.ID, 1, "yes", ""); !errors.Is(err, intercom.ErrAskForbidden) {
 		t.Fatalf("bob answers an ask for alice: %v", err)
 	}
-	if _, err := f.ic.AmendAsk(f.poster(f.ticket), a.ID, "x", nil); !errors.Is(err, intercom.ErrAskForbidden) {
+	if _, err := f.ic.AmendAsk(context.Background(), f.poster(f.ticket), a.ID, "x", nil); !errors.Is(err, intercom.ErrAskForbidden) {
 		t.Fatalf("another session amends: %v", err)
 	}
-	b, err := f.ic.AmendAsk(f.poster(f.standing), a.ID, "q2", nil)
+	b, err := f.ic.AmendAsk(context.Background(), f.poster(f.standing), a.ID, "q2", nil)
 	if err != nil || b.Version != 2 {
 		t.Fatalf("amend = %+v, %v", b, err)
 	}

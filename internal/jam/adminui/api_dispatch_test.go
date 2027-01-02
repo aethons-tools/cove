@@ -2,12 +2,14 @@ package adminui_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/adminui"
+	"github.com/aethons-tools/cove/internal/secretstore"
 )
 
 const dispatchPath = "/app/admin/api/projects/donuts/requisitioner"
@@ -166,6 +168,37 @@ func TestDispatchAPIRefusals(t *testing.T) {
 	wantErr(t, rec, 409, "conflict")
 	if !strings.Contains(rec.Body.String(), "credential gh-tok: no secret store has it") {
 		t.Errorf("cred in no store = %s", rec.Body)
+	}
+}
+
+// The Dispatch write asks the Config env's CredLookup: a credential a store
+// failed to answer for is refused naming that store, not saying no store
+// has it, and without the store's error text.
+func TestDispatchAPICredStoreFailed(t *testing.T) {
+	store := dispatchSeedKeyed(t)
+	env := jam.ConfigEnv{CredLookup: func(ctx context.Context, n string) (bool, error) {
+		if _, ok := ctx.Deadline(); !ok {
+			t.Error("lookup has no deadline")
+		}
+		if n == "gh-tok" {
+			return false, &secretstore.StoreError{Store: "managed", Credential: n, Err: errors.New("503 UNAVAILABLE: hunter2")}
+		}
+		return true, nil
+	}}
+	h := adminui.RegisterAppForTest(store, testLogger(), nil, nil, func(n string) bool { return n != "gh-tok" }, nil, adminui.WithConfigEnv(env))
+	rec := apiDo(t, h, "PUT", dispatchPath, adminui.DispatchSave{Role: ptr("jam-go"), MaxConcurrent: ptr(2), PullRequests: ptr("gh-donuts")}, nil)
+	wantErr(t, rec, 400, "bad_request")
+	body := rec.Body.String()
+	if !strings.Contains(body, "credential gh-tok: secret store managed failed to answer (see the serve log)") {
+		t.Errorf("refusal = %s", body)
+	}
+	for _, bad := range []string{"no secret store has it", "hunter2", "UNAVAILABLE"} {
+		if strings.Contains(body, bad) {
+			t.Errorf("refusal %s has %q", body, bad)
+		}
+	}
+	if p, _ := store.GetProject("donuts"); p.Requisitioner != nil {
+		t.Errorf("refused write stored %+v", p.Requisitioner)
 	}
 }
 

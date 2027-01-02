@@ -51,6 +51,12 @@ func (w *WatchedResolver) PoolCredential(name string) bool {
 	return false
 }
 
+// note counts per credential, not per identity: cred.unavailable:<name> says
+// the credential cannot be resolved, so a success for any identity clears it.
+// For the pool credential the failures that hit every identity (the pool
+// store, no accounts) still raise it; a failing pool account has its own
+// condition, pool.account.refresh:<account>. Counting per identity would key
+// the fails map by identity hash, unbounded and meaningless to an operator.
 func (w *WatchedResolver) note(name string, err error) {
 	key := condition.Key("cred.unavailable", name)
 	if err == nil {

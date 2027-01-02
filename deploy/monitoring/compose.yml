@@ -1,19 +1,28 @@
 # Local Prometheus + Alertmanager for a Jam's operator-attention conditions.
 # Run via `just monitoring-up <jam-host>`; secrets live in .local/ (gitignored).
+# Both run as the host user (HOST_UID:HOST_GID), so the secrets stay 0600, and
+# each mounts only the files it needs. This needs rootful Docker, Docker
+# Desktop or Colima: on rootless Docker or Podman the container UID maps to a
+# subordinate UID that can neither read the 0600 secrets nor write .local/*-data.
 services:
   prometheus:
-    image: prom/prometheus:v3.16.0
-    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=15d"]
+    image: prom/prometheus:v3.17.0
+    user: "${HOST_UID:?}:${HOST_GID:?}"
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus", "--storage.tsdb.retention.time=15d"]
     volumes:
       - ./.local/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./jam-rules.yml:/etc/prometheus/jam-rules.yml:ro
-      - ./.local:/etc/prometheus/secrets:ro
+      - ./.local/scrape-token:/etc/prometheus/secrets/scrape-token:ro
+      - ./.local/jam-ca.pem:/etc/prometheus/secrets/jam-ca.pem:ro
+      - ./.local/prometheus-data:/prometheus
     extra_hosts: ["${JAM_HOST}:host-gateway"]
     ports: ["127.0.0.1:9090:9090"]
   alertmanager:
-    image: prom/alertmanager:v0.35.0
-    command: ["--config.file=/etc/alertmanager/alertmanager.yml"]
+    image: prom/alertmanager:v0.35.1
+    user: "${HOST_UID:?}:${HOST_GID:?}"
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml", "--storage.path=/alertmanager"]
     volumes:
       - ./alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
-      - ./.local:/etc/alertmanager/secrets:ro
+      - ./.local/discord-webhook:/etc/alertmanager/secrets/discord-webhook:ro
+      - ./.local/alertmanager-data:/alertmanager
     ports: ["127.0.0.1:9093:9093"]

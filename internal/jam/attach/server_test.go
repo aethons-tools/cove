@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -519,5 +520,69 @@ func TestAttachStatusCallsTheStatusHook(t *testing.T) {
 	}
 	if !eventually(func() bool { return called.Load() == 1 }) {
 		t.Fatalf("status hook calls = %d, want 1 (a status report, not a heartbeat)", called.Load())
+	}
+}
+
+// logBuf is a log sink safe for the server's goroutines.
+type logBuf struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *logBuf) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *logBuf) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+// A stream replacing a live one is logged, with both origins; the first
+// stream is not (COV-530).
+func TestReplacedStreamIsLogged(t *testing.T) {
+	_, _, srv, dial, tok, secret := harness(t)
+	logs := &logBuf{}
+	srv.log = slog.New(slog.NewTextHandler(logs, nil))
+	ctx, cancel := context.WithTimeout(authCtx(tok, secret), 10*time.Second)
+	defer cancel()
+	registered := func() chan *attachpb.ControlDown {
+		srv.mu.Lock()
+		defer srv.mu.Unlock()
+		return srv.conns["w1"]
+	}
+
+	cc1 := dial()
+	defer cc1.Close()
+	if _, err := attachpb.NewRuntimeClient(cc1).Attach(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !eventually(func() bool { return registered() != nil }) {
+		t.Fatal("first stream never registered")
+	}
+	if strings.Contains(logs.String(), "replaces a live one") {
+		t.Fatalf("the first stream was logged as a replacement: %s", logs)
+	}
+	ch1 := registered()
+
+	cc2 := dial()
+	defer cc2.Close()
+	if _, err := attachpb.NewRuntimeClient(cc2).Attach(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !eventually(func() bool { return strings.Contains(logs.String(), "replaces a live one") }) {
+		t.Fatalf("the replacement was not logged: %s", logs)
+	}
+	if ch := registered(); ch == ch1 {
+		t.Fatal("second stream never registered")
+	}
+	out := logs.String()
+	for _, want := range []string{"actor=w1", "old_peer=", "old_since=", "new_peer="} {
+		if !strings.Contains(out, want) {
+			t.Errorf("log lacks %s: %s", want, out)
+		}
 	}
 }

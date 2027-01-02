@@ -10,6 +10,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"github.com/aethons-tools/cove/internal/jam/adminclient"
+	"github.com/aethons-tools/cove/internal/jam/collabwire"
 	"io"
 	"log/slog"
 	"net"
@@ -852,5 +853,19 @@ func TestShellWordsReadsProxyCommand(t *testing.T) {
 	}
 	if _, err := shellWords("a 'b"); err == nil {
 		t.Fatal("unterminated quote accepted")
+	}
+}
+
+// A tunnel the studio refused reads as such, not as a missing studio.
+func TestSSHTunnelRefusalMessages(t *testing.T) {
+	tgt := sshTarget{app: defaultApp, studio: "ses_a"}
+	if got := sshErrMessage(&tunnelStatusError{Code: http.StatusNotFound, Body: collabwire.PortNotExposed}, tgt); !strings.Contains(got, "SSH port is not exposed") {
+		t.Errorf("404 port not exposed: %q", got)
+	}
+	if got := sshErrMessage(&tunnelStatusError{Code: http.StatusBadGateway, Body: collabwire.PortNotAnswering}, tgt); !strings.Contains(got, "sshd in studio ses_a is not answering") {
+		t.Errorf("502 not answering: %q", got)
+	}
+	if got := sshErrMessage(&tunnelStatusError{Code: http.StatusNotFound, Body: collabwire.NoSuchStudio}, tgt); !strings.Contains(got, "no studio ses_a") {
+		t.Errorf("404 no such studio: %q", got)
 	}
 }

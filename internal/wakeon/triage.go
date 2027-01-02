@@ -2,6 +2,7 @@ package wakeon
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -97,39 +98,56 @@ func (e *Engine) holdForTriage(inst jam.Instance, m intercom.Squawk) bool {
 		e.triaged = map[triageKey]triaged{}
 	}
 	e.triaged[k] = triaged{deadline: e.now().Add(timeout + triageGrace)}
-	go e.runTriage(inst, m, timeout)
+	// A call that ignores its context wakes at the deadline, not the next
+	// poll: the timer kicks the tick that finds it overdue.
+	overdue := time.AfterFunc(timeout+triageGrace, e.Kick)
+	go e.runTriage(inst, m, timeout, overdue)
 	return true
 }
 
-// runTriage triages m for inst within timeout, posts a quiet result's reply
-// when it may be posted (else drops it), caches the result and kicks a tick.
-func (e *Engine) runTriage(inst jam.Instance, m intercom.Squawk, timeout time.Duration) {
+// runTriage triages m for inst within timeout, caches the result, kicks a
+// tick, then posts a quiet result's reply when it may be posted (else drops
+// it). The result is cached before its reply posts, so a slow post can't
+// make the delivery overdue and wake it; an overdue one posts no reply.
+func (e *Engine) runTriage(inst jam.Instance, m intercom.Squawk, timeout time.Duration, overdue *time.Timer) {
+	defer overdue.Stop()
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	r, err := e.triager.Triage(ctx, inst, m)
 	cancel()
 	if err != nil {
 		r = triage.Result{Wake: true} // the client logged and recorded the failure
 	}
-	if !r.Wake && r.Reply != "" {
-		if !e.mayReply(m, r.Reply) {
-			e.log.Info("wakeon: triage reply dropped", "actor", inst.ActorID, "seq", m.Seq)
-			r.Reply = ""
-		} else {
-			ctx, cancel := context.WithTimeout(context.Background(), replyTimeout)
-			if err := e.triager.Reply(ctx, inst, m, r.Reply); err != nil {
-				e.log.Warn("wakeon: triage reply not posted", "actor", inst.ActorID, "seq", m.Seq, "error", err.Error())
-				r.Reply = ""
-			}
-			cancel()
-		}
+	if !r.Wake && r.Reply != "" && !e.mayReply(m, r.Reply) {
+		e.log.Info("wakeon: triage reply dropped", "actor", inst.ActorID, "seq", m.Seq)
+		r.Reply = ""
 	}
-	e.triageMu.Lock()
 	k := triageKey{inst.ActorID, m.Seq}
-	if t, ok := e.triaged[k]; ok && !t.done { // not overdue meanwhile
+	e.triageMu.Lock()
+	t, ok := e.triaged[k]
+	current := ok && !t.done // not overdue meanwhile
+	if current {
 		e.triaged[k] = triaged{done: true, result: r}
 	}
 	e.triageMu.Unlock()
 	e.Kick()
+	if !current || r.Wake || r.Reply == "" {
+		return
+	}
+	ctx, cancel = context.WithTimeout(context.Background(), replyTimeout)
+	err = e.triager.Reply(ctx, inst, m, r.Reply)
+	cancel()
+	// A duplicate id: an earlier triage of m (before a cache eviction or a
+	// restart) posted it.
+	if err == nil || errors.Is(err, intercom.ErrDuplicateID) {
+		return
+	}
+	e.log.Warn("wakeon: triage reply not posted", "actor", inst.ActorID, "seq", m.Seq, "error", err.Error())
+	e.triageMu.Lock()
+	if t, ok := e.triaged[k]; ok && t.done && !t.result.Wake {
+		t.result.Reply = ""
+		e.triaged[k] = t
+	}
+	e.triageMu.Unlock()
 }
 
 // mayReply reports whether reply, a quiet result's, may be posted in m's

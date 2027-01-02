@@ -81,7 +81,7 @@ func RunTree(t *testing.T, newStore func(t *testing.T) Stores) {
 	ctx := context.Background()
 	const prj = "prj_a"
 
-	// marks is a store with fixture("c1") imported.
+	// marks is a store Replace gave fixture("c1").
 	marks := func(t *testing.T) Stores {
 		t.Helper()
 		s := newStore(t)
@@ -127,7 +127,7 @@ func RunTree(t *testing.T, newStore func(t *testing.T) Stores) {
 		}
 	})
 
-	t.Run("an imported project is on marks", func(t *testing.T) {
+	t.Run("a replaced project is on marks", func(t *testing.T) {
 		s := marks(t)
 		if m, err := s.Model(ctx, prj); err != nil || m != books.ModelMarks {
 			t.Errorf("Model = %q, %v; want marks", m, err)
@@ -170,7 +170,7 @@ func RunTree(t *testing.T, newStore func(t *testing.T) Stores) {
 		wantErr(t, "a second CreateBookSet", s.CreateBookSet(ctx, prj), books.ErrExists)
 
 		m := marks(t)
-		wantErr(t, "CreateBookSet on an imported project", m.CreateBookSet(ctx, prj), books.ErrExists)
+		wantErr(t, "CreateBookSet on a replaced project", m.CreateBookSet(ctx, prj), books.ErrExists)
 		if got, err := m.Model(ctx, prj); err != nil || got != books.ModelMarks {
 			t.Errorf("Model = %q, %v; want marks", got, err)
 		}

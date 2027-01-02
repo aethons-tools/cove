@@ -60,8 +60,9 @@ type PreviewAuthOptions struct {
 	// Login serves the login host's /__jam/auth/* routes: the browserauth
 	// Service main builds over browserauth.PreviewMount(pa.Complete, pa.ValidLoginReturn).
 	Login http.Handler
-	// Operator verifies a login's access token as an operator token.
-	Operator func(ctx context.Context, accessToken string) (operatorID string, ok bool)
+	// Operator verifies a login's access token as an operator token and
+	// returns when it expires (zero: never).
+	Operator func(ctx context.Context, accessToken string) (operatorID string, expires time.Time, ok bool)
 	// Participant verifies a login's ID token and names the user it is bound to.
 	Participant func(ctx context.Context, idToken string) (user ident.ID, name string, ok bool)
 	// Bearer names a non-browser caller from its Authorization header (an
@@ -369,9 +370,12 @@ func (a *PreviewAuth) frameRefererAllowed(r *http.Request) bool {
 // sends the cookie on a fetch, form, iframe or WebSocket that another studio's
 // page starts; this refuses those. Allowed: a WebSocket only with an Origin of
 // this session's preview hosts (sameSession); else with Fetch Metadata,
-// Sec-Fetch-Site same-origin or none, a top-level GET/HEAD navigation, or a
-// sameSession Origin; else (an older browser) a safe method, or an unsafe one
-// whose Origin — or, with no Origin, Referer — is sameSession.
+// Sec-Fetch-Site same-origin or none, a top-level GET/HEAD navigation, a
+// sameSession Origin, or a same-site subresource (isSubresource: no Origin, as
+// an img, script or stylesheet sends none) whose Referer is sameSession but
+// not this host — so a studio's previews load each other's assets; else (an older browser) a safe
+// method, or an unsafe one whose Origin — or, with no Origin, Referer — is
+// sameSession.
 func (a *PreviewAuth) cookieUseAllowed(r *http.Request) bool {
 	host, ok := a.canonicalHost(r.Host)
 	if !ok {
@@ -388,6 +392,18 @@ func (a *PreviewAuth) cookieUseAllowed(r *http.Request) bool {
 		case r.Header.Get("Sec-Fetch-Mode") == "navigate" && r.Header.Get("Sec-Fetch-Dest") == "document" &&
 			(r.Method == http.MethodGet || r.Method == http.MethodHead):
 			return true
+		case site == "same-site" && !hasOrigin && isSubresource(r):
+			// Sec-Fetch-Site covers the whole redirect chain, but Referer
+			// stays the page that started it: a sibling redirecting back to
+			// this host would pass with this host's Referer. Legitimate
+			// sibling loads cross hosts, so a same-host Referer is refused.
+			ref := r.Header.Get("Referer")
+			if p, err := url.Parse(ref); err == nil {
+				if h, ok := a.canonicalHost(p.Host); ok && h == host {
+					return false
+				}
+			}
+			return ref != "" && a.sameSession(ref, host)
 		}
 		return hasOrigin && a.sameSession(origin, host)
 	}
@@ -419,6 +435,26 @@ func (a *PreviewAuth) sameSession(u, host string) bool {
 	_, l1, _ := preview.Parse(h, a.o.Domain)
 	_, l2, _ := preview.Parse(host, a.o.Domain)
 	return l1 == l2
+}
+
+// isSubresource reports whether r, by its Fetch Metadata, is a GET or HEAD
+// asset load: not a navigation, and a Sec-Fetch-Dest on an allow-list (image,
+// script, style, font, audio, video, track). Anything else — a frame, an
+// object or embed, a no-cors fetch (empty), a worker, a value yet to come —
+// stays refused from a sibling preview.
+func isSubresource(r *http.Request) bool {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return false
+	}
+	h := r.Header
+	if h.Get("Sec-Fetch-Mode") == "navigate" {
+		return false
+	}
+	switch h.Get("Sec-Fetch-Dest") {
+	case "image", "script", "style", "font", "audio", "video", "track":
+		return true
+	}
+	return false
 }
 
 func isWebSocketUpgrade(r *http.Request) bool {
@@ -516,8 +552,8 @@ func (a *PreviewAuth) Complete(w http.ResponseWriter, r *http.Request, idToken, 
 	rt, _ := url.Parse(returnTo)                // ValidReturn parsed it
 	host, _ := a.canonicalHost(rt.Host)
 	var e previewEntry
-	if op, ok := a.verifyOperator(r.Context(), accessToken); ok {
-		e = previewEntry{principal: collab.Principal{Operator: op}, name: op}
+	if op, exp, ok := a.verifyOperator(r.Context(), accessToken); ok {
+		e = previewEntry{principal: collab.Principal{Operator: op, Expires: exp}, name: op}
 	} else if user, name, ok := a.verifyParticipant(r.Context(), idToken); ok {
 		e = previewEntry{principal: collab.Principal{UserID: user}, name: name}
 	} else {
@@ -537,12 +573,22 @@ func (a *PreviewAuth) Complete(w http.ResponseWriter, r *http.Request, idToken, 
 	http.Redirect(w, r, (&url.URL{Scheme: "https", Host: rt.Host, Path: "/__jam/session", RawQuery: q.Encode()}).String(), http.StatusFound)
 }
 
-func (a *PreviewAuth) verifyOperator(ctx context.Context, tok string) (string, bool) {
+func (a *PreviewAuth) verifyOperator(ctx context.Context, tok string) (string, time.Time, bool) {
 	if tok == "" || a.o.Operator == nil {
-		return "", false
+		return "", time.Time{}, false
 	}
-	op, ok := a.o.Operator(ctx, tok)
-	return op, ok && op != ""
+	op, exp, ok := a.o.Operator(ctx, tok)
+	return op, exp, ok && op != ""
+}
+
+// sessionExpiry is when a session for p started at now lapses: after ttl,
+// or sooner when p is an operator whose token expires first.
+func sessionExpiry(p collab.Principal, now time.Time, ttl time.Duration) time.Time {
+	end := now.Add(ttl)
+	if p.Operator != "" && !p.Expires.IsZero() && p.Expires.Before(end) {
+		return p.Expires
+	}
+	return end
 }
 
 func (a *PreviewAuth) verifyParticipant(ctx context.Context, tok string) (ident.ID, string, bool) {
@@ -563,15 +609,16 @@ func (a *PreviewAuth) verifyParticipant(ctx context.Context, tok string) (ident.
 //   - GET /__jam/frame?t=… trades a frame ticket minted for this host (when
 //     Frames is set; else 404) for a partitioned __Host-jam_frame cookie
 //     (frame);
-//   - GET /__jam/logout drops the session (preview cookie where
-//     cookieUseAllowed, frame cookie where frameCookieUseAllowed) and the
-//     viewer's frame sessions on this host, and clears the preview cookie
-//     (logout);
+//   - POST /__jam/logout from this preview's own origin (logoutAllowed)
+//     drops the session (preview cookie, frame cookie where
+//     frameCookieUseAllowed) and the viewer's frame sessions on this host,
+//     and clears the preview cookie; any other method is 405, a GET with a
+//     form that posts it (logout);
 //   - any other /__jam path is 404.
 func (a *PreviewAuth) PreviewHostRoutes(next http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /__jam/session", a.session)
-	mux.HandleFunc("GET /__jam/logout", a.logout)
+	mux.HandleFunc("/__jam/logout", a.logout)
 	if a.o.Frames != nil {
 		mux.HandleFunc("GET /__jam/frame", a.frame)
 	}
@@ -638,7 +685,7 @@ func (a *PreviewAuth) session(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "login failed", http.StatusInternalServerError)
 		return
 	}
-	e.expires = now.Add(PreviewSessionTTL)
+	e.expires = sessionExpiry(e.principal, now, PreviewSessionTTL)
 	a.mu.Lock()
 	a.sessions[skey] = e
 	a.mu.Unlock()
@@ -646,7 +693,7 @@ func (a *PreviewAuth) session(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{
 		Name: PreviewCookie, Value: sid, Path: "/",
 		HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode,
-		MaxAge: int(PreviewSessionTTL / time.Second),
+		MaxAge: int(e.expires.Sub(now) / time.Second),
 	})
 	http.SetCookie(w, &http.Cookie{
 		Name: PreviewLoginCookie, Value: "", Path: "/",
@@ -686,10 +733,12 @@ func (a *PreviewAuth) frame(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "frame login failed", http.StatusInternalServerError)
 		return
 	}
+	now := a.o.Now()
+	expires := sessionExpiry(tk.principal, now, FrameSessionTTL)
 	a.mu.Lock()
 	a.frameSessions[skey] = previewEntry{
 		principal: tk.principal, name: tk.name, host: host, right: tk.right,
-		expires: a.o.Now().Add(FrameSessionTTL),
+		expires: expires,
 	}
 	a.mu.Unlock()
 	a.o.Log.Info("preview frame opened", "host", host, "operator", tk.principal.Operator,
@@ -697,7 +746,7 @@ func (a *PreviewAuth) frame(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{
 		Name: FrameCookie, Value: sid, Path: "/",
 		HttpOnly: true, Secure: true, SameSite: http.SameSiteNoneMode, Partitioned: true,
-		MaxAge: int(FrameSessionTTL / time.Second),
+		MaxAge: int(expires.Sub(now) / time.Second),
 	})
 	frameLandingPage(w)
 }
@@ -733,13 +782,21 @@ func startedHere(r *http.Request, bind [sha256.Size]byte) bool {
 	return ok
 }
 
-// logout ends the sessions r's cookies name on this host, each only where
-// its cookie counts (cookieUseAllowed, frameCookieUseAllowed): a sibling
-// studio's same-site subresource or fetch carries the Lax preview cookie, and
-// must neither end it nor, through it, the viewer's pane sessions. The
-// preview cookie is cleared only where it counts, for the same reason.
+// logout ends the sessions r's cookies name on this host, only on a POST
+// from this preview's own origin (logoutAllowed): the Lax preview cookie
+// rides a link, an <img> or a top-level navigation from another studio, none
+// of which may log the viewer out. Any other method answers 405 with a form
+// that posts here (logoutPage). The frame cookie counts only where
+// frameCookieUseAllowed says.
 func (a *PreviewAuth) logout(w http.ResponseWriter, r *http.Request) {
-	previewOK := a.cookieUseAllowed(r)
+	if r.Method != http.MethodPost {
+		logoutPage(w)
+		return
+	}
+	if !a.logoutAllowed(r) {
+		http.Error(w, "log out from the preview itself", http.StatusForbidden)
+		return
+	}
 	if host, ok := a.canonicalHost(r.Host); ok {
 		a.mu.Lock()
 		var gone []collab.Principal
@@ -747,9 +804,6 @@ func (a *PreviewAuth) logout(w http.ResponseWriter, r *http.Request) {
 			var m map[[sha256.Size]byte]previewEntry
 			switch c.Name {
 			case PreviewCookie:
-				if !previewOK {
-					continue
-				}
 				m = a.sessions
 			case FrameCookie:
 				// Only from the pane itself: a sibling studio cannot end it.
@@ -774,14 +828,38 @@ func (a *PreviewAuth) logout(w http.ResponseWriter, r *http.Request) {
 		}
 		a.mu.Unlock()
 	}
-	if previewOK {
-		http.SetCookie(w, &http.Cookie{
-			Name: PreviewCookie, Value: "", Path: "/",
-			HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode, MaxAge: -1,
-		})
-	}
+	http.SetCookie(w, &http.Cookie{
+		Name: PreviewCookie, Value: "", Path: "/",
+		HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode, MaxAge: -1,
+	})
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	_, _ = w.Write([]byte("Logged out of this Jam preview.\n"))
+}
+
+// logoutAllowed reports whether r, a POST to /__jam/logout, comes from this
+// preview's own origin: with Fetch Metadata, Sec-Fetch-Site same-origin; else
+// (an older browser) an Origin of exactly https://<Host>. Not
+// cookieUseAllowed's same-session rules, relaxed subresources included: a
+// sibling preview may not log this one out.
+func (a *PreviewAuth) logoutAllowed(r *http.Request) bool {
+	if site := r.Header.Get("Sec-Fetch-Site"); site != "" {
+		return site == "same-origin"
+	}
+	o := r.Header.Get("Origin")
+	return o != "" && o == "https://"+r.Host
+}
+
+// logoutPage answers a /__jam/logout that is not a POST: 405 with a form that
+// posts it, so a typed or linked URL still offers a logout — a same-origin
+// one. It may not be framed, so no other page can trick a click on it.
+func logoutPage(w http.ResponseWriter) {
+	w.Header().Set("Allow", http.MethodPost)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+	w.WriteHeader(http.StatusMethodNotAllowed)
+	_, _ = io.WriteString(w, `<!doctype html><meta charset="utf-8"><title>Jam preview</title>`+
+		`<form method="post" action="/__jam/logout"><button type="submit">Log out of this Jam preview</button></form>`+"\n")
 }
 
 // LoginRedirect answers a request on a preview host that has no credentials:

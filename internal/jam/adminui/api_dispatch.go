@@ -35,7 +35,20 @@ type dispatchAPI struct {
 	status     func(ctx context.Context, project string) (jam.RequisitionerStatus, bool) // nil: none known
 	jamWideMax int
 	credExists func(string) bool
+	// credLookup is credExists with a failing store's error
+	// (jam.ConfigEnv.CredLookup; nil: credExists alone).
+	credLookup func(ctx context.Context, name string) (bool, error)
 	units      jam.UnitStore // nil: no ticket links
+}
+
+// lookup is the Dispatch write's credential lookup: credLookup, its lookups
+// under one StoreLookupTimeout from ctx, or credExists.
+func (d dispatchAPI) lookup(ctx context.Context) (func(string) (bool, error), context.CancelFunc) {
+	if d.credLookup == nil {
+		return func(name string) (bool, error) { return d.credExists != nil && d.credExists(name), nil }, func() {}
+	}
+	ctx, cancel := context.WithTimeout(ctx, jam.StoreLookupTimeout)
+	return func(name string) (bool, error) { return d.credLookup(ctx, name) }, cancel
 }
 
 // statusOf is serve's status of p's Requisitioner.
@@ -153,7 +166,7 @@ func apiDispatch(api *http.ServeMux, store jam.Store, d dispatchAPI, log *slog.L
 		writeJSON(w, http.StatusOK, out)
 	}
 	api.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) { answer(w, r, r.PathValue("project")) })
-	write := func(what string, apply func(s *DispatchSave, p jam.Project) error) http.HandlerFunc {
+	write := func(what string, apply func(ctx context.Context, s *DispatchSave, p jam.Project) error) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			var s *DispatchSave // nil: DELETE
 			if r.Method == http.MethodPut {
@@ -168,7 +181,7 @@ func apiDispatch(api *http.ServeMux, store jam.Store, d dispatchAPI, log *slog.L
 				writeAPIError(w, http.StatusNotFound, "not_found", "project "+`"`+project+`"`+" not found")
 				return
 			}
-			if err := apply(s, p); err != nil {
+			if err := apply(r.Context(), s, p); err != nil {
 				apiFail(w, err, http.StatusBadRequest)
 				return
 			}
@@ -176,11 +189,15 @@ func apiDispatch(api *http.ServeMux, store jam.Store, d dispatchAPI, log *slog.L
 			answer(w, r, project)
 		}
 	}
-	api.HandleFunc("PUT "+path, write("requisitioner set", func(s *DispatchSave, p jam.Project) error {
+	api.HandleFunc("PUT "+path, write("requisitioner set", func(ctx context.Context, s *DispatchSave, p jam.Project) error {
 		f := dispatchFile(store, p.Requisitioner, *s)
-		return jam.SetRequisitioner(store, p.Name, &f, d.credExists, d.units)
+		lookup, cancel := d.lookup(ctx)
+		defer cancel()
+		return jam.SetRequisitioner(store, p.Name, &f, lookup, d.units)
 	}))
-	api.HandleFunc("DELETE "+path, write("requisitioner removed", func(_ *DispatchSave, p jam.Project) error {
-		return jam.SetRequisitioner(store, p.Name, nil, d.credExists, d.units)
+	api.HandleFunc("DELETE "+path, write("requisitioner removed", func(ctx context.Context, _ *DispatchSave, p jam.Project) error {
+		lookup, cancel := d.lookup(ctx)
+		defer cancel()
+		return jam.SetRequisitioner(store, p.Name, nil, lookup, d.units)
 	}))
 }

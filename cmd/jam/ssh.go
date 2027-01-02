@@ -269,6 +269,9 @@ func sshErrMessage(err error, t sshTarget) string {
 		}
 		return "you don't have SSH access to this studio (ask an operator: jam studio share …)"
 	case http.StatusNotFound:
+		if body == collabwire.PortNotExposed {
+			return "studio " + t.studio + " refused the tunnel: its SSH port is not exposed (its jam-studio-agent does not allow it)"
+		}
 		msg := "no studio " + t.studio + " on this Jam (or SSH is not enabled on it)"
 		if id, ok := strings.CutPrefix(t.studio, sshHostPrefix); ok && id != "" {
 			// The ssh host alias (jam-<studio>) was passed where the studio id belongs.
@@ -281,6 +284,10 @@ func sshErrMessage(err error, t sshTarget) string {
 		return "too many SSH tunnels are open to studio " + t.studio + "; close one and retry"
 	case http.StatusServiceUnavailable:
 		return "studio " + t.studio + " is not connected to Jam right now; retry shortly"
+	case http.StatusBadGateway:
+		if body == collabwire.PortNotAnswering {
+			return "sshd in studio " + t.studio + " is not answering; retry shortly (the studio may still be starting)"
+		}
 	case http.StatusGatewayTimeout:
 		return "studio " + t.studio + " did not open the tunnel in time; retry (if it persists, the studio's image may predate SSH support)"
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"strings"
 
 	"github.com/aethons-tools/cove/internal/jam"
@@ -116,11 +117,13 @@ func has(ctx context.Context, chain secretstore.Chain, name string, probe bool) 
 // storeHas is has as a predicate for the admin writes' credential check: a
 // store that fails to answer counts as not having the name (fail closed),
 // and is logged by store and name only. The config plan asks storeLookup.
-func storeHas(chain secretstore.Chain, log *slog.Logger) func(string) bool {
+// With probe (a config branch's edits, which may never be applied), a gcp
+// store is probed, so it doesn't hold the value.
+func storeHas(chain secretstore.Chain, log *slog.Logger, probe bool) func(string) bool {
 	return func(name string) bool {
 		ctx, cancel := context.WithTimeout(context.Background(), jam.StoreLookupTimeout)
 		defer cancel()
-		ok, err := has(ctx, chain, name, false)
+		ok, err := has(ctx, chain, name, probe)
 		if err != nil {
 			log.Warn("secret store lookup failed", "credential", name, "reason", err.Error())
 		}
@@ -144,7 +147,8 @@ func storeLookup(chain secretstore.Chain, log *slog.Logger) func(context.Context
 }
 
 // checkDemandedCredentials fails closed on a name listed under credentials:
-// that no store has, naming the stores asked.
+// that no store has, naming the stores asked, or the file of a file store
+// whose file was not found.
 func checkDemandedCredentials(cfg serveConfig, chain secretstore.Chain) error {
 	ctx, cancel := context.WithTimeout(context.Background(), jam.StoreLookupTimeout)
 	defer cancel()
@@ -159,6 +163,24 @@ func checkDemandedCredentials(cfg serveConfig, chain secretstore.Chain) error {
 		}
 	}
 	if len(missing) > 0 {
+		// A file store whose file doesn't exist is named as that, so the
+		// operator looks for the file, not for a key in it.
+		var notFound []error
+		for i, sc := range cfg.secretStores() {
+			if sc.Kind != secretstore.KindFile || i >= len(chain) {
+				continue
+			}
+			if m, ok := storeAs[missingReporter](chain[i]); ok && m.Missing() {
+				p := sc.FilePath(nil)
+				if abs, err := filepath.Abs(p); err == nil {
+					p = abs
+				}
+				notFound = append(notFound, fmt.Errorf("credentials file not found: %s", p))
+			}
+		}
+		if len(notFound) > 0 {
+			return errors.Join(notFound...)
+		}
 		var asked []string
 		for _, sc := range cfg.secretStores() {
 			if sc.Kind == secretstore.KindFile {

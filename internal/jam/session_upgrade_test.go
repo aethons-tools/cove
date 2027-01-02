@@ -103,6 +103,34 @@ func TestSessionUpgradeWaitsForIdleUnlessForced(t *testing.T) {
 	}
 }
 
+// A waiting session with an open SSH or preview connection waits for it to
+// close; force skips the wait (COV-262).
+func TestSessionUpgradeWaitsForOpenConnectionsUnlessForced(t *testing.T) {
+	for _, force := range []bool{false, true} {
+		sup, store, p, id := sessionUpgradeKit(t, SessionKindPersonal)
+		ctx := context.Background()
+		rc := &recCloser{live: map[string]int{id: 1}}
+		sup.SetTunnelCloser(rc)
+		_ = sup.QueueUpgrade(id, force)
+		sup.AdvanceUpgrades(ctx)
+		sup.AdvanceUpgrades(ctx)
+		if force {
+			if got, _ := store.GetInstance(id); got.Phase != PhaseRecovering || sup.UpgradeState(id) != "" {
+				t.Fatalf("forced: phase %s, upgrade %q", got.Phase, sup.UpgradeState(id))
+			}
+			continue
+		}
+		if st := sup.UpgradeState(id); st != UpgradeWaitingIdle+": 1 open connection(s)" || len(p.tornDown) != 0 {
+			t.Fatalf("connected: state=%q torn=%v", st, p.tornDown)
+		}
+		rc.live[id] = 0
+		sup.AdvanceUpgrades(ctx)
+		if got, _ := store.GetInstance(id); got.Phase != PhaseRecovering || sup.UpgradeState(id) != "" {
+			t.Fatalf("once closed: phase %s, upgrade %q", got.Phase, sup.UpgradeState(id))
+		}
+	}
+}
+
 // A manager that drops out after the prepare pass keeps the upgrade pending
 // as waiting-for-manager, and the session isn't restarted; once it is back
 // the upgrade goes ahead.

@@ -132,3 +132,19 @@ func TestIntercomNaggerNotifyEnded(t *testing.T) {
 		t.Fatalf("sent %+v; want one notice from pers-1, none for the ownerless session", got)
 	}
 }
+
+// The hold notice is posted as the session into its default channel, whatever
+// its kind (no owner needed), and says how long the tunnels held it.
+func TestHoldNotifierPostsNotice(t *testing.T) {
+	lg := &recNotifier{}
+	inst := jam.Instance{ActorID: "tkt-1", Project: "acme", Role: "coder"}
+	if err := (holdNotifier{log: lg}).NotifyHoldEnded(context.Background(), inst, 8*time.Hour+15*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if len(lg.got) != 1 {
+		t.Fatalf("posted %d notices, want 1", len(lg.got))
+	}
+	if want := "Closed the SSH and preview connections to tkt-1 (coder): they held its studio open for 8h, past the collaboration hold limit. Its wait timers run again; a new connection doesn't hold it open until the session next runs."; lg.got[0].Body != want {
+		t.Fatalf("body = %q\nwant   %q", lg.got[0].Body, want)
+	}
+}

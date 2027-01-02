@@ -371,3 +371,32 @@ func TestGetStatusInspectFailureErrors(t *testing.T) {
 		t.Fatalf("err = %v, want the inspect failure", err)
 	}
 }
+
+// TestGetStatusAbsentOnlyForDockerNoSuch: only docker's "No such object" and
+// "No such container" read as absent; a socket or DNS "no such …" is an error,
+// so Probe never takes an unreachable daemon for a missing studio (COV-1343).
+func TestGetStatusAbsentOnlyForDockerNoSuch(t *testing.T) {
+	for _, tc := range []struct {
+		name, stderr string
+		absent       bool
+	}{
+		{"no such object", "Error: No such object: box\n", true},
+		{"no such container", "Error response from daemon: No such container: box\n", true},
+		{"socket", "Cannot connect to the Docker daemon: dial unix /Users/u/.colima/default/docker.sock: connect: no such file or directory\n", false},
+		{"dns", "error during connect: dial tcp: lookup colima.local: no such host\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &runner.Fake{Outputs: []runner.FakeResult{{Stderr: tc.stderr, Err: &runner.ExitError{Code: 1}}}}
+			st, err := NewWithContext(f, "").GetStatus("box")
+			if tc.absent {
+				if err != nil || st != backend.StateAbsent {
+					t.Fatalf("GetStatus = %v, %v; want absent, nil", st, err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), strings.TrimSpace(tc.stderr)) {
+				t.Fatalf("GetStatus = %v, %v; want an error carrying the stderr", st, err)
+			}
+		})
+	}
+}

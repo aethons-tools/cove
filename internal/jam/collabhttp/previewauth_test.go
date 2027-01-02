@@ -40,6 +40,11 @@ func (c *testClock) Add(d time.Duration) {
 	c.t = c.t.Add(d)
 	c.mu.Unlock()
 }
+func (c *testClock) Set(t time.Time) {
+	c.mu.Lock()
+	c.t = t
+	c.mu.Unlock()
+}
 
 type previewFixture struct {
 	*PreviewAuth
@@ -90,8 +95,12 @@ func (f *previewFixture) bound(t *testing.T, returnTo string) string {
 
 const aliceID = ident.ID("usr_alice")
 
+// opTokenExpiry is when newTestPreviewAuth's "op-token" expires: 2h after
+// its clock starts.
+var opTokenExpiry = time.Date(2026, 10, 20, 14, 0, 0, 0, time.UTC)
+
 // newTestPreviewAuth builds a PreviewAuth over testDomain whose Operator
-// accepts access token "op-token" as op1 and whose Participant maps ID token
+// accepts access token "op-token" as op1 (expiring at opTokenExpiry) and whose Participant maps ID token
 // "id-alice" to alice; every other token is refused.
 func newTestPreviewAuth(t *testing.T) *previewFixture {
 	t.Helper()
@@ -105,8 +114,8 @@ func newTestPreviewAuth(t *testing.T) *previewFixture {
 		Domain: testDomain,
 		Port:   "8443",
 		Login:  login,
-		Operator: func(_ context.Context, tok string) (string, bool) {
-			return "op1", tok == "op-token"
+		Operator: func(_ context.Context, tok string) (string, time.Time, bool) {
+			return "op1", opTokenExpiry, tok == "op-token"
 		},
 		Participant: func(_ context.Context, tok string) (ident.ID, string, bool) {
 			if tok == "id-alice" {
@@ -343,7 +352,7 @@ func TestCompleteOperatorAndUnbound(t *testing.T) {
 	if w.Code != http.StatusFound {
 		t.Fatalf("trade = %d", w.Code)
 	}
-	if p, _, err := principalOn(a.PreviewAuth, hostA, w.Result().Cookies()[0]); err != nil || p != (collab.Principal{Operator: "op1"}) {
+	if p, _, err := principalOn(a.PreviewAuth, hostA, w.Result().Cookies()[0]); err != nil || p != (collab.Principal{Operator: "op1", Expires: opTokenExpiry}) {
 		t.Fatalf("operator Principal = %+v %v", p, err)
 	}
 	rec := httptest.NewRecorder()
@@ -356,6 +365,50 @@ func TestCompleteOperatorAndUnbound(t *testing.T) {
 	a.Complete(rec, httptest.NewRequest("GET", "https://"+loginHost+"/__jam/auth/callback", nil), "id-alice", "", "/__jam/")
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("Complete with bad return_to = %d", rec.Code)
+	}
+}
+
+// An operator's preview session ends when its token expires, not
+// PreviewSessionTTL later; a participant's runs the full TTL.
+func TestOperatorSessionEndsAtTokenExpiry(t *testing.T) {
+	a := newTestPreviewAuth(t)
+	w := a.trade(hostA, a.bounce(t, "", "op-token", "https://"+hostA+"/", hostA), "/")
+	if w.Code != http.StatusFound {
+		t.Fatalf("trade = %d", w.Code)
+	}
+	op := w.Result().Cookies()[0]
+	if want := int(opTokenExpiry.Sub(a.clock.Now()) / time.Second); op.MaxAge != want {
+		t.Fatalf("operator cookie MaxAge %d, want %d (the token's remaining life)", op.MaxAge, want)
+	}
+	alice := a.session(t)
+	a.clock.Set(opTokenExpiry.Add(-time.Second))
+	if p, _, err := principalOn(a.PreviewAuth, hostA, op); err != nil || p.Operator != "op1" {
+		t.Fatalf("before expiry: %+v %v", p, err)
+	}
+	a.clock.Set(opTokenExpiry)
+	if _, _, err := principalOn(a.PreviewAuth, hostA, op); !errors.Is(err, ErrNoCredentials) {
+		t.Fatalf("after expiry: %v, want ErrNoCredentials", err)
+	}
+	if p, _, err := principalOn(a.PreviewAuth, hostA, alice); err != nil || p.UserID != aliceID {
+		t.Fatalf("participant after the operator's expiry: %+v %v", p, err)
+	}
+}
+
+func TestSessionExpiry(t *testing.T) {
+	now := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
+	soon := now.Add(time.Hour)
+	for _, c := range []struct {
+		p    collab.Principal
+		want time.Time
+	}{
+		{collab.Principal{Operator: "op1", Expires: soon}, soon},
+		{collab.Principal{Operator: "op1", Expires: now.Add(9 * time.Hour)}, now.Add(8 * time.Hour)},
+		{collab.Principal{Operator: "op1"}, now.Add(8 * time.Hour)},
+		{collab.Principal{UserID: aliceID, Expires: soon}, now.Add(8 * time.Hour)},
+	} {
+		if got := sessionExpiry(c.p, now, 8*time.Hour); !got.Equal(c.want) {
+			t.Errorf("%+v: %v, want %v", c.p, got, c.want)
+		}
 	}
 }
 
@@ -460,14 +513,21 @@ func TestPreviewHostRoutesLogoutAndPassThrough(t *testing.T) {
 	ck := a.session(t)
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTeapot) })
 	h := a.PreviewHostRoutes(next)
-	serve := func(target string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
-		r := httptest.NewRequest("GET", "https://"+hostA+target, nil)
+	serveMethod := func(method, target string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "https://"+hostA+target, nil)
+		if method == "POST" {
+			r.Header.Set("Sec-Fetch-Site", "same-origin")
+			r.Header.Set("Origin", "https://"+hostA)
+		}
 		for _, c := range cookies {
 			r.AddCookie(c)
 		}
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		return w
+	}
+	serve := func(target string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+		return serveMethod("GET", target, cookies...)
 	}
 	if w := serve("/app"); w.Code != http.StatusTeapot {
 		t.Errorf("app path not passed through: %d", w.Code)
@@ -480,7 +540,7 @@ func TestPreviewHostRoutesLogoutAndPassThrough(t *testing.T) {
 			t.Errorf("%s reached next", target)
 		}
 	}
-	w := serve("/__jam/logout", ck)
+	w := serveMethod("POST", "/__jam/logout", ck)
 	cleared := w.Result().Cookies()
 	if len(cleared) != 1 || cleared[0].Name != "__Host-jam_preview" || cleared[0].MaxAge >= 0 || cleared[0].Domain != "" {
 		t.Fatalf("logout cookies %+v", cleared)
@@ -549,6 +609,33 @@ func TestPreviewCookieCrossSiteUse(t *testing.T) {
 		{"same-label fetch over http", "POST", with(fetch("same-site", "cors", "empty"), "Origin", "http://"+hostB), false},
 		{"login host fetch", "GET", with(fetch("same-site", "cors", "empty"), "Origin", "https://"+loginHost), false},
 		{"no-cors image from a sibling", "GET", fetch("same-site", "no-cors", "image"), false},
+		// A studio's own previews load each other's subresources: no Origin,
+		// but a Referer on one of this session's preview hosts.
+		{"no-cors image, same-label Referer", "GET", with(fetch("same-site", "no-cors", "image"), "Referer", "https://"+hostB+"/page"), true},
+		{"no-cors script, same-label origin Referer", "GET", with(fetch("same-site", "no-cors", "script"), "Referer", "https://"+hostB+"/"), true},
+		{"no-cors style, same-label Referer, port", "HEAD", with(fetch("same-site", "no-cors", "style"), "Referer", "https://"+hostB+":8443/a.css"), true},
+		// Sec-Fetch-Site covers the whole redirect chain but Referer stays
+		// the starting page: a sibling that redirects back to this host
+		// looks same-site with this host's Referer. Refused.
+		{"no-cors image, same-host Referer", "GET", with(fetch("same-site", "no-cors", "image"), "Referer", "https://"+hostA+"/page"), false},
+		{"no-cors script, same-host Referer, port", "GET", with(fetch("same-site", "no-cors", "script"), "Referer", "https://"+hostA+":8443/"), false},
+		{"no-cors image, other-label Referer", "GET", with(fetch("same-site", "no-cors", "image"), "Referer", "https://"+otherLabelHost+"/"), false},
+		{"no-cors image, login host Referer", "GET", with(fetch("same-site", "no-cors", "image"), "Referer", "https://"+loginHost+"/"), false},
+		{"no-cors image, same-label Referer over http", "GET", with(fetch("same-site", "no-cors", "image"), "Referer", "http://"+hostB+"/"), false},
+		{"no-cors image, same-label Referer with userinfo", "GET", with(fetch("same-site", "no-cors", "image"), "Referer", "https://u@"+hostB+"/"), false},
+		{"no-cors image, cross-site", "GET", with(fetch("cross-site", "no-cors", "image"), "Referer", "https://"+hostB+"/"), false},
+		{"no-cors POST, same-label Referer", "POST", with(fetch("same-site", "no-cors", "empty"), "Referer", "https://"+hostB+"/"), false},
+		{"iframe non-navigation, same-label Referer", "GET", with(fetch("same-site", "no-cors", "iframe"), "Referer", "https://"+hostB+"/"), false},
+		{"object, same-label Referer", "GET", with(fetch("same-site", "no-cors", "object"), "Referer", "https://"+hostB+"/"), false},
+		{"embed, same-label Referer", "GET", with(fetch("same-site", "no-cors", "embed"), "Referer", "https://"+hostB+"/"), false},
+		{"no-cors font, same-label Referer", "GET", with(fetch("same-site", "cors", "font"), "Referer", "https://"+hostB+"/"), true},
+		{"no-cors video, same-label Referer", "GET", with(fetch("same-site", "no-cors", "video"), "Referer", "https://"+hostB+"/"), true},
+		{"no-cors fetch, same-label Referer", "GET", with(fetch("same-site", "no-cors", "empty"), "Referer", "https://"+hostB+"/"), false},
+		{"worker, same-label Referer", "GET", with(fetch("same-site", "same-origin", "worker"), "Referer", "https://"+hostB+"/"), false},
+		{"frame, same-label Referer", "GET", with(fetch("same-site", "no-cors", "frame"), "Referer", "https://"+hostB+"/"), false},
+		{"unknown destination, same-label Referer", "GET", with(fetch("same-site", "no-cors", "future-dest"), "Referer", "https://"+hostB+"/"), false},
+		{"no Sec-Fetch-Dest, same-label Referer", "GET", with(hdrs{"Sec-Fetch-Site": "same-site", "Sec-Fetch-Mode": "no-cors"}, "Referer", "https://"+hostB+"/"), false},
+		{"form POST navigation, same-label Referer", "POST", with(fetch("same-site", "navigate", "document"), "Referer", "https://"+hostB+"/"), false},
 		{"websocket, no Origin", "GET", with(ws, "Sec-Fetch-Site", "same-origin"), false},
 		{"websocket, other label", "GET", with(ws, "Origin", "https://"+otherLabelHost), false},
 		{"websocket, null Origin", "GET", with(ws, "Origin", "null"), false},
@@ -692,6 +779,35 @@ func (f *previewFixture) frameSession(t *testing.T, ft *FrameTickets) *http.Cook
 	return nil
 }
 
+// An operator's frame session ends when its token expires, not
+// FrameSessionTTL later.
+func TestOperatorFrameSessionEndsAtTokenExpiry(t *testing.T) {
+	a, ft := framed(t)
+	exp := a.clock.Now().Add(time.Hour)
+	tk, err := ft.Mint(collab.Principal{Operator: "op1", Expires: exp}, "op1", hostA, collab.Preview)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := a.exchange(hostA, tk, "iframe")
+	var c *http.Cookie
+	for _, ck := range w.Result().Cookies() {
+		if ck.Name == FrameCookie {
+			c = ck
+		}
+	}
+	if w.Code != http.StatusOK || c == nil || c.MaxAge != 3600 {
+		t.Fatalf("exchange = %d %v", w.Code, w.Header())
+	}
+	a.clock.Set(exp.Add(-time.Second))
+	if p, _, f, err := a.PrincipalFrame(frameReq(hostA, c)); err != nil || !f || p.Operator != "op1" {
+		t.Fatalf("before expiry: %+v %v %v", p, f, err)
+	}
+	a.clock.Set(exp)
+	if _, _, _, err := a.PrincipalFrame(frameReq(hostA, c)); !errors.Is(err, ErrNoCredentials) {
+		t.Fatalf("after expiry: %v, want ErrNoCredentials", err)
+	}
+}
+
 func TestFrameExchange(t *testing.T) {
 	a, ft := framed(t)
 	tk, err := ft.Mint(collab.Principal{UserID: aliceID}, "alice", hostA, collab.Preview)
@@ -807,6 +923,10 @@ func TestFrameCookieUse(t *testing.T) {
 	fetch := func(site, mode, dest string) hdrs {
 		return hdrs{"Sec-Fetch-Site": site, "Sec-Fetch-Mode": mode, "Sec-Fetch-Dest": dest}
 	}
+	withRef := func(h hdrs, ref string) hdrs {
+		h["Referer"] = ref
+		return h
+	}
 	ws := func(origin, site string) hdrs {
 		h := hdrs{"Connection": "Upgrade", "Upgrade": "websocket"}
 		if origin != "" {
@@ -836,6 +956,9 @@ func TestFrameCookieUse(t *testing.T) {
 		{"cross-site fetch", "GET", fetch("cross-site", "cors", "empty"), ErrCrossSite},
 		{"same-site fetch from a sibling", "POST", fetch("same-site", "cors", "empty"), ErrCrossSite},
 		{"iframe no-cors", "GET", fetch("cross-site", "no-cors", "iframe"), ErrCrossSite},
+		// The preview cookie's relaxed sibling-subresource rule does not
+		// extend to the frame cookie.
+		{"same-site subresource, same-label Referer", "GET", withRef(fetch("same-site", "no-cors", "image"), "https://"+hostB+"/"), ErrCrossSite},
 		{"same-site iframe navigation (the UI on a shared registrable domain)", "GET", fetch("same-site", "navigate", "iframe"), ErrNoCredentials},
 		{"user-typed iframe navigation", "GET", fetch("none", "navigate", "iframe"), ErrCrossSite},
 		{"iframe navigation, no Sec-Fetch-Site", "GET", hdrs{"Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "iframe"}, ErrCrossSite},
@@ -1243,7 +1366,17 @@ func TestStalePreviewCookieFallsBackToFrameCookie(t *testing.T) {
 	typed.Header.Set("Sec-Fetch-Dest", "document")
 	typed.AddCookie(stale)
 	typed.AddCookie(fc)
-	for name, r := range map[string]*http.Request{"websocket from a sibling host": ws("https://" + hostB), "no fetch metadata": bare, "typed URL": typed} {
+	sibling := httptest.NewRequest("GET", "https://"+hostA+"/static/logo.png", nil)
+	sibling.Header.Set("Sec-Fetch-Site", "same-site")
+	sibling.Header.Set("Sec-Fetch-Mode", "no-cors")
+	sibling.Header.Set("Sec-Fetch-Dest", "image")
+	sibling.Header.Set("Referer", "https://"+hostB+"/")
+	sibling.AddCookie(stale)
+	sibling.AddCookie(fc)
+	for name, r := range map[string]*http.Request{
+		"websocket from a sibling host": ws("https://" + hostB), "no fetch metadata": bare, "typed URL": typed,
+		"sibling subresource": sibling,
+	} {
 		if _, _, isFramed, err := a.PrincipalFrame(r); !errors.Is(err, ErrNoCredentials) || isFramed {
 			t.Errorf("%s, stale preview + frame: %v %v", name, isFramed, err)
 		}
@@ -1270,8 +1403,9 @@ func TestLogoutEndsFrameSessions(t *testing.T) {
 		bCk = c
 	}
 	pc := a.session(t)
-	r := httptest.NewRequest("GET", "https://"+hostA+"/__jam/logout", nil)
+	r := httptest.NewRequest("POST", "https://"+hostA+"/__jam/logout", nil)
 	r.AddCookie(pc)
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
 	a.PreviewHostRoutes(http.NotFoundHandler()).ServeHTTP(httptest.NewRecorder(), r)
 	if _, _, _, err := a.PrincipalFrame(frameReq(hostA, fc)); !errors.Is(err, ErrNoCredentials) {
 		t.Fatalf("frame session survives logout: %v", err)
@@ -1284,7 +1418,7 @@ func TestLogoutEndsFrameSessions(t *testing.T) {
 	}
 	// A sibling studio (same-site) cannot log the pane out: the frame
 	// cookie is honoured only where frameCookieUseAllowed says.
-	r = httptest.NewRequest("GET", "https://"+hostA+"/__jam/logout", nil)
+	r = httptest.NewRequest("POST", "https://"+hostA+"/__jam/logout", nil)
 	r.AddCookie(bobCk)
 	r.Header.Set("Sec-Fetch-Site", "same-site")
 	r.Header.Set("Sec-Fetch-Mode", "navigate")
@@ -1293,8 +1427,22 @@ func TestLogoutEndsFrameSessions(t *testing.T) {
 	if _, _, _, err := a.PrincipalFrame(frameReq(hostA, bobCk)); err != nil {
 		t.Fatalf("same-site logout ended the frame session: %v", err)
 	}
+	// A POST with a same-host Origin but no Fetch Metadata passes
+	// logoutAllowed, yet the frame cookie still counts only where
+	// frameCookieUseAllowed says: the session survives.
+	r = httptest.NewRequest("POST", "https://"+hostA+"/__jam/logout", nil)
+	r.AddCookie(bobCk)
+	r.Header.Set("Origin", "https://"+hostA)
+	w := httptest.NewRecorder()
+	a.PreviewHostRoutes(http.NotFoundHandler()).ServeHTTP(w, r)
+	if w.Code != http.StatusOK {
+		t.Fatalf("Origin-only logout: %d, want 200 (past logoutAllowed)", w.Code)
+	}
+	if _, _, _, err := a.PrincipalFrame(frameReq(hostA, bobCk)); err != nil {
+		t.Fatalf("Origin-only logout ended the frame session: %v", err)
+	}
 	// Logging out from inside the pane (frame cookie only) ends that session.
-	r = httptest.NewRequest("GET", "https://"+hostA+"/__jam/logout", nil)
+	r = httptest.NewRequest("POST", "https://"+hostA+"/__jam/logout", nil)
 	r.AddCookie(bobCk)
 	r.Header.Set("Sec-Fetch-Site", "same-origin")
 	a.PreviewHostRoutes(http.NotFoundHandler()).ServeHTTP(httptest.NewRecorder(), r)
@@ -1303,42 +1451,93 @@ func TestLogoutEndsFrameSessions(t *testing.T) {
 	}
 }
 
-// A sibling studio's subresource (<img src=https://A/__jam/logout>, same-site,
-// the Lax preview cookie sent) must not log the viewer out: the preview
-// cookie counts in logout only where cookieUseAllowed says, so neither the
-// preview session nor the viewer's pane sessions end, and the cookie is not
-// cleared.
-func TestLogoutPreviewCookieNeedsAllowedUse(t *testing.T) {
+// Logout is a POST from the preview's own origin: a GET (a link, an <img>,
+// a top-level navigation from another studio) or a POST from anywhere else
+// neither ends the preview session nor the viewer's pane sessions, nor
+// clears the cookie. A GET answers 405 with a form that POSTs same-origin.
+func TestLogoutNeedsSameOriginPost(t *testing.T) {
 	a, ft := framed(t)
 	fc := a.frameSession(t, ft) // alice's pane session on hostA
 	pc := a.session(t)          // alice's preview session on hostA
+	type hdrs map[string]string
+	for _, tc := range []struct {
+		name   string
+		method string
+		h      hdrs
+	}{
+		{"typed GET", "GET", hdrs{"Sec-Fetch-Site": "none", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}},
+		{"GET navigation from another studio", "GET", hdrs{"Sec-Fetch-Site": "same-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}},
+		{"GET navigation from another site", "GET", hdrs{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}},
+		{"same-origin GET", "GET", hdrs{"Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "cors", "Sec-Fetch-Dest": "empty"}},
+		{"image from a sibling preview", "GET", hdrs{"Sec-Fetch-Site": "same-site", "Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Dest": "image", "Referer": "https://" + hostB + "/"}},
+		{"GET without metadata", "GET", nil},
+		{"cross-site POST", "POST", hdrs{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document", "Origin": "https://evil.example"}},
+		{"POST from another studio", "POST", hdrs{"Sec-Fetch-Site": "same-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document", "Origin": "https://" + otherLabelHost}},
+		{"POST from a sibling preview", "POST", hdrs{"Sec-Fetch-Site": "same-site", "Sec-Fetch-Mode": "cors", "Sec-Fetch-Dest": "empty", "Origin": "https://" + hostB}},
+		{"no-cors POST from a sibling, Referer only", "POST", hdrs{"Sec-Fetch-Site": "same-site", "Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Dest": "empty", "Referer": "https://" + hostB + "/"}},
+		{"POST without metadata or Origin", "POST", nil},
+		{"POST without metadata, other Origin", "POST", hdrs{"Origin": "https://" + hostB}},
+		{"POST without metadata, null Origin", "POST", hdrs{"Origin": "null", "Referer": "https://" + hostA + "/"}},
+		{"DELETE same-origin", "DELETE", hdrs{"Sec-Fetch-Site": "same-origin", "Origin": "https://" + hostA}},
+	} {
+		r := httptest.NewRequest(tc.method, "https://"+hostA+"/__jam/logout", nil)
+		r.AddCookie(pc)
+		for k, v := range tc.h {
+			r.Header.Set(k, v)
+		}
+		w := httptest.NewRecorder()
+		a.PreviewHostRoutes(http.NotFoundHandler()).ServeHTTP(w, r)
+		if w.Code == http.StatusOK {
+			t.Errorf("%s: logout answered 200", tc.name)
+		}
+		if _, _, _, err := a.PrincipalFrame(frameReq(hostA, pc)); err != nil {
+			t.Fatalf("%s: ended the preview session: %v", tc.name, err)
+		}
+		if _, _, _, err := a.PrincipalFrame(frameReq(hostA, fc)); err != nil {
+			t.Fatalf("%s: ended the pane session: %v", tc.name, err)
+		}
+		if sc := w.Header().Values("Set-Cookie"); len(sc) != 0 {
+			t.Fatalf("%s: cleared cookies: %q", tc.name, sc)
+		}
+	}
+	// A GET offers the POST form, which the preview itself submits.
 	r := httptest.NewRequest("GET", "https://"+hostA+"/__jam/logout", nil)
-	r.AddCookie(pc)
-	r.Header.Set("Sec-Fetch-Site", "same-site")
-	r.Header.Set("Sec-Fetch-Mode", "no-cors")
-	r.Header.Set("Sec-Fetch-Dest", "image")
 	w := httptest.NewRecorder()
 	a.PreviewHostRoutes(http.NotFoundHandler()).ServeHTTP(w, r)
-	if _, _, _, err := a.PrincipalFrame(frameReq(hostA, pc)); err != nil {
-		t.Fatalf("same-site logout ended the preview session: %v", err)
+	if w.Code != http.StatusMethodNotAllowed || w.Header().Get("Allow") != "POST" ||
+		!strings.Contains(w.Body.String(), `<form method="post" action="/__jam/logout">`) ||
+		!strings.Contains(w.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'") {
+		t.Fatalf("GET logout = %d %q %q %q", w.Code, w.Header().Get("Allow"), w.Header().Get("Content-Security-Policy"), w.Body)
 	}
-	if _, _, _, err := a.PrincipalFrame(frameReq(hostA, fc)); err != nil {
-		t.Fatalf("same-site logout ended the pane session: %v", err)
-	}
-	if sc := w.Header().Values("Set-Cookie"); len(sc) != 0 {
-		t.Fatalf("same-site logout cleared cookies: %q", sc)
-	}
-	// A top-level visit still logs out.
-	r = httptest.NewRequest("GET", "https://"+hostA+"/__jam/logout", nil)
+	// A browser without Fetch Metadata logs out with its own Origin.
+	r = httptest.NewRequest("POST", "https://"+hostA+"/__jam/logout", nil)
 	r.AddCookie(pc)
-	r.Header.Set("Sec-Fetch-Site", "none")
-	r.Header.Set("Sec-Fetch-Mode", "navigate")
-	r.Header.Set("Sec-Fetch-Dest", "document")
-	a.PreviewHostRoutes(http.NotFoundHandler()).ServeHTTP(httptest.NewRecorder(), r)
+	r.Header.Set("Origin", "https://"+hostA)
+	w = httptest.NewRecorder()
+	a.PreviewHostRoutes(http.NotFoundHandler()).ServeHTTP(w, r)
+	if w.Code != http.StatusOK {
+		t.Fatalf("same-origin POST without metadata = %d %s", w.Code, w.Body)
+	}
 	if _, _, _, err := a.PrincipalFrame(frameReq(hostA, pc)); !errors.Is(err, ErrNoCredentials) {
-		t.Fatalf("top-level logout kept the preview session: %v", err)
+		t.Fatalf("same-origin logout kept the preview session: %v", err)
 	}
 	if _, _, _, err := a.PrincipalFrame(frameReq(hostA, fc)); !errors.Is(err, ErrNoCredentials) {
-		t.Fatalf("top-level logout kept the pane session: %v", err)
+		t.Fatalf("same-origin logout kept the pane session: %v", err)
+	}
+	// So does a form POST from the preview itself.
+	pc = a.session(t)
+	r = httptest.NewRequest("POST", "https://"+hostA+"/__jam/logout", nil)
+	r.AddCookie(pc)
+	r.Header.Set("Origin", "https://"+hostA)
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	r.Header.Set("Sec-Fetch-Mode", "navigate")
+	r.Header.Set("Sec-Fetch-Dest", "document")
+	w = httptest.NewRecorder()
+	a.PreviewHostRoutes(http.NotFoundHandler()).ServeHTTP(w, r)
+	if w.Code != http.StatusOK || len(w.Result().Cookies()) != 1 {
+		t.Fatalf("same-origin form POST = %d %v", w.Code, w.Result().Cookies())
+	}
+	if _, _, _, err := a.PrincipalFrame(frameReq(hostA, pc)); !errors.Is(err, ErrNoCredentials) {
+		t.Fatalf("form logout kept the preview session: %v", err)
 	}
 }

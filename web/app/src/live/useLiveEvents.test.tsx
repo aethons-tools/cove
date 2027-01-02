@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, render, waitFor } from "@testing-library/react";
-import { focusManager, QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { focusManager, QueryClient, QueryClientProvider, useQueries, useQuery } from "@tanstack/react-query";
 import { LIVE_GAP, setLiveSource, sharedLive, useLiveChanged, useLiveEvents } from "./useLiveEvents";
 
 class FakeEventSource {
@@ -53,10 +53,43 @@ describe("useLiveEvents", () => {
     expect(spy.mock.calls.map((c) => c[0]?.queryKey)).toEqual([["rail"], ["conversation"], ["presence"], ["session"], ["work"], ["status"], ["scope"], ["books"]]);
   });
 
-  it("maps books to the Books view's queries and the status view, which draws the map", () => {
-    vi.stubGlobal("EventSource", FakeEventSource);
+  it("maps books without a project (data 1) to every project's books and status queries", () => {
+    let emit: (e: string, d: string) => void = () => {};
+    setLiveSource((on) => { emit = on; return () => {}; });
     const { spy } = mount();
-    FakeEventSource.last!.emit("books");
+    emit("books", "1");
+    expect(spy.mock.calls.map((c) => c[0]?.queryKey)).toEqual([["books"], ["status"]]);
+  });
+
+  it("maps books naming a project to only that project's books and status queries", async () => {
+    let emit: (e: string, d: string) => void = () => {};
+    setLiveSource((on) => { emit = on; return () => {}; });
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+    const keys = [["books", "proj"], ["books", "proj", "tree-page", "p1", "next"], ["status", "proj"], ["books", "other"], ["status", "other"], ["rail"]];
+    const fetches = keys.map(() => vi.fn(() => Promise.resolve(1)));
+    function Queries() {
+      useQueries({ queries: keys.map((queryKey, i) => ({ queryKey, queryFn: fetches[i] })) });
+      useLiveEvents();
+      return null;
+    }
+    render(<QueryClientProvider client={client}><Queries /></QueryClientProvider>);
+    await waitFor(() => fetches.forEach((f) => expect(f).toHaveBeenCalledTimes(1)));
+    emit("books", "proj");
+    await waitFor(() => fetches.slice(0, 3).forEach((f) => expect(f).toHaveBeenCalledTimes(2)));
+    await new Promise((r) => setTimeout(r, 10));
+    fetches.slice(3).forEach((f) => expect(f).toHaveBeenCalledTimes(1));
+  });
+
+  it("a whole books round covers a project's in the same round", () => {
+    vi.useFakeTimers();
+    let emit: (e: string, d: string) => void = () => {};
+    setLiveSource((on) => { emit = on; return () => {}; });
+    const { spy } = mount();
+    emit("presence", "");
+    spy.mockClear();
+    emit("books", "proj");
+    emit("books", "1");
+    gap();
     expect(spy.mock.calls.map((c) => c[0]?.queryKey)).toEqual([["books"], ["status"]]);
   });
 
@@ -65,7 +98,7 @@ describe("useLiveEvents", () => {
     expect(() => mount()).not.toThrow();
   });
 
-  it("a presence push spares the Artifacts tab", () => {
+  it("a presence push spares the Artifacts and Timeline tabs", () => {
     vi.stubGlobal("EventSource", FakeEventSource);
     const { spy } = mount();
     FakeEventSource.last!.emit("presence");
@@ -73,6 +106,7 @@ describe("useLiveEvents", () => {
     expect(keep({ queryKey: ["session", "ses_1"] })).toBe(true);
     expect(keep({ queryKey: ["session", "ses_1", "pane", "status"] })).toBe(true);
     expect(keep({ queryKey: ["session", "ses_1", "pane", "artifacts"] })).toBe(false);
+    expect(keep({ queryKey: ["session", "ses_1", "timeline", 1] })).toBe(false);
   });
 
   it("re-dispatches board signals as jam-board window events", () => {

@@ -13,18 +13,17 @@ import (
 )
 
 // fileChips are m's attachments; files-only reports whether m's text is
-// just their names (the fallback body), which then isn't shown again.
+// the names Jam filled in for a send with no text (its files-only mark),
+// which then isn't shown again. A sender's text is never hidden.
 func fileChips(m intercom.Squawk) (chips []FileChip, filesOnly bool) {
-	var names []string
 	for _, p := range m.Parts {
 		if p.Ref == "" {
 			continue
 		}
 		img := p.Type == "image/png" || p.Type == "image/jpeg" || p.Type == "image/gif" || p.Type == "image/webp"
 		chips = append(chips, FileChip{ID: p.Ref, Name: p.Name, Size: humanSize(p.Size), Image: img})
-		names = append(names, p.Name)
 	}
-	return chips, len(chips) > 0 && m.Body == strings.Join(names, ", ")
+	return chips, len(chips) > 0 && intercom.IsFilesOnly(m)
 }
 
 func humanSize(n int64) string {

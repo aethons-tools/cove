@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 import type { TreeEdit, TreeNode, TreePage } from "../../api/tree";
-import type { BookEditOp, BookRequestEdit, TreeBookPage, TreeBookRequest, TreeNavEntry } from "../../api/types";
+import type { BookEditOp, BookFinding, BookRequestEdit, TreeBookPage, TreeBookRequest, TreeNavEntry } from "../../api/types";
 import { RequestRefused } from "../api";
 import { editTreeRequest, treePageQuery } from "./api";
 import type { TreeEditorHandle } from "./editor/TreeEditor";
@@ -32,7 +32,14 @@ export type TreeSession = {
   drafts: Map<string, TreeDraft>; // by page id
   files: Map<string, AddedFile>; // by path under the books
   keep: Set<string>; // page ids kept as shown, which settles their stale edits
+  // writeAfter is the after the next Save writes, when Jam refused writing
+  // it alone for the stale edits it makes, with that refusal's message and
+  // findings: the goal pages load against it.
+  writeAfter?: WriteAfter;
 };
+
+// WriteAfter is an after to write with the pages, and why Jam refused it alone.
+export type WriteAfter = { after: string[]; message: string; findings: BookFinding[] };
 
 // TreeRefused is a refused Save, placed where the editor shows it: the page
 // and the node of the refusal's first finding that names them.
@@ -40,8 +47,8 @@ export type TreeRefused = { message: string; page?: string; node?: string };
 
 export const STALE = "Some of this request's changes no longer apply: drop them or keep their pages as shown, then save again.";
 
-export const newTreeSession = (r: TreeBookRequest): TreeSession =>
-  ({ id: r.id, version: r.version, after: r.after, drafts: new Map(), files: new Map(), keep: new Set() });
+export const newTreeSession = (r: TreeBookRequest, writeAfter?: WriteAfter): TreeSession =>
+  ({ id: r.id, version: r.version, after: r.after, drafts: new Map(), files: new Map(), keep: new Set(), ...(writeAfter && { writeAfter }) });
 
 // treeImagePath is where an image added to a book goes: under its images/, by
 // its name made safe, kept apart from those taken; and the src a page links
@@ -59,9 +66,9 @@ export function treeImagePath(book: string, name: string, taken: (path: string) 
 export const addedPages = (r?: TreeBookRequest): Set<string> =>
   new Set((r?.edits ?? []).filter((e) => e.op === "add-page" && e.page).map((e) => e.page!));
 
-// saveBody is what Save sends: each page changed or kept, whole, and an
-// add-file for each image a draft still shows. undefined when there is
-// nothing to send.
+// saveBody is what Save sends: each page changed or kept, whole, an add-file
+// for each image a draft still shows, and the after to write, if any.
+// undefined when there is nothing to send.
 export function saveBody(s: TreeSession): BookRequestEdit | undefined {
   const pages: TreePage[] = [];
   for (const [id, d] of s.drafts) if (s.keep.has(id) || !sameTree(d.doc, d.loaded)) pages.push({ ...d.page, doc: d.doc });
@@ -75,8 +82,9 @@ export function saveBody(s: TreeSession): BookRequestEdit | undefined {
     }
     for (const [path, f] of s.files) if (used.has(path)) edits.push({ op: "add-file", path, data: f.data });
   }
-  if (!pages.length && !edits.length) return;
-  return { version: s.version, ops: [], ...(pages.length > 0 && { pages }), ...(edits.length > 0 && { edits }) };
+  if (!pages.length && !edits.length && !s.writeAfter) return;
+  const ops: BookEditOp[] = s.writeAfter ? [{ op: "fields", after: s.writeAfter.after }] : [];
+  return { version: s.version, ops, ...(pages.length > 0 && { pages }), ...(edits.length > 0 && { edits }) };
 }
 
 // refusedAt places a refusal: the first finding that names a page or a node.
@@ -146,7 +154,8 @@ export function useTreeEdit(project: string, request?: TreeBookRequest) {
     setRefused(undefined);
     setConflict(undefined);
   }, [end]);
-  const start = useCallback((r: TreeBookRequest) => begin(newTreeSession(r)), [begin]);
+  // start edits r; with writeAfter, written after those ids (TreeSession).
+  const start = useCallback((r: TreeBookRequest, writeAfter?: WriteAfter) => begin(newTreeSession(r, writeAfter)), [begin]);
   const cancel = useCallback(() => {
     setSession((s) => {
       end(s);
@@ -190,7 +199,7 @@ export function useTreeEdit(project: string, request?: TreeBookRequest) {
     const all = [...(body?.edits ?? []), ...edits];
     setSaving(true);
     try {
-      const r = await editTreeRequest(project, s.id, { version: s.version, ...body, ops, ...(all.length > 0 && { edits: all }) });
+      const r = await editTreeRequest(project, s.id, { version: s.version, ...body, ops: [...(body?.ops ?? []), ...ops], ...(all.length > 0 && { edits: all }) });
       qc.setQueryData(["books", project, "request", r.id], r);
       await qc.invalidateQueries({ queryKey: ["books", project] });
       return r;
@@ -214,7 +223,7 @@ export function useTreeEdit(project: string, request?: TreeBookRequest) {
     if (r) start(r);
     return r;
   }, [send, start]);
-  const writeAfter = useCallback((id: string) => again([{ op: "fields", after: [...(session?.after ?? []), id] }]), [again, session]);
+  const writeAfter = useCallback((id: string) => again([{ op: "fields", after: [...(session?.writeAfter?.after ?? session?.after ?? []), id] }]), [again, session]);
   // addPage adds a page titled title to the book (its folder); removePage
   // removes a page by its id. Both go through the ops: the server gives the
   // page its id and its heading's. The new page is the add-page whose page
@@ -271,7 +280,7 @@ export function useTreeEdit(project: string, request?: TreeBookRequest) {
     if (!s.drafts.has(pageID)) {
       let p: TreeBookPage;
       try {
-        p = await qc.fetchQuery(treePageQuery(project, pageID, s.id));
+        p = await qc.fetchQuery(treePageQuery(project, pageID, s.id, s.writeAfter?.after));
       } catch (e) {
         // The page didn't load: say so where the editor shows refusals.
         setRefused({ message: e instanceof Error ? e.message : "The page didn't load." });

@@ -216,6 +216,15 @@ type StudioRemover interface {
 	RemoveStudio(ctx context.Context, actorID string) error
 }
 
+// StudioRemoverOn is the optional launcher surface that removes actorID's
+// studio container on one named manager, for a stray that manager reported
+// (reapStrays). An unknown manager errors with ErrUnknownManager and an
+// unavailable one with ErrManagerUnavailable: the removal didn't reach it.
+// An absent container is not an error.
+type StudioRemoverOn interface {
+	RemoveStudioOn(ctx context.Context, manager, actorID string) error
+}
+
 // StandingResetter resets a declared standing session — tears its cove down
 // and deletes its state, the declaration kept — serialized with the standing
 // reconciler so it can't re-raise the session on the old state mid-reset.
@@ -249,6 +258,9 @@ type TunnelCloser interface {
 	CloseIfUnused(actorID string) bool
 	// Reopen lets the studio take tunnels again (raise, resume).
 	Reopen(actorID string)
+	// Live reports how many tunnels the studio has in use (an upgrade waits
+	// for them to close).
+	Live(actorID string) int
 }
 
 // ErrStudioInUse: Idle refused to pause a studio with a tunnel in use (an
@@ -300,6 +312,9 @@ type Supervisor struct {
 	defaultStudioKit *KitRef
 
 	kitRefs   kitRefCache          // CurrentImage's resolved kit refs
+	tearWait  time.Duration        // how long one teardown attempt waits for the manager: TeardownAttemptTimeout (tests shorten it)
+	tearMu    sync.Mutex           // guards tearing
+	tearing   map[string]bool      // actor id → a reconcile-started teardown attempt is in flight (reconcileTeardowns)
 	imgLogMu  sync.Mutex           // guards imgLogged
 	imgLogged map[string]time.Time // project/role → last CurrentImage error logged
 	// resetter is the standing reconciler (SetStandingResetter); nil → a
@@ -356,7 +371,7 @@ func NewSupervisor(store Store, launcher Launcher, holder string, ttl, reconcile
 		now = time.Now
 	}
 	return &Supervisor{store: store, launcher: launcher, holder: holder, ttl: ttl, reconcile: reconcile, now: now, log: log,
-		upgrades: map[string]*pendingUpgrade{}, upgradeKick: make(chan struct{}, 1)}
+		upgrades: map[string]*pendingUpgrade{}, upgradeKick: make(chan struct{}, 1), tearWait: TeardownAttemptTimeout}
 }
 
 // NewHolderID mints a per-process lease-holder id: <hostname>/<pid>/<4 hex>.
@@ -2007,6 +2022,13 @@ func (s *Supervisor) SetFocus(actorID, focus string) error {
 	})
 }
 
+// ClearFocus clears actorID's focus for a person (a Clear): unlike
+// SetFocus, the agent didn't set it, so the focus duty still asks the
+// assistant in the agent's next turn. Errors if the actor has no instance.
+func (s *Supervisor) ClearFocus(actorID string) error {
+	return s.setStatusLine(actorID, func(inst *Instance) { inst.Focus, inst.FocusBy = "", "" })
+}
+
 // OnAgentFocus registers fn to hear, under the instance lock, each focus the
 // agent sets (the focus duty's own-focus rule). Register it before serving.
 func (s *Supervisor) OnAgentFocus(fn func(actorID string)) { s.agentFocus = fn }
@@ -2141,6 +2163,20 @@ func (s *Supervisor) Idle(ctx context.Context, actorID string) error {
 // (the wake comes on a later tick, so the agent never runs a turn under the
 // stale policy); a failed apply tears the cove down at once and errors.
 func (s *Supervisor) Resume(ctx context.Context, actorID string) error {
+	return s.resume(ctx, actorID, true)
+}
+
+// ResumeForCollab is Resume for a collaboration wake (SSH, preview, cert):
+// it leaves WaitingSince alone, so opening the studio does not restart its
+// wait timers, and records CollabResumedAt, from which wake-on gives the
+// studio its warm window before pausing it again.
+func (s *Supervisor) ResumeForCollab(ctx context.Context, actorID string) error {
+	return s.resume(ctx, actorID, false)
+}
+
+// resume is Resume, resetting WaitingSince to now when resetWait and
+// recording CollabResumedAt otherwise.
+func (s *Supervisor) resume(ctx context.Context, actorID string, resetWait bool) error {
 	inst, ok := s.store.GetInstance(actorID)
 	if !ok || inst.Phase == PhaseGone {
 		return fmt.Errorf("resume: no live instance for %q", actorID)
@@ -2169,7 +2205,11 @@ func (s *Supervisor) Resume(ctx context.Context, actorID string) error {
 	if _, ok := s.patchInstance(actorID, func(i *Instance) {
 		i.Egress, i.EgressFailures = inst.Egress, inst.EgressFailures
 		i.Phase = PhaseLive
-		i.WaitingSince = now
+		if resetWait {
+			i.WaitingSince = now
+		} else {
+			i.CollabResumedAt = now
+		}
 	}); !ok {
 		return fmt.Errorf("resume: record %q failed", actorID)
 	}
@@ -2206,15 +2246,22 @@ func (s *Supervisor) Teardown(ctx context.Context, actorID string) error {
 		s.tunnels.CloseAll(actorID)
 	}
 	s.blockUnfinished(ctx, inst, "session torn down")
-	if inst.Phase != PhaseTerminating && inst.Phase != PhaseLost {
-		inst.Phase = PhaseTerminating
-		s.patchInstance(actorID, func(i *Instance) {
-			if i.Phase != PhaseTerminating && i.Phase != PhaseLost {
+	if begun := inst.Phase == PhaseTerminating || inst.Phase == PhaseLost; !begun || inst.TeardownSince.IsZero() {
+		now := s.now()
+		if cur, ok := s.patchInstance(actorID, func(i *Instance) {
+			begun := i.Phase == PhaseTerminating || i.Phase == PhaseLost
+			if !begun {
 				i.Phase = PhaseTerminating
 			}
-		})
+			if !begun || i.TeardownSince.IsZero() {
+				i.TeardownSince = now
+			}
+		}); ok {
+			inst.Phase, inst.TeardownSince = cur.Phase, cur.TeardownSince
+		}
 	}
-	if err := s.launcher.Teardown(ctx, inst); err != nil {
+	if err := s.stopStudio(ctx, inst); err != nil {
+		s.patchInstance(actorID, func(i *Instance) { i.TeardownError = err.Error() })
 		return fmt.Errorf("teardown launcher: %w", err)
 	}
 	if err := s.revokeActor(actorID); err != nil {
@@ -2311,29 +2358,30 @@ func (s *Supervisor) PrepareImage(ctx context.Context, project, role, manager st
 // a connector report, activity, or heartbeat that landed meanwhile.
 func (s *Supervisor) Reconcile(ctx context.Context) error {
 	now := s.now()
+	var tear []tearJob // teardowns this pass starts beside it, once every lease is renewed (reconcileTeardowns)
 	for _, inst := range s.store.ListInstances() {
 		if inst.Phase == PhaseGone {
 			continue
 		}
 		if inst.Phase == PhaseRecovering {
 			if s.ownsDecision(inst, now) {
-				s.recoverDue(ctx, inst, now)
+				if j, ok := s.recoverDue(ctx, inst, now); ok {
+					tear = append(tear, j)
+				}
 			}
 			continue
 		}
 		if inst.Phase == PhaseLost && s.recoverableHere(inst) {
 			// Declared Lost but its recovery didn't start (a launcher
 			// failure): try again.
-			if err := s.markRecovering(ctx, inst, "lost"); err != nil && s.log != nil {
-				s.log.Warn("reconcile: recovering a lost session failed", "id", inst.ActorID, "err", err.Error())
-			}
+			tear = append(tear, s.recoverJob(inst, "lost"))
 			continue
 		}
 		if inst.Phase == PhaseIdled {
 			// Paused on purpose: the wake-on engine owns its lifecycle
 			// (resume/teardown), unless its manager is gone.
-			if s.ownsDecision(inst, now) {
-				s.reapIfManagerGone(ctx, inst)
+			if s.ownsDecision(inst, now) && s.reapIfManagerGone(inst) {
+				tear = append(tear, s.teardownJob(inst.ActorID))
 			}
 			continue
 		}
@@ -2341,20 +2389,19 @@ func (s *Supervisor) Reconcile(ctx context.Context) error {
 			// An instance already mid-teardown (Done reported, or reconciler-
 			// declared Lost) must be finished, never renewed or adopted. Resume
 			// teardown idempotently regardless of lease state.
-			if err := s.Teardown(ctx, inst.ActorID); err != nil && s.log != nil {
-				s.log.Warn("reconcile resume-teardown failed", "id", inst.ActorID, "err", err.Error())
-			}
+			tear = append(tear, s.teardownJob(inst.ActorID))
 			continue
 		}
 		if inst.Lease.Expiry.After(now) {
 			if inst.Lease.Holder == s.holder {
-				if s.reapIfManagerGone(ctx, inst) {
+				if s.reapIfManagerGone(inst) {
+					tear = append(tear, s.teardownJob(inst.ActorID))
 					continue
 				}
 				// Renew our own lease. Only the lease holder re-applies egress, so
 				// two Jams never both exec in.
-				if cur, ok := s.patchInstance(inst.ActorID, func(c *Instance) { c.Lease.Expiry = now.Add(s.ttl) }); ok {
-					s.reconcileEgress(ctx, cur)
+				if cur, ok := s.patchInstance(inst.ActorID, func(c *Instance) { c.Lease.Expiry = now.Add(s.ttl) }); ok && s.reconcileEgress(ctx, cur) {
+					tear = append(tear, s.teardownJob(inst.ActorID))
 				}
 			}
 			continue // someone else's live lease: not ours to touch
@@ -2363,14 +2410,10 @@ func (s *Supervisor) Reconcile(ctx context.Context) error {
 		if err != nil || live == LivenessDead {
 			s.patchInstance(inst.ActorID, func(c *Instance) { c.Phase = PhaseLost })
 			if s.recoverableHere(inst) {
-				if rerr := s.markRecovering(ctx, inst, "lost"); rerr != nil && s.log != nil {
-					s.log.Warn("reconcile: recovering a lost session failed", "id", inst.ActorID, "err", rerr.Error())
-				}
+				tear = append(tear, s.recoverJob(inst, "lost"))
 				continue
 			}
-			if derr := s.Teardown(ctx, inst.ActorID); derr != nil && s.log != nil {
-				s.log.Warn("reconcile teardown failed", "id", inst.ActorID, "err", derr.Error())
-			}
+			tear = append(tear, s.teardownJob(inst.ActorID))
 			continue
 		}
 		if live == LivenessAlive {
@@ -2378,8 +2421,9 @@ func (s *Supervisor) Reconcile(ctx context.Context) error {
 		}
 		// LivenessUnknown: leave for the next tick.
 	}
-	s.reapStrays(ctx)
+	tear = append(tear, s.reapStrays()...)
 	s.notifyIdleTimeouts()
+	s.reconcileTeardowns(ctx, tear)
 	return nil
 }
 
@@ -2389,13 +2433,13 @@ func (s *Supervisor) ownsDecision(inst Instance, now time.Time) bool {
 	return !inst.Lease.Expiry.After(now) || inst.Lease.Holder == s.holder
 }
 
-// reapIfManagerGone declares a Live or Idled inst Lost and tears it down when
-// it is recorded on a named manager the launcher no longer has (only a
-// PlacingLauncher knows). A raise that succeeded after its manager was
-// force-revoked (ForgetManager ran first) leaves such a record, which no
-// manager will ever probe and whose own lease would be renewed forever.
-// Reports whether it reaped.
-func (s *Supervisor) reapIfManagerGone(ctx context.Context, inst Instance) bool {
+// reapIfManagerGone declares a Live or Idled inst Lost when it is recorded on
+// a named manager the launcher no longer has (only a PlacingLauncher knows).
+// A raise that succeeded after its manager was force-revoked (ForgetManager
+// ran first) leaves such a record, which no manager will ever probe and whose
+// own lease would be renewed forever. Reports whether it reaped: the caller
+// then tears it down.
+func (s *Supervisor) reapIfManagerGone(inst Instance) bool {
 	name := cmp.Or(inst.Manager, LocalManager) // legacy "" records were the old local manager
 	pl, ok := s.launcher.(PlacingLauncher)
 	if !ok || pl.HasManager(name) {
@@ -2409,8 +2453,8 @@ func (s *Supervisor) reapIfManagerGone(ctx context.Context, inst Instance) bool 
 	if !ok || cur.Phase != PhaseLost {
 		return false
 	}
-	if err := s.Teardown(ctx, inst.ActorID); err != nil && s.log != nil {
-		s.log.Warn("reconcile teardown of studio on a removed manager failed", "id", inst.ActorID, "manager", name, "err", err.Error())
+	if s.log != nil {
+		s.log.Info("reconcile: tearing down a studio on a removed manager", "id", inst.ActorID, "manager", name)
 	}
 	return true
 }
@@ -2439,29 +2483,30 @@ func (s *Supervisor) roleEgress(inst Instance) (*EgressPolicy, bool) {
 // fingerprint; an unavailable manager is retried next pass without counting;
 // any other failure is counted and retried next pass, and the
 // egressMaxFailures-th consecutive one tears the cove down (fail closed — a
-// standing session is raised again under the new policy by its reconciler).
+// standing session is raised again under the new policy by its reconciler):
+// it reports tearDown, and the pass tears it down beside it.
 //
 // The exec can take a while, so the outcome is patched onto a fresh read of the
 // instance rather than written from inst, which would clobber a report or
 // heartbeat that landed meanwhile.
-func (s *Supervisor) reconcileEgress(ctx context.Context, inst Instance) {
+func (s *Supervisor) reconcileEgress(ctx context.Context, inst Instance) (tearDown bool) {
 	want, ok := s.roleEgress(inst)
 	if !ok {
-		return // role gone: leave egress as is (the kit default could be wider)
+		return false // role gone: leave egress as is (the kit default could be wider)
 	}
 	fp := EgressFingerprint(want)
 	if fp == inst.Egress {
 		if inst.EgressFailures != 0 { // the role changed back before a re-apply landed
 			s.patchEgress(inst.ActorID, func(cur *Instance) { cur.EgressFailures = 0 })
 		}
-		return
+		return false
 	}
 	err := s.launcher.ApplyEgress(ctx, inst, want)
 	if err == nil {
 		s.patchEgress(inst.ActorID, func(cur *Instance) { cur.Egress, cur.EgressFailures = fp, 0 })
 		s.logEgressApplied(inst, want)
 		s.recordEgress(inst, want)
-		return
+		return false
 	}
 	if errors.Is(err, ErrManagerUnavailable) {
 		// The manager is away, which says nothing about the policy: the stale
@@ -2469,7 +2514,7 @@ func (s *Supervisor) reconcileEgress(ctx context.Context, inst Instance) {
 		if s.log != nil {
 			s.log.Debug("egress re-apply deferred: manager unavailable", "id", inst.ActorID, "manager", inst.Manager)
 		}
-		return
+		return false
 	}
 	failures := 0
 	counted := s.patchEgress(inst.ActorID, func(cur *Instance) {
@@ -2477,16 +2522,14 @@ func (s *Supervisor) reconcileEgress(ctx context.Context, inst Instance) {
 		failures = cur.EgressFailures
 	})
 	if !counted {
-		return // torn down or paused meanwhile: the exec failing says nothing about the policy
+		return false // torn down or paused meanwhile: the exec failing says nothing about the policy
 	}
 	s.warn("egress re-apply failed", "id", inst.ActorID, "project", inst.Project, "role", inst.Role, "failures", failures, "err", err.Error())
 	if failures < egressMaxFailures {
-		return
+		return false
 	}
 	s.warn("torn down: egress re-apply failed", "id", inst.ActorID, "project", inst.Project, "role", inst.Role, "failures", failures)
-	if tdErr := s.Teardown(ctx, inst.ActorID); tdErr != nil {
-		s.warn("egress teardown failed", "id", inst.ActorID, "err", tdErr.Error())
-	}
+	return true
 }
 
 // patchInstance applies fn to a fresh read of the instance and writes it back,

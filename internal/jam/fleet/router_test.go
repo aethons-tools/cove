@@ -127,6 +127,27 @@ func TestRouterTeardownUnavailableErrorsUnregisteredNoops(t *testing.T) {
 	}
 }
 
+// ForceStop routes as Teardown does; a manager that can't force-stop gets a
+// plain teardown.
+func TestRouterForceStop(t *testing.T) {
+	r := newRouter()
+	b := newFake("b")
+	mustAdd(t, r, b)
+	if err := r.ForceStop(context.Background(), jam.Instance{ActorID: "i1", Manager: "b"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.lastTeardown().ActorID; got != "i1" {
+		t.Fatalf("teardown fallback reached %q, want i1", got)
+	}
+	b.avail.Store(false)
+	if err := r.ForceStop(context.Background(), jam.Instance{Manager: "b"}); !errors.Is(err, jam.ErrManagerUnavailable) {
+		t.Fatalf("unavailable: %v", err)
+	}
+	if err := r.ForceStop(context.Background(), jam.Instance{Manager: "gone"}); err != nil {
+		t.Fatalf("unregistered: %v", err)
+	}
+}
+
 func TestRouterPauseUnknownManagerErrors(t *testing.T) {
 	r := newRouter()
 	ctx := context.Background()
@@ -215,6 +236,33 @@ func TestRemoveStudioTearsDownOnOwners(t *testing.T) {
 	}
 	if got, want := owner.lastTeardown().Location, "jam-studio.m0.w1"; got != want {
 		t.Fatalf("location = %q, want %q", got, want)
+	}
+}
+
+// RemoveStudioOn tears the actor's studio down by its name on the named
+// manager alone, and errors for an unknown or unavailable one (COV-1321).
+func TestRemoveStudioOnNamedManager(t *testing.T) {
+	r := newRouter()
+	named, other, away := newFake("m0"), newFake("m1"), newFake("m2")
+	mustAdd(t, r, named, other, away)
+	away.avail.Store(false)
+	if err := r.RemoveStudioOn(context.Background(), "m0", "w1"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(named.get(&named.tornDown), []string{"w1"}) || len(other.get(&other.tornDown)) != 0 {
+		t.Fatalf("named=%v other=%v", named.get(&named.tornDown), other.get(&other.tornDown))
+	}
+	if got, want := named.lastTeardown().Location, "jam-studio.m0.w1"; got != want {
+		t.Fatalf("location = %q, want %q", got, want)
+	}
+	if err := r.RemoveStudioOn(context.Background(), "m2", "w1"); !errors.Is(err, jam.ErrManagerUnavailable) {
+		t.Fatalf("err = %v, want ErrManagerUnavailable", err)
+	}
+	if err := r.RemoveStudioOn(context.Background(), "gone", "w1"); !errors.Is(err, jam.ErrUnknownManager) {
+		t.Fatalf("err = %v, want ErrUnknownManager", err)
+	}
+	if len(away.get(&away.tornDown)) != 0 {
+		t.Fatalf("away torn down %v", away.get(&away.tornDown))
 	}
 }
 

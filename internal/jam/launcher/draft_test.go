@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/aethons-tools/cove/internal/backend/colima"
 	"github.com/aethons-tools/cove/internal/basedigest"
@@ -28,7 +27,7 @@ func colimaDraftLauncher(t *testing.T, f *runner.Fake) *Launcher {
 	return New(Config{
 		Ops: colima.NewWithContext(f, "colima"), Runner: &runner.Fake{},
 		JamHost: "h", RuntimeAddr: "h:443", IdentityFile: "k", KnownHostsDir: "/kh",
-		BuildRoot: t.TempDir(), Inventory: &fakeInv{}, assemble: noAsm, sleep: func(time.Duration) {},
+		BuildRoot: t.TempDir(), Inventory: &fakeInv{}, assemble: noAsm, clock: &fakeClock{},
 	})
 }
 
@@ -226,7 +225,7 @@ func TestRaiseDraftStudioRunsItsBuiltImage(t *testing.T) {
 	ops := &fakeOps{}
 	l := New(Config{
 		Ops: ops, Runner: &runner.Fake{}, JamHost: "jam.example.com", RuntimeAddr: "jam.example.com:443",
-		IdentityFile: "k", KnownHostsDir: "/kh", Inventory: &fakeInv{}, sleep: func(time.Duration) {},
+		IdentityFile: "k", KnownHostsDir: "/kh", Inventory: &fakeInv{}, clock: &fakeClock{},
 	})
 	inv := &fakeInv{}
 	l.inv = inv
@@ -362,7 +361,7 @@ func TestRaiseDraftStudioRefusesABadImageID(t *testing.T) {
 		ops := &fakeOps{}
 		l := New(Config{
 			Ops: ops, Runner: &runner.Fake{}, JamHost: "jam.example.com", RuntimeAddr: "jam.example.com:443",
-			IdentityFile: "k", KnownHostsDir: "/kh", Inventory: &fakeInv{}, sleep: func(time.Duration) {},
+			IdentityFile: "k", KnownHostsDir: "/kh", Inventory: &fakeInv{}, clock: &fakeClock{},
 		})
 		spec := jam.RaiseSpec{ActorID: "d1", Kit: jam.KitRef{ID: "app", Digest: "d1gest"}, DraftImage: &jam.KitDraftImage{Tag: draftTag, ID: id}}
 		_, err := l.Raise(context.Background(), spec, jam.LaunchCreds{IdentityToken: "t", LaunchSecret: "s"})

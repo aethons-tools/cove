@@ -246,6 +246,24 @@ describe("the Books view on a tree project", () => {
       expect(posted[0]).toEqual({ path: "/COV-1/edit", body: { version: 3, ops: [{ op: "fields", after: ["COV-2"] }] } });
     });
 
+    it("shows why Jam refused a Write after, by the button", async () => {
+      const state = { ready: false, conflicts: ["COV-2"], stale: [], blockedBy: [], notAfter: [], deadLinks: [], errors: 0 };
+      const error = "request COV-1 has stale edits: Start: node n7 — drop them ({op: drop, node} / {op: drop, book}) or resend the page (or the nav)";
+      // One who may not edit the spec stays out of the editor.
+      serveTree({
+        request: withRequest({ state, moves: ["apply", "remove"] }),
+        answer: () => HttpResponse.json({ error, code: "conflict", findings: [stale] }, { status: 409 }),
+      });
+      const user = userEvent.setup();
+      open(url);
+      const p = await panel();
+      await user.click(await p.findByRole("button", { name: "Write after COV-2" }));
+      const refused = await p.findByRole("alert", { name: "Write after refused" });
+      expect(refused).toHaveTextContent(`Jam refused Write after COV-2: ${error}`);
+      expect(within(refused).getByRole("link", { name: stale.message })).toHaveAttribute("href", "/app/user/p/jam/books/help/p2/start?v=COV-1#n7");
+      expect(p.getByRole("button", { name: "Write after COV-2" })).toBeEnabled();
+    });
+
     it("approves, and turns Approve off on errors", async () => {
       const { posted } = serveTree({ request: withRequest({ moves: ["approve", "remove"] }) });
       const user = userEvent.setup();

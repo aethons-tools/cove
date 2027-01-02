@@ -27,10 +27,12 @@ var (
 	_ jam.PlacingLauncher  = (*Router)(nil)
 	_ jam.StateKeeper      = (*Router)(nil)
 	_ jam.StudioRemover    = (*Router)(nil)
+	_ jam.StudioRemoverOn  = (*Router)(nil)
 	_ jam.ImageTagger      = (*Router)(nil)
 	_ jam.KitDraftBuilder  = (*Router)(nil)
 	_ jam.ImageFactsReader = (*Router)(nil)
 	_ jam.DockerChecker    = (*Router)(nil)
+	_ jam.ForceStopper     = (*Router)(nil)
 
 	_ jam.ManagedDraftBuilder = (*Router)(nil)
 	_ jam.ManagedImageReader  = (*Router)(nil)
@@ -186,6 +188,23 @@ func (r *Router) Teardown(ctx context.Context, inst jam.Instance) error {
 	return m.Teardown(ctx, inst)
 }
 
+// ForceStop forwards to inst's manager, as Teardown does; a manager that
+// can't force-stop gets a plain teardown.
+func (r *Router) ForceStop(ctx context.Context, inst jam.Instance) error {
+	m, name, ok := r.route(inst)
+	switch {
+	case !ok:
+		r.log.Warn("force-stop: manager not configured; nothing to remove", "manager", name, "actor", inst.ActorID)
+		return nil
+	case !m.Available():
+		return fmt.Errorf("%w: %s", jam.ErrManagerUnavailable, name)
+	}
+	if fs, ok := m.(jam.ForceStopper); ok {
+		return fs.ForceStop(ctx, inst)
+	}
+	return m.Teardown(ctx, inst)
+}
+
 // Pause forwards to inst's manager.
 func (r *Router) Pause(ctx context.Context, inst jam.Instance) error {
 	m, err := r.routeAvail(inst)
@@ -321,6 +340,23 @@ func (r *Router) RemoveStudio(ctx context.Context, actorID string) error {
 		r.log.Info("teardown: no instance record; removed any studio left for it", "manager", m.Name(), "actor", actorID)
 	}
 	return first
+}
+
+// RemoveStudioOn tears down actorID's studio container, by its name, on the
+// named manager alone (jam.StudioRemoverOn). An unknown or unavailable
+// manager errors as ManagerErr does, so the caller knows the removal didn't
+// reach it.
+func (r *Router) RemoveStudioOn(ctx context.Context, manager, actorID string) error {
+	m, err := r.named(manager)
+	if err != nil {
+		return err
+	}
+	inst := jam.Instance{ActorID: actorID, Manager: m.Name(), Location: naming.StudioContainerOn(m.Name(), actorID)}
+	if err := m.Teardown(ctx, inst); err != nil {
+		return fmt.Errorf("manager %s: %w", m.Name(), err)
+	}
+	r.log.Info("teardown: no instance record; removed any studio left for it", "manager", m.Name(), "actor", actorID)
+	return nil
 }
 
 func cmpErr(first, err error) error {

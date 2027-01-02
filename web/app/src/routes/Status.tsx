@@ -12,7 +12,7 @@ import { StatusPage } from "../status/StatusPage";
 // projects in scope, replacing the page; with none, it stays. It waits for
 // the scope's save to settle, so a refused save, which puts the scope back,
 // leaves the page where it is. A link to a project already out of scope
-// still opens it (metafore/books/architecture/usage/jam/app-scope.md).
+// still opens it (the architecture book's app-scope.md).
 export function Status() {
   const { project = "" } = useParams();
   const boot = useBoot();

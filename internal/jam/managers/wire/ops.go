@@ -28,6 +28,7 @@ const (
 const (
 	OpRaise            = "raise"
 	OpTeardown         = "teardown"
+	OpForceStop        = "force-stop"
 	OpProbe            = "probe"
 	OpPause            = "pause"
 	OpUnpause          = "unpause"

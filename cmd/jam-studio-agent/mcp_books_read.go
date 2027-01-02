@@ -36,7 +36,7 @@ type bookReadIn struct {
 	Page     string   `json:"page" jsonschema:"the page's id, as book_pages lists it, such as p1a"`
 	Specs    []string `json:"specs,omitempty" jsonschema:"optional work items whose specs to apply, by tracker key or wrk_ id, such as [COV-1000], or [all] for every open spec (all anywhere in the list means all); default none: the page as-is"`
 	Requests []string `json:"requests,omitempty" jsonschema:"optional: another name for specs, kept until the next release: request ids, such as [COV-1000], or [all]"`
-	IDs      bool     `json:"ids,omitempty" jsonschema:"optional, on the block model: tag each block with its id as {#n...}; keep the tags in a whole page you send to spec_edit"`
+	IDs      bool     `json:"ids,omitempty" jsonschema:"optional: tag each block with its id as {#n...}; keep the tags in a whole page you send to spec_edit"`
 }
 
 type requestReadIn struct {
@@ -116,7 +116,7 @@ func addBookReadTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "request_read",
-		Description: "Read one of your project's requests by its id: its request.yml, its new files' paths, folder first, its lifecycle state and version, its Check state (null when Jam hasn't checked it, or when its request.yml doesn't parse), and its Check findings, as Jam worked them out on the books' last change. On the block model it answers changes and edits.",
+		Description: "Read one of your project's requests by its id: its title, changelog and after, its lifecycle state and version, the as-is revision it's written against (base), its Check state (null when Jam hasn't checked it) and Check findings, as Jam worked them out on the books' last change, its changes, the pages it changes (by id and title, for book_read), and its edits.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in requestReadIn) (*mcp.CallToolResult, any, error) {
 		if cfgErr != nil {
 			return nil, nil, cfgErr

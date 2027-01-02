@@ -6,14 +6,12 @@ import type { TabKind } from "./kinds";
 // location, its params' page and spec. The tab's Inner provides it.
 
 // TabParams are a stage panel's dockview params: its kind and param, whether
-// it's pinned, and whether it's the peek (with its conversation's session,
-// for its parts); a kind's parts may keep more.
+// it's pinned, and whether it's the peek; a kind's parts may keep more.
 export interface TabParams {
   kind: TabKind;
   param: string;
   pinned?: boolean;
   peek?: boolean;
-  session?: boolean;
   [key: string]: unknown;
 }
 

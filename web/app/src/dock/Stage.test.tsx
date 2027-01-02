@@ -132,11 +132,12 @@ describe("Stage", () => {
     expect(await screen.findByText("Item · COV-1")).toBeInTheDocument();
     expect(screen.queryByText("Books · COV-1")).toBeNull();
 
-    act(() => stage.open("conversation", "chn_a", "peek", { session: true }));
+    act(() => stage.open("conversation", "chn_a", "peek"));
     expect(api().panels.filter((p) => p.id === PEEK)).toHaveLength(1);
-    expect(peek().params).toMatchObject({ kind: "conversation", param: "chn_a", session: true });
-    // Its inner dock has session-status's tab under the conversation.
-    expect(await within(peek().view.content.element).findByText("Session status")).toBeInTheDocument();
+    expect(peek().params).toMatchObject({ kind: "conversation", param: "chn_a" });
+    // Its inner dock has the conversation alone, no session status.
+    expect((await within(peek().view.content.element).findAllByText("Conversation")).length).toBeGreaterThan(0);
+    expect(within(peek().view.content.element).queryByText("Session status")).toBeNull();
 
     await user.click(within(peek().group.element).getByRole("button", { name: "Open in tab" }));
     expect(ids()).toEqual(["conversation:chn_a", "map:jam"]);
@@ -304,6 +305,19 @@ describe("Stage", () => {
     expect(at(PEEK)).toMatchObject({ width: 560, height: 640 });
   });
 
+  it("opens a peek at its saved box no further left than the flyout's edge", async () => {
+    saveFloat("work:COV-1", { box: { x: 356, y: 40, width: 300, height: 200 } });
+    saveFloat("work:COV-2", { box: { x: 600, y: 40, width: 300, height: 200 } });
+    mount();
+    await ready();
+    act(() => api().layout(1200, 800));
+    const at = (id: string) => (api().toJSON().floatingGroups ?? []).find((f) => f.data?.views.includes(id))?.position;
+    act(() => stage.open("work", "COV-1", "peek", { left: 500 }));
+    expect(at(PEEK)).toMatchObject({ left: 500, top: 40, width: 300, height: 200 });
+    act(() => stage.open("work", "COV-2", "peek", { left: 500 }));
+    expect(at(PEEK)).toMatchObject({ left: 600, top: 40, width: 300, height: 200 });
+  });
+
   it("saves a window's box for its thing when it moves, and not where it opened", async () => {
     mount();
     await ready();
@@ -389,5 +403,32 @@ describe("Stage", () => {
     mount("jam", <Early />);
     await ready();
     expect(ids()).toEqual(["map:jam", "work:COV-9"]);
+  });
+
+  it("pops a tab out into its own window, probing the window on pagehide, not unload", async () => {
+    // The popout is an iframe's window, filled as Dockview fills a real one;
+    // vite.config.ts runs Dockview through build/dockviewUnload.ts here too.
+    const frame = document.body.appendChild(document.createElement("iframe"));
+    const popout = frame.contentWindow!;
+    const listen = vi.spyOn(popout, "addEventListener");
+    const open = vi.spyOn(window, "open").mockReturnValue(popout);
+    try {
+      mount();
+      await ready();
+      act(() => stage.open("work", "COV-1"));
+      expect(await screen.findByText("Item · COV-1")).toBeInTheDocument();
+      let popped!: Promise<boolean>;
+      act(() => { popped = api().addPopoutGroup(api().getPanel("work:COV-1")!); });
+      await waitFor(() => expect(open).toHaveBeenCalled());
+      const events = listen.mock.calls.map(([e]) => e);
+      expect(events).toContain("pagehide");
+      expect(events).not.toContain("unload");
+      await act(async () => { popout.dispatchEvent(new Event("load")); expect(await popped).toBe(true); });
+      expect(api().getPanel("work:COV-1")!.api.location.type).toBe("popout");
+      expect((await within(popout.document.body).findByText("Item · COV-1")).isConnected).toBe(true);
+    } finally {
+      open.mockRestore();
+      frame.remove();
+    }
   });
 });

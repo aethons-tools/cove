@@ -1,17 +1,27 @@
 groups:
   - name: jam
     rules:
+      # One alert per condition key and severity: summary and fix are
+      # aggregated away so a reworded condition keeps its alert identity (the
+      # annotations read them back from the series). severity stays, for
+      # routing, so a condition that changes severity (pool.account.refresh,
+      # manager.disk) fires a new alert, and the old one resolves once
+      # keep_firing_for has passed. keep_firing_for holds an alert through a
+      # missed scrape or a brief clear instead of resolving and re-firing it,
+      # so resolved notices arrive at least 5m late.
       - alert: JamAttention
-        expr: jam_attention_condition == 1
+        expr: max without (summary, fix) (jam_attention_condition) == 1
+        keep_firing_for: 5m
         annotations:
-          summary: "{{ $labels.summary }}"
-          fix: "{{ $labels.fix }}"
+          summary: '{{ with printf "jam_attention_condition{key=%q,instance=%q}" $labels.key $labels.instance | query }}{{ . | first | label "summary" }}{{ end }}'
+          fix: '{{ with printf "jam_attention_condition{key=%q,instance=%q}" $labels.key $labels.instance | query }}{{ . | first | label "fix" }}{{ end }}'
       - alert: JamDown
         expr: up{job="jam"} == 0
         for: 2m
+        keep_firing_for: 5m
         labels:
           severity: critical
           key: jam.down
         annotations:
-          summary: "Jam is unreachable from Prometheus"
-          fix: "check that jam serve is running and its broker listener is reachable"
+          summary: "Jam at {{ $labels.instance }} has failed every scrape for 2m"
+          fix: "check that jam serve is running, its broker listener is reachable from this host, and the scrape token and CA in deploy/monitoring/.local/ are current (the last scrape error is on http://127.0.0.1:9090/targets)"

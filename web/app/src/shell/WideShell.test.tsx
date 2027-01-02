@@ -167,6 +167,22 @@ describe("the wide shell", () => {
     expect(await screen.findByText("This whiteboard isn't available to you.")).toBeInTheDocument();
     expect(document.querySelector(".jam-stage-main")).toHaveAttribute("hidden");
   });
+
+  it("keeps a board's address while the board loads, behind the map tab turning active", async () => {
+    screenIs(true);
+    let answer = () => {};
+    const answered = new Promise<void>((r) => { answer = r; });
+    server.use(http.get("/app/user/api/boards/:id", async () => {
+      await answered;
+      return new HttpResponse(null, { status: 404 });
+    }));
+    const { router } = renderApp(boot, "/app/user/boards/brd_x");
+    await waitFor(() => expect(stageTab("jam")).toHaveClass("dv-active-tab"));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(router.state.location.pathname).toBe("/app/user/boards/brd_x");
+    answer();
+    expect(await screen.findByText("This whiteboard isn't available to you.")).toBeInTheDocument();
+  });
 });
 
 describe("the narrow shell", () => {

@@ -12,6 +12,7 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/collabhttp"
+	"github.com/aethons-tools/cove/internal/jam/collabwire"
 	"github.com/aethons-tools/cove/internal/jam/sessionevents"
 )
 
@@ -39,7 +40,7 @@ func timeOr(t time.Time, layout string) string {
 }
 
 func accessCardOf(c accessCard) AccessCard {
-	out := AccessCard{Enabled: c.Enabled, Shares: []ShareRow{}, Live: []LiveRow{}, Previews: []PreviewRow{}}
+	out := AccessCard{Enabled: c.Enabled, SSHOn: c.SSHOn, Shares: []ShareRow{}, Live: []LiveRow{}, Previews: []PreviewRow{}}
 	if !c.Enabled {
 		return out
 	}
@@ -52,8 +53,8 @@ func accessCardOf(c accessCard) AccessCard {
 		out.Shares = append(out.Shares, ShareRow{UserID: string(g.UserID), User: g.User, Rights: append([]string{}, g.Rights...),
 			ExpiresAt: g.ExpiresAt.Format("2006-01-02 15:04 MST"), Expired: g.Expired, GrantedBy: g.GrantedByName})
 	}
-	for _, l := range v.Live {
-		out.Live = append(out.Live, LiveRow{Name: l.Name, Right: l.Right, Since: l.Since.Format("Jan 2 15:04")})
+	for _, l := range collabwire.GroupLive(v.Live) {
+		out.Live = append(out.Live, LiveRow{Name: l.Name, Right: l.Right, Since: l.Since.Format("Jan 2 15:04"), Count: l.Count})
 	}
 	out.PreviewsOn = v.PreviewsOn
 	for _, p := range v.Previews {

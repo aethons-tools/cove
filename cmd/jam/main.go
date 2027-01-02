@@ -365,7 +365,11 @@ func cmdWhoami(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, line)
 	}
 	if !found {
-		fmt.Fprintf(stderr, "jam whoami: profile %q is not signed in; run `jam login`\n", *app)
+		login := "jam login"
+		if *app != defaultApp {
+			login += " --app " + *app
+		}
+		fmt.Fprintf(stderr, "jam whoami: profile %q is not signed in; run `%s`\n", *app, login)
 		return 1
 	}
 	return 0
@@ -1800,6 +1804,11 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
+	kitSourceInterval, err := cfg.kitSourceCheckInterval()
+	if err != nil {
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
+		return 1
+	}
 	if err := cfg.validateMetrics(); err != nil {
 		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
@@ -2015,10 +2024,20 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	} else if gc.Trees+gc.Blobs > 0 {
 		log.Info("kit objects collected", "trees", gc.Trees, "blobs", gc.Blobs)
 	}
-	go conds.Run(context.Background(), 5*time.Second)
-	// The periodic conditions (kit.migrate, reserved destination env): checked
-	// now and every minute.
-	go jam.RunConfigChecks(context.Background(), st, conds, jam.ConfigChecksEvery, log)
+	// serveCtx ends at a shutdown signal (stopBuildsOnSignal), which then
+	// waits for the tracker's final flush (condsFlushed).
+	serveCtx, stopServe := context.WithCancel(context.Background())
+	defer stopServe()
+	condsFlushed := make(chan struct{})
+	go func() {
+		defer close(condsFlushed)
+		conds.Run(serveCtx, 5*time.Second)
+	}()
+	// The periodic conditions (kit.migrate, reserved destination env,
+	// standing.crashloop from the standing reconciler's failed starts):
+	// checked now and every minute.
+	standingStarts := jam.NewFailStreaks()
+	go jam.RunConfigChecks(context.Background(), st, conds, standingStarts, jam.ConfigChecksEvery, log)
 	go watchSignalHub(context.Background(), signalBus, conds, signalHubCheckEvery)
 
 	var base jam.CredResolver = storeCreds
@@ -2096,6 +2115,11 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "jam:", err)
 		return 1
 	}
+	// kit.source.behind / kit.source.unreachable: each tracked kit's source
+	// resolved every runtime.kit-source-check-interval (off: none),
+	// re-evaluated against the store every ConfigChecksEvery. Never syncs.
+	kitSources := &jam.KitSourceChecker{Store: st, Resolver: kitFetcher, Conditions: conds}
+	go kitSources.Run(serveCtx, kitSourceInterval, jam.ConfigChecksEvery, log)
 	var sshUserCA []byte
 	if sshCA != nil {
 		sshUserCA = sshCA.PublicKey()
@@ -2127,7 +2151,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// Kit draft test builds, and the images draft studios run, build under
 	// buildCtx; SIGINT/SIGTERM cancels them before serve exits. The one
 	// registry is the supervisor's: the admin build routes read it there.
-	buildCtx, stopBuilds := context.WithCancel(context.Background())
+	buildCtx, stopBuilds := context.WithCancel(serveCtx)
 	var draftBuilds *jam.KitDraftBuilds
 	// Builds run per manager, through the router (the placeholder builds none).
 	if mb, ok := lch.(jam.ManagedDraftBuilder); ok {
@@ -2136,7 +2160,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	if draftBuilds != nil {
 		sup.SetKitDraftBuilds(draftBuilds)
 	}
-	go stopBuildsOnSignal(shutdownSignals(), stopBuilds, draftBuilds, log, dieBySignal)
+	go stopBuildsOnSignal(shutdownSignals(), func() { stopBuilds(); stopServe() }, draftBuilds, condsFlushed, log, dieBySignal)
 	// Studio Managers: register every stored manager with the router (so an
 	// instance on a not-yet-reconnected manager probes Unknown, not Dead)
 	// before the supervisor starts reconciling.
@@ -2444,9 +2468,10 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// with per-name backoff) and tears down one whose name was removed. Resident
 	// whenever Jam serves; with no declarations a tick does nothing.
 	stdg := standing.New(st /*Roster*/, st /*Registry*/, alloc /*Granter*/, sup /*Supervisor*/, standing.DefaultInterval, log)
-	stdg.SetActors(st)            // clear a standing identity left over from an interrupted raise
-	sup.SetStandingResetter(stdg) // `standing reset` (API + UI) runs serialized with its passes
-	sup.SetStandingUpgrades(stdg) // `standing upgrade` queues into the supervisor; the reconciler raises the restarted session
+	stdg.SetActors(st)                    // clear a standing identity left over from an interrupted raise
+	stdg.SetStartFailures(standingStarts) // its failed raises open standing.crashloop
+	sup.SetStandingResetter(stdg)         // `standing reset` (API + UI) runs serialized with its passes
+	sup.SetStandingUpgrades(stdg)         // `standing upgrade` queues into the supervisor; the reconciler raises the restarted session
 	if managerHub != nil {
 		sup.SetKitActivity(managerHub.KitActivity) // a preparing upgrade shows its kit build's step
 	}
@@ -2524,9 +2549,15 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// once, and kicks a tick to run its gate; its schedule stays the backstop.
 	eng.SetSignals(signalBus, sup /*SignalAlarms*/)
 	// An open SSH connection is activity: a studio with a tunnel in use is not
-	// paused, reclaimed or torn down for waiting.
-	eng.SetTunnels(tunnels)
+	// paused, reclaimed or torn down for waiting — for up to
+	// runtime.wake.collaboration-hold-max, past which Jam closes its tunnels
+	// and posts a notice in the session's channel.
+	eng.SetTunnels(tunnels, holdNotifier{log: ic})
 	eng.SetTickets(unitBlocker /*TicketCloser*/, sup /*ReportRecorder*/)
+	// A standing session whose messages have waited
+	// runtime.wake.not-waking-after without a turn raises standing.not-waking
+	// (detection only).
+	eng.SetNotWaking(conds)
 	// Keep a waiting session's prompt cache warm per its role's cache
 	// profile, then ask it to compact; compact it if it doesn't.
 	compactor := keepWarmCompactor{ops: sessionOps{store: st, sup: sup, res: sup, cmd: rsrv, lines: sup, log: log}}
@@ -2716,7 +2747,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		// A credential the config names is valid if a secret store has it OR
 		// (pool enabled) it is the pool cred-name, which the ChainResolver
 		// resolves from the account pool by identity rather than from a store.
-		credExists := cfg.credSupplied(storeHas(stores, log))
+		credExists := cfg.credSupplied(storeHas(stores, log, false))
 		// One planner view of the serve for the config admin API and the UI's
 		// Config page.
 		cfgEnv := jam.ConfigEnv{CredExists: credExists, CredLookup: cfg.credLookup(storeLookup(stores, log)), PoolConfigured: cfg.Pool != nil, PoolCredName: cfg.poolCredName(), SubdomainsConfigured: destDomain != "", Serve: portable, ServeHostKeys: hostKeys, Conditions: conds,
@@ -2854,7 +2885,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		setupDeps := jam.SetupDeps{Store: st, Sup: sup, Images: images, SealedEgress: sealed}
 		jamWideMax, _ := cfg.dispatch()
 		uiOpts := []adminui.Option{adminui.WithTrustedOrigins(cfg.UIOrigins...), adminui.WithSessions(sessStore, sessHub), adminui.WithCredentials(newServeCredentials(cfg, st, stores)), adminui.WithPoolConfigured(cfg.Pool != nil), adminui.WithConditions(conds, alertmanagerURL(cfg)), adminui.WithKitFetcher(kitFetcher), adminui.WithConfigFetcher(configFetcher), adminui.WithConfigEnv(cfgEnv), adminui.WithSetupDeps(setupDeps),
-			adminui.WithAppTokenRevoke(appTokenLive.Revoke), adminui.WithRequisitioners(reqs.status, jamWideMax), adminui.WithUnits(units)}
+			adminui.WithAppTokenRevoke(appTokenLive.Revoke), adminui.WithRequisitioners(reqs.status, jamWideMax), adminui.WithUnits(units), adminui.WithLiveProjects(st)}
 		if built.router != nil {
 			uiOpts = append(uiOpts, adminui.WithSetupManagers(built.router.AvailableNames), adminui.WithRegisteredManagers(built.router.Names))
 		}
@@ -2866,6 +2897,9 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		}
 		if sshCA != nil || previewURL != nil {
 			uiOpts = append(uiOpts, adminui.WithStudioAccess(liveConns), adminui.WithStudioPreviews(sup.Exposures, previewURL))
+			if sshCA != nil {
+				uiOpts = append(uiOpts, adminui.WithStudioSharing())
+			}
 		}
 		if sshCA != nil || cfg.Previews != nil {
 			// Revocation: drop open SSH and preview connections whose access has
@@ -2909,8 +2943,11 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			}
 			branches := &jam.ConfigBranches{Repo: configRepo, PRs: prs, Dir: src.Dir, Fetcher: configFetcher, Env: cfgEnv, Live: st, Log: log}
 			branchOpts := slices.Clone(uiOpts)
+			// A branch edit may never be applied: it probes the stores, so
+			// a gcp store holds no value for a name only a branch names.
+			branchCredExists := cfg.credSupplied(storeHas(stores, log, true))
 			factory := func(bs jam.Store) http.Handler {
-				return adminui.Handler(bs, log, nil, nil, credExists, squawkReader, branchOpts...)
+				return adminui.Handler(bs, log, nil, nil, branchCredExists, squawkReader, branchOpts...)
 			}
 			uiOpts = append(uiOpts, adminui.WithConfigBranches(branches, factory))
 		}
@@ -2928,8 +2965,9 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		collabDeps := func(principal func(*http.Request) (collab.Principal, string, error)) collabhttp.Deps {
 			return collabhttp.Deps{
 				Store: st, CA: sshCA, Tunnels: tunnels, Log: log, Now: time.Now, Principal: principal, Live: liveConns,
-				// A request on an idled studio resumes it and waits for its stream.
-				Resume: sup.Resume, Connected: rsrv.Connected,
+				// A request on an idled studio resumes it (keeping its wait timers)
+				// and waits for its stream.
+				Resume: sup.ResumeForCollab, Connected: rsrv.Connected,
 				// Previews: what each session exposes, and its URLs (nil = off).
 				Exposures: sup.Exposures, PreviewURL: previewURL,
 				Notify: func(inst jam.Instance, body string) {
@@ -3389,11 +3427,12 @@ func participantStudiosBearer(appTok, idTok func(*http.Request) (collab.Principa
 // there is one, for audit and notice names.
 func operatorPrincipal(st jam.Store) func(*http.Request) (collab.Principal, string, error) {
 	return func(r *http.Request) (collab.Principal, string, error) {
-		op := jam.OperatorID(r)
+		o := jam.OperatorFrom(r)
+		op := o.ID
 		if op == "" {
 			return collab.Principal{}, "", collabhttp.ErrNoCredentials
 		}
-		p, name := collab.Principal{Operator: op}, op
+		p, name := collab.Principal{Operator: op, Expires: o.Expires}, op
 		if u, ok := st.UserByLogin(op); ok {
 			p.UserID, name = u.ID, u.Name
 		}
