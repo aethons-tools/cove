@@ -405,26 +405,29 @@ func (e *Engine) SetSignals(bus signal.Bus, alarms SignalAlarms) { e.bus, e.sign
 // for the rest of that wait. Call before Run.
 func (e *Engine) SetTunnels(t Tunnels, notices HoldNotifier) { e.tunnels, e.notices = t, notices }
 
-// hold is a waiting studio's tunnel hold: when tunnels first held off one of
-// its timers, the wait it began in (WaitingSince), and whether it passed
-// CollabHoldMax.
+// hold is a waiting studio's tunnel hold: when tunnels first held off one
+// of its timers, the turn end its wait began at (TurnEndedAt, which only an
+// agent turn moves — not a gate's or a collaboration resume), and whether it
+// passed CollabHoldMax. Holds live in memory only: a Jam restart starts every
+// hold afresh and forgets that one was cut off.
 type hold struct {
-	since, waitingSince time.Time
-	capped              bool
+	since, turnEnded time.Time
+	capped           bool
 }
 
 // tunnelsInUse reports whether inst has a tunnel in use that holds its timers
 // (see SetTunnels). The first time it does in a wait starts the hold; a check
 // that finds none ends it, unless it was cut off (a reconnect then holds
-// nothing until the session next runs). Past CollabHoldMax it closes the
-// tunnels and reports false.
+// nothing until the agent next runs). Past CollabHoldMax it closes the
+// tunnels and reports false. Call it only where a tunnel holds off a timer
+// that would otherwise run, so the hold counts from then.
 func (e *Engine) tunnelsInUse(ctx context.Context, inst jam.Instance) bool {
 	if e.tunnels == nil {
 		return false
 	}
 	h, ok := e.holds[inst.ActorID]
-	if ok && !h.waitingSince.Equal(inst.WaitingSince) {
-		h, ok = hold{}, false // a new wait: a new hold
+	if ok && !h.turnEnded.Equal(inst.TurnEndedAt) {
+		h, ok = hold{}, false // the agent ran since: a new hold
 		delete(e.holds, inst.ActorID)
 	}
 	if e.tunnels.Live(inst.ActorID) == 0 {
@@ -438,7 +441,7 @@ func (e *Engine) tunnelsInUse(ctx context.Context, inst jam.Instance) bool {
 	}
 	now := e.now()
 	if !ok {
-		h = hold{since: now, waitingSince: inst.WaitingSince}
+		h = hold{since: now, turnEnded: inst.TurnEndedAt}
 		if e.holds == nil {
 			e.holds = map[string]hold{}
 		}
@@ -452,7 +455,7 @@ func (e *Engine) tunnelsInUse(ctx context.Context, inst jam.Instance) bool {
 	e.holds[inst.ActorID] = h
 	e.log.Info("wakeon: collaboration hold past its cap, closing tunnels", "actor", inst.ActorID, "held", held.String())
 	// CloseAll ends every tunnel; Reopen lets a person connect again (a
-	// paused studio's pause closes them anyway, and its resume reopens).
+	// pause closes them anyway, and its resume reopens).
 	e.tunnels.CloseAll(inst.ActorID)
 	e.tunnels.Reopen(inst.ActorID)
 	if e.notices != nil {
@@ -461,6 +464,18 @@ func (e *Engine) tunnelsInUse(ctx context.Context, inst jam.Instance) bool {
 		}
 	}
 	return false
+}
+
+// closeCapped closes inst's tunnels before a pause when its hold was cut off:
+// Idle refuses while any tunnel is live, so a reconnect after the cap would
+// otherwise hold off the pause until the agent next runs. They stay closed
+// until the studio resumes: Idle closes them anyway, a failed pause reopens
+// them, and an Idle refused before the closed tunnels released their slots is
+// retried next tick.
+func (e *Engine) closeCapped(inst jam.Instance) {
+	if h, ok := e.holds[inst.ActorID]; ok && h.capped && e.tunnels.Live(inst.ActorID) > 0 {
+		e.tunnels.CloseAll(inst.ActorID)
+	}
 }
 
 // pruneHolds forgets the holds of studios no longer waiting (waiting maps
@@ -635,6 +650,9 @@ func (e *Engine) tick(ctx context.Context) {
 		}
 		// no reply. The idle ladder is personal-only: a standing session has no
 		// owner to nag.
+		// Tunnels are checked first, so a personal session's hold starts on
+		// its first waiting tick with one open, even within the warm window:
+		// from then they hold off its nags and reclaim.
 		if inst.SessionKind == jam.SessionKindPersonal && !e.tunnelsInUse(ctx, inst) && e.idleLadder(ctx, inst) {
 			continue // reclaimed
 		}
@@ -642,7 +660,10 @@ func (e *Engine) tick(ctx context.Context) {
 		// Nor is a gate: inst predates runGates, so a gate started this tick is
 		// not yet in gateInFlight(inst). A collaboration wake keeps WaitingSince,
 		// so it gets its own warm window from CollabResumedAt.
-		if inst.Phase != jam.PhaseIdled && e.now().Sub(inst.WaitingSince) > e.cfg.WarmTimeout && e.now().Sub(inst.CollabResumedAt) > e.cfg.WarmTimeout && !started && !gateInFlight(inst) && !e.tunnelsInUse(ctx, inst) && inst.KeptProcesses == 0 {
+		// Tunnels are checked last: they hold off the pause only when nothing
+		// else does, and only then does a hold start.
+		if inst.Phase != jam.PhaseIdled && e.now().Sub(inst.WaitingSince) > e.cfg.WarmTimeout && e.now().Sub(inst.CollabResumedAt) > e.cfg.WarmTimeout && !started && !gateInFlight(inst) && inst.KeptProcesses == 0 && !e.tunnelsInUse(ctx, inst) {
+			e.closeCapped(inst)
 			// ErrStudioInUse: a tunnel opened since the check above; not a failure.
 			if err := e.idler.Idle(ctx, inst.ActorID); err != nil && !errors.Is(err, jam.ErrStudioInUse) {
 				e.log.Warn("wakeon: idle (pause) failed", "actor", inst.ActorID, "error", err.Error())
