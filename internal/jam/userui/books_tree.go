@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"maps"
 	"mime"
 	"net/http"
 	"path"
@@ -147,7 +148,8 @@ func goalOf(snap jam.TreeSnap, v string) (tree.Pages, bool) {
 	return tree.MarkPages(snap.AsIs, snap.Edits(ids)).Pages, true
 }
 
-// apiBookTreePage is GET …/books/pages/{pageID}?v=next|goal|<request id>.
+// apiBookTreePage is GET …/books/pages/{pageID}?v=next|goal|<request id>,
+// with after=<id>,… the request read as written after those ids.
 func (h *handler) apiBookTreePage(w http.ResponseWriter, r *http.Request) {
 	proj, ok := h.booksProject(w, r)
 	if !ok {
@@ -170,6 +172,14 @@ func (h *handler) apiBookTreePage(w http.ResponseWriter, r *http.Request) {
 	id, v := r.PathValue("pageID"), r.URL.Query().Get("v")
 	if v == "" {
 		v = "next"
+	}
+	if q, isReq := snap.Requests[v]; isReq && r.URL.Query().Has("after") {
+		// The request as if written after these instead: what an edit that
+		// writes that after works on (the Books view's editor, when Jam
+		// refused writing the after alone).
+		q.After = strings.FieldsFunc(r.URL.Query().Get("after"), func(c rune) bool { return c == ',' })
+		snap.Requests = maps.Clone(snap.Requests)
+		snap.Requests[v] = q
 	}
 	var marked tree.Pages
 	if v != "next" {

@@ -249,8 +249,9 @@ describe("the Books view on a tree project", () => {
     it("shows why Jam refused a Write after, by the button", async () => {
       const state = { ready: false, conflicts: ["COV-2"], stale: [], blockedBy: [], notAfter: [], deadLinks: [], errors: 0 };
       const error = "request COV-1 has stale edits: Start: node n7 — drop them ({op: drop, node} / {op: drop, book}) or resend the page (or the nav)";
+      // One who may not edit the spec stays out of the editor.
       serveTree({
-        request: withRequest({ state }),
+        request: withRequest({ state, moves: ["apply", "remove"] }),
         answer: () => HttpResponse.json({ error, code: "conflict", findings: [stale] }, { status: 409 }),
       });
       const user = userEvent.setup();

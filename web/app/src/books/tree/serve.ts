@@ -11,7 +11,9 @@ const treeAliases: Record<string, string> = { "help/start": "p2", "help/usage/bo
 
 // serveTree answers the tree view's API for the test, and records the writes.
 // history is each page's history of applied specs, by its id; none for a
-// page it doesn't name. As Jam does, it answers 404 for a page that neither
+// page it doesn't name. pages are by `${pageID}?v=${v}`, and
+// `${pageID}?v=${v}&after=${after}` for a page read with after. As Jam does,
+// it answers 404 for a page that neither
 // the view's pages nor an open request's added pages have.
 export function serveTree(opts: { view?: TreeBooksView; pages?: Record<string, TreeBookPage>; request?: TreeBookRequest | (() => TreeBookRequest); aliases?: Record<string, string>; history?: Record<string, BookPageHistory>; answer?: (path: string, body: BookRequestEdit) => Response | undefined } = {}): { posted: { path: string; body: unknown }[] } {
   const posted: { path: string; body: unknown }[] = [];
@@ -26,7 +28,8 @@ export function serveTree(opts: { view?: TreeBooksView; pages?: Record<string, T
       return known ? HttpResponse.json(history[id] ?? { specs: [] }) : HttpResponse.json({ error: "no such page" }, { status: 404 });
     }),
     http.get("/app/user/api/projects/jam/books/pages/:id", ({ params, request: r }) => {
-      const p = pages[`${String(params.id)}?v=${new URL(r.url).searchParams.get("v") ?? "next"}`];
+      const q = new URL(r.url).searchParams;
+      const p = pages[`${String(params.id)}?v=${q.get("v") ?? "next"}${q.has("after") ? `&after=${q.get("after")}` : ""}`];
       return p ? HttpResponse.json(p) : HttpResponse.json({ error: "no such page" }, { status: 404 });
     }),
     http.get("/app/user/api/projects/jam/books/:book/aliases/*", ({ params, request: r }) => {
