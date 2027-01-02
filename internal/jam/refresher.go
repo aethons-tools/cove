@@ -240,8 +240,23 @@ func refreshDetail(err error) string {
 	if !errors.As(err, &te) {
 		return err.Error()
 	}
-	if te.Code == "" {
+	if !validOAuthErrorCode(te.Code) {
 		return fmt.Sprintf("token endpoint status %d", te.Status)
 	}
 	return fmt.Sprintf("token endpoint %d: %s", te.Status, te.Code)
+}
+
+// validOAuthErrorCode reports whether code is a short OAuth `error` value in
+// RFC 6749 §5.2's character set (%x20-21 / %x23-5B / %x5D-7E). The code is
+// upstream-controlled too, so anything else stays out of the condition.
+func validOAuthErrorCode(code string) bool {
+	if code == "" || len(code) > 64 {
+		return false
+	}
+	for _, c := range []byte(code) {
+		if c < 0x20 || c > 0x7e || c == '"' || c == '\\' {
+			return false
+		}
+	}
+	return true
 }

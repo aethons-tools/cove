@@ -237,7 +237,8 @@ setup:
 
 # operator-attention monitoring: local Prometheus + Alertmanager scraping <jam-host>[:port]
 # (put scrape-token, jam-ca.pem and discord-webhook in deploy/monitoring/.local/ first).
-# The containers run as your UID, so the secrets stay owner-only (0600).
+# The containers run as your UID, so the secrets stay owner-only (0600); this needs
+# rootful Docker, Docker Desktop or Colima, not rootless Docker or Podman.
 monitoring-up jam_host:
     #!/usr/bin/env bash
     set -euo pipefail

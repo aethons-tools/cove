@@ -1,7 +1,9 @@
 # Local Prometheus + Alertmanager for a Jam's operator-attention conditions.
 # Run via `just monitoring-up <jam-host>`; secrets live in .local/ (gitignored).
 # Both run as the host user (HOST_UID:HOST_GID), so the secrets stay 0600, and
-# each mounts only the files it needs.
+# each mounts only the files it needs. This needs rootful Docker, Docker
+# Desktop or Colima: on rootless Docker or Podman the container UID maps to a
+# subordinate UID that can neither read the 0600 secrets nor write .local/*-data.
 services:
   prometheus:
     image: prom/prometheus:v3.17.0

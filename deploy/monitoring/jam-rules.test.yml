@@ -29,3 +29,23 @@ tests:
         exp_alerts:
           - exp_labels: {job: jam, instance: "j:443", key: jam.down, severity: critical}
             exp_annotations: {summary: "Jam at j:443 has failed every scrape for 2m", fix: "check that jam serve is running, its broker listener is reachable from this host, and the scrape token and CA in deploy/monitoring/.local/ are current (the last scrape error is on http://127.0.0.1:9090/targets)"}
+  # A severity change is a new alert; the old one fires on for keep_firing_for.
+  - interval: 30s
+    input_series:
+      - series: 'jam_attention_condition{job="jam",instance="j:443",key="pool.account.refresh:a",kind="pool.account.refresh",severity="warning",summary="pool a",fix="re-seed"}'
+        values: '1 1 stale'
+      - series: 'jam_attention_condition{job="jam",instance="j:443",key="pool.account.refresh:a",kind="pool.account.refresh",severity="critical",summary="pool a",fix="re-seed"}'
+        values: '_ _ 1x20'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: JamAttention
+        exp_alerts:
+          - exp_labels: {job: jam, instance: "j:443", key: "pool.account.refresh:a", kind: pool.account.refresh, severity: warning}
+            exp_annotations: {summary: "pool a", fix: "re-seed"}
+          - exp_labels: {job: jam, instance: "j:443", key: "pool.account.refresh:a", kind: pool.account.refresh, severity: critical}
+            exp_annotations: {summary: "pool a", fix: "re-seed"}
+      - eval_time: 8m
+        alertname: JamAttention
+        exp_alerts:
+          - exp_labels: {job: jam, instance: "j:443", key: "pool.account.refresh:a", kind: pool.account.refresh, severity: critical}
+            exp_annotations: {summary: "pool a", fix: "re-seed"}

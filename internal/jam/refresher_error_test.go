@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -65,5 +67,26 @@ func TestRefreshDueSurfacesOAuthErrorCode(t *testing.T) {
 	accts, _ := st.Accounts()
 	if accts[0].AccessToken != "old" {
 		t.Fatalf("token changed on a failed refresh: %+v", accts[0])
+	}
+}
+
+// The condition Detail keeps the OAuth error code only when it is short and
+// in RFC 6749's character set; the code is upstream-controlled too.
+func TestRefreshDetail(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{&tokenEndpointError{Status: 400, Code: "invalid_grant", Description: "expired"}, "token endpoint 400: invalid_grant"},
+		{&tokenEndpointError{Status: 502}, "token endpoint status 502"},
+		{&tokenEndpointError{Status: 400, Code: strings.Repeat("x", 65)}, "token endpoint status 400"},
+		{&tokenEndpointError{Status: 400, Code: "bad\ncode"}, "token endpoint status 400"},
+		{&tokenEndpointError{Status: 400, Code: `say "hi"`}, "token endpoint status 400"},
+		{fmt.Errorf("refresh: %w", &tokenEndpointError{Status: 401, Code: "invalid_client"}), "token endpoint 401: invalid_client"},
+		{errors.New("dial tcp: timeout"), "dial tcp: timeout"},
+	} {
+		if got := refreshDetail(tc.err); got != tc.want {
+			t.Errorf("refreshDetail(%v) = %q, want %q", tc.err, got, tc.want)
+		}
 	}
 }
