@@ -183,6 +183,29 @@ func (h *SquawksHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// GET /squawks/blobs/{id}: an attachment. Ahead of the suffix routes, so
+	// a path under it never reaches commit, uploads, or targets; an id has no
+	// slash.
+	if id, ok := strings.CutPrefix(r.URL.Path, "/squawks/blobs/"); ok {
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", "GET")
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if id == "" || strings.Contains(id, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		full, err := h.ic.resolveRef(r.Context(), id, ident.Blob)
+		if err != nil {
+			h.log.Error("attachments: resolving a short ref failed", "ref", id, "error", err.Error())
+			http.Error(w, "could not look up the attachment", http.StatusInternalServerError)
+			return
+		}
+		h.att.Serve(shortIDOnOK(w, h.ic.sessionIDs(r.Context()).of(ident.ID(full))), r, ident.ID(actor.ID), ident.ID(full))
+		return
+	}
+
 	// GET /squawks/targets — the actor's addressable targets. Handled before
 	// ticket resolution: targets needs no ticket, so a targets request must
 	// never resolve one (and must never fail if the ticket is unavailable).
@@ -212,7 +235,7 @@ func (h *SquawksHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Attachments: POST /squawks/uploads, GET /squawks/blobs/{id}.
+	// Attachments: POST /squawks/uploads (GET /squawks/blobs/{id} is above).
 	if strings.HasSuffix(r.URL.Path, "/uploads") {
 		if r.Method != http.MethodPost {
 			w.Header().Set("Allow", "POST")
@@ -222,22 +245,6 @@ func (h *SquawksHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.att.HandleUpload(w, r, ident.ID(actor.ID))
 		return
 	}
-	if _, id, ok := strings.Cut(r.URL.Path, "/squawks/blobs/"); ok {
-		if r.Method != http.MethodGet {
-			w.Header().Set("Allow", "GET")
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		full, err := h.ic.resolveRef(r.Context(), id, ident.Blob)
-		if err != nil {
-			h.log.Error("attachments: resolving a short ref failed", "ref", id, "error", err.Error())
-			http.Error(w, "could not look up the attachment", http.StatusInternalServerError)
-			return
-		}
-		h.att.Serve(shortIDOnOK(w, h.ic.sessionIDs(r.Context()).of(ident.ID(full))), r, ident.ID(actor.ID), ident.ID(full))
-		return
-	}
-
 	// The ask routes (POST /squawks/ask, /ask/amend, /ask/withdraw; GET
 	// /squawks/asks). Like commit, a wrong method never falls through.
 	if h.askRoute(w, r, actor, inst) {
@@ -337,7 +344,12 @@ func (h *SquawksHandler) handlePost(w http.ResponseWriter, r *http.Request, acto
 		return
 	}
 	if req.Body == "" && len(parts) > 0 {
-		req.Body = h.att.Names(req.Attachments)
+		body, mark, err := h.att.FilesOnly(ident.ID(actor.ID), req.Attachments)
+		if err != nil {
+			http.Error(w, "invalid attachments", http.StatusBadRequest)
+			return
+		}
+		req.Body, parts = body, append(parts, mark)
 	}
 	if req.Body == "" {
 		http.Error(w, "empty body", http.StatusBadRequest)

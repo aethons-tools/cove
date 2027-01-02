@@ -5,8 +5,11 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/johannesboyne/gofakes3"
@@ -108,5 +111,55 @@ func TestBlobKind(t *testing.T) {
 	id := ident.New(ident.Blob)
 	if p, err := ident.Parse(string(id)); err != nil || p.Kind() != ident.Blob || !strings.HasPrefix(string(id), "blb_") {
 		t.Fatalf("blob id %q: %v", id, err)
+	}
+}
+
+// TestS3OpenServeRoundTrips pins the requests behind serving an object the
+// way the attachments handler does (Open, then http.ServeContent): the info
+// comes from the object's own stat, so it seeks to the end without another.
+func TestS3OpenServeRoundTrips(t *testing.T) {
+	backend := s3mem.New()
+	if err := backend.CreateBucket("jam"); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var methods []string
+	fake := gofakes3.New(backend).Server()
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		methods = append(methods, r.Method)
+		mu.Unlock()
+		fake.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	s, err := NewS3(S3Config{Endpoint: srv.URL, Bucket: "jam", Region: "us-east-1", AccessKey: "k", SecretKey: "s", PathStyle: true, Transport: srv.Client().Transport})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := s.Put(ctx, "blobs/a", strings.NewReader("hello"), -1, "text/plain"); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	methods = nil
+	mu.Unlock()
+	obj, info, err := s.Open(ctx, "blobs/a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer obj.Close()
+	if info.Size != 5 || info.ContentType != "text/plain" {
+		t.Fatalf("info = %+v", info)
+	}
+	rec := httptest.NewRecorder()
+	rec.Header().Set("Content-Type", info.ContentType) // as the handler does: no sniffing read
+	http.ServeContent(rec, httptest.NewRequest(http.MethodGet, "/", nil), "", info.Modified, obj)
+	if rec.Body.String() != "hello" {
+		t.Fatalf("body = %q", rec.Body.String())
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if want := []string{http.MethodHead, http.MethodGet}; !slices.Equal(methods, want) {
+		t.Fatalf("requests = %v, want %v", methods, want)
 	}
 }

@@ -468,7 +468,8 @@ func (c serveConfig) validateBlobs() error {
 	if n > maxBlobMax {
 		return fmt.Errorf("blobs.max-size is over 1GB")
 	}
-	for key, cred := range map[string]string{"access-key-cred": b.AccessKeyCred, "secret-key-cred": b.SecretKeyCred} {
+	for _, kc := range [...]struct{ key, cred string }{{"access-key-cred", b.AccessKeyCred}, {"secret-key-cred", b.SecretKeyCred}} {
+		key, cred := kc.key, kc.cred
 		switch {
 		case cred == "":
 			return requiredKeyError{key: "blobs." + key}
