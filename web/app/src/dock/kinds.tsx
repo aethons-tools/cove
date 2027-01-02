@@ -65,9 +65,9 @@ export const PART_DEFS: Record<Part, { title: string; component: ComponentType<P
 
 // Place is where a part goes in its kind's default arrangement: the first
 // part fills the dock; each other goes beside (left, right, below) or with
-// (within) the part named by of, or, when that one isn't laid out, the part
-// named by or, else the first part laid out.
-export interface Place { part: Part; of?: Part; or?: Part; direction?: "left" | "right" | "below" | "within"; size?: number }
+// (within) the first part named by of that's laid out, else the first part
+// laid out.
+export interface Place { part: Part; of?: Part[]; direction?: "left" | "right" | "below" | "within"; size?: number }
 
 // MenuProps are what a kind's tab menu gets: its tab's param.
 export interface MenuProps { param: string }
@@ -101,9 +101,9 @@ export interface KindDef {
 // came later (SESSION_LATER).
 const SESSION_PARTS: Place[] = [
   { part: "thinking", direction: "right", size: 360 },
-  { part: "timeline", of: "thinking", or: "previews", direction: "within" },
-  { part: "previews", of: "thinking", direction: "within" },
-  { part: "artifacts", of: "thinking", direction: "within" },
+  { part: "timeline", of: ["thinking", "previews", "artifacts"], direction: "within" },
+  { part: "previews", of: ["thinking"], direction: "within" },
+  { part: "artifacts", of: ["thinking"], direction: "within" },
   { part: "session-status", direction: "below", size: 200 },
 ];
 
@@ -158,7 +158,7 @@ export const KIND_DEFS: Record<TabKind, KindDef> = {
     arrangement: [
       { part: "toc", size: 260 },
       { part: "page", direction: "right" },
-      { part: "details", of: "page", direction: "below", size: 220 },
+      { part: "details", of: ["page"], direction: "below", size: 220 },
     ],
     peek: () => ["toc", "page", "details"],
   },
@@ -169,9 +169,9 @@ export const KIND_DEFS: Record<TabKind, KindDef> = {
     arrangement: [
       { part: "item" },
       { part: "books", direction: "right", size: 420 },
-      { part: "log", of: "item", direction: "below", size: 280 },
-      { part: "details", of: "books", direction: "below", size: 220 },
-      { part: "spec", of: "details", or: "books", direction: "below", size: 260 },
+      { part: "log", of: ["item"], direction: "below", size: 280 },
+      { part: "details", of: ["books"], direction: "below", size: 220 },
+      { part: "spec", of: ["details", "books"], direction: "below", size: 260 },
     ],
     later: ["log", "details", "spec"],
     // The log hides itself in a peek of a unit with no work log (LogPart).
@@ -259,9 +259,9 @@ export function knownLater(panels: Record<string, { params?: unknown }>): Set<st
 // only the parts in only (a peek's) when it's given.
 export function arrange(api: DockviewApi, kind: TabKind, only?: Part[]): void {
   const first = (): string | undefined => api.panels[0]?.id;
-  for (const { part, of, or, direction, size } of KIND_DEFS[kind].arrangement) {
+  for (const { part, of, direction, size } of KIND_DEFS[kind].arrangement) {
     if (only && !only.includes(part)) continue;
-    const ref = [of, or].find((p) => p && api.getPanel(p)) ?? first();
+    const ref = of?.find((p) => api.getPanel(p)) ?? first();
     const sizing = size === undefined ? {} : direction === "below" ? { initialHeight: size } : { initialWidth: size };
     api.addPanel({
       id: part, component: part, title: PART_DEFS[part].title, params: partParams(kind),
