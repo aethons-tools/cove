@@ -14,6 +14,14 @@ import (
 // was), so a client can tell it from a 404 for a route that is off.
 const NoSuchStudio = "no such studio"
 
+// PortNotExposed is in the 404 body for a tunnel the studio refused because
+// the port is not on its allow-list, PortNotAnswering in the 502 body for one
+// it refused because nothing answered on the port (SSH's body is exactly it).
+const (
+	PortNotExposed   = "port not exposed"
+	PortNotAnswering = "not answering"
+)
+
 // GrantView is a share grant as the API and UI show it.
 type GrantView struct {
 	User          string    `json:"user"` // the grantee's name

@@ -461,6 +461,8 @@ func TestPreviewDialErrorPages(t *testing.T) {
 	}{
 		{attach.ErrDialBackTimeout, 504, "studio could not open the preview (is its image current?)"},
 		{attach.ErrStudioNotConnected, 503, "studio not connected"},
+		{attach.ErrPortNotExposed, 404, "port not exposed (the studio does not allow port 5173)"},
+		{fmt.Errorf("%w: refused", attach.ErrPortNotAnswering), 502, "the app at port 5173 is not answering"},
 		{attach.ErrTooManyTunnels, 429, "too many"},
 		{attach.ErrTooManyPreviewTunnels, 429, "kept for SSH"},
 		{errors.New("connection refused"), 502, "the app at port 5173 is not answering"},

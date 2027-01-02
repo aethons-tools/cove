@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/grpc/metadata"
+
 	"github.com/aethons-tools/cove/internal/jam/attach/attachpb"
 )
 
@@ -592,5 +594,88 @@ func TestOpenPreviewDeadlineWaitReportsDialBackTimeout(t *testing.T) {
 	time.AfterFunc(20*time.Millisecond, cancel)
 	if _, err := b.OpenPreview(ctx, "ses_a", 13337); !errors.Is(err, context.Canceled) {
 		t.Errorf("cancelled: err = %v, want context.Canceled", err)
+	}
+}
+
+// refusedStream is a fakeStream from a studio refusing the tunnel: its
+// metadata carries MDTunnelRefused.
+func refusedStream() *fakeStream {
+	s := newFakeStream()
+	s.ctx = metadata.NewIncomingContext(s.ctx, metadata.Pairs(attachpb.MDTunnelRefused, "1"))
+	return s
+}
+
+// A studio that refuses the tunnel (open, then close{reason}, on a stream
+// marked refused) makes Open fail at once with the typed error, and frees the
+// slot.
+func TestOpenFailsAtOnceWhenStudioRefuses(t *testing.T) {
+	for _, tc := range []struct {
+		reason string
+		want   error
+	}{
+		{attachpb.TunnelReasonNotExposed, ErrPortNotExposed},
+		{attachpb.TunnelReasonNotAnswering + ": dial tcp 127.0.0.1:3000: connect: connection refused", ErrPortNotAnswering},
+		{"something new", ErrPortNotAnswering},
+	} {
+		t.Run(tc.reason, func(t *testing.T) {
+			p := &pushRec{ok: true}
+			b := NewTunnelBroker(p.push, TunnelOptions{DialBack: 10 * time.Second})
+			errc := make(chan error, 1)
+			start := time.Now()
+			go func() { _, err := b.OpenPreview(context.Background(), "ses_a", 3000); errc <- err }()
+			waitFor(t, func() bool { p.mu.Lock(); defer p.mu.Unlock(); return len(p.ids) == 1 })
+			s := refusedStream()
+			s.fromStudio <- openFrame(p.last()[len("ses_a/"):])
+			s.fromStudio <- closeFrame(tc.reason)
+			if err := b.Claim("ses_a", s); err != nil {
+				t.Fatalf("Claim: %v", err)
+			}
+			s.returned.Store(true)
+			err := <-errc
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("Open err = %v, want %v", err, tc.want)
+			}
+			if d := time.Since(start); d > 2*time.Second {
+				t.Fatalf("Open took %v: it waited for the dial-back", d)
+			}
+			if n := b.Live("ses_a"); n != 0 {
+				t.Fatalf("Live = %d after a refusal, want 0", n)
+			}
+			if v := s.violations.Load(); v != 0 {
+				t.Fatalf("%d stream ops after Claim returned", v)
+			}
+		})
+	}
+}
+
+// An older studio agent does not dial back for a port it refuses: Open still
+// times out (ErrDialBackTimeout, a 504).
+func TestOpenTimesOutWhenOldStudioRefuses(t *testing.T) {
+	p := &pushRec{ok: true}
+	b := NewTunnelBroker(p.push, TunnelOptions{DialBack: 50 * time.Millisecond})
+	if _, err := b.Open(context.Background(), "ses_a", 3000); !errors.Is(err, ErrDialBackTimeout) {
+		t.Fatalf("err = %v, want ErrDialBackTimeout", err)
+	}
+	if n := b.Live("ses_a"); n != 0 {
+		t.Fatalf("Live = %d, want 0", n)
+	}
+}
+
+// A stream marked refused whose open is not followed by a close is rejected
+// without taking the pending open, which then times out as before.
+func TestRefusedClaimWithoutCloseLeavesOpenPending(t *testing.T) {
+	p := &pushRec{ok: true}
+	b := NewTunnelBroker(p.push, TunnelOptions{DialBack: 200 * time.Millisecond})
+	errc := make(chan error, 1)
+	go func() { _, err := b.Open(context.Background(), "ses_a", 3000); errc <- err }()
+	waitFor(t, func() bool { p.mu.Lock(); defer p.mu.Unlock(); return len(p.ids) == 1 })
+	s := refusedStream()
+	s.fromStudio <- openFrame(p.last()[len("ses_a/"):])
+	s.fromStudio <- dataFrame("x")
+	if err := b.Claim("ses_a", s); err == nil {
+		t.Fatal("Claim accepted a refused stream without a close")
+	}
+	if err := <-errc; !errors.Is(err, ErrDialBackTimeout) {
+		t.Fatalf("Open err = %v, want ErrDialBackTimeout", err)
 	}
 }
