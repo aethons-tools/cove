@@ -2019,6 +2019,13 @@ func (s *Supervisor) SetFocus(actorID, focus string) error {
 	})
 }
 
+// ClearFocus clears actorID's focus for a person (a Clear): unlike
+// SetFocus, the agent didn't set it, so the focus duty still asks the
+// assistant in the agent's next turn. Errors if the actor has no instance.
+func (s *Supervisor) ClearFocus(actorID string) error {
+	return s.setStatusLine(actorID, func(inst *Instance) { inst.Focus, inst.FocusBy = "", "" })
+}
+
 // OnAgentFocus registers fn to hear, under the instance lock, each focus the
 // agent sets (the focus duty's own-focus rule). Register it before serving.
 func (s *Supervisor) OnAgentFocus(fn func(actorID string)) { s.agentFocus = fn }
