@@ -103,7 +103,7 @@ func newPrepareLauncher(ops Backend, inv Inventory, asm func(KitDefinition, stri
 		BuildRoot: "/tmp/jam-kit-builds-test",
 		Inventory: inv,
 		assemble:  asm,
-		sleep:     func(time.Duration) {},
+		clock:     &fakeClock{},
 	})
 }
 
@@ -151,7 +151,7 @@ func TestPrepareStudioKitContextBaseGateFails(t *testing.T) {
 		JamHost: "h", RuntimeAddr: "h:443", IdentityFile: "k", KnownHostsDir: "/kh",
 		BuildRoot: t.TempDir(), Inventory: &fakeInv{},
 		assemble: func(KitDefinition, string) error { return nil },
-		sleep:    func(time.Duration) {},
+		clock:    &fakeClock{},
 	})
 	link := treeLink(t, "web", 1, "kit.yml", "kind: studio\n", "Dockerfile", "FROM scratch\n")
 	st, err := l.PrepareKit(context.Background(), KitDefinition{Ref: link.Ref, Kit: link.Kit, Chain: []jam.KitLink{link}})
