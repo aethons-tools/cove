@@ -126,8 +126,9 @@ func marshalSnapshot(s jam.ConfigSnapshot, format string) ([]byte, error) {
 
 // unmarshalSnapshot decodes data as the given format, or sniffs when format is
 // "": a leading '{' (after whitespace) is JSON, otherwise YAML. An unknown
-// field is an error, so a typo in a hand-edited file can't import partial
-// config.
+// field, a destination's included, is an error, so a typo in a hand-edited
+// file can't import partial config; so is anything after the snapshot (a
+// second YAML document).
 func unmarshalSnapshot(data []byte, format string) (jam.ConfigSnapshot, error) {
 	var s jam.ConfigSnapshot
 	if format == "" {
@@ -138,10 +139,22 @@ func unmarshalSnapshot(data []byte, format string) (jam.ConfigSnapshot, error) {
 		}
 	}
 	if format == "yaml" {
+		// A strict decoder reaches into destinations: Destination's
+		// UnmarshalYAML decodes with it.
 		dec := yaml.NewDecoder(bytes.NewReader(data))
 		dec.KnownFields(true)
-		if err := dec.Decode(&s); err != nil && !errors.Is(err, io.EOF) {
+		if err := dec.Decode(&s); err != nil {
+			if errors.Is(err, io.EOF) {
+				return s, nil
+			}
 			return s, err
+		}
+		var more yaml.Node
+		if err := dec.Decode(&more); !errors.Is(err, io.EOF) {
+			if err != nil {
+				return s, err
+			}
+			return s, errors.New("unexpected second YAML document after the snapshot")
 		}
 		return s, nil
 	}
@@ -152,6 +165,21 @@ func unmarshalSnapshot(data []byte, format string) (jam.ConfigSnapshot, error) {
 	}
 	if dec.More() {
 		return s, errors.New("unexpected data after the snapshot")
+	}
+	// DisallowUnknownFields stops at Destination's own UnmarshalJSON, so
+	// decode the destinations again, strictly.
+	var raw struct {
+		Destinations []json.RawMessage `json:"destinations"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return s, err
+	}
+	for i, b := range raw.Destinations {
+		d, err := jam.UnmarshalDestinationJSONStrict(b)
+		if err != nil {
+			return s, fmt.Errorf("destinations[%d]: %w", i, err)
+		}
+		s.Destinations[i] = d
 	}
 	return s, nil
 }
