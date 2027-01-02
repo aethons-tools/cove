@@ -26,7 +26,7 @@ var IntercomTools = []string{"alarm_clear", "alarm_list", "alarm_set", "amend", 
 
 // ObserveTools are the tools the intercom MCP server adds for a session
 // whose role has scope.observe (TestObserveToolsMatchJam).
-var ObserveTools = []string{"observe_activity", "observe_events", "observe_sessions", "observe_streams"}
+var ObserveTools = []string{"observe_activity", "observe_events", "observe_sessions", "observe_streams", "observe_timeline"}
 
 // destinationsBody renders each destination in a's scopes: how it is reached
 // and authenticated, by credential NAME, and which env keys it sets.
