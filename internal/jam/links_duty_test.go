@@ -128,7 +128,7 @@ func TestLinksDutyMarksUpASend(t *testing.T) {
 	if want := "[ACME-1](/app/user/work/ACME-1) is merged."; m.Body != want {
 		t.Fatalf("body %q, want %q", m.Body, want)
 	}
-	if got := intercom.Links(m); len(got) != 1 || got[0] != (intercom.Link{Start: 0, End: 6, Kind: "ticket", Key: "ACME-1", URL: "/app/user/work/ACME-1"}) {
+	if got := intercom.Links(m); len(got) != 1 || got[0] != (intercom.Link{Start: 0, End: 6, WrapStart: 0, WrapEnd: 6, Kind: "ticket", Key: "ACME-1", URL: "/app/user/work/ACME-1"}) {
 		t.Fatalf("links part %+v", got)
 	}
 	if intercom.Unlinked(m) != "ACME-1 is merged." {
@@ -213,6 +213,33 @@ func TestLinksDutyMarksUpAnAskQuestion(t *testing.T) {
 	asks := f.ic.AsksOf(ident.ID(f.personal.ActorID), intercom.AskOpen)
 	if len(asks) != 1 || asks[0].Question != "Close [ACME-1](/app/user/work/ACME-1)?" {
 		t.Fatalf("asks %+v", asks)
+	}
+}
+
+// Amending an ask links its new question, and the amend's links part
+// records the links.
+func TestLinksDutyMarksUpAnAmendedQuestion(t *testing.T) {
+	f := newLinksFixture(t)
+	rec := f.do(http.MethodPost, "/squawks/ask", f.personal, `{"question":"Close it?","options":[{"id":"yes","label":"Yes"},{"id":"no","label":"No"}]}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("ask = %d %s", rec.Code, rec.Body)
+	}
+	var asked struct {
+		AskID   string `json:"ask_id"`
+		Channel Party  `json:"channel"`
+	}
+	json.Unmarshal(rec.Body.Bytes(), &asked)
+	rec = f.do(http.MethodPost, "/squawks/ask/amend", f.personal, `{"ask_id":"`+asked.AskID+`","question":"Close ACME-1?"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("amend = %d %s", rec.Code, rec.Body)
+	}
+	a, _ := f.ic.GetAsk(asked.AskID)
+	if a.Question != "Close [ACME-1](/app/user/work/ACME-1)?" {
+		t.Fatalf("question %q", a.Question)
+	}
+	m := f.last(a.Channel)
+	if got := intercom.Links(m); len(got) != 1 || got[0].Key != "ACME-1" || got[0].Start != 6 {
+		t.Fatalf("amend's links part %+v", got)
 	}
 }
 

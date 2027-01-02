@@ -300,7 +300,7 @@ func wrapLinks(text string, places []place, urls []string) (string, []Link) {
 		b.WriteString(text[at:p.wrap.start])
 		b.WriteString("[" + text[p.wrap.start:p.wrap.end] + "](" + urls[i] + ")")
 		at = p.wrap.end
-		links = append(links, Link{Start: p.ref.Start, End: p.ref.End, Kind: p.ref.Kind, Key: p.ref.Key, URL: urls[i]})
+		links = append(links, Link{Start: p.ref.Start, End: p.ref.End, WrapStart: p.wrap.start, WrapEnd: p.wrap.end, Kind: p.ref.Kind, Key: p.ref.Key, URL: urls[i]})
 	}
 	b.WriteString(text[at:])
 	return b.String(), links
