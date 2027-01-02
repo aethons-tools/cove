@@ -404,4 +404,31 @@ describe("Stage", () => {
     await ready();
     expect(ids()).toEqual(["map:jam", "work:COV-9"]);
   });
+
+  it("pops a tab out into its own window, probing the window on pagehide, not unload", async () => {
+    // The popout is an iframe's window, filled as Dockview fills a real one;
+    // vite.config.ts runs Dockview through build/dockviewUnload.ts here too.
+    const frame = document.body.appendChild(document.createElement("iframe"));
+    const popout = frame.contentWindow!;
+    const listen = vi.spyOn(popout, "addEventListener");
+    const open = vi.spyOn(window, "open").mockReturnValue(popout);
+    try {
+      mount();
+      await ready();
+      act(() => stage.open("work", "COV-1"));
+      expect(await screen.findByText("Item · COV-1")).toBeInTheDocument();
+      let popped!: Promise<boolean>;
+      act(() => { popped = api().addPopoutGroup(api().getPanel("work:COV-1")!); });
+      await waitFor(() => expect(open).toHaveBeenCalled());
+      const events = listen.mock.calls.map(([e]) => e);
+      expect(events).toContain("pagehide");
+      expect(events).not.toContain("unload");
+      await act(async () => { popout.dispatchEvent(new Event("load")); expect(await popped).toBe(true); });
+      expect(api().getPanel("work:COV-1")!.api.location.type).toBe("popout");
+      expect((await within(popout.document.body).findByText("Item · COV-1")).isConnected).toBe(true);
+    } finally {
+      open.mockRestore();
+      frame.remove();
+    }
+  });
 });
