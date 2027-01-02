@@ -26,6 +26,7 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam"
+	"github.com/aethons-tools/cove/internal/jam/condition"
 	"github.com/aethons-tools/cove/internal/signal"
 )
 
@@ -212,8 +213,11 @@ const blockTimeout = 15 * time.Second
 // Config tunes the engine. MaxWait is deprecated and ignored: no session is
 // torn down for waiting (serve warns when wait-max is set). CollabHoldMax caps
 // how long open tunnels hold a waiting studio's timers (see SetTunnels); 0 is
-// no cap.
-type Config struct{ PollInterval, MaxWait, WarmTimeout, CollabHoldMax time.Duration }
+// no cap. NotWakingAfter is how long a standing session's message may wait
+// unanswered before SetNotWaking's condition opens; 0 is off.
+type Config struct {
+	PollInterval, MaxWait, WarmTimeout, CollabHoldMax, NotWakingAfter time.Duration
+}
 
 // DefaultCollabHoldMax is runtime.wake.collaboration-hold-max when unset.
 const DefaultCollabHoldMax = 8 * time.Hour
@@ -294,6 +298,11 @@ type Engine struct {
 	sizes     ContextSizes
 	warm      WarmState
 	compactor Compactor
+
+	// Standing sessions that stop waking (SetNotWaking); off while nil.
+	// notWakingAt is when the check last ran; only tick touches it.
+	notWaking   *condition.Tracker
+	notWakingAt time.Time
 
 	// kick holds one pending Kick; Run ticks kickDelay after it.
 	kick      chan struct{}
@@ -573,7 +582,9 @@ func (e *Engine) Run(ctx context.Context) {
 func (e *Engine) tick(ctx context.Context) {
 	waiting := map[string]bool{}
 	defer e.pruneHolds(waiting)
-	for _, inst := range e.reg.ListInstances() {
+	insts := e.reg.ListInstances()
+	e.checkNotWaking(insts)
+	for _, inst := range insts {
 		if e.turnEnd && inst.EndRequested != nil {
 			// Asked to end: never woken again; torn down once its turn is over.
 			if inst.Activity == jam.ActivityWaiting {
