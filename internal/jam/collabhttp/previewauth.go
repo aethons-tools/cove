@@ -428,9 +428,10 @@ func (a *PreviewAuth) sameSession(u, host string) bool {
 }
 
 // isSubresource reports whether r, by its Fetch Metadata, is a GET or HEAD
-// subresource load: not a navigation, and with a Sec-Fetch-Dest that is
-// present and names no document, frame or plugin (document, iframe, frame,
-// fencedframe, embed, object) — those stay refused from a sibling preview.
+// asset load: not a navigation, and a Sec-Fetch-Dest on an allow-list (image,
+// script, style, font, audio, video, track). Anything else — a frame, an
+// object or embed, a no-cors fetch (empty), a worker, a value yet to come —
+// stays refused from a sibling preview.
 func isSubresource(r *http.Request) bool {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		return false
@@ -440,10 +441,10 @@ func isSubresource(r *http.Request) bool {
 		return false
 	}
 	switch h.Get("Sec-Fetch-Dest") {
-	case "", "document", "iframe", "frame", "fencedframe", "embed", "object":
-		return false
+	case "image", "script", "style", "font", "audio", "video", "track":
+		return true
 	}
-	return true
+	return false
 }
 
 func isWebSocketUpgrade(r *http.Request) bool {
