@@ -128,6 +128,12 @@ func run(getenv func(string) string, stderr *os.File) int {
 		fmt.Fprintln(stderr, "jam-studio-agent:", err)
 		return 2
 	}
+	// A live agent already serves this studio: starting would take over its
+	// socket and Jam stream (COV-530).
+	if agentrun.AgentSocketLive(agentSocketPath) {
+		fmt.Fprintf(stderr, "jam-studio-agent: another agent is live in this studio (%s answers); refusing to start\n", agentSocketPath)
+		return 1
+	}
 	// Bring /agent-data's plugins in line with this image's before any claude
 	// runs: a standing session upgraded in place keeps its volume (COV-745).
 	// A failure costs only the new plugins, so it is logged, not fatal.
@@ -145,10 +151,41 @@ func run(getenv func(string) string, stderr *os.File) int {
 	return 0
 }
 
-func main() {
-	if len(os.Args) > 1 && os.Args[1] == "mcp" {
-		os.Exit(runMCP(os.Getenv, os.Stderr))
-		return
+// usage is what -h prints. jam-studio-agent takes no flags: it reads its
+// configuration from the environment (see the package comment).
+const usage = `usage: jam-studio-agent [mcp]
+
+jam-studio-agent is a studio's primary process: it connects to Jam and runs
+the session's agent. A studio starts it once; never run a second one inside a
+studio, which would take over the live session's agent socket and Jam stream.
+
+  (no argument)  run the studio agent (configured from JAM_* environment)
+  mcp            serve the agent's MCP tools on stdin/stdout
+  -h, --help     print this help
+`
+
+// agentSocketPath is the live agent's socket that run refuses to start
+// beside; tests point it elsewhere.
+var agentSocketPath = agentrun.AgentSocketPath
+
+// dispatch runs the command args ask for and returns the exit code. Anything
+// but no argument or mcp starts nothing (COV-530).
+func dispatch(args []string, getenv func(string) string, stdout, stderr *os.File) int {
+	if len(args) == 0 {
+		return run(getenv, stderr)
 	}
-	os.Exit(run(os.Getenv, os.Stderr))
+	switch args[0] {
+	case "mcp":
+		return runMCP(getenv, stderr)
+	case "-h", "-help", "--help", "help":
+		fmt.Fprint(stdout, usage)
+		return 0
+	default:
+		fmt.Fprintf(stderr, "jam-studio-agent: unknown argument %q\n%s", args[0], usage)
+		return 2
+	}
+}
+
+func main() {
+	os.Exit(dispatch(os.Args[1:], os.Getenv, os.Stdout, os.Stderr))
 }
