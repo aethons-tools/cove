@@ -2880,6 +2880,9 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		}
 		if sshCA != nil || previewURL != nil {
 			uiOpts = append(uiOpts, adminui.WithStudioAccess(liveConns), adminui.WithStudioPreviews(sup.Exposures, previewURL))
+			if sshCA != nil {
+				uiOpts = append(uiOpts, adminui.WithStudioSharing())
+			}
 		}
 		if sshCA != nil || cfg.Previews != nil {
 			// Revocation: drop open SSH and preview connections whose access has

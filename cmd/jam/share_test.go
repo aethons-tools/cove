@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/json"
 	"encoding/pem"
 	"io"
 	"log/slog"
@@ -11,12 +12,14 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/collab"
 	"github.com/aethons-tools/cove/internal/jam/collabhttp"
+	"github.com/aethons-tools/cove/internal/jam/collabwire"
 	"github.com/aethons-tools/cove/internal/jam/sshca"
 )
 
@@ -107,6 +110,29 @@ func TestStudioShareUsage(t *testing.T) {
 		if code, _, errs := runCLI(args...); code != 2 {
 			t.Errorf("%v: exit %d (%s)", args, code, errs)
 		}
+	}
+}
+
+// `studio access` prints one live line per (user, right), with a count.
+func TestStudioAccessGroupsLive(t *testing.T) {
+	sshTestHome(t)
+	t0 := time.Date(2027, 1, 2, 10, 0, 0, 0, time.UTC)
+	view := collabwire.AccessView{Session: "ses_a", Live: []collabwire.LiveConn{
+		{User: "usr_a", Name: "ann", Right: "ssh", Since: t0.Add(time.Minute)},
+		{User: "usr_a", Name: "ann", Right: "ssh", Since: t0},
+		{User: "usr_b", Name: "bob", Right: "preview", Since: t0},
+	}}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(view)
+	}))
+	t.Cleanup(srv.Close)
+	code, out, errs := runCLI("studio", "access", "--operator", "--admin-url", srv.URL, "ses_a")
+	if code != 0 {
+		t.Fatalf("access: %d %q %q", code, out, errs)
+	}
+	want := "live\tssh\tann\tusr_a\tsince 2027-01-02T10:00:00Z\t2 open\nlive\tpreview\tbob\tusr_b\tsince 2027-01-02T10:00:00Z\t1 open\n"
+	if !strings.Contains(out, want) {
+		t.Fatalf("access output lacks %q:\n%s", want, out)
 	}
 }
 

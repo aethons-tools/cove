@@ -33,7 +33,7 @@ var nameRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,28}[a-z0-9])?$`)
 // ValidName reports whether name is usable as a preview name.
 func ValidName(name string) error {
 	if !nameRE.MatchString(name) || strings.Contains(name, "--") || name == ReservedLabel || name == "xn" { // "xn--" is the punycode prefix, not a preview
-		return fmt.Errorf("preview name %q: want 1-30 of [a-z0-9-], not starting/ending with '-', no '--', not %q", name, ReservedLabel)
+		return fmt.Errorf("preview name %q: want 1-30 of [a-z0-9-], not starting/ending with '-', no '--', not %q or %q", name, ReservedLabel, "xn")
 	}
 	return nil
 }

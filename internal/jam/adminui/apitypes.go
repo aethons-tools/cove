@@ -1194,11 +1194,13 @@ type ShareRow struct {
 	GrantedBy string   `json:"grantedBy"`
 }
 
-// LiveRow is one open connection into a studio.
+// LiveRow is a studio's open connections of one user and right: Count of
+// them, the oldest open since Since.
 type LiveRow struct {
 	Name  string `json:"name"`
 	Right string `json:"right"`
 	Since string `json:"since"`
+	Count int    `json:"count"`
 }
 
 // PreviewRow is one preview a studio exposes.
@@ -1217,6 +1219,7 @@ type UserRefRow struct {
 // AccessCard is who can reach a running studio and why.
 type AccessCard struct {
 	Enabled        bool         `json:"enabled"` // studio collaboration is on
+	SSHOn          bool         `json:"sshOn"`   // SSH collaboration and share grants are on (the SSH CA is set)
 	Requester      *UserRefRow  `json:"requester" tstype:"UserRefRow | null"`
 	MembersPreview string       `json:"membersPreview"`
 	MembersSSH     string       `json:"membersSsh"`

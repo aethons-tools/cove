@@ -770,7 +770,7 @@ func TestMCPExposeToolsEndToEnd(t *testing.T) {
 	}
 
 	res, err = sess.CallTool(ctx, &mcp.CallToolParams{Name: "unexpose", Arguments: map[string]any{"name": "web"}})
-	if err != nil || res.IsError || gotM != "DELETE" || gotP != "/exposures/web" {
+	if err != nil || res.IsError || gotM != "DELETE" || gotP != "/exposures/web" || text(res) != "unexposed web" {
 		t.Fatalf("unexpose: %v %+v %s %s", err, res, gotM, gotP)
 	}
 
@@ -778,6 +778,22 @@ func TestMCPExposeToolsEndToEnd(t *testing.T) {
 	res, err = sess.CallTool(ctx, &mcp.CallToolParams{Name: "expose", Arguments: map[string]any{"port": 3000, "name": "web"}})
 	if err != nil || !res.IsError || !strings.Contains(text(res), "previews are not enabled on this Jam") {
 		t.Fatalf("refusal reason not surfaced: %v %+v", err, res)
+	}
+}
+
+func TestExposureReasonOneBoundedLine(t *testing.T) {
+	for _, tc := range []struct {
+		name, body, want string
+	}{
+		{"json", `{"error":"previews are not enabled on this Jam"}`, "Jam exposures: previews are not enabled on this Jam"},
+		{"multiline", "\n  bad gateway\n<html>\n<body>x</body>", "Jam exposures: bad gateway"},
+		{"json multiline", `{"error":"first\nsecond"}`, "Jam exposures: first"},
+		{"long", strings.Repeat("é", maxExposureReason+50), "Jam exposures: " + strings.Repeat("é", maxExposureReason) + "…"},
+		{"empty", "  \n ", "Jam exposures: unexpected status 502"},
+	} {
+		if got := exposureReason([]byte(tc.body), http.StatusBadGateway).Error(); got != tc.want {
+			t.Errorf("%s: exposureReason = %q, want %q", tc.name, got, tc.want)
+		}
 	}
 }
 
