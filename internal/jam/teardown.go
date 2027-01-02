@@ -71,25 +71,45 @@ func (s *Supervisor) stopStudio(ctx context.Context, inst Instance) error {
 	return s.launcher.Teardown(tctx, inst)
 }
 
-// reconcileTeardowns runs a teardown attempt for each of ids beside the
-// reconcile pass, at most one in flight per studio (an id whose last attempt
-// is still running is skipped), and waits for them at most teardownSettle
-// (or half the reconcile interval, if less). A manager that never answers
-// thus holds up neither the pass nor the other studios' teardowns; its
-// attempt gives up after TeardownAttemptTimeout, and a later pass retries.
-func (s *Supervisor) reconcileTeardowns(ctx context.Context, ids []string) {
+// tearJob is a teardown a reconcile pass runs beside it (reconcileTeardowns):
+// run removes studio id's container, logging its own failure.
+type tearJob struct {
+	id  string
+	run func(context.Context)
+}
+
+// teardownJob is a reconcile pass's plain teardown of id.
+func (s *Supervisor) teardownJob(id string) tearJob {
+	return tearJob{id, func(ctx context.Context) {
+		if err := s.Teardown(ctx, id); err != nil {
+			s.warn("reconcile teardown failed", "id", id, "err", err.Error())
+		}
+	}}
+}
+
+// attemptCtx bounds one call to a studio's manager by the teardown attempt
+// timeout (TeardownAttemptTimeout; tests shorten it).
+func (s *Supervisor) attemptCtx(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ctx, cmp.Or(s.tearWait, TeardownAttemptTimeout))
+}
+
+// reconcileTeardowns runs each of jobs beside the reconcile pass, at most one
+// in flight per studio (a job whose studio's last one is still running is
+// skipped), and waits for them at most teardownSettle (or half the reconcile
+// interval, if less). A manager that never answers thus holds up neither the
+// pass nor the other studios' teardowns; its attempt gives up after
+// TeardownAttemptTimeout, and a later pass retries.
+func (s *Supervisor) reconcileTeardowns(ctx context.Context, jobs []tearJob) {
 	var wg sync.WaitGroup
-	for _, id := range ids {
-		if !s.startTeardown(id) {
+	for _, j := range jobs {
+		if !s.startTeardown(j.id) {
 			continue
 		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			defer s.endTeardown(id)
-			if err := s.Teardown(ctx, id); err != nil {
-				s.warn("reconcile teardown failed", "id", id, "err", err.Error())
-			}
+			defer s.endTeardown(j.id)
+			j.run(ctx)
 		}()
 	}
 	done := make(chan struct{})
