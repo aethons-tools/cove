@@ -9,7 +9,7 @@ import { Chats, Lists, Loaded, Stage, TopBar, useView, type Windows } from "./vi
 import "../panes/look.css";
 import "./status.css";
 
-// StatusPage is a project's status view (metafore/books/architecture/usage/jam/status-view.md)
+// StatusPage is a project's status view (the architecture book's status-view.md)
 // as a page, as a narrow window shows it: the top bar with a meter per
 // status and Books, the status lists on the left, the map with a marker per
 // ticket in the middle, and the standing agents' chats on the right.

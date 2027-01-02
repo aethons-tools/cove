@@ -6,7 +6,7 @@ import { lazy, Suspense } from "react";
 const BooksPage = lazy(() => import("../books/BooksPage"));
 
 // Books is a project's Books view (/app/user/p/<project>/books, and
-// …/books/<book>/<id>/<slug> for a page; metafore/books/architecture/usage/jam/books-view.md).
+// …/books/<book>/<id>/<slug> for a page; the architecture book's books-view.md).
 export function Books() {
   return (
     <Suspense fallback={<Loader m="md" size="sm" />}>

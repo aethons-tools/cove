@@ -11,7 +11,7 @@ import { scoped } from "../scope/scope";
 import { NothingInScope } from "../scope/NothingInScope";
 
 // RailSections is the rail's Me and Agents sections and the History below
-// them (metafore/books/architecture/usage/jam/rail-api.md#how-the-clients-show-it).
+// them (the architecture book's rail-api.md#how-the-clients-show-it).
 // The caller makes each item open something: rowProps a Me or History row,
 // cardProps an Agents card. Me rows and Agents cards reorder by drag and
 // drop, or with their grip's arrow keys, saving the section's order. active

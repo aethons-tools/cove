@@ -9,7 +9,7 @@ import "../rail/rail.css";
 import { UnfoldedIcon } from "../icons";
 
 // ScopePicker is the scope picker in the Jam app's title bar
-// (metafore/books/architecture/usage/jam/app-scope.md#the-picker): its label
+// (the architecture book's app-scope.md#the-picker): its label
 // is the scope, its list checks Common and each project, and a change saves
 // at once. A dot says a row out of scope needs the viewer, on the label and
 // on its project's row. It reads the open conversation's rail (the Rail's

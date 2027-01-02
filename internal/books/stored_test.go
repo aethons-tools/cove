@@ -15,7 +15,7 @@ func TestStoredSet(t *testing.T) {
 	ctx := context.Background()
 	s := books.NewMem(bookstest.AsIs)
 	if _, err := books.StoredSet(ctx, s, "prj"); !errors.Is(err, books.ErrNotFound) {
-		t.Fatalf("no import: err = %v; want ErrNotFound", err)
+		t.Fatalf("no Replace: err = %v; want ErrNotFound", err)
 	}
 	set := books.Set{
 		Commit: "c1",
@@ -70,6 +70,6 @@ func TestStoredSetAll(t *testing.T) {
 		t.Errorf("requests = %+v; want both", got.Requests)
 	}
 	if _, err := books.StoredSetAll(ctx, s, "none"); !errors.Is(err, books.ErrNotFound) {
-		t.Errorf("no import: err = %v; want ErrNotFound", err)
+		t.Errorf("no Replace: err = %v; want ErrNotFound", err)
 	}
 }

@@ -198,7 +198,7 @@ type Store interface {
 	// View runs read on a Reader of project as it is at one moment: each
 	// of read's reads sees the same records, whatever writes land
 	// meanwhile, so a caller that reads in several steps never mixes two
-	// imports. read must not write through the store; View returns its
+	// Replaces. read must not write through the store; View returns its
 	// error.
 	View(ctx context.Context, project string, read func(Reader) error) error
 	// Replace replaces the project's whole set with set, in one step: a

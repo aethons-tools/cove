@@ -135,7 +135,7 @@ func TestAdminPutBook(t *testing.T) {
 		t.Fatalf("new book with no title: %d, want 422", code)
 	}
 
-	f := newSwitchFixture(t, switchReq) // a project imported on marks
+	f := newSwitchFixture(t, switchReq) // a project replaced on marks
 	ts2 := booksAdminServer(t, f.sw, &BookSettings{Trees: f.books, Locks: f.locks})
 	req, _ := http.NewRequest("PUT", ts2.URL+"/admin/books/acme/books/help", strings.NewReader(`{"public":true}`))
 	resp, err := http.DefaultClient.Do(req)

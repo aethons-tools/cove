@@ -1,5 +1,5 @@
 // The mock API that `just manual-shot` serves the app on
-// (vite.shot.config.ts, build/mockApi.ts; metafore/books/architecture/manual.md): each key is
+// (vite.shot.config.ts, build/mockApi.ts; the architecture book's manual.md): each key is
 // "METHOD /path" (with its query, or without to match any), each value the
 // JSON answer, built from the tests' fixtures, or a function of the request's
 // body that returns it (build/mockApi.ts' Handler). A request with no entry
@@ -699,7 +699,7 @@ const searchReview: SearchResult = { q: "review", tooShort: false, total: 6, jum
 const channelLog: ChannelLog = { configured: true, legacy: false, filtered: false, badDate: false, rows: acmeSquawks };
 
 // The status view on Jam's own map, a ticket or more of every status
-// (architecture/usage/jam/status-page.md's screenshot). On a wide screen
+// (the architecture book's status-page.md, its screenshot). On a wide screen
 // each of the stage's parts is its own .status-view, so shoot the stage:
 // `just manual-shot user/p/acme/status --out /tmp/s.png --width 1800
 // --height 900 --scale 1 --selector .jam-stage-box`.

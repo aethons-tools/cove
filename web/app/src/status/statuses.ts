@@ -1,6 +1,6 @@
 import type { StatusTicket } from "../api/types";
 
-// Status is a ticket's status on the view (metafore/books/architecture/usage/jam/status-view.md).
+// Status is a ticket's status on the view (the architecture book's status-view.md).
 export type Status = "done" | "review" | "progress" | "ready" | "waiting" | "blocked" | "plan";
 
 // MORNING is the statuses in the order of the morning: the lists' and the
