@@ -400,7 +400,9 @@ func jsonbKinds(t *testing.T, s *PostgresStore) map[string]string {
 	rows, err := s.Pool().Query(context.Background(), `
 		SELECT 'book ' || folder || ' nav', jsonb_typeof(nav) FROM book_tree_books
 		UNION ALL SELECT 'request ' || id || ' after', jsonb_typeof(after) FROM book_tree_requests
-		UNION ALL SELECT 'request ' || id || ' edits', jsonb_typeof(edits) FROM book_tree_requests`)
+		UNION ALL SELECT 'request ' || id || ' edits', jsonb_typeof(edits) FROM book_tree_requests
+		UNION ALL SELECT 'page ' || page_id || ' front', jsonb_typeof(front) FROM book_tree_pages
+		UNION ALL SELECT 'set ' || project_id || ' tree_findings', jsonb_typeof(tree_findings) FROM book_sets`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -419,9 +421,9 @@ func jsonbKinds(t *testing.T, s *PostgresStore) map[string]string {
 	return got
 }
 
-// The store writes an empty list (a book's nav, a request's after and edits)
-// as [], not JSON null, so SQL can read the column as an array; it still
-// reads one back as nil.
+// The store writes an empty list (a book's nav, a request's after and edits,
+// a page's front matter, the tree findings) as [], not JSON null, so SQL can
+// read the column as an array; it still reads one back as nil.
 func TestPgBooksEmptyListsAreArrays(t *testing.T) {
 	ctx := context.Background()
 	s := openPgForUnits(t)
@@ -430,7 +432,10 @@ func TestPgBooksEmptyListsAreArrays(t *testing.T) {
 	if _, err := bs.Replace(ctx, prj, books.Set{Commit: "c1"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := bs.SwitchToTree(ctx, prj, []books.TreeBook{{Folder: "arch", Name: "arch", Title: "Arch"}}, nil, nil,
+	p1 := tree.Page{ID: "p1", Book: "arch", Title: "p1",
+		Doc: &tree.Node{Type: tree.TypeDoc, Content: []*tree.Node{{Type: tree.TypeHeading, Attrs: map[string]any{"id": "n1", "level": 1},
+			Content: []*tree.Node{{Type: tree.TypeText, Text: "p1"}}}}}}
+	if err := bs.SwitchToTree(ctx, prj, []books.TreeBook{{Folder: "arch", Name: "arch", Title: "Arch"}}, []tree.Page{p1}, nil,
 		[]books.TreeRequest{{ID: "COV-1", Title: "One", Base: 1, State: books.Draft, Version: 1}}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -449,9 +454,12 @@ func TestPgBooksEmptyListsAreArrays(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if err := bs.SetTreeCheck(ctx, prj, nil, nil); err != nil {
+		t.Fatal(err)
+	}
 	got := jsonbKinds(t, s)
-	if len(got) != 8 {
-		t.Fatalf("columns = %v, want 2 books and 3 requests", got)
+	if len(got) != 10 {
+		t.Fatalf("columns = %v, want 2 books, 3 requests, a page and the set", got)
 	}
 	for col, kind := range got {
 		if kind != "array" {
@@ -477,7 +485,7 @@ func TestPgBooksEmptyListsAreArrays(t *testing.T) {
 				t.Errorf("request %s after %#v, edits %#v, want nil", q.ID, q.After, q.Edits)
 			}
 		}
-		return nil
+		return checkEmptyFrontAndFindings(ctx, t, r, prj)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -543,5 +551,102 @@ func TestPgBooksListsArraysMigration(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("after 0052: %v, want %v", got, want)
+	}
+}
+
+// checkEmptyFrontAndFindings checks that r reads the project's arch page p1
+// with no front matter and the project with no tree findings, each as nil.
+func checkEmptyFrontAndFindings(ctx context.Context, t *testing.T, r books.TreeReader, prj string) error {
+	t.Helper()
+	pages, err := r.TreePages(ctx, prj, "arch")
+	if err != nil {
+		return err
+	}
+	if len(pages) != 1 || pages[0].Front != nil {
+		t.Errorf("arch pages = %+v, want p1 with nil front", pages)
+	}
+	findings, err := r.TreeFindings(ctx, prj)
+	if err != nil {
+		return err
+	}
+	if findings != nil {
+		t.Errorf("tree findings = %#v, want nil", findings)
+	}
+	return nil
+}
+
+// 0058_books_json_nulls.sql sets a page's front matter and the tree findings
+// that hold JSON null, as Jam wrote empty ones before, to [], and leaves a
+// list as it is; the store reads them as it did before.
+func TestPgBooksJSONNullsMigration(t *testing.T) {
+	ctx := context.Background()
+	s := openPgForUnits(t)
+	bs := NewPgBookStore(s.Pool(), bookstest.AsIs)
+	page := func(id string, front []tree.Field) tree.Page {
+		return tree.Page{ID: id, Book: "arch", Title: id, Front: front,
+			Doc: &tree.Node{Type: tree.TypeDoc, Content: []*tree.Node{{Type: tree.TypeHeading, Attrs: map[string]any{"id": "n" + id[1:], "level": 1},
+				Content: []*tree.Node{{Type: tree.TypeText, Text: id}}}}}}
+	}
+	for _, prj := range []string{"prj_a", "prj_b"} {
+		if _, err := bs.Replace(ctx, prj, books.Set{Commit: "c1"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := bs.SwitchToTree(ctx, "prj_a", []books.TreeBook{{Folder: "arch", Name: "arch", Title: "Arch"}},
+		[]tree.Page{page("p1", nil)}, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := bs.SwitchToTree(ctx, "prj_b", []books.TreeBook{{Folder: "arch", Name: "arch", Title: "Arch"}},
+		[]tree.Page{page("p2", []tree.Field{{Key: "internal", Value: "true"}})}, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := bs.SetTreeCheck(ctx, "prj_b", []books.Finding{{Level: "error", File: "map.yml", Message: "m"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	sql, err := migrationFiles.ReadFile("migrations/0058_books_json_nulls.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`UPDATE book_tree_pages SET front = 'null' WHERE project_id = 'prj_a'`,
+		`UPDATE book_sets SET tree_findings = 'null' WHERE project_id = 'prj_a'`,
+		string(sql),
+	} {
+		if _, err := s.Pool().Exec(ctx, q); err != nil {
+			t.Fatalf("%.60s: %v", q, err)
+		}
+	}
+	rows, err := s.Pool().Query(ctx, `
+		SELECT 'page ' || page_id || ' front', front::text FROM book_tree_pages
+		UNION ALL SELECT 'set ' || project_id || ' tree_findings', tree_findings::text FROM book_sets`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	got := map[string]string{}
+	for rows.Next() {
+		var col, v string
+		if err := rows.Scan(&col, &v); err != nil {
+			t.Fatal(err)
+		}
+		got[col] = v
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	for col, want := range map[string]string{"page p1 front": "[]", "set prj_a tree_findings": "[]"} {
+		if got[col] != want {
+			t.Errorf("after 0058 %s = %s, want %s", col, got[col], want)
+		}
+	}
+	for _, col := range []string{"page p2 front", "set prj_b tree_findings"} {
+		if got[col] == "[]" || got[col] == "null" {
+			t.Errorf("after 0058 %s = %s, want its list kept", col, got[col])
+		}
+	}
+	if err := bs.ViewTree(ctx, "prj_a", func(r books.TreeReader) error {
+		return checkEmptyFrontAndFindings(ctx, t, r, "prj_a")
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
