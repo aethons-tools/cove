@@ -634,14 +634,16 @@ func TestPgBooksJSONNullsMigration(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	for col, want := range map[string]string{"page p1 front": "[]", "set prj_a tree_findings": "[]"} {
-		if got[col] != want {
-			t.Errorf("after 0058 %s = %s, want %s", col, got[col], want)
-		}
-	}
-	for _, col := range []string{"page p2 front", "set prj_b tree_findings"} {
-		if got[col] == "[]" || got[col] == "null" {
-			t.Errorf("after 0058 %s = %s, want its list kept", col, got[col])
+	for col, want := range map[string]string{
+		"page p1 front":           "[]",
+		"set prj_a tree_findings": "[]",
+		"page p2 front":           `[{"key": "internal", "value": "true"}]`,
+		"set prj_b tree_findings": `[{"file": "map.yml", "line": 0, "level": "error", "message": "m"}]`,
+	} {
+		if v, ok := got[col]; !ok {
+			t.Errorf("after 0058 %s is missing", col)
+		} else if v != want {
+			t.Errorf("after 0058 %s = %s, want %s", col, v, want)
 		}
 	}
 	if err := bs.ViewTree(ctx, "prj_a", func(r books.TreeReader) error {
