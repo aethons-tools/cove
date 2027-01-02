@@ -247,6 +247,35 @@ func TestPluginCheckIntervalDefaultAndFloor(t *testing.T) {
 	}
 }
 
+func TestKitSourceCheckIntervalDefaultOffAndFloor(t *testing.T) {
+	for cfg, want := range map[string]time.Duration{
+		"": 15 * time.Minute,
+		"runtime:\n  kit-source-check-interval: 1m\n":  time.Minute,
+		"runtime:\n  kit-source-check-interval: 2h\n":  2 * time.Hour,
+		"runtime:\n  kit-source-check-interval: off\n": 0,
+	} {
+		c, err := parseServeConfig([]byte(cfg))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := c.kitSourceCheckInterval(); err != nil || got != want {
+			t.Errorf("%q: kitSourceCheckInterval = %s, %v; want %s", cfg, got, err, want)
+		}
+	}
+	for _, v := range []string{"59s", "0s", "-5m", "soon"} {
+		c, err := parseServeConfig([]byte("runtime:\n  kit-source-check-interval: " + v + "\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.kitSourceCheckInterval(); err == nil || !strings.Contains(err.Error(), "runtime.kit-source-check-interval") {
+			t.Errorf("%s: err = %v; want a runtime.kit-source-check-interval error", v, err)
+		}
+	}
+	if got := unknownServeKeys([]byte("runtime:\n  kit-source-check-interval: off\n")); len(got) != 0 {
+		t.Fatalf("unknown keys = %v, want none", got)
+	}
+}
+
 func TestRuntimeIsAKnownServeKey(t *testing.T) {
 	// runtime: must not be reported as an unknown key.
 	if got := unknownServeKeys([]byte("runtime:\n  lease-ttl: 1m\n")); len(got) != 0 {

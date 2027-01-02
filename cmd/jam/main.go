@@ -1804,6 +1804,11 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
+	kitSourceInterval, err := cfg.kitSourceCheckInterval()
+	if err != nil {
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
+		return 1
+	}
 	if err := cfg.validateMetrics(); err != nil {
 		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
@@ -2110,6 +2115,11 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "jam:", err)
 		return 1
 	}
+	// kit.source.behind / kit.source.unreachable: each tracked kit's source
+	// resolved every runtime.kit-source-check-interval (off: none),
+	// re-evaluated against the store every ConfigChecksEvery. Never syncs.
+	kitSources := &jam.KitSourceChecker{Store: st, Resolver: kitFetcher, Conditions: conds}
+	go kitSources.Run(context.Background(), kitSourceInterval, jam.ConfigChecksEvery, log)
 	var sshUserCA []byte
 	if sshCA != nil {
 		sshUserCA = sshCA.PublicKey()
