@@ -101,7 +101,7 @@ const LinksPartType = "application/vnd.jam.links+json"
 type Link struct {
 	Start     int    `json:"start"`
 	End       int    `json:"end"`
-	WrapStart int    `json:"wrap_start,omitempty"`
+	WrapStart int    `json:"wrap_start"`
 	WrapEnd   int    `json:"wrap_end,omitempty"`
 	Kind      string `json:"kind"`
 	Key       string `json:"key"`
@@ -185,7 +185,7 @@ func linkAt(body string, l Link, shift int) (open, in int, ok bool) {
 		for in = key + len(l.Key); in < len(body) && (body[in] == '`' || body[in] == ' '); in++ {
 		}
 	}
-	if open < 0 || body[open] != '[' || !strings.HasPrefix(body[in:], "]("+l.URL+")") {
+	if open < 0 || in > len(body) || body[open] != '[' || !strings.HasPrefix(body[in:], "]("+l.URL+")") {
 		return 0, 0, false
 	}
 	return open, in, true

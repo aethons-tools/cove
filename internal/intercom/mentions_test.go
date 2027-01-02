@@ -82,10 +82,11 @@ func TestUnlinkedFromOffsets(t *testing.T) {
 // A links part that doesn't match the body leaves the body as it is.
 func TestUnlinkedMismatchKeepsTheBody(t *testing.T) {
 	for _, l := range []Link{
-		{Start: 5, End: 10, WrapStart: 5, WrapEnd: 10, Key: "COV-1", URL: "https://l/COV-1"}, // off by one
-		{Start: 4, End: 9, WrapStart: 4, WrapEnd: 9, Key: "COV-1", URL: "https://l/COV-2"},   // another URL
-		{Start: 4, End: 9, WrapStart: 4, WrapEnd: 9, Key: "COV-1", URL: "https://l/COV-1))"}, // past the end
-		{Start: -1, End: 4, WrapStart: 0, WrapEnd: 4, Key: "COV-", URL: "https://l/COV-1"},   // negative
+		{Start: 5, End: 10, WrapStart: 5, WrapEnd: 10, Key: "COV-1", URL: "https://l/COV-1"},  // off by one
+		{Start: 4, End: 9, WrapStart: 4, WrapEnd: 9, Key: "COV-1", URL: "https://l/COV-2"},    // another URL
+		{Start: 4, End: 9, WrapStart: 4, WrapEnd: 9, Key: "COV-1", URL: "https://l/COV-1))"},  // past the end
+		{Start: 4, End: 9, WrapStart: 4, WrapEnd: 1000, Key: "COV-1", URL: "https://l/COV-1"}, // wrap past the end
+		{Start: -1, End: 4, WrapStart: 0, WrapEnd: 4, Key: "COV-", URL: "https://l/COV-1"},    // negative
 	} {
 		body := "See [COV-1](https://l/COV-1)."
 		if got := Unlinked(Squawk{Body: body, Parts: []Part{LinksPart([]Link{l})}}); got != body {
