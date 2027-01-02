@@ -27,7 +27,11 @@ type loggedUnits struct {
 	fails int // appends left to fail
 	reads int // Events reads left to fail, reading none
 	moves int // AppendAts left to move the unit on first, so they find it moved
-	ats   int // AppendAts made
+	ats   int // AppendAts of a ci.changed made
+
+	// gap runs once, before the next AppendAt, as another writer would
+	// between the watcher's read and its append.
+	gap func(unit ident.ID)
 }
 
 func (u *loggedUnits) withLog(s jam.UnitState) jam.UnitState {
@@ -76,12 +80,19 @@ func (u *loggedUnits) Append(ctx context.Context, unit ident.ID, evs ...jam.Unit
 
 func (u *loggedUnits) AppendAt(ctx context.Context, unit ident.ID, seq int64, evs ...jam.UnitEvent) (jam.UnitState, error) {
 	u.mu.Lock()
-	u.ats++
+	if len(evs) > 0 && evs[0].Kind == jam.KindCIChanged {
+		u.ats++
+	}
 	move := u.moves > 0
 	if move {
 		u.moves--
 	}
+	gap := u.gap
+	u.gap = nil
 	u.mu.Unlock()
+	if gap != nil {
+		gap(unit)
+	}
 	if move {
 		if _, err := u.MemUnitStore.Append(ctx, unit, jam.NewUnitEvent(jam.UnitSourceJam, time.Now(), jam.UnitReportedData{State: jam.ReportInReview})); err != nil {
 			return jam.UnitState{}, err
@@ -367,6 +378,31 @@ func TestPRWatcherObservesATitle(t *testing.T) {
 	}
 	if p := k.pr(); p.Title != "Fix the other thing" {
 		t.Fatalf("PR = %+v", p)
+	}
+}
+
+// A title another read observed between the watcher's read and its append
+// isn't observed again; a unit that moved on is read again and retitled.
+func TestPRWatcherRetriesATitle(t *testing.T) {
+	k := newPRKit(t)
+	k.tick()
+	k.gh.AddPull(codehosttest.GHPull{Number: 5, Title: "Fix the other thing"})
+	k.units.gap = func(unit ident.ID) {
+		d := jam.PRObservedData{URL: prURL, Number: 5, Title: "Fix the other thing", State: jam.PROpen}
+		if _, err := k.units.MemUnitStore.Append(context.Background(), unit, jam.NewUnitEvent("con_ghacme", time.Now(), d)); err != nil {
+			t.Error(err)
+		}
+	}
+	k.tick()
+	k.gh.AddPull(codehosttest.GHPull{Number: 5, Title: "Fix it all"})
+	k.units.moves = 1
+	k.tick()
+	var titles []string
+	for _, ev := range k.events() {
+		titles = append(titles, ev.Data.(jam.PRObservedData).Title)
+	}
+	if strings.Join(titles, "|") != "Fix the thing|Fix the other thing|Fix it all" {
+		t.Fatalf("titles observed = %q, want each title once", titles)
 	}
 }
 
@@ -662,6 +698,49 @@ func TestPRWatcherMergeMovesAnOwnUnitToDone(t *testing.T) {
 	}
 	if got := k.status(k.unit); got != jam.UnitInReview {
 		t.Fatalf("tracker-backed unit's status = %s, want in-review, left to its tracker", got)
+	}
+}
+
+// A unit of Jam's own canceled between the watcher's read of it and its
+// move to done stays canceled.
+func TestPRWatcherMergeKeepsAUnitCanceledInTheGap(t *testing.T) {
+	k := newPRKit(t)
+	own := k.addOwnUnit(k.acme, k.log.ID, prURL)
+	k.tick()
+	k.units.gap = func(unit ident.ID) {
+		ev := jam.NewUnitEvent(jam.UnitSourceJam, time.Now(), jam.StatusMovedData{Status: jam.UnitCanceled, From: jam.UnitBlocked})
+		if _, err := k.units.MemUnitStore.Append(context.Background(), unit, ev); err != nil {
+			t.Error(err)
+		}
+	}
+	k.gh.AddPull(codehosttest.GHPull{Number: 5, Title: "Fix the thing", Merged: true, MergedBy: codehosttest.GHUser{Login: "ann", ID: 7}})
+	k.tick()
+	if k.units.gap != nil {
+		t.Fatal("the move to done appended without AppendAt")
+	}
+	if got, moves := k.status(own), k.doneMoves(own); got != jam.UnitCanceled || len(moves) != 0 {
+		t.Fatalf("status %s, moves to done %v: want canceled, none", got, moves)
+	}
+}
+
+// A unit of Jam's own that keeps moving past every try at its move to done
+// leaves the merge unrecorded, so a later read moves it.
+func TestPRWatcherMergeRetriesAUnitThatKeepsMoving(t *testing.T) {
+	k := newPRKit(t)
+	own := k.addOwnUnit(k.acme, k.log.ID, prURL)
+	k.tick()
+	k.gh.AddPull(codehosttest.GHPull{Number: 5, Title: "Fix the thing", Merged: true, MergedBy: codehosttest.GHUser{Login: "ann", ID: 7}})
+	k.units.moves = appendRetries + 1
+	if err := k.w.Tick(context.Background()); !errors.Is(err, jam.ErrUnitMoved) {
+		t.Fatalf("Tick = %v, want ErrUnitMoved", err)
+	}
+	u, _ := k.units.Unit(own)
+	if u.Status == jam.UnitDone || u.PRs[0].State != jam.PROpen {
+		t.Fatalf("status %s, PR %s: want not done, and the merge not recorded", u.Status, u.PRs[0].State)
+	}
+	k.tick()
+	if got, moves := k.status(own), k.doneMoves(own); got != jam.UnitDone || !slices.Equal(moves, []string{"pr:acme/app#5:done"}) {
+		t.Fatalf("status %s, moves to done %v: want done once on the next read", got, moves)
 	}
 }
 
