@@ -2358,30 +2358,30 @@ func (s *Supervisor) PrepareImage(ctx context.Context, project, role, manager st
 // a connector report, activity, or heartbeat that landed meanwhile.
 func (s *Supervisor) Reconcile(ctx context.Context) error {
 	now := s.now()
-	var tear []string // teardowns this pass starts beside it, once every lease is renewed (reconcileTeardowns)
+	var tear []tearJob // teardowns this pass starts beside it, once every lease is renewed (reconcileTeardowns)
 	for _, inst := range s.store.ListInstances() {
 		if inst.Phase == PhaseGone {
 			continue
 		}
 		if inst.Phase == PhaseRecovering {
 			if s.ownsDecision(inst, now) {
-				s.recoverDue(ctx, inst, now)
+				if j, ok := s.recoverDue(ctx, inst, now); ok {
+					tear = append(tear, j)
+				}
 			}
 			continue
 		}
 		if inst.Phase == PhaseLost && s.recoverableHere(inst) {
 			// Declared Lost but its recovery didn't start (a launcher
 			// failure): try again.
-			if err := s.markRecovering(ctx, inst, "lost"); err != nil && s.log != nil {
-				s.log.Warn("reconcile: recovering a lost session failed", "id", inst.ActorID, "err", err.Error())
-			}
+			tear = append(tear, s.recoverJob(inst, "lost"))
 			continue
 		}
 		if inst.Phase == PhaseIdled {
 			// Paused on purpose: the wake-on engine owns its lifecycle
 			// (resume/teardown), unless its manager is gone.
 			if s.ownsDecision(inst, now) && s.reapIfManagerGone(inst) {
-				tear = append(tear, inst.ActorID)
+				tear = append(tear, s.teardownJob(inst.ActorID))
 			}
 			continue
 		}
@@ -2389,19 +2389,19 @@ func (s *Supervisor) Reconcile(ctx context.Context) error {
 			// An instance already mid-teardown (Done reported, or reconciler-
 			// declared Lost) must be finished, never renewed or adopted. Resume
 			// teardown idempotently regardless of lease state.
-			tear = append(tear, inst.ActorID)
+			tear = append(tear, s.teardownJob(inst.ActorID))
 			continue
 		}
 		if inst.Lease.Expiry.After(now) {
 			if inst.Lease.Holder == s.holder {
 				if s.reapIfManagerGone(inst) {
-					tear = append(tear, inst.ActorID)
+					tear = append(tear, s.teardownJob(inst.ActorID))
 					continue
 				}
 				// Renew our own lease. Only the lease holder re-applies egress, so
 				// two Jams never both exec in.
 				if cur, ok := s.patchInstance(inst.ActorID, func(c *Instance) { c.Lease.Expiry = now.Add(s.ttl) }); ok && s.reconcileEgress(ctx, cur) {
-					tear = append(tear, inst.ActorID)
+					tear = append(tear, s.teardownJob(inst.ActorID))
 				}
 			}
 			continue // someone else's live lease: not ours to touch
@@ -2410,12 +2410,10 @@ func (s *Supervisor) Reconcile(ctx context.Context) error {
 		if err != nil || live == LivenessDead {
 			s.patchInstance(inst.ActorID, func(c *Instance) { c.Phase = PhaseLost })
 			if s.recoverableHere(inst) {
-				if rerr := s.markRecovering(ctx, inst, "lost"); rerr != nil && s.log != nil {
-					s.log.Warn("reconcile: recovering a lost session failed", "id", inst.ActorID, "err", rerr.Error())
-				}
+				tear = append(tear, s.recoverJob(inst, "lost"))
 				continue
 			}
-			tear = append(tear, inst.ActorID)
+			tear = append(tear, s.teardownJob(inst.ActorID))
 			continue
 		}
 		if live == LivenessAlive {
@@ -2423,7 +2421,7 @@ func (s *Supervisor) Reconcile(ctx context.Context) error {
 		}
 		// LivenessUnknown: leave for the next tick.
 	}
-	s.reapStrays(ctx)
+	tear = append(tear, s.reapStrays()...)
 	s.notifyIdleTimeouts()
 	s.reconcileTeardowns(ctx, tear)
 	return nil

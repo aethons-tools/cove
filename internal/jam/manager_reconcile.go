@@ -153,12 +153,14 @@ func (s *Supervisor) markStrays(name string, strays []ManagedStudio) {
 	}
 }
 
-// reapStrays tears down each stray reported strayGrace ago or more whose id
-// still has no instance, has no raise in flight, and that no standing
-// declaration names. With no record, the teardown only removes
-// the studio's container; its volumes go to the standing sweep. A stray that
-// gained an instance is forgotten; a failed teardown is retried next pass.
-func (s *Supervisor) reapStrays(ctx context.Context) {
+// reapStrays returns a teardown job for each stray reported strayGrace ago
+// or more whose id still has no instance, has no raise in flight, and that no
+// standing declaration names; the reconcile pass runs them beside it
+// (reconcileTeardowns), each removal waiting at most TeardownAttemptTimeout
+// for its manager. With no record, the teardown only removes the studio's
+// container; its volumes go to the standing sweep. A stray that gained an
+// instance is forgotten; a failed teardown is retried next pass.
+func (s *Supervisor) reapStrays() []tearJob {
 	now := s.now()
 	s.strayMu.Lock()
 	var due []string
@@ -171,13 +173,14 @@ func (s *Supervisor) reapStrays(ctx context.Context) {
 	}
 	s.strayMu.Unlock()
 	if len(due) == 0 {
-		return
+		return nil
 	}
 	slices.Sort(due)
 	declared := map[string]bool{}
 	for _, ref := range s.store.ListStandingSessions() {
 		declared[ref.SessionID] = true
 	}
+	var jobs []tearJob
 	for _, id := range due {
 		if _, ok := s.store.GetInstance(id); ok || declared[id] {
 			s.forgetStray(id)
@@ -186,19 +189,29 @@ func (s *Supervisor) reapStrays(ctx context.Context) {
 		if s.raising(id) {
 			continue // its instance lands shortly, and the next pass forgets it
 		}
-		switch err := s.removeStray(ctx, on[id], id); {
-		case errors.Is(err, ErrUnknownManager):
-			s.forgetStray(id)
-			continue
-		case errors.Is(err, ErrManagerUnavailable):
-			continue // the removal didn't reach it: wait for it to come back
-		case err != nil:
-			s.warn("tearing down a stray studio failed; retrying next pass", "actor", id, "err", err.Error())
-			continue
-		}
-		s.forgetStray(id)
-		s.warn("stray studio torn down: Jam has had no record of it for the grace period", "actor", id, "grace", strayGrace.String())
+		jobs = append(jobs, tearJob{id, func(ctx context.Context) { s.reapStray(ctx, on[id], id) }})
 	}
+	return jobs
+}
+
+// reapStray removes stray id's studio on manager, waiting at most
+// TeardownAttemptTimeout, and forgets it once removed (or its manager is
+// gone from the config).
+func (s *Supervisor) reapStray(ctx context.Context, manager, id string) {
+	tctx, cancel := s.attemptCtx(ctx)
+	defer cancel()
+	switch err := s.removeStray(tctx, manager, id); {
+	case errors.Is(err, ErrUnknownManager):
+		s.forgetStray(id)
+		return
+	case errors.Is(err, ErrManagerUnavailable):
+		return // the removal didn't reach it: wait for it to come back
+	case err != nil:
+		s.warn("tearing down a stray studio failed; retrying next pass", "actor", id, "err", err.Error())
+		return
+	}
+	s.forgetStray(id)
+	s.warn("stray studio torn down: Jam has had no record of it for the grace period", "actor", id, "grace", strayGrace.String())
 }
 
 // removeStray removes stray id's studio on manager, the one that last

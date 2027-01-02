@@ -373,3 +373,33 @@ func TestReconcileStrayRemovedOnLastReporter(t *testing.T) {
 		t.Fatalf("removed = %v, want [n/a1]", rl.removed)
 	}
 }
+
+// hangingRemover is a fake manager whose removal of a stray in hang never
+// answers until its context ends (or release closes).
+type hangingRemover struct{ *tearLauncher }
+
+func (h hangingRemover) RemoveStudioOn(ctx context.Context, _, actorID string) error {
+	return h.Teardown(ctx, Instance{ActorID: actorID})
+}
+
+// A stray whose removal never answers doesn't hold up the pass: it runs
+// beside it, at most one attempt in flight, and the stray stays marked.
+func TestReconcileNotHeldUpByHangingStrayRemoval(t *testing.T) {
+	f := newTearLauncher()
+	f.hang["s1"] = true
+	sup, store, clk := supTestKit(t, hangingRemover{f})
+	sup.reconcile = 200 * time.Millisecond
+	t.Cleanup(func() { releaseTeardowns(t, sup, f) })
+	if _, _, _, err := sup.Raise(context.Background(), RaiseSpec{ActorID: "live", Role: "guest"}); err != nil {
+		t.Fatal(err)
+	}
+	sup.ReconcileManager("m", ManagerInventory{Studios: []ManagedStudio{{ActorID: "s1", Location: "L"}}})
+	*clk = clk.Add(strayGrace)
+	reconcileNotHeldUp(t, sup, store, clk, f, "s1")
+	sup.strayMu.Lock()
+	_, marked := sup.strays["s1"]
+	sup.strayMu.Unlock()
+	if !marked {
+		t.Fatal("a stray whose removal hangs must stay marked")
+	}
+}
