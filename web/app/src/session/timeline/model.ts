@@ -214,10 +214,11 @@ export function ticks(sc: Scale, max = 8): Tick[] {
   return out;
 }
 
-// fmtIdle is a gap's label: 12 min, 1 h 5 min.
+// fmtIdle is a gap's label, to the nearest minute: 12 min, 1 h, 1 h 5 min.
 export function fmtIdle(ms: number): string {
-  const m = Math.floor(ms / 60_000);
-  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+  const m = Math.round(ms / 60_000);
+  if (m < 60) return `${m} min`;
+  return m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`;
 }
 
 // markTip is a mark's tooltip: what it was, and when.

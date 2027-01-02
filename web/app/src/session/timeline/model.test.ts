@@ -116,6 +116,9 @@ describe("the timeline model", () => {
     expect(ticks(sc, 20).every((t) => t.left <= 49.01 || t.left >= 50.99)).toBe(true);
     expect(fmtIdle(40 * 60_000)).toBe("40 min");
     expect(fmtIdle(65 * 60_000)).toBe("1 h 5 min");
+    expect(fmtIdle(60 * 60_000)).toBe("1 h");
+    expect(fmtIdle(61_000)).toBe("1 min");
+    expect(fmtIdle(100_000)).toBe("2 min");
   });
 
   it("keeps the gaps to half the width however many there are", () => {

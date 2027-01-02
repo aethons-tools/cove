@@ -1,6 +1,6 @@
 import { Button, Group, Loader, SegmentedControl, Stack, Table, Text, UnstyledButton } from "@mantine/core";
 import { useElementSize } from "@mantine/hooks";
-import { useMemo, useRef, useState, type MouseEvent } from "react";
+import { useMemo, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import {
   capped, fmtIdle, fmtSpan, hhmmss, idleGaps, markLeft, markTip, rows, scale, sortRows, tableRows, ticks, WINDOWS,
   type Bar, type Row, type Scale, type SortBy, type TimelineView, type WindowHours,
@@ -20,8 +20,20 @@ const MARK_LEGEND: [string, string][] = [["wake", "Wake"], ["command", "Command"
 
 // Span is a stretch of time, in ms since the epoch.
 interface Span { from: number; to: number }
-// MIN_ZOOM_MS is the shortest stretch a drag zooms in on.
+// A drag zooms in only across MIN_DRAG_PX or more, on MIN_ZOOM_MS or more:
+// a wobble during a click doesn't.
+const MIN_DRAG_PX = 4;
 const MIN_ZOOM_MS = 1000;
+// TABLE_PAGE is how many rows the Table shows at first, and Show more adds.
+const TABLE_PAGE = 1000;
+
+// clip is the zoomed stretch inside view's window; null when there's no
+// zoom, or the window has moved past it.
+function clip(view: TimelineView, zoom: Span | null): Span | null {
+  if (!zoom) return null;
+  const from = Math.max(Date.parse(view.since), zoom.from), to = Math.min(Date.parse(view.until), zoom.to);
+  return to > from ? { from, to } : null;
+}
 
 // TimelineTab is the session pane's Timeline tab: the bar (window, Reset
 // zoom, Compress idle, Table), then the session's lanes of spans on a time
@@ -29,17 +41,20 @@ const MIN_ZOOM_MS = 1000;
 // live: the session runs, so the timeline grows (useTimeline).
 export default function TimelineTab({ id, live }: { id: string; live: boolean }) {
   const [hours, setHours] = useState<WindowHours>(1);
-  const [zoom, setZoom] = useState<Span | null>(null);
+  // The zoom is the session's it was made on: another session's view starts whole.
+  const [zoomed, setZoomed] = useState<{ id: string; span: Span } | null>(null);
   const [compress, setCompress] = useState(false);
   const [table, setTable] = useState(false);
   const q = useTimeline(id, hours, live);
   const cap = useMemo(() => (q.data ? capped(q.data) : null), [q.data]);
+  const zoom = cap && zoomed?.id === id ? clip(cap.view, zoomed.span) : null;
+  const setZoom = (span: Span | null) => setZoomed(span && { id, span });
   return (
     <Stack gap="xs">
       <Group gap="xs">
         <SegmentedControl size="xs" aria-label="Window" value={String(hours)} onChange={(v) => { setHours(Number(v) as WindowHours); setZoom(null); }}
           data={WINDOWS.map((h) => ({ value: String(h), label: `${h} h` }))} />
-        {zoom && <Button size="compact-xs" variant="default" onClick={() => setZoom(null)}>Reset zoom</Button>}
+        <Button size="compact-xs" variant="default" disabled={!zoom} onClick={() => setZoom(null)}>Reset zoom</Button>
         <Button size="compact-xs" variant={compress ? "light" : "subtle"} aria-pressed={compress} onClick={() => setCompress(!compress)}>Compress idle</Button>
         <Button size="compact-xs" variant={table ? "light" : "subtle"} aria-pressed={table} onClick={() => setTable(!table)}>Table</Button>
       </Group>
@@ -57,20 +72,19 @@ export default function TimelineTab({ id, live }: { id: string; live: boolean })
   );
 }
 
-// Drawn is the view over the zoomed stretch (clipped to the window, the
-// whole window when they don't cross), as lanes or as a table.
+// Drawn is the view over the zoomed stretch (clipped to the window), else
+// the whole window, as lanes or as a table.
 function Drawn({ view, zoom, compress, table, onZoom }: { view: TimelineView; zoom: Span | null; compress: boolean; table: boolean; onZoom: (s: Span) => void }) {
-  const since = Date.parse(view.since), until = Date.parse(view.until);
-  let from = Math.max(since, zoom?.from ?? since), to = Math.min(until, zoom?.to ?? until);
-  if (!(to > from)) [from, to] = [since, until];
+  const from = zoom?.from ?? Date.parse(view.since), to = zoom?.to ?? Date.parse(view.until);
   const sc = useMemo(() => scale(from, to, compress ? idleGaps(view, from, to) : []), [view, from, to, compress]);
   if (table) return <BarTable view={view} from={from} to={to} />;
   return <><Lanes view={view} sc={sc} onZoom={onZoom} /><Legend /></>;
 }
 
 interface Tip { text: string; x: number; y: number }
-// Sel is a drag across the axis, from a to b in percent.
-interface Sel { a: number; b: number }
+// Sel is a drag across the axis, from a to b in percent of the axis, which
+// starts at left and is width px wide.
+interface Sel { a: number; b: number; left: number; width: number }
 
 // Lanes draws the view on sc: one row per lane (a subagent's rows under it,
 // folded by clicking its name), the time axis, the marks and idle gaps
@@ -97,29 +111,35 @@ export function Lanes({ view, sc, onZoom }: { view: TimelineView; sc: Scale; onZ
     const r = el.getBoundingClientRect(), b = box.current.getBoundingClientRect();
     setTip({ text: el.dataset.tip!, x: Math.max(0, e.clientX - b.left), y: r.bottom - b.top + 4 });
   };
-  const drag = (e: MouseEvent<HTMLDivElement>) => {
+  // A drag across the axis: the pointer is captured, so it ends on the axis
+  // wherever it's let go.
+  const pct = (d: Sel, x: number) => Math.min(100, Math.max(0, ((x - d.left) / d.width) * 100));
+  const down = (e: PointerEvent<HTMLDivElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     if (e.button !== 0 || !onZoom || r.width <= 0) return;
     e.preventDefault();
-    const pct = (x: number) => Math.min(100, Math.max(0, ((x - r.left) / r.width) * 100));
-    const a = pct(e.clientX);
-    setSel({ a, b: a });
-    const move = (m: globalThis.MouseEvent) => setSel({ a, b: pct(m.clientX) });
-    const up = (m: globalThis.MouseEvent) => {
-      window.removeEventListener("mousemove", move);
-      window.removeEventListener("mouseup", up);
-      setSel(null);
-      const from = sc.at(Math.min(a, pct(m.clientX))), to = sc.at(Math.max(a, pct(m.clientX)));
-      if (to - from >= MIN_ZOOM_MS) onZoom({ from, to });
-    };
-    window.addEventListener("mousemove", move);
-    window.addEventListener("mouseup", up);
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    const d = { a: 0, b: 0, left: r.left, width: r.width };
+    d.a = d.b = pct(d, e.clientX);
+    setSel(d);
+  };
+  const move = (e: PointerEvent<HTMLDivElement>) => {
+    if (sel) setSel({ ...sel, b: pct(sel, e.clientX) });
+  };
+  const up = (e: PointerEvent<HTMLDivElement>) => {
+    if (!sel || !onZoom) return;
+    setSel(null);
+    const b = pct(sel, e.clientX);
+    if ((Math.abs(b - sel.a) / 100) * sel.width < MIN_DRAG_PX) return;
+    const from = sc.at(Math.min(sel.a, b)), to = sc.at(Math.max(sel.a, b));
+    if (to - from >= MIN_ZOOM_MS) onZoom({ from, to });
   };
   return (
     <div className="tl" ref={box} role="group" aria-label="Timeline" onMouseOver={over} onMouseMove={over} onMouseLeave={() => setTip(null)}>
       <div className="tl-axis">
         <span className="tl-label" />
-        <div className="tl-track" ref={trackRef} data-zoom={onZoom ? "" : undefined} title={onZoom ? "Drag to zoom in" : undefined} onMouseDown={drag}>
+        <div className="tl-track" ref={trackRef} data-zoom={onZoom ? "" : undefined} title={onZoom ? "Drag to zoom in" : undefined} 
+          onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => setSel(null)}>
           {axis.map((t) => <span key={t.left} className="tl-tick" style={{ left: `${t.left}%` }}>{t.label}</span>)}
           {sc.gaps.map((g) => <span key={g.from} className="tl-gaplabel" style={{ left: `${(sc.x(g.from) + sc.x(g.to)) / 2}%` }}>{fmtIdle(g.to - g.from)}</span>)}
         </div>
@@ -164,18 +184,21 @@ export function Lanes({ view, sc, onZoom }: { view: TimelineView; sc: Scale; onZ
 const COLUMNS: [SortBy, string][] = [["lane", "Lane"], ["start", "Start"], ["duration", "Duration"]];
 
 // BarTable lists the bars that cross [from, to], one row each, sorted by
-// the column header last clicked (again to reverse); start at first.
+// the column header last clicked (again to reverse); start at first. It
+// shows TABLE_PAGE rows, and Show more adds as many.
 function BarTable({ view, from, to }: { view: TimelineView; from: number; to: number }) {
   const [sort, setSort] = useState<{ by: SortBy; desc: boolean }>({ by: "start", desc: false });
+  const [shown, setShown] = useState(TABLE_PAGE);
   const list = useMemo(() => sortRows(tableRows(view, from, to), sort.by, sort.desc), [view, from, to, sort]);
   return (
+    <>
     <Table className="tl-table" verticalSpacing={2} fz="xs" aria-label="Timeline bars" stickyHeader>
       <Table.Thead>
         <Table.Tr>
           {COLUMNS.map(([by, label]) => (
             <Table.Th key={by} aria-sort={sort.by === by ? (sort.desc ? "descending" : "ascending") : "none"}>
               <UnstyledButton fz="xs" fw={600} onClick={() => setSort({ by, desc: sort.by === by && !sort.desc })}>
-                {label} {sort.by === by ? (sort.desc ? "▾" : "▴") : ""}
+                {label} <span aria-hidden>{sort.by === by ? (sort.desc ? "▾" : "▴") : ""}</span>
               </UnstyledButton>
             </Table.Th>
           ))}
@@ -183,7 +206,7 @@ function BarTable({ view, from, to }: { view: TimelineView; from: number; to: nu
         </Table.Tr>
       </Table.Thead>
       <Table.Tbody>
-        {list.map((r) => (
+        {list.slice(0, shown).map((r) => (
           <Table.Tr key={r.key} data-error={r.error ? "" : undefined}>
             <Table.Td>{r.lane}</Table.Td>
             <Table.Td>{hhmmss(r.start)}</Table.Td>
@@ -193,6 +216,13 @@ function BarTable({ view, from, to }: { view: TimelineView; from: number; to: nu
         ))}
       </Table.Tbody>
     </Table>
+    {list.length > shown && (
+      <Group gap="xs">
+        <Text size="xs" c="dimmed">Showing {shown.toLocaleString("en")} of {list.length.toLocaleString("en")} bars.</Text>
+        <Button size="compact-xs" variant="subtle" onClick={() => setShown(shown + TABLE_PAGE)}>Show more</Button>
+      </Group>
+    )}
+    </>
   );
 }
 

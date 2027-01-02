@@ -37,7 +37,7 @@
 .tl [data-c="gap"] { --tl-c: var(--mantine-color-orange-8); }
 
 /* Zoom (a drag across the axis), Compress idle's gaps, and the Table. */
-.tl-axis .tl-track[data-zoom] { cursor: crosshair; user-select: none; }
+.tl-axis .tl-track[data-zoom] { cursor: crosshair; user-select: none; touch-action: none; }
 .tl-sel { position: absolute; top: calc(-1 * var(--tl-row)); bottom: 0; background: var(--mantine-color-blue-light); border: 1px solid var(--mantine-color-blue-5); }
 .tl-gap { position: absolute; top: 0; bottom: 0; pointer-events: auto;
   background: repeating-linear-gradient(135deg, transparent 0 3px, var(--mantine-color-default-border) 3px 4px); }

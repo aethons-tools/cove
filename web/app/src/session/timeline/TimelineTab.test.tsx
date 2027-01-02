@@ -121,15 +121,15 @@ describe("the Timeline tab", () => {
     const user = userEvent.setup();
     serve(tl());
     const grid = await screen.findByRole("group", { name: "Timeline" });
-    expect(screen.queryByRole("button", { name: "Reset zoom" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Reset zoom" })).toBeDisabled();
     expect(screen.getByLabelText(/^Read · /)).toBeInTheDocument();
     // The axis is 1000px wide: 500 to 775 is 30 to 13.5 min ago.
     const track = grid.querySelector<HTMLElement>(".tl-axis .tl-track")!;
     track.getBoundingClientRect = () => new DOMRect(0, 0, 1000, 20);
-    fireEvent.mouseDown(track, { clientX: 500, button: 0 });
-    fireEvent.mouseMove(window, { clientX: 775 });
+    fireEvent.pointerDown(track, { clientX: 500, button: 0, pointerId: 1 });
+    fireEvent.pointerMove(track, { clientX: 775, pointerId: 1 });
     expect(grid.querySelector(".tl-sel")).toHaveStyle({ left: "50%", width: "27.5%" });
-    fireEvent.mouseUp(window, { clientX: 775 });
+    fireEvent.pointerUp(track, { clientX: 775, pointerId: 1 });
     expect(grid.querySelector(".tl-sel")).toBeNull();
     expect(screen.queryByLabelText(/^Read · /)).toBeNull();
     const working = within(grid).getByRole("group", { name: "Status" }).querySelector<HTMLElement>('[data-c="working"]')!;
@@ -137,25 +137,33 @@ describe("the Timeline tab", () => {
     expect(parseFloat(working.style.width)).toBeCloseTo(100);
 
     await user.click(screen.getByRole("button", { name: "Reset zoom" }));
-    expect(screen.queryByRole("button", { name: "Reset zoom" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Reset zoom" })).toBeDisabled();
     expect(screen.getByLabelText(/^Read · /)).toBeInTheDocument();
     expect(parseFloat(working.style.left)).toBeCloseTo(50);
   });
 
-  it("doesn't zoom on a click, and picking a window resets the zoom", async () => {
+  it("doesn't zoom on a click, or a wobble of a few pixels, and picking a window resets the zoom", async () => {
     const user = userEvent.setup();
-    serve(tl());
+    const asked = serve(tl());
+    await screen.findByRole("group", { name: "Timeline" });
+    await user.click(screen.getByText("24 h"));
+    await waitFor(() => expect(asked).toEqual([1, 24]));
     const grid = await screen.findByRole("group", { name: "Timeline" });
     const track = grid.querySelector<HTMLElement>(".tl-axis .tl-track")!;
     track.getBoundingClientRect = () => new DOMRect(0, 0, 1000, 20);
-    fireEvent.mouseDown(track, { clientX: 500, button: 0 });
-    fireEvent.mouseUp(window, { clientX: 500 });
-    expect(screen.queryByRole("button", { name: "Reset zoom" })).toBeNull();
-    fireEvent.mouseDown(track, { clientX: 100, button: 0 });
-    fireEvent.mouseUp(window, { clientX: 300 });
-    expect(screen.getByRole("button", { name: "Reset zoom" })).toBeInTheDocument();
+    fireEvent.pointerDown(track, { clientX: 500, button: 0, pointerId: 1 });
+    fireEvent.pointerUp(track, { clientX: 500, pointerId: 1 });
+    expect(screen.getByRole("button", { name: "Reset zoom" })).toBeDisabled();
+    // 3px of the 24 h window is over 4 min, but still a click.
+    fireEvent.pointerDown(track, { clientX: 500, button: 0, pointerId: 1 });
+    fireEvent.pointerUp(track, { clientX: 503, pointerId: 1 });
+    expect(screen.getByRole("button", { name: "Reset zoom" })).toBeDisabled();
+    fireEvent.pointerDown(track, { clientX: 100, button: 0, pointerId: 1 });
+    fireEvent.pointerUp(track, { clientX: 300, pointerId: 1 });
+    expect(screen.getByRole("button", { name: "Reset zoom" })).toBeEnabled();
     await user.click(screen.getByText("6 h"));
-    expect(screen.queryByRole("button", { name: "Reset zoom" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Reset zoom" })).toBeDisabled();
+    await screen.findByRole("group", { name: "Timeline" });
   });
 
   it("shrinks idle stretches longer than a minute to gaps labeled with their length, with Compress idle", async () => {
@@ -205,6 +213,35 @@ describe("the Timeline tab", () => {
 
     await user.click(screen.getByRole("button", { name: "Table" }));
     expect(screen.getByRole("group", { name: "Timeline" })).toBeInTheDocument();
+  });
+
+  it("lists only the zoomed-in bars in the table", async () => {
+    const user = userEvent.setup();
+    serve(tl());
+    const grid = await screen.findByRole("group", { name: "Timeline" });
+    const track = grid.querySelector<HTMLElement>(".tl-axis .tl-track")!;
+    track.getBoundingClientRect = () => new DOMRect(0, 0, 1000, 20);
+    // 30 to 13.5 min ago: the Read call, 12 min ago, is outside.
+    fireEvent.pointerDown(track, { clientX: 500, button: 0, pointerId: 1 });
+    fireEvent.pointerUp(track, { clientX: 775, pointerId: 1 });
+    await user.click(screen.getByRole("button", { name: "Table" }));
+    const table = screen.getByRole("table", { name: "Timeline bars" });
+    expect(within(table).getAllByRole("row").slice(1).map((r) => r.querySelector("td")!.textContent)).toEqual(["Status", "Bash", "Bash"]);
+  });
+
+  it("shows the table 1,000 rows at a time", async () => {
+    const user = userEvent.setup();
+    const spans = Array.from({ length: 2500 }, (_, i) => ({ lane: "tool:Bash", start: new Date(until - 50 * 60_000 + i).toISOString(), end: iso(1), stream: "s1", seq: i }));
+    serve(tl({ spans }));
+    await screen.findByRole("group", { name: "Timeline" });
+    await user.click(screen.getByRole("button", { name: "Table" }));
+    const table = screen.getByRole("table", { name: "Timeline bars" });
+    expect(within(table).getAllByRole("row")).toHaveLength(1001);
+    expect(screen.getByText("Showing 1,000 of 2,500 bars.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Show more" }));
+    await user.click(screen.getByRole("button", { name: "Show more" }));
+    expect(within(table).getAllByRole("row")).toHaveLength(2501);
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
   });
 
   it("draws at most 20,000 bars, the newest, and says so", async () => {
