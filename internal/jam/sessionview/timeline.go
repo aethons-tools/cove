@@ -100,8 +100,12 @@ type TimelineStream struct {
 	// restart mark).
 	Restart bool
 	// Midway: Events starts midway through an episode, so the session was
-	// working before its first event.
+	// under way before its first event: in the state Seed ends in, or
+	// working when Seed settles none.
 	Midway bool
+	// Seed: with Midway, the episode's events just before Events, in seq
+	// order, read only for the status and subagent count they end in.
+	Seed []sessionevents.Event
 	// Open: the session's newest stream while the session runs, read to its
 	// end; what is open at its last event stays open. Any other stream's
 	// open spans end at its last event.
@@ -279,6 +283,7 @@ type streamState struct {
 	status     int // open status span; -1 = none
 	state      string
 	preCompact string // the state a compaction returns to
+	seed       string // with Midway, the state Seed ended in ("" = none)
 	agents     sessionevents.SubagentCount
 	model      map[string]int      // thread → open model span
 	tools      map[string]int      // tool_use id → open tool or foreground subagent span
@@ -302,8 +307,18 @@ func (b *timelineBuilder) stream(s TimelineStream) {
 
 // begin starts walking stream s (its Events are fed to event, then finish).
 func (b *timelineBuilder) begin(s TimelineStream) *streamState {
-	return &streamState{b: b, s: s, status: -1, model: map[string]int{}, tools: map[string]int{}, thread: map[string]string{},
+	st := &streamState{b: b, s: s, status: -1, model: map[string]int{}, tools: map[string]int{}, thread: map[string]string{},
 		pending: map[string]int{}, bgAgents: map[string]*bgAgent{}, bg: map[string]int{}}
+	if s.Midway && len(s.Seed) > 0 {
+		// Walk Seed apart, keeping only where its status and subagent
+		// count end: its spans lie before the read.
+		seed := newTimelineBuilder().begin(TimelineStream{Midway: true})
+		for _, ev := range s.Seed {
+			seed.event(ev)
+		}
+		st.seed, st.preCompact, st.agents = seed.state, seed.preCompact, seed.agents
+	}
+	return st
 }
 
 // finish ends the walk: a stream that isn't open closes what is open at its
@@ -464,7 +479,8 @@ func (st *streamState) endEpisode(at time.Time) {
 
 // first sets the status from the stream's first event read: a stream's own
 // first event marks a restart (past the session's first stream) and starts
-// it; one read midway through an episode finds it working.
+// it; one read midway through an episode finds it as its seed left it, or
+// working.
 func (st *streamState) first(ev sessionevents.Event) {
 	switch {
 	case st.s.First:
@@ -475,7 +491,13 @@ func (st *streamState) first(ev sessionevents.Event) {
 			st.setStatus(StateStarting, ev)
 		}
 	case st.s.Midway && ev.Index.Type != "result":
-		st.setStatus(StateWorking, ev)
+		state := st.seed
+		if state == StateIdle || state == StateIdleSubagent {
+			state = st.idleState()
+		} else if state == "" {
+			state = StateWorking
+		}
+		st.setStatus(state, ev)
 	}
 }
 
@@ -683,17 +705,20 @@ func LoadTimeline(store sessionevents.Store, actorID string, since, until time.T
 }
 
 // timelinePage is how many events LoadTimeline reads at a time; timelineEdge
-// how many it reads past either end of the window (vars: tests shrink them).
+// how many it reads past either end of the window; timelineSeed how many a
+// midway read looks back past that for its status (vars: tests shrink them).
 var (
 	timelinePage = 1000
 	timelineEdge = 1000
+	timelineSeed = 10_000
 )
 
 // streamRead is the seqs [from, to) LoadTimeline reads of one stream.
 type streamRead struct {
 	stream   string
 	from, to uint64
-	cut      bool // the window held more events than were left to read
+	episode  uint64 // the first seq of the episode under way at from
+	cut      bool   // the window held more events than were left to read
 	s        TimelineStream
 }
 
@@ -729,13 +754,23 @@ func planRead(store sessionevents.Store, actorID string, info sessionevents.Stre
 	if hi > first {
 		r.to = min(r.to, turnOf(turns, hi-1).LastSeq+2)
 	}
+	r.episode = turnOf(turns, r.from).FirstSeq
 	r.s.First = r.from == first
-	r.s.Midway = r.from > turnOf(turns, r.from).FirstSeq
+	r.s.Midway = r.from > r.episode
 	return r, nil
 }
 
-// derive feeds r's events to b, a page at a time.
+// derive feeds r's events to b, a page at a time. A midway read first reads
+// its seed: the newest timelineSeed events of its episode before from.
 func (r streamRead) derive(store sessionevents.Store, actorID string, b *timelineBuilder) error {
+	if r.s.Midway {
+		seed, err := store.List(sessionevents.Filter{ActorID: actorID, StreamID: r.stream, AfterSeq: r.episode - 1, BeforeSeq: r.from,
+			Limit: timelineSeed, Newest: true})
+		if err != nil {
+			return err
+		}
+		r.s.Seed = seed
+	}
 	st := b.begin(r.s)
 	for after := r.from - 1; after+1 < r.to; {
 		evs, err := store.List(sessionevents.Filter{ActorID: actorID, StreamID: r.stream, AfterSeq: after, BeforeSeq: r.to, Limit: timelinePage})
