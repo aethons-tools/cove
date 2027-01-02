@@ -343,18 +343,21 @@ func (c *messagingClient) noteSent(ctx context.Context, tool, to string) {
 }
 
 // do issues an authenticated request to Jam at c.baseURL+pathSuffix and
-// returns the response body (capped) on a 2xx status. Any error returned is
-// generic: it never contains the bearer token, and never echoes the raw
-// response body from Jam.
+// returns the response body (capped) on a 2xx status. A 4xx with a body is
+// Jam's one-line reason (jamReason), so a refused call says why; a 5xx or an
+// empty body is the generic status. An error never contains the bearer token.
 func (c *messagingClient) do(ctx context.Context, method, pathSuffix string, body []byte) ([]byte, error) {
 	respBody, status, err := c.doStatus(ctx, method, pathSuffix, body)
 	if err != nil {
 		return nil, err
 	}
-	if status/100 != 2 {
-		return nil, fmt.Errorf("Jam messages: unexpected status %d", status)
+	switch status / 100 {
+	case 2:
+		return respBody, nil
+	case 4:
+		return nil, jamReason("Jam messages", respBody, status)
 	}
-	return respBody, nil
+	return nil, fmt.Errorf("Jam messages: unexpected status %d", status)
 }
 
 // doStatus performs the request and returns the (capped) body and status
@@ -633,13 +636,20 @@ func (c *messagingClient) listAlarms(ctx context.Context) (alarmsOut, error) {
 	return out, nil
 }
 
-// maxExposureReason caps exposureReason's message, in runes.
+// maxExposureReason caps jamReason's message, in runes.
 const maxExposureReason = 200
 
 // exposureReason is Jam's one-line refusal reason for a non-2xx /exposures
-// reply: {"error":"..."} or a plain-text body, cut to its first line and at
-// most maxExposureReason runes (a proxy's HTML error page stays short).
+// reply (jamReason).
 func exposureReason(body []byte, status int) error {
+	return jamReason("Jam exposures", body, status)
+}
+
+// jamReason is Jam's one-line refusal reason for a non-2xx reply, after
+// prefix: {"error":"..."} or a plain-text body, cut to its first line and at
+// most maxExposureReason runes (a proxy's HTML error page stays short). An
+// empty body is the generic status.
+func jamReason(prefix string, body []byte, status int) error {
 	var e struct {
 		Error string `json:"error"`
 	}
@@ -653,9 +663,9 @@ func exposureReason(body []byte, status int) error {
 		msg = string(r[:maxExposureReason]) + "…"
 	}
 	if msg == "" {
-		return fmt.Errorf("Jam exposures: unexpected status %d", status)
+		return fmt.Errorf("%s: unexpected status %d", prefix, status)
 	}
-	return fmt.Errorf("Jam exposures: %s", msg)
+	return fmt.Errorf("%s: %s", prefix, msg)
 }
 
 // expose publishes a port as a named preview (PUT /exposures/{name}).
