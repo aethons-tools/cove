@@ -19,6 +19,11 @@ func (s *Service) Bearer() appui.BearerFunc {
 			return nil, nil, err
 		}
 		p := appui.Principal{Admin: t.Operator(), Operator: jam.Operator{ID: t.OperatorID}, Bearer: true}
+		if t.Operator() {
+			// Operator tokens don't slide: what a frame session or tunnel
+			// opened under this token may last ends here.
+			p.Operator.Expires = t.ExpiresAt
+		}
 		if part, ok := jam.ParticipantByUser(s.c.Store, u.ID); ok {
 			p.User = &part
 		}

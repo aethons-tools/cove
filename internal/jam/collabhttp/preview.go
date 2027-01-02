@@ -566,6 +566,12 @@ func (p *previewProxy) dial(ctx context.Context, _, addr string) (net.Conn, erro
 		return nil, err
 	}
 	pc := &previewConn{Conn: conn}
+	// The pool is keyed by (user, port, session, right), not by login, so a
+	// connection carries the expiry of whichever request dialed it: a
+	// request under a later token of the same operator may reuse it past
+	// an earlier token's expiry (each request still needs an unexpired
+	// session), and after a re-login an idle connection may be cut at the
+	// old expiry, when the next request dials afresh.
 	pc.remove = p.h.d.Live.add(&liveEntry{
 		LiveConn: collabwire.LiveConn{Session: t.actorID, User: t.user, Name: t.name, Since: p.h.d.Now()},
 		userID:   t.p.UserID, operator: t.p.Operator != "", expires: t.p.Expires,

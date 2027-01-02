@@ -1,11 +1,30 @@
 package userui
 
 import (
+	"net/http/httptest"
 	"testing"
 	"time"
 
 	"github.com/aethons-tools/cove/internal/ident"
+	"github.com/aethons-tools/cove/internal/jam"
+	"github.com/aethons-tools/cove/internal/jam/appui"
+	"github.com/aethons-tools/cove/internal/jam/collab"
 )
+
+// An admin viewer frames as an operator, and its token's expiry rides along
+// so the frame session and its connections end then (COV-264).
+func TestCollabPrincipalCarriesOperatorExpiry(t *testing.T) {
+	exp := time.Date(2027, 1, 2, 3, 0, 0, 0, time.UTC)
+	alice := jam.Participant{UserID: ident.New(ident.User), Name: "alice"}
+	r := appui.WithPrincipal(httptest.NewRequest("GET", "/", nil), appui.Principal{User: &alice, Admin: true, Operator: jam.Operator{ID: "op-1", Expires: exp}})
+	if got := collabPrincipal(r, alice); got != (collab.Principal{UserID: alice.UserID, Operator: "op-1", Expires: exp}) {
+		t.Fatalf("admin: %+v", got)
+	}
+	r = appui.WithPrincipal(httptest.NewRequest("GET", "/", nil), appui.Principal{User: &alice})
+	if got := collabPrincipal(r, alice); got != (collab.Principal{UserID: alice.UserID}) {
+		t.Fatalf("member: %+v", got)
+	}
+}
 
 func TestMintLimiterSlides(t *testing.T) {
 	now := time.Unix(1000, 0)

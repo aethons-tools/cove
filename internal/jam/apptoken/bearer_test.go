@@ -76,6 +76,9 @@ func TestBearerOperatorStanding(t *testing.T) {
 	if !p.Bearer {
 		t.Fatalf("principal %+v", p)
 	}
+	if want := f.now.Add(jam.AppTokenTTL); !p.Operator.Expires.Equal(want) || !jam.OperatorFrom(rr).Expires.Equal(want) {
+		t.Fatalf("operator expires %v, want the token's %v", p.Operator.Expires, want)
+	}
 }
 
 func TestBearerUserInNoProject(t *testing.T) {

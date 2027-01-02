@@ -377,6 +377,9 @@ func TestOperatorSessionEndsAtTokenExpiry(t *testing.T) {
 		t.Fatalf("trade = %d", w.Code)
 	}
 	op := w.Result().Cookies()[0]
+	if want := int(opTokenExpiry.Sub(a.clock.Now()) / time.Second); op.MaxAge != want {
+		t.Fatalf("operator cookie MaxAge %d, want %d (the token's remaining life)", op.MaxAge, want)
+	}
 	alice := a.session(t)
 	a.clock.Set(opTokenExpiry.Add(-time.Second))
 	if p, _, err := principalOn(a.PreviewAuth, hostA, op); err != nil || p.Operator != "op1" {
@@ -740,6 +743,35 @@ func (f *previewFixture) frameSession(t *testing.T, ft *FrameTickets) *http.Cook
 	}
 	t.Fatalf("no frame cookie in %v", w.Header())
 	return nil
+}
+
+// An operator's frame session ends when its token expires, not
+// FrameSessionTTL later.
+func TestOperatorFrameSessionEndsAtTokenExpiry(t *testing.T) {
+	a, ft := framed(t)
+	exp := a.clock.Now().Add(time.Hour)
+	tk, err := ft.Mint(collab.Principal{Operator: "op1", Expires: exp}, "op1", hostA, collab.Preview)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := a.exchange(hostA, tk, "iframe")
+	var c *http.Cookie
+	for _, ck := range w.Result().Cookies() {
+		if ck.Name == FrameCookie {
+			c = ck
+		}
+	}
+	if w.Code != http.StatusOK || c == nil || c.MaxAge != 3600 {
+		t.Fatalf("exchange = %d %v", w.Code, w.Header())
+	}
+	a.clock.Set(exp.Add(-time.Second))
+	if p, _, f, err := a.PrincipalFrame(frameReq(hostA, c)); err != nil || !f || p.Operator != "op1" {
+		t.Fatalf("before expiry: %+v %v %v", p, f, err)
+	}
+	a.clock.Set(exp)
+	if _, _, _, err := a.PrincipalFrame(frameReq(hostA, c)); !errors.Is(err, ErrNoCredentials) {
+		t.Fatalf("after expiry: %v, want ErrNoCredentials", err)
+	}
 }
 
 func TestFrameExchange(t *testing.T) {

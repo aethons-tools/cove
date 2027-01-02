@@ -137,13 +137,18 @@ func TestVerifyTokenRawString(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tok := f.mint(t, "RS256", f.kid, f.claims(testAud, "auth0|alice", "jam:admin", time.Now().Add(time.Hour)), true)
+	exp := time.Now().Add(time.Hour).Truncate(time.Second)
+	tok := f.mint(t, "RS256", f.kid, f.claims(testAud, "auth0|alice", "jam:admin", exp), true)
 	op, err := auth.VerifyToken(context.Background(), tok)
 	if err != nil {
 		t.Fatalf("VerifyToken: %v", err)
 	}
 	if op.ID != "auth0|alice" {
 		t.Errorf("op.ID = %q, want auth0|alice", op.ID)
+	}
+	// The token's exp bounds what the operator opens with it (COV-264).
+	if !op.Expires.Equal(exp) {
+		t.Errorf("op.Expires = %v, want the token's exp %v", op.Expires, exp)
 	}
 	if _, err := auth.VerifyToken(context.Background(), ""); err == nil {
 		t.Error("empty token should error")

@@ -657,7 +657,7 @@ func (a *PreviewAuth) session(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{
 		Name: PreviewCookie, Value: sid, Path: "/",
 		HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode,
-		MaxAge: int(PreviewSessionTTL / time.Second),
+		MaxAge: int(e.expires.Sub(now) / time.Second),
 	})
 	http.SetCookie(w, &http.Cookie{
 		Name: PreviewLoginCookie, Value: "", Path: "/",
@@ -697,10 +697,12 @@ func (a *PreviewAuth) frame(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "frame login failed", http.StatusInternalServerError)
 		return
 	}
+	now := a.o.Now()
+	expires := sessionExpiry(tk.principal, now, FrameSessionTTL)
 	a.mu.Lock()
 	a.frameSessions[skey] = previewEntry{
 		principal: tk.principal, name: tk.name, host: host, right: tk.right,
-		expires: sessionExpiry(tk.principal, a.o.Now(), FrameSessionTTL),
+		expires: expires,
 	}
 	a.mu.Unlock()
 	a.o.Log.Info("preview frame opened", "host", host, "operator", tk.principal.Operator,
@@ -708,7 +710,7 @@ func (a *PreviewAuth) frame(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{
 		Name: FrameCookie, Value: sid, Path: "/",
 		HttpOnly: true, Secure: true, SameSite: http.SameSiteNoneMode, Partitioned: true,
-		MaxAge: int(FrameSessionTTL / time.Second),
+		MaxAge: int(expires.Sub(now) / time.Second),
 	})
 	frameLandingPage(w)
 }
