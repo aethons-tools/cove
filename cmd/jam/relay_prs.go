@@ -480,7 +480,9 @@ func (w *prWatcher) watch(ctx context.Context, u jam.UnitState, ch jam.Channel, 
 // merged PRs (doneID), so a repeat is a no-op, even after a person moved
 // the unit on. It appends at the seq it read, and reads the unit again when
 // it moved on (up to appendRetries times), so a unit canceled meanwhile
-// stays canceled.
+// stays canceled. When the unit keeps moving, it returns jam.ErrUnitMoved,
+// so watch records neither the merge nor the close and the next read tries
+// again, and keeps from in heldDone for a skip's next read.
 func (w *prWatcher) settleDone(ctx context.Context, unit ident.ID, pr string, merged bool, from ident.ID) error {
 	delete(w.heldDone, unit)
 	for range appendRetries + 1 {
@@ -489,7 +491,11 @@ func (w *prWatcher) settleDone(ctx context.Context, unit ident.ID, pr string, me
 			return err
 		}
 	}
-	return nil
+	if w.heldDone == nil {
+		w.heldDone = map[ident.ID]ident.ID{}
+	}
+	w.heldDone[unit] = from
+	return fmt.Errorf("move %s to done: %w", unit, jam.ErrUnitMoved)
 }
 
 // settleDoneAt is one read and append of settleDone; moved reports that
