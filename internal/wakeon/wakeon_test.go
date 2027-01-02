@@ -91,10 +91,31 @@ func (f *fakeWaker) Wake(a string, rs ...jam.WakeReason) {
 	f.reasons = append(f.reasons, rs)
 }
 
-type fakeReaper struct{ down []string }
+// fakeReaper records teardowns. With reg set, a teardown that lands removes
+// the instance from it, as the supervisor's does; while fail is set, a
+// teardown fails and leaves the instance terminating.
+type fakeReaper struct {
+	down []string
+	reg  *fakeReg
+	fail error
+}
 
 func (f *fakeReaper) Teardown(_ context.Context, a string) error {
 	f.down = append(f.down, a)
+	if f.reg == nil {
+		return f.fail
+	}
+	for i, inst := range f.reg.insts {
+		if inst.ActorID != a {
+			continue
+		}
+		if f.fail != nil {
+			f.reg.insts[i].Phase = jam.PhaseTerminating
+			return f.fail
+		}
+		f.reg.insts = slices.Delete(f.reg.insts, i, i+1)
+		break
+	}
 	return nil
 }
 
@@ -1269,7 +1290,7 @@ func (f *fakeEnder) NotifyEnded(_ context.Context, inst jam.Instance, reason str
 // turnEndEngine builds an engine with the turn-end hooks on, at now=10000s.
 func turnEndEngine(insts []jam.Instance, inbox Inbox, roles fakeRoles) (*Engine, *fakeWaker, *fakeReaper, *fakeIdler, *fakeEnder) {
 	reg := &fakeReg{insts: insts}
-	wake, reap, idler, ender := &fakeWaker{}, &fakeReaper{}, &fakeIdler{}, &fakeEnder{}
+	wake, reap, idler, ender := &fakeWaker{}, &fakeReaper{reg: reg}, &fakeIdler{}, &fakeEnder{}
 	if inbox == nil {
 		inbox = &fakeInbox{}
 	}
@@ -1287,6 +1308,43 @@ func TestTick_EndRequestedWaitingTornDownAndNotified(t *testing.T) {
 	e.tick(context.Background())
 	if len(reap.down) != 1 || len(ender.ended) != 1 || ender.ended[0] != "a1:wrapped up" || len(wake.woke) != 0 {
 		t.Fatalf("teardown=%v ended=%v woke=%v", reap.down, ender.ended, wake.woke)
+	}
+}
+
+func TestTick_EndRequestedTornDownOnceNotifiedWhenGone(t *testing.T) {
+	e, _, reap, _, ender := turnEndEngine([]jam.Instance{{ActorID: "a1", Phase: jam.PhaseLive, Activity: jam.ActivityWaiting,
+		SessionKind: jam.SessionKindPersonal, Owner: "alice", WaitingSince: time.Unix(9990, 0),
+		EndRequested: &jam.EndRequest{Reason: "wrapped up"}}}, nil, nil)
+	reap.fail = errors.New("manager unreachable")
+	for range 3 {
+		e.tick(context.Background())
+	}
+	if len(reap.down) != 1 || len(ender.ended) != 0 {
+		t.Fatalf("stuck teardown: teardowns=%v ended=%v; want one teardown from wake-on and no notice", reap.down, ender.ended)
+	}
+	// The supervisor's reconcile loop finishes the teardown.
+	reap.reg.insts = nil
+	e.tick(context.Background())
+	e.tick(context.Background())
+	if len(reap.down) != 1 || len(ender.ended) != 1 || ender.ended[0] != "a1:wrapped up" {
+		t.Fatalf("after teardown: teardowns=%v ended=%v; want one notice", reap.down, ender.ended)
+	}
+}
+
+func TestTick_EndRequestedTerminatingLeftToSupervisor(t *testing.T) {
+	// A session found already terminating (its teardown begun before a Jam
+	// restart, or by the supervisor) is not torn down here, and is announced
+	// once it is gone.
+	e, _, reap, _, ender := turnEndEngine([]jam.Instance{{ActorID: "a1", Phase: jam.PhaseTerminating, Activity: jam.ActivityWaiting,
+		Owner: "alice", EndRequested: &jam.EndRequest{Reason: "done"}}}, nil, nil)
+	e.tick(context.Background())
+	if len(reap.down) != 0 || len(ender.ended) != 0 {
+		t.Fatalf("teardowns=%v ended=%v; want neither while terminating", reap.down, ender.ended)
+	}
+	reap.reg.insts = nil
+	e.tick(context.Background())
+	if len(ender.ended) != 1 {
+		t.Fatalf("ended=%v; want one notice once gone", ender.ended)
 	}
 }
 
@@ -1760,8 +1818,8 @@ func (f *flakyReaper) Teardown(context.Context, string) error {
 	return errors.New("launcher down")
 }
 
-// A teardown that keeps failing must not re-post "blocked" every tick: the
-// block is recorded as the session's report, so it happens once.
+// A teardown that fails is not retried here (the supervisor's reconcile loop
+// retries it), and "blocked" is not re-posted every tick.
 func TestTick_BlockOnceAcrossFailedTeardowns(t *testing.T) {
 	reg := &fakeReg{insts: []jam.Instance{{ActorID: "a1", Unit: "AET-1", Phase: jam.PhaseLive, Activity: jam.ActivityWaiting,
 		WaitingSince: time.Unix(9990, 0), EndRequested: &jam.EndRequest{Reason: "done"}}}}
@@ -1773,8 +1831,8 @@ func TestTick_BlockOnceAcrossFailedTeardowns(t *testing.T) {
 	e.now = func() time.Time { return time.Unix(10000, 0) }
 	e.tick(context.Background())
 	e.tick(context.Background())
-	if reap.tries != 2 || tk.calls != 1 {
-		t.Fatalf("teardown tries=%d block calls=%d; want 2 tries, 1 block", reap.tries, tk.calls)
+	if reap.tries != 1 || tk.calls != 1 {
+		t.Fatalf("teardown tries=%d block calls=%d; want 1 try, 1 block", reap.tries, tk.calls)
 	}
 }
 
