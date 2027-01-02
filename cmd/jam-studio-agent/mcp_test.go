@@ -580,6 +580,42 @@ func TestMCPAlarmSetForwards(t *testing.T) {
 	}
 }
 
+// TestMCPAlarmSetSurfacesJamReason: a refused alarm_set says why (Jam's 400
+// body), and falls back to the generic status for an empty body or a 5xx.
+func TestMCPAlarmSetSurfacesJamReason(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+		want   string
+	}{
+		{"400 with reason", http.StatusBadRequest, "on: unknown signal source \"githib\"\n", `Jam messages: on: unknown signal source "githib"`},
+		{"400 empty", http.StatusBadRequest, "", "Jam messages: unexpected status 400"},
+		{"500 with body", http.StatusInternalServerError, "boom\n", "Jam messages: unexpected status 500"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tc.body == "" {
+					w.WriteHeader(tc.status)
+					return
+				}
+				http.Error(w, strings.TrimSuffix(tc.body, "\n"), tc.status)
+			}))
+			defer srv.Close()
+			c, err := newMessagingClient(func(k string) string {
+				return map[string]string{"JAM_RUNTIME_ADDR": srv.URL, "JAM_IDENTITY_TOKEN": "secret-tok"}[k]
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = c.setAlarm(context.Background(), "pr-watch", "*/30 * * * *", "check", "", []string{"githib:o/r#7"})
+			if err == nil || err.Error() != tc.want || strings.Contains(err.Error(), "secret-tok") {
+				t.Fatalf("err = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
 func TestMCPAlarmClearForwards(t *testing.T) {
 	var m, p, b string
 	c := turnEndClient(t, &m, &p, &b)
