@@ -1552,6 +1552,20 @@ export interface HealthRow {
   detail: string;
   age: string;
   lasted: string;
+  /**
+   * Silence is the Alertmanager silence covering an open condition; nil
+   * when none (or Alertmanager can't be read).
+   */
+  silence?: HealthSilence;
+}
+/**
+ * HealthSilence is an active Alertmanager silence of a condition's alerts.
+ */
+export interface HealthSilence {
+  by: string; // its createdBy
+  until: string; // when it ends: "Jan 2 15:04"
+  left: string; // how long until then
+  comment: string;
 }
 /**
  * Health is the Health tab: open conditions and the last 7 days' resolved.
@@ -1560,6 +1574,22 @@ export interface Health {
   open: HealthRow[];
   resolved: HealthRow[];
   silences: string; // Alertmanager's silences page; "" = not configured
+  /**
+   * CanSilence: Alertmanager answered, so the tab offers to silence.
+   */
+  canSilence: boolean;
+  /**
+   * SilenceNote says why it can't: Alertmanager not configured, or unreachable.
+   */
+  silenceNote: string;
+}
+/**
+ * SilenceRequest silences an open condition's alerts in Alertmanager for
+ * Hours (4 or 24), as the operator. It answers the Health tab.
+ */
+export interface SilenceRequest {
+  key: string;
+  hours: number /* int */;
 }
 /**
  * ChannelLog is the channel log (or the frozen legacy log), newest first,

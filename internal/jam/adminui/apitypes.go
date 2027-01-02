@@ -1405,6 +1405,17 @@ type HealthRow struct {
 	Detail   string `json:"detail"`
 	Age      string `json:"age"`
 	Lasted   string `json:"lasted"`
+	// Silence is the Alertmanager silence covering an open condition; nil
+	// when none (or Alertmanager can't be read).
+	Silence *HealthSilence `json:"silence"`
+}
+
+// HealthSilence is an active Alertmanager silence of a condition's alerts.
+type HealthSilence struct {
+	By      string `json:"by"`    // its createdBy
+	Until   string `json:"until"` // when it ends: "Jan 2 15:04"
+	Left    string `json:"left"`  // how long until then
+	Comment string `json:"comment"`
 }
 
 // Health is the Health tab: open conditions and the last 7 days' resolved.
@@ -1412,6 +1423,17 @@ type Health struct {
 	Open     []HealthRow `json:"open"`
 	Resolved []HealthRow `json:"resolved"`
 	Silences string      `json:"silences"` // Alertmanager's silences page; "" = not configured
+	// CanSilence: Alertmanager answered, so the tab offers to silence.
+	CanSilence bool `json:"canSilence"`
+	// SilenceNote says why it can't: Alertmanager not configured, or unreachable.
+	SilenceNote string `json:"silenceNote"`
+}
+
+// SilenceRequest silences an open condition's alerts in Alertmanager for
+// Hours (4 or 24), as the operator. It answers the Health tab.
+type SilenceRequest struct {
+	Key   string `json:"key"`
+	Hours int    `json:"hours"`
 }
 
 // ChannelLog is the channel log (or the frozen legacy log), newest first,
