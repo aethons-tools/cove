@@ -11,11 +11,14 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/aethons-tools/cove/internal/jam/condition"
 )
 
 // A 400 from the token endpoint must surface the OAuth error code +
-// description (neither is a secret) so the failure is diagnosable, and the
-// stored token must be left unchanged.
+// description (neither is a secret) in the log so the failure is diagnosable,
+// the pool condition's Detail must keep only the status and code (not the
+// upstream free-text description), and the stored token must be left unchanged.
 func TestRefreshDueSurfacesOAuthErrorCode(t *testing.T) {
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -36,12 +39,23 @@ func TestRefreshDueSurfacesOAuthErrorCode(t *testing.T) {
 	}
 	var buf bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&buf, nil))
+	conds := condition.New(condition.Options{})
 	r := NewRefresher(st, RefresherOptions{
 		HTTPClient: ts.Client(), TokenURL: ts.URL,
 		Now: func() time.Time { return now }, Margin: 15 * time.Minute, Log: log,
+		Conditions: conds,
 	})
-	if err := r.RefreshDue(context.Background()); err != nil {
-		t.Fatalf("RefreshDue: %v", err)
+	for range PoolFailThreshold {
+		if err := r.RefreshDue(context.Background()); err != nil {
+			t.Fatalf("RefreshDue: %v", err)
+		}
+	}
+	c, ok := conds.Get(condition.Key("pool.account.refresh", "pool-a"))
+	if !ok {
+		t.Fatal("no pool.account.refresh condition raised")
+	}
+	if c.Detail != "token endpoint 400: invalid_grant" {
+		t.Fatalf("Detail = %q, want only the status and OAuth error code", c.Detail)
 	}
 	logged := buf.String()
 	if !strings.Contains(logged, "invalid_grant") || !strings.Contains(logged, "expired or revoked") {

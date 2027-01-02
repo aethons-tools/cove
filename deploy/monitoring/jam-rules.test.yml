@@ -1,0 +1,31 @@
+# promtool test rules deploy/monitoring/jam-rules.test.yml
+rule_files: [jam-rules.yml]
+evaluation_interval: 30s
+tests:
+  - interval: 30s
+    input_series:
+      - series: 'jam_attention_condition{job="jam",instance="j:443",key="pool.account.refresh:a",kind="pool.account.refresh",severity="warning",summary="pool a old",fix="re-seed"}'
+        values: '1 1 stale'
+      - series: 'jam_attention_condition{job="jam",instance="j:443",key="pool.account.refresh:a",kind="pool.account.refresh",severity="warning",summary="pool a new",fix="re-seed"}'
+        values: '_ _ 1 1 stale'
+      - series: 'up{job="jam",instance="j:443"}'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: JamAttention
+        exp_alerts:
+          - exp_labels: {job: jam, instance: "j:443", key: "pool.account.refresh:a", kind: pool.account.refresh, severity: warning}
+            exp_annotations: {summary: "pool a new", fix: "re-seed"}
+      - eval_time: 5m
+        alertname: JamAttention
+        exp_alerts:
+          - exp_labels: {job: jam, instance: "j:443", key: "pool.account.refresh:a", kind: pool.account.refresh, severity: warning}
+            exp_annotations: {summary: "pool a new", fix: "re-seed"}
+      - eval_time: 8m
+        alertname: JamAttention
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: JamDown
+        exp_alerts:
+          - exp_labels: {job: jam, instance: "j:443", key: jam.down, severity: critical}
+            exp_annotations: {summary: "Jam at j:443 has failed every scrape for 2m", fix: "check that jam serve is running, its broker listener is reachable from this host, and the scrape token and CA in deploy/monitoring/.local/ are current (the last scrape error is on http://127.0.0.1:9090/targets)"}

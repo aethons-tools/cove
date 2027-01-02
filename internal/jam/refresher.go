@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -100,7 +101,7 @@ func (r *Refresher) RefreshDue(ctx context.Context) error {
 			t.Fail(condition.Condition{
 				Key: key, Severity: sev,
 				Summary: "pool account " + a.Name + " cannot refresh its token",
-				Detail:  err.Error(), // OAuth error code + description only (see refreshOne)
+				Detail:  refreshDetail(err),
 				Fix:     "re-seed it: jam pool add --name " + a.Name + " --from-file <credentials.json>",
 			}, PoolFailThreshold)
 			continue
@@ -175,10 +176,7 @@ func (r *Refresher) refreshOne(ctx context.Context, a PoolAccount) error {
 		}
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
 		_ = json.Unmarshal(body, &oe)
-		if oe.Error != "" {
-			return fmt.Errorf("token endpoint %d: %s: %s", resp.StatusCode, oe.Error, oe.Description)
-		}
-		return fmt.Errorf("token endpoint status %d", resp.StatusCode)
+		return &tokenEndpointError{Status: resp.StatusCode, Code: oe.Error, Description: oe.Description}
 	}
 	var body struct {
 		AccessToken  string `json:"access_token"`
@@ -215,4 +213,35 @@ func (r *Refresher) Run(ctx context.Context, interval time.Duration) {
 		case <-t.C:
 		}
 	}
+}
+
+// tokenEndpointError is a non-200 answer from the token endpoint: its HTTP
+// status and, when the body is an OAuth error response, its `error` code and
+// `error_description`.
+type tokenEndpointError struct {
+	Status            int
+	Code, Description string
+}
+
+// Error carries the description too, for the log.
+func (e *tokenEndpointError) Error() string {
+	if e.Code == "" {
+		return fmt.Sprintf("token endpoint status %d", e.Status)
+	}
+	return fmt.Sprintf("token endpoint %d: %s: %s", e.Status, e.Code, e.Description)
+}
+
+// refreshDetail is a refresh failure's condition Detail. A token endpoint
+// error keeps only its HTTP status and OAuth `error` code: the upstream
+// `error_description` is free text we don't control, so it stays in the log
+// and out of the condition, which the admin API serves.
+func refreshDetail(err error) string {
+	var te *tokenEndpointError
+	if !errors.As(err, &te) {
+		return err.Error()
+	}
+	if te.Code == "" {
+		return fmt.Sprintf("token endpoint status %d", te.Status)
+	}
+	return fmt.Sprintf("token endpoint %d: %s", te.Status, te.Code)
 }
