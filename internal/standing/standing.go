@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -308,16 +309,33 @@ func (r *Reconciler) sweep(ctx context.Context, declaredIDs map[string]bool) {
 			live[a.ID] = true
 		}
 	}
+	var failed []string
 	for _, id := range owners {
 		if declaredIDs[id] || live[id] {
 			continue
 		}
 		if err := r.sup.PurgeState(ctx, id); err != nil {
 			r.log.Info("standing: undeclared session's state not purged yet; retrying next pass", "id", id, "err", err.Error())
+			failed = append(failed, id)
 			continue
 		}
 		r.sup.ForgetRecord(id)
 		r.log.Info("standing: undeclared session's state purged", "id", id)
+	}
+	if len(failed) == 0 {
+		return
+	}
+	// A purge that errors only because an unrelated manager is down has
+	// still purged the state where it is, and the next pass no longer lists
+	// the id: forget its record once no available manager lists it.
+	left, err := r.sup.StateOwners(ctx)
+	if err != nil {
+		return
+	}
+	for _, id := range failed {
+		if !slices.Contains(left, id) {
+			r.sup.ForgetRecord(id)
+		}
 	}
 }
 
