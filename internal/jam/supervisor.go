@@ -258,6 +258,9 @@ type TunnelCloser interface {
 	CloseIfUnused(actorID string) bool
 	// Reopen lets the studio take tunnels again (raise, resume).
 	Reopen(actorID string)
+	// Live reports how many tunnels the studio has in use (an upgrade waits
+	// for them to close).
+	Live(actorID string) int
 }
 
 // ErrStudioInUse: Idle refused to pause a studio with a tunnel in use (an

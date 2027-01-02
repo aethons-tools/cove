@@ -196,6 +196,40 @@ func TestUpgradeBusyWaitsThenCompletes(t *testing.T) {
 	}
 }
 
+// A waiting standing session with an open SSH or preview connection is busy:
+// the upgrade waits until the connections close (COV-262).
+func TestUpgradeWaitsForOpenConnections(t *testing.T) {
+	sup, store, fl, _, id := staleKit(t)
+	ctx := context.Background()
+	rc := &recCloser{live: map[string]int{id: 2}}
+	sup.SetTunnelCloser(rc)
+	setActivity(t, store, id, PhaseLive, ActivityWaiting)
+	_ = sup.QueueUpgrade(id, false)
+	sup.AdvanceUpgrades(ctx)
+	sup.AdvanceUpgrades(ctx)
+	if st := sup.UpgradeState(id); st != UpgradeWaitingIdle+": 2 open connection(s)" || len(fl.tornDown) != 0 {
+		t.Fatalf("connected: state=%q torn=%v", st, fl.tornDown)
+	}
+	rc.live[id] = 0
+	sup.AdvanceUpgrades(ctx)
+	if !slices.Equal(fl.tornDown, []string{id}) || sup.UpgradeState(id) != "" {
+		t.Fatalf("once closed: torn=%v state=%q", fl.tornDown, sup.UpgradeState(id))
+	}
+}
+
+// --force upgrades a standing session with open connections all the same.
+func TestUpgradeForceProceedsWithOpenConnections(t *testing.T) {
+	sup, store, fl, _, id := staleKit(t)
+	sup.SetTunnelCloser(&recCloser{live: map[string]int{id: 1}})
+	setActivity(t, store, id, PhaseLive, ActivityWaiting)
+	_ = sup.QueueUpgrade(id, true)
+	sup.AdvanceUpgrades(context.Background())
+	sup.AdvanceUpgrades(context.Background())
+	if !slices.Equal(fl.tornDown, []string{id}) {
+		t.Fatalf("forced: torn=%v state=%q", fl.tornDown, sup.UpgradeState(id))
+	}
+}
+
 // A forced upgrade proceeds while the session is busy, and a re-queue keeps
 // the one upgrade, OR-ing force.
 func TestUpgradeForceProceedsWhileBusy(t *testing.T) {

@@ -8,10 +8,12 @@ import (
 )
 
 // recCloser records the supervisor's tunnel calls ("close:", "unused:",
-// "reopen:" + id); inUse names studios with tunnels in use.
+// "reopen:" + id); inUse names studios with tunnels in use, live counts
+// them for Live.
 type recCloser struct {
 	ops   []string
 	inUse map[string]bool
+	live  map[string]int
 }
 
 func (r *recCloser) CloseAll(id string) { r.ops = append(r.ops, "close:"+id) }
@@ -19,7 +21,8 @@ func (r *recCloser) CloseIfUnused(id string) bool {
 	r.ops = append(r.ops, "unused:"+id)
 	return !r.inUse[id]
 }
-func (r *recCloser) Reopen(id string) { r.ops = append(r.ops, "reopen:"+id) }
+func (r *recCloser) Reopen(id string)   { r.ops = append(r.ops, "reopen:"+id) }
+func (r *recCloser) Live(id string) int { return r.live[id] }
 
 func raiseAll(t *testing.T, sup *Supervisor, ids ...string) {
 	t.Helper()
