@@ -39,13 +39,13 @@ type amMatcher struct {
 	Name    string `json:"name"`
 	Value   string `json:"value"`
 	IsRegex bool   `json:"isRegex"`
-	IsEqual bool   `json:"isEqual"`
+	IsEqual *bool  `json:"isEqual,omitempty"` // nil: true (Alertmanager before 0.22 omits it)
 }
 
 // matchesKey reports whether m selects alerts whose key label is key. A
 // negative matcher never does: it silences every key but one.
 func (m amMatcher) matchesKey(key string) bool {
-	if m.Name != "key" || !m.IsEqual {
+	if m.Name != "key" || (m.IsEqual != nil && !*m.IsEqual) {
 		return false
 	}
 	if !m.IsRegex {
@@ -114,7 +114,7 @@ func (am alertmanager) silences(ctx context.Context) ([]amSilence, error) {
 func (am alertmanager) silence(ctx context.Context, key, by string, d time.Duration) error {
 	now := time.Now()
 	body := map[string]any{
-		"matchers":  []amMatcher{{Name: "key", Value: key, IsEqual: true}},
+		"matchers":  []amMatcher{{Name: "key", Value: key, IsEqual: new(true)}},
 		"startsAt":  now.UTC().Format(time.RFC3339),
 		"endsAt":    now.Add(d).UTC().Format(time.RFC3339),
 		"createdBy": by,

@@ -174,7 +174,7 @@ func apiDash(api *http.ServeMux, src frameSource, msgs SquawkReader, da dashAPI,
 		}
 		if err := (alertmanager{da.amURL}).silence(r.Context(), f.Key, by, time.Duration(f.Hours)*time.Hour); err != nil {
 			log.Warn("ui silence failed", "operator", by, "key", f.Key, "err", err)
-			writeAPIError(w, http.StatusBadGateway, "bad_gateway", "silencing in Alertmanager: "+err.Error())
+			writeAPIError(w, http.StatusBadGateway, "bad_gateway", "Alertmanager didn't take the silence; Jam's log has why")
 			return
 		}
 		log.Info("ui condition silenced", "operator", by, "key", f.Key, "hours", f.Hours)
