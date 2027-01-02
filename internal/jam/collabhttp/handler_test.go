@@ -32,9 +32,14 @@ import (
 	"github.com/aethons-tools/cove/internal/jam/sshca"
 )
 
-// testHeader carries the test caller: a user name, "op:<id>" for an operator,
-// or "!invalid" / "!unbound" for the principal's error cases.
+// testHeader carries the test caller: a user name, "op:<id>" for an operator
+// ("op:temp"'s token expires at tempOpExpiry, the others' never), or
+// "!invalid" / "!unbound" for the principal's error cases.
 const testHeader = "X-Test-Caller"
+
+// tempOpExpiry is when operator temp's token expires: an hour after testDeps'
+// clock.
+var tempOpExpiry = time.Unix(1_000_000, 0).Add(time.Hour)
 
 type fakeTunnels struct {
 	conn net.Conn
@@ -99,6 +104,8 @@ func testDeps(t *testing.T) (collabhttp.Deps, *jam.MemStore) {
 				return collab.Principal{}, "", collabhttp.ErrInvalidToken
 			case who == "!unbound":
 				return collab.Principal{}, "", collabhttp.ErrUnbound
+			case who == "op:temp":
+				return collab.Principal{Operator: "temp", Expires: tempOpExpiry}, who, nil
 			case strings.HasPrefix(who, "op:"):
 				return collab.Principal{Operator: strings.TrimPrefix(who, "op:")}, who, nil
 			}

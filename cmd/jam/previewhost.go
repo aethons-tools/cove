@@ -144,9 +144,9 @@ func newPreviewAuth(domain, port string, uiOrigins []string, frames *collabhttp.
 		Domain: domain,
 		Port:   port,
 		Login:  http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { loginRoutes.ServeHTTP(w, r) }),
-		Operator: func(ctx context.Context, tok string) (string, bool) {
+		Operator: func(ctx context.Context, tok string) (string, time.Time, bool) {
 			op, err := oidcAuth.VerifyToken(ctx, tok)
-			return op.ID, err == nil
+			return op.ID, op.Expires, err == nil
 		},
 		Participant: func(ctx context.Context, tok string) (ident.ID, string, bool) {
 			iss, sub, err := browserID(ctx, tok)

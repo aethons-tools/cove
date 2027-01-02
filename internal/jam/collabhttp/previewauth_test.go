@@ -40,6 +40,11 @@ func (c *testClock) Add(d time.Duration) {
 	c.t = c.t.Add(d)
 	c.mu.Unlock()
 }
+func (c *testClock) Set(t time.Time) {
+	c.mu.Lock()
+	c.t = t
+	c.mu.Unlock()
+}
 
 type previewFixture struct {
 	*PreviewAuth
@@ -90,8 +95,12 @@ func (f *previewFixture) bound(t *testing.T, returnTo string) string {
 
 const aliceID = ident.ID("usr_alice")
 
+// opTokenExpiry is when newTestPreviewAuth's "op-token" expires: 2h after
+// its clock starts.
+var opTokenExpiry = time.Date(2026, 10, 20, 14, 0, 0, 0, time.UTC)
+
 // newTestPreviewAuth builds a PreviewAuth over testDomain whose Operator
-// accepts access token "op-token" as op1 and whose Participant maps ID token
+// accepts access token "op-token" as op1 (expiring at opTokenExpiry) and whose Participant maps ID token
 // "id-alice" to alice; every other token is refused.
 func newTestPreviewAuth(t *testing.T) *previewFixture {
 	t.Helper()
@@ -105,8 +114,8 @@ func newTestPreviewAuth(t *testing.T) *previewFixture {
 		Domain: testDomain,
 		Port:   "8443",
 		Login:  login,
-		Operator: func(_ context.Context, tok string) (string, bool) {
-			return "op1", tok == "op-token"
+		Operator: func(_ context.Context, tok string) (string, time.Time, bool) {
+			return "op1", opTokenExpiry, tok == "op-token"
 		},
 		Participant: func(_ context.Context, tok string) (ident.ID, string, bool) {
 			if tok == "id-alice" {
@@ -343,7 +352,7 @@ func TestCompleteOperatorAndUnbound(t *testing.T) {
 	if w.Code != http.StatusFound {
 		t.Fatalf("trade = %d", w.Code)
 	}
-	if p, _, err := principalOn(a.PreviewAuth, hostA, w.Result().Cookies()[0]); err != nil || p != (collab.Principal{Operator: "op1"}) {
+	if p, _, err := principalOn(a.PreviewAuth, hostA, w.Result().Cookies()[0]); err != nil || p != (collab.Principal{Operator: "op1", Expires: opTokenExpiry}) {
 		t.Fatalf("operator Principal = %+v %v", p, err)
 	}
 	rec := httptest.NewRecorder()
@@ -356,6 +365,47 @@ func TestCompleteOperatorAndUnbound(t *testing.T) {
 	a.Complete(rec, httptest.NewRequest("GET", "https://"+loginHost+"/__jam/auth/callback", nil), "id-alice", "", "/__jam/")
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("Complete with bad return_to = %d", rec.Code)
+	}
+}
+
+// An operator's preview session ends when its token expires, not
+// PreviewSessionTTL later; a participant's runs the full TTL.
+func TestOperatorSessionEndsAtTokenExpiry(t *testing.T) {
+	a := newTestPreviewAuth(t)
+	w := a.trade(hostA, a.bounce(t, "", "op-token", "https://"+hostA+"/", hostA), "/")
+	if w.Code != http.StatusFound {
+		t.Fatalf("trade = %d", w.Code)
+	}
+	op := w.Result().Cookies()[0]
+	alice := a.session(t)
+	a.clock.Set(opTokenExpiry.Add(-time.Second))
+	if p, _, err := principalOn(a.PreviewAuth, hostA, op); err != nil || p.Operator != "op1" {
+		t.Fatalf("before expiry: %+v %v", p, err)
+	}
+	a.clock.Set(opTokenExpiry)
+	if _, _, err := principalOn(a.PreviewAuth, hostA, op); !errors.Is(err, ErrNoCredentials) {
+		t.Fatalf("after expiry: %v, want ErrNoCredentials", err)
+	}
+	if p, _, err := principalOn(a.PreviewAuth, hostA, alice); err != nil || p.UserID != aliceID {
+		t.Fatalf("participant after the operator's expiry: %+v %v", p, err)
+	}
+}
+
+func TestSessionExpiry(t *testing.T) {
+	now := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
+	soon := now.Add(time.Hour)
+	for _, c := range []struct {
+		p    collab.Principal
+		want time.Time
+	}{
+		{collab.Principal{Operator: "op1", Expires: soon}, soon},
+		{collab.Principal{Operator: "op1", Expires: now.Add(9 * time.Hour)}, now.Add(8 * time.Hour)},
+		{collab.Principal{Operator: "op1"}, now.Add(8 * time.Hour)},
+		{collab.Principal{UserID: aliceID, Expires: soon}, now.Add(8 * time.Hour)},
+	} {
+		if got := sessionExpiry(c.p, now, 8*time.Hour); !got.Equal(c.want) {
+			t.Errorf("%+v: %v, want %v", c.p, got, c.want)
+		}
 	}
 }
 

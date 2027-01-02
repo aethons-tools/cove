@@ -568,7 +568,7 @@ func (p *previewProxy) dial(ctx context.Context, _, addr string) (net.Conn, erro
 	pc := &previewConn{Conn: conn}
 	pc.remove = p.h.d.Live.add(&liveEntry{
 		LiveConn: collabwire.LiveConn{Session: t.actorID, User: t.user, Name: t.name, Since: p.h.d.Now()},
-		userID:   t.p.UserID, operator: t.p.Operator != "",
+		userID:   t.p.UserID, operator: t.p.Operator != "", expires: t.p.Expires,
 		right: t.right, port: t.port, viaPreview: true,
 		close: func() { _ = pc.Close() },
 	})

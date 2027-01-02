@@ -30,8 +30,11 @@ type liveEntry struct {
 	collabwire.LiveConn
 	userID   ident.ID // the roster user whose access the connection rides on; "" for an operator
 	operator bool
-	right    collab.Right // the right it rides on: collab.SSH or collab.Preview
-	port     int          // the studio port it reaches (SSHPort, or the preview's port)
+	// expires: when an operator's credential lapses (collab.Principal.Expires);
+	// zero when it never does.
+	expires time.Time
+	right   collab.Right // the right it rides on: collab.SSH or collab.Preview
+	port    int          // the studio port it reaches (SSHPort, or the preview's port)
 	// viaPreview: a preview proxy connection (right is collab.SSH for the
 	// ide preview), not an SSH tunnel.
 	viaPreview bool
@@ -77,6 +80,11 @@ func (l *Live) List(session string) []collabwire.LiveConn {
 // users returns the open non-operator connections matching keep (an
 // operator's access never rides on a rule that can be revoked).
 func (l *Live) users(keep func(*liveEntry) bool) []*liveEntry {
+	return l.entries(func(e *liveEntry) bool { return !e.operator && keep(e) })
+}
+
+// entries returns the open connections matching keep.
+func (l *Live) entries(keep func(*liveEntry) bool) []*liveEntry {
 	if l == nil {
 		return nil
 	}
@@ -84,7 +92,7 @@ func (l *Live) users(keep func(*liveEntry) bool) []*liveEntry {
 	defer l.mu.Unlock()
 	var out []*liveEntry
 	for e := range l.conns {
-		if !e.operator && keep(e) {
+		if keep(e) {
 			out = append(out, e)
 		}
 	}
@@ -136,18 +144,26 @@ func (l *Live) CloseUnexposed(session string, exposed []int32) int {
 // Sweep re-checks every open non-operator connection with collab.Decide for
 // the right it rides on and closes those no longer allowed — the user was
 // removed, the role's policy or the user's membership changed, the grant
-// expired or went, or the studio left the registry — logging "ssh tunnel
+// expired or went, or the studio left the registry — and closes every
+// operator connection whose credential has expired, logging "ssh tunnel
 // revoked" or "preview connection revoked" for each. It returns how many it
 // closed.
 func (l *Live) Sweep(store jam.Store, now time.Time, log *slog.Logger) int {
 	n := 0
-	for _, e := range l.users(func(*liveEntry) bool { return true }) {
-		inst, ok := store.GetInstance(e.Session)
-		reason := "studio gone"
-		if ok {
-			if _, allowed := collab.Decide(store, now, collab.Principal{UserID: e.userID}, inst, e.right); allowed {
+	for _, e := range l.entries(func(*liveEntry) bool { return true }) {
+		var reason string
+		if e.operator {
+			// An operator's access rides on its token alone: no rule to
+			// re-check, and no identity-provider call.
+			if e.expires.IsZero() || now.Before(e.expires) {
 				continue
 			}
+			reason = "token expired"
+		} else if inst, ok := store.GetInstance(e.Session); !ok {
+			reason = "studio gone"
+		} else if _, allowed := collab.Decide(store, now, collab.Principal{UserID: e.userID}, inst, e.right); allowed {
+			continue
+		} else {
 			reason = revokeReason(store, now, e)
 		}
 		msg := "ssh tunnel revoked"

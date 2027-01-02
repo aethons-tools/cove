@@ -42,8 +42,9 @@ func ParticipantBearer(verify func(ctx context.Context, raw string) (issuer, sub
 // (the architecture book's app-tokens.md): the caller is the token's user, with the
 // operator standing recorded at consent. A missing or non-Bearer
 // Authorization header is ErrNoCredentials; an unknown or expired token, or
-// one whose user was removed, is ErrInvalidToken. These requests are not
-// tracked for revocation: an open tunnel runs on, new requests fail.
+// one whose user was removed, is ErrInvalidToken. The principal's Expires is
+// the token's expiry as of this request: an operator-standing tunnel it opens
+// is closed then (Live.Sweep), even if later use extends the token.
 func AppTokenBearer(store jam.Store, now func() time.Time, log *slog.Logger) func(*http.Request) (collab.Principal, string, error) {
 	return func(r *http.Request) (collab.Principal, string, error) {
 		raw, ok := bearerToken(r)
@@ -54,7 +55,7 @@ func AppTokenBearer(store jam.Store, now func() time.Time, log *slog.Logger) fun
 		if err != nil {
 			return collab.Principal{}, "", ErrInvalidToken
 		}
-		return collab.Principal{UserID: u.ID, Operator: t.OperatorID}, u.Name, nil
+		return collab.Principal{UserID: u.ID, Operator: t.OperatorID, Expires: t.ExpiresAt}, u.Name, nil
 	}
 }
 

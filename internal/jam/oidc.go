@@ -76,7 +76,7 @@ func (a *OIDCAuthenticator) VerifyToken(ctx context.Context, raw string) (Operat
 	if a.requireScope != "" && !hasScope(a.requireScope, claims.Scope, claims.Permissions) {
 		return Operator{}, fmt.Errorf("operator lacks required scope %q", a.requireScope)
 	}
-	return Operator{ID: tok.Subject}, nil
+	return Operator{ID: tok.Subject, Expires: tok.Expiry}, nil
 }
 
 // hasScope reports whether want is in the space-delimited scope string or the

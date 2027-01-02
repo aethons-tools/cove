@@ -3393,11 +3393,12 @@ func participantStudiosBearer(appTok, idTok func(*http.Request) (collab.Principa
 // there is one, for audit and notice names.
 func operatorPrincipal(st jam.Store) func(*http.Request) (collab.Principal, string, error) {
 	return func(r *http.Request) (collab.Principal, string, error) {
-		op := jam.OperatorID(r)
+		o := jam.OperatorFrom(r)
+		op := o.ID
 		if op == "" {
 			return collab.Principal{}, "", collabhttp.ErrNoCredentials
 		}
-		p, name := collab.Principal{Operator: op}, op
+		p, name := collab.Principal{Operator: op, Expires: o.Expires}, op
 		if u, ok := st.UserByLogin(op); ok {
 			p.UserID, name = u.ID, u.Name
 		}
