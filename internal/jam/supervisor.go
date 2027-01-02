@@ -2155,12 +2155,14 @@ func (s *Supervisor) Resume(ctx context.Context, actorID string) error {
 
 // ResumeForCollab is Resume for a collaboration wake (SSH, preview, cert):
 // it leaves WaitingSince alone, so opening the studio does not restart its
-// wait timers.
+// wait timers, and records CollabResumedAt, from which wake-on gives the
+// studio its warm window before pausing it again.
 func (s *Supervisor) ResumeForCollab(ctx context.Context, actorID string) error {
 	return s.resume(ctx, actorID, false)
 }
 
-// resume is Resume, resetting WaitingSince to now only when resetWait.
+// resume is Resume, resetting WaitingSince to now when resetWait and
+// recording CollabResumedAt otherwise.
 func (s *Supervisor) resume(ctx context.Context, actorID string, resetWait bool) error {
 	inst, ok := s.store.GetInstance(actorID)
 	if !ok || inst.Phase == PhaseGone {
@@ -2192,6 +2194,8 @@ func (s *Supervisor) resume(ctx context.Context, actorID string, resetWait bool)
 		i.Phase = PhaseLive
 		if resetWait {
 			i.WaitingSince = now
+		} else {
+			i.CollabResumedAt = now
 		}
 	}); !ok {
 		return fmt.Errorf("resume: record %q failed", actorID)

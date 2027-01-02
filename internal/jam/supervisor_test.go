@@ -1220,6 +1220,9 @@ func TestResumeForCollabKeepsWaitingSince(t *testing.T) {
 	if !got.WaitingSince.Equal(since) {
 		t.Fatalf("WaitingSince = %v, want it kept at %v", got.WaitingSince, since)
 	}
+	if !got.CollabResumedAt.Equal(*clk) {
+		t.Fatalf("CollabResumedAt = %v, want %v", got.CollabResumedAt, *clk)
+	}
 }
 
 func TestSetEscalationPersists(t *testing.T) {

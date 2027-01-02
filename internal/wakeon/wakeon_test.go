@@ -410,6 +410,35 @@ func TestTick_LiveWaiting_PastWarmTimeout_NoReply_Idles(t *testing.T) {
 	}
 }
 
+// A collaboration wake keeps an old WaitingSince; its warm window runs from
+// CollabResumedAt, so the studio is not paused again until WarmTimeout after it.
+func TestTick_LiveWaiting_CollabResumed_IdlesOnlyPastWarmTimeout(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		since    time.Duration // now - CollabResumedAt
+		wantIdle bool
+	}{
+		{"within warm timeout", 30 * time.Second, false},
+		{"past warm timeout", 2 * time.Minute, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			now := time.Unix(0, 0).Add(time.Hour)
+			reg := &fakeReg{insts: []jam.Instance{
+				{ActorID: "a1", Phase: jam.PhaseLive, Activity: jam.ActivityWaiting, Unit: "AET-1", WaitingSince: time.Unix(0, 0), CollabResumedAt: now.Add(-tc.since)},
+			}}
+			idler := &fakeIdler{}
+			e := New(reg, &fakeWaker{}, &fakeReaper{}, idler, &fakeInbox{byActor: map[string][]intercom.Squawk{}}, Config{MaxWait: 2 * time.Hour, WarmTimeout: time.Minute}, nil)
+			e.now = func() time.Time { return now }
+
+			e.tick(context.Background())
+
+			if got := len(idler.idled) == 1; got != tc.wantIdle {
+				t.Errorf("Idle = %v, want idled %v", idler.idled, tc.wantIdle)
+			}
+		})
+	}
+}
+
 func TestTick_IdledWaiting_NoReply_WithinMaxWait_NoOp(t *testing.T) {
 	reg := &fakeReg{insts: []jam.Instance{
 		{ActorID: "a1", Phase: jam.PhaseIdled, Activity: jam.ActivityWaiting, Unit: "AET-1", WaitingSince: time.Unix(0, 0)},

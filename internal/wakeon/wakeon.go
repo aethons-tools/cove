@@ -553,8 +553,9 @@ func (e *Engine) tick(ctx context.Context) {
 		}
 		// Kept processes (keep_start) keep running while it waits: never frozen.
 		// Nor is a gate: inst predates runGates, so a gate started this tick is
-		// not yet in gateInFlight(inst).
-		if inst.Phase != jam.PhaseIdled && e.now().Sub(inst.WaitingSince) > e.cfg.WarmTimeout && !started && !gateInFlight(inst) && !e.tunnelsInUse(inst) && inst.KeptProcesses == 0 {
+		// not yet in gateInFlight(inst). A collaboration wake keeps WaitingSince,
+		// so it gets its own warm window from CollabResumedAt.
+		if inst.Phase != jam.PhaseIdled && e.now().Sub(inst.WaitingSince) > e.cfg.WarmTimeout && e.now().Sub(inst.CollabResumedAt) > e.cfg.WarmTimeout && !started && !gateInFlight(inst) && !e.tunnelsInUse(inst) && inst.KeptProcesses == 0 {
 			// ErrStudioInUse: a tunnel opened since the check above; not a failure.
 			if err := e.idler.Idle(ctx, inst.ActorID); err != nil && !errors.Is(err, jam.ErrStudioInUse) {
 				e.log.Warn("wakeon: idle (pause) failed", "actor", inst.ActorID, "error", err.Error())
