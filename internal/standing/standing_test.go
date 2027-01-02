@@ -3,6 +3,7 @@ package standing
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -34,6 +35,9 @@ type fakeWorld struct {
 	sessions map[string]string
 	// renamed maps a renamed project's name to the name its id was made from.
 	renamed map[string]string
+	// managerDown makes every PurgeState error as fleet.Router does with an
+	// unrelated manager down, after purging the state it can reach.
+	managerDown bool
 }
 
 // LookupName gives every project a fake id: "prj-<name>" (the name it had
@@ -169,6 +173,9 @@ func (w *fakeWorld) PurgeState(_ context.Context, id string) error {
 	}
 	delete(w.state, id)
 	w.purged = append(w.purged, id)
+	if w.managerDown {
+		return fmt.Errorf("%w: other", jam.ErrManagerUnavailable)
+	}
 	return nil
 }
 
@@ -410,6 +417,22 @@ func TestSweep_PurgesUndeclaredState(t *testing.T) {
 	r.Tick(ctx)
 	if !slices.Equal(w.purged, []string{"standing-old-gone-x"}) || !w.state[botID] {
 		t.Fatalf("purged=%v state=%v", w.purged, w.state)
+	}
+}
+
+// A purge that reaches the state's owner but errors because an unrelated
+// manager is down still forgets the record once no available manager lists
+// the id: the next pass no longer sees it, so it would leak (COV-1316).
+func TestSweep_ForgetsRecordWithUnrelatedManagerDown(t *testing.T) {
+	r, w, _, _ := kit()
+	ctx := context.Background()
+	w.state["ses_gone"] = true
+	w.state["ses_stuck"] = true
+	w.failPurge["ses_stuck"] = true
+	w.managerDown = true
+	r.Tick(ctx)
+	if !slices.Equal(w.purged, []string{"ses_gone"}) || !slices.Equal(w.forgot, []string{"ses_gone"}) {
+		t.Fatalf("purged=%v forgot=%v; want ses_gone's state purged and record forgotten, ses_stuck's kept", w.purged, w.forgot)
 	}
 }
 
