@@ -1,6 +1,6 @@
 import { Button, Group, Loader, SegmentedControl, Stack, Table, Text, UnstyledButton } from "@mantine/core";
 import { useElementSize } from "@mantine/hooks";
-import { useMemo, useRef, useState, type MouseEvent, type PointerEvent } from "react";
+import { useMemo, useRef, useState, type FocusEvent, type MouseEvent, type PointerEvent } from "react";
 import {
   capped, fmtIdle, fmtSpan, hhmmss, idleGaps, markLeft, markTip, rows, scale, sortRows, tableRows, ticks, WINDOWS,
   type Bar, type Row, type Scale, type SortBy, type TimelineView, type WindowHours,
@@ -89,7 +89,9 @@ interface Sel { a: number; b: number; left: number; width: number }
 // Lanes draws the view on sc: one row per lane (a subagent's rows under it,
 // folded by clicking its name), the time axis, the marks and idle gaps
 // across the rows. One tooltip follows the pointer over the bars, marks and
-// gaps (their data-tip). A drag across the axis zooms in (onZoom).
+// gaps (their data-tip), and shows under a bar or mark that has focus: they
+// are tab stops, read by their aria-label. A drag across the axis zooms in
+// (onZoom).
 export function Lanes({ view, sc, onZoom }: { view: TimelineView; sc: Scale; onZoom?: (s: Span) => void }) {
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const [tip, setTip] = useState<Tip | null>(null);
@@ -110,6 +112,13 @@ export function Lanes({ view, sc, onZoom }: { view: TimelineView; sc: Scale; onZ
     if (!el || !box.current) return setTip(null);
     const r = el.getBoundingClientRect(), b = box.current.getBoundingClientRect();
     setTip({ text: el.dataset.tip!, x: Math.max(0, e.clientX - b.left), y: r.bottom - b.top + 4 });
+  };
+  // A focused bar or mark has no pointer: its tooltip starts at its left edge.
+  const focus = (e: FocusEvent) => {
+    const el = e.target as HTMLElement;
+    if (!el.dataset.tip || !box.current) return;
+    const r = el.getBoundingClientRect(), b = box.current.getBoundingClientRect();
+    setTip({ text: el.dataset.tip, x: Math.max(0, r.left - b.left), y: r.bottom - b.top + 4 });
   };
   // A drag across the axis: the pointer is captured, so it ends on the axis
   // wherever it's let go.
@@ -135,7 +144,8 @@ export function Lanes({ view, sc, onZoom }: { view: TimelineView; sc: Scale; onZ
     if (to - from >= MIN_ZOOM_MS) onZoom({ from, to });
   };
   return (
-    <div className="tl" ref={box} role="group" aria-label="Timeline" onMouseOver={over} onMouseMove={over} onMouseLeave={() => setTip(null)}>
+    <div className="tl" ref={box} role="group" aria-label="Timeline" onMouseOver={over} onMouseMove={over} onMouseLeave={() => setTip(null)}
+      onFocus={focus} onBlur={() => setTip(null)}>
       <div className="tl-axis">
         <span className="tl-label" />
         <div className="tl-track" ref={trackRef} data-zoom={onZoom ? "" : undefined} title={onZoom ? "Drag to zoom in" : undefined} 
@@ -156,7 +166,7 @@ export function Lanes({ view, sc, onZoom }: { view: TimelineView; sc: Scale; onZ
             </span>
             <div className="tl-track">
               {r.bars.map((b, i) => (
-                <span key={i} className="tl-bar" data-c={colorOf(r, b)} data-open={b.span.end ? undefined : ""}
+                <span key={i} className="tl-bar" tabIndex={0} role="img" data-c={colorOf(r, b)} data-open={b.span.end ? undefined : ""}
                   style={{ left: `${b.left}%`, width: `${b.width}%` }} data-tip={`${b.tip}\n${b.when}`} aria-label={`${b.tip} (${b.when})`} />
               ))}
             </div>
@@ -171,7 +181,7 @@ export function Lanes({ view, sc, onZoom }: { view: TimelineView; sc: Scale; onZ
             const left = markLeft(sc, m);
             if (left === null) return null;
             const text = markTip(m);
-            return <span key={i} className="tl-mark" data-kind={m.kind} data-c={m.kind} style={{ left: `${left}%` }} data-tip={text} aria-label={text} />;
+            return <span key={i} className="tl-mark" tabIndex={0} role="img" data-kind={m.kind} data-c={m.kind} style={{ left: `${left}%` }} data-tip={text} aria-label={text} />;
           })}
           {sel && <span className="tl-sel" style={{ left: `${Math.min(sel.a, sel.b)}%`, width: `${Math.abs(sel.b - sel.a)}%` }} />}
         </div>
