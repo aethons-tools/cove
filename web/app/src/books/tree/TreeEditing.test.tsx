@@ -551,6 +551,40 @@ describe("editing a spec on a tree project", () => {
     expect(body.pages![0]!.doc).toEqual(treeGoal.doc);
   });
 
+  it("opens the editor written after the spec when Jam refused Write after", async () => {
+    // Written after COV-2, n3 reads COV-2's words, and COV-1's change to it,
+    // stale there, is left out.
+    const p2 = treePages["p2?v=COV-1"]!;
+    const para = (t: string) => ({ type: "paragraph", attrs: { id: "n3" }, content: [{ type: "text", text: t }] });
+    const at = (doc: TreeNode, t: string): TreeNode => ({ ...doc, content: doc.content!.map((n) => (n.attrs?.id === "n3" ? para(t) : n)) });
+    const after = { ...p2, goal: { ...p2.goal!, doc: at(p2.goal!.doc, "COV-2's words.") }, base: { ...p2.base!, doc: at(p2.base!.doc, "COV-2's words.") } };
+    const onN3 = { ...stale, node: "n3", message: "Another change landed on n3." };
+    const state = { ready: false, conflicts: ["COV-2"], stale: [], blockedBy: [], notAfter: [], deadLinks: [], errors: 0 };
+    const { posted } = serveTree({
+      pages: { ...treePages, "p2?v=COV-1&after=COV-2": after },
+      request: request({ state }),
+      answer: (_, body) => (body.pages ? undefined : HttpResponse.json({ error: "request COV-1 has stale edits", code: "conflict", findings: [onN3] }, { status: 409 })),
+    });
+    const user = userEvent.setup();
+    open(url);
+    await screen.findByLabelText("Spec state");
+    await user.click(await panel().findByRole("button", { name: "Write after COV-2" }));
+    await screen.findByRole("button", { name: "Add row after" });
+    const editor = document.querySelector(".book-editor-doc") as HTMLElement;
+    await waitFor(() => expect(editor).toHaveTextContent("COV-2's words."));
+    expect(editor).not.toHaveTextContent("New words.");
+    expect(panel().getByText(/Saving writes this spec after COV-2/)).toBeInTheDocument();
+    expect(within(panel().getByRole("alert", { name: "Write after refused" })).getByRole("link", { name: onN3.message })).toBeInTheDocument();
+    await user.click(panel().getByRole("button", { name: "Keep the page as shown" }));
+    const save = await waitFor(() => { const b = panel().getByRole("button", { name: "Save" }); expect(b).toBeEnabled(); return b; });
+    fireEvent.click(save);
+    await waitFor(() => expect(posted).toHaveLength(2));
+    const body = posted[1]!.body as BookRequestEdit;
+    expect(body).toMatchObject({ version: 3, ops: [{ op: "fields", after: ["COV-2"] }] });
+    expect(body.pages).toHaveLength(1);
+    expect(body.pages![0]!.doc).toEqual(after.goal.doc);
+  });
+
   it("says so when the page to keep doesn't load", async () => {
     const pages = Object.fromEntries(Object.entries(treePages).filter(([k]) => k !== "p3?v=COV-1"));
     const onP3 = { ...stale, page: "p3", node: "n11", message: "Another change landed on n11." };

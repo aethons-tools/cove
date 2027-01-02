@@ -7,13 +7,14 @@ import { write } from "../api";
 // live event refetches them.
 const project = (p: string) => `projects/${encodeURIComponent(p)}/books`;
 
-// useTreePage is a page by its id, in version v: next, goal, or a request's id.
-export const treePageQuery = (p: string, pageID: string, v: string) => ({
-  queryKey: ["books", p, "tree-page", pageID, v],
-  queryFn: () => apiGet<TreeBookPage>(`${project(p)}/pages/${encodeURIComponent(pageID)}?v=${encodeURIComponent(v)}`),
+// useTreePage is a page by its id, in version v: next, goal, or a request's
+// id; with after, that request read as written after those ids instead.
+export const treePageQuery = (p: string, pageID: string, v: string, after?: string[]) => ({
+  queryKey: ["books", p, "tree-page", pageID, v, ...(after ? [after.join(",")] : [])],
+  queryFn: () => apiGet<TreeBookPage>(`${project(p)}/pages/${encodeURIComponent(pageID)}?v=${encodeURIComponent(v)}${after ? `&after=${after.map(encodeURIComponent).join(",")}` : ""}`),
 });
-export const useTreePage = (p: string, pageID: string, v: string) => useQuery<TreeBookPage, ApiError>({
-  ...treePageQuery(p, pageID, v),
+export const useTreePage = (p: string, pageID: string, v: string, after?: string[]) => useQuery<TreeBookPage, ApiError>({
+  ...treePageQuery(p, pageID, v, after),
   enabled: pageID !== "",
 });
 

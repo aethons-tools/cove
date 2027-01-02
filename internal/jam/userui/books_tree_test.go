@@ -417,6 +417,42 @@ func TestTreePageGoalAndBase(t *testing.T) {
 	}
 }
 
+// TestTreePageWithAfter reads COV-2 as if written after COV-1, which edits
+// the same paragraph: the base has COV-1's text, and COV-2's edit, stale
+// there, is left out of the goal.
+func TestTreePageWithAfter(t *testing.T) {
+	var n3 int
+	_, p, h, start := treeEnvWith(t, func(start tree.Page) []books.TreeRequest {
+		n3 = len(start.Doc.Content) - 1
+		g1 := goalWith(t, start, n3, "One.")
+		g2 := goalWith(t, start, n3, "Two.")
+		e1 := tree.Diff(tree.Pages{start.ID: &start}, tree.Pages{g1.ID: &g1})
+		e2 := tree.Diff(tree.Pages{start.ID: &start}, tree.Pages{g2.ID: &g2})
+		return []books.TreeRequest{treeReq("COV-1", "One", nil, e1...), treeReq("COV-2", "Two", nil, e2...)}
+	})
+	base := "proj/books/pages/" + start.ID + "?v=COV-2"
+	now := decodeAs[TreeBookPage](t, booksGet(h, p, base))
+	if s := textOfPara(now.Base.Doc.Content[n3]); s != "Sign in first." {
+		t.Errorf("base = %q", s)
+	}
+	if s := textOfPara(now.Goal.Doc.Content[n3]); s != "Two." {
+		t.Errorf("goal = %q", s)
+	}
+	got := decodeAs[TreeBookPage](t, booksGet(h, p, base+"&after=COV-1"))
+	if got.Goal == nil || got.Base == nil {
+		t.Fatalf("goal = %v, base = %v", got.Goal, got.Base)
+	}
+	if s := textOfPara(got.Base.Doc.Content[n3]); s != "One." {
+		t.Errorf("base after COV-1 = %q", s)
+	}
+	if s := textOfPara(got.Goal.Doc.Content[n3]); s != "One." {
+		t.Errorf("goal after COV-1 = %q", s)
+	}
+	if s := textOfPara(got.Page.Doc.Content[n3]); s != "Sign in first." {
+		t.Errorf("page = %q", s)
+	}
+}
+
 func TestTreePageTheVersionAdds(t *testing.T) {
 	var newID string
 	_, p, h, _ := treeEnvWith(t, func(start tree.Page) []books.TreeRequest {
