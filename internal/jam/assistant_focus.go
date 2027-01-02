@@ -271,7 +271,8 @@ func tail(s string, n int) string {
 }
 
 // call asks for a line and sets it, unless the agent set its own focus in
-// that turn since; then it starts the next call if one is due.
+// that turn since or a new process dropped the turn's state; then it starts
+// the next call if one is due.
 func (d *FocusDuty) call(actorID string, s *focusSession, epoch uint64, events string) {
 	head := "Current focus: " + d.Focus(actorID) + "\n\n"
 	input := head + tail(events, focusInputMax-len(head))
@@ -291,7 +292,7 @@ func (d *FocusDuty) call(actorID string, s *focusSession, epoch uint64, events s
 		if _, serr := d.Set(actorID, line, func() bool {
 			d.mu.Lock()
 			defer d.mu.Unlock()
-			return !s.ownLocked(epoch)
+			return d.sessions[actorID] == s && !s.ownLocked(epoch) // a restart dropped s
 		}); serr != nil {
 			d.log().Warn("assistant focus not set", "session", actorID, "error", serr.Error())
 		}

@@ -437,6 +437,34 @@ func TestFocusDutyNewStreamAfterCrash(t *testing.T) {
 	}
 }
 
+// A call in flight when the process dies sets no line once a new process
+// has started: the new agent's focus stays.
+func TestFocusDutyCallInFlightAcrossRestart(t *testing.T) {
+	const next = "fedcba9876543210fedcba9876543210"
+	k := newFocusKit(t)
+	release := make(chan struct{})
+	k.duty.Ask = func(context.Context, string, string) (string, error) {
+		<-release
+		return "the dead process's line", nil
+	}
+	k.observe("w1", focusStream, 1, says("a process that dies"))
+	k.observe("w1", next, 2, `{"type":"system","subtype":"init"}`)
+	must(t, k.sup.SetFocus("w1", "the new agent's own"))
+	set := make(chan bool)
+	k.duty.Set = func(id, line string, allow func() bool) (bool, error) {
+		ok, err := k.sup.SetAssistantFocus(id, line, allow)
+		set <- ok
+		return ok, err
+	}
+	close(release)
+	if <-set {
+		t.Fatal("the dead process's call set its line")
+	}
+	if f, by := k.focus(t); f != "the new agent's own" || by != "" {
+		t.Fatalf("focus = %q by %q", f, by)
+	}
+}
+
 // A failed call leaves the focus as it was; a session without the duty is
 // asked once a turn at most.
 func TestFocusDutyFailsOpen(t *testing.T) {
