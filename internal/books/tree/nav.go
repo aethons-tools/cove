@@ -62,6 +62,21 @@ func CheckNavIDs(nav []NavEntry) error {
 	return walk(nav)
 }
 
+// CheckNavEntries refuses a nav with an entry that names no page and no URL
+// and has no title: it can't place anything, and landing it would empty the
+// book's nav where it stands. An entry with a title and neither is a heading.
+func CheckNavEntries(nav []NavEntry) error {
+	for _, e := range nav {
+		if e.Page == "" && e.URL == "" && e.Title == "" {
+			return fmt.Errorf("a nav entry names no page and no url, and has no title: give it page (a page id), url, or title for a heading")
+		}
+		if err := CheckNavEntries(e.Children); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // AddNavIDs adds nav's entry ids to ids.
 func AddNavIDs(ids map[string]bool, nav []NavEntry) {
 	for _, e := range nav {

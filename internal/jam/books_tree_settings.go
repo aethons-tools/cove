@@ -70,6 +70,9 @@ func (s *BookSettings) Put(ctx context.Context, p Project, b BookPut) (books.Tre
 	if b.Nav != nil {
 		// An entry keeps an id the book's nav has, or takes the one its page
 		// (or URL and title) had; any other id is refused.
+		if err := tree.CheckNavEntries(*b.Nav); err != nil {
+			return books.TreeBook{}, fmt.Errorf("%w: book %s: %v", books.ErrInvalid, b.Folder, err)
+		}
 		known := map[string]bool{}
 		tree.AddNavIDs(known, out.Nav)
 		if err := tree.CheckNavIDsKnown(*b.Nav, known); err != nil {

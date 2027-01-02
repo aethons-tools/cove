@@ -46,6 +46,23 @@ func TestCheckNavIDs(t *testing.T) {
 	}
 }
 
+func TestCheckNavEntries(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		nav  []NavEntry
+		bad  bool
+	}{
+		{"page, url and heading", []NavEntry{{Page: "p1"}, {URL: "https://x.test"}, {Title: "Usage", Children: []NavEntry{{Page: "p2"}}}}, false},
+		{"empty", []NavEntry{{Page: "p1"}, {}}, true},
+		{"empty with children", []NavEntry{{Children: []NavEntry{{Page: "p1"}}}}, true},
+		{"empty child", []NavEntry{{Page: "p1", Children: []NavEntry{{ID: "n2"}}}}, true},
+	} {
+		if err := CheckNavEntries(c.nav); (err != nil) != c.bad {
+			t.Errorf("%s: CheckNavEntries = %v; want refused %v", c.name, err, c.bad)
+		}
+	}
+}
+
 func TestCarryNavIDs(t *testing.T) {
 	from := []NavEntry{{ID: "n1", Page: "p1"}, {ID: "n2", Title: "Usage", Children: []NavEntry{{ID: "n3", Page: "p2"}}}, {ID: "n4", URL: "u", Title: "U"}}
 	nav := []NavEntry{{Title: "Usage", Children: []NavEntry{{Page: "p1"}, {Page: "p9"}}}, {Page: "p2"}, {ID: "n5", URL: "u", Title: "U"}, {URL: "u", Title: "U"}}

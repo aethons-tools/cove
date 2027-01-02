@@ -557,6 +557,10 @@ func TestTreeDirectEditsFillBase(t *testing.T) {
 	// The counter is ahead of every id it gave: n900 is one it hasn't.
 	wantRefusal(t, applyDirectEdits(s, w, []tree.Edit{{Op: tree.OpNav, Book: "help", Nav: []books.NavEntry{{ID: "n900", Page: start.ID}, {}}}}, ctr), 422, "n900")
 	wantRefusal(t, applyDirectEdits(s, w, []tree.Edit{{Op: tree.OpNav, Book: "help", Nav: []books.NavEntry{{Page: "p999"}}}}, ctr), 422, "p999")
+	// An entry naming no page and no URL, with no title, places nothing
+	// (COV-1005's nav edit lost every page id this way): refused, at any depth.
+	wantRefusal(t, applyDirectEdits(s, w, []tree.Edit{{Op: tree.OpNav, Book: "help", Nav: []books.NavEntry{{Page: start.ID, Children: []books.NavEntry{{}}}}}}, ctr), 422, "names no page and no url")
+	wantRefusal(t, applyDirectEdits(s, w, []tree.Edit{{Op: tree.OpNav, Book: "help", Nav: []books.NavEntry{{Children: []books.NavEntry{{Page: start.ID}}}}}}, ctr), 422, "names no page and no url")
 	wantRefusal(t, applyDirectEdits(s, w, []tree.Edit{{Op: tree.OpNav, Book: "nope"}}, ctr), 422, "no book")
 	wantRefusal(t, applyDirectEdits(s, w, []tree.Edit{{Op: tree.OpNav, Book: "help", Base: "1111111111111111"}}, ctr), 409, "nav of help")
 

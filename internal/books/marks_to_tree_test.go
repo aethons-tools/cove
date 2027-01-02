@@ -346,3 +346,43 @@ func TestMarksToTreeNestedFileLinks(t *testing.T) {
 		t.Errorf("image src = %q, want images/a.png", got)
 	}
 }
+
+// A nav entry written as a title link ([](page.md), the page's title as its
+// text) names its page: COV-1005's nav edit lost every page id to it.
+func TestMarksToTreeNavTitleLink(t *testing.T) {
+	set := treeSet("name: jam\ntitle: Jam\nnav: [nav.md]\n", map[string]string{
+		"nav.md":       "* [](start.md)\n  * [](usage/run.md)\n* [](https://example.com)\n",
+		"start.md":     "# Start\n",
+		"usage/run.md": "# Run\n",
+	})
+	ts, problems := books.MarksToTree(set, &tree.Counter{})
+	if errs := errorsOf(problems); len(errs) > 0 {
+		t.Fatalf("errors: %+v", errs)
+	}
+	start, run := pageAt(t, ts, "help", "start.md"), pageAt(t, ts, "help", "usage/run.md")
+	want := []books.NavEntry{
+		{Page: start.ID, Children: []books.NavEntry{{Page: run.ID}}},
+		{URL: "https://example.com"},
+	}
+	if nav := ts.Books[0].Nav; !reflect.DeepEqual(nav, want) {
+		t.Errorf("nav = %+v\nwant %+v", nav, want)
+	}
+}
+
+// A nav item with no title and no link isn't an entry: its children take its
+// place, with an info.
+func TestMarksToTreeNavEmptyItem(t *testing.T) {
+	set := treeSet("name: jam\ntitle: Jam\nnav: [nav.md]\n", map[string]string{
+		"nav.md":   "* \n  * [Start](start.md)\n",
+		"start.md": "# Start\n",
+	})
+	ts, problems := books.MarksToTree(set, &tree.Counter{})
+	start := pageAt(t, ts, "help", "start.md")
+	want := []books.NavEntry{{Page: start.ID, Title: "Start"}}
+	if nav := ts.Books[0].Nav; !reflect.DeepEqual(nav, want) {
+		t.Errorf("nav = %+v\nwant %+v", nav, want)
+	}
+	if got := codes(problems, "nav-entry"); len(got) != 1 || !strings.Contains(got[0].Message, "no title and no link") {
+		t.Errorf("nav-entry problems = %+v, want one for the empty item", got)
+	}
+}
