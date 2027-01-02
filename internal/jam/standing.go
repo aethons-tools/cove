@@ -115,7 +115,8 @@ func UpgradeBusy(inst Instance) string {
 // UpgradeStanding queues an upgrade of the declared standing session name of
 // project's role with the supervisor, keyed by its session id (COV-251,
 // COV-457): its next passes prepare the image a raise would run now, wait
-// until the session is idle (UpgradeBusy; force skips the wait), tear its
+// until the session is idle and has no open connections (upgradeBusy; force
+// skips the wait), tear its
 // cove down keeping its state, and the standing reconciler raises it again on
 // that image, resuming its conversation and workspace. A session already on
 // the current image (status ok) is left alone unless force; it resolves the
