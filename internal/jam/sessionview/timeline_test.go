@@ -86,6 +86,13 @@ const (
 	// s3's parallel Grep (g3) and Read (g4).
 	lnBgParallel = `{"type":"assistant","parent_tool_use_id":"s3","message":{"content":[{"type":"tool_use","id":"g3","name":"Grep","input":{"pattern":"TODO"}},{"type":"tool_use","id":"g4","name":"Read","input":{"file_path":"/w/b.go"}}]}}`
 	lnBgReadOK   = `{"type":"user","parent_tool_use_id":"s3","message":{"content":[{"type":"tool_result","tool_use_id":"g4","content":"x"}]}}`
+	// claude's bookends linking tasks a1 and a2 to calls s3 and s4, s3's
+	// failed launch, and a list holding only a2.
+	lnBgStart1  = `{"type":"system","subtype":"task_started","task_id":"a1","tool_use_id":"s3","task_type":"local_agent"}`
+	lnBgStart2  = `{"type":"system","subtype":"task_started","task_id":"a2","tool_use_id":"s4","task_type":"local_agent"}`
+	lnBgNotify1 = `{"type":"system","subtype":"task_notification","task_id":"a1","tool_use_id":"s3","status":"completed"}`
+	lnBgCallErr = `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"s3","is_error":true,"content":"no such agent"}]}}`
+	lnBgAgentA2 = `{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"a2","task_type":"local_agent","description":"Review"}]}`
 	// Malformed: Agent call x1 made under x1 itself, and s2 calling s1 back.
 	lnSelfAgent = `{"type":"assistant","parent_tool_use_id":"x1","message":{"content":[{"type":"tool_use","id":"x1","name":"Agent","input":{"description":"Loop"}}]}}`
 	lnSubLoop   = `{"type":"assistant","parent_tool_use_id":"s2","message":{"content":[{"type":"tool_use","id":"s1","name":"Agent","input":{"description":"Loop"}}]}}`
@@ -202,11 +209,45 @@ func TestTimeline(t *testing.T) {
 		only:  []string{"agent:", "tool:", "model", "bg:"},
 		spans: []string{`model  "" 0-2`, `agent:s3  "Review" 2-50`, `model:s3  "" 2-5`, `model  "" 3-45`, `bg:a1  "" 3-50`, `tool:s3:Grep  "TODO" 5-40`, `model:s3  "" 40-51`},
 	}, {
-		name:    "a background subagent whose task is never listed ends with its episode",
+		name:    "a background subagent never listed ends at its result once a list leaves it out",
 		streams: [][]tlEv{{{0, 1, lnInit}, {2, 1, lnBgCall}, {3, 1, lnBgCallOK}, {4, 1, lnText}, {5, 1, lnResult}, {9, 1, lnBgNone}, {20, 2, lnWake}}},
 		open:    true,
 		only:    []string{"agent:"},
-		spans:   []string{`agent:s3  "Review" 2-9`},
+		spans:   []string{`agent:s3  "Review" 2-3`},
+	}, {
+		name: "a background subagent never listed ends at its last event with its episode",
+		streams: [][]tlEv{{{0, 1, lnInit}, {2, 1, lnBgCall}, {3, 1, lnBgCallOK}, {5, 1, lnBgGrep}, {8, 1, lnBgGrepOK}, {9, 1, lnText},
+			{10, 1, lnResult}, {20, 2, lnWake}}},
+		open:  true,
+		only:  []string{"agent:", "status"},
+		spans: []string{`status working "" 0-10`, `agent:s3  "Review" 2-8`, `status idle "" 10-20`, `status starting "" 20-open`},
+	}, {
+		name:    "a background subagent whose launch fails ends at its result",
+		streams: [][]tlEv{{{0, 1, lnInit}, {2, 1, lnBgCall}, {3, 1, lnBgCallErr}, {4, 1, lnText}, {5, 1, lnResult}, {20, 2, lnWake}}},
+		open:    true,
+		only:    []string{"agent:"},
+		spans:   []string{`agent:s3  "Review" 2-3 !`},
+	}, {
+		name: "a linked background subagent never listed ends at its task's notification",
+		streams: [][]tlEv{{{0, 1, lnInit}, {2, 1, lnBgCall}, {2, 1, lnBgStart1}, {3, 1, lnBgCallOK}, {4, 1, lnText}, {5, 1, lnResult},
+			{30, 1, lnBgNotify1}, {40, 2, lnWake}}},
+		open:  true,
+		only:  []string{"agent:"},
+		spans: []string{`agent:s3  "Review" 2-30`},
+	}, {
+		name: "linked background subagents with one description end by task, not description",
+		streams: [][]tlEv{{{0, 1, lnInit}, {1, 1, lnBgCall}, {1, 1, lnBgStart1}, {2, 1, lnBgCall2}, {2, 1, lnBgStart2}, {3, 1, lnBgAgent},
+			{10, 1, lnBgAgentA2}, {20, 1, lnBgNone}, {21, 1, lnResult}, {30, 2, lnWake}}},
+		open:  true,
+		only:  []string{"agent:"},
+		spans: []string{`agent:s3  "Review" 1-10`, `agent:s4  "Review" 2-20`},
+	}, {
+		name: "a background subagent linked after its task is listed is seen",
+		streams: [][]tlEv{{{0, 1, lnInit}, {1, 1, lnBgCall}, {2, 1, lnBgAgent}, {3, 1, lnBgStart1}, {4, 1, lnBgCallOK}, {5, 1, lnResult},
+			{9, 1, lnBgNone}, {20, 2, lnWake}}},
+		open:  true,
+		only:  []string{"agent:"},
+		spans: []string{`agent:s3  "Review" 1-9`},
 	}, {
 		name: "background subagents with one description end as their tasks leave",
 		streams: [][]tlEv{{{0, 1, lnInit}, {1, 1, lnBgCall}, {2, 1, lnBgCall2}, {3, 1, lnBgAgents2}, {10, 1, lnBgAgent}, {20, 1, lnBgNone},

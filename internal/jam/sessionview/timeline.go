@@ -255,18 +255,29 @@ type tlLine struct {
 		Content json.RawMessage `json:"content"` // a plain string for a user prompt
 	} `json:"message"`
 	Tasks   []tlTask `json:"tasks"`
+	TaskID  string   `json:"task_id"`     // task_started, task_notification
+	ToolUse string   `json:"tool_use_id"` // the call that started task_id
 	Reasons []string `json:"reasons"`
 	Command string   `json:"command"`
 	Ignored string   `json:"ignored"`
 }
 
 // bgAgent is a background Agent call (run_in_background): claude answers it
-// at once, so its span ends when a background task list no longer holds the
-// agent task with its description (seen: one has), or at its episode's end.
+// at once, so its span ends when its task's task_notification arrives, or a
+// background task list no longer holds its task (seen: one has), or at its
+// episode's end. Its task is the one task_started links to the call; without
+// that link, one listed with its description stands in for it.
+//
+// A call never seen listed ends at its last sign of life (last: its result
+// or its thread's latest event) once a list after its result doesn't hold its
+// task, or at its episode's end; an error result ends it there.
 type bgAgent struct {
-	span int
-	desc string
-	seen bool
+	span     int
+	desc     string
+	task     string // its task id; "" = unlinked
+	seen     bool
+	answered bool // its tool result has arrived
+	last     time.Time
 }
 
 // tlTask is one task of a background task list.
@@ -290,6 +301,8 @@ type streamState struct {
 	thread     map[string]string   // tool_use id in tools → the thread that called it
 	pending    map[string]int      // thread → its calls in tools
 	bgAgents   map[string]*bgAgent // tool_use id → a background subagent's open span
+	linked     map[string]bool     // task ids task_started linked to a background Agent call
+	listed     map[string]bool     // task ids in the latest background task list
 	bg         map[string]int      // task id → open background span
 	episode    uint32
 	last       sessionevents.Event   // the latest event
@@ -308,7 +321,7 @@ func (b *timelineBuilder) stream(s TimelineStream) {
 // begin starts walking stream s (its Events are fed to event, then finish).
 func (b *timelineBuilder) begin(s TimelineStream) *streamState {
 	st := &streamState{b: b, s: s, status: -1, model: map[string]int{}, tools: map[string]int{}, thread: map[string]string{},
-		pending: map[string]int{}, bgAgents: map[string]*bgAgent{}, bg: map[string]int{}}
+		pending: map[string]int{}, bgAgents: map[string]*bgAgent{}, linked: map[string]bool{}, listed: map[string]bool{}, bg: map[string]int{}}
 	if s.Midway && len(s.Seed) > 0 {
 		// Walk Seed apart, keeping only where its status and subagent
 		// count end: its spans lie before the read.
@@ -378,34 +391,86 @@ func (st *streamState) openModel(thread string, ev sessionevents.Event) {
 	}
 }
 
-// listAgents matches a background task list to the background Agent calls
-// by description: with n agent tasks listed for a description, seen calls
-// past n end, the oldest first, and unseen calls become seen, the oldest
-// first, while fewer than n are.
+// listAgents matches a background task list to the background Agent calls.
+// A linked call is seen while the list holds its task and ends when a list
+// no longer does. Unlinked calls match the list's unlinked agent tasks by
+// description: with n listed for a description, seen calls past n end, the
+// oldest first, then unseen calls become seen, the oldest first, while fewer
+// than n are. An answered call not seen ends when the list holds no task of
+// its own (linked) or none with its description (unlinked).
 func (st *streamState) listAgents(tasks []tlTask, ev sessionevents.Event) {
-	listed := map[string]int{}
+	clear(st.listed)
+	listed := map[string]int{} // unlinked agent tasks by description
 	for _, t := range tasks {
-		if strings.HasSuffix(t.TaskType, "_agent") {
+		st.listed[t.TaskID] = true
+		if strings.HasSuffix(t.TaskType, "_agent") && !st.linked[t.TaskID] {
 			listed[strings.TrimSpace(t.Description)]++
 		}
 	}
 	ids := slices.SortedFunc(maps.Keys(st.bgAgents), func(x, y string) int { return st.bgAgents[x].span - st.bgAgents[y].span })
-	held := map[string]int{} // seen calls by description
+	held := map[string]int{} // seen unlinked calls by description
 	for _, id := range ids {
-		if a := st.bgAgents[id]; a.seen {
+		if a := st.bgAgents[id]; a.seen && a.task == "" {
 			held[a.desc]++
 		}
 	}
 	for _, id := range ids {
 		a := st.bgAgents[id]
 		switch {
+		case a.task != "" && st.listed[a.task]:
+			a.seen = true
+		case a.task != "" && a.seen:
+			st.endAgent(id, ev.ObservedAt)
+		case a.task != "":
+			if a.answered {
+				st.endAgent(id, a.last)
+			}
 		case a.seen && held[a.desc] > listed[a.desc]:
-			st.b.close(a.span, ev.ObservedAt)
-			delete(st.bgAgents, id)
+			st.endAgent(id, ev.ObservedAt)
 			held[a.desc]--
-		case !a.seen && held[a.desc] < listed[a.desc]:
+		}
+	}
+	for _, id := range ids {
+		a, ok := st.bgAgents[id]
+		switch {
+		case !ok || a.seen || a.task != "":
+		case held[a.desc] < listed[a.desc]:
 			a.seen = true
 			held[a.desc]++
+		case a.answered && listed[a.desc] == 0:
+			st.endAgent(id, a.last)
+		}
+	}
+}
+
+// endAgent ends background Agent call id's span at at.
+func (st *streamState) endAgent(id string, at time.Time) {
+	st.b.close(st.bgAgents[id].span, at)
+	delete(st.bgAgents, id)
+}
+
+// taskStarted links task to the background Agent call toolUse, seen if the
+// latest list already holds it.
+func (st *streamState) taskStarted(task, toolUse string) {
+	a, ok := st.bgAgents[toolUse]
+	if task == "" || !ok {
+		return
+	}
+	st.linked[task] = true
+	a.task = task
+	a.seen = a.seen || st.listed[task]
+}
+
+// taskDone ends the background Agent call toolUse, or the one linked to task.
+func (st *streamState) taskDone(task, toolUse string, ev sessionevents.Event) {
+	if _, ok := st.bgAgents[toolUse]; ok {
+		st.endAgent(toolUse, ev.ObservedAt)
+		return
+	}
+	for id, a := range st.bgAgents {
+		if task != "" && a.task == task {
+			st.endAgent(id, ev.ObservedAt)
+			return
 		}
 	}
 }
@@ -428,21 +493,25 @@ func (st *streamState) turnBoundary() {
 }
 
 // inBackground reports whether thread is a background subagent or runs
-// under one. Lane parents come from the stream, so they may form a loop.
-func (st *streamState) inBackground(thread string) bool {
+// under one.
+func (st *streamState) inBackground(thread string) bool { return st.bgOwner(thread) != nil }
+
+// bgOwner is the open background subagent thread is or runs under, or nil.
+// Lane parents come from the stream, so they may form a loop.
+func (st *streamState) bgOwner(thread string) *bgAgent {
 	seen := map[string]bool{}
 	for thread != "" && !seen[thread] {
 		seen[thread] = true
-		if _, ok := st.bgAgents[thread]; ok {
-			return true
+		if a, ok := st.bgAgents[thread]; ok {
+			return a
 		}
 		li, ok := st.b.lanes["agent:"+thread]
 		if !ok {
-			return false
+			return nil
 		}
 		thread = strings.TrimPrefix(li.Parent, "agent:")
 	}
-	return false
+	return nil
 }
 
 // call records tool_use id's open span i, called by thread.
@@ -469,8 +538,11 @@ func (st *streamState) endEpisode(at time.Time) {
 		}
 	}
 	for k, a := range st.bgAgents {
-		st.b.close(a.span, at)
-		delete(st.bgAgents, k)
+		end := at
+		if !a.seen {
+			end = a.last
+		}
+		st.endAgent(k, end)
 	}
 	clear(st.thread)
 	clear(st.pending)
@@ -541,6 +613,9 @@ func (st *streamState) event(ev sessionevents.Event) {
 	if l.ParentToolUseID != nil {
 		thread = *l.ParentToolUseID
 	}
+	if a := st.bgOwner(thread); a != nil {
+		a.last = ev.ObservedAt
+	}
 	switch {
 	case l.Type == "cove" && l.Subtype == "wake":
 		b.marks = append(b.marks, TimelineMark{At: ev.ObservedAt, Kind: MarkWake, Label: strings.Join(l.Reasons, ", ")})
@@ -584,6 +659,10 @@ func (st *streamState) event(ev sessionevents.Event) {
 			}
 		}
 		st.listAgents(l.Tasks, ev)
+	case l.Type == "system" && l.Subtype == "task_started":
+		st.taskStarted(l.TaskID, l.ToolUse)
+	case l.Type == "system" && l.Subtype == "task_notification":
+		st.taskDone(l.TaskID, l.ToolUse, ev)
 	case l.Type == "user" && l.Message != nil:
 		var blocks []viewBlock
 		_ = json.Unmarshal(l.Message.Content, &blocks)
@@ -593,6 +672,13 @@ func (st *streamState) event(ev sessionevents.Event) {
 				continue
 			}
 			results = true
+			if a, ok := st.bgAgents[bl.ToolUseID]; ok {
+				a.answered, a.last = true, ev.ObservedAt
+				if bl.IsError { // it never started
+					b.spans[a.span].Error = true
+					st.endAgent(bl.ToolUseID, ev.ObservedAt)
+				}
+			}
 			if i, ok := st.tools[bl.ToolUseID]; ok {
 				b.close(i, ev.ObservedAt)
 				b.spans[i].Error = bl.IsError
@@ -636,7 +722,7 @@ func (st *streamState) event(ev sessionevents.Event) {
 				i := b.open(lane, ev, "", label)
 				st.openModel(bl.ID, ev)
 				if in := agentInput(bl.Input); in.RunInBackground {
-					st.bgAgents[bl.ID] = &bgAgent{span: i, desc: strings.TrimSpace(in.Description)}
+					st.bgAgents[bl.ID] = &bgAgent{span: i, desc: strings.TrimSpace(in.Description), last: ev.ObservedAt}
 				} else {
 					st.call(bl.ID, thread, i)
 				}
