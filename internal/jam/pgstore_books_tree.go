@@ -597,7 +597,7 @@ func (s *PgBookStore) SetTreeRequestState(ctx context.Context, project, id strin
 
 // insertTreePageTx writes p's row at revision, replacing any it had.
 func insertTreePageTx(ctx context.Context, tx pgx.Tx, project string, p tree.Page, revision int) error {
-	front, err := json.Marshal(p.Front)
+	front, err := jsonList(p.Front)
 	if err != nil {
 		return err
 	}
@@ -711,7 +711,7 @@ func (s *PgBookStore) ApplyTree(ctx context.Context, project, id string, pages [
 // SetTreeCheck implements books.TreeStore.
 func (s *PgBookStore) SetTreeCheck(ctx context.Context, project string, findings []books.Finding, states map[string]status.Request) error {
 	return s.treeWriteTx(ctx, "set tree check", project, func(tx pgx.Tx) error {
-		j, err := json.Marshal(findings)
+		j, err := jsonList(findings)
 		if err != nil {
 			return err
 		}
@@ -769,7 +769,7 @@ func (s *PgBookStore) SwitchToTree(ctx context.Context, project string, bs []boo
 				return err
 			}
 		}
-		j, err := json.Marshal(findings)
+		j, err := jsonList(findings)
 		if err != nil {
 			return err
 		}
