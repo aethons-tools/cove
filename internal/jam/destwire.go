@@ -1,11 +1,10 @@
 package jam
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"reflect"
-
-	"gopkg.in/yaml.v3"
 )
 
 // A destination has two encodings, in JSON (the store's documents, backups,
@@ -101,10 +100,28 @@ func (w destinationWire) destination() (Destination, error) {
 // MarshalJSON encodes d flat when it can (see the top of this file).
 func (d Destination) MarshalJSON() ([]byte, error) { return json.Marshal(d.wire()) }
 
-// UnmarshalJSON decodes either form.
+// UnmarshalJSON decodes either form. An unknown key is ignored, even under a
+// decoder that disallows them (encoding/json doesn't pass that on); a strict
+// reader decodes with UnmarshalDestinationJSONStrict.
 func (d *Destination) UnmarshalJSON(b []byte) error {
+	return d.unmarshalJSON(b, false)
+}
+
+// UnmarshalDestinationJSONStrict decodes one destination as UnmarshalJSON
+// does, refusing an unknown key (its error names the key).
+func UnmarshalDestinationJSONStrict(b []byte) (Destination, error) {
+	var d Destination
+	err := d.unmarshalJSON(b, true)
+	return d, err
+}
+
+func (d *Destination) unmarshalJSON(b []byte, strict bool) error {
 	var w destinationWire
-	if err := json.Unmarshal(b, &w); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	if strict {
+		dec.DisallowUnknownFields()
+	}
+	if err := dec.Decode(&w); err != nil {
 		return err
 	}
 	out, err := w.destination()
@@ -118,11 +135,14 @@ func (d *Destination) UnmarshalJSON(b []byte) error {
 // MarshalYAML encodes d flat when it can (see the top of this file).
 func (d Destination) MarshalYAML() (any, error) { return d.wire(), nil }
 
-// UnmarshalYAML decodes either form. (A config file is decoded strictly by
+// UnmarshalYAML decodes either form. It takes yaml.v3's older unmarshal-func
+// form, not a *yaml.Node, because that decodes with the calling decoder, so
+// a strict one (KnownFields) refuses an unknown key here too; Node.Decode
+// would start a fresh, lax decoder. (A config file is decoded strictly by
 // ParseDestinationFile instead.)
-func (d *Destination) UnmarshalYAML(n *yaml.Node) error {
+func (d *Destination) UnmarshalYAML(unmarshal func(any) error) error {
 	var w destinationWire
-	if err := n.Decode(&w); err != nil {
+	if err := unmarshal(&w); err != nil {
 		return err
 	}
 	out, err := w.destination()
