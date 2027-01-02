@@ -2,6 +2,7 @@ package userui
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -178,7 +179,40 @@ func TestEventsStreamsBooksToMembers(t *testing.T) {
 	sseRead(t, lines, &buf, "event: books\ndata: proj\n\n")
 }
 
-// A burst sends one `books` however many imports it holds.
+// A burst across two member projects sends one named `books` for each, and a
+// name that can't be one data line is sent as 1.
+func TestEventsStreamsBooksPerProject(t *testing.T) {
+	e, p := fixture()
+	for _, name := range []string{"other", "two\nlines"} {
+		if err := e.st.CreateProject(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p.Projects = append(p.Projects, "other", "two\nlines")
+	proj, _ := e.st.GetProject("proj")
+	other, _ := e.st.GetProject("other")
+	odd, _ := e.st.GetProject("two\nlines")
+	bus := signaltest.Bus(t)
+	srv := eventsServer(t, Handler(e.Deps, nil, WithSignals(bus)), p)
+	req, _ := http.NewRequestWithContext(t.Context(), "GET", srv.URL+"/app/user/events", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	lines := sseLines(resp.Body)
+	var buf strings.Builder
+	sseRead(t, lines, &buf, "retry: 3000")
+	for i, id := range []ident.ID{proj.ID, other.ID, odd.ID} {
+		bus.Publish(signal.Signal{V: signal.Version, ID: fmt.Sprintf("books:%d", i), At: time.Now(), Source: signal.SourceBooks,
+			Books: &signal.Books{Project: string(id), Commit: "c1"}})
+	}
+	for _, want := range []string{"event: books\ndata: proj\n\n", "event: books\ndata: other\n\n", "event: books\ndata: 1\n\n"} {
+		sseRead(t, lines, &buf, want)
+	}
+}
+
+// A burst sends one `books` per project however many changes it holds.
 func TestBurstOfBooksCoalesces(t *testing.T) {
 	more := make(chan signal.Signal, 2)
 	more <- signal.Signal{V: signal.Version, ID: "k2", Source: signal.SourceBooks, Books: &signal.Books{Project: "prj_1"}}

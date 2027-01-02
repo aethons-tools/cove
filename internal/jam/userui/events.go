@@ -137,8 +137,9 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 			}
 			// p.Projects is the membership read when the stream opened: a
 			// membership change takes effect here only after a reconnect.
-			// That is fine: the event carries no data, and the API checks
-			// access again when the client fetches.
+			// That is fine: the event carries only the project's name, which
+			// a member just removed already knew, and the API checks access
+			// again when the client fetches.
 			for _, id := range b.books {
 				// One `books` per project, named, so the app refetches only
 				// that project's books and status. A name that can't be one
