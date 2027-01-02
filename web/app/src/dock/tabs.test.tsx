@@ -24,7 +24,7 @@ vi.mock("../rail/parts", async () => {
     SessionStatusPart: () => null,
   };
 });
-vi.mock("../session/parts", () => ({ ActivityPart: () => null, ThinkingPart: () => null, PreviewsPart: () => null, ArtifactsPart: () => null }));
+vi.mock("../session/parts", () => ({ ActivityPart: () => null, ThinkingPart: () => null, TimelinePart: () => null, PreviewsPart: () => null, ArtifactsPart: () => null }));
 vi.mock("../work/parts", () => ({ ItemPart: () => null, BooksPart: () => null, LogPart: () => null, WorkDetailsPart: () => null, WorkSpecPart: () => null }));
 vi.mock("../panes/BookPane", () => ({ BookPane: () => null }));
 

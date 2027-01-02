@@ -139,4 +139,25 @@ describe("the session view", () => {
     expect(screen.queryByRole("textbox", { name: /^Message / })).toBeNull();
     expect(screen.getByText(/This session has ended/)).toBeInTheDocument();
   });
+
+  it("keeps an ended session's Timeline, behind a Timeline button in place of the header", async () => {
+    serve(activity({ ended: true, sendTo: "" }), null);
+    server.use(http.get("/app/user/api/sessions/:id/timeline", () => new HttpResponse(null, { status: 204 })));
+    const user = userEvent.setup();
+    renderApp(boot, "/app/user/s/ses_1");
+    const bar = await screen.findByRole("region", { name: "Ended session" });
+    expect(screen.queryByRole("complementary", { name: "Session pane" })).toBeNull();
+    await user.click(within(bar).getByRole("button", { name: "Timeline" }));
+    const aside = await screen.findByRole("complementary", { name: "Session pane" });
+    expect(await within(aside).findByText(/No events in the last 1 h/)).toBeInTheDocument();
+    expect(within(aside).queryByRole("button", { name: /Move the pane/ })).toBeInTheDocument();
+  });
+
+  it("opens an ended session's view closed when its remembered tab isn't Timeline", async () => {
+    localStorage.setItem("jam-pane:ses_1", JSON.stringify({ tab: "thinking", place: "right" }));
+    serve(activity({ ended: true, sendTo: "" }), null);
+    renderApp(boot, "/app/user/s/ses_1");
+    await screen.findByRole("region", { name: "Ended session" });
+    expect(screen.queryByRole("complementary", { name: "Session pane" })).toBeNull();
+  });
 });

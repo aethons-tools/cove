@@ -98,7 +98,7 @@ describe("useLiveEvents", () => {
     expect(() => mount()).not.toThrow();
   });
 
-  it("a presence push spares the Artifacts tab", () => {
+  it("a presence push spares the Artifacts and Timeline tabs", () => {
     vi.stubGlobal("EventSource", FakeEventSource);
     const { spy } = mount();
     FakeEventSource.last!.emit("presence");
@@ -106,6 +106,7 @@ describe("useLiveEvents", () => {
     expect(keep({ queryKey: ["session", "ses_1"] })).toBe(true);
     expect(keep({ queryKey: ["session", "ses_1", "pane", "status"] })).toBe(true);
     expect(keep({ queryKey: ["session", "ses_1", "pane", "artifacts"] })).toBe(false);
+    expect(keep({ queryKey: ["session", "ses_1", "timeline", 1] })).toBe(false);
   });
 
   it("re-dispatches board signals as jam-board window events", () => {

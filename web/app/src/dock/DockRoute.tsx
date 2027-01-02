@@ -42,7 +42,7 @@ export interface FloatRef { kind: "item" | "district" | "ticket"; param: string 
 // of its messages.
 export interface StageRef { kind: TabKind; param?: string; part?: Part; floats?: FloatRef[]; at?: string; params?: BookParams; board?: string }
 
-const TAB_PARTS: Record<string, Part> = { thinking: "thinking", previews: "previews", artifacts: "artifacts", status: "session-status" };
+const TAB_PARTS: Record<string, Part> = { thinking: "thinking", timeline: "timeline", previews: "previews", artifacts: "artifacts", status: "session-status" };
 const partTab = (part: Part) => Object.keys(TAB_PARTS).find((k) => TAB_PARTS[k] === part);
 
 // tabAt is the tab the location opens; null for a route the stage doesn't

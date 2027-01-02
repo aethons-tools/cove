@@ -93,12 +93,15 @@ function Loaded({ id, tab, onAsk }: { id: string; tab: "previews" | "artifacts" 
   return <Status p={q.data} />;
 }
 
-// ThinkingTab is its own chunk, loaded when the tab first opens.
+// ThinkingTab and TimelineTab are their own chunks, loaded when the tab first opens.
 const ThinkingTab = lazy(() => import("./thinking/ThinkingTab"));
+const TimelineTab = lazy(() => import("./timeline/TimelineTab"));
 
 // PaneBody is one tab of the session pane (Studio lives in SessionView's
-// keep, so it outlives tab switches).
-export function PaneBody({ id, tab, busy, onAsk }: { id: string; tab: PaneTab; busy: boolean; onAsk: (id: string) => void }) {
+// keep, so it outlives tab switches). ended: the session has ended, which
+// only Timeline shows.
+export function PaneBody({ id, tab, busy, ended, onAsk }: { id: string; tab: PaneTab; busy: boolean; ended?: boolean; onAsk: (id: string) => void }) {
   if (tab === "thinking") return <Suspense fallback={<Loader size="sm" m="sm" />}><ThinkingTab id={id} busy={busy} /></Suspense>;
+  if (tab === "timeline") return <Suspense fallback={<Loader size="sm" m="sm" />}><TimelineTab id={id} live={!ended} /></Suspense>;
   return <Loaded id={id} tab={tab} onAsk={onAsk} />;
 }
