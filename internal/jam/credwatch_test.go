@@ -69,3 +69,23 @@ func TestWatchedResolverKeepsPoolAndIdentity(t *testing.T) {
 	var _ IdentityCredResolver = w
 	var _ PoolCredResolver = w
 }
+
+// The pool credential counts per credential, not per identity: failures
+// from different identities add up, and any identity's success clears.
+func TestWatchedResolverCountsPerCredentialNotIdentity(t *testing.T) {
+	tr := condition.New(condition.Options{})
+	base := &flakyCreds{err: errors.New("pool: no accounts configured")}
+	w := NewWatchedResolver(base, tr, nil)
+	key := condition.Key("cred.unavailable", "anthropic-sub")
+	for i := 0; i < CredFailThreshold; i++ {
+		_, _ = w.ResolveFor("anthropic-sub", "id"+string(rune('a'+i)))
+	}
+	if !tr.IsOpen(key) {
+		t.Fatal("failures across identities did not add up to the threshold")
+	}
+	base.err = nil
+	_, _ = w.ResolveFor("anthropic-sub", "id-other")
+	if tr.IsOpen(key) {
+		t.Fatal("another identity's success did not clear")
+	}
+}

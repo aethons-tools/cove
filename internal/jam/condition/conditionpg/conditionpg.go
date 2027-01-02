@@ -60,23 +60,28 @@ func (s *Store) Save(ctx context.Context, c condition.Condition) error {
 	return nil
 }
 
-// Load returns every open occurrence and those resolved at or after resolvedSince.
+// Load returns every open occurrence and those resolved at or after
+// resolvedSince. A row whose doc does not decode is skipped with a WARN, so
+// one bad row does not lose the rest.
 func (s *Store) Load(ctx context.Context, resolvedSince time.Time) ([]condition.Condition, error) {
 	rows, err := s.pool.Query(ctx,
-		`SELECT doc FROM attention_conditions WHERE resolved_at IS NULL OR resolved_at >= $1`, resolvedSince)
+		`SELECT key, since, doc FROM attention_conditions WHERE resolved_at IS NULL OR resolved_at >= $1`, resolvedSince)
 	if err != nil {
 		return nil, fmt.Errorf("conditionpg: load: %w", err)
 	}
 	defer rows.Close()
 	var out []condition.Condition
 	for rows.Next() {
+		var key string
+		var since time.Time
 		var doc []byte
-		if err := rows.Scan(&doc); err != nil {
+		if err := rows.Scan(&key, &since, &doc); err != nil {
 			return nil, err
 		}
 		var c condition.Condition
 		if err := json.Unmarshal(doc, &c); err != nil {
-			return nil, fmt.Errorf("conditionpg: decode: %w", err)
+			s.log.Warn("conditionpg: skipped undecodable condition", "key", key, "since", since, "reason", err.Error())
+			continue
 		}
 		out = append(out, c)
 	}
