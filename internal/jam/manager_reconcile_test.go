@@ -1,13 +1,15 @@
 package jam
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"time"
-
+	"log/slog"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 )
 
 func putMgrInst(t *testing.T, store Store, id, mgr, loc string, ph Phase) {
@@ -279,5 +281,95 @@ func TestReconcileStrayKeepsEarliestAcrossManagers(t *testing.T) {
 	}
 	if !slices.Equal(rl.removed, []string{"a1"}) {
 		t.Fatalf("removed = %v, want [a1]", rl.removed)
+	}
+}
+
+// onRemover removes a studio on a named manager (StudioRemoverOn, as
+// fleet.Router does), erroring for the managers in mgrErr.
+type onRemover struct {
+	*fakeLauncher
+	mgrErr  map[string]error
+	removed []string // manager/actor
+}
+
+func (o *onRemover) RemoveStudioOn(_ context.Context, manager, actorID string) error {
+	if err := o.mgrErr[manager]; err != nil {
+		return err
+	}
+	o.removed = append(o.removed, manager+"/"+actorID)
+	return nil
+}
+
+// A stray whose manager drops before the removal reaches it stays marked,
+// with no "torn down" log, and is removed once the manager is back; one
+// whose manager is no longer registered is forgotten (COV-1321).
+func TestReconcileStrayRemovalMustReachItsManager(t *testing.T) {
+	rl := &onRemover{fakeLauncher: &fakeLauncher{}, mgrErr: map[string]error{
+		"m": fmt.Errorf("%w: m", ErrManagerUnavailable),
+		"n": fmt.Errorf("%w: n", ErrUnknownManager),
+	}}
+	sup, _, _ := supTestKit(t, rl)
+	var logs bytes.Buffer
+	sup.log = slog.New(slog.NewTextHandler(&logs, nil))
+	now := time.Unix(10000, 0)
+	sup.now = func() time.Time { return now }
+	sup.ReconcileManager("m", ManagerInventory{Studios: []ManagedStudio{{ActorID: "a1", Location: "L"}}})
+	sup.ReconcileManager("n", ManagerInventory{Studios: []ManagedStudio{{ActorID: "b1", Location: "L"}}})
+	now = now.Add(strayGrace)
+	if err := sup.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(rl.removed) != 0 {
+		t.Fatalf("removed = %v, want none", rl.removed)
+	}
+	if strings.Contains(logs.String(), "stray studio torn down") {
+		t.Fatalf("logged a teardown that didn't happen:\n%s", logs.String())
+	}
+	if _, ok := sup.strays["a1"]; !ok {
+		t.Fatal("a stray whose removal didn't reach its manager must stay marked")
+	}
+	if _, ok := sup.strays["b1"]; ok {
+		t.Fatal("a stray on an unregistered manager must be forgotten")
+	}
+	delete(rl.mgrErr, "m") // m is back
+	if err := sup.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(rl.removed, []string{"m/a1"}) {
+		t.Fatalf("removed = %v, want [m/a1] once m is back", rl.removed)
+	}
+	if _, ok := sup.strays["a1"]; ok || !strings.Contains(logs.String(), "stray studio torn down") {
+		t.Fatal("a removed stray must be logged and forgotten")
+	}
+}
+
+// Two managers reporting one stray id: it is marked with the last to report
+// it, the reap waits on that manager while it is away, and removes the
+// studio there alone, never on the earlier reporter (COV-1321).
+func TestReconcileStrayRemovedOnLastReporter(t *testing.T) {
+	rl := &onRemover{fakeLauncher: &fakeLauncher{}, mgrErr: map[string]error{
+		"n": fmt.Errorf("%w: n", ErrManagerUnavailable),
+	}}
+	sup, _, _ := supTestKit(t, rl)
+	now := time.Unix(10000, 0)
+	sup.now = func() time.Time { return now }
+	sup.ReconcileManager("m", ManagerInventory{Studios: []ManagedStudio{{ActorID: "a1", Location: "L"}}})
+	sup.ReconcileManager("n", ManagerInventory{Studios: []ManagedStudio{{ActorID: "a1", Location: "L"}}})
+	if got := sup.strays["a1"].manager; got != "n" {
+		t.Fatalf("marked on %q, want the last reporter n", got)
+	}
+	now = now.Add(strayGrace)
+	if err := sup.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(rl.removed) != 0 {
+		t.Fatalf("removed = %v while n is away, want none", rl.removed)
+	}
+	delete(rl.mgrErr, "n")
+	if err := sup.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(rl.removed, []string{"n/a1"}) {
+		t.Fatalf("removed = %v, want [n/a1]", rl.removed)
 	}
 }

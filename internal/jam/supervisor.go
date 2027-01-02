@@ -216,6 +216,15 @@ type StudioRemover interface {
 	RemoveStudio(ctx context.Context, actorID string) error
 }
 
+// StudioRemoverOn is the optional launcher surface that removes actorID's
+// studio container on one named manager, for a stray that manager reported
+// (reapStrays). An unknown manager errors with ErrUnknownManager and an
+// unavailable one with ErrManagerUnavailable: the removal didn't reach it.
+// An absent container is not an error.
+type StudioRemoverOn interface {
+	RemoveStudioOn(ctx context.Context, manager, actorID string) error
+}
+
 // StandingResetter resets a declared standing session — tears its cove down
 // and deletes its state, the declaration kept — serialized with the standing
 // reconciler so it can't re-raise the session on the old state mid-reset.

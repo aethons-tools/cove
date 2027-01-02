@@ -218,6 +218,33 @@ func TestRemoveStudioTearsDownOnOwners(t *testing.T) {
 	}
 }
 
+// RemoveStudioOn tears the actor's studio down by its name on the named
+// manager alone, and errors for an unknown or unavailable one (COV-1321).
+func TestRemoveStudioOnNamedManager(t *testing.T) {
+	r := newRouter()
+	named, other, away := newFake("m0"), newFake("m1"), newFake("m2")
+	mustAdd(t, r, named, other, away)
+	away.avail.Store(false)
+	if err := r.RemoveStudioOn(context.Background(), "m0", "w1"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(named.get(&named.tornDown), []string{"w1"}) || len(other.get(&other.tornDown)) != 0 {
+		t.Fatalf("named=%v other=%v", named.get(&named.tornDown), other.get(&other.tornDown))
+	}
+	if got, want := named.lastTeardown().Location, "jam-studio.m0.w1"; got != want {
+		t.Fatalf("location = %q, want %q", got, want)
+	}
+	if err := r.RemoveStudioOn(context.Background(), "m2", "w1"); !errors.Is(err, jam.ErrManagerUnavailable) {
+		t.Fatalf("err = %v, want ErrManagerUnavailable", err)
+	}
+	if err := r.RemoveStudioOn(context.Background(), "gone", "w1"); !errors.Is(err, jam.ErrUnknownManager) {
+		t.Fatalf("err = %v, want ErrUnknownManager", err)
+	}
+	if len(away.get(&away.tornDown)) != 0 {
+		t.Fatalf("away torn down %v", away.get(&away.tornDown))
+	}
+}
+
 func TestNewNilLoggerDiscards(t *testing.T) {
 	r := New(nil)
 	if err := r.Teardown(context.Background(), jam.Instance{ActorID: "i1", Manager: "gone"}); err != nil {
