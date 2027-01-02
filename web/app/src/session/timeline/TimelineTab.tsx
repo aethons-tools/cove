@@ -34,7 +34,7 @@ export default function TimelineTab({ id, live }: { id: string; live: boolean })
           : q.data === null
             ? <Text size="sm" c="dimmed">No events in the last {hours} h, or this Jam doesn't record session events.</Text>
             : <>
-                {q.data.truncated && <Text size="sm" c="yellow.8" role="status">This window holds more than 20,000 bars: the timeline shows the newest ones.</Text>}
+                {q.data.truncated && <Text size="sm" c="yellow.8" role="status">This window holds more than the timeline can draw (20,000 bars or 200,000 events): it shows the newest ones.</Text>}
                 <Lanes view={q.data} />
                 <Legend />
               </>}
@@ -84,8 +84,8 @@ export function Lanes({ view }: { view: TimelineView }) {
                 : r.lane.label}
             </span>
             <div className="tl-track">
-              {r.bars.map((b) => (
-                <span key={`${b.span.stream}:${b.span.seq}:${b.span.start}`} className="tl-bar" data-c={colorOf(r, b)} data-open={b.span.end ? undefined : ""}
+              {r.bars.map((b, i) => (
+                <span key={i} className="tl-bar" data-c={colorOf(r, b)} data-open={b.span.end ? undefined : ""}
                   style={{ left: `${b.left}%`, width: `${b.width}%` }} data-tip={`${b.tip}\n${b.when}`} aria-label={`${b.tip} (${b.when})`} />
               ))}
             </div>

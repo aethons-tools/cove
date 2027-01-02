@@ -76,8 +76,9 @@ const ROUND: Record<string, InvalidateQueryFilters> = {
   conversation: { queryKey: ["conversation"] },
   presence: { queryKey: ["presence"] },
   session: { queryKey: ["session"] },
-  // A status change can't change Artifacts (it reads the whole channel).
-  sessionStatus: { queryKey: ["session"], predicate: (q) => q.queryKey[3] !== "artifacts" },
+  // A status change can't change Artifacts (it reads the whole channel), and
+  // Timeline (a window of up to 200,000 events) waits for changed or its poll.
+  sessionStatus: { queryKey: ["session"], predicate: (q) => q.queryKey[3] !== "artifacts" && q.queryKey[2] !== "timeline" },
   work: { queryKey: ["work"] },
   status: { queryKey: ["status"] },
   scope: { queryKey: ["scope"] },

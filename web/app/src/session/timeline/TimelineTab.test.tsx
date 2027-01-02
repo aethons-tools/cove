@@ -71,6 +71,13 @@ describe("the Timeline tab", () => {
     expect(screen.queryByRole("tooltip")).toBeNull();
   });
 
+  it("draws parallel calls of one tool, opened by one event, as separate bars", async () => {
+    const read = (file: string) => ({ lane: "tool:Read", start: iso(5), end: iso(4), label: file, stream: "s1", seq: 9 });
+    serve(tl({ lanes: [{ id: "tool:Read", kind: "tool", label: "Read", parent: "" }], spans: [read("a.go"), read("b.go")] }));
+    expect(await screen.findByLabelText(/^Read · .* · a\.go/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Read · .* · b\.go/)).toBeInTheDocument();
+  });
+
   it("folds a subagent's rows when its name is clicked", async () => {
     const user = userEvent.setup();
     serve(tl());
@@ -107,6 +114,6 @@ describe("the Timeline tab", () => {
 
   it("says so when the answer is truncated", async () => {
     serve(tl({ truncated: true }));
-    expect(await screen.findByRole("status")).toHaveTextContent("more than 20,000 bars: the timeline shows the newest ones");
+    expect(await screen.findByRole("status")).toHaveTextContent("more than the timeline can draw (20,000 bars or 200,000 events): it shows the newest ones");
   });
 });

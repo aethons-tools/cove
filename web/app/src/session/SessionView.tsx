@@ -34,11 +34,12 @@ export function PaneBox({ sid, tab, busy, ended, onAsk, id }: {
 
 // EndedBar takes an ended session's header's place in its own view: its
 // Timeline button, the one panel that still shows the session.
-export function EndedBar({ tab, onTab }: { tab: PaneTab | null; onTab: (t: PaneTab) => void }) {
+// controls is the pane's id, where it has one (not on the stage).
+export function EndedBar({ tab, onTab, controls }: { tab: PaneTab | null; onTab: (t: PaneTab) => void; controls?: string }) {
   return (
     <Group component="section" aria-label="Ended session" gap="xs" px="sm" py={6} style={{ borderBottom: border }}>
       <Button size="compact-xs" ml="auto" variant={tab === "timeline" ? "light" : "subtle"} aria-pressed={tab === "timeline"}
-        aria-controls="session-pane-body" onClick={() => onTab("timeline")}>{TAB_LABEL.timeline}</Button>
+        aria-controls={controls} onClick={() => onTab("timeline")}>{TAB_LABEL.timeline}</Button>
     </Group>
   );
 }
@@ -98,7 +99,7 @@ export function SessionView({ id, linked, onAsk, header, children }: {
   return (
     <>
       {h && <SessionHeader key={h.id} head={h} tab={tab} onTab={pane.toggle} linked={header != null} />}
-      {ended && <EndedBar tab={tab} onTab={pane.toggle} />}
+      {ended && <EndedBar tab={tab} onTab={pane.toggle} controls="session-pane-body" />}
       {header}
       <div ref={split} data-place={pane.place} style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: right ? "row" : "column" }}>
         <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>{children}</div>
