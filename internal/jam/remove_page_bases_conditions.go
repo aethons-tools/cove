@@ -20,20 +20,14 @@ func RemovePageBasesConditions(t *condition.Tracker, err error) {
 	if err != nil && len(failed) == 0 {
 		return
 	}
-	open := map[string]bool{}
+	var open []condition.Condition
 	for _, f := range failed {
-		key := condition.Key(RemovePageBasesKind, f.Project)
-		open[key] = true
-		t.Raise(condition.Condition{Key: key, Severity: condition.Warning,
+		open = append(open, condition.Condition{Key: condition.Key(RemovePageBasesKind, f.Project), Severity: condition.Warning,
 			Summary: fmt.Sprintf("books: project %s's remove-page bases could not be moved off page paths", f.Project),
 			Detail:  f.Err.Error(),
 			Fix:     "fix the cause in Jam's log (books: moving remove-page bases off page paths); Jam tries again at its next start"})
 	}
-	for _, key := range t.OpenKeys(RemovePageBasesKind) {
-		if !open[key] {
-			t.Clear(key)
-		}
-	}
+	t.Reconcile(RemovePageBasesKind, open)
 }
 
 // removePageBasesFailures lists the RemovePageBasesErrors err joins.

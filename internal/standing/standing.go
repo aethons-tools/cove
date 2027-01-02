@@ -99,7 +99,8 @@ type Reconciler struct {
 	registry Registry
 	granter  Granter
 	sup      Supervisor
-	actors   Actors // optional; nil ⇒ leftover identities are not cleared
+	actors   Actors           // optional; nil ⇒ leftover identities are not cleared
+	starts   *jam.FailStreaks // each session's failed raises in a row; nil ⇒ not recorded
 	interval time.Duration
 	now      func() time.Time
 	log      *slog.Logger
@@ -137,6 +138,11 @@ func New(roster Roster, registry Registry, granter Granter, sup Supervisor, inte
 // SetActors lets the reconciler clear a leftover identity for a declared name
 // that has no live cove (see Actors).
 func (r *Reconciler) SetActors(a Actors) { r.actors = a }
+
+// SetStartFailures has the reconciler record each session's failed raises
+// in a row in f, by session id, which the standing.crashloop check reads
+// (jam.StandingCrashloopConditions).
+func (r *Reconciler) SetStartFailures(f *jam.FailStreaks) { r.starts = f }
 
 // Run reconciles until ctx is cancelled: an immediate tick, then every interval
 // (mirrors Supervisor.Run).
@@ -279,6 +285,7 @@ func (r *Reconciler) Tick(ctx context.Context) {
 		}
 		r.sup.ForgetRecord(inst.ActorID)
 		delete(r.backoff, inst.ActorID)
+		r.starts.Reset(inst.ActorID)
 		r.log.Info("standing: dismissed session torn down", "id", inst.ActorID, "project", inst.Project, "role", inst.Role, "name", inst.Name)
 	}
 
@@ -476,6 +483,7 @@ func (r *Reconciler) ensure(ctx context.Context, id, project, role string, s jam
 			return fmt.Errorf("actor id %s held by another cove", id)
 		}
 		delete(r.backoff, id) // live: nothing to do
+		r.starts.Reset(id)
 		return nil
 	}
 	now := r.now()
@@ -523,10 +531,12 @@ func (r *Reconciler) ensure(ctx context.Context, id, project, role string, s jam
 		delay := min(BackoffInitial<<min(b.fails-1, 16), BackoffMax)
 		b.next = now.Add(delay)
 		r.backoff[id] = b
+		r.starts.Fail(id)
 		r.log.Warn("standing: raise failed; backing off", "id", id, "fails", b.fails, "retry_in", delay, "err", err.Error())
 		return fmt.Errorf("raise: %w", err)
 	}
 	delete(r.backoff, id)
+	r.starts.Reset(id)
 	r.log.Info("standing: session raised", "id", id, "project", project, "role", role, "name", s.Name)
 	return nil
 }
