@@ -49,7 +49,7 @@ type requestEditOp struct {
 	Path      string    `json:"path,omitempty" jsonschema:"add-file: the file's path, folder first"`
 	Find      string    `json:"find,omitempty" jsonschema:"change, insert, delete: text that occurs once in the page's text, without its id tags"`
 	Before    bool      `json:"before,omitempty" jsonschema:"insert: put text before find, not after it"`
-	In        string    `json:"in,omitempty" jsonschema:"not used: edit the goal pages, which hold the changes of the requests in after"`
+	In        string    `json:"in,omitempty" jsonschema:"not used: it was for editing the goal pages, which hold the changes of the requests in after"`
 	Text      *string   `json:"text,omitempty" jsonschema:"page: the whole page with the request applied; change, insert: the new text (an insert ending in a line break is blocks); add-page: the page's Markdown, its title the first heading; front: the field's value as YAML, or null or left out to delete the field"`
 	Data      string    `json:"data,omitempty" jsonschema:"add-file: the file's bytes in base64, up to 10 MiB; or localPath"`
 	LocalPath string    `json:"localPath,omitempty" jsonschema:"add-file: the absolute path of a file in your studio, up to 10 MiB, which the tool reads and sends as data; or data"`
