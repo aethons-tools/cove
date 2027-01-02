@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"strings"
 
 	"github.com/aethons-tools/cove/internal/jam"
@@ -144,7 +145,8 @@ func storeLookup(chain secretstore.Chain, log *slog.Logger) func(context.Context
 }
 
 // checkDemandedCredentials fails closed on a name listed under credentials:
-// that no store has, naming the stores asked.
+// that no store has, naming the stores asked, or the file of a file store
+// whose file was not found.
 func checkDemandedCredentials(cfg serveConfig, chain secretstore.Chain) error {
 	ctx, cancel := context.WithTimeout(context.Background(), jam.StoreLookupTimeout)
 	defer cancel()
@@ -159,6 +161,24 @@ func checkDemandedCredentials(cfg serveConfig, chain secretstore.Chain) error {
 		}
 	}
 	if len(missing) > 0 {
+		// A file store whose file doesn't exist is named as that, so the
+		// operator looks for the file, not for a key in it.
+		var notFound []error
+		for i, sc := range cfg.secretStores() {
+			if sc.Kind != secretstore.KindFile || i >= len(chain) {
+				continue
+			}
+			if m, ok := storeAs[missingReporter](chain[i]); ok && m.Missing() {
+				p := sc.FilePath(nil)
+				if abs, err := filepath.Abs(p); err == nil {
+					p = abs
+				}
+				notFound = append(notFound, fmt.Errorf("credentials file not found: %s", p))
+			}
+		}
+		if len(notFound) > 0 {
+			return errors.Join(notFound...)
+		}
 		var asked []string
 		for _, sc := range cfg.secretStores() {
 			if sc.Kind == secretstore.KindFile {
