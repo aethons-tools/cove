@@ -16,8 +16,9 @@ func (newImage) CurrentImage(project, role, manager string) (jam.CurrentImage, e
 	return jam.CurrentImage{HasKit: true, Tag: "img:new"}, nil
 }
 
-// attnFixture: project acme with one studio per trouble (lost, terminating,
-// egress failing, stale image, healthy), a role naming a missing kit and one
+// attnFixture: project acme with one studio per trouble (lost, teardown
+// stuck, egress failing, stale image, healthy, and a teardown too young to
+// be stuck), a role naming a missing kit and one
 // naming a missing model-spec, an escalation target naming nobody; Jam with
 // an unparseable kit and two destinations whose git routes conflict in one
 // role; project beta with nothing wrong.
@@ -31,7 +32,9 @@ func attnFixture(t *testing.T) jam.Store {
 	}
 	for _, i := range []jam.Instance{
 		{ActorID: "s-lost", Project: "acme", Role: "dev", Phase: jam.PhaseLost},
-		{ActorID: "s-term", Project: "acme", Role: "dev", Phase: jam.PhaseTerminating},
+		{ActorID: "s-term", Project: "acme", Role: "dev", Phase: jam.PhaseTerminating,
+			TeardownSince: time.Now().Add(-6 * time.Minute), TeardownError: "teardown launcher: context deadline exceeded"},
+		{ActorID: "s-term-new", Project: "acme", Role: "dev", Phase: jam.PhaseTerminating, TeardownSince: time.Now().Add(-2 * time.Minute)},
 		{ActorID: "s-egress", Project: "acme", Role: "dev", Phase: jam.PhaseLive, EgressFailures: 2},
 		{ActorID: "s-stale", Project: "acme", Role: "dev", Phase: jam.PhaseLive, ImageTag: "img:old"},
 		{ActorID: "s-ok", Project: "acme", Role: "dev", Phase: jam.PhaseLive, ImageTag: "img:new"},
@@ -91,7 +94,7 @@ func TestAttention(t *testing.T) {
 		why  string
 	}{
 		"acme|agents|s-lost":                     {attnBroken, "lost"},
-		"acme|agents|s-term":                     {attnBroken, "terminating"},
+		"acme|agents|s-term":                     {attnBroken, "teardown stuck since "},
 		"acme|agents|s-egress":                   {attnBroken, "egress re-apply failing (2)"},
 		"acme|agents|s-stale":                    {attnStale, "image stale"},
 		"acme|agents|acme/nokit":                 {attnConfig, "kit ghost not found"},
@@ -112,10 +115,36 @@ func TestAttention(t *testing.T) {
 		delete(got, key)
 	}
 	for key := range got {
-		t.Errorf("unexpected item %s", key) // s-ok, s-beta and beta are healthy
+		t.Errorf("unexpected item %s", key) // s-ok, s-term-new, s-beta and beta are healthy
 	}
 	if items[0].Scope != "" || items[len(items)-1].Scope != "acme" {
 		t.Errorf("Jam's items come first, then each project's")
+	}
+}
+
+// A teardown more than jam.TeardownStuckAfter old is listed with when it
+// began and its last error; a younger one, or one with no start recorded,
+// isn't listed at all.
+func TestAttentionStuckTeardown(t *testing.T) {
+	st := jam.NewMemStore()
+	if err := st.CreateProject("acme"); err != nil {
+		t.Fatal(err)
+	}
+	since := time.Now().Add(-jam.TeardownStuckAfter - time.Minute).Truncate(time.Second)
+	for _, i := range []jam.Instance{
+		{ActorID: "s-stuck", Project: "acme", Role: "dev", Phase: jam.PhaseTerminating, Manager: "m1",
+			TeardownSince: since, TeardownError: "teardown launcher: manager m1: context deadline exceeded"},
+		{ActorID: "s-young", Project: "acme", Role: "dev", Phase: jam.PhaseTerminating, TeardownSince: time.Now().Add(-time.Minute)},
+		{ActorID: "s-unstamped", Project: "acme", Role: "dev", Phase: jam.PhaseTerminating},
+	} {
+		if err := st.PutInstance(i); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := "s-stuck: teardown stuck since " + since.UTC().Format(time.RFC3339) + ": teardown launcher: manager m1: context deadline exceeded"
+	items := attention(st, newImage{})
+	if len(items) != 1 || items[0].Subject != "s-stuck" || items[0].Kind != attnBroken || items[0].Why != want {
+		t.Fatalf("attention = %+v, want one broken item for s-stuck: %q", items, want)
 	}
 }
 

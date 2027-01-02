@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/appui"
@@ -18,7 +19,7 @@ import (
 type attnKind string
 
 const (
-	attnBroken attnKind = "broken" // a studio is lost, terminating or failing egress re-apply
+	attnBroken attnKind = "broken" // a studio is lost, stuck terminating or failing egress re-apply
 	attnStale  attnKind = "stale"  // a studio runs an out-of-date image or connector
 	attnConfig attnKind = "config" // configuration that names something that isn't there
 	attnAlert  attnKind = "alert"  // an operator condition at warning severity
@@ -35,6 +36,16 @@ type attnItem struct {
 	Subject string
 	Href    string
 	Why     string
+}
+
+// teardownStuckWhy says why a stuck teardown needs attention:
+// "teardown stuck since <time>: <last error>".
+func teardownStuckWhy(inst jam.Instance) string {
+	why := "teardown stuck since " + inst.TeardownSince.UTC().Format(time.RFC3339)
+	if inst.TeardownError != "" {
+		why += ": " + inst.TeardownError
+	}
+	return why
 }
 
 // attention lists everything that needs attention, Jam's items first, then
@@ -64,6 +75,7 @@ func attention(store jam.Store, img jam.ImageResolver) []attnItem {
 	// Projects: studios (one item per agent, its worst trouble), roles naming
 	// a missing kit or model-spec, escalation targets naming nobody.
 	byProject := map[string][]attnItem{}
+	now := time.Now()
 	for _, c := range jam.CoveSummaries(store, img) {
 		p := orDefaultProject(c.Project)
 		inst, _ := store.GetInstance(c.ID)
@@ -75,8 +87,14 @@ func attention(store jam.Store, img jam.ImageResolver) []attnItem {
 				break
 			}
 			broken = append(broken, c.Phase)
-		case jam.PhaseLost, jam.PhaseTerminating:
+		case jam.PhaseLost:
 			broken = append(broken, c.Phase)
+		case jam.PhaseTerminating:
+			// A teardown in its first minutes is routine: the reconcile loop
+			// retries it and force-stops it at jam.TeardownStuckAfter.
+			if jam.TeardownStuck(inst, now) {
+				broken = append(broken, teardownStuckWhy(inst))
+			}
 		}
 		if inst.EgressFailures > 0 {
 			broken = append(broken, fmt.Sprintf("egress re-apply failing (%d)", inst.EgressFailures))

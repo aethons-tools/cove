@@ -127,6 +127,27 @@ func TestRouterTeardownUnavailableErrorsUnregisteredNoops(t *testing.T) {
 	}
 }
 
+// ForceStop routes as Teardown does; a manager that can't force-stop gets a
+// plain teardown.
+func TestRouterForceStop(t *testing.T) {
+	r := newRouter()
+	b := newFake("b")
+	mustAdd(t, r, b)
+	if err := r.ForceStop(context.Background(), jam.Instance{ActorID: "i1", Manager: "b"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.lastTeardown().ActorID; got != "i1" {
+		t.Fatalf("teardown fallback reached %q, want i1", got)
+	}
+	b.avail.Store(false)
+	if err := r.ForceStop(context.Background(), jam.Instance{Manager: "b"}); !errors.Is(err, jam.ErrManagerUnavailable) {
+		t.Fatalf("unavailable: %v", err)
+	}
+	if err := r.ForceStop(context.Background(), jam.Instance{Manager: "gone"}); err != nil {
+		t.Fatalf("unregistered: %v", err)
+	}
+}
+
 func TestRouterPauseUnknownManagerErrors(t *testing.T) {
 	r := newRouter()
 	ctx := context.Background()
