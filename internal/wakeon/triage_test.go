@@ -38,7 +38,6 @@ type fakeTriager struct {
 	replyRelease chan struct{} // nil: post a reply at once
 	replyErr     error
 
-
 	mu      sync.Mutex
 	calls   int
 	replies []string
