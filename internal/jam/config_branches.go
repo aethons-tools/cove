@@ -51,6 +51,7 @@ type ConfigWorkspace struct {
 
 	headMu sync.Mutex       // guards Head
 	base   ConfigTreeExport // the rendering at Head: what a save diffs against
+	seeded []string         // the live Jam-only projects seeded into Store, never rendered
 }
 
 // HeadNow is the workspace's head.
@@ -191,7 +192,7 @@ func (b *ConfigBranches) logDraftLost(branch, kit, why string) {
 // open kit drafts) as it is. Kit drafts are not rendered; a draft write is
 // one PutKitDraft, which a refusal leaves as it was.
 func (b *ConfigBranches) Unchanged(ws *ConfigWorkspace) bool {
-	exp, err := renderWorkspace(ws.Store)
+	exp, err := renderWorkspace(ws.Store, ws.seeded)
 	if err != nil {
 		return false
 	}
@@ -227,7 +228,10 @@ func (b *ConfigBranches) load(ctx context.Context, branch string) (*ConfigWorksp
 	if err != nil {
 		return nil, err
 	}
-	scratch := NewMemStore()
+	scratch, err := b.seededStore()
+	if err != nil {
+		return nil, err
+	}
 	src := b.Env.Followed
 	src.Ref = branch
 	_, err = ApplyConfigTree(ctx, scratch, b.Fetcher, tree, b.planEnv(), ConfigApplyOptions{Source: src, Commit: head, Now: time.Now()}, nil, "branch:"+branch)
@@ -237,11 +241,63 @@ func (b *ConfigBranches) load(ctx context.Context, branch string) (*ConfigWorksp
 	if err != nil {
 		return nil, err
 	}
-	base, err := renderWorkspace(scratch)
+	seeded := b.stillSeeded(scratch)
+	base, err := renderWorkspace(scratch, seeded)
 	if err != nil {
 		return nil, err
 	}
-	return &ConfigWorkspace{Branch: branch, Head: head, Store: scratch, base: base}, nil
+	return &ConfigWorkspace{Branch: branch, Head: head, Store: scratch, base: base, seeded: seeded}, nil
+}
+
+// seededStore is a fresh scratch store holding an empty record of each live
+// project no config repo manages (a Jam-only project), so a branch's
+// accept-sessions-from can name one as it can on main. It only reads Live.
+func (b *ConfigBranches) seededStore() (*MemStore, error) {
+	st := NewMemStore()
+	for _, n := range b.jamOnlyProjects() {
+		if err := st.CreateProject(n); err != nil && !errors.Is(err, ErrProjectExists) {
+			return nil, err
+		}
+	}
+	return st, nil
+}
+
+// jamOnlyProjects is the live projects without a config mark.
+func (b *ConfigBranches) jamOnlyProjects() []string {
+	if b.Live == nil {
+		return nil
+	}
+	managed := map[string]bool{}
+	for _, mk := range b.Live.ListConfigMarks() {
+		if mk.Kind == ConfigKindProject {
+			managed[mk.Name] = true
+		}
+	}
+	var out []string
+	for _, n := range b.Live.ListProjects() {
+		if !managed[n] {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// stillSeeded is the seeded projects st's config tree did not write: a
+// branch's repo project of the same name replaces the seed (and is marked).
+func (b *ConfigBranches) stillSeeded(st *MemStore) []string {
+	marked := map[string]bool{}
+	for _, mk := range st.ListConfigMarks() {
+		if mk.Kind == ConfigKindProject {
+			marked[mk.Name] = true
+		}
+	}
+	var out []string
+	for _, n := range b.jamOnlyProjects() {
+		if !marked[n] {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 // treeOf loads the config tree from files' config dir.
@@ -285,7 +341,7 @@ func (b *ConfigBranches) configFiles(files map[string]configrepo.File) map[strin
 // was read is configrepo.ErrStale; any failure drops ws (its store may hold
 // the unsaved edit).
 func (b *ConfigBranches) Save(ctx context.Context, ws *ConfigWorkspace, author configrepo.Signature, msg string) error {
-	exp, err := renderWorkspace(ws.Store)
+	exp, err := renderWorkspace(ws.Store, ws.seeded)
 	var ch configrepo.Changes
 	if err == nil {
 		ch = b.diff(ws.base, exp)
@@ -331,7 +387,11 @@ func (b *ConfigBranches) checkPlans(ctx context.Context, ws *ConfigWorkspace, ch
 	}
 	src := b.Env.Followed
 	src.Ref = ws.Branch
-	res, err := ApplyConfigTree(ctx, NewMemStore(), b.Fetcher, tree, b.planEnv(), ConfigApplyOptions{DryRun: true, Source: src, Commit: head, Now: time.Now()}, nil, "save:"+ws.Branch)
+	scratch, err := b.seededStore()
+	if err != nil {
+		return err
+	}
+	res, err := ApplyConfigTree(ctx, scratch, b.Fetcher, tree, b.planEnv(), ConfigApplyOptions{DryRun: true, Source: src, Commit: head, Now: time.Now()}, nil, "save:"+ws.Branch)
 	switch {
 	case err != nil:
 		return err
@@ -343,10 +403,19 @@ func (b *ConfigBranches) checkPlans(ctx context.Context, ws *ConfigWorkspace, ch
 	return nil
 }
 
-// renderWorkspace is st's config tree as the repo holds it. No serve config:
-// the repo's jam.yml is compare-only, never edited from a branch.
-func renderWorkspace(st *MemStore) (ConfigTreeExport, error) {
-	return ExportConfigTree(st.configSnapshot(), st.ListConfigMarks(), nil, true)
+// renderWorkspace is st's config tree as the repo holds it, without the
+// seeded Jam-only projects: a save never writes them to the branch. No serve
+// config: the repo's jam.yml is compare-only, never edited from a branch.
+func renderWorkspace(st *MemStore, seeded []string) (ConfigTreeExport, error) {
+	exp, err := ExportConfigTree(st.configSnapshot(), st.ListConfigMarks(), nil, true)
+	if err != nil {
+		return exp, err
+	}
+	for _, n := range seeded {
+		delete(exp.Files, ConfigKey{ConfigKindProject, n}.Path())
+		delete(exp.Files, "projects/"+n+"/context.md")
+	}
+	return exp, nil
 }
 
 // diff is what changed from the rendering before to after, as repo paths.

@@ -8,8 +8,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam/configrepo"
@@ -381,4 +384,94 @@ func TestMergeRefusedByTheCutoverRules(t *testing.T) {
 			}
 		})
 	}
+}
+
+// jamOnlyLive gives b's live store Jam-only projects legacy and app (app
+// accepting "*"), and repo-managed project managed; it returns a check
+// that the live store is as it was.
+func jamOnlyLive(t *testing.T, b *ConfigBranches) func() {
+	t.Helper()
+	live := b.Live.(*MemStore)
+	for _, n := range []string{"legacy", "app"} {
+		if err := live.CreateProject(n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := live.SetAcceptSessionsFrom("app", []string{"*"}); err != nil {
+		t.Fatal(err)
+	}
+	applyPlan(t, live, planOn(t, live, treeOf(t, map[string]string{"projects/managed/project.yml": "kind: project\nversion: 1\n"})))
+	snap := func() (ConfigSnapshot, []ConfigMark) {
+		s := live.ExportConfig()
+		s.ExportedAt = time.Time{}
+		return s, live.ListConfigMarks()
+	}
+	before, marks := snap()
+	return func() {
+		t.Helper()
+		if now, nowMarks := snap(); !reflect.DeepEqual(now, before) || !reflect.DeepEqual(nowMarks, marks) {
+			t.Fatal("a branch wrote to the live store")
+		}
+	}
+}
+
+// A branch's repo project may name a live Jam-only project in
+// accept-sessions-from, as on main; the seed is never saved to the branch.
+func TestBranchLoadsNamingAJamOnlyProject(t *testing.T) {
+	b, url, _ := branchesFor(t)
+	ctx := context.Background()
+	liveUnchanged := jamOnlyLive(t, b)
+	handPush(t, b, "jam/alice", map[string]string{"jam/projects/web/project.yml": "kind: project\nversion: 1\naccept-sessions-from: [legacy]\n"})
+	ws, err := b.Workspace(ctx, "jam/alice")
+	if err != nil {
+		t.Fatalf("branch naming a Jam-only project does not load: %v", err)
+	}
+	legacy, ok := ws.Store.GetProject("legacy")
+	if !ok {
+		t.Fatal("legacy not seeded")
+	}
+	if web, _ := ws.Store.GetProject("web"); !slices.Equal(web.AcceptSessionsFrom, []string{string(legacy.ID)}) {
+		t.Fatalf("web accepts %v; want legacy", web.AcceptSessionsFrom)
+	}
+	if _, ok := ws.Store.GetProject("managed"); ok {
+		t.Fatal("a repo-managed live project was seeded")
+	}
+	if _, err := ws.Store.CreateUser(User{Name: "carol"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Save(ctx, ws, opAlice, "jam: POST users"); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"legacy", "app"} {
+		if _, ok := gittest.Show(t, url, "jam/alice", "jam/projects/"+n+"/project.yml"); ok {
+			t.Fatalf("a save wrote seeded project %s", n)
+		}
+	}
+	liveUnchanged()
+}
+
+// A branch's repo project of a live project's name is the branch's version.
+func TestBranchProjectOverridesTheLiveOne(t *testing.T) {
+	b, url, _ := branchesFor(t)
+	ctx := context.Background()
+	liveUnchanged := jamOnlyLive(t, b)
+	handPush(t, b, "jam/alice", map[string]string{"jam/projects/app/project.yml": "kind: project\nversion: 1\naccept-sessions-from: [legacy]\n"})
+	ws, err := b.Workspace(ctx, "jam/alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy, _ := ws.Store.GetProject("legacy")
+	if app, _ := ws.Store.GetProject("app"); !slices.Equal(app.AcceptSessionsFrom, []string{string(legacy.ID)}) {
+		t.Fatalf("app accepts %v; want the branch's [legacy], not the live [*]", app.AcceptSessionsFrom)
+	}
+	if err := ws.Store.SetAcceptSessionsFrom("app", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Save(ctx, ws, opAlice, "jam: PUT app"); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := gittest.Show(t, url, "jam/alice", "jam/projects/app/project.yml"); !ok || strings.Contains(got, "accept-sessions-from") {
+		t.Fatalf("app = %q %v; want saved without accept-sessions-from", got, ok)
+	}
+	liveUnchanged()
 }
