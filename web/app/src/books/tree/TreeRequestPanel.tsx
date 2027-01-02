@@ -1,9 +1,10 @@
 import { Alert, Anchor, Badge, Button, Group, Stack, Text, Title } from "@mantine/core";
 import { useState } from "react";
-import type { TreeBookRequest } from "../../api/types";
+import type { BookFinding, TreeBookRequest } from "../../api/types";
 import { workPath } from "../../paths";
 import { ChangeList } from "../ChangeList";
 import { stateOf } from "../PagePanel";
+import { RequestRefused } from "../api";
 import { BooksLink } from "../where";
 import { editTreeRequest, moveTreeRequest } from "./api";
 import type { TreeEditing } from "./useTreeEdit";
@@ -25,7 +26,9 @@ export function TreeRequestPanel({ project, request, edit, pageHref, onMoved }: 
   onMoved: (r: TreeBookRequest) => void;
 }) {
   const [busy, setBusy] = useState<string>();
-  const [failed, setFailed] = useState<string>();
+  // failed is the last refused write, by the key of the button that sent it,
+  // with the findings Jam named.
+  const [failed, setFailed] = useState<{ key: string; message: string; findings: BookFinding[] }>();
   const check = stateOf(request.state);
   const errors = (request.state?.errors ?? 0) > 0 || request.findings.some((f) => f.level === "error");
   const building = request.lifecycle === "building";
@@ -40,13 +43,15 @@ export function TreeRequestPanel({ project, request, edit, pageHref, onMoved }: 
     try {
       onMoved(await send());
     } catch (e) {
-      setFailed(e instanceof Error ? e.message : String(e));
+      setFailed({ key, message: e instanceof Error ? e.message : String(e), findings: e instanceof RequestRefused ? e.findings : [] });
     } finally {
       setBusy(undefined);
     }
   };
-  const findingLink = (f: TreeBookRequest["findings"][number]) =>
+  const findingLink = (f: BookFinding) =>
     f.page ? pageHref(f.page, f.node) : undefined;
+  // A refused Write after shows by its button, with the edits it names.
+  const afterFailed = failed?.key.startsWith("after-") ? failed : undefined;
   return (
     <Stack gap="sm" className="book-panel" component="aside" aria-label="Spec">
       <section>
@@ -127,6 +132,19 @@ export function TreeRequestPanel({ project, request, edit, pageHref, onMoved }: 
             ))}
           </Group>
         )}
+        {afterFailed && (
+          <Stack gap={4} mt={4} role="alert" aria-label="Write after refused">
+            <Text size="sm" c="red">Jam refused Write after {afterFailed.key.slice("after-".length)}: {afterFailed.message}</Text>
+            {afterFailed.findings.length > 0 && (
+              <ul aria-label="Refused for">
+                {afterFailed.findings.map((f, i) => {
+                  const to = findingLink(f);
+                  return <li key={i}>{to ? <Anchor component={BooksLink} to={to} size="sm">{f.message}</Anchor> : <Text span size="sm">{f.message}</Text>}</li>;
+                })}
+              </ul>
+            )}
+          </Stack>
+        )}
       </section>
       <section>
         <Title order={6}>Changes</Title>
@@ -161,7 +179,7 @@ export function TreeRequestPanel({ project, request, edit, pageHref, onMoved }: 
             </Group>
           </section>
         )}
-      {failed && <Text size="sm" c="red" role="alert">{failed}</Text>}
+      {failed && !afterFailed && <Text size="sm" c="red" role="alert">{failed.message}</Text>}
     </Stack>
   );
 }
