@@ -2,6 +2,7 @@ package jam
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -42,8 +43,14 @@ func TestStandingCrashloopConditions(t *testing.T) {
 	if !ok || c.Severity != condition.Warning {
 		t.Fatalf("not raised at the threshold: %+v", c)
 	}
-	if want := "standing session " + DefaultProject + "/guest/spider failed to start 3 times in a row"; c.Summary != want {
+	if want := "standing session " + DefaultProject + "/guest/spider keeps failing to start"; c.Summary != want {
 		t.Fatalf("summary = %q, want %q", c.Summary, want)
+	}
+	// Another failure keeps the summary (a metric label); the count is in Detail.
+	starts.Fail("ses_one")
+	StandingCrashloopConditions(st, starts, tr)
+	if c2, _ := tr.Get(key); c2.Summary != c.Summary || !strings.Contains(c2.Detail, "failed to start 4 times in a row") {
+		t.Fatalf("after a 4th failure: %+v", c2)
 	}
 	if open := tr.OpenKeys(StandingCrashloopKind); len(open) != 1 {
 		t.Fatalf("open = %v; want only %s", open, key)

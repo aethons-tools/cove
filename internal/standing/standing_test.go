@@ -563,6 +563,23 @@ func TestTick_RecordsStartFailures(t *testing.T) {
 	if n := starts.Count(botID); n != 0 {
 		t.Fatalf("after a raise: streak %d, want 0", n)
 	}
+
+	// A pass that finds the session live ends a streak, as does the
+	// teardown of a dismissed session.
+	starts.Fail(botID)
+	r.Tick(ctx)
+	if n := starts.Count(botID); n != 0 {
+		t.Fatalf("after a pass that found it live: streak %d, want 0", n)
+	}
+	starts.Fail(botID)
+	w.declare("acme", "reviewer")
+	r.Tick(ctx)
+	if _, ok := w.insts[botID]; ok {
+		t.Fatal("dismissed session not torn down")
+	}
+	if n := starts.Count(botID); n != 0 {
+		t.Fatalf("after the dismissed session's teardown: streak %d, want 0", n)
+	}
 }
 
 // Backoff is per name: one failing name doesn't delay another.
