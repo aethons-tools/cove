@@ -69,7 +69,8 @@ export function setLiveSource(s?: LiveSource): void { source = s ?? browserLive;
 export const LIVE_GAP = 1000;
 
 // A refetch round's queries, by name: "session" is every session query,
-// "status" those a status change can change.
+// "status" those a status change can change. "books:<project>" and
+// "status:<project>" are one project's, which "books" and "status" cover.
 type Round = Set<string>;
 const ROUND: Record<string, InvalidateQueryFilters> = {
   rail: { queryKey: ["rail"] },
@@ -85,6 +86,20 @@ const ROUND: Record<string, InvalidateQueryFilters> = {
 };
 const CHANGED = ["rail", "conversation", "presence", "session", "work", "status", "scope"];
 
+// filterOf is a round name's queries: a ROUND entry, or "<name>:<project>"
+// for the project's queries under ["<name>", project].
+function filterOf(name: string): InvalidateQueryFilters {
+  const i = name.indexOf(":");
+  return i < 0 ? ROUND[name]! : { queryKey: [name.slice(0, i), name.slice(i + 1)] };
+}
+
+// booksRound is what a `books` signal refetches: the books and status of
+// the project its data names, or every project's when it names none (an
+// older server sends "1").
+export function booksRound(data: string): string[] {
+  return data === "" || data === "1" ? ["books", "status"] : [`books:${data}`, `status:${data}`];
+}
+
 export function useLiveEvents(): void {
   const client = useQueryClient();
   useEffect(() => {
@@ -98,7 +113,11 @@ export function useLiveEvents(): void {
       last = Date.now();
       const refetchType = document.visibilityState === "hidden" ? "none" : "active";
       if (round.has("session")) round.delete("sessionStatus");
-      for (const name of round) void client.invalidateQueries({ ...ROUND[name], refetchType });
+      for (const name of round) {
+        const i = name.indexOf(":");
+        if (i >= 0 && round.has(name.slice(0, i))) continue; // covered by the whole
+        void client.invalidateQueries({ ...filterOf(name), refetchType });
+      }
       round = new Set();
     };
     const refetch = (...names: string[]) => {
@@ -119,9 +138,10 @@ export function useLiveEvents(): void {
           break;
         // The open board's editor listens for these.
         case "board": window.dispatchEvent(new CustomEvent("jam-board", { detail: data })); break;
-        // An import changed a project's books the viewer reads; the status
-        // view draws the project's map, which is in its books.
-        case "books": refetch("books", "status"); break;
+        // A change to the books of a project the viewer reads, named by
+        // data; the status view draws the project's map, which is in its
+        // books.
+        case "books": refetch(...booksRound(data)); break;
         // A status change, or one to what a session's status card shows.
         case "presence": refetch("rail", "presence", "sessionStatus"); break;
       }

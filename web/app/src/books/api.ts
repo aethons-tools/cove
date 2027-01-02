@@ -3,7 +3,8 @@ import { API, apiAt, apiGet, ApiError, POLL_MS, type Raw } from "../api/client";
 import type { BookFinding, BookRequestRefusal, TreeBookRequest, TreeBooksView } from "../api/types";
 
 // The books API's queries (the architecture book's books.md, "The books API").
-// Each key starts with "books": a `books` live event refetches them all.
+// Each key starts with "books" and the project: a `books` live event naming
+// the project refetches all of that project's.
 const project = (p: string) => `projects/${encodeURIComponent(p)}/books`;
 
 // useBooks is a project's books and its open requests; none read for p "".

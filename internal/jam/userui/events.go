@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/aethons-tools/cove/internal/ident"
@@ -21,8 +22,8 @@ type Option func(*handler)
 // (what a session's status card shows changed) as `presence`, under the same
 // throttle as a status change, and each `board` signal as `board` with the
 // board's id, to a viewer who may read it. The app refetches what it shows
-// through the API. Each `books` signal (an import changed a project's
-// books) is sent as a payload-free `books`, to the project's members.
+// through the API. Each `books` signal (a change to a project's books) is
+// sent as `books` with the project's name, to the project's members.
 // Without a source the stream
 // answers 204 and the app polls.
 func WithSignals(bus signal.Bus) Option {
@@ -136,13 +137,20 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 			}
 			// p.Projects is the membership read when the stream opened: a
 			// membership change takes effect here only after a reconnect.
-			// That is fine: the event carries no data, and the API checks
-			// access again when the client fetches.
-			if slices.ContainsFunc(b.books, func(id string) bool {
-				proj, ok := h.d.Store.GetProject(id)
-				return ok && slices.Contains(p.Projects, proj.Name)
-			}) {
-				_, _ = fmt.Fprint(w, "event: books\ndata: 1\n\n")
+			// That is fine: the event carries only the project's name, which
+			// a member just removed already knew, and the API checks access
+			// again when the client fetches.
+			for _, id := range b.books {
+				// One `books` per project, named, so the app refetches only
+				// that project's books and status. A name that can't be one
+				// data line is sent as 1, which refetches every project's.
+				if proj, ok := h.d.Store.GetProject(id); ok && slices.Contains(p.Projects, proj.Name) {
+					data := proj.Name
+					if strings.ContainsAny(data, "\r\n") {
+						data = "1"
+					}
+					_, _ = fmt.Fprintf(w, "event: books\ndata: %s\n\n", data)
+				}
 			}
 			for _, id := range b.boards {
 				// Only boards this viewer may read (checked at most every
