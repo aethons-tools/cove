@@ -2028,9 +2028,11 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		defer close(condsFlushed)
 		conds.Run(serveCtx, 5*time.Second)
 	}()
-	// The periodic conditions (kit.migrate, reserved destination env): checked
-	// now and every minute.
-	go jam.RunConfigChecks(context.Background(), st, conds, jam.ConfigChecksEvery, log)
+	// The periodic conditions (kit.migrate, reserved destination env,
+	// standing.crashloop from the standing reconciler's failed starts):
+	// checked now and every minute.
+	standingStarts := jam.NewFailStreaks()
+	go jam.RunConfigChecks(context.Background(), st, conds, standingStarts, jam.ConfigChecksEvery, log)
 	go watchSignalHub(context.Background(), signalBus, conds, signalHubCheckEvery)
 
 	var base jam.CredResolver = storeCreds
@@ -2456,9 +2458,10 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// with per-name backoff) and tears down one whose name was removed. Resident
 	// whenever Jam serves; with no declarations a tick does nothing.
 	stdg := standing.New(st /*Roster*/, st /*Registry*/, alloc /*Granter*/, sup /*Supervisor*/, standing.DefaultInterval, log)
-	stdg.SetActors(st)            // clear a standing identity left over from an interrupted raise
-	sup.SetStandingResetter(stdg) // `standing reset` (API + UI) runs serialized with its passes
-	sup.SetStandingUpgrades(stdg) // `standing upgrade` queues into the supervisor; the reconciler raises the restarted session
+	stdg.SetActors(st)                    // clear a standing identity left over from an interrupted raise
+	stdg.SetStartFailures(standingStarts) // its failed raises open standing.crashloop
+	sup.SetStandingResetter(stdg)         // `standing reset` (API + UI) runs serialized with its passes
+	sup.SetStandingUpgrades(stdg)         // `standing upgrade` queues into the supervisor; the reconciler raises the restarted session
 	if managerHub != nil {
 		sup.SetKitActivity(managerHub.KitActivity) // a preparing upgrade shows its kit build's step
 	}

@@ -350,3 +350,41 @@ func TestOpenKeys(t *testing.T) {
 		t.Fatal("nil tracker must return nil")
 	}
 }
+
+func TestReconcile(t *testing.T) {
+	c := &clock{t: time.Unix(1_000, 0)}
+	tr := newTracker(newFake(), c)
+	tr.Raise(cond("k:stale", Warning))
+	tr.Raise(cond("k:kept", Warning))
+	tr.Raise(cond("other:x", Warning))
+	tr.Fail(cond("k:flaky", Warning), 2) // one failure: counted, not open
+	since, _ := tr.Get("k:kept")
+	c.add(time.Minute)
+
+	tr.Reconcile("k", []Condition{cond("k:kept", Critical), cond("k:new", Warning), cond("other:y", Warning)})
+	if got := tr.OpenKeys("k"); len(got) != 2 || got[0] != "k:kept" || got[1] != "k:new" {
+		t.Fatalf("OpenKeys(k) = %v; want [k:kept k:new]", got)
+	}
+	if kept, _ := tr.Get("k:kept"); !kept.Since.Equal(since.Since) || kept.Severity != Critical || !kept.LastSeen.Equal(c.t) {
+		t.Fatalf("kept = %+v; want since kept, severity updated, last seen bumped", kept)
+	}
+	if !tr.IsOpen("other:x") || tr.IsOpen("other:y") {
+		t.Fatal("Reconcile touched another kind")
+	}
+	if res := tr.Resolved(); len(res) != 1 || res[0].Key != "k:stale" {
+		t.Fatalf("Resolved = %v; want [k:stale]", keys(res))
+	}
+	// A key it cleared starts its failure count again (as Ok); one it
+	// didn't (never open) keeps it.
+	tr.Fail(cond("k:flaky", Warning), 2)
+	if !tr.IsOpen("k:flaky") {
+		t.Fatal("Reconcile reset the failure count of a key that was not open")
+	}
+
+	tr.Reconcile("k", nil)
+	if got := tr.OpenKeys("k"); len(got) != 0 {
+		t.Fatalf("OpenKeys(k) after empty Reconcile = %v", got)
+	}
+	var nilT *Tracker
+	nilT.Reconcile("k", []Condition{cond("k:a", Warning)})
+}

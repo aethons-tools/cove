@@ -476,7 +476,7 @@ func TestRunConfigChecksReevaluatesKitMigrate(t *testing.T) {
 	once := func() { // a cancelled loop checks once, then returns
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
-		RunConfigChecks(ctx, st, tr, time.Hour, nil)
+		RunConfigChecks(ctx, st, tr, nil, time.Hour, nil)
 	}
 	once()
 	if tr.IsOpen(app) || tr.IsOpen(gone) {

@@ -108,37 +108,25 @@ func (r *Refresher) RefreshDue(ctx context.Context) error {
 		}
 		t.Ok(key)
 	}
-	// Accounts no longer in the store can never refresh again: drop their conditions.
+	// The open conditions of accounts still in the store stay: critical while
+	// every account is failing (the pool cannot serve), else warning. An
+	// account no longer in the store can never refresh again: Reconcile drops
+	// its condition.
 	if t != nil {
-		live := map[string]bool{}
+		var open []condition.Condition
 		for _, a := range accts {
-			live[condition.Key("pool.account.refresh", a.Name)] = true
-		}
-		for _, k := range t.OpenKeys("pool.account.refresh") {
-			if !live[k] {
-				t.Ok(k)
-			}
-		}
-	}
-	// Every account failing means the pool cannot serve: critical; otherwise warning.
-	if t != nil && len(accts) > 0 {
-		all := true
-		for _, a := range accts {
-			if !t.IsOpen(condition.Key("pool.account.refresh", a.Name)) {
-				all = false
-				break
+			if c, ok := t.Get(condition.Key("pool.account.refresh", a.Name)); ok {
+				open = append(open, c)
 			}
 		}
 		want := condition.Warning
-		if all {
+		if len(open) > 0 && len(open) == len(accts) {
 			want = condition.Critical
 		}
-		for _, a := range accts {
-			if c, ok := t.Get(condition.Key("pool.account.refresh", a.Name)); ok && c.Severity != want {
-				c.Severity = want
-				t.Raise(c)
-			}
+		for i := range open {
+			open[i].Severity = want
 		}
+		t.Reconcile("pool.account.refresh", open)
 	}
 	return nil
 }

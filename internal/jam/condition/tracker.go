@@ -184,6 +184,37 @@ func (t *Tracker) Fail(c Condition, threshold int) {
 // Ok resets key's failure count and resolves it if open.
 func (t *Tracker) Ok(key string) { t.Clear(key) }
 
+// Reconcile is one round of a level check of kind: it raises every condition
+// in current (as Raise) and resolves every other open condition of kind,
+// resetting its failure count (as Clear). Conditions in current of another
+// kind are dropped with a WARN. It is O(open conditions + current), under
+// one lock; its log lines are written after it.
+func (t *Tracker) Reconcile(kind string, current []Condition) {
+	if t == nil {
+		return
+	}
+	var lines []*logLine
+	t.mu.Lock()
+	want := make(map[string]bool, len(current))
+	for _, c := range current {
+		if c.Kind() != kind {
+			lines = append(lines, &logLine{slog.LevelWarn, "condition dropped: not of the reconciled kind", []any{"key", clip(c.Key, MaxKey), "kind", kind}})
+			continue
+		}
+		want[c.Key] = true
+		lines = append(lines, t.raiseLocked(c))
+	}
+	for k, c := range t.open {
+		if c.Kind() == kind && !want[k] {
+			lines = append(lines, t.clearLocked(k))
+		}
+	}
+	t.mu.Unlock()
+	for _, l := range lines {
+		t.emit(l)
+	}
+}
+
 // Get returns key's open condition.
 func (t *Tracker) Get(key string) (Condition, bool) {
 	if t == nil {

@@ -538,6 +538,50 @@ func TestTick_RaiseFailureReleasesAndBacksOff(t *testing.T) {
 	}
 }
 
+// Each failed raise counts in the session's start streak, which a raise
+// ends; a backed-off pass (no raise attempted) doesn't count.
+func TestTick_RecordsStartFailures(t *testing.T) {
+	r, w, _, advance := kit()
+	starts := jam.NewFailStreaks()
+	r.SetStartFailures(starts)
+	w.declare("acme", "reviewer", bot)
+	w.failRaise[botID] = true
+	ctx := context.Background()
+	r.Tick(ctx)
+	r.Tick(ctx) // backing off: no attempt
+	if n := starts.Count(botID); n != 1 {
+		t.Fatalf("after one failed raise: streak %d, want 1", n)
+	}
+	advance(30 * time.Second)
+	r.Tick(ctx)
+	if n := starts.Count(botID); n != 2 {
+		t.Fatalf("after two failed raises: streak %d, want 2", n)
+	}
+	w.failRaise[botID] = false
+	advance(time.Minute)
+	r.Tick(ctx)
+	if n := starts.Count(botID); n != 0 {
+		t.Fatalf("after a raise: streak %d, want 0", n)
+	}
+
+	// A pass that finds the session live ends a streak, as does the
+	// teardown of a dismissed session.
+	starts.Fail(botID)
+	r.Tick(ctx)
+	if n := starts.Count(botID); n != 0 {
+		t.Fatalf("after a pass that found it live: streak %d, want 0", n)
+	}
+	starts.Fail(botID)
+	w.declare("acme", "reviewer")
+	r.Tick(ctx)
+	if _, ok := w.insts[botID]; ok {
+		t.Fatal("dismissed session not torn down")
+	}
+	if n := starts.Count(botID); n != 0 {
+		t.Fatalf("after the dismissed session's teardown: streak %d, want 0", n)
+	}
+}
+
 // Backoff is per name: one failing name doesn't delay another.
 func TestTick_BackoffPerName(t *testing.T) {
 	r, w, _, _ := kit()

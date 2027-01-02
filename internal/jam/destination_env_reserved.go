@@ -44,14 +44,12 @@ func withoutReservedEnv(d Destination) Destination {
 // one. Fixed texts: the destination's name and the key names, never a value.
 // Serve start and every RunConfigChecks round call it.
 func ReservedDestinationEnvConditions(store Store, t *condition.Tracker) {
-	open := map[string]bool{}
+	var open []condition.Condition
 	for _, d := range store.ListDestinations() {
 		keys := reservedEnvKeys(d)
 		if len(keys) == 0 {
 			continue
 		}
-		key := condition.Key(DestinationEnvKind, d.Name)
-		open[key] = true
 		list := strings.Join(keys, ", ")
 		summary := fmt.Sprintf("env key %s is reserved (JAM_*); rename it", list)
 		detail := fmt.Sprintf("destination %s sets %s; Jam drops it from every connector, as JAM_* names are Jam's own", d.Name, list)
@@ -59,14 +57,10 @@ func ReservedDestinationEnvConditions(store Store, t *condition.Tracker) {
 			summary = fmt.Sprintf("env keys %s are reserved (JAM_*); rename them", list)
 			detail = fmt.Sprintf("destination %s sets %s; Jam drops them from every connector, as JAM_* names are Jam's own", d.Name, list)
 		}
-		t.Raise(condition.Condition{Key: key, Severity: condition.Warning,
+		open = append(open, condition.Condition{Key: condition.Key(DestinationEnvKind, d.Name), Severity: condition.Warning,
 			Summary: summary,
 			Detail:  detail,
 			Fix:     "rename the key in the destination's env (" + renamedFromAtDoc + ")"})
 	}
-	for _, key := range t.OpenKeys(DestinationEnvKind) {
-		if !open[key] {
-			t.Clear(key)
-		}
-	}
+	t.Reconcile(DestinationEnvKind, open)
 }
