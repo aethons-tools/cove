@@ -101,7 +101,7 @@ function UserBody({ d, refKey, byName }: { d: UserDetail; refKey: unknown[]; byN
         </SimpleGrid>
       )}
       {!d.removed && (
-        <Section title="Accounts" sub="this person on connected services: a code host login">
+        <Section title="Accounts" sub="this person on connected services: a tracker handle or a code host login">
           <DataTable rows={u.accounts} rowKey={(a) => a.id} empty="No accounts." columns={[
             { key: "c", label: "Connection", render: (a) => a.connection },
             { key: "uid", label: "User id", render: (a) => <Text size="sm" ff="monospace">{a.serviceUid || "—"}</Text> },

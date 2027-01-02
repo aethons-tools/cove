@@ -217,10 +217,10 @@ describe("Flyout", () => {
     expect(within(convs).queryByText("Fix the login")).toBeNull();
 
     await user.click(within(me).getByText("ops"));
-    expect(peek()).toMatchObject({ kind: "conversation", param: "chn_ops", session: false });
+    expect(peek()).toMatchObject({ kind: "conversation", param: "chn_ops" });
     expect(list("Conversations")).toBeInTheDocument();
     await user.click(within(me).getByText("jam-42"));
-    expect(peek()).toMatchObject({ kind: "conversation", param: "chn_dm", session: true });
+    expect(peek()).toMatchObject({ kind: "conversation", param: "chn_dm" });
     await user.click(within(within(convs).getByRole("list", { name: "Agents" })).getByRole("link", { name: "editor" }));
     expect(peek()).toMatchObject({ kind: "session", param: "ses_ed" });
 

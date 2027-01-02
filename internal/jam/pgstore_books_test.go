@@ -126,7 +126,7 @@ func TestPgBookSetsHaveNoCopyCursors(t *testing.T) {
 
 // A project MoveRemovePageBases can't move (here: one still on marks, with
 // old paths left) fails as a *RemovePageBasesError naming it, which
-// removePageBasesFailures finds; the others still move.
+// removePageBasesFailures finds.
 func TestPgMoveRemovePageBasesFailingProject(t *testing.T) {
 	ctx := context.Background()
 	s := openPgForUnits(t)

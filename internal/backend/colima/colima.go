@@ -361,7 +361,7 @@ func (c *Colima) GetStatus(name string) (backend.State, error) {
 	var out, stderr bytes.Buffer
 	if err := c.r.RunIO(nil, &out, &stderr, "docker", c.dargs("inspect", "-f", "{{.State.Running}}", name)...); err != nil {
 		msg := strings.TrimSpace(stderr.String())
-		if strings.Contains(msg, "No such object") || strings.Contains(msg, "No such container") {
+		if strings.Contains(strings.ToLower(msg), "no such ") {
 			return backend.StateAbsent, nil
 		}
 		if msg != "" {
