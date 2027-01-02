@@ -235,17 +235,24 @@ lint:
 setup:
     ./scripts/setup-test-tools.sh
 
-# operator-attention monitoring: local Prometheus + Alertmanager scraping <jam-host>
-# (put scrape-token, jam-ca.pem and discord-webhook in deploy/monitoring/.local/ first)
+# operator-attention monitoring: local Prometheus + Alertmanager scraping <jam-host>[:port]
+# (put scrape-token, jam-ca.pem and discord-webhook in deploy/monitoring/.local/ first).
+# The containers run as your UID, so the secrets stay owner-only (0600); this needs
+# rootful Docker, Docker Desktop or Colima, not rootless Docker or Podman.
 monitoring-up jam_host:
-    mkdir -p deploy/monitoring/.local
-    for f in scrape-token jam-ca.pem discord-webhook; do test -s deploy/monitoring/.local/$f || { echo "missing deploy/monitoring/.local/$f (see the architecture book's monitoring.md)"; exit 1; }; done
-    chmod 644 deploy/monitoring/.local/scrape-token deploy/monitoring/.local/jam-ca.pem deploy/monitoring/.local/discord-webhook
-    sed 's/@JAM_HOST@/{{jam_host}}/g' deploy/monitoring/prometheus.yml > deploy/monitoring/.local/prometheus.yml
-    JAM_HOST={{jam_host}} docker compose -f deploy/monitoring/compose.yml up -d
+    #!/usr/bin/env bash
+    set -euo pipefail
+    target={{quote(jam_host)}}
+    [[ $target =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]+)?$ ]] || { echo "jam-host must be a host name, optionally with :port (got: $target)"; exit 1; }
+    d=deploy/monitoring/.local
+    mkdir -p "$d/prometheus-data" "$d/alertmanager-data"
+    for f in scrape-token jam-ca.pem discord-webhook; do test -s "$d/$f" || { echo "missing $d/$f (see the architecture book's monitoring.md)"; exit 1; }; done
+    chmod 600 "$d/scrape-token" "$d/jam-ca.pem" "$d/discord-webhook"
+    sed "s/@JAM_HOST@/$target/g" deploy/monitoring/prometheus.yml > "$d/prometheus.yml"
+    JAM_HOST="${target%:*}" HOST_UID="$(id -u)" HOST_GID="$(id -g)" docker compose -f deploy/monitoring/compose.yml up -d
 
 monitoring-down:
-    JAM_HOST=unused docker compose -f deploy/monitoring/compose.yml down
+    JAM_HOST=unused HOST_UID="$(id -u)" HOST_GID="$(id -g)" docker compose -f deploy/monitoring/compose.yml down
 
 pull-and-run:
     git pull
