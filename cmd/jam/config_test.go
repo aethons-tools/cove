@@ -1195,6 +1195,20 @@ func TestValidateBlobs(t *testing.T) {
 	}
 }
 
+// With both credentials bad, the error names the access key every time: they
+// are checked in a fixed order, not a map's.
+func TestValidateBlobsCredOrder(t *testing.T) {
+	c, err := parseServeConfig([]byte("credentials:\n  bk:\nblobs:\n  endpoint: https://s3.example.com\n  bucket: jam\n  access-key-cred: nope\n  secret-key-cred: nada\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 50 {
+		if err := c.validateBlobs(); err == nil || !strings.Contains(err.Error(), "access-key-cred") {
+			t.Fatalf("err = %v, want the access key named", err)
+		}
+	}
+}
+
 // The dev sample config parses, its blobs block (dev/docker-compose.yml's
 // Garage) validates, and it runs studios on Studio Managers.
 func TestDevSampleConfigValidates(t *testing.T) {

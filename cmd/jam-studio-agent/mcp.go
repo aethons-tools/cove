@@ -78,7 +78,7 @@ type sendIn struct {
 	Text string `json:"text" jsonschema:"the message body to post"`
 	To   string `json:"to,omitempty" jsonschema:"target: user:<name>, session:<name>, chat:user:<a>,session:<b>, channel:<room>, work:<key> (ticket:<key> too), or worker:<key>; omit to send where your last send this turn went (a turn's first send needs one)"`
 	// ContentType opts out of the markdown default.
-	Attach      []string `json:"attach,omitempty" jsonschema:"optional: paths of files in your studio to attach (each up to Jam's size cap, at most 10); the text may be empty when attaching"`
+	Attach      []string `json:"attach,omitempty" jsonschema:"optional: paths of files in your studio to attach (a relative path is under your home; each up to Jam's size cap, at most 10); the text may be empty when attaching"`
 	ContentType string   `json:"content_type,omitempty" jsonschema:"optional: text/markdown (the default; the body is rendered as markdown) or text/plain (shown literally — use it for text that would render badly as markdown, e.g. logs, ASCII art, or stray * and _)"`
 	Mentions    []string `json:"mentions,omitempty" jsonschema:"optional: session:<name> targets to mention; in a room, only the sessions a message mentions (here or as @<name> in the text) wake, besides those set to wake for every message"`
 }

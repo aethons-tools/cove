@@ -67,6 +67,13 @@ func (c *messagingClient) uploadAll(ctx context.Context, paths []string) ([]stri
 }
 
 func (c *messagingClient) upload(ctx context.Context, path string) (string, error) {
+	// A relative path is the agent's home's, not this server's cwd.
+	if !filepath.IsAbs(path) {
+		if c.home == "" {
+			return "", fmt.Errorf("attach %s: HOME is not set; give an absolute path", path)
+		}
+		path = filepath.Join(c.home, path)
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return "", fmt.Errorf("attach %s: %w", path, err)
@@ -145,8 +152,14 @@ func (c *messagingClient) fetch(ctx context.Context, in fetchIn) (fetchOut, erro
 		if _, params, err := mime.ParseMediaType(resp.Header.Get("Content-Disposition")); err == nil && params["filename"] != "" {
 			name = filepath.Base(filepath.Clean("/" + params["filename"]))
 		}
+		if c.home == "" {
+			return fetchOut{}, fmt.Errorf("fetch: HOME is not set; give a path")
+		}
 		dir := filepath.Join(c.home, "attachments")
 		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return fetchOut{}, fmt.Errorf("fetch: %w", err)
+		}
+		if err := os.Chmod(dir, 0o700); err != nil { // tighten one made earlier
 			return fetchOut{}, fmt.Errorf("fetch: %w", err)
 		}
 		path = filepath.Join(dir, fileRef(resp, in.Ref, ident.Blob)+"-"+name)

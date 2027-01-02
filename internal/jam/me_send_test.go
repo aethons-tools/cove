@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aethons-tools/cove/internal/blobstore"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
 )
@@ -267,4 +268,34 @@ func TestParticipantSendDirect(t *testing.T) {
 func isSendStatus(err error, status int) bool {
 	var se *SendError
 	return errors.As(err, &se) && se.Status == status
+}
+
+// A /me files-only send: an unknown ref and someone else's get the same
+// refusal; a body the server filled is marked, a typed one isn't.
+func TestParticipantSendFilesOnly(t *testing.T) {
+	f := newICFixture(t)
+	att := NewAttachments(f.log, blobstore.NewMem(), f.ic, 1<<20)
+	h := NewParticipantSendHandler(f.store, f.ic, nil)
+	h.SetAttachments(att)
+	up := func(u ident.ID) string {
+		b, err := att.Upload(t.Context(), u, "shot.png", "image/png", strings.NewReader("png"), -1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b.ID)
+	}
+	to := string(f.room.ID)
+	unknown := meSend(t, h, f.bob, `{"to":"`+to+`","attachments":["`+string(ident.New(ident.Blob))+`"]}`)
+	other := meSend(t, h, f.bob, `{"to":"`+to+`","attachments":["`+up(f.alice.ID)+`"]}`)
+	if unknown.Code != http.StatusBadRequest || other.Code != http.StatusBadRequest || unknown.Body.String() != other.Body.String() {
+		t.Fatalf("unknown = %d %q, other = %d %q", unknown.Code, unknown.Body, other.Code, other.Body)
+	}
+	filled, err := h.Send(Participant{UserID: f.bob.ID}, SendRequest{To: to, Attachments: []string{up(f.bob.ID)}})
+	if err != nil || !intercom.IsFilesOnly(filled) || filled.Body != "shot.png" {
+		t.Fatalf("filled = %+v, %v", filled, err)
+	}
+	typed, err := h.Send(Participant{UserID: f.bob.ID}, SendRequest{To: to, Body: "shot.png", Attachments: []string{up(f.bob.ID)}})
+	if err != nil || intercom.IsFilesOnly(typed) {
+		t.Fatalf("typed = %+v, %v", typed, err)
+	}
 }

@@ -129,22 +129,31 @@ func (a *Attachments) Upload(ctx context.Context, uploader ident.ID, name, conte
 		size = -1
 	}
 	if err := a.bytes.Put(ctx, key(id), body, size, contentType); err != nil {
-		_ = a.bytes.Delete(context.WithoutCancel(ctx), key(id))
+		a.discard(ctx, id)
 		return intercom.Blob{}, fmt.Errorf("attachments: storing: %w", err)
 	}
 	if sum.n > a.max {
-		_ = a.bytes.Delete(context.WithoutCancel(ctx), key(id))
+		a.discard(ctx, id)
 		return intercom.Blob{}, ErrTooLarge
 	}
 	b := intercom.Blob{ID: id, Uploader: uploader, Size: sum.n, Type: contentType, Name: cleanName(name),
 		SHA256: hex.EncodeToString(sum.h.Sum(nil)), Created: time.Now().UTC()}
 	if err := a.lg.CreateBlob(b); err != nil {
-		_ = a.bytes.Delete(context.WithoutCancel(ctx), key(id))
+		a.discard(ctx, id)
 		return intercom.Blob{}, err
 	}
 	b.State = intercom.BlobPending
 	a.log.Info("attachments", "op", "upload", "blob", string(id), "uploader", string(uploader), "bytes", b.Size)
 	return b, nil
+}
+
+// discard deletes a refused upload's bytes, which have no row. A failed
+// delete leaves an orphan object (tolerated): logged at warn with its blob
+// id, so an operator can find it.
+func (a *Attachments) discard(ctx context.Context, id ident.ID) {
+	if err := a.bytes.Delete(context.WithoutCancel(ctx), key(id)); err != nil {
+		a.log.Warn("attachments: refused upload's delete failed (orphan object left)", "blob", string(id), "err", err.Error())
+	}
 }
 
 // RefParts are a send's reference parts for refs (the store fills in each
@@ -164,15 +173,21 @@ func (a *Attachments) RefParts(refs []string) ([]intercom.Part, error) {
 	return parts, nil
 }
 
-// Names is the body a files-only send falls back to: its files' names.
-func (a *Attachments) Names(refs []string) string {
-	var names []string
+// FilesOnly is a files-only send's fallback body, its files' names, and
+// the mark that says Jam filled it. Each ref must be sender's own pending
+// upload, checked before any name is read: a ref that is missing, someone
+// else's, or already sent is refused alike (intercom.ErrBlobNotYours), so
+// the refusal never tells them apart.
+func (a *Attachments) FilesOnly(sender ident.ID, refs []string) (string, intercom.Part, error) {
+	names := make([]string, 0, len(refs))
 	for _, r := range refs {
-		if b, ok := a.lg.GetBlob(ident.ID(r)); ok {
-			names = append(names, b.Name)
+		b, ok := a.lg.GetBlob(ident.ID(r))
+		if !ok || b.State != intercom.BlobPending || b.Uploader != sender {
+			return "", intercom.Part{}, intercom.ErrBlobNotYours
 		}
+		names = append(names, b.Name)
 	}
-	return strings.Join(names, ", ")
+	return strings.Join(names, ", "), intercom.FilesOnlyPart(), nil
 }
 
 // mayRead reports whether viewer may read b: its uploader while pending;
