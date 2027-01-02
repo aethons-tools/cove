@@ -726,6 +726,7 @@ const health: Health = {
       fix: "check the credentials file has anthropic-key, then restart jam serve" },
     { key: "manager.disk:mac-mini", severity: "warning", summary: diskFull, age: "3h", lasted: "",
       detail: "reclaimable: images 18.0GiB, build cache 6.5GiB, volumes 0B",
+      silence: { by: "Dana Okafor", until: "Nov 12 14:44", left: "4h", comment: "Silenced for 4h from Jam's Health tab" },
       fix: "free disk in the manager's VM (jam-colima cleans up automatically above its high mark), or grow the VM disk (colima stop; colima start --disk <GiB>)" },
   ],
   resolved: [
@@ -733,6 +734,8 @@ const health: Health = {
     { key: "pool.account.refresh:solo", severity: "warning", summary: "pool account solo cannot refresh its token", fix: "", detail: "", age: "3d", lasted: "2h" },
   ],
   silences: "https://alerts.acme.example/#/silences",
+  canSilence: true,
+  silenceNote: "",
 };
 const hit = (title: string, sub: string, path: string) => ({ title, sub, path, exact: false });
 const searchReview: SearchResult = { q: "review", tooShort: false, total: 6, jump: "", groups: [

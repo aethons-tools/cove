@@ -5,13 +5,14 @@ import { http, HttpResponse } from "msw";
 import { server } from "../../test/server";
 import { adminBoot, renderAdmin } from "../test/render";
 import { ADMIN } from "../paths";
-import type { ChannelLog, Health, SquawkRow } from "../api/types";
+import type { ChannelLog, Health, HealthRow, SilenceRequest, SquawkRow } from "../api/types";
 
 const base = () => server.use(
   http.get("/app/admin/api/tree", () => HttpResponse.json({ nodes: [] })),
   http.get("/app/admin/suggest", () => HttpResponse.json([])),
 );
-const health = (h: Partial<Health> = {}): Health => ({ open: [], resolved: [], silences: "", ...h });
+const health = (h: Partial<Health> = {}): Health => ({ open: [], resolved: [], silences: "", canSilence: false, silenceNote: "", ...h });
+const cond = (c: Partial<HealthRow> = {}): HealthRow => ({ key: "mgr:m1", severity: "critical", summary: "manager m1 is down", fix: "", detail: "", age: "5m", lasted: "", ...c });
 
 describe("Health", () => {
   it("shows open conditions with their fix, the resolved ones, and Silences", async () => {
@@ -57,6 +58,46 @@ describe("Health", () => {
     expect(await screen.findByText("Nothing needs attention.")).toBeInTheDocument();
     expect(screen.getByText("None.")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Silences ↗" })).toBeNull();
+  });
+
+  it("shows who silenced a condition and until when, and offers to silence the others", async () => {
+    base();
+    let asked: SilenceRequest | undefined;
+    const silenced = cond({ key: "kit:k", summary: "kit k stale", silence: { by: "alice", until: "Jan 2 19:00", left: "3h", comment: "deploying" } });
+    server.use(
+      http.get("/app/admin/api/health", () => HttpResponse.json(health({ canSilence: true, open: [cond(), silenced] }))),
+      http.post("/app/admin/api/health/silence", async ({ request }) => {
+        asked = await request.json() as SilenceRequest;
+        return HttpResponse.json(health({ canSilence: true, open: [cond({ silence: { by: "Local admin", until: "Jan 3 00:00", left: "24h", comment: "" } }), silenced] }));
+      }),
+    );
+    renderAdmin(adminBoot, ADMIN + "health");
+    expect(await screen.findByText("by alice until Jan 2 19:00 (3h left)")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Silence kit:k for 4h" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Silence mgr:m1 for 4h" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Silence mgr:m1 for 24h" }));
+    expect(await screen.findByText("by Local admin until Jan 3 00:00 (24h left)")).toBeInTheDocument();
+    expect(asked).toEqual({ key: "mgr:m1", hours: 24 });
+    expect(screen.queryByRole("button", { name: /^Silence / })).toBeNull();
+  });
+
+  it("says why it can't silence, and offers no buttons", async () => {
+    base();
+    server.use(http.get("/app/admin/api/health", () => HttpResponse.json(health({ open: [cond()], silenceNote: "Alertmanager is unreachable, so silences aren't shown and conditions can't be silenced: dial refused" }))));
+    renderAdmin(adminBoot, ADMIN + "health");
+    expect(await screen.findByText(/Alertmanager is unreachable/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Silence / })).toBeNull();
+  });
+
+  it("shows a failed silence", async () => {
+    base();
+    server.use(
+      http.get("/app/admin/api/health", () => HttpResponse.json(health({ canSilence: true, open: [cond()] }))),
+      http.post("/app/admin/api/health/silence", () => HttpResponse.json({ error: "silencing in Alertmanager: 500", code: "bad_gateway" }, { status: 502 })),
+    );
+    renderAdmin(adminBoot, ADMIN + "health");
+    await userEvent.click(await screen.findByRole("button", { name: "Silence mgr:m1 for 4h" }));
+    expect(await screen.findByText("silencing in Alertmanager: 500")).toBeInTheDocument();
   });
 });
 
