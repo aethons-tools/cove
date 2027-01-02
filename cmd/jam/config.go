@@ -157,6 +157,9 @@ type serveConfig struct {
 		// PluginCheckInterval is how often Jam resolves model-spec plugins
 		// again (pluginCheckInterval).
 		PluginCheckInterval string `yaml:"plugin-check-interval"`
+		// KitSourceCheckInterval is how often Jam resolves the tracked kit
+		// sources for kit.source.behind (kitSourceCheckInterval).
+		KitSourceCheckInterval string `yaml:"kit-source-check-interval"`
 		// Launcher only detects the removed runtime.launcher block, which
 		// parseServeConfig refuses (errRuntimeLauncherRemoved).
 		Launcher       yaml.Node       `yaml:"launcher"`
@@ -1196,6 +1199,32 @@ func (c serveConfig) pluginCheckInterval() (time.Duration, error) {
 	}
 	if d < minPluginCheckInterval {
 		return 0, fmt.Errorf("runtime.plugin-check-interval %q: must be at least %s", v, minPluginCheckInterval)
+	}
+	return d, nil
+}
+
+// minKitSourceCheckInterval is runtime.kit-source-check-interval's floor:
+// each check resolves every tracked kit's repo and ref.
+const minKitSourceCheckInterval = time.Minute
+
+// kitSourceCheckInterval resolves runtime.kit-source-check-interval: how often
+// Jam resolves the tracked kit sources to raise kit.source.behind (COV-276).
+// Default jam.DefaultKitSourceCheckEvery; "off" is 0 (no checks); under 1m
+// is an error.
+func (c serveConfig) kitSourceCheckInterval() (time.Duration, error) {
+	v := c.Runtime.KitSourceCheckInterval
+	switch v {
+	case "":
+		return jam.DefaultKitSourceCheckEvery, nil
+	case "off":
+		return 0, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil {
+		return 0, fmt.Errorf("runtime.kit-source-check-interval: %w (or off)", err)
+	}
+	if d < minKitSourceCheckInterval {
+		return 0, fmt.Errorf("runtime.kit-source-check-interval %q: must be at least %s, or off", v, minKitSourceCheckInterval)
 	}
 	return d, nil
 }
