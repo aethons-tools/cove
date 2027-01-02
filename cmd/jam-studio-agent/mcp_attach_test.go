@@ -189,7 +189,29 @@ func TestMCPFetchHomeDir(t *testing.T) {
 		}
 		return getenv(k)
 	})
-	if res, err := noHome.CallTool(context.Background(), mcpParams("fetch", map[string]any{"ref": "blb_aa0002"})); err == nil && !res.IsError {
-		t.Fatal("fetch with no path and HOME unset should fail")
+	j.path = ""
+	for _, in := range []map[string]any{{"ref": "blb_aa0002"}, {"ref": "blb_aa0002", "path": "x.log"}} {
+		if res, err := noHome.CallTool(context.Background(), mcpParams("fetch", in)); err == nil && !res.IsError {
+			t.Fatalf("fetch %v with HOME unset should fail", in)
+		}
+	}
+	if j.path != "" {
+		t.Fatalf("fetch with HOME unset downloaded %s first", j.path)
+	}
+}
+
+// A relative fetch path is under $HOME, as a relative attach path is, so
+// fetch then attach of "x.log" name the same file.
+func TestMCPFetchRelativeToHome(t *testing.T) {
+	j := &attachJam{}
+	getenv := j.env(t)
+	sess := connectMCP(t, getenv)
+	out := callTool(t, sess, "fetch", map[string]any{"ref": "blb_aa0001", "path": "x.log"})
+	if p, want := out["path"], filepath.Join(getenv("HOME"), "x.log"); p != want {
+		t.Fatalf("path = %v, want %s", p, want)
+	}
+	callTool(t, sess, "send", map[string]any{"text": "x", "attach": []any{"x.log"}})
+	if len(j.bodies) != 1 || j.bodies[0] != "log lines\n" {
+		t.Fatalf("uploads = %q", j.bodies)
 	}
 }

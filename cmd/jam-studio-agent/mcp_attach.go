@@ -66,14 +66,24 @@ func (c *messagingClient) uploadAll(ctx context.Context, paths []string) ([]stri
 	return refs, nil
 }
 
-func (c *messagingClient) upload(ctx context.Context, path string) (string, error) {
-	// A relative path is the agent's home's, not this server's cwd.
-	if !filepath.IsAbs(path) {
-		if c.home == "" {
-			return "", fmt.Errorf("attach %s: HOME is not set; give an absolute path", path)
-		}
-		path = filepath.Join(c.home, path)
+// inHome is path with a relative one read as under the agent's home, not
+// this server's cwd; false when it is relative and HOME is unset.
+func (c *messagingClient) inHome(path string) (string, bool) {
+	if filepath.IsAbs(path) {
+		return path, true
 	}
+	if c.home == "" {
+		return "", false
+	}
+	return filepath.Join(c.home, path), true
+}
+
+func (c *messagingClient) upload(ctx context.Context, path string) (string, error) {
+	abs, ok := c.inHome(path)
+	if !ok {
+		return "", fmt.Errorf("attach %s: HOME is not set; give an absolute path", path)
+	}
+	path = abs
 	f, err := os.Open(path)
 	if err != nil {
 		return "", fmt.Errorf("attach %s: %w", path, err)
@@ -119,7 +129,7 @@ func (c *messagingClient) upload(ctx context.Context, path string) (string, erro
 
 type fetchIn struct {
 	Ref  string `json:"ref" jsonschema:"the attachment's ref (blb_…, a short id such as blb_aa1032), from a read entry's parts"`
-	Path string `json:"path,omitempty" jsonschema:"optional file path to write; default ~/attachments/<ref>-<name>. An existing file is never overwritten"`
+	Path string `json:"path,omitempty" jsonschema:"optional file path to write (a relative path is under your home); default ~/attachments/<ref>-<name>. An existing file is never overwritten"`
 }
 
 type fetchOut struct {
@@ -132,6 +142,10 @@ type fetchOut struct {
 func (c *messagingClient) fetch(ctx context.Context, in fetchIn) (fetchOut, error) {
 	if !isRef(in.Ref, ident.Blob) {
 		return fetchOut{}, fmt.Errorf("ref must be an attachment id (blb_…)")
+	}
+	// Checked before the download: with HOME unset, only an absolute path.
+	if c.home == "" && !filepath.IsAbs(in.Path) {
+		return fetchOut{}, fmt.Errorf("fetch: HOME is not set; give an absolute path")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/squawks/blobs/"+in.Ref, nil)
 	if err != nil {
@@ -146,14 +160,11 @@ func (c *messagingClient) fetch(ctx context.Context, in fetchIn) (fetchOut, erro
 	if resp.StatusCode != http.StatusOK {
 		return fetchOut{}, fmt.Errorf("fetch %s: status %d", in.Ref, resp.StatusCode)
 	}
-	path := in.Path
-	if path == "" {
+	path, _ := c.inHome(in.Path)
+	if in.Path == "" {
 		name := "file"
 		if _, params, err := mime.ParseMediaType(resp.Header.Get("Content-Disposition")); err == nil && params["filename"] != "" {
 			name = filepath.Base(filepath.Clean("/" + params["filename"]))
-		}
-		if c.home == "" {
-			return fetchOut{}, fmt.Errorf("fetch: HOME is not set; give a path")
 		}
 		dir := filepath.Join(c.home, "attachments")
 		if err := os.MkdirAll(dir, 0o700); err != nil {
