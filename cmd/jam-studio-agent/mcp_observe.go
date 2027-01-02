@@ -71,9 +71,15 @@ func observePath(session, view string) (string, error) {
 	return "/squawks/observe/sessions/" + session + "/" + view, nil
 }
 
+// Over-cap hints: what a caller can ask for to get a smaller answer.
+const (
+	observeFewerHint    = "ask for fewer (limit), filter by types, or set slim"
+	observeTimelineHint = "narrow the window (since, until)"
+)
+
 // observeGet GETs path with q and answers Jam's JSON as text; a refusal
-// (400, 403, 404) carries Jam's reason.
-func (c *messagingClient) observeGet(ctx context.Context, path string, q url.Values) (*mcp.CallToolResult, any, error) {
+// (400, 403, 404) carries Jam's reason, and an answer over the cap says hint.
+func (c *messagingClient) observeGet(ctx context.Context, path string, q url.Values, hint string) (*mcp.CallToolResult, any, error) {
 	if len(q) > 0 {
 		path += "?" + q.Encode()
 	}
@@ -89,7 +95,7 @@ func (c *messagingClient) observeGet(ctx context.Context, path string, q url.Val
 	case status/100 != 2:
 		return nil, nil, fmt.Errorf("Jam observe: unexpected status %d", status)
 	case len(body) > maxObserveBytes:
-		return nil, nil, fmt.Errorf("Jam's answer is over %d MiB: ask for fewer (limit), filter by types, or set slim", maxObserveBytes>>20)
+		return nil, nil, fmt.Errorf("Jam's answer is over %d MiB: %s", maxObserveBytes>>20, hint)
 	}
 	return textResult(string(body)), nil, nil
 }
@@ -111,7 +117,7 @@ func addObserveTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 		q := url.Values{}
 		setIf(q, "since", in.Since)
 		setIf(q, "until", in.Until)
-		return client.observeGet(ctx, "/squawks/observe/sessions", q)
+		return client.observeGet(ctx, "/squawks/observe/sessions", q, observeFewerHint)
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "observe_activity",
@@ -131,7 +137,7 @@ func addObserveTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 		if in.Limit != 0 {
 			q.Set("limit", strconv.Itoa(in.Limit))
 		}
-		return client.observeGet(ctx, path, q)
+		return client.observeGet(ctx, path, q, observeFewerHint)
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "observe_streams",
@@ -144,7 +150,7 @@ func addObserveTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 		if err != nil {
 			return nil, nil, err
 		}
-		return client.observeGet(ctx, path, nil)
+		return client.observeGet(ctx, path, nil, observeFewerHint)
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "observe_events",
@@ -171,7 +177,7 @@ func addObserveTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 		if in.Slim {
 			q.Set("slim", "true")
 		}
-		return client.observeGet(ctx, path, q)
+		return client.observeGet(ctx, path, q, observeFewerHint)
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "observe_timeline",
@@ -187,6 +193,6 @@ func addObserveTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 		q := url.Values{}
 		setIf(q, "since", in.Since)
 		setIf(q, "until", in.Until)
-		return client.observeGet(ctx, path, q)
+		return client.observeGet(ctx, path, q, observeTimelineHint)
 	})
 }

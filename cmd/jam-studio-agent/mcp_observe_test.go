@@ -15,8 +15,8 @@ import (
 )
 
 // observeJam is a fake Jam's observe routes: it records the last request
-// and "nobody" 404, and "quiet" 204.
-// and "nobody" 404.
+// and answers each view with a recognizable body; session "denied" gets 403,
+// "nobody" 404, "quiet" 204, and "big" an answer over the cap.
 type observeJam struct{ method, uri string }
 
 func (j *observeJam) env(t *testing.T, observe bool) func(string) string {
@@ -28,6 +28,8 @@ func (j *observeJam) env(t *testing.T, observe bool) func(string) string {
 			http.Error(w, "the role does not observe sessions (scope.observe)", http.StatusForbidden)
 		case strings.Contains(r.URL.Path, "/nobody/"):
 			http.Error(w, "unknown session", http.StatusNotFound)
+		case strings.Contains(r.URL.Path, "/big/"):
+			_, _ = io.WriteString(w, strings.Repeat("x", maxObserveBytes+1))
 		case r.URL.Query().Get("dir") == "sideways":
 			http.Error(w, "dir: forward or backward", http.StatusBadRequest)
 		case r.URL.Path == "/squawks/observe/sessions":
@@ -143,6 +145,8 @@ func TestObserveToolsCallJam(t *testing.T) {
 		{"observe_streams", "denied", nil, "scope.observe"},
 		{"observe_streams", "nobody", nil, "unknown session"},
 		{"observe_timeline", "nobody", nil, "unknown session"},
+		{"observe_timeline", "big", nil, "over 8 MiB: narrow the window (since, until)"},
+		{"observe_streams", "big", nil, "over 8 MiB: ask for fewer (limit)"},
 		{"observe_timeline", "../x", nil, "not a session id"},
 		{"observe_activity", "ses_1", map[string]any{"dir": "sideways"}, "dir: forward or backward"},
 		{"observe_streams", "../x", nil, "not a session id"},

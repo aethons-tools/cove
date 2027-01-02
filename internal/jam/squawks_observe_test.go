@@ -619,7 +619,8 @@ func TestObserveTimeline(t *testing.T) {
 	}{
 		{"no events in the window", f.ticket.ActorID, "?since=" + rfc(-3*time.Hour) + "&until=" + rfc(-2*time.Hour), http.StatusNoContent},
 		{"since defaults to the hour before until", f.ticket.ActorID, "?until=" + rfc(30*time.Minute), http.StatusOK},
-		{"until defaults to now", f.ticket.ActorID, "?since=" + rfc(-24*time.Hour), http.StatusBadRequest}, // over 24 hours
+		{"until defaults to now", f.ticket.ActorID, "?since=" + rfc(-time.Minute), http.StatusOK},
+		{"until defaults to now, over 24 hours after since", f.ticket.ActorID, "?since=" + rfc(-24*time.Hour), http.StatusBadRequest},
 		{"a window over 24 hours", f.ticket.ActorID, "?since=" + rfc(-23*time.Hour) + "&until=" + rfc(2*time.Hour), http.StatusBadRequest},
 		{"since not before until", f.ticket.ActorID, "?since=" + rfc(time.Hour) + "&until=" + rfc(time.Hour), http.StatusBadRequest},
 		{"a bad since", f.ticket.ActorID, "?since=yesterday", http.StatusBadRequest},
@@ -633,5 +634,17 @@ func TestObserveTimeline(t *testing.T) {
 	}
 	if code := f.get(f.ticket, path(f.ticket.ActorID, window), nil); code != http.StatusForbidden {
 		t.Errorf("without the grant = %d, want 403", code)
+	}
+
+	// An ended session's last span is closed.
+	gone := f.ticket
+	gone.Phase = PhaseGone
+	if err := f.store.PutInstance(gone); err != nil {
+		t.Fatal(err)
+	}
+	v = sessionview.TimelineView{}
+	if code := f.get(f.standing, path(f.ticket.ActorID, window), &v); code != http.StatusOK ||
+		len(v.Spans) == 0 || v.Spans[len(v.Spans)-1].End == nil {
+		t.Errorf("ended timeline = %d %+v", code, v)
 	}
 }
