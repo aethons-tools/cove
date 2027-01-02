@@ -372,8 +372,8 @@ func (a *PreviewAuth) frameRefererAllowed(r *http.Request) bool {
 // this session's preview hosts (sameSession); else with Fetch Metadata,
 // Sec-Fetch-Site same-origin or none, a top-level GET/HEAD navigation, a
 // sameSession Origin, or a same-site subresource (isSubresource: no Origin, as
-// an img, script or stylesheet sends none) whose Referer is sameSession — so a
-// studio's previews load each other's assets; else (an older browser) a safe
+// an img, script or stylesheet sends none) whose Referer is sameSession but
+// not this host — so a studio's previews load each other's assets; else (an older browser) a safe
 // method, or an unsafe one whose Origin — or, with no Origin, Referer — is
 // sameSession.
 func (a *PreviewAuth) cookieUseAllowed(r *http.Request) bool {
@@ -393,7 +393,16 @@ func (a *PreviewAuth) cookieUseAllowed(r *http.Request) bool {
 			(r.Method == http.MethodGet || r.Method == http.MethodHead):
 			return true
 		case site == "same-site" && !hasOrigin && isSubresource(r):
+			// Sec-Fetch-Site covers the whole redirect chain, but Referer
+			// stays the page that started it: a sibling redirecting back to
+			// this host would pass with this host's Referer. Legitimate
+			// sibling loads cross hosts, so a same-host Referer is refused.
 			ref := r.Header.Get("Referer")
+			if p, err := url.Parse(ref); err == nil {
+				if h, ok := a.canonicalHost(p.Host); ok && h == host {
+					return false
+				}
+			}
 			return ref != "" && a.sameSession(ref, host)
 		}
 		return hasOrigin && a.sameSession(origin, host)

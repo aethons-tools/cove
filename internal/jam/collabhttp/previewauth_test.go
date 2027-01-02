@@ -614,6 +614,11 @@ func TestPreviewCookieCrossSiteUse(t *testing.T) {
 		{"no-cors image, same-label Referer", "GET", with(fetch("same-site", "no-cors", "image"), "Referer", "https://"+hostB+"/page"), true},
 		{"no-cors script, same-label origin Referer", "GET", with(fetch("same-site", "no-cors", "script"), "Referer", "https://"+hostB+"/"), true},
 		{"no-cors style, same-label Referer, port", "HEAD", with(fetch("same-site", "no-cors", "style"), "Referer", "https://"+hostB+":8443/a.css"), true},
+		// Sec-Fetch-Site covers the whole redirect chain but Referer stays
+		// the starting page: a sibling that redirects back to this host
+		// looks same-site with this host's Referer. Refused.
+		{"no-cors image, same-host Referer", "GET", with(fetch("same-site", "no-cors", "image"), "Referer", "https://"+hostA+"/page"), false},
+		{"no-cors script, same-host Referer, port", "GET", with(fetch("same-site", "no-cors", "script"), "Referer", "https://"+hostA+":8443/"), false},
 		{"no-cors image, other-label Referer", "GET", with(fetch("same-site", "no-cors", "image"), "Referer", "https://"+otherLabelHost+"/"), false},
 		{"no-cors image, login host Referer", "GET", with(fetch("same-site", "no-cors", "image"), "Referer", "https://"+loginHost+"/"), false},
 		{"no-cors image, same-label Referer over http", "GET", with(fetch("same-site", "no-cors", "image"), "Referer", "http://"+hostB+"/"), false},
