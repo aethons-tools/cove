@@ -287,8 +287,9 @@ type streamState struct {
 	bgAgents   map[string]*bgAgent // tool_use id → a background subagent's open span
 	bg         map[string]int      // task id → open background span
 	episode    uint32
-	last       sessionevents.Event // the latest event
-	started    bool                // an event has been seen
+	last       sessionevents.Event   // the latest event
+	started    bool                  // an event has been seen
+	untimed    []sessionevents.Event // gap rows without a time read first, awaiting the next event's
 }
 
 func (b *timelineBuilder) stream(s TimelineStream) {
@@ -308,6 +309,12 @@ func (b *timelineBuilder) begin(s TimelineStream) *streamState {
 // finish ends the walk: a stream that isn't open closes what is open at its
 // last event.
 func (st *streamState) finish() {
+	gaps := st.untimed // no timed event followed them
+	st.untimed = nil
+	for _, g := range gaps {
+		g.ObservedAt = g.ReceivedAt
+		st.event(g)
+	}
 	if !st.s.Open && st.started {
 		st.endEpisode(st.last.ObservedAt)
 		if st.status >= 0 {
@@ -357,8 +364,9 @@ func (st *streamState) openModel(thread string, ev sessionevents.Event) {
 }
 
 // listAgents matches a background task list to the background Agent calls
-// by description: with n agent tasks listed for a description, calls past n
-// that a list held before end, the oldest first.
+// by description: with n agent tasks listed for a description, seen calls
+// past n end, the oldest first, and unseen calls become seen, the oldest
+// first, while fewer than n are.
 func (st *streamState) listAgents(tasks []tlTask, ev sessionevents.Event) {
 	listed := map[string]int{}
 	for _, t := range tasks {
@@ -367,29 +375,59 @@ func (st *streamState) listAgents(tasks []tlTask, ev sessionevents.Event) {
 		}
 	}
 	ids := slices.SortedFunc(maps.Keys(st.bgAgents), func(x, y string) int { return st.bgAgents[x].span - st.bgAgents[y].span })
-	held := map[string]int{}
+	held := map[string]int{} // seen calls by description
 	for _, id := range ids {
-		held[st.bgAgents[id].desc]++
+		if a := st.bgAgents[id]; a.seen {
+			held[a.desc]++
+		}
 	}
 	for _, id := range ids {
 		a := st.bgAgents[id]
 		switch {
-		case held[a.desc] <= listed[a.desc]:
-			a.seen = true
-		case a.seen:
+		case a.seen && held[a.desc] > listed[a.desc]:
 			st.b.close(a.span, ev.ObservedAt)
 			delete(st.bgAgents, id)
 			held[a.desc]--
+		case !a.seen && held[a.desc] < listed[a.desc]:
+			a.seen = true
+			held[a.desc]++
 		}
 	}
 }
 
-// turnBoundary stops awaiting the calls made so far (a result lost in a gap
-// would otherwise hold model time back); their spans stay open until a
-// result or the episode's end.
+// turnBoundary stops awaiting the calls made so far by the main thread and
+// foreground subagents (a result lost in a gap would otherwise hold model
+// time back); their spans stay open until a result or the episode's end. A
+// background subagent runs on past the turn, so its calls are still awaited.
 func (st *streamState) turnBoundary() {
-	clear(st.pending)
-	clear(st.thread)
+	for th := range st.pending {
+		if !st.inBackground(th) {
+			delete(st.pending, th)
+		}
+	}
+	for id, th := range st.thread {
+		if !st.inBackground(th) {
+			delete(st.thread, id)
+		}
+	}
+}
+
+// inBackground reports whether thread is a background subagent or runs
+// under one. Lane parents come from the stream, so they may form a loop.
+func (st *streamState) inBackground(thread string) bool {
+	seen := map[string]bool{}
+	for thread != "" && !seen[thread] {
+		seen[thread] = true
+		if _, ok := st.bgAgents[thread]; ok {
+			return true
+		}
+		li, ok := st.b.lanes["agent:"+thread]
+		if !ok {
+			return false
+		}
+		thread = strings.TrimPrefix(li.Parent, "agent:")
+	}
+	return false
 }
 
 // call records tool_use id's open span i, called by thread.
@@ -444,9 +482,20 @@ func (st *streamState) first(ev sessionevents.Event) {
 func (st *streamState) event(ev sessionevents.Event) {
 	b := st.b
 	if ev.ObservedAt.IsZero() { // a gap row stored without a time
-		ev.ObservedAt = ev.ReceivedAt
-		if st.started {
-			ev.ObservedAt = st.last.ObservedAt
+		if !st.started {
+			// Read first, it takes the next event's time: its ReceivedAt
+			// can be a reconnect replay's, well after the studio's times.
+			st.untimed = append(st.untimed, ev)
+			return
+		}
+		ev.ObservedAt = st.last.ObservedAt
+	}
+	if len(st.untimed) > 0 {
+		gaps := st.untimed
+		st.untimed = nil
+		for _, g := range gaps {
+			g.ObservedAt = ev.ObservedAt
+			st.event(g)
 		}
 	}
 	if !st.started {

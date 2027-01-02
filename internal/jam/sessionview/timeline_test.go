@@ -83,6 +83,12 @@ const (
 	lnBgAgents2 = `{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"a1","task_type":"local_agent","description":"Review"},{"task_id":"a2","task_type":"local_agent","description":"Review"}]}`
 	lnBgGrep    = `{"type":"assistant","parent_tool_use_id":"s3","message":{"content":[{"type":"tool_use","id":"g3","name":"Grep","input":{"pattern":"TODO"}}]}}`
 	lnBgGrepOK  = `{"type":"user","parent_tool_use_id":"s3","message":{"content":[{"type":"tool_result","tool_use_id":"g3","content":"b.go"}]}}`
+	// s3's parallel Grep (g3) and Read (g4).
+	lnBgParallel = `{"type":"assistant","parent_tool_use_id":"s3","message":{"content":[{"type":"tool_use","id":"g3","name":"Grep","input":{"pattern":"TODO"}},{"type":"tool_use","id":"g4","name":"Read","input":{"file_path":"/w/b.go"}}]}}`
+	lnBgReadOK   = `{"type":"user","parent_tool_use_id":"s3","message":{"content":[{"type":"tool_result","tool_use_id":"g4","content":"x"}]}}`
+	// Malformed: Agent call x1 made under x1 itself, and s2 calling s1 back.
+	lnSelfAgent = `{"type":"assistant","parent_tool_use_id":"x1","message":{"content":[{"type":"tool_use","id":"x1","name":"Agent","input":{"description":"Loop"}}]}}`
+	lnSubLoop   = `{"type":"assistant","parent_tool_use_id":"s2","message":{"content":[{"type":"tool_use","id":"s1","name":"Agent","input":{"description":"Loop"}}]}}`
 )
 
 // spanStr is a span as "lane state label start-end", seconds from tl0,
@@ -208,6 +214,28 @@ func TestTimeline(t *testing.T) {
 		only:  []string{"agent:"},
 		spans: []string{`agent:s3  "Review" 1-10`, `agent:s4  "Review" 2-20`},
 	}, {
+		name: "a background subagent not yet listed doesn't end a listed one with its description",
+		streams: [][]tlEv{{{0, 1, lnInit}, {1, 1, lnBgCall}, {2, 1, lnBgAgent}, {3, 1, lnBgCall2}, {4, 1, lnBgAgent}, {5, 1, lnBgAgents2},
+			{10, 1, lnBgAgent}, {20, 1, lnBgNone}, {21, 1, lnResult}}},
+		only:  []string{"agent:"},
+		spans: []string{`agent:s3  "Review" 1-10`, `agent:s4  "Review" 3-20`},
+	}, {
+		name: "a background subagent's parallel calls hold its model time past the main thread's result",
+		streams: [][]tlEv{{{0, 1, lnInit}, {1, 1, lnBgCall}, {2, 1, lnBgCallOK}, {2, 1, lnBgAgent}, {3, 1, lnBgParallel}, {4, 1, lnText},
+			{5, 1, lnResult}, {6, 1, lnBgReadOK}, {20, 1, lnBgGrepOK}, {25, 1, lnBgNone}}},
+		only:  []string{"model:"},
+		spans: []string{`model:s3  "" 1-3`, `model:s3  "" 20-25`},
+	}, {
+		name:    "a self-parented subagent call doesn't hang the turn boundary",
+		streams: [][]tlEv{{{0, 1, lnInit}, {1, 1, lnSelfAgent}, {2, 1, lnResult}}},
+		only:    []string{"status"},
+		spans:   []string{`status working "" 0-2`, `status idle "" 2-2`},
+	}, {
+		name:    "subagents calling each other don't hang the turn boundary",
+		streams: [][]tlEv{{{0, 1, lnInit}, {1, 1, lnAgent}, {2, 1, lnSubAgent}, {3, 1, lnSubLoop}, {4, 1, lnResult}}},
+		only:    []string{"status"},
+		spans:   []string{`status working "" 0-4`, `status idle "" 4-4`},
+	}, {
 		name: "a result lost in a gap doesn't hold back later model time",
 		streams: [][]tlEv{{{0, 1, lnInit}, {1, 1, lnBash}, {2, 1, gapRawUntimed}, {4, 1, lnResult}, {10, 1, lnWake}, {11, 1, lnInit},
 			{12, 1, lnRead}, {13, 1, lnReadOK}, {20, 1, lnText}, {21, 1, lnResult}}},
@@ -215,6 +243,12 @@ func TestTimeline(t *testing.T) {
 		only:  []string{"model"},
 		spans: []string{`model  "" 0-1`, `model  "" 11-12`, `model  "" 13-20`},
 		marks: []string{`1 gap "3 events lost"`, `10 wake "squawk, alarm"`},
+	}, {
+		name:    "an untimed gap row read first takes the next event's time",
+		streams: [][]tlEv{{{500, 1, gapRawUntimed}, {3, 1, lnInit}, {5, 1, lnText}, {6, 1, lnResult}}},
+		only:    []string{"status"},
+		spans:   []string{`status starting "" 3-3`, `status working "" 3-6`, `status idle "" 6-6`},
+		marks:   []string{`3 gap "3 events lost"`},
 	}, {
 		name:    "compacting, commands and gaps",
 		streams: [][]tlEv{{{0, 1, lnInit}, {2, 1, lnStatusC}, {5, 1, lnBoundary}, {6, 1, lnResult}, {8, 1, lnClearIgn}, {9, 1, gapRaw}, {10, 1, lnCompact}, {14, 1, lnBoundary}}},
