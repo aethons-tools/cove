@@ -2119,7 +2119,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// resolved every runtime.kit-source-check-interval (off: none),
 	// re-evaluated against the store every ConfigChecksEvery. Never syncs.
 	kitSources := &jam.KitSourceChecker{Store: st, Resolver: kitFetcher, Conditions: conds}
-	go kitSources.Run(context.Background(), kitSourceInterval, jam.ConfigChecksEvery, log)
+	go kitSources.Run(serveCtx, kitSourceInterval, jam.ConfigChecksEvery, log)
 	var sshUserCA []byte
 	if sshCA != nil {
 		sshUserCA = sshCA.PublicKey()

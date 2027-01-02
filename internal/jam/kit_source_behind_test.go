@@ -2,6 +2,7 @@ package jam
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -104,6 +105,10 @@ func TestKitSourceCheckerUnreachableRedactsAndClears(t *testing.T) {
 	conds := condition.New(condition.Options{})
 	c := &KitSourceChecker{Store: st, Resolver: wrong, Conditions: conds}
 	c.Resolve(context.Background())
+	if open := conds.Open(); len(open) != 0 {
+		t.Fatalf("open after one failed check = %+v; want none until %d in a row", open, KitSourceUnreachableAfter)
+	}
+	c.Resolve(context.Background())
 	got, ok := conds.Get("kit.source.unreachable:web-dev")
 	if !ok {
 		t.Fatalf("kit.source.unreachable:web-dev not open; open = %+v", conds.Open())
@@ -159,17 +164,134 @@ func TestKitSourceCheckerResolvesOncePerRepoAndRef(t *testing.T) {
 	}
 }
 
-func TestKitSourceCheckerRunOff(t *testing.T) {
-	r := &countingResolver{calls: map[gitsource.Source]int{}}
+// stubResolver answers every resolve with its current commit or error.
+type stubResolver struct {
+	mu     sync.Mutex
+	commit string
+	err    error
+}
+
+func (r *stubResolver) set(commit string, err error) {
+	r.mu.Lock()
+	r.commit, r.err = commit, err
+	r.mu.Unlock()
+}
+
+func (r *stubResolver) Resolve(context.Context, gitsource.Source) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.commit, r.err
+}
+
+// stubTracked tracks web-dev from a fake repo at commit c1.
+func stubTracked(t *testing.T) (*MemStore, *fakeFetcher) {
+	t.Helper()
+	st := NewMemStore()
+	f := newFakeFetcher(t, map[string]string{"main": "c1"}, map[string]map[string]string{"c1": {"web/kit.yml": behindKitYML}})
+	if _, err := TrackKit(context.Background(), st, f, nil, "web-dev", gitsource.Source{Repo: "https://github.com/acme/kits", Dir: "web", Ref: "main"}, time.Unix(10, 0)); err != nil {
+		t.Fatal(err)
+	}
+	return st, f
+}
+
+// The source moves on again between the check and a sync: the synced kit is
+// not judged by the older resolution.
+func TestKitSourceCheckerSyncPastTheCheckClears(t *testing.T) {
+	st, f := stubTracked(t)
+	r := &stubResolver{commit: "c2"}
+	conds := condition.New(condition.Options{})
+	c := &KitSourceChecker{Store: st, Resolver: r, Conditions: conds}
+	c.Resolve(context.Background())
+	if !conds.IsOpen("kit.source.behind:web-dev") {
+		t.Fatal("not behind after the check")
+	}
+	f.commit("main", "c3", map[string]string{"web/kit.yml": behindKitYML + "# c3\n"})
+	if _, err := SyncKit(context.Background(), st, f, nil, "web-dev", time.Unix(20, 0)); err != nil {
+		t.Fatal(err)
+	}
+	c.Evaluate()
+	if open := conds.Open(); len(open) != 0 {
+		t.Fatalf("open after a sync past the check = %+v; want none", open)
+	}
+	r.set("c3", nil)
+	c.Resolve(context.Background())
+	if open := conds.Open(); len(open) != 0 {
+		t.Fatalf("open after the next check = %+v; want none", open)
+	}
+}
+
+func TestKitSourceCheckerBehindThenUnreachable(t *testing.T) {
+	st, _ := stubTracked(t)
+	r := &stubResolver{commit: "c2"}
+	conds := condition.New(condition.Options{})
+	c := &KitSourceChecker{Store: st, Resolver: r, Conditions: conds}
+	c.Resolve(context.Background())
+	if got := conds.OpenKeys(KitSourceBehindKind); len(got) != 1 {
+		t.Fatalf("behind = %v", got)
+	}
+	r.set("", errors.New("git fetch failed: connection refused"))
+	for range KitSourceUnreachableAfter {
+		c.Resolve(context.Background())
+	}
+	if behind, unreachable := conds.OpenKeys(KitSourceBehindKind), conds.OpenKeys(KitSourceUnreachableKind); len(behind) != 0 || len(unreachable) != 1 {
+		t.Fatalf("behind = %v, unreachable = %v; want only unreachable", behind, unreachable)
+	}
+	r.set("c2", nil)
+	c.Resolve(context.Background())
+	if behind, unreachable := conds.OpenKeys(KitSourceBehindKind), conds.OpenKeys(KitSourceUnreachableKind); len(behind) != 1 || len(unreachable) != 0 {
+		t.Fatalf("behind = %v, unreachable = %v; want only behind", behind, unreachable)
+	}
+}
+
+// Off clears what an earlier run left open (conditions survive restarts).
+func TestKitSourceCheckerRunOffClears(t *testing.T) {
+	st, _ := stubTracked(t)
+	conds := condition.New(condition.Options{})
+	conds.Raise(condition.Condition{Key: "kit.source.behind:web-dev", Severity: condition.Info, Summary: "s"})
+	conds.Raise(condition.Condition{Key: "kit.source.unreachable:web-dev", Severity: condition.Warning, Summary: "s"})
 	done := make(chan struct{})
 	go func() {
-		(&KitSourceChecker{Store: NewMemStore(), Resolver: r, Conditions: condition.New(condition.Options{})}).Run(context.Background(), 0, time.Minute, nil)
+		(&KitSourceChecker{Store: st, Resolver: &stubResolver{commit: "c2"}, Conditions: conds}).Run(context.Background(), 0, time.Minute, nil)
 		close(done)
 	}()
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("Run with interval 0 did not return")
+	}
+	if open := conds.Open(); len(open) != 0 {
+		t.Fatalf("open after Run off = %+v; want none", open)
+	}
+}
+
+func TestKitSourceCheckerRunLoop(t *testing.T) {
+	st, _ := stubTracked(t)
+	r := &stubResolver{commit: "c2"}
+	conds := condition.New(condition.Options{})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		(&KitSourceChecker{Store: st, Resolver: r, Conditions: conds}).Run(ctx, 20*time.Millisecond, 5*time.Millisecond, nil)
+		close(done)
+	}()
+	waitFor := func(what string, ok func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); !ok(); time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("timed out waiting for %s; open = %+v", what, conds.Open())
+			}
+		}
+	}
+	waitFor("behind", func() bool { return conds.IsOpen("kit.source.behind:web-dev") })
+	if err := UntrackKit(st, nil, "web-dev"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor("cleared after untrack", func() bool { return len(conds.Open()) == 0 })
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not return after cancel")
 	}
 }
 
@@ -183,6 +305,7 @@ func TestKitSourceCheckerUnreachableHost(t *testing.T) {
 	}
 	conds := condition.New(condition.Options{})
 	c := &KitSourceChecker{Store: st, Resolver: &gitsource.Fetcher{Timeout: 10 * time.Second}, Conditions: conds}
+	c.Resolve(context.Background())
 	c.Resolve(context.Background())
 	got, ok := conds.Get("kit.source.unreachable:web-dev")
 	if !ok || !strings.Contains(got.Detail, "http://127.0.0.1:1/r.git//web@main") {
