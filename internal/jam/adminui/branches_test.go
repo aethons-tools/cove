@@ -113,6 +113,7 @@ func editOn(t *testing.T, s editSetup) *branchEdit {
 		}
 	}
 	live := newStore(t)
+	opts = append(opts, adminui.WithLiveProjects(live))
 	env := jam.ConfigEnv{CredExists: cred, PoolConfigured: s.pool, Followed: gitsource.Source{Repo: url, Ref: "main", Dir: "config"}, UnitKeyProjects: s.unitKeys}
 	b := &jam.ConfigBranches{Repo: repo, Dir: "config", Env: env, Live: live}
 	opts = append([]adminui.Option{adminui.WithConfigEnv(env)}, opts...)
