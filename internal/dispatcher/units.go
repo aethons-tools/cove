@@ -43,6 +43,7 @@ type Units struct {
 	lastResult string    // "ok", or why the last pass failed
 	failures   int       // failed raises since the last that succeeded
 	backoff    time.Time // no unit is claimed before it (after a failed raise)
+	backoffLog time.Time // the backoff already logged, so each is logged once
 }
 
 // SpecBriefer answers the part of a ticket session's brief that holds the
@@ -143,8 +144,8 @@ func (u *Units) Update(cfg UnitsConfig) {
 	u.mu.Unlock()
 }
 
-// LastPoll is when the last pass started and its result: "ok", or why it
-// failed. Zero and "" before the first.
+// LastPoll is when the last pass started and its result: "ok", "backing
+// off until …" after a failed raise, or why it failed. Zero and "" before the first.
 func (u *Units) LastPoll() (time.Time, string) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -235,11 +236,16 @@ func (u *Units) Pass(ctx context.Context) {
 }
 
 // backingOff reports whether a failed raise's backoff still holds the
-// block's claims, and until when.
-func (u *Units) backingOff() (time.Time, bool) {
+// block's claims, until when, and whether it is the first pass to see it.
+func (u *Units) backingOff() (until time.Time, ok, first bool) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	return u.backoff, u.now().Before(u.backoff)
+	if !u.now().Before(u.backoff) {
+		return u.backoff, false, false
+	}
+	first = !u.backoffLog.Equal(u.backoff)
+	u.backoffLog = u.backoff
+	return u.backoff, true, first
 }
 
 // raised records a raise's outcome: a failure backs the block off, doubling
@@ -273,8 +279,11 @@ func (p unitsPass) run(ctx context.Context) {
 		if ctx.Err() != nil {
 			return // stopped: it claims nothing more
 		}
-		if until, ok := p.backingOff(); ok {
-			p.log.Info("requisitioner: backing off after a failed raise", "project", p.cfg.Project, "role", p.cfg.Role, "until", until)
+		if until, ok, first := p.backingOff(); ok {
+			if first {
+				p.log.Info("requisitioner: backing off after a failed raise", "project", p.cfg.Project, "role", p.cfg.Role, "until", until)
+			}
+			p.result("backing off until " + until.Format(time.RFC3339))
 			return // the ready units wait in todo
 		}
 		// From the grant on, the unit is raised or released even if the
