@@ -15,7 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// 0058_units_key_one_index.sql, run as an upgrade does: units.key keeps one
+// 0059_units_key_one_index.sql, run as an upgrade does: units.key keeps one
 // index, the unique units_key on text_pattern_ops, which a key's equality
 // and its prefix range both use, and which still refuses a second unit of
 // one key.
@@ -26,12 +26,12 @@ func TestPgUnitsKeyOneIndexMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, _ := s.GetProject("acme")
-	// Undo 0058, as the store was before it.
+	// Undo 0059, as the store was before it.
 	for _, q := range []string{
 		`DROP INDEX units_key`,
 		`CREATE UNIQUE INDEX units_key ON units (key) WHERE key IS NOT NULL`,
 		`CREATE INDEX units_key_pattern ON units (key text_pattern_ops) WHERE key IS NOT NULL`,
-		`DELETE FROM schema_migrations WHERE version = 58`,
+		`DELETE FROM schema_migrations WHERE version = 59`,
 	} {
 		if _, err := s.Pool().Exec(ctx, q); err != nil {
 			t.Fatalf("%s: %v", q, err)
