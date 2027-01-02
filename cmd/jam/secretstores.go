@@ -117,11 +117,13 @@ func has(ctx context.Context, chain secretstore.Chain, name string, probe bool) 
 // storeHas is has as a predicate for the admin writes' credential check: a
 // store that fails to answer counts as not having the name (fail closed),
 // and is logged by store and name only. The config plan asks storeLookup.
-func storeHas(chain secretstore.Chain, log *slog.Logger) func(string) bool {
+// With probe (a config branch's edits, which may never be applied), a gcp
+// store is probed, so it doesn't hold the value.
+func storeHas(chain secretstore.Chain, log *slog.Logger, probe bool) func(string) bool {
 	return func(name string) bool {
 		ctx, cancel := context.WithTimeout(context.Background(), jam.StoreLookupTimeout)
 		defer cancel()
-		ok, err := has(ctx, chain, name, false)
+		ok, err := has(ctx, chain, name, probe)
 		if err != nil {
 			log.Warn("secret store lookup failed", "credential", name, "reason", err.Error())
 		}

@@ -223,7 +223,7 @@ func TestConfigPlanAsksSecretStores(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := jam.ConfigEnv{CredExists: cfg.credSupplied(storeHas(chain, slog.Default())), CredLookup: cfg.credLookup(storeLookup(chain, slog.Default()))}
+	env := jam.ConfigEnv{CredExists: cfg.credSupplied(storeHas(chain, slog.Default(), false)), CredLookup: cfg.credLookup(storeLookup(chain, slog.Default()))}
 	plan := func(files map[string]string) jam.ConfigPlan {
 		t.Helper()
 		dir := t.TempDir()
@@ -338,8 +338,28 @@ func TestConfigPlanProbesGCPStore(t *testing.T) {
 	if len(ps.lookups) != 0 || !slices.Equal(ps.probes, []string{"found", "gone", "broken"}) {
 		t.Fatalf("lookups %v, probes %v; want only probes", ps.lookups, ps.probes)
 	}
-	storeHas(chain, slog.Default())("found")
+	storeHas(chain, slog.Default(), false)("found")
 	if !slices.Equal(ps.lookups, []string{"found"}) {
 		t.Fatalf("lookups %v; want storeHas to look up", ps.lookups)
+	}
+}
+
+// A config branch's edits check their credentials with storeHas probing: a
+// name only a gcp store has is found by its probe and never looked up, so the
+// store holds no value for it; a store that can't probe is still asked.
+func TestBranchEditCredCheckProbesGCPStore(t *testing.T) {
+	ps := &probeStore{has: map[string]bool{"gcp-only": true}}
+	cfg := serveConfig{CredentialsFile: writeCredFile(t, "credentials:\n  gh-pat: { value: sekret-gh }\n")}
+	file, err := openSecretStores(cfg, &runner.Fake{}, jam.NewStoreHealth(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	chain := jam.WatchStores(append(file, ps), jam.NewStoreHealth(nil))
+	exists := cfg.credSupplied(storeHas(chain, slog.Default(), true))
+	if !exists("gcp-only") || !exists("gh-pat") || exists("gone") || exists("broken") {
+		t.Fatal("want gcp-only and gh-pat found, gone and broken not")
+	}
+	if len(ps.lookups) != 0 || !slices.Equal(ps.probes, []string{"gcp-only", "gone", "broken"}) {
+		t.Fatalf("lookups %v, probes %v; want only probes", ps.lookups, ps.probes)
 	}
 }

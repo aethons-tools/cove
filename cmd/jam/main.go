@@ -2747,7 +2747,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		// A credential the config names is valid if a secret store has it OR
 		// (pool enabled) it is the pool cred-name, which the ChainResolver
 		// resolves from the account pool by identity rather than from a store.
-		credExists := cfg.credSupplied(storeHas(stores, log))
+		credExists := cfg.credSupplied(storeHas(stores, log, false))
 		// One planner view of the serve for the config admin API and the UI's
 		// Config page.
 		cfgEnv := jam.ConfigEnv{CredExists: credExists, CredLookup: cfg.credLookup(storeLookup(stores, log)), PoolConfigured: cfg.Pool != nil, PoolCredName: cfg.poolCredName(), SubdomainsConfigured: destDomain != "", Serve: portable, ServeHostKeys: hostKeys, Conditions: conds,
@@ -2943,8 +2943,11 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			}
 			branches := &jam.ConfigBranches{Repo: configRepo, PRs: prs, Dir: src.Dir, Fetcher: configFetcher, Env: cfgEnv, Live: st, Log: log}
 			branchOpts := slices.Clone(uiOpts)
+			// A branch edit may never be applied: it probes the stores, so
+			// a gcp store holds no value for a name only a branch names.
+			branchCredExists := cfg.credSupplied(storeHas(stores, log, true))
 			factory := func(bs jam.Store) http.Handler {
-				return adminui.Handler(bs, log, nil, nil, credExists, squawkReader, branchOpts...)
+				return adminui.Handler(bs, log, nil, nil, branchCredExists, squawkReader, branchOpts...)
 			}
 			uiOpts = append(uiOpts, adminui.WithConfigBranches(branches, factory))
 		}
