@@ -622,6 +622,7 @@ func TestPreviewCookieCrossSiteUse(t *testing.T) {
 		{"no-cors image, other-label Referer", "GET", with(fetch("same-site", "no-cors", "image"), "Referer", "https://"+otherLabelHost+"/"), false},
 		{"no-cors image, login host Referer", "GET", with(fetch("same-site", "no-cors", "image"), "Referer", "https://"+loginHost+"/"), false},
 		{"no-cors image, same-label Referer over http", "GET", with(fetch("same-site", "no-cors", "image"), "Referer", "http://"+hostB+"/"), false},
+		{"no-cors image, same-label Referer with userinfo", "GET", with(fetch("same-site", "no-cors", "image"), "Referer", "https://u@"+hostB+"/"), false},
 		{"no-cors image, cross-site", "GET", with(fetch("cross-site", "no-cors", "image"), "Referer", "https://"+hostB+"/"), false},
 		{"no-cors POST, same-label Referer", "POST", with(fetch("same-site", "no-cors", "empty"), "Referer", "https://"+hostB+"/"), false},
 		{"iframe non-navigation, same-label Referer", "GET", with(fetch("same-site", "no-cors", "iframe"), "Referer", "https://"+hostB+"/"), false},
@@ -922,6 +923,10 @@ func TestFrameCookieUse(t *testing.T) {
 	fetch := func(site, mode, dest string) hdrs {
 		return hdrs{"Sec-Fetch-Site": site, "Sec-Fetch-Mode": mode, "Sec-Fetch-Dest": dest}
 	}
+	withRef := func(h hdrs, ref string) hdrs {
+		h["Referer"] = ref
+		return h
+	}
 	ws := func(origin, site string) hdrs {
 		h := hdrs{"Connection": "Upgrade", "Upgrade": "websocket"}
 		if origin != "" {
@@ -951,6 +956,9 @@ func TestFrameCookieUse(t *testing.T) {
 		{"cross-site fetch", "GET", fetch("cross-site", "cors", "empty"), ErrCrossSite},
 		{"same-site fetch from a sibling", "POST", fetch("same-site", "cors", "empty"), ErrCrossSite},
 		{"iframe no-cors", "GET", fetch("cross-site", "no-cors", "iframe"), ErrCrossSite},
+		// The preview cookie's relaxed sibling-subresource rule does not
+		// extend to the frame cookie.
+		{"same-site subresource, same-label Referer", "GET", withRef(fetch("same-site", "no-cors", "image"), "https://"+hostB+"/"), ErrCrossSite},
 		{"same-site iframe navigation (the UI on a shared registrable domain)", "GET", fetch("same-site", "navigate", "iframe"), ErrNoCredentials},
 		{"user-typed iframe navigation", "GET", fetch("none", "navigate", "iframe"), ErrCrossSite},
 		{"iframe navigation, no Sec-Fetch-Site", "GET", hdrs{"Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "iframe"}, ErrCrossSite},
@@ -1358,7 +1366,17 @@ func TestStalePreviewCookieFallsBackToFrameCookie(t *testing.T) {
 	typed.Header.Set("Sec-Fetch-Dest", "document")
 	typed.AddCookie(stale)
 	typed.AddCookie(fc)
-	for name, r := range map[string]*http.Request{"websocket from a sibling host": ws("https://" + hostB), "no fetch metadata": bare, "typed URL": typed} {
+	sibling := httptest.NewRequest("GET", "https://"+hostA+"/static/logo.png", nil)
+	sibling.Header.Set("Sec-Fetch-Site", "same-site")
+	sibling.Header.Set("Sec-Fetch-Mode", "no-cors")
+	sibling.Header.Set("Sec-Fetch-Dest", "image")
+	sibling.Header.Set("Referer", "https://"+hostB+"/")
+	sibling.AddCookie(stale)
+	sibling.AddCookie(fc)
+	for name, r := range map[string]*http.Request{
+		"websocket from a sibling host": ws("https://" + hostB), "no fetch metadata": bare, "typed URL": typed,
+		"sibling subresource": sibling,
+	} {
 		if _, _, isFramed, err := a.PrincipalFrame(r); !errors.Is(err, ErrNoCredentials) || isFramed {
 			t.Errorf("%s, stale preview + frame: %v %v", name, isFramed, err)
 		}
@@ -1408,6 +1426,20 @@ func TestLogoutEndsFrameSessions(t *testing.T) {
 	a.PreviewHostRoutes(http.NotFoundHandler()).ServeHTTP(httptest.NewRecorder(), r)
 	if _, _, _, err := a.PrincipalFrame(frameReq(hostA, bobCk)); err != nil {
 		t.Fatalf("same-site logout ended the frame session: %v", err)
+	}
+	// A POST with a same-host Origin but no Fetch Metadata passes
+	// logoutAllowed, yet the frame cookie still counts only where
+	// frameCookieUseAllowed says: the session survives.
+	r = httptest.NewRequest("POST", "https://"+hostA+"/__jam/logout", nil)
+	r.AddCookie(bobCk)
+	r.Header.Set("Origin", "https://"+hostA)
+	w := httptest.NewRecorder()
+	a.PreviewHostRoutes(http.NotFoundHandler()).ServeHTTP(w, r)
+	if w.Code != http.StatusOK {
+		t.Fatalf("Origin-only logout: %d, want 200 (past logoutAllowed)", w.Code)
+	}
+	if _, _, _, err := a.PrincipalFrame(frameReq(hostA, bobCk)); err != nil {
+		t.Fatalf("Origin-only logout ended the frame session: %v", err)
 	}
 	// Logging out from inside the pane (frame cookie only) ends that session.
 	r = httptest.NewRequest("POST", "https://"+hostA+"/__jam/logout", nil)
