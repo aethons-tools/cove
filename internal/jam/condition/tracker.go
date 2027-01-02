@@ -26,7 +26,20 @@ type Options struct {
 	Log       *slog.Logger
 	Now       func() time.Time
 	Retention time.Duration // resolved history; default 7 days
+	// MaxResolved caps the resolved history kept in memory (oldest dropped
+	// first); default DefaultMaxResolved.
+	MaxResolved int
+	// FlushTimeout bounds each Flush and Prune Run makes, the final one
+	// included; default DefaultFlushTimeout.
+	FlushTimeout time.Duration
 }
+
+// Defaults for Options and Run.
+const (
+	DefaultMaxResolved  = 1000
+	DefaultFlushTimeout = 10 * time.Second
+	DefaultFlushEvery   = 5 * time.Second
+)
 
 // Tracker holds the open conditions and recent history. Raise, Clear, Fail
 // and Ok are O(1), never block on I/O and never fail; changes are written to
@@ -36,7 +49,7 @@ type Tracker struct {
 	opt           Options
 	mu            sync.Mutex
 	open          map[string]Condition
-	resolved      []Condition // newest resolution first
+	resolved      []Condition // oldest resolution first
 	fails         map[string]int
 	dirty         map[string]Condition // occurrence id → latest state, awaiting Save
 	flushMu       sync.Mutex           // serializes Flush saves to prevent reordering
@@ -54,10 +67,34 @@ func New(opt Options) *Tracker {
 	if opt.Retention <= 0 {
 		opt.Retention = 7 * 24 * time.Hour
 	}
+	if opt.MaxResolved <= 0 {
+		opt.MaxResolved = DefaultMaxResolved
+	}
+	if opt.FlushTimeout <= 0 {
+		opt.FlushTimeout = DefaultFlushTimeout
+	}
 	return &Tracker{opt: opt, open: map[string]Condition{}, fails: map[string]int{}, dirty: map[string]Condition{}}
 }
 
 func occurrence(c Condition) string { return c.Key + "@" + c.Since.UTC().Format(time.RFC3339Nano) }
+
+// logLine is a log record built under t.mu and written after it is released,
+// so a slow or re-entrant handler never holds up the tracker.
+type logLine struct {
+	level slog.Level
+	msg   string
+	args  []any
+}
+
+func (t *Tracker) emit(l *logLine) {
+	if l != nil {
+		t.opt.Log.Log(context.Background(), l.level, l.msg, l.args...)
+	}
+}
+
+func invalidLine(c Condition) *logLine {
+	return &logLine{slog.LevelWarn, "condition dropped: invalid key or severity", []any{"key", clip(c.Key, MaxKey), "severity", string(c.Severity)}}
+}
 
 // Raise opens c (or refreshes it if already open: Since is kept, LastSeen
 // bumped, severity and text updated). Invalid keys or severities are dropped
@@ -67,15 +104,16 @@ func (t *Tracker) Raise(c Condition) {
 		return
 	}
 	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.raiseLocked(c)
+	l := t.raiseLocked(c)
+	t.mu.Unlock()
+	t.emit(l)
 }
 
-func (t *Tracker) raiseLocked(c Condition) {
+func (t *Tracker) raiseLocked(c Condition) *logLine {
 	if !validKey(c.Key) || !validSeverity(c.Severity) {
-		t.opt.Log.Warn("condition dropped: invalid key or severity", "key", clip(c.Key, MaxKey), "severity", string(c.Severity))
-		return
+		return invalidLine(c)
 	}
+	var l *logLine
 	c.Summary, c.Detail, c.Fix = clip(c.Summary, MaxSummary), clip(c.Detail, MaxDetail), clip(c.Fix, MaxFix)
 	now := t.opt.Now()
 	cur, ok := t.open[c.Key]
@@ -83,60 +121,68 @@ func (t *Tracker) raiseLocked(c Condition) {
 		c.Since = cur.Since
 	} else {
 		c.Since = now
-		t.opt.Log.Warn("condition raised", "key", c.Key, "severity", string(c.Severity))
+		l = &logLine{slog.LevelWarn, "condition raised", []any{"key", c.Key, "severity", string(c.Severity)}}
 	}
 	c.LastSeen, c.ResolvedAt = now, nil
 	t.open[c.Key] = c
 	t.dirty[occurrence(c)] = c
+	return l
 }
 
-// Clear resolves key if open.
+// Clear resolves key if open and resets its failure count.
 func (t *Tracker) Clear(key string) {
 	if t == nil {
 		return
 	}
 	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.clearLocked(key)
+	l := t.clearLocked(key)
+	t.mu.Unlock()
+	t.emit(l)
 }
 
-func (t *Tracker) clearLocked(key string) {
+func (t *Tracker) clearLocked(key string) *logLine {
+	delete(t.fails, key)
 	c, ok := t.open[key]
 	if !ok {
-		return
+		return nil
 	}
 	now := t.opt.Now()
 	c.ResolvedAt = &now
 	delete(t.open, key)
-	t.resolved = append([]Condition{c}, t.resolved...)
+	t.resolved = append(t.resolved, c)
+	if len(t.resolved) > t.opt.MaxResolved {
+		t.resolved[0] = Condition{}
+		t.resolved = t.resolved[1:]
+	}
 	t.dirty[occurrence(c)] = c
-	t.opt.Log.Info("condition resolved", "key", key, "open_for", now.Sub(c.Since).Round(time.Second).String())
+	return &logLine{slog.LevelInfo, "condition resolved", []any{"key", key, "open_for", now.Sub(c.Since).Round(time.Second).String()}}
 }
 
 // Fail records one failure for c.Key and raises c once threshold consecutive
-// failures have been seen (and on every failure after that).
+// failures have been seen (and on every failure after that). An invalid key
+// or severity is dropped with a WARN and not counted.
 func (t *Tracker) Fail(c Condition, threshold int) {
 	if t == nil {
 		return
 	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.fails[c.Key]++
-	if t.fails[c.Key] >= threshold {
-		t.raiseLocked(c)
-	}
-}
-
-// Ok resets key's failure count and resolves it if open.
-func (t *Tracker) Ok(key string) {
-	if t == nil {
+	if !validKey(c.Key) || !validSeverity(c.Severity) {
+		t.emit(invalidLine(c))
 		return
 	}
 	t.mu.Lock()
-	defer t.mu.Unlock()
-	delete(t.fails, key)
-	t.clearLocked(key)
+	var l *logLine
+	if t.fails[c.Key] < threshold {
+		t.fails[c.Key]++
+	}
+	if t.fails[c.Key] >= threshold {
+		l = t.raiseLocked(c)
+	}
+	t.mu.Unlock()
+	t.emit(l)
 }
+
+// Ok resets key's failure count and resolves it if open.
+func (t *Tracker) Ok(key string) { t.Clear(key) }
 
 // Get returns key's open condition.
 func (t *Tracker) Get(key string) (Condition, bool) {
@@ -210,14 +256,29 @@ func (t *Tracker) Resolved() []Condition {
 	cutoff := t.opt.Now().Add(-t.opt.Retention)
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	var out []Condition
-	for _, c := range t.resolved {
-		if c.ResolvedAt.Before(cutoff) {
-			break // newest first: the rest are older
-		}
-		out = append(out, c)
+	t.trimLocked(cutoff)
+	out := make([]Condition, 0, len(t.resolved))
+	for i := len(t.resolved) - 1; i >= 0; i-- {
+		out = append(out, t.resolved[i])
 	}
 	return out
+}
+
+// trimLocked drops history resolved before cutoff.
+func (t *Tracker) trimLocked(cutoff time.Time) {
+	i, _ := slices.BinarySearchFunc(t.resolved, cutoff, func(c Condition, cut time.Time) int { return c.ResolvedAt.Compare(cut) })
+	if i > 0 {
+		clear(t.resolved[:i])
+		t.resolved = t.resolved[i:]
+	}
+}
+
+// trim drops history older than the retention window.
+func (t *Tracker) trim() {
+	cutoff := t.opt.Now().Add(-t.opt.Retention)
+	t.mu.Lock()
+	t.trimLocked(cutoff)
+	t.mu.Unlock()
 }
 
 // Load replaces state with the Persister's: open conditions keep their Since.
@@ -241,7 +302,10 @@ func (t *Tracker) Load(ctx context.Context) error {
 			t.resolved = append(t.resolved, c)
 		}
 	}
-	slices.SortFunc(t.resolved, func(a, b Condition) int { return b.ResolvedAt.Compare(*a.ResolvedAt) })
+	slices.SortFunc(t.resolved, func(a, b Condition) int { return a.ResolvedAt.Compare(*b.ResolvedAt) })
+	if n := len(t.resolved) - t.opt.MaxResolved; n > 0 {
+		t.resolved = slices.Clone(t.resolved[n:])
+	}
 	return nil
 }
 
@@ -277,11 +341,16 @@ func (t *Tracker) Flush(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// Run flushes every `every` and prunes history hourly, until ctx ends. A
-// failing Persister is logged once per streak, never fatal.
+// Run flushes every `every` (DefaultFlushEvery when not positive) and trims
+// and prunes history hourly, until ctx ends; it then makes a final Flush. Each
+// Flush and Prune is bounded by Options.FlushTimeout. A failing Persister is
+// logged once per streak, never fatal.
 func (t *Tracker) Run(ctx context.Context, every time.Duration) {
 	if t == nil {
 		return
+	}
+	if every <= 0 {
+		every = DefaultFlushEvery
 	}
 	tick := time.NewTicker(every)
 	defer tick.Stop()
@@ -291,11 +360,19 @@ func (t *Tracker) Run(ctx context.Context, every time.Duration) {
 	for {
 		select {
 		case <-ctx.Done():
-			_ = t.Flush(context.Background())
+			fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), t.opt.FlushTimeout)
+			err := t.Flush(fctx)
+			cancel()
+			if err != nil {
+				t.opt.Log.Warn("conditions not persisted at shutdown", "reason", err.Error())
+			}
 			return
 		case <-tick.C:
 		}
-		if err := t.Flush(ctx); err != nil {
+		fctx, cancel := context.WithTimeout(ctx, t.opt.FlushTimeout)
+		err := t.Flush(fctx)
+		cancel()
+		if err != nil {
 			if !failing {
 				t.opt.Log.Warn("conditions not persisted; retrying", "reason", err.Error())
 			}
@@ -304,19 +381,29 @@ func (t *Tracker) Run(ctx context.Context, every time.Duration) {
 			failing = false
 			t.opt.Log.Info("conditions persisted again")
 		}
-		if now := t.opt.Now(); t.opt.Persister != nil && now.Sub(lastPrune) > time.Hour {
-			if err := t.opt.Persister.Prune(ctx, now.Add(-t.opt.Retention)); err != nil {
-				if !pruneFailing {
-					t.opt.Log.Warn("conditions history not pruned; retrying", "reason", err.Error())
-				}
-				pruneFailing = true
-			} else {
-				if pruneFailing {
-					t.opt.Log.Info("conditions history pruned again")
-				}
-				pruneFailing = false
-				lastPrune = now
+		now := t.opt.Now()
+		if now.Sub(lastPrune) <= time.Hour {
+			continue
+		}
+		t.trim()
+		if t.opt.Persister == nil {
+			lastPrune = now
+			continue
+		}
+		pctx, cancel := context.WithTimeout(ctx, t.opt.FlushTimeout)
+		err = t.opt.Persister.Prune(pctx, now.Add(-t.opt.Retention))
+		cancel()
+		if err != nil {
+			if !pruneFailing {
+				t.opt.Log.Warn("conditions history not pruned; retrying", "reason", err.Error())
 			}
+			pruneFailing = true
+		} else {
+			if pruneFailing {
+				t.opt.Log.Info("conditions history pruned again")
+			}
+			pruneFailing = false
+			lastPrune = now
 		}
 	}
 }

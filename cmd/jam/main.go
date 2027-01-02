@@ -2019,7 +2019,15 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	} else if gc.Trees+gc.Blobs > 0 {
 		log.Info("kit objects collected", "trees", gc.Trees, "blobs", gc.Blobs)
 	}
-	go conds.Run(context.Background(), 5*time.Second)
+	// serveCtx ends at a shutdown signal (stopBuildsOnSignal), which then
+	// waits for the tracker's final flush (condsFlushed).
+	serveCtx, stopServe := context.WithCancel(context.Background())
+	defer stopServe()
+	condsFlushed := make(chan struct{})
+	go func() {
+		defer close(condsFlushed)
+		conds.Run(serveCtx, 5*time.Second)
+	}()
 	// The periodic conditions (kit.migrate, reserved destination env): checked
 	// now and every minute.
 	go jam.RunConfigChecks(context.Background(), st, conds, jam.ConfigChecksEvery, log)
@@ -2131,7 +2139,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// Kit draft test builds, and the images draft studios run, build under
 	// buildCtx; SIGINT/SIGTERM cancels them before serve exits. The one
 	// registry is the supervisor's: the admin build routes read it there.
-	buildCtx, stopBuilds := context.WithCancel(context.Background())
+	buildCtx, stopBuilds := context.WithCancel(serveCtx)
 	var draftBuilds *jam.KitDraftBuilds
 	// Builds run per manager, through the router (the placeholder builds none).
 	if mb, ok := lch.(jam.ManagedDraftBuilder); ok {
@@ -2140,7 +2148,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	if draftBuilds != nil {
 		sup.SetKitDraftBuilds(draftBuilds)
 	}
-	go stopBuildsOnSignal(shutdownSignals(), stopBuilds, draftBuilds, log, dieBySignal)
+	go stopBuildsOnSignal(shutdownSignals(), func() { stopBuilds(); stopServe() }, draftBuilds, condsFlushed, log, dieBySignal)
 	// Studio Managers: register every stored manager with the router (so an
 	// instance on a not-yet-reconnected manager probes Unknown, not Dead)
 	// before the supervisor starts reconciling.

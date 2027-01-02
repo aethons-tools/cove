@@ -76,3 +76,24 @@ func TestConditionpgRoundTrip(t *testing.T) {
 		t.Fatalf("after prune = %d rows, want 2 (old pruned)", len(all))
 	}
 }
+
+func TestConditionpgLoadSkipsUndecodableRows(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	good := condition.Condition{Key: "k:good", Severity: condition.Warning, Summary: "g", Since: now, LastSeen: now}
+	if err := s.Save(ctx, good); err != nil {
+		t.Fatal(err)
+	}
+	// Valid JSON (the column is jsonb) that does not decode into a Condition.
+	if _, err := s.pool.Exec(ctx, `INSERT INTO attention_conditions (key, since, doc) VALUES ('k:bad', $1, '{"key": 5}')`, now); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Load(ctx, time.Time{})
+	if err != nil {
+		t.Fatalf("Load failed on an undecodable row: %v", err)
+	}
+	if len(got) != 1 || got[0].Key != "k:good" {
+		t.Fatalf("Load = %+v, want only k:good", got)
+	}
+}
