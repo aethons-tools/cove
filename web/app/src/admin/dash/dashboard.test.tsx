@@ -137,6 +137,16 @@ describe("the dashboard", () => {
     await waitFor(() => expect(inval).toHaveBeenCalledWith({ queryKey: ["admin", "jam", "context"] }));
   });
 
+  it("says in red when the Jam context can't be read, keeping the rest of the page", async () => {
+    mount(dash());
+    server.use(http.get("/app/admin/api/jam/context", () => HttpResponse.json({ error: "config repo: jam.yml does not parse", code: "internal" }, { status: 500 })));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("The Jam context can't be read");
+    expect(alert).toHaveTextContent("config repo: jam.yml does not parse");
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(screen.getByRole("link", { name: "ses_aa0001" })).toBeInTheDocument();
+  });
+
   it("lists the running studios", async () => {
     mount(dash());
     expect(await screen.findByRole("link", { name: "ses_aa0001" })).toHaveAttribute("href", ADMIN + "agents/ses_1");

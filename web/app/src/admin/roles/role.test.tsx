@@ -155,6 +155,8 @@ describe("a role's page", () => {
     expect(form.getByText(/2\. mac-b/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Move mac-b up" }));
     expect(form.getByText(/1\. mac-b/)).toBeInTheDocument();
+    await user.hover(screen.getByRole("button", { name: "Remove gone" }));
+    expect(await screen.findByRole("tooltip", { name: "Remove manager" })).toBeInTheDocument();
     expect(sent).toEqual([]);
     await user.click(screen.getByRole("button", { name: "Save placement" }));
     await waitFor(() => expect(sent).toEqual([{ placementStrategy: "roomiest", placementManagers: ["mac-b", "gone"] }]));
