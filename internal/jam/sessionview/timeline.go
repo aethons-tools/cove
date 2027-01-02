@@ -413,9 +413,11 @@ func (st *streamState) turnBoundary() {
 }
 
 // inBackground reports whether thread is a background subagent or runs
-// under one.
+// under one. Lane parents come from the stream, so they may form a loop.
 func (st *streamState) inBackground(thread string) bool {
-	for thread != "" {
+	seen := map[string]bool{}
+	for thread != "" && !seen[thread] {
+		seen[thread] = true
 		if _, ok := st.bgAgents[thread]; ok {
 			return true
 		}

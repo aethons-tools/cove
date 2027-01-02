@@ -86,6 +86,9 @@ const (
 	// s3's parallel Grep (g3) and Read (g4).
 	lnBgParallel = `{"type":"assistant","parent_tool_use_id":"s3","message":{"content":[{"type":"tool_use","id":"g3","name":"Grep","input":{"pattern":"TODO"}},{"type":"tool_use","id":"g4","name":"Read","input":{"file_path":"/w/b.go"}}]}}`
 	lnBgReadOK   = `{"type":"user","parent_tool_use_id":"s3","message":{"content":[{"type":"tool_result","tool_use_id":"g4","content":"x"}]}}`
+	// Malformed: Agent call x1 made under x1 itself, and s2 calling s1 back.
+	lnSelfAgent = `{"type":"assistant","parent_tool_use_id":"x1","message":{"content":[{"type":"tool_use","id":"x1","name":"Agent","input":{"description":"Loop"}}]}}`
+	lnSubLoop   = `{"type":"assistant","parent_tool_use_id":"s2","message":{"content":[{"type":"tool_use","id":"s1","name":"Agent","input":{"description":"Loop"}}]}}`
 )
 
 // spanStr is a span as "lane state label start-end", seconds from tl0,
@@ -222,6 +225,16 @@ func TestTimeline(t *testing.T) {
 			{5, 1, lnResult}, {6, 1, lnBgReadOK}, {20, 1, lnBgGrepOK}, {25, 1, lnBgNone}}},
 		only:  []string{"model:"},
 		spans: []string{`model:s3  "" 1-3`, `model:s3  "" 20-25`},
+	}, {
+		name:    "a self-parented subagent call doesn't hang the turn boundary",
+		streams: [][]tlEv{{{0, 1, lnInit}, {1, 1, lnSelfAgent}, {2, 1, lnResult}}},
+		only:    []string{"status"},
+		spans:   []string{`status working "" 0-2`, `status idle "" 2-2`},
+	}, {
+		name:    "subagents calling each other don't hang the turn boundary",
+		streams: [][]tlEv{{{0, 1, lnInit}, {1, 1, lnAgent}, {2, 1, lnSubAgent}, {3, 1, lnSubLoop}, {4, 1, lnResult}}},
+		only:    []string{"status"},
+		spans:   []string{`status working "" 0-4`, `status idle "" 4-4`},
 	}, {
 		name: "a result lost in a gap doesn't hold back later model time",
 		streams: [][]tlEv{{{0, 1, lnInit}, {1, 1, lnBash}, {2, 1, gapRawUntimed}, {4, 1, lnResult}, {10, 1, lnWake}, {11, 1, lnInit},
