@@ -2,7 +2,7 @@ import "dockview-react/dist/styles/dockview.css";
 import "./dock.css";
 import { ActionIcon, Menu } from "@mantine/core";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type FunctionComponent } from "react";
-import { DockviewReact, type DockviewApi, type DockviewReadyEvent, type IDockviewHeaderActionsProps, type IDockviewPanelProps } from "dockview-react";
+import { DockviewReact, type DockviewApi, type DockviewReadyEvent, type IDockviewHeaderActionsProps, type IDockviewPanelProps, type SerializedDockview } from "dockview-react";
 import { arrange, KIND_DEFS, knownLater, PART_DEFS, partParams, PARTS, partsOfKind, tabId, type Part, type TabKind } from "./kinds";
 import { floatAt, kindSaver, loadKind, peekSaver, restoreFrom } from "./layout";
 
@@ -15,7 +15,7 @@ import { floatAt, kindSaver, loadKind, peekSaver, restoreFrom } from "./layout";
 // don't name them, takes them in their default places); a peek lays out the
 // arrangement saved for its thing, without the parts its peek doesn't show,
 // else its peek's parts, and saves its own for its thing (layout.ts,
-// jam-floats). With every part closed, an empty group keeps its + to open
+// jam-floats), taking the parts its peek shows that it predates the same way. With every part closed, an empty group keeps its + to open
 // one again.
 
 export interface InnerProps {
@@ -47,6 +47,7 @@ export function Inner({ kind, param, peek = false, onReady }: InnerProps) {
       const own = Object.keys(saved?.panels ?? {}).some((id) => (parts as string[]).includes(id));
       if (restoreFrom(api, own ? saved : null, (a) => arrange(a, kind, parts))) {
         for (const p of api.panels.filter((p) => !(parts as string[]).includes(p.id))) p.api.close();
+        if (own) takeLater(api, kind, saved, parts);
       }
     } else {
       // A tab takes the kind's arrangement, only one with parts, all of
@@ -54,15 +55,7 @@ export function Inner({ kind, param, peek = false, onReady }: InnerProps) {
       const saved = loadKind(kind);
       const ids = Object.keys(saved?.panels ?? {});
       const fits = ids.length > 0 && ids.every((id) => (parts as string[]).includes(id));
-      const stood = restoreFrom(api, fits ? saved : null, (a) => arrange(a, kind));
-      // An arrangement saved before the kind gained parts takes them in their
-      // default places, and its parts then know them, so closing them sticks.
-      const known = knownLater(saved?.panels ?? {});
-      const unknown = (KIND_DEFS[kind].later ?? []).filter((p) => !known.has(p));
-      if (stood && unknown.length) {
-        for (const p of api.panels) p.api.updateParameters(partParams(kind));
-        arrange(api, kind, unknown.filter((p) => !api.getPanel(p)));
-      }
+      if (restoreFrom(api, fits ? saved : null, (a) => arrange(a, kind))) takeLater(api, kind, saved);
     }
     const save = peek ? peekSaver(tabId(kind, param), () => api.toJSON()) : kindSaver(kind, () => api.toJSON());
     const sub = api.onDidLayoutChange(() => save.schedule());
@@ -87,6 +80,17 @@ export function Inner({ kind, param, peek = false, onReady }: InnerProps) {
       />
     </InnerContext.Provider>
   );
+}
+
+// takeLater gives an arrangement saved before kind gained parts, and laid
+// out in api, those parts in their default places, only the ones in only (a
+// peek's) when it's given; its parts then know them, so closing them sticks.
+function takeLater(api: DockviewApi, kind: TabKind, saved: SerializedDockview | null, only?: Part[]): void {
+  const known = knownLater(saved?.panels ?? {});
+  const unknown = (KIND_DEFS[kind].later ?? []).filter((p) => !known.has(p));
+  if (!unknown.length) return;
+  for (const p of api.panels) p.api.updateParameters(partParams(kind));
+  arrange(api, kind, unknown.filter((p) => !api.getPanel(p) && (!only || only.includes(p))));
 }
 
 // InnerContext is the inner dock's tab, which its parts and its headers'

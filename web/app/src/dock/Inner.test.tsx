@@ -167,6 +167,22 @@ describe("Inner", () => {
     expect(api.getPanel("timeline")!.group).toBe(api.getPanel("thinking")!.group);
   });
 
+  it("adds Timeline to a session arrangement saved before it with only Artifacts open, in Artifacts' group", async () => {
+    const first = mount({ kind: "session", param: "ses_1" });
+    await waitFor(() => expect(api).toBeDefined());
+    for (const p of ["thinking", "previews", "timeline"]) act(() => api.getPanel(p)!.api.close());
+    await waitFor(() => expect(Object.keys(JSON.parse(localStorage.getItem(kindLayoutKey("session")) ?? "{}").layout?.panels ?? {}).sort()).toEqual(["activity", "artifacts", "session-status"]), { timeout: 2000 });
+    first.unmount();
+    const old = JSON.parse(localStorage.getItem(kindLayoutKey("session"))!) as { layout: { panels: Record<string, { params?: unknown }> } };
+    for (const p of Object.values(old.layout.panels)) p.params = {};
+    saveAt(kindLayoutKey("session"), old.layout as never);
+
+    mount({ kind: "session", param: "ses_2" });
+    await waitFor(() => expect(api.getPanel("timeline")).toBeDefined());
+    expect(api.getPanel("timeline")!.group).toBe(api.getPanel("artifacts")!.group);
+    expect(api.getPanel("timeline")!.group).not.toBe(api.getPanel("activity")!.group);
+  });
+
   it("keeps the log and the details closed once the person closed both", async () => {
     const first = mount({ kind: "work", param: "COV-1" });
     await waitFor(() => expect(api).toBeDefined());
@@ -306,6 +322,30 @@ describe("Inner", () => {
     mount({ kind: "work", param: "COV-2", peek: true });
     await waitFor(() => expect(api.getPanel("log")).toBeDefined());
     expect(columns()).toEqual([["item", "log"]]);
+  });
+
+  it("adds Timeline to a session peek saved before it, in the pane's group", async () => {
+    const first = mount({ kind: "session", param: "ses_1", peek: true });
+    await waitFor(() => expect(api.getPanel("timeline")).toBeDefined());
+    act(() => api.getPanel("timeline")!.api.close());
+    await waitFor(() => expect(Object.keys(floatAt("session:ses_1")?.layout?.panels ?? {})).toContain("thinking"), { timeout: 2000 });
+    expect(Object.keys(floatAt("session:ses_1")!.layout!.panels)).not.toContain("timeline");
+    first.unmount();
+    const old = JSON.parse(localStorage.getItem(FLOATS_KEY)!) as { floats: Record<string, { layout: { panels: Record<string, { params?: unknown }> } }> };
+    for (const p of Object.values(old.floats["session:ses_1"]!.layout.panels)) p.params = {};
+    localStorage.setItem(FLOATS_KEY, JSON.stringify(old));
+
+    const again = mount({ kind: "session", param: "ses_1", peek: true });
+    await waitFor(() => expect(api.getPanel("timeline")).toBeDefined());
+    expect(api.getPanel("timeline")!.group).toBe(api.getPanel("thinking")!.group);
+    // Its parts now know Timeline, so closing it sticks.
+    act(() => api.getPanel("timeline")!.api.close());
+    await waitFor(() => expect(Object.values(floatAt("session:ses_1")!.layout!.panels).every((p) => (p.params as { later?: string[] } | undefined)?.later?.includes("timeline"))).toBe(true), { timeout: 2000 });
+    await waitFor(() => expect(Object.keys(floatAt("session:ses_1")!.layout!.panels)).not.toContain("timeline"), { timeout: 2000 });
+    again.unmount();
+    mount({ kind: "session", param: "ses_1", peek: true });
+    await waitFor(() => expect(api.getPanel("thinking")).toBeDefined());
+    expect(api.getPanel("timeline")).toBeUndefined();
   });
 
   it("lays a peek out afresh on an unreadable saved value", async () => {
