@@ -323,6 +323,10 @@ func (h *handler) ssh(w http.ResponseWriter, r *http.Request) {
 			code, msg = http.StatusTooManyRequests, err.Error()
 		case errors.Is(err, attach.ErrTunnelsClosed):
 			code, msg = http.StatusConflict, err.Error()
+		case errors.Is(err, attach.ErrPortNotExposed):
+			code, msg = http.StatusNotFound, collabwire.PortNotExposed
+		case errors.Is(err, attach.ErrPortNotAnswering):
+			code, msg = http.StatusBadGateway, collabwire.PortNotAnswering
 		}
 		h.d.Log.Warn("ssh tunnel refused", "user", a.auditUser(), "session", a.inst.ActorID, "right", "ssh", "port", SSHPort, "err", err.Error())
 		http.Error(w, msg, code)

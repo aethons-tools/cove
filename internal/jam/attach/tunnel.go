@@ -16,6 +16,8 @@ import (
 	"sync"
 	"time"
 
+	"google.golang.org/grpc/metadata"
+
 	"github.com/aethons-tools/cove/internal/jam/attach/attachpb"
 )
 
@@ -30,6 +32,12 @@ var (
 	// takes no tunnels until it is resumed or raised again (Reopen).
 	ErrTunnelsClosed = errors.New("studio is pausing or stopping; its tunnels are closed")
 	errUnknownTunnel = errors.New("unknown or already-claimed tunnel id")
+	// ErrPortNotExposed: the studio refused the tunnel because the port is
+	// not on its allow-list.
+	ErrPortNotExposed = errors.New(attachpb.TunnelReasonNotExposed)
+	// ErrPortNotAnswering: the studio refused the tunnel because nothing
+	// answered on the port (or it gave a reason Jam does not know).
+	ErrPortNotAnswering = errors.New(attachpb.TunnelReasonNotAnswering)
 )
 
 // SSHReservedTunnels is how many of a studio's tunnels previews may never
@@ -60,11 +68,14 @@ type pending struct {
 }
 
 // handoff is a claimed stream passed from Claim to Open. done is closed when
-// the tunnel ends on the Jam side (or Open abandons it), releasing Claim.
+// the tunnel ends on the Jam side (or Open abandons it), releasing Claim. A
+// refusal (refused set) carries the studio's typed reason instead; Claim has
+// already returned, so Open must not touch the stream.
 type handoff struct {
-	stream TunnelStream
-	done   chan struct{}
-	once   sync.Once
+	stream  TunnelStream
+	done    chan struct{}
+	once    sync.Once
+	refused error
 }
 
 func (h *handoff) finish() { h.once.Do(func() { close(h.done) }) }
@@ -148,6 +159,12 @@ func (b *TunnelBroker) open(ctx context.Context, actorID string, port int32, pre
 	defer t.Stop()
 	select {
 	case h := <-p.ready:
+		if h.refused != nil {
+			b.mu.Lock()
+			b.releaseLocked(actorID, preview)
+			b.mu.Unlock()
+			return nil, h.refused
+		}
 		return b.splice(actorID, preview, h)
 	case <-p.cancel:
 		b.mu.Lock()
@@ -208,8 +225,10 @@ func (b *TunnelBroker) abandon(id string, p *pending, cause error) error {
 	}
 	if !stillPending {
 		h := <-p.ready // Claim took the entry and is about to send (or has sent)
-		_ = h.stream.Send(closeFrame("open abandoned"))
-		h.finish()
+		if h.refused == nil {
+			_ = h.stream.Send(closeFrame("open abandoned"))
+			h.finish()
+		}
 	}
 	return cause
 }
@@ -221,6 +240,8 @@ func closeFrame(reason string) *attachpb.TunnelFrame {
 // Claim is the Tunnel RPC body after authentication: the first frame must be
 // open{id} for a pending id bound to actorID. It blocks until the tunnel ends
 // on the Jam side (human closed, idle timeout, CloseAll) or the stream ends.
+// A stream marked refused (attachpb.MDTunnelRefused) must follow open with
+// close{reason}: Claim passes the reason to the waiting Open and returns.
 func (b *TunnelBroker) Claim(actorID string, s TunnelStream) error {
 	fr, err := s.Recv()
 	if err != nil {
@@ -229,6 +250,20 @@ func (b *TunnelBroker) Claim(actorID string, s TunnelStream) error {
 	open := fr.GetOpen()
 	if open == nil {
 		return errors.New("first tunnel frame must be open")
+	}
+	var refused error
+	if md, _ := metadata.FromIncomingContext(s.Context()); len(md.Get(attachpb.MDTunnelRefused)) > 0 {
+		// Read the close before taking the entry: on any failure here the
+		// open stays pending and times out as before.
+		fr, err := s.Recv()
+		if err != nil {
+			return err
+		}
+		cl := fr.GetClose()
+		if cl == nil {
+			return errors.New("refused tunnel: open must be followed by close")
+		}
+		refused = refusal(cl.GetReason())
 	}
 	b.mu.Lock()
 	if b.closed[actorID] {
@@ -243,6 +278,10 @@ func (b *TunnelBroker) Claim(actorID string, s TunnelStream) error {
 	if !ok || p.actorID != actorID {
 		return errUnknownTunnel
 	}
+	if refused != nil {
+		p.ready <- &handoff{refused: refused}
+		return nil
+	}
 	h := &handoff{stream: s, done: make(chan struct{})}
 	p.ready <- h
 	select {
@@ -253,6 +292,14 @@ func (b *TunnelBroker) Claim(actorID string, s TunnelStream) error {
 		<-h.done
 	}
 	return nil
+}
+
+// refusal maps a refused tunnel's close reason to Open's typed error.
+func refusal(reason string) error {
+	if reason == attachpb.TunnelReasonNotExposed {
+		return ErrPortNotExposed
+	}
+	return fmt.Errorf("%w: the studio said %q", ErrPortNotAnswering, reason)
 }
 
 // splice joins a claimed stream to a new human end. A stream claimed while

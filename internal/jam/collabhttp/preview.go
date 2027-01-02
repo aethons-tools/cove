@@ -625,6 +625,10 @@ func (p *previewProxy) proxyError(w http.ResponseWriter, r *http.Request, err er
 		code, msg = http.StatusTooManyRequests, err.Error()
 	case errors.Is(err, attach.ErrTunnelsClosed):
 		code, msg = http.StatusConflict, err.Error()
+	case errors.Is(err, attach.ErrPortNotExposed):
+		code, msg = http.StatusNotFound, fmt.Sprintf("%s (the studio does not allow port %d)", collabwire.PortNotExposed, req.port)
+	case errors.Is(err, attach.ErrPortNotAnswering):
+		code, msg = http.StatusBadGateway, fmt.Sprintf("the app at port %d is %s", req.port, collabwire.PortNotAnswering)
 	}
 	p.h.d.Log.Warn("preview proxy failed", "user", req.user, "session", req.session, "port", req.port, "right", string(req.right), "status", code, "err", err.Error())
 	w.Header().Set("Content-Security-Policy", p.csp)
