@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -30,6 +31,10 @@ type pullReader interface {
 
 // prSignalSettle is how long a burst of signals gathers before the read.
 const prSignalSettle = time.Second
+
+// appendRetries is how many times the watcher reads a unit again when an
+// append at the seq it read finds the unit moved on (jam.ErrUnitMoved).
+const appendRetries = 5
 
 // prReader is a PR watcher's client: a pullReader on a github connection,
 // an mrReader on a gitlab one.
@@ -473,12 +478,26 @@ func (w *prWatcher) watch(ctx context.Context, u jam.UnitState, ch jam.Channel, 
 // skip alone never moves a unit whose PRs merged long ago. A restart
 // forgets heldDone. Every call names the move by the last of the unit's
 // merged PRs (doneID), so a repeat is a no-op, even after a person moved
-// the unit on.
+// the unit on. It appends at the seq it read, and reads the unit again when
+// it moved on (up to appendRetries times), so a unit canceled meanwhile
+// stays canceled.
 func (w *prWatcher) settleDone(ctx context.Context, unit ident.ID, pr string, merged bool, from ident.ID) error {
 	delete(w.heldDone, unit)
+	for range appendRetries + 1 {
+		moved, err := w.settleDoneAt(ctx, unit, pr, merged, from)
+		if !moved {
+			return err
+		}
+	}
+	return nil
+}
+
+// settleDoneAt is one read and append of settleDone; moved reports that
+// the unit moved on past the seq it read.
+func (w *prWatcher) settleDoneAt(ctx context.Context, unit ident.ID, pr string, merged bool, from ident.ID) (moved bool, _ error) {
 	u, ok := w.units.Unit(unit)
 	if !ok || !u.Own() || u.Status == jam.UnitDone || u.Status == jam.UnitCanceled {
-		return nil
+		return false, nil
 	}
 	var id string
 	for _, p := range u.PRs {
@@ -492,16 +511,19 @@ func (w *prWatcher) settleDone(ctx context.Context, unit ident.ID, pr string, me
 				w.heldDone = map[ident.ID]ident.ID{}
 			}
 			w.heldDone[unit] = from
-			return nil
+			return false, nil
 		}
 	}
 	if id == "" {
-		return nil
+		return false, nil
 	}
 	ev := jam.NewUnitEvent(jam.UnitSourceJam, time.Time{}, jam.StatusMovedData{Status: jam.UnitDone, From: u.Status})
 	ev.ID, ev.Actor = id, string(from)
-	_, err := w.units.Append(ctx, unit, ev)
-	return err
+	_, err := w.units.AppendAt(ctx, unit, u.Seq, ev)
+	if errors.Is(err, jam.ErrUnitMoved) {
+		return true, nil
+	}
+	return false, err
 }
 
 // doneID is the id of the move to done for the merge of PR url
@@ -540,9 +562,22 @@ func (w *prWatcher) retitled(ctx context.Context, unit ident.ID, p jam.UnitPR, o
 	}
 	// The title changed while the PR is open: an event with a fresh id,
 	// appended only while the unit's PR has another title, so a re-poll
-	// appends nothing.
-	if _, err := w.units.Append(ctx, unit, jam.NewUnitEvent(cmp.Or(w.source, w.conn), time.Time{}, obs)); err != nil {
-		return err
+	// appends nothing. It reads the unit again and appends at the seq it
+	// read; when the unit moved on, it reads and compares again, up to
+	// appendRetries times.
+	for range appendRetries + 1 {
+		u, ok := w.units.Unit(unit)
+		i := slices.IndexFunc(u.PRs, func(q jam.UnitPR) bool { return q.URL == p.URL })
+		if !ok || i < 0 || u.PRs[i].Title == obs.Title {
+			return ciErr
+		}
+		_, err := w.units.AppendAt(ctx, unit, u.Seq, jam.NewUnitEvent(cmp.Or(w.source, w.conn), time.Time{}, obs))
+		if !errors.Is(err, jam.ErrUnitMoved) {
+			if err != nil {
+				return err
+			}
+			return ciErr
+		}
 	}
 	return ciErr
 }

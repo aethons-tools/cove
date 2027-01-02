@@ -194,8 +194,8 @@ func TestPRWatcherRetriesAMovedUnit(t *testing.T) {
 	k.gh.SetCheckRun(headA, codehosttest.GHCheckRun{Name: "gate", Status: "completed", Conclusion: "success"})
 	k.units.moves, k.units.ats = 100, 0
 	k.tick()
-	if k.units.ats != ciRetries+1 {
-		t.Fatalf("%d AppendAts, want %d", k.units.ats, ciRetries+1)
+	if k.units.ats != appendRetries+1 {
+		t.Fatalf("%d AppendAts, want %d", k.units.ats, appendRetries+1)
 	}
 	k.wantCI("none@abc")
 	k.units.moves = 0

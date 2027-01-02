@@ -27,7 +27,11 @@ type loggedUnits struct {
 	fails int // appends left to fail
 	reads int // Events reads left to fail, reading none
 	moves int // AppendAts left to move the unit on first, so they find it moved
-	ats   int // AppendAts made
+	ats   int // AppendAts of a ci.changed made
+
+	// gap runs once, before the next AppendAt, as another writer would
+	// between the watcher's read and its append.
+	gap func(unit ident.ID)
 }
 
 func (u *loggedUnits) withLog(s jam.UnitState) jam.UnitState {
@@ -76,12 +80,19 @@ func (u *loggedUnits) Append(ctx context.Context, unit ident.ID, evs ...jam.Unit
 
 func (u *loggedUnits) AppendAt(ctx context.Context, unit ident.ID, seq int64, evs ...jam.UnitEvent) (jam.UnitState, error) {
 	u.mu.Lock()
-	u.ats++
+	if len(evs) > 0 && evs[0].Kind == jam.KindCIChanged {
+		u.ats++
+	}
 	move := u.moves > 0
 	if move {
 		u.moves--
 	}
+	gap := u.gap
+	u.gap = nil
 	u.mu.Unlock()
+	if gap != nil {
+		gap(unit)
+	}
 	if move {
 		if _, err := u.MemUnitStore.Append(ctx, unit, jam.NewUnitEvent(jam.UnitSourceJam, time.Now(), jam.UnitReportedData{State: jam.ReportInReview})); err != nil {
 			return jam.UnitState{}, err
@@ -662,6 +673,28 @@ func TestPRWatcherMergeMovesAnOwnUnitToDone(t *testing.T) {
 	}
 	if got := k.status(k.unit); got != jam.UnitInReview {
 		t.Fatalf("tracker-backed unit's status = %s, want in-review, left to its tracker", got)
+	}
+}
+
+// A unit of Jam's own canceled between the watcher's read of it and its
+// move to done stays canceled.
+func TestPRWatcherMergeKeepsAUnitCanceledInTheGap(t *testing.T) {
+	k := newPRKit(t)
+	own := k.addOwnUnit(k.acme, k.log.ID, prURL)
+	k.tick()
+	k.units.gap = func(unit ident.ID) {
+		ev := jam.NewUnitEvent(jam.UnitSourceJam, time.Now(), jam.StatusMovedData{Status: jam.UnitCanceled, From: jam.UnitBlocked})
+		if _, err := k.units.MemUnitStore.Append(context.Background(), unit, ev); err != nil {
+			t.Error(err)
+		}
+	}
+	k.gh.AddPull(codehosttest.GHPull{Number: 5, Title: "Fix the thing", Merged: true, MergedBy: codehosttest.GHUser{Login: "ann", ID: 7}})
+	k.tick()
+	if k.units.gap != nil {
+		t.Fatal("the move to done appended without AppendAt")
+	}
+	if got, moves := k.status(own), k.doneMoves(own); got != jam.UnitCanceled || len(moves) != 0 {
+		t.Fatalf("status %s, moves to done %v: want canceled, none", got, moves)
 	}
 }
 
