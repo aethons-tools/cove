@@ -490,3 +490,92 @@ func TestLoadTimeline(t *testing.T) {
 		}
 	})
 }
+
+func TestTimelineMidwaySeed(t *testing.T) {
+	cases := []struct {
+		name  string
+		seed  []tlEv // the episode's events before the read
+		read  []tlEv
+		spans []string // on the status lane
+	}{{
+		name:  "idle with a background subagent",
+		seed:  []tlEv{{0, 1, lnWake}, {1, 1, lnInit}, {2, 1, lnBgCall}, {3, 1, lnBgCallOK}, {4, 1, lnBgAgent}, {5, 1, lnResult}, {6, 1, lnBgGrep}},
+		read:  []tlEv{{10, 1, lnBgGrepOK}, {20, 1, lnBgNone}, {30, 1, lnWake}},
+		spans: []string{`status idle-subagent "" 10-20`, `status idle "" 20-30`, `status starting "" 30-open`},
+	}, {
+		name:  "idle",
+		seed:  []tlEv{{0, 1, lnInit}, {5, 1, lnResult}},
+		read:  []tlEv{{10, 1, lnBg1}, {20, 1, lnBgNone}},
+		spans: []string{`status idle "" 10-open`},
+	}, {
+		name:  "working",
+		seed:  []tlEv{{0, 1, lnWake}, {1, 1, lnInit}, {2, 1, lnBgAgent}, {3, 1, lnResult}, {4, 1, lnPrompt}},
+		read:  []tlEv{{10, 1, lnBash}, {20, 1, lnBashOK}, {30, 1, lnResult}},
+		spans: []string{`status working "" 10-30`, `status idle-subagent "" 30-open`},
+	}, {
+		name:  "starting",
+		seed:  []tlEv{{0, 1, lnWake}},
+		read:  []tlEv{{10, 1, lnBg1}, {20, 1, lnInit}},
+		spans: []string{`status starting "" 10-20`, `status working "" 20-open`},
+	}, {
+		name:  "compacting while idle",
+		seed:  []tlEv{{0, 1, lnInit}, {1, 1, lnResult}, {2, 1, lnCompact}},
+		read:  []tlEv{{10, 1, lnStatusC}, {20, 1, lnBoundary}},
+		spans: []string{`status compacting "" 10-20`, `status idle "" 20-open`},
+	}, {
+		name:  "no status event in the seed: working",
+		seed:  []tlEv{{0, 1, lnBash}},
+		read:  []tlEv{{10, 1, lnBashOK}, {20, 1, lnResult}},
+		spans: []string{`status working "" 10-20`, `status idle "" 20-open`},
+	}, {
+		name:  "no seed: working",
+		read:  []tlEv{{10, 1, lnBashOK}, {20, 1, lnResult}},
+		spans: []string{`status working "" 10-20`, `status idle "" 20-open`},
+	}}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			all := tlStream("s", append(slices.Clone(c.seed), c.read...))
+			s := TimelineStream{Seed: all[:len(c.seed)], Events: all[len(c.seed):], Midway: true, Open: true}
+			v := Timeline([]TimelineStream{s}, tl0, tl0.Add(time.Hour))
+			var spans []string
+			for _, sp := range v.Spans {
+				spans = append(spans, spanStr(sp))
+			}
+			if spans = onLanes(spans, "status"); !slices.Equal(spans, c.spans) {
+				t.Errorf("spans:\n got %q\nwant %q", spans, c.spans)
+			}
+		})
+	}
+}
+
+func TestLoadTimelineMidwaySeed(t *testing.T) {
+	defer func(e, s int) { timelineEdge, timelineSeed = e, s }(timelineEdge, timelineSeed)
+	timelineEdge = 1
+	st := sessionevents.NewMemStore()
+	appendAll(t, st, tlStream(streamID(1), []tlEv{{0, 1, lnWake}, {1, 1, lnInit}, {2, 1, lnBgCall}, {3, 1, lnBgCallOK}, {4, 1, lnBgAgent},
+		{5, 1, lnResult}, {6, 1, lnBgGrep}, {7, 1, lnBgGrepOK}, {100, 1, lnBgGrep}, {200, 1, lnBgGrepOK}, {300, 1, lnBgNone}}))
+	for _, c := range []struct {
+		seed int
+		want []string
+	}{
+		// The read starts at 7 (one event before since); its seed reaches
+		// the result at 5, with the background subagent running.
+		{10, []string{`status idle-subagent "" 7-300`, `status idle "" 300-open`}},
+		// A seed short of the result finds no status: working, as before,
+		// until the next result.
+		{1, []string{`status working "" 7-open`}},
+	} {
+		timelineSeed = c.seed
+		v, _, err := LoadTimeline(st, "a", tl0.Add(50*time.Second), tl0.Add(time.Hour), true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var spans []string
+		for _, sp := range v.Spans {
+			spans = append(spans, spanStr(sp))
+		}
+		if spans = onLanes(spans, "status"); !slices.Equal(spans, c.want) {
+			t.Errorf("seed %d: spans:\n got %q\nwant %q", c.seed, spans, c.want)
+		}
+	}
+}
