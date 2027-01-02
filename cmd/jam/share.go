@@ -11,6 +11,7 @@ import (
 
 	"github.com/aethons-tools/cove/internal/cli"
 	"github.com/aethons-tools/cove/internal/jam/adminclient"
+	"github.com/aethons-tools/cove/internal/jam/collabwire"
 )
 
 // cmdStudioShare runs `jam studio share|unshare|access <studio>` on the
@@ -105,8 +106,8 @@ func cmdStudioShare(sub string, args []string, stdout, stderr io.Writer) int {
 		if len(v.Live) == 0 {
 			fmt.Fprintln(stdout, "live\tnone")
 		}
-		for _, l := range v.Live {
-			fmt.Fprintf(stdout, "live\t%s\t%s\t%s\tsince %s\n", l.Right, l.Name, l.User, l.Since.UTC().Format(time.RFC3339))
+		for _, l := range collabwire.GroupLive(v.Live) {
+			fmt.Fprintf(stdout, "live\t%s\t%s\t%s\tsince %s\t%d open\n", l.Right, l.Name, l.User, l.Since.UTC().Format(time.RFC3339), l.Count)
 		}
 		fmt.Fprintln(stdout, "PREVIEWS")
 		switch {

@@ -633,15 +633,24 @@ func (c *messagingClient) listAlarms(ctx context.Context) (alarmsOut, error) {
 	return out, nil
 }
 
+// maxExposureReason caps exposureReason's message, in runes.
+const maxExposureReason = 200
+
 // exposureReason is Jam's one-line refusal reason for a non-2xx /exposures
-// reply: {"error":"..."} or a plain-text body.
+// reply: {"error":"..."} or a plain-text body, cut to its first line and at
+// most maxExposureReason runes (a proxy's HTML error page stays short).
 func exposureReason(body []byte, status int) error {
 	var e struct {
 		Error string `json:"error"`
 	}
-	msg := strings.TrimSpace(string(body))
+	msg := string(body)
 	if json.Unmarshal(body, &e) == nil && e.Error != "" {
 		msg = e.Error
+	}
+	msg, _, _ = strings.Cut(strings.TrimSpace(msg), "\n")
+	msg = strings.TrimSpace(msg)
+	if r := []rune(msg); len(r) > maxExposureReason {
+		msg = string(r[:maxExposureReason]) + "…"
 	}
 	if msg == "" {
 		return fmt.Errorf("Jam exposures: unexpected status %d", status)
@@ -941,7 +950,10 @@ func newMessagingServer(getenv func(string) string) *mcp.Server {
 		if cfgErr != nil {
 			return nil, nil, cfgErr
 		}
-		return nil, nil, client.unexpose(ctx, in.Name)
+		if err := client.unexpose(ctx, in.Name); err != nil {
+			return nil, nil, err
+		}
+		return textResult("unexposed " + in.Name), nil, nil
 	})
 
 	mcp.AddTool(s, &mcp.Tool{

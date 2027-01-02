@@ -6,6 +6,7 @@ import { server } from "../../test/server";
 import { adminBoot, renderAdmin } from "../test/render";
 import { ADMIN } from "../paths";
 import type { AgentDetail, SetupResponse } from "../api/types";
+import { shareHint } from "./AgentPage";
 
 const at = ADMIN + "agents/ses_1";
 const api = "/app/admin/api/agents/ses_1";
@@ -103,6 +104,13 @@ describe("an agent's page", () => {
     expect(await screen.findByText(/Not shared with anyone/)).toBeInTheDocument();
   });
 
+  it("shows one connection row per user and right, with a count", async () => {
+    base(agent({ access: { ...agent().access, live: [{ name: "carol", right: "ssh", since: "Oct 28 09:00", count: 3 }, { name: "carol", right: "preview", since: "Oct 28 09:30", count: 1 }] } }));
+    renderAdmin(adminBoot, at);
+    const table = (await screen.findByRole("columnheader", { name: "Connected" })).closest("table")!;
+    expect(within(table).getAllByRole("row").slice(1).map((r) => r.textContent)).toEqual(["carolssh3Oct 28 09:00", "carolpreview1Oct 28 09:30"]);
+  });
+
   it("opens Setup with a diff toggle and a stale section's diff", async () => {
     base(agent({ setupEnabled: true }));
     const urls: string[] = [];
@@ -126,5 +134,17 @@ describe("an agent's page", () => {
     server.use(http.get("/app/admin/api/agents/nobody", () => HttpResponse.json({ error: "x", code: "not_found" }, { status: 404 })));
     renderAdmin(adminBoot, ADMIN + "agents/nobody");
     expect(await screen.findByText("Agent not found")).toBeInTheDocument();
+  });
+});
+
+describe("shareHint", () => {
+  const a = agent().access;
+  it("offers ssh when previews are off, and preview too when on", () => {
+    expect(shareHint("ses_1", a)).toBe("jam studio share ses_1 --with user:<name> --rights ssh");
+    expect(shareHint("ses_1", { ...a, previewsOn: true })).toBe("jam studio share ses_1 --with user:<name> --rights preview,ssh");
+  });
+  it("notes when members already have ssh, and is empty when collaboration is off", () => {
+    expect(shareHint("ses_1", { ...a, membersSsh: "members" })).toBe("jam studio share ses_1 --with user:<name> --rights ssh (project members already have ssh)");
+    expect(shareHint("ses_1", { ...a, enabled: false })).toBe("");
   });
 });

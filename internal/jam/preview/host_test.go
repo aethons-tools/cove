@@ -16,6 +16,9 @@ func TestNamesAndPorts(t *testing.T) {
 			t.Errorf("ValidName(%q) accepted", bad)
 		}
 	}
+	if err := ValidName("xn"); err == nil || !strings.Contains(err.Error(), `"jam" or "xn"`) {
+		t.Errorf("ValidName(xn) message = %v, want it to name both reserved names", err)
+	}
 	for _, p := range []int{1024, 5173, 65535} {
 		if ValidPort(p) != nil {
 			t.Errorf("port %d refused", p)

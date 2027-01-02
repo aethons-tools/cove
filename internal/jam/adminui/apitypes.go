@@ -1194,11 +1194,13 @@ type ShareRow struct {
 	GrantedBy string   `json:"grantedBy"`
 }
 
-// LiveRow is one open connection into a studio.
+// LiveRow is a studio's open connections of one user and right: Count of
+// them, the oldest open since Since.
 type LiveRow struct {
 	Name  string `json:"name"`
 	Right string `json:"right"`
 	Since string `json:"since"`
+	Count int    `json:"count"`
 }
 
 // PreviewRow is one preview a studio exposes.

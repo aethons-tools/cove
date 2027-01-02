@@ -1322,12 +1322,14 @@ export interface ShareRow {
   grantedBy: string;
 }
 /**
- * LiveRow is one open connection into a studio.
+ * LiveRow is a studio's open connections of one user and right: Count of
+ * them, the oldest open since Since.
  */
 export interface LiveRow {
   name: string;
   right: string;
   since: string;
+  count: number /* int */;
 }
 /**
  * PreviewRow is one preview a studio exposes.
