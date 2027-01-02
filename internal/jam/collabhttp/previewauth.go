@@ -60,8 +60,9 @@ type PreviewAuthOptions struct {
 	// Login serves the login host's /__jam/auth/* routes: the browserauth
 	// Service main builds over browserauth.PreviewMount(pa.Complete, pa.ValidLoginReturn).
 	Login http.Handler
-	// Operator verifies a login's access token as an operator token.
-	Operator func(ctx context.Context, accessToken string) (operatorID string, ok bool)
+	// Operator verifies a login's access token as an operator token and
+	// returns when it expires (zero: never).
+	Operator func(ctx context.Context, accessToken string) (operatorID string, expires time.Time, ok bool)
 	// Participant verifies a login's ID token and names the user it is bound to.
 	Participant func(ctx context.Context, idToken string) (user ident.ID, name string, ok bool)
 	// Bearer names a non-browser caller from its Authorization header (an
@@ -542,8 +543,8 @@ func (a *PreviewAuth) Complete(w http.ResponseWriter, r *http.Request, idToken, 
 	rt, _ := url.Parse(returnTo)                // ValidReturn parsed it
 	host, _ := a.canonicalHost(rt.Host)
 	var e previewEntry
-	if op, ok := a.verifyOperator(r.Context(), accessToken); ok {
-		e = previewEntry{principal: collab.Principal{Operator: op}, name: op}
+	if op, exp, ok := a.verifyOperator(r.Context(), accessToken); ok {
+		e = previewEntry{principal: collab.Principal{Operator: op, Expires: exp}, name: op}
 	} else if user, name, ok := a.verifyParticipant(r.Context(), idToken); ok {
 		e = previewEntry{principal: collab.Principal{UserID: user}, name: name}
 	} else {
@@ -563,12 +564,22 @@ func (a *PreviewAuth) Complete(w http.ResponseWriter, r *http.Request, idToken, 
 	http.Redirect(w, r, (&url.URL{Scheme: "https", Host: rt.Host, Path: "/__jam/session", RawQuery: q.Encode()}).String(), http.StatusFound)
 }
 
-func (a *PreviewAuth) verifyOperator(ctx context.Context, tok string) (string, bool) {
+func (a *PreviewAuth) verifyOperator(ctx context.Context, tok string) (string, time.Time, bool) {
 	if tok == "" || a.o.Operator == nil {
-		return "", false
+		return "", time.Time{}, false
 	}
-	op, ok := a.o.Operator(ctx, tok)
-	return op, ok && op != ""
+	op, exp, ok := a.o.Operator(ctx, tok)
+	return op, exp, ok && op != ""
+}
+
+// sessionExpiry is when a session for p started at now lapses: after ttl,
+// or sooner when p is an operator whose token expires first.
+func sessionExpiry(p collab.Principal, now time.Time, ttl time.Duration) time.Time {
+	end := now.Add(ttl)
+	if p.Operator != "" && !p.Expires.IsZero() && p.Expires.Before(end) {
+		return p.Expires
+	}
+	return end
 }
 
 func (a *PreviewAuth) verifyParticipant(ctx context.Context, tok string) (ident.ID, string, bool) {
@@ -665,7 +676,7 @@ func (a *PreviewAuth) session(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "login failed", http.StatusInternalServerError)
 		return
 	}
-	e.expires = now.Add(PreviewSessionTTL)
+	e.expires = sessionExpiry(e.principal, now, PreviewSessionTTL)
 	a.mu.Lock()
 	a.sessions[skey] = e
 	a.mu.Unlock()
@@ -673,7 +684,7 @@ func (a *PreviewAuth) session(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{
 		Name: PreviewCookie, Value: sid, Path: "/",
 		HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode,
-		MaxAge: int(PreviewSessionTTL / time.Second),
+		MaxAge: int(e.expires.Sub(now) / time.Second),
 	})
 	http.SetCookie(w, &http.Cookie{
 		Name: PreviewLoginCookie, Value: "", Path: "/",
@@ -713,10 +724,12 @@ func (a *PreviewAuth) frame(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "frame login failed", http.StatusInternalServerError)
 		return
 	}
+	now := a.o.Now()
+	expires := sessionExpiry(tk.principal, now, FrameSessionTTL)
 	a.mu.Lock()
 	a.frameSessions[skey] = previewEntry{
 		principal: tk.principal, name: tk.name, host: host, right: tk.right,
-		expires: a.o.Now().Add(FrameSessionTTL),
+		expires: expires,
 	}
 	a.mu.Unlock()
 	a.o.Log.Info("preview frame opened", "host", host, "operator", tk.principal.Operator,
@@ -724,7 +737,7 @@ func (a *PreviewAuth) frame(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{
 		Name: FrameCookie, Value: sid, Path: "/",
 		HttpOnly: true, Secure: true, SameSite: http.SameSiteNoneMode, Partitioned: true,
-		MaxAge: int(FrameSessionTTL / time.Second),
+		MaxAge: int(expires.Sub(now) / time.Second),
 	})
 	frameLandingPage(w)
 }

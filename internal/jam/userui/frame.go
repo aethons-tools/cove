@@ -58,7 +58,7 @@ func (l *mintLimiter) allow(user ident.ID) bool {
 func collabPrincipal(r *http.Request, p jam.Participant) collab.Principal {
 	cp := collab.Principal{UserID: p.UserID}
 	if pr, _ := appui.PrincipalFrom(r); pr.Admin {
-		cp.Operator = pr.Operator.ID
+		cp.Operator, cp.Expires = pr.Operator.ID, pr.Operator.Expires
 	}
 	return cp
 }

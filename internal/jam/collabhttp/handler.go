@@ -351,7 +351,7 @@ func (h *handler) ssh(w http.ResponseWriter, r *http.Request) {
 	start := h.d.Now()
 	remove := h.d.Live.add(&liveEntry{
 		LiveConn: collabwire.LiveConn{Session: a.inst.ActorID, User: a.auditUser(), Name: a.name, Since: start},
-		userID:   a.p.UserID, operator: a.p.Operator != "", right: collab.SSH, port: int(SSHPort), close: closeBoth,
+		userID:   a.p.UserID, operator: a.p.Operator != "", expires: a.p.Expires, right: collab.SSH, port: int(SSHPort), close: closeBoth,
 	})
 	defer remove()
 	// An unshare removes the grant before it closes registered connections,

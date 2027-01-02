@@ -427,6 +427,36 @@ func TestSweepRevokesLapsedAccess(t *testing.T) {
 	}
 }
 
+// The sweep closes an operator's SSH tunnel once its token has expired, and
+// never before; an operator whose token never expires keeps its tunnel.
+func TestSweepClosesExpiredOperator(t *testing.T) {
+	d, st, _, srv, tun := liveHarness(t)
+	var buf lockedBuffer
+	log := slog.New(slog.NewTextHandler(&buf, nil))
+	tempConn, tempR := dialSSH(t, srv, "op:temp")
+	<-tun.studios
+	_, _ = dialSSH(t, srv, "op:local")
+	<-tun.studios
+	waitLiveN(t, d.Live, 2)
+
+	if n := d.Live.Sweep(st, tempOpExpiry.Add(-time.Second), log); n != 0 {
+		t.Fatalf("sweep with a valid token closed %d", n)
+	}
+	if n := d.Live.Sweep(st, tempOpExpiry, log); n != 1 || !closedSoon(tempConn, tempR) {
+		t.Fatalf("expired token: closed %d", n)
+	}
+	waitLiveN(t, d.Live, 1)
+	if n := d.Live.Sweep(st, tempOpExpiry.Add(48*time.Hour), log); n != 0 {
+		t.Fatalf("sweep closed %d of a never-expiring operator", n)
+	}
+	logged := buf.String()
+	for _, want := range []string{`msg="ssh tunnel revoked"`, "user=op:temp", `reason="token expired"`} {
+		if !strings.Contains(logged, want) {
+			t.Errorf("audit lacks %q: %s", want, logged)
+		}
+	}
+}
+
 func TestParseGrantFor(t *testing.T) {
 	for in, want := range map[string]time.Duration{"": collab.DefaultGrant, "4h": 4 * time.Hour, "90m": 90 * time.Minute, "7d": 7 * 24 * time.Hour, "1d": 24 * time.Hour} {
 		got, err := collabhttp.ParseGrantFor(in)

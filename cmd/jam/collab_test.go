@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 
@@ -69,6 +70,17 @@ func TestOperatorPlaneIssuesSSHCert(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnauthorized && rec.Code != http.StatusForbidden {
 		t.Fatalf("non-loopback: %d", rec.Code)
+	}
+}
+
+// operatorPrincipal carries the authenticated operator's token expiry, so what
+// it opens ends then (COV-264).
+func TestOperatorPrincipalCarriesExpiry(t *testing.T) {
+	exp := time.Date(2027, 1, 2, 3, 0, 0, 0, time.UTC)
+	r := jam.WithOperator(httptest.NewRequest("GET", "/admin/studios/ses_a/access", nil), jam.Operator{ID: "auth0|op", Expires: exp})
+	p, name, err := operatorPrincipal(jam.NewMemStore())(r)
+	if err != nil || name != "auth0|op" || p != (collab.Principal{Operator: "auth0|op", Expires: exp}) {
+		t.Fatalf("principal %+v %q %v", p, name, err)
 	}
 }
 
