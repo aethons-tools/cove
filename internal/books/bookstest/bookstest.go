@@ -331,7 +331,7 @@ func Run(t *testing.T, newStore func(t *testing.T) books.Store) {
 		}
 	})
 
-	t.Run("two imports at once", func(t *testing.T) {
+	t.Run("two Replaces at once", func(t *testing.T) {
 		s := newStore(t)
 		for range 5 {
 			one, two := fixture("c1"), fixture("c2")

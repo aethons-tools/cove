@@ -31,7 +31,7 @@ func runView(t *testing.T, newStore func(t *testing.T) books.Store) {
 			if c, err := r.Commit(ctx, prj); err != nil || c != "c1" {
 				t.Errorf("Commit = %q, %v; want c1", c, err)
 			}
-			// An import lands between the view's reads.
+			// A Replace lands between the view's reads.
 			replace(t, s, prj, two, true)
 			bs, err := r.Books(ctx, prj)
 			if err != nil || len(bs) != 2 {
@@ -83,10 +83,10 @@ func runView(t *testing.T, newStore func(t *testing.T) books.Store) {
 			return err
 		})
 		if !errors.Is(err, books.ErrNotFound) {
-			t.Errorf("View of no import = %v; want ErrNotFound", err)
+			t.Errorf("View of no Replace = %v; want ErrNotFound", err)
 		}
 		if _, err := books.StoredSet(ctx, s, prj); !errors.Is(err, books.ErrNotFound) {
-			t.Errorf("StoredSet of no import = %v; want ErrNotFound", err)
+			t.Errorf("StoredSet of no Replace = %v; want ErrNotFound", err)
 		}
 	})
 }

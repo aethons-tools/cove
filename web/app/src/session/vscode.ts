@@ -1,5 +1,5 @@
 // vscodeLink and vscodiumLink open session id's studio in VS Code or
-// VSCodium through the Jam extension (web/vscode; metafore/books/architecture/usage/jam/vscode.md).
+// VSCodium through the Jam extension (web/vscode; the architecture book's vscode.md).
 // jam names the Jam to open it from: this app's own origin.
 const link = (scheme: string, id: string, jam: string) =>
   `${scheme}://aethons.jam/session/${encodeURIComponent(id)}?jam=${encodeURIComponent(jam)}`;

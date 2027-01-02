@@ -35,7 +35,7 @@ type requestEditIn struct {
 	ID      string          `json:"id" jsonschema:"the request's id, such as COV-1000"`
 	Version int             `json:"version" jsonschema:"the request's version you read, from request_read; Jam refuses the edit when the request has moved on"`
 	Ops     []requestEditOp `json:"ops,omitempty" jsonschema:"the ops, applied in order: all of them, or none; each call needs ops or edits"`
-	Edits   []treeEdit      `json:"edits,omitempty" jsonschema:"block model: edits by node id, as editOps describes them, forwarded as they are; applied after ops"`
+	Edits   []treeEdit      `json:"edits,omitempty" jsonschema:"edits by node id, as editOps describes them, forwarded as they are; applied after ops"`
 }
 
 // requestEditOp is one op, as books-lifecycle.md's ops table has it; Jam
@@ -49,7 +49,7 @@ type requestEditOp struct {
 	Path      string    `json:"path,omitempty" jsonschema:"add-file: the file's path, folder first"`
 	Find      string    `json:"find,omitempty" jsonschema:"change, insert, delete: text that occurs once in the page's text, without its id tags"`
 	Before    bool      `json:"before,omitempty" jsonschema:"insert: put text before find, not after it"`
-	In        string    `json:"in,omitempty" jsonschema:"not used on the block model: edit the goal pages, which hold the changes of the requests in after"`
+	In        string    `json:"in,omitempty" jsonschema:"not used: edit the goal pages, which hold the changes of the requests in after"`
 	Text      *string   `json:"text,omitempty" jsonschema:"page: the whole page with the request applied; change, insert: the new text (an insert ending in a line break is blocks); add-page: the page's Markdown, its title the first heading; front: the field's value as YAML, or null or left out to delete the field"`
 	Data      string    `json:"data,omitempty" jsonschema:"add-file: the file's bytes in base64, up to 10 MiB; or localPath"`
 	LocalPath string    `json:"localPath,omitempty" jsonschema:"add-file: the absolute path of a file in your studio, up to 10 MiB, which the tool reads and sends as data; or data"`
@@ -72,7 +72,7 @@ type specEditIn struct {
 	Item    string          `json:"item" jsonschema:"the work item: its tracker key, such as COV-1000, or its wrk_ id"`
 	Version int             `json:"version" jsonschema:"the spec's version you read, from spec_read; 0 for an item with no spec yet. Jam refuses the edit when the spec has moved on"`
 	Ops     []requestEditOp `json:"ops,omitempty" jsonschema:"the ops, applied in order: all of them, or none; each call needs ops or edits"`
-	Edits   []treeEdit      `json:"edits,omitempty" jsonschema:"block model: edits by node id, as editOps describes them, forwarded as they are; applied after ops"`
+	Edits   []treeEdit      `json:"edits,omitempty" jsonschema:"edits by node id, as editOps describes them, forwarded as they are; applied after ops"`
 }
 
 type requestIDIn struct {
@@ -226,7 +226,7 @@ const editOps = "A page is named by its id, as book_pages lists it. " +
 func addBookRequestTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "spec_read",
-		Description: "Read a work item's spec, by the item's tracker key or wrk_ id: its request.yml, its new files' paths, folder first, its state (draft, proposed, approved, building, applied, removed) and version, its Check state, and its Check findings. On the block model it answers changes and edits. Refused (404) when the item has no spec.",
+		Description: "Read a work item's spec, by the item's tracker key or wrk_ id: its title, changelog and after, its lifecycle state (draft, proposed, approved, building, applied, removed) and version, the as-is revision it's written against (base), its Check state (null when Jam hasn't checked it) and Check findings, as Jam worked them out on the books' last change, its changes, the pages it changes (by id and title, for book_read), and its edits. Refused (404) when the item has no spec.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in specIn) (*mcp.CallToolResult, any, error) {
 		if cfgErr != nil {
 			return nil, nil, cfgErr
@@ -239,7 +239,7 @@ func addBookRequestTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "spec_edit",
-		Description: "Edit a work item's spec with ops, applied in order: all of them, or none. Jam writes the spec's marks (mf-del for the text it removes, mf-ins for the text it adds). " +
+		Description: "Edit a work item's spec with ops, applied in order: all of them, or none. Jam keeps the spec's edits; book_read with specs shows them as marks. " +
 			"The first edit on an item with no spec makes a draft one: write it against version 0; its title and changelog are a fields op's, or else the item's title. " +
 			"version is the spec's version you read (spec_read); when it has moved on Jam refuses (409, with the version now): read it again and redo the edit. " +
 			"A refused op is named, with why (422). An edit returns an approved spec to proposed, which holds again the item's work not yet started; a building spec takes no edit. " +
@@ -276,7 +276,7 @@ func addBookRequestTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "spec_remove",
-		Description: "Remove a work item's draft spec you made: Jam takes its marks out (each mf-ins with its text) and keeps the books as they are. Refused when another open spec is written after it.",
+		Description: "Remove a work item's draft spec you made: Jam drops its edits and the books stay as they are. Refused when another open spec is written after it.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in specIn) (*mcp.CallToolResult, any, error) {
 		if cfgErr != nil {
 			return nil, nil, cfgErr
@@ -334,7 +334,7 @@ func addBookRequestTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "request_remove",
-		Description: "Another name for spec_remove, kept until the next release, by the request's id. Remove a draft request you created: Jam takes its marks out (each mf-ins with its text) and keeps the books as they are. Refused when another open request is written after it.",
+		Description: "Another name for spec_remove, kept until the next release, by the request's id. Remove a draft request you created: Jam drops its edits and the books stay as they are. Refused when another open request is written after it.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in requestIDIn) (*mcp.CallToolResult, any, error) {
 		if cfgErr != nil {
 			return nil, nil, cfgErr

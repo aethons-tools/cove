@@ -16,7 +16,7 @@ export const statusPath = (project: string) => `${APP}p/${encodeURIComponent(pro
 // page id, that page in the book: books/<book>/<id>/<slug>. The id finds the
 // page, so the route stays good when the page moves; the slug, the page's
 // title (pageSlug), is only for people to read
-// (metafore/books/architecture/usage/jam/books-view.md).
+// (the architecture book's books-view.md).
 export const booksPath = (project: string, book?: string, id?: string, title = "") =>
   `${APP}p/${encodeURIComponent(project)}/books` +
   (book ? `/${encodeURIComponent(book)}` + (id ? `/${encodeURIComponent(id)}` + (pageSlug(title) && `/${pageSlug(title)}`) : "") : "");
@@ -37,7 +37,7 @@ export const booksPagePath = (project: string, pageID: string, v?: string, node?
   (v ? `?v=${encodeURIComponent(v)}` : "") + (node ? `#${encodeURIComponent(node)}` : "");
 
 // The app links by short id, such as chn_aa0042, and falls back to the full
-// id for a thing without one (metafore/books/architecture/usage/jam/ids.md).
+// id for a thing without one (the architecture book's ids.md).
 // A route takes either: sameId matches a route's id against a thing's.
 const linkId = (id: string, short?: string) => encodeURIComponent(short || id);
 

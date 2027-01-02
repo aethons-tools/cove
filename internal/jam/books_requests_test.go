@@ -25,7 +25,7 @@ var c1 = strings.Repeat("1", 40)
 
 // reqFixture is a logsFixture (project acme, its unit ACME-7, the ticket
 // session on it, of role impl) with a marks set: help/start.md, and COV-1,
-// an imported request inserting into it, which a project still on marks
+// a replaced request inserting into it, which a project still on marks
 // keeps read-only (newTreeFixture switches it). impl writes requests, alice
 // approves, and role reviewer's standing session rev reviews.
 type reqFixture struct {
