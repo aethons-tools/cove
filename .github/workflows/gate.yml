@@ -7,8 +7,9 @@ name: gate
 # where the queue waits for `gate`; no step reads pull-request-only context.
 #
 # Scope: the hermetic checks only — `go test ./...`, scripts/lint.sh and the
-# headless-Chrome browser tests (`just test-browser`). The real-ssh integration
-# suite is deliberately out (it is tracked separately).
+# headless-Chrome browser tests (`just test-browser`), plus the real-ssh sshargs
+# integration test (runners have ssh and sshd). The rest of `just integration`
+# and the docker class (`just integration-docker`) stay out.
 #
 # On a pull request, a leg whose inputs the PR doesn't touch is skipped (the
 # `gate-changes` job decides); push and merge_group runs always run every leg.
@@ -144,6 +145,22 @@ jobs:
       # Mirrors `just test` — hermetic, no docker/network/ssh.
       - name: test
         run: go test ./...
+
+      # The sshargs part of `just integration`: the ssh argv builders against
+      # a throwaway unprivileged sshd. Each test skips when it finds no sshd
+      # or cannot start one, which would pass having tested nothing, so a
+      # skip fails this step. shell: bash sets pipefail.
+      - name: sshargs integration test
+        shell: bash
+        run: |
+          if ! [ -x /usr/sbin/sshd ]; then
+            sudo DEBIAN_FRONTEND=noninteractive timeout 120 apt-get install -y --no-install-recommends openssh-server
+          fi
+          go test -tags integration ./internal/sshargs/ -run RealSSH -count=1 -v 2>&1 | tee /tmp/sshargs.log
+          if grep -e '--- SKIP' -e 'no tests to run' /tmp/sshargs.log; then
+            echo "::error::sshargs integration tests skipped or none ran"
+            exit 1
+          fi
 
       # Mirrors `just test-install` — hermetic shell test for the root install.sh
       # (stubs gh/uname, serves a local fixture release). No network/release.
