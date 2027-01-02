@@ -91,7 +91,8 @@ func TestRunTrimsHistoryWithoutReads(t *testing.T) {
 		tr.Clear("k:a")
 		c.add(2 * time.Hour) // before Run: the clock is not goroutine-safe
 		ctx, cancel := context.WithCancel(context.Background())
-		go tr.Run(ctx, time.Millisecond)
+		done := make(chan struct{})
+		go func() { tr.Run(ctx, time.Millisecond); close(done) }()
 		deadline := time.Now().Add(5 * time.Second)
 		for resolvedLen(tr) != 0 {
 			if time.Now().After(deadline) {
@@ -100,6 +101,7 @@ func TestRunTrimsHistoryWithoutReads(t *testing.T) {
 			time.Sleep(time.Millisecond)
 		}
 		cancel()
+		<-done
 	}
 }
 

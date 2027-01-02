@@ -17,8 +17,9 @@ import (
 const buildShutdownWait = 15 * time.Second
 
 // startStepDieWait is how long a start step a signal stopped (startStep)
-// leaves serve's handler to stop the builds and end the process.
-const startStepDieWait = buildShutdownWait + 5*time.Second
+// leaves serve's handler to stop the builds, wait for the conditions flush
+// and end the process.
+const startStepDieWait = buildShutdownWait + condsShutdownWait + 5*time.Second
 
 // shutdownSignals delivers SIGTERM and SIGINT, which serve handles
 // (stopBuildsOnSignal). A SIGINT ignored when serve started (a shell's
