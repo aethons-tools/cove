@@ -300,9 +300,11 @@ type Engine struct {
 	compactor Compactor
 
 	// Standing sessions that stop waking (SetNotWaking); off while nil.
-	// notWakingAt is when the check last ran; only tick touches it.
-	notWaking   *condition.Tracker
-	notWakingAt time.Time
+	// notWakingAt is when the check last ran, notWakingSeen when it first
+	// saw each session with a waking message; only tick touches them.
+	notWaking     *condition.Tracker
+	notWakingAt   time.Time
+	notWakingSeen map[string]time.Time
 
 	// kick holds one pending Kick; Run ticks kickDelay after it.
 	kick      chan struct{}

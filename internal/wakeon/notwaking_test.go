@@ -41,6 +41,7 @@ const notWakingKey = "standing.not-waking:acme/review/bot"
 
 func TestNotWaking_RaisedPastThreshold(t *testing.T) {
 	e, _, tr, setNow := notWakingKit(t, standingWaiting(), []intercom.Squawk{waitingReply()})
+	e.tick(context.Background()) // first seen at start
 	setNow(notWakingStart.Add(14 * time.Minute))
 	e.tick(context.Background())
 	if tr.IsOpen(notWakingKey) {
@@ -68,6 +69,7 @@ func TestNotWaking_RaisedPastThreshold(t *testing.T) {
 
 func TestNotWaking_TurnClears(t *testing.T) {
 	e, reg, tr, setNow := notWakingKit(t, standingWaiting(), []intercom.Squawk{waitingReply()})
+	e.tick(context.Background())
 	setNow(notWakingStart.Add(16 * time.Minute))
 	e.tick(context.Background())
 	if !tr.IsOpen(notWakingKey) {
@@ -119,6 +121,7 @@ func TestNotWaking_OnlyStandingAndNotMuted(t *testing.T) {
 
 func TestNotWaking_GoneSessionClears(t *testing.T) {
 	e, reg, tr, setNow := notWakingKit(t, standingWaiting(), []intercom.Squawk{waitingReply()})
+	e.tick(context.Background())
 	setNow(notWakingStart.Add(16 * time.Minute))
 	e.tick(context.Background())
 	reg.insts = nil
@@ -132,9 +135,83 @@ func TestNotWaking_GoneSessionClears(t *testing.T) {
 func TestNotWaking_OffAtZero(t *testing.T) {
 	e, _, tr, setNow := notWakingKit(t, standingWaiting(), []intercom.Squawk{waitingReply()})
 	e.cfg.NotWakingAfter = 0
+	e.tick(context.Background())
 	setNow(notWakingStart.Add(10 * time.Hour))
 	e.tick(context.Background())
 	if len(tr.Open()) != 0 {
 		t.Fatalf("not-waking-after 0 is off, got %v", tr.Open())
 	}
 }
+
+// Turning the check off clears a condition already open (or loaded at a
+// restart): nothing else would resolve it.
+func TestNotWaking_OffClearsOpen(t *testing.T) {
+	e, _, tr, setNow := notWakingKit(t, standingWaiting(), []intercom.Squawk{waitingReply()})
+	e.tick(context.Background())
+	setNow(notWakingStart.Add(16 * time.Minute))
+	e.tick(context.Background())
+	if !tr.IsOpen(notWakingKey) {
+		t.Fatal("not raised")
+	}
+	e.cfg.NotWakingAfter = 0
+	setNow(notWakingStart.Add(17 * time.Minute))
+	e.tick(context.Background())
+	if tr.IsOpen(notWakingKey) {
+		t.Fatal("not-waking-after 0 must clear an open condition")
+	}
+}
+
+func TestNotWaking_HoldingRaised(t *testing.T) {
+	inst := standingWaiting()
+	inst.Activity = jam.ActivityHolding
+	e, _, tr, setNow := notWakingKit(t, inst, []intercom.Squawk{waitingReply()})
+	e.SetRunningWake(nopCursor{}) // its wakes don't land: WaitSeq never moves
+	e.tick(context.Background())
+	setNow(notWakingStart.Add(16 * time.Minute))
+	e.tick(context.Background())
+	if !tr.IsOpen(notWakingKey) {
+		t.Fatalf("a holding standing session with a message waiting 16m must raise; open=%v", tr.Open())
+	}
+}
+
+// A message that becomes wakeable late (the session was recovering, the
+// limit held it, or Jam restarted) waits its full N from when the engine
+// first sees it, not from when it was sent.
+func TestNotWaking_LateWakeableWaitsFromFirstSeen(t *testing.T) {
+	inst := standingWaiting()
+	inst.Phase = jam.PhaseRecovering
+	e, reg, tr, setNow := notWakingKit(t, inst, []intercom.Squawk{waitingReply()})
+	e.tick(context.Background())
+	reg.insts[0].Phase = jam.PhaseLive // live again, an hour after the message
+	setNow(notWakingStart.Add(time.Hour))
+	e.tick(context.Background())
+	if len(tr.Open()) != 0 {
+		t.Fatalf("raised on the first tick the message could wake it: %v", tr.Open())
+	}
+	setNow(notWakingStart.Add(time.Hour + 14*time.Minute))
+	e.tick(context.Background())
+	if tr.IsOpen(notWakingKey) {
+		t.Fatal("raised 14m after the message became wakeable")
+	}
+	setNow(notWakingStart.Add(time.Hour + 16*time.Minute))
+	e.tick(context.Background())
+	if !tr.IsOpen(notWakingKey) {
+		t.Fatal("not raised 16m after the message became wakeable")
+	}
+}
+
+// A condition loaded at a restart stays open while the session still has a
+// waking message: the new engine's first sighting doesn't restart the episode.
+func TestNotWaking_RestartKeepsOpenEpisode(t *testing.T) {
+	e, _, tr, setNow := notWakingKit(t, standingWaiting(), []intercom.Squawk{waitingReply()})
+	setNow(notWakingStart.Add(time.Hour))
+	tr.Raise(condition.Condition{Key: notWakingKey, Severity: condition.Warning, Summary: "loaded"})
+	e.tick(context.Background())
+	if !tr.IsOpen(notWakingKey) {
+		t.Fatal("an open condition was cleared on the first tick after a restart")
+	}
+}
+
+type nopCursor struct{}
+
+func (nopCursor) SetWaitSeq(string, int64) error { return nil }

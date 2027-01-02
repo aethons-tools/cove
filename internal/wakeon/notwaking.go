@@ -22,19 +22,25 @@ const DefaultNotWakingAfter = 15 * time.Minute
 const notWakingEvery = time.Minute
 
 // SetNotWaking reports standing sessions that stop waking into t (see
-// NotWakingKind); off while t is nil or Config.NotWakingAfter is 0.
+// NotWakingKind); off while t is nil. With Config.NotWakingAfter 0 the check
+// is off and clears any open condition of the kind.
 // Detection only: nothing here restarts or wakes a session.
 func (e *Engine) SetNotWaking(t *condition.Tracker) { e.notWaking = t }
 
 // checkNotWaking raises NotWakingKind for each standing session in insts
-// whose oldest waking message past its WaitSeq is NotWakingAfter old, and
-// clears every other open one. A turn moves WaitSeq to the log tail, so it
+// the engine would wake (live or paused, waiting or holding) that has had a
+// waking message past its WaitSeq for NotWakingAfter, and clears every other
+// open one. The wait runs from the later of the message's time and when this
+// engine first saw the session with a waking message, so a message that
+// becomes wakeable late (after a recovery, a Resume, or a Jam restart) gets
+// its full wait before it counts. A turn moves WaitSeq to the log tail, so it
 // clears the session's condition; so does the session going away, ending,
-// or muting its messages. A muted session is never flagged: its messages
-// don't wake it by its own choice.
+// recovering, or muting its messages (its own choice). A condition already
+// open (say, loaded at a restart) stays open while the session still has a
+// waking message. With the check off (NotWakingAfter 0), every open one is
+// cleared.
 func (e *Engine) checkNotWaking(insts []jam.Instance) {
-	after := e.cfg.NotWakingAfter
-	if e.notWaking == nil || after <= 0 {
+	if e.notWaking == nil {
 		return
 	}
 	now := e.now()
@@ -42,10 +48,11 @@ func (e *Engine) checkNotWaking(insts []jam.Instance) {
 		return
 	}
 	e.notWakingAt = now
+	after := e.cfg.NotWakingAfter
 	open := map[string]bool{}
+	seen := map[string]time.Time{}
 	for _, inst := range insts {
-		if inst.SessionKind != jam.SessionKindStanding || ending(inst) || inst.EndRequested != nil ||
-			inst.MessagesMuted || inst.Activity == jam.ActivityRunning {
+		if after <= 0 || !notWakingCandidate(inst) {
 			continue
 		}
 		var oldest time.Time
@@ -54,11 +61,23 @@ func (e *Engine) checkNotWaking(insts []jam.Instance) {
 				oldest = m.At
 			}
 		}
-		if oldest.IsZero() || now.Sub(oldest) < after {
+		if oldest.IsZero() {
 			continue
 		}
+		first, ok := e.notWakingSeen[inst.ActorID]
+		if !ok {
+			first = now
+		}
+		seen[inst.ActorID] = first
 		name := inst.Project + "/" + inst.Role + "/" + inst.Name
 		key := condition.Key(NotWakingKind, name)
+		since := oldest
+		if first.After(since) {
+			since = first
+		}
+		if now.Sub(since) < after && !e.notWaking.IsOpen(key) {
+			continue
+		}
 		open[key] = true
 		e.notWaking.Raise(condition.Condition{Key: key, Severity: condition.Warning,
 			Summary: fmt.Sprintf("standing session %s has messages waiting and hasn't woken", name),
@@ -66,9 +85,20 @@ func (e *Engine) checkNotWaking(insts []jam.Instance) {
 				inst.ActorID, oldest.UTC().Format(time.RFC3339), after, inst.Phase, inst.Activity),
 			Fix: "check the session's studio and its stream in Sessions; reset or upgrade the standing session if it stays stuck"})
 	}
+	e.notWakingSeen = seen
 	for _, key := range e.notWaking.OpenKeys(NotWakingKind) {
 		if !open[key] {
 			e.notWaking.Clear(key)
 		}
 	}
+}
+
+// notWakingCandidate reports whether inst is a standing session in a state
+// the engine wakes on a reply: live or paused, waiting or holding, not
+// asked to end and not muted.
+func notWakingCandidate(inst jam.Instance) bool {
+	return inst.SessionKind == jam.SessionKindStanding &&
+		(inst.Phase == jam.PhaseLive || inst.Phase == jam.PhaseIdled) &&
+		(inst.Activity == jam.ActivityWaiting || inst.Activity == jam.ActivityHolding) &&
+		inst.EndRequested == nil && !inst.MessagesMuted
 }
