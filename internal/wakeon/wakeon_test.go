@@ -91,10 +91,31 @@ func (f *fakeWaker) Wake(a string, rs ...jam.WakeReason) {
 	f.reasons = append(f.reasons, rs)
 }
 
-type fakeReaper struct{ down []string }
+// fakeReaper records teardowns. With reg set, a teardown that lands removes
+// the instance from it, as the supervisor's does; while fail is set, a
+// teardown fails and leaves the instance terminating.
+type fakeReaper struct {
+	down []string
+	reg  *fakeReg
+	fail error
+}
 
 func (f *fakeReaper) Teardown(_ context.Context, a string) error {
 	f.down = append(f.down, a)
+	if f.reg == nil {
+		return f.fail
+	}
+	for i, inst := range f.reg.insts {
+		if inst.ActorID != a {
+			continue
+		}
+		if f.fail != nil {
+			f.reg.insts[i].Phase = jam.PhaseTerminating
+			return f.fail
+		}
+		f.reg.insts = slices.Delete(f.reg.insts, i, i+1)
+		break
+	}
 	return nil
 }
 
@@ -1269,7 +1290,7 @@ func (f *fakeEnder) NotifyEnded(_ context.Context, inst jam.Instance, reason str
 // turnEndEngine builds an engine with the turn-end hooks on, at now=10000s.
 func turnEndEngine(insts []jam.Instance, inbox Inbox, roles fakeRoles) (*Engine, *fakeWaker, *fakeReaper, *fakeIdler, *fakeEnder) {
 	reg := &fakeReg{insts: insts}
-	wake, reap, idler, ender := &fakeWaker{}, &fakeReaper{}, &fakeIdler{}, &fakeEnder{}
+	wake, reap, idler, ender := &fakeWaker{}, &fakeReaper{reg: reg}, &fakeIdler{}, &fakeEnder{}
 	if inbox == nil {
 		inbox = &fakeInbox{}
 	}
@@ -1287,6 +1308,86 @@ func TestTick_EndRequestedWaitingTornDownAndNotified(t *testing.T) {
 	e.tick(context.Background())
 	if len(reap.down) != 1 || len(ender.ended) != 1 || ender.ended[0] != "a1:wrapped up" || len(wake.woke) != 0 {
 		t.Fatalf("teardown=%v ended=%v woke=%v", reap.down, ender.ended, wake.woke)
+	}
+}
+
+func TestTick_EndRequestedTornDownOnceNotifiedWhenGone(t *testing.T) {
+	e, _, reap, _, ender := turnEndEngine([]jam.Instance{{ActorID: "a1", Phase: jam.PhaseLive, Activity: jam.ActivityWaiting,
+		SessionKind: jam.SessionKindPersonal, Owner: "alice", WaitingSince: time.Unix(9990, 0),
+		EndRequested: &jam.EndRequest{Reason: "wrapped up"}}}, nil, nil)
+	reap.fail = errors.New("manager unreachable")
+	for range 3 {
+		e.tick(context.Background())
+	}
+	if len(reap.down) != 1 || len(ender.ended) != 0 {
+		t.Fatalf("stuck teardown: teardowns=%v ended=%v; want one teardown from wake-on and no notice", reap.down, ender.ended)
+	}
+	// The supervisor's reconcile loop finishes the teardown.
+	reap.reg.insts = nil
+	e.tick(context.Background())
+	e.tick(context.Background())
+	if len(reap.down) != 1 || len(ender.ended) != 1 || ender.ended[0] != "a1:wrapped up" {
+		t.Fatalf("after teardown: teardowns=%v ended=%v; want one notice", reap.down, ender.ended)
+	}
+}
+
+func TestTick_EndRequestedRaisedAgainUnderSameID(t *testing.T) {
+	// A standing session is raised again under its id: one whose teardown
+	// wake-on began, then the supervisor finished, comes back before the next
+	// tick. The old one is announced, and the new one's own end is torn down.
+	e, _, reap, _, ender := turnEndEngine([]jam.Instance{{ActorID: "a1", Phase: jam.PhaseLive, Activity: jam.ActivityWaiting,
+		Owner: "alice", RaisedAt: time.Unix(1000, 0), WaitingSince: time.Unix(9990, 0),
+		EndRequested: &jam.EndRequest{Reason: "first"}}}, nil, nil)
+	reap.fail = errors.New("manager unreachable")
+	e.tick(context.Background())
+	reap.fail = nil
+	reap.reg.insts = []jam.Instance{{ActorID: "a1", Phase: jam.PhaseLive, Activity: jam.ActivityRunning,
+		Owner: "alice", RaisedAt: time.Unix(2000, 0)}}
+	e.tick(context.Background())
+	if len(reap.down) != 1 || len(ender.ended) != 1 || ender.ended[0] != "a1:first" {
+		t.Fatalf("raised again: teardowns=%v ended=%v; want the old one announced, no teardown", reap.down, ender.ended)
+	}
+	reap.reg.insts[0].Activity, reap.reg.insts[0].WaitingSince = jam.ActivityWaiting, time.Unix(9995, 0)
+	reap.reg.insts[0].EndRequested = &jam.EndRequest{Reason: "second"}
+	e.tick(context.Background())
+	e.tick(context.Background())
+	if len(reap.down) != 2 || len(ender.ended) != 2 || ender.ended[1] != "a1:second" {
+		t.Fatalf("new one ends: teardowns=%v ended=%v; want one more teardown and its notice", reap.down, ender.ended)
+	}
+}
+
+func TestTick_EndRequestedRaisedAgainAlreadyEnding(t *testing.T) {
+	// The new session under the id has asked to end by the first tick that
+	// sees it: both the old one's notice and the new one's teardown happen.
+	e, _, reap, _, ender := turnEndEngine([]jam.Instance{{ActorID: "a1", Phase: jam.PhaseLive, Activity: jam.ActivityWaiting,
+		Owner: "alice", RaisedAt: time.Unix(1000, 0), WaitingSince: time.Unix(9990, 0),
+		EndRequested: &jam.EndRequest{Reason: "first"}}}, nil, nil)
+	reap.fail = errors.New("manager unreachable")
+	e.tick(context.Background())
+	reap.fail = nil
+	reap.reg.insts = []jam.Instance{{ActorID: "a1", Phase: jam.PhaseLive, Activity: jam.ActivityWaiting,
+		Owner: "alice", RaisedAt: time.Unix(2000, 0), WaitingSince: time.Unix(9995, 0),
+		EndRequested: &jam.EndRequest{Reason: "second"}}}
+	e.tick(context.Background())
+	if len(reap.down) != 2 || len(ender.ended) != 2 || ender.ended[0] != "a1:first" || ender.ended[1] != "a1:second" {
+		t.Fatalf("teardowns=%v ended=%v; want both notices and one more teardown", reap.down, ender.ended)
+	}
+}
+
+func TestTick_EndRequestedTerminatingLeftToSupervisor(t *testing.T) {
+	// A session found already terminating (its teardown begun before a Jam
+	// restart, or by the supervisor) is not torn down here, and is announced
+	// once it is gone.
+	e, _, reap, _, ender := turnEndEngine([]jam.Instance{{ActorID: "a1", Phase: jam.PhaseTerminating, Activity: jam.ActivityWaiting,
+		Owner: "alice", EndRequested: &jam.EndRequest{Reason: "done"}}}, nil, nil)
+	e.tick(context.Background())
+	if len(reap.down) != 0 || len(ender.ended) != 0 {
+		t.Fatalf("teardowns=%v ended=%v; want neither while terminating", reap.down, ender.ended)
+	}
+	reap.reg.insts = nil
+	e.tick(context.Background())
+	if len(ender.ended) != 1 {
+		t.Fatalf("ended=%v; want one notice once gone", ender.ended)
 	}
 }
 
@@ -1760,8 +1861,9 @@ func (f *flakyReaper) Teardown(context.Context, string) error {
 	return errors.New("launcher down")
 }
 
-// A teardown that keeps failing must not re-post "blocked" every tick: the
-// block is recorded as the session's report, so it happens once.
+// A teardown that fails before the session is terminating (still live: no one
+// else retries it) is tried again next tick, but must not re-post "blocked"
+// every tick: the block is recorded as the session's report, so it happens once.
 func TestTick_BlockOnceAcrossFailedTeardowns(t *testing.T) {
 	reg := &fakeReg{insts: []jam.Instance{{ActorID: "a1", Unit: "AET-1", Phase: jam.PhaseLive, Activity: jam.ActivityWaiting,
 		WaitingSince: time.Unix(9990, 0), EndRequested: &jam.EndRequest{Reason: "done"}}}}
