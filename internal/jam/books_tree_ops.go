@@ -830,7 +830,8 @@ func fillContentIDs(n *tree.Node, ids tree.IDs) {
 
 // directNav sets a book's nav edit: its Base is the hash of the nav it is
 // written against (the stored nav, with the nav edits of the requests this is
-// after), and it names only pages of the book in the goal. An entry with no
+// after), and it names only pages of the book in the goal. Each entry names a
+// page or a URL, or titles a heading (tree.CheckNavEntries). An entry with no
 // id takes the id its page (or URL and title) has in that nav, as
 // BookSettings.Put does, or else a fresh one; a nav giving two entries one id
 // is refused.
@@ -848,6 +849,9 @@ func directNav(s TreeSnap, w *treeWork, e tree.Edit, ids tree.IDs) error {
 		return refuseRequest(http.StatusConflict, "the nav of %s has changed", e.Book)
 	}
 	if err := tree.CheckNavIDsKnown(e.Nav, s.navIDsKnown(w, e.Book)); err != nil {
+		return unprocessable("%v", err)
+	}
+	if err := tree.CheckNavEntries(e.Nav); err != nil {
 		return unprocessable("%v", err)
 	}
 	for _, id := range navPages(e.Nav) {

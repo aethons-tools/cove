@@ -220,6 +220,15 @@ func TestBooksBookNavIDs(t *testing.T) {
 		}
 	}
 	same("after the refused puts")
+
+	// An entry naming no page and no url, with no title, is refused: one
+	// keyed wrong reads as empty.
+	for _, nav := range []string{`[{}]`, `[{"page":"` + start + `","children":[{"page_id":"` + start + `"}]}]`} {
+		if code, out := f.post(`{"folder":"help","nav":` + nav + `}`); code != 422 || !strings.Contains(out, "names no page and no url") {
+			t.Errorf("nav %s = %d %s, want 422", nav, code, out)
+		}
+	}
+	same("after the empty entries")
 }
 
 // nodeIDs is the ids of n and every node under it.
