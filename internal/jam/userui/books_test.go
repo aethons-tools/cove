@@ -134,8 +134,8 @@ func TestBooksAPINotAMember(t *testing.T) {
 	}
 }
 
-// A books signal reaches a member's stream as `books`; a project the viewer
-// isn't a member of sends nothing.
+// A books signal reaches a member's stream as `books` with the project's
+// name; a project the viewer isn't a member of sends nothing.
 func TestEventsStreamsBooksToMembers(t *testing.T) {
 	e, p := fixture()
 	if err := e.st.CreateProject("other"); err != nil {
@@ -175,7 +175,7 @@ func TestEventsStreamsBooksToMembers(t *testing.T) {
 		t.Fatalf("another project's books reached the stream:\n%s", buf.String())
 	}
 	bus.Publish(booksSignal(string(proj.ID)))
-	sseRead(t, lines, &buf, "event: books")
+	sseRead(t, lines, &buf, "event: books\ndata: proj\n\n")
 }
 
 // A burst sends one `books` however many imports it holds.
