@@ -1,8 +1,10 @@
 package dispatcher
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -331,6 +333,44 @@ func TestUnitsRaiseFailureBacksOff(t *testing.T) {
 	}
 	if len(rig.adm.granted) != len(rig.r.specs) || len(rig.adm.released) != len(rig.adm.granted) {
 		t.Fatalf("granted %d, released %d, raises %d: a backed-off pass takes no slot", len(rig.adm.granted), len(rig.adm.released), len(rig.r.specs))
+	}
+}
+
+// A backoff shows in LastPoll's result while it holds, and is logged once
+// however many passes it holds back.
+func TestUnitsBackoffShownAndLoggedOnce(t *testing.T) {
+	rig := newUnitsRig(t)
+	var logged bytes.Buffer
+	rig.u.log = slog.New(slog.NewTextHandler(&logged, nil))
+	rig.r.err = errors.New("boom")
+	rig.unit(jam.UnitFields{Priority: 1})
+	rig.u.Pass(context.Background()) // fails: backs off 30 seconds
+	until := rig.now.Add(30 * time.Second)
+	for range 5 {
+		rig.now = rig.now.Add(5 * time.Second)
+		rig.u.Pass(context.Background())
+		if _, r := rig.u.LastPoll(); r != "backing off until "+until.Format(time.RFC3339) {
+			t.Fatalf("result %q during the backoff", r)
+		}
+	}
+	if n := strings.Count(logged.String(), "backing off after a failed raise"); n != 1 {
+		t.Fatalf("logged %d times over one backoff, want 1:\n%s", n, logged.String())
+	}
+
+	rig.now = until
+	rig.u.Pass(context.Background()) // fails again: backs off 1 minute
+	rig.now = rig.now.Add(time.Second)
+	rig.u.Pass(context.Background())
+	rig.u.Pass(context.Background())
+	if n := strings.Count(logged.String(), "backing off after a failed raise"); n != 2 {
+		t.Fatalf("logged %d times over two backoffs, want 2:\n%s", n, logged.String())
+	}
+
+	rig.now = rig.now.Add(time.Minute)
+	rig.r.err = nil
+	rig.u.Pass(context.Background()) // raises
+	if _, r := rig.u.LastPoll(); r != "ok" {
+		t.Fatalf("result %q after the backoff, want ok", r)
 	}
 }
 
