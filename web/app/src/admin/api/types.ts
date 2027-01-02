@@ -358,31 +358,19 @@ export interface ContextSave {
   resources?: ContextResource[];
 }
 /**
- * DeliveryRow is where a member gets DMs: service:address.
- */
-export interface DeliveryRow {
-  service: string;
-  address: string;
-}
-/**
  * MemberRow is one project member.
  */
 export interface MemberRow {
   userId: string;
   name: string;
   handle: string; // code host login; "" = none
-  delivery: DeliveryRow[];
-  deliverySpec: string; // the edit form's lines
 }
 /**
  * RoomRow is one room of a project.
  */
 export interface RoomRow {
   name: string;
-  connection: string;
   kind: string;
-  ref: string;
-  postOnly: boolean; // another channel receives this ref's replies
 }
 /**
  * TargetRow is one escalation target; Unknown names nobody on the roster.
@@ -437,8 +425,6 @@ export interface ProjectDetail {
   name: string;
   inUseBy: string; // what still references it ("" = deletable)
   renamable: boolean;
-  chatService: string; // "" = none
-  chatServices: string[]; // the select's options, "" first
   members: MemberRow[];
   rooms: RoomRow[];
   roles: number /* int */;

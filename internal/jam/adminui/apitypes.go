@@ -322,28 +322,17 @@ type ContextSave struct {
 	Resources []ContextResource  `json:"resources,omitempty"`
 }
 
-// DeliveryRow is where a member gets DMs: service:address.
-type DeliveryRow struct {
-	Service string `json:"service"`
-	Address string `json:"address"`
-}
-
 // MemberRow is one project member.
 type MemberRow struct {
-	UserID       string        `json:"userId"`
-	Name         string        `json:"name"`
-	Handle       string        `json:"handle"` // code host login; "" = none
-	Delivery     []DeliveryRow `json:"delivery"`
-	DeliverySpec string        `json:"deliverySpec"` // the edit form's lines
+	UserID string `json:"userId"`
+	Name   string `json:"name"`
+	Handle string `json:"handle"` // code host login; "" = none
 }
 
 // RoomRow is one room of a project.
 type RoomRow struct {
-	Name       string `json:"name"`
-	Connection string `json:"connection"`
-	Kind       string `json:"kind"`
-	Ref        string `json:"ref"`
-	PostOnly   bool   `json:"postOnly"` // another channel receives this ref's replies
+	Name string `json:"name"`
+	Kind string `json:"kind"`
 }
 
 // TargetRow is one escalation target; Unknown names nobody on the roster.
@@ -392,8 +381,6 @@ type ProjectDetail struct {
 	Name          string        `json:"name"`
 	InUseBy       string        `json:"inUseBy"` // what still references it ("" = deletable)
 	Renamable     bool          `json:"renamable"`
-	ChatService   string        `json:"chatService"`  // "" = none
-	ChatServices  []string      `json:"chatServices"` // the select's options, "" first
 	Members       []MemberRow   `json:"members"`
 	Rooms         []RoomRow     `json:"rooms"`
 	Roles         int           `json:"roles"`
