@@ -443,3 +443,45 @@ func TestUpgradePrepareFailureKicksNoPass(t *testing.T) {
 		t.Fatalf("state = %q, want the prepare's failure", got)
 	}
 }
+
+// An operator's Restart drops a pending upgrade, of a standing session and
+// of any other: the new studio runs the current image anyway (COV-1347).
+func TestOperatorRestartDropsPendingUpgrade(t *testing.T) {
+	t.Run("standing", func(t *testing.T) {
+		sup, _, fl, fs, id := staleKit(t)
+		ctx := context.Background()
+		fl.prepareState = KitPreparing
+		_ = sup.QueueUpgrade(id, false)
+		sup.AdvanceUpgrades(ctx)
+		if st := sup.UpgradeState(id); st != UpgradePreparing {
+			t.Fatalf("before the restart: upgrade %q, want preparing", st)
+		}
+		if err := sup.Restart(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		if st := sup.UpgradeState(id); st != "" {
+			t.Fatalf("after the restart: upgrade %q, want none", st)
+		}
+		fl.prepareState = KitReady
+		sup.AdvanceUpgrades(ctx)
+		if len(fs.raised) != 0 || fl.prepareCalls != 1 {
+			t.Fatalf("a dropped upgrade went ahead: raised=%v prepares=%d", fs.raised, fl.prepareCalls)
+		}
+	})
+	t.Run("ephemeral", func(t *testing.T) {
+		sup, store, p, id := sessionUpgradeKit(t, "")
+		ctx := context.Background()
+		p.by["m1"].prepareState = KitPreparing
+		_ = sup.QueueUpgrade(id, false)
+		sup.AdvanceUpgrades(ctx)
+		if st := sup.UpgradeState(id); st != UpgradePreparing {
+			t.Fatalf("before the restart: upgrade %q, want preparing", st)
+		}
+		if err := sup.Restart(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := store.GetInstance(id); got.Phase != PhaseRecovering || sup.UpgradeState(id) != "" {
+			t.Fatalf("after the restart: phase %s, upgrade %q; want recovering, none", got.Phase, sup.UpgradeState(id))
+		}
+	})
+}
