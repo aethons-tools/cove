@@ -127,7 +127,9 @@ func (s *Supervisor) ForgetManager(name string) []string {
 
 // markStrays records when each of manager name's strays was first reported,
 // keeping the earliest time across reconnects (and across managers reporting
-// the same id), and forgets the strays name no longer reports.
+// the same id), and forgets the strays name no longer reports. A stray two
+// managers report is marked with the last to report it: reapStrays removes it
+// there, and waits for that manager when it is away.
 func (s *Supervisor) markStrays(name string, strays []ManagedStudio) {
 	s.strayMu.Lock()
 	defer s.strayMu.Unlock()
@@ -184,24 +186,37 @@ func (s *Supervisor) reapStrays(ctx context.Context) {
 		if s.raising(id) {
 			continue // its instance lands shortly, and the next pass forgets it
 		}
-		if c, ok := s.launcher.(managerChecker); ok {
-			// RemoveStudio skips a manager that is away: wait for it rather
-			// than count a removal that didn't happen.
-			switch err := c.ManagerErr(on[id]); {
-			case errors.Is(err, ErrUnknownManager):
-				s.forgetStray(id)
-				continue
-			case err != nil:
-				continue
-			}
-		}
-		if err := s.Teardown(ctx, id); err != nil {
+		switch err := s.removeStray(ctx, on[id], id); {
+		case errors.Is(err, ErrUnknownManager):
+			s.forgetStray(id)
+			continue
+		case errors.Is(err, ErrManagerUnavailable):
+			continue // the removal didn't reach it: wait for it to come back
+		case err != nil:
 			s.warn("tearing down a stray studio failed; retrying next pass", "actor", id, "err", err.Error())
 			continue
 		}
 		s.forgetStray(id)
 		s.warn("stray studio torn down: Jam has had no record of it for the grace period", "actor", id, "grace", strayGrace.String())
 	}
+}
+
+// removeStray removes stray id's studio on manager, the one that last
+// reported it. A launcher that removes on a named manager (StudioRemoverOn)
+// says whether the removal reached it; otherwise RemoveStudio, which skips a
+// manager that is away, runs only once the manager checks available. Either
+// way an unknown manager errors with ErrUnknownManager and an unavailable one
+// with ErrManagerUnavailable.
+func (s *Supervisor) removeStray(ctx context.Context, manager, id string) error {
+	if r, ok := s.launcher.(StudioRemoverOn); ok {
+		return r.RemoveStudioOn(ctx, manager, id)
+	}
+	if c, ok := s.launcher.(managerChecker); ok {
+		if err := c.ManagerErr(manager); err != nil {
+			return err
+		}
+	}
+	return s.Teardown(ctx, id)
 }
 
 func (s *Supervisor) forgetStray(id string) {

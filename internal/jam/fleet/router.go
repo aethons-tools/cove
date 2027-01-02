@@ -27,6 +27,7 @@ var (
 	_ jam.PlacingLauncher  = (*Router)(nil)
 	_ jam.StateKeeper      = (*Router)(nil)
 	_ jam.StudioRemover    = (*Router)(nil)
+	_ jam.StudioRemoverOn  = (*Router)(nil)
 	_ jam.ImageTagger      = (*Router)(nil)
 	_ jam.KitDraftBuilder  = (*Router)(nil)
 	_ jam.ImageFactsReader = (*Router)(nil)
@@ -321,6 +322,23 @@ func (r *Router) RemoveStudio(ctx context.Context, actorID string) error {
 		r.log.Info("teardown: no instance record; removed any studio left for it", "manager", m.Name(), "actor", actorID)
 	}
 	return first
+}
+
+// RemoveStudioOn tears down actorID's studio container, by its name, on the
+// named manager alone (jam.StudioRemoverOn). An unknown or unavailable
+// manager errors as ManagerErr does, so the caller knows the removal didn't
+// reach it.
+func (r *Router) RemoveStudioOn(ctx context.Context, manager, actorID string) error {
+	m, err := r.named(manager)
+	if err != nil {
+		return err
+	}
+	inst := jam.Instance{ActorID: actorID, Manager: m.Name(), Location: naming.StudioContainerOn(m.Name(), actorID)}
+	if err := m.Teardown(ctx, inst); err != nil {
+		return fmt.Errorf("manager %s: %w", m.Name(), err)
+	}
+	r.log.Info("teardown: no instance record; removed any studio left for it", "manager", m.Name(), "actor", actorID)
+	return nil
 }
 
 func cmpErr(first, err error) error {
