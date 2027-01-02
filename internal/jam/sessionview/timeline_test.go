@@ -93,6 +93,9 @@ const (
 	lnBgNotify1 = `{"type":"system","subtype":"task_notification","task_id":"a1","tool_use_id":"s3","status":"completed"}`
 	lnBgCallErr = `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"s3","is_error":true,"content":"no such agent"}]}}`
 	lnBgAgentA2 = `{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"a2","task_type":"local_agent","description":"Review"}]}`
+	// s3's background subagent s6, which runs Grep.
+	lnBgNested     = `{"type":"assistant","parent_tool_use_id":"s3","message":{"content":[{"type":"tool_use","id":"s6","name":"Agent","input":{"description":"Dig","run_in_background":true}}]}}`
+	lnBgNestedGrep = `{"type":"assistant","parent_tool_use_id":"s6","message":{"content":[{"type":"tool_use","id":"g6","name":"Grep","input":{"pattern":"x"}}]}}`
 	// Malformed: Agent call x1 made under x1 itself, and s2 calling s1 back.
 	lnSelfAgent = `{"type":"assistant","parent_tool_use_id":"x1","message":{"content":[{"type":"tool_use","id":"x1","name":"Agent","input":{"description":"Loop"}}]}}`
 	lnSubLoop   = `{"type":"assistant","parent_tool_use_id":"s2","message":{"content":[{"type":"tool_use","id":"s1","name":"Agent","input":{"description":"Loop"}}]}}`
@@ -241,6 +244,31 @@ func TestTimeline(t *testing.T) {
 		open:  true,
 		only:  []string{"agent:"},
 		spans: []string{`agent:s3  "Review" 1-10`, `agent:s4  "Review" 2-20`},
+	}, {
+		name: "a linked and an unlinked background subagent with one description end by their own tasks",
+		streams: [][]tlEv{{{0, 1, lnInit}, {1, 1, lnBgCall}, {1, 1, lnBgStart1}, {2, 1, lnBgCall2}, {3, 1, lnBgAgents2},
+			{10, 1, lnBgAgentA2}, {20, 1, lnBgNone}, {21, 1, lnResult}}},
+		only:  []string{"agent:"},
+		spans: []string{`agent:s3  "Review" 1-10`, `agent:s4  "Review" 2-20`},
+	}, {
+		name: "an unlinked and a linked background subagent with one description end by their own tasks",
+		streams: [][]tlEv{{{0, 1, lnInit}, {1, 1, lnBgCall}, {1, 1, lnBgStart1}, {2, 1, lnBgCall2}, {3, 1, lnBgAgents2},
+			{10, 1, lnBgAgent}, {20, 1, lnBgNone}, {21, 1, lnResult}}},
+		only:  []string{"agent:"},
+		spans: []string{`agent:s3  "Review" 1-20`, `agent:s4  "Review" 2-10`},
+	}, {
+		name: "a linked background subagent ends where the list drops it, before its notification",
+		streams: [][]tlEv{{{0, 1, lnInit}, {1, 1, lnBgCall}, {1, 1, lnBgStart1}, {2, 1, lnBgAgent}, {3, 1, lnBgCallOK}, {10, 1, lnBgNone},
+			{12, 1, lnBgNotify1}, {13, 1, lnResult}}},
+		only:  []string{"agent:"},
+		spans: []string{`agent:s3  "Review" 1-10`},
+	}, {
+		name: "a background subagent never listed lives while its background child does",
+		streams: [][]tlEv{{{0, 1, lnInit}, {2, 1, lnBgCall}, {3, 1, lnBgCallOK}, {4, 1, lnBgNested}, {15, 1, lnBgNestedGrep},
+			{16, 1, lnResult}, {30, 2, lnWake}}},
+		open:  true,
+		only:  []string{"agent:"},
+		spans: []string{`agent:s3  "Review" 2-15`, `agent:s6  "Dig" 4-15`},
 	}, {
 		name: "a background subagent linked after its task is listed is seen",
 		streams: [][]tlEv{{{0, 1, lnInit}, {1, 1, lnBgCall}, {2, 1, lnBgAgent}, {3, 1, lnBgStart1}, {4, 1, lnBgCallOK}, {5, 1, lnResult},

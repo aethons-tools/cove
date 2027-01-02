@@ -301,7 +301,7 @@ type streamState struct {
 	thread     map[string]string   // tool_use id in tools → the thread that called it
 	pending    map[string]int      // thread → its calls in tools
 	bgAgents   map[string]*bgAgent // tool_use id → a background subagent's open span
-	linked     map[string]bool     // task ids task_started linked to a background Agent call
+	linked     map[string]bool     // task ids task_started linked to a background Agent call, while it is open or listed
 	listed     map[string]bool     // task ids in the latest background task list
 	bg         map[string]int      // task id → open background span
 	episode    uint32
@@ -403,6 +403,14 @@ func (st *streamState) listAgents(tasks []tlTask, ev sessionevents.Event) {
 	listed := map[string]int{} // unlinked agent tasks by description
 	for _, t := range tasks {
 		st.listed[t.TaskID] = true
+	}
+	// A link is kept while its call is open or its task listed.
+	open := map[string]bool{}
+	for _, a := range st.bgAgents {
+		open[a.task] = true
+	}
+	maps.DeleteFunc(st.linked, func(id string, _ bool) bool { return !open[id] && !st.listed[id] })
+	for _, t := range tasks {
 		if strings.HasSuffix(t.TaskType, "_agent") && !st.linked[t.TaskID] {
 			listed[strings.TrimSpace(t.Description)]++
 		}
@@ -494,24 +502,26 @@ func (st *streamState) turnBoundary() {
 
 // inBackground reports whether thread is a background subagent or runs
 // under one.
-func (st *streamState) inBackground(thread string) bool { return st.bgOwner(thread) != nil }
+func (st *streamState) inBackground(thread string) bool { return len(st.bgOwners(thread)) > 0 }
 
-// bgOwner is the open background subagent thread is or runs under, or nil.
-// Lane parents come from the stream, so they may form a loop.
-func (st *streamState) bgOwner(thread string) *bgAgent {
+// bgOwners is the open background subagents thread is or runs under,
+// innermost first. Lane parents come from the stream, so they may form a
+// loop.
+func (st *streamState) bgOwners(thread string) []*bgAgent {
+	var out []*bgAgent
 	seen := map[string]bool{}
 	for thread != "" && !seen[thread] {
 		seen[thread] = true
 		if a, ok := st.bgAgents[thread]; ok {
-			return a
+			out = append(out, a)
 		}
 		li, ok := st.b.lanes["agent:"+thread]
 		if !ok {
-			return nil
+			break
 		}
 		thread = strings.TrimPrefix(li.Parent, "agent:")
 	}
-	return nil
+	return out
 }
 
 // call records tool_use id's open span i, called by thread.
@@ -529,7 +539,9 @@ func agentInput(raw json.RawMessage) (in struct {
 	return in
 }
 
-// endEpisode ends the episode's calls, model time and background tasks at at.
+// endEpisode ends the episode's calls, model time and background tasks at
+// at, and its background Agent calls never seen listed at their last sign of
+// life.
 func (st *streamState) endEpisode(at time.Time) {
 	for _, m := range []map[string]int{st.model, st.tools, st.bg} {
 		for k, i := range m {
@@ -613,7 +625,7 @@ func (st *streamState) event(ev sessionevents.Event) {
 	if l.ParentToolUseID != nil {
 		thread = *l.ParentToolUseID
 	}
-	if a := st.bgOwner(thread); a != nil {
+	for _, a := range st.bgOwners(thread) {
 		a.last = ev.ObservedAt
 	}
 	switch {
