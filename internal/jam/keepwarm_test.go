@@ -33,7 +33,7 @@ func TestReportTurnEndArmsKeepWarm(t *testing.T) {
 	*now = time.Unix(2000, 0)
 	report(t, sup, ActivityWaiting)
 	inst, _ := store.GetInstance("w1")
-	if want := (KeepWarm{Until: time.Unix(2000, 0).Add(4 * time.Hour), Next: time.Unix(2000, 0).Add(59 * time.Minute)}); inst.Warm != want {
+	if want := (KeepWarm{Until: time.Unix(2000, 0).Add(4 * time.Hour), Next: time.Unix(2000, 0).Add(50 * time.Minute)}); inst.Warm != want {
 		t.Fatalf("warm = %+v, want %+v", inst.Warm, want)
 	}
 }
@@ -87,7 +87,7 @@ func TestKeepWarmTurnLeavesWaitingState(t *testing.T) {
 		!got.IdleDeadline.Equal(before.IdleDeadline) || !got.TurnEndedAt.Equal(before.TurnEndedAt) {
 		t.Fatalf("a keep-warm turn changed the wait:\nbefore %+v\nafter  %+v", before, got)
 	}
-	if want := (KeepWarm{Until: before.Warm.Until, Next: before.Warm.Next.Add(59 * time.Minute)}); got.Warm != want {
+	if want := (KeepWarm{Until: before.Warm.Until, Next: before.Warm.Next.Add(50 * time.Minute)}); got.Warm != want {
 		t.Fatalf("warm = %+v, want %+v", got.Warm, want)
 	}
 }
@@ -135,6 +135,16 @@ func TestCompactDueTurnEndMarksCheck(t *testing.T) {
 	}
 	if !inst.WaitingSince.Equal(time.Unix(2000, 0)) {
 		t.Fatalf("waiting since %v moved", inst.WaitingSince)
+	}
+}
+
+// COV-442: a 1h cache is refreshed 10 minutes early, so a late wake still
+// finds it warm; the 5m cache, and an unset ttl, a minute early.
+func TestKeepWarmEvery(t *testing.T) {
+	for ttl, want := range map[time.Duration]time.Duration{0: 4 * time.Minute, CacheTTLShort: 4 * time.Minute, CacheTTLLong: 50 * time.Minute} {
+		if got := (CachePolicy{TTL: ttl}).KeepWarmEvery(); got != want {
+			t.Errorf("KeepWarmEvery(%v) = %v, want %v", ttl, got, want)
+		}
 	}
 }
 

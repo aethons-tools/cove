@@ -87,18 +87,25 @@ func ValidateCache(p CachePolicy) error {
 	return nil
 }
 
-// CacheLead is how long before the prompt cache would expire a keep-warm wake
-// refreshes it, and before keep-warm runs out the compact-due wake is due.
-const CacheLead = time.Minute
+// How long before the prompt cache would expire a keep-warm wake refreshes
+// it: a minute for the 5m ttl, and ten for 1h, so a wake that arrives late
+// still finds the cache warm.
+const (
+	CacheLeadShort = time.Minute
+	CacheLeadLong  = 10 * time.Minute
+)
+
+// CompactDueLead is how long before keep-warm runs out the compact-due wake
+// is due.
+const CompactDueLead = time.Minute
 
 // KeepWarmEvery is how often a keep-warm wake is due: the cache's ttl (the
-// harness's default, 5m, when unset) less CacheLead.
+// harness's default, 5m, when unset) less its lead.
 func (p CachePolicy) KeepWarmEvery() time.Duration {
-	ttl := p.TTL
-	if ttl == 0 {
-		ttl = CacheTTLShort
+	if p.TTL == CacheTTLLong {
+		return CacheTTLLong - CacheLeadLong
 	}
-	return ttl - CacheLead
+	return CacheTTLShort - CacheLeadShort
 }
 
 // KeepWarm is a session's keep-warm schedule
@@ -107,7 +114,7 @@ func (p CachePolicy) KeepWarmEvery() time.Duration {
 // wake. The wake-on engine sends its wakes; the supervisor marks the turns
 // they start, which leave the session's waiting state alone.
 type KeepWarm struct {
-	Until time.Time `json:"until,omitzero"` // keep-warm runs out; compact-due is due CacheLead before
+	Until time.Time `json:"until,omitzero"` // keep-warm runs out; compact-due is due CompactDueLead before
 	Next  time.Time `json:"next,omitzero"`  // the next keep-warm wake
 	// Pending is the kind of a keep-warm or compact-due wake sent and not yet
 	// answered (re-sent every tick until the session runs).
@@ -128,12 +135,12 @@ type KeepWarm struct {
 func (k KeepWarm) Armed() bool { return !k.Until.IsZero() }
 
 // Due is the kind of wake due at now ("" = none): compact-due within
-// CacheLead of Until, else keep-warm once Next has passed.
+// CompactDueLead of Until, else keep-warm once Next has passed.
 func (k KeepWarm) Due(now time.Time) string {
 	switch {
 	case !k.Armed():
 		return ""
-	case !now.Before(k.Until.Add(-CacheLead)):
+	case !now.Before(k.Until.Add(-CompactDueLead)):
 		return WakeCompactDue
 	case !now.Before(k.Next):
 		return WakeKeepWarm
