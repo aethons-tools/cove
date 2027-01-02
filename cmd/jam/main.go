@@ -2528,8 +2528,10 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// once, and kicks a tick to run its gate; its schedule stays the backstop.
 	eng.SetSignals(signalBus, sup /*SignalAlarms*/)
 	// An open SSH connection is activity: a studio with a tunnel in use is not
-	// paused, reclaimed or torn down for waiting.
-	eng.SetTunnels(tunnels)
+	// paused, reclaimed or torn down for waiting — for up to
+	// runtime.wake.collaboration-hold-max, past which Jam closes its tunnels
+	// and posts a notice in the session's channel.
+	eng.SetTunnels(tunnels, holdNotifier{log: ic})
 	eng.SetTickets(unitBlocker /*TicketCloser*/, sup /*ReportRecorder*/)
 	// Keep a waiting session's prompt cache warm per its role's cache
 	// profile, then ask it to compact; compact it if it doesn't.

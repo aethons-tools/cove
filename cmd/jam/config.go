@@ -195,6 +195,9 @@ type wakeConfig struct {
 	PollInterval string `yaml:"poll-interval"`
 	WaitMax      string `yaml:"wait-max"`
 	WarmTimeout  string `yaml:"warm-timeout"`
+	// CollabHoldMax caps how long open SSH or preview tunnels hold a waiting
+	// studio's timers; unset = wakeon.DefaultCollabHoldMax, 0 = no cap.
+	CollabHoldMax string `yaml:"collaboration-hold-max"`
 	// DeprecatedSessionWakeLimit is runtime.agent-wakes.count's old name,
 	// accepted with a warning (both set is an error); parseServeConfig folds
 	// it into AgentWakes and clears it.
@@ -233,8 +236,10 @@ func (c serveConfig) agentWakes() wakeon.AgentWakes {
 }
 
 // wakeSettings resolves the wake-on engine's settings, per field:
-// runtime.wake if set, else zero (the engine's default); runtime.wake values
-// are checked by validateWake.
+// runtime.wake if set, else zero (the engine's default) — but
+// collaboration-hold-max, whose zero is no cap, defaults to
+// wakeon.DefaultCollabHoldMax; runtime.wake values are checked by
+// validateWake.
 func (c serveConfig) wakeSettings() wakeon.Config {
 	var w wakeConfig
 	if c.Runtime.Wake != nil {
@@ -244,10 +249,15 @@ func (c serveConfig) wakeSettings() wakeon.Config {
 		v, _ := time.ParseDuration(s) // "" or invalid → 0 → engine default
 		return v
 	}
+	holdMax := wakeon.DefaultCollabHoldMax
+	if w.CollabHoldMax != "" {
+		holdMax = max(dur(w.CollabHoldMax), 0)
+	}
 	return wakeon.Config{
-		PollInterval: dur(w.PollInterval),
-		MaxWait:      dur(w.WaitMax),
-		WarmTimeout:  dur(w.WarmTimeout),
+		PollInterval:  dur(w.PollInterval),
+		MaxWait:       dur(w.WaitMax),
+		WarmTimeout:   dur(w.WarmTimeout),
+		CollabHoldMax: holdMax,
 	}
 }
 
@@ -305,13 +315,16 @@ func (c serveConfig) validateWake() error {
 	if w == nil {
 		return nil
 	}
-	for name, v := range map[string]string{"poll-interval": w.PollInterval, "wait-max": w.WaitMax, "warm-timeout": w.WarmTimeout} {
+	for name, v := range map[string]string{"poll-interval": w.PollInterval, "wait-max": w.WaitMax, "warm-timeout": w.WarmTimeout, "collaboration-hold-max": w.CollabHoldMax} {
 		if v == "" {
 			continue
 		}
 		if _, err := time.ParseDuration(v); err != nil {
 			return fmt.Errorf("runtime.wake.%s: %w", name, err)
 		}
+	}
+	if d, err := time.ParseDuration(w.CollabHoldMax); err == nil && d < 0 {
+		return fmt.Errorf("runtime.wake.collaboration-hold-max: want 0 (no cap) or a positive duration, got %q", w.CollabHoldMax)
 	}
 	return nil
 }

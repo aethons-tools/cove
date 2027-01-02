@@ -84,9 +84,19 @@ type Idler interface {
 }
 
 // Tunnels reports how many port tunnels (SSH connections, studio
-// collaboration) a studio has in use — implemented by *attach.TunnelBroker.
+// collaboration) a studio has in use, and closes them once a hold passes
+// Config.CollabHoldMax — implemented by *attach.TunnelBroker.
 type Tunnels interface {
 	Live(actorID string) int
+	CloseAll(actorID string)
+	Reopen(actorID string)
+}
+
+// HoldNotifier tells a session's channel that Jam closed its studio's tunnels
+// because they held it open past Config.CollabHoldMax. Implemented in cmd/jam
+// over the intercom.
+type HoldNotifier interface {
+	NotifyHoldEnded(ctx context.Context, inst jam.Instance, held time.Duration) error
 }
 
 // RoleLookup reads a Role's idle settings (RoleAllocation.PersonalIdle). Satisfied
@@ -200,8 +210,13 @@ const compactCheckDelay = 15 * time.Second
 const blockTimeout = 15 * time.Second
 
 // Config tunes the engine. MaxWait is deprecated and ignored: no session is
-// torn down for waiting (serve warns when wait-max is set).
-type Config struct{ PollInterval, MaxWait, WarmTimeout time.Duration }
+// torn down for waiting (serve warns when wait-max is set). CollabHoldMax caps
+// how long open tunnels hold a waiting studio's timers (see SetTunnels); 0 is
+// no cap.
+type Config struct{ PollInterval, MaxWait, WarmTimeout, CollabHoldMax time.Duration }
+
+// DefaultCollabHoldMax is runtime.wake.collaboration-hold-max when unset.
+const DefaultCollabHoldMax = 8 * time.Hour
 
 const (
 	defaultPollInterval = 15 * time.Second
@@ -240,6 +255,10 @@ type Engine struct {
 
 	// Tunnels in use (SetTunnels); nil = none ever.
 	tunnels Tunnels
+	notices HoldNotifier // nil = no notice when a hold is cut off
+	// holds tracks each waiting studio's tunnel hold (tunnelsInUse); only
+	// tick touches it.
+	holds map[string]hold
 
 	// Alarm gates (SetGates); off while either is nil.
 	gates      GateState
@@ -380,13 +399,78 @@ func (e *Engine) SetSignals(bus signal.Bus, alarms SignalAlarms) { e.bus, e.sign
 // SetTunnels makes a studio's open tunnels count as activity: while one is in
 // use the studio is not paused at warm-timeout, not torn down for waiting
 // (wait-max, an on-idle teardown) and its personal idle ladder neither nags
-// nor reclaims — a person is working in it. Wakes still happen. Call before
-// Run.
-func (e *Engine) SetTunnels(t Tunnels) { e.tunnels = t }
+// nor reclaims — a person is working in it. Wakes still happen. A hold lasts
+// at most Config.CollabHoldMax: past it Jam closes the studio's tunnels,
+// posts a notice through notices (may be nil), and the tunnels hold nothing
+// for the rest of that wait. Call before Run.
+func (e *Engine) SetTunnels(t Tunnels, notices HoldNotifier) { e.tunnels, e.notices = t, notices }
 
-// tunnelsInUse reports whether inst has a tunnel in use (see SetTunnels).
-func (e *Engine) tunnelsInUse(inst jam.Instance) bool {
-	return e.tunnels != nil && e.tunnels.Live(inst.ActorID) > 0
+// hold is a waiting studio's tunnel hold: when tunnels first held off one of
+// its timers, the wait it began in (WaitingSince), and whether it passed
+// CollabHoldMax.
+type hold struct {
+	since, waitingSince time.Time
+	capped              bool
+}
+
+// tunnelsInUse reports whether inst has a tunnel in use that holds its timers
+// (see SetTunnels). The first time it does in a wait starts the hold; a check
+// that finds none ends it, unless it was cut off (a reconnect then holds
+// nothing until the session next runs). Past CollabHoldMax it closes the
+// tunnels and reports false.
+func (e *Engine) tunnelsInUse(ctx context.Context, inst jam.Instance) bool {
+	if e.tunnels == nil {
+		return false
+	}
+	h, ok := e.holds[inst.ActorID]
+	if ok && !h.waitingSince.Equal(inst.WaitingSince) {
+		h, ok = hold{}, false // a new wait: a new hold
+		delete(e.holds, inst.ActorID)
+	}
+	if e.tunnels.Live(inst.ActorID) == 0 {
+		if ok && !h.capped {
+			delete(e.holds, inst.ActorID)
+		}
+		return false
+	}
+	if ok && h.capped {
+		return false
+	}
+	now := e.now()
+	if !ok {
+		h = hold{since: now, waitingSince: inst.WaitingSince}
+		if e.holds == nil {
+			e.holds = map[string]hold{}
+		}
+		e.holds[inst.ActorID] = h
+	}
+	held := now.Sub(h.since)
+	if e.cfg.CollabHoldMax <= 0 || held <= e.cfg.CollabHoldMax {
+		return true
+	}
+	h.capped = true
+	e.holds[inst.ActorID] = h
+	e.log.Info("wakeon: collaboration hold past its cap, closing tunnels", "actor", inst.ActorID, "held", held.String())
+	// CloseAll ends every tunnel; Reopen lets a person connect again (a
+	// paused studio's pause closes them anyway, and its resume reopens).
+	e.tunnels.CloseAll(inst.ActorID)
+	e.tunnels.Reopen(inst.ActorID)
+	if e.notices != nil {
+		if err := e.notices.NotifyHoldEnded(ctx, inst, held); err != nil {
+			e.log.Warn("wakeon: hold notice failed", "actor", inst.ActorID, "error", err.Error())
+		}
+	}
+	return false
+}
+
+// pruneHolds forgets the holds of studios no longer waiting (waiting maps
+// the waiting ones' ids).
+func (e *Engine) pruneHolds(waiting map[string]bool) {
+	for id := range e.holds {
+		if !waiting[id] {
+			delete(e.holds, id)
+		}
+	}
 }
 
 // SetTickets has every teardown wake-on performs (end, idle timeout,
@@ -472,6 +556,8 @@ func (e *Engine) Run(ctx context.Context) {
 }
 
 func (e *Engine) tick(ctx context.Context) {
+	waiting := map[string]bool{}
+	defer e.pruneHolds(waiting)
 	for _, inst := range e.reg.ListInstances() {
 		if e.turnEnd && inst.EndRequested != nil {
 			// Asked to end: never woken again; torn down once its turn is over.
@@ -504,6 +590,7 @@ func (e *Engine) tick(ctx context.Context) {
 		if inst.Activity != jam.ActivityWaiting {
 			continue
 		}
+		waiting[inst.ActorID] = true
 		// No session is torn down for waiting, whatever its kind: one waiting
 		// for help keeps its studio and its work. The role's idle timeout and
 		// on-idle action (fireIdle), end, and operators end sessions.
@@ -548,14 +635,14 @@ func (e *Engine) tick(ctx context.Context) {
 		}
 		// no reply. The idle ladder is personal-only: a standing session has no
 		// owner to nag.
-		if inst.SessionKind == jam.SessionKindPersonal && !e.tunnelsInUse(inst) && e.idleLadder(ctx, inst) {
+		if inst.SessionKind == jam.SessionKindPersonal && !e.tunnelsInUse(ctx, inst) && e.idleLadder(ctx, inst) {
 			continue // reclaimed
 		}
 		// Kept processes (keep_start) keep running while it waits: never frozen.
 		// Nor is a gate: inst predates runGates, so a gate started this tick is
 		// not yet in gateInFlight(inst). A collaboration wake keeps WaitingSince,
 		// so it gets its own warm window from CollabResumedAt.
-		if inst.Phase != jam.PhaseIdled && e.now().Sub(inst.WaitingSince) > e.cfg.WarmTimeout && e.now().Sub(inst.CollabResumedAt) > e.cfg.WarmTimeout && !started && !gateInFlight(inst) && !e.tunnelsInUse(inst) && inst.KeptProcesses == 0 {
+		if inst.Phase != jam.PhaseIdled && e.now().Sub(inst.WaitingSince) > e.cfg.WarmTimeout && e.now().Sub(inst.CollabResumedAt) > e.cfg.WarmTimeout && !started && !gateInFlight(inst) && !e.tunnelsInUse(ctx, inst) && inst.KeptProcesses == 0 {
 			// ErrStudioInUse: a tunnel opened since the check above; not a failure.
 			if err := e.idler.Idle(ctx, inst.ActorID); err != nil && !errors.Is(err, jam.ErrStudioInUse) {
 				e.log.Warn("wakeon: idle (pause) failed", "actor", inst.ActorID, "error", err.Error())
@@ -746,7 +833,7 @@ func (e *Engine) idleAction(inst jam.Instance) string {
 // every tick until the cove runs (a Wake to a cove with no stream is dropped).
 func (e *Engine) fireIdle(ctx context.Context, inst jam.Instance) {
 	if e.idleAction(inst) == jam.OnIdleTeardown {
-		if e.tunnelsInUse(inst) {
+		if e.tunnelsInUse(ctx, inst) {
 			return // held while a person is connected (see SetTunnels)
 		}
 		e.log.Info("wakeon: idle timeout, tearing down", "actor", inst.ActorID)

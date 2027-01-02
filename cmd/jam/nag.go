@@ -106,3 +106,15 @@ func formatIdle(d time.Duration) string {
 	}
 	return strings.Join(parts, " ")
 }
+
+// holdNotifier is wake-on's HoldNotifier over the intercom: it posts, as the
+// session into its default channel (jam.Intercom.Notify), that Jam closed its
+// studio's SSH and preview connections past runtime.wake.collaboration-hold-max.
+type holdNotifier struct{ log notifier }
+
+func (n holdNotifier) NotifyHoldEnded(_ context.Context, inst jam.Instance, held time.Duration) error {
+	_, err := n.log.Notify(inst, "", fmt.Sprintf(
+		"Closed the SSH and preview connections to %s (%s): they held its studio open for %s, past the collaboration hold limit. Its wait timers run again; a new connection doesn't hold it open until the session next runs.",
+		inst.ActorID, inst.Role, formatIdle(held)))
+	return err
+}

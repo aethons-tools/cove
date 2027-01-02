@@ -2071,6 +2071,8 @@ func TestTick_LimitVerdictIsCached(t *testing.T) {
 type fakeTunnels map[string]int
 
 func (f fakeTunnels) Live(actorID string) int { return f[actorID] }
+func (f fakeTunnels) CloseAll(actorID string) { f[actorID] = 0 }
+func (f fakeTunnels) Reopen(string)           {}
 
 // A studio with a tunnel in use (an IDE or shell over SSH) is not paused at
 // warm-timeout; one without is.
@@ -2081,7 +2083,7 @@ func TestTick_TunnelInUse_NotIdled(t *testing.T) {
 	}}
 	idler := &fakeIdler{}
 	e := New(reg, &fakeWaker{}, &fakeReaper{}, idler, &fakeInbox{}, Config{MaxWait: 30 * time.Minute, WarmTimeout: time.Minute}, nil)
-	e.SetTunnels(fakeTunnels{"busy": 1})
+	e.SetTunnels(fakeTunnels{"busy": 1}, nil)
 	e.now = func() time.Time { return time.Unix(0, 0).Add(2 * time.Minute) }
 	e.tick(context.Background())
 	if len(idler.idled) != 1 || idler.idled[0] != "quiet" {
@@ -2097,7 +2099,7 @@ func TestTick_TunnelInUse_HoldsWaitingTeardowns(t *testing.T) {
 		{ActorID: "w", Project: "p", Role: "w", Phase: jam.PhaseLive, SessionKind: jam.SessionKindStanding,
 			Activity: jam.ActivityWaiting, WaitingSince: time.Unix(9000, 0), IdleDeadline: time.Unix(9999, 0)}},
 		nil, fakeRoles{"p/t": {TurnEnd: jam.TurnEndPolicy{IdleTimeout: time.Minute, OnIdle: jam.OnIdleTeardown}}, "p/w": {TurnEnd: jam.TurnEndPolicy{IdleTimeout: time.Minute}}})
-	e2.SetTunnels(fakeTunnels{"t": 1, "w": 1})
+	e2.SetTunnels(fakeTunnels{"t": 1, "w": 1}, nil)
 	e2.tick(context.Background())
 	if len(reap2.down) != 0 {
 		t.Fatalf("on-idle teardown with a tunnel in use: %v", reap2.down)
@@ -2118,7 +2120,7 @@ func TestIdleLadder_TunnelInUseHoldsNagsAndReclaim(t *testing.T) {
 	inst.Phase = jam.PhaseLive
 	e, _, _, setNow := ladderKit(jam.RoleAllocation{IdleAfter: time.Hour, ReclaimAfter: 72 * time.Hour}, n, reap, inst)
 	tun := fakeTunnels{"p1": 2}
-	e.SetTunnels(tun)
+	e.SetTunnels(tun, nil)
 	setNow(start.Add(72 * time.Hour))
 	e.tick(context.Background())
 	if len(events) != 0 || len(n.calls) != 0 {
