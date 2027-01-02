@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -352,6 +353,21 @@ func shortSock(t *testing.T) string {
 
 func bp(b bool) *bool { return &b }
 
+// trackers returns the idle tracker of w's latest episode (nil before the
+// first spawn). Set it up before w runs.
+func trackers(w *Workload) func() *idleTracker {
+	var cur atomic.Pointer[idleTracker]
+	w.spawned = func(tr *idleTracker) { cur.Store(tr) }
+	return cur.Load
+}
+
+// coalesced waits until the episode loop has taken a Wake posted mid-turn
+// and coalesced it into tr's pending wake, so the turn's end delivers it.
+func coalesced(t *testing.T, tr func() *idleTracker) {
+	t.Helper()
+	waitFor(t, func() bool { return tr() != nil && tr().PendingWake() })
+}
+
 // directiveTurn runs one woken turn that calls turn_end with d (through the
 // socket) and ends with text; it returns the TurnIO calls after the wake.
 func directiveTurn(t *testing.T, d Directives, text string) ([]string, *Workload) {
@@ -360,12 +376,13 @@ func directiveTurn(t *testing.T, d Directives, text string) ([]string, *Workload
 	io := &fakeTurnIO{pages: [][]InboxEntry{{entry("m1", "hello")}}}
 	sock := shortSock(t)
 	w := streamWL(t, t.TempDir(), s, func(c *Config) { c.TurnIO, c.AgentSocket = io, sock; structuredContext(t, c) })
+	tr := trackers(w)
 	done := runAsyncEpisodes(w, &recordHandle{}, 1)
 	p := s.next(t)
 	p.in.next(t)
 	p.emit(lnInit)
 	w.Control(studioagent.Control{Kind: studioagent.Wake, Reasons: []studioagent.WakeReason{{Kind: "squawk"}}})
-	time.Sleep(10 * time.Millisecond)
+	coalesced(t, tr)
 	p.emit(resultLine(""))
 	p.in.next(t)
 	p.emit(lnInit)
@@ -616,13 +633,14 @@ func TestResumeFailureDoesNotCommitRestartBatch(t *testing.T) {
 // compactTurn runs one woken turn (m1's batch) that calls turn_end with d
 // and ends with no text, up to the /compact written for it, which it
 // returns. A non-nil during runs inside the write of m1's batch, before the
-// turn starts.
-func compactTurn(t *testing.T, d Directives, during func(w *Workload, p *streamProc, sock string)) (w *Workload, p *streamProc, io *fakeTurnIO, compact string, done <-chan error) {
+// turn starts; tr is the episode's idle tracker.
+func compactTurn(t *testing.T, d Directives, during func(w *Workload, p *streamProc, sock string, tr *idleTracker)) (w *Workload, p *streamProc, io *fakeTurnIO, compact string, done <-chan error) {
 	t.Helper()
 	s := newStreamSpawner()
 	io = &fakeTurnIO{pages: [][]InboxEntry{{entry("m1", "hello")}, {}}}
 	sock := shortSock(t)
 	w = streamWL(t, t.TempDir(), s, func(c *Config) { c.TurnIO, c.AgentSocket = io, sock; structuredContext(t, c) })
+	tr := trackers(w)
 	done = runAsyncEpisodes(w, &recordHandle{}, 1)
 	p = s.next(t)
 	p.in.next(t)
@@ -630,13 +648,13 @@ func compactTurn(t *testing.T, d Directives, during func(w *Workload, p *streamP
 	if during != nil {
 		f := func(msg string) {
 			if strings.Contains(msg, "id m1") {
-				during(w, p, sock)
+				during(w, p, sock, tr())
 			}
 		}
 		p.in.onWrite.Store(&f)
 	}
 	w.Control(studioagent.Control{Kind: studioagent.Wake, Reasons: []studioagent.WakeReason{{Kind: "squawk"}}})
-	time.Sleep(10 * time.Millisecond)
+	coalesced(t, tr)
 	p.emit(resultLine(""))
 	if got := p.in.next(t); !strings.Contains(got, "id m1") {
 		t.Fatalf("wake prompt = %q", got)
@@ -899,12 +917,14 @@ func TestTurnEndCompactThatNeverEndsIsStopped(t *testing.T) {
 func TestTurnEndCompactBeforePendingWake(t *testing.T) {
 	for i := range 20 {
 		t.Run(fmt.Sprint(i), func(t *testing.T) {
-			_, p, _, got, done := compactTurn(t, Directives{}, func(w *Workload, p *streamProc, sock string) {
+			_, p, _, got, done := compactTurn(t, Directives{}, func(w *Workload, p *streamProc, sock string, tr *idleTracker) {
 				if err := DialAgentSocket(sock).SetTurnEnd(context.Background(), Directives{Next: "compact", NoReply: true}); err != nil {
 					t.Error(err)
 				}
 				p.emit(lnInit, resultLine(""))
-				time.Sleep(10 * time.Millisecond) // the turn's end is seen
+				if !eventually(func() bool { return !tr.Busy() }) { // the turn's end is seen
+					t.Error("the turn's end was never seen")
+				}
 				w.Control(studioagent.Control{Kind: studioagent.Wake, Reasons: []studioagent.WakeReason{{Kind: "alarm", Alarm: "a", Note: "ping"}}})
 			})
 			if got != "/compact" {
