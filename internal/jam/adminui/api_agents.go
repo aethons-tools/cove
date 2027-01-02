@@ -40,7 +40,7 @@ func timeOr(t time.Time, layout string) string {
 }
 
 func accessCardOf(c accessCard) AccessCard {
-	out := AccessCard{Enabled: c.Enabled, Shares: []ShareRow{}, Live: []LiveRow{}, Previews: []PreviewRow{}}
+	out := AccessCard{Enabled: c.Enabled, SSHOn: c.SSHOn, Shares: []ShareRow{}, Live: []LiveRow{}, Previews: []PreviewRow{}}
 	if !c.Enabled {
 		return out
 	}

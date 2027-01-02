@@ -200,13 +200,12 @@ function Access({ d, onUnshare }: { d: AgentDetail; onUnshare: (user: string) =>
   );
 }
 
-// shareHint is the Access card's command for sharing a studio, fit to its
-// settings: preview only while this Jam serves previews, and a note when
-// the role already gives project members ssh.
+// shareHint is the Access card's command for sharing a studio, with the
+// rights this Jam serves: none without SSH collaboration (sharing needs the
+// SSH CA), preview only while previews are on.
 export function shareHint(id: string, a: AgentDetail["access"]): string {
-  if (!a.enabled) return "";
-  const cmd = `jam studio share ${id} --with user:<name> --rights ${a.previewsOn ? "preview,ssh" : "ssh"}`;
-  return a.membersSsh === "members" ? `${cmd} (project members already have ssh)` : cmd;
+  if (!a.sshOn) return "Sharing needs SSH collaboration on this Jam.";
+  return `jam studio share ${id} --with user:<name> --rights ${a.previewsOn ? "preview,ssh" : "ssh"}`;
 }
 
 // SetupCard reads the studio's setup only once opened (an image read on the

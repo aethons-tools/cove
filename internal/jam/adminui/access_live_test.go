@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aethons-tools/cove/internal/jam"
+	"github.com/aethons-tools/cove/internal/jam/collabhttp"
 	"github.com/aethons-tools/cove/internal/jam/collabwire"
 )
 
@@ -22,5 +24,18 @@ func TestAccessCardGroupsLive(t *testing.T) {
 	}
 	if !slices.Equal(card.Live, want) {
 		t.Fatalf("Live = %+v, want %+v", card.Live, want)
+	}
+}
+
+// sshOn follows WithStudioSharing: a previews-only Jam serves no share grants.
+func TestAccessCardSSHOn(t *testing.T) {
+	for _, sharing := range []bool{false, true} {
+		c := buildAccessCard(jam.NewMemStore(), accessDeps{live: collabhttp.NewLive(), sharing: sharing}, jam.Instance{ActorID: "ses_a"})
+		if got := accessCardOf(c).SSHOn; got != sharing {
+			t.Errorf("sharing=%v: sshOn = %v", sharing, got)
+		}
+	}
+	if accessCardOf(buildAccessCard(jam.NewMemStore(), accessDeps{sharing: true}, jam.Instance{ActorID: "ses_a"})).SSHOn {
+		t.Error("sshOn with collaboration off")
 	}
 }

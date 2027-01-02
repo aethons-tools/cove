@@ -69,7 +69,7 @@ func (l *Live) List(session string) []collabwire.LiveConn {
 		}
 	}
 	slices.SortFunc(out, func(a, b collabwire.LiveConn) int {
-		return cmp.Or(a.Since.Compare(b.Since), cmp.Compare(a.User, b.User))
+		return cmp.Or(a.Since.Compare(b.Since), cmp.Compare(a.User, b.User), cmp.Compare(a.Right, b.Right))
 	})
 	return out
 }

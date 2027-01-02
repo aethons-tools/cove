@@ -1219,6 +1219,7 @@ type UserRefRow struct {
 // AccessCard is who can reach a running studio and why.
 type AccessCard struct {
 	Enabled        bool         `json:"enabled"` // studio collaboration is on
+	SSHOn          bool         `json:"sshOn"`   // SSH collaboration and share grants are on (the SSH CA is set)
 	Requester      *UserRefRow  `json:"requester" tstype:"UserRefRow | null"`
 	MembersPreview string       `json:"membersPreview"`
 	MembersSSH     string       `json:"membersSsh"`

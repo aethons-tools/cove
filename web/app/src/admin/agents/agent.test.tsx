@@ -15,7 +15,7 @@ const agent = (a: Partial<AgentDetail> = {}): AgentDetail => ({
   hasActor: true, grants: [{ project: "acme", role: "coder", destinations: ["gh"] }], tokenExpiry: "",
   raised: "Oct 28 09:00", lastSeen: "Oct 28 10:00:00", lease: "", backend: "docker", location: "", waitingSince: "", waitSeq: 0, escalationTier: 0, tierPingedAt: "",
   escalationCategory: "", nags: 0, lastNagAt: "", commitSeq: 4, egressId: "abc", egressKnown: true, egressFailures: 0,
-  access: { enabled: true, requester: { id: "usr_1", name: "alice" }, membersPreview: "members", membersSsh: "none", roleProject: "acme", roleName: "coder",
+  access: { enabled: true, sshOn: true, requester: { id: "usr_1", name: "alice" }, membersPreview: "members", membersSsh: "none", roleProject: "acme", roleName: "coder",
     shares: [{ userId: "usr_2", user: "carol", rights: ["ssh"], expiresAt: "2026-10-28 12:00 UTC", expired: false, grantedBy: "op:local" }], live: [], previewsOn: false, previews: [] },
   sessionsEnabled: true, streams: [{ streamId: "0123456789abcdef", started: "Oct 28 09:00", lastEvent: "Oct 28 10:00:00", events: 12 }],
   squawksConfigured: true, squawks: [], squawksMore: false, canEdit: true, setupEnabled: false, ...a,
@@ -143,8 +143,7 @@ describe("shareHint", () => {
     expect(shareHint("ses_1", a)).toBe("jam studio share ses_1 --with user:<name> --rights ssh");
     expect(shareHint("ses_1", { ...a, previewsOn: true })).toBe("jam studio share ses_1 --with user:<name> --rights preview,ssh");
   });
-  it("notes when members already have ssh, and is empty when collaboration is off", () => {
-    expect(shareHint("ses_1", { ...a, membersSsh: "members" })).toBe("jam studio share ses_1 --with user:<name> --rights ssh (project members already have ssh)");
-    expect(shareHint("ses_1", { ...a, enabled: false })).toBe("");
+  it("offers no command on a Jam without SSH collaboration (previews only)", () => {
+    expect(shareHint("ses_1", { ...a, sshOn: false, previewsOn: true })).toBe("Sharing needs SSH collaboration on this Jam.");
   });
 });

@@ -1351,6 +1351,7 @@ export interface UserRefRow {
  */
 export interface AccessCard {
   enabled: boolean; // studio collaboration is on
+  sshOn: boolean; // SSH collaboration and share grants are on (the SSH CA is set)
   requester?: UserRefRow | null;
   membersPreview: string;
   membersSsh: string;

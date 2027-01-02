@@ -42,3 +42,21 @@ func TestCloseUnexposedClosesEveryUnexposedPreview(t *testing.T) {
 		t.Fatalf("closed %v, want ide, app and kit-ide", got)
 	}
 }
+
+// List orders connections that share a start and user by right, so grouped
+// rows keep their order across refreshes.
+func TestListTieBreaksByRight(t *testing.T) {
+	l := NewLive()
+	at := time.Now()
+	for range 8 {
+		for _, r := range []collab.Right{collab.SSH, collab.Preview} {
+			l.add(&liveEntry{LiveConn: collabwire.LiveConn{Session: "ses_a", User: "usr_a", Since: at}, right: r})
+		}
+	}
+	got := l.List("ses_a")
+	for i, c := range got {
+		if want := map[bool]string{true: "preview", false: "ssh"}[i < 8]; c.Right != want {
+			t.Fatalf("List()[%d].Right = %q, want %q", i, c.Right, want)
+		}
+	}
+}
