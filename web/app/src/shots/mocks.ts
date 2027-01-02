@@ -477,14 +477,14 @@ const helperThinking: EventStream = { eventStream: [
 // ROOT/concepts/escalation, ROOT/configuration/projects and
 // ROOT/configuration/users): acme with three members, two rooms, a default
 // escalation chain and an infra chain that names someone who isn't a member.
-const member = (userId: string, name: string, handle: string): MemberRow => ({ userId, name, handle, delivery: [], deliverySpec: "" });
+const member = (userId: string, name: string, handle: string): MemberRow => ({ userId, name, handle });
 const acmeMembers = [member("usr_1", "alice", "alice"), member("usr_2", "bob", "bob"), member("usr_3", "carol", "carol")];
 const chainRow = (category: string, tiers: [string[], string][], unknown: string[] = []): ChainRow => ({ category,
   tiers: tiers.map(([targets, timeout]) => ({ targets: targets.map((text) => ({ text, unknown: unknown.includes(text) })), timeout })),
   spec: tiers.map(([targets, timeout]) => targets.join(",") + "@" + timeout).join("\n") });
 const acmeDefaultChain = chainRow("", [[["user:alice", "user:bob"], "15m"], [["user:carol"], "1h"]]);
 const acmeChains = [acmeDefaultChain, chainRow("infra", [[["user:carol", "user:sre"], "10m"]], ["user:sre"])];
-const room = (name: string): RoomRow => ({ name, connection: "", kind: "", ref: "", postOnly: false });
+const room = (name: string): RoomRow => ({ name, kind: "" });
 const acmeProject = project({ context: filledContext, members: acmeMembers, roles: 2, agents: 5, liveAgents: 3,
   rooms: [room("eng"), room("ops")],
   escalation: acmeChains, defaultChain: acmeDefaultChain, inUseBy: "3 member(s)", acceptSessionsFrom: ["executive"], writers: ["editor"] });

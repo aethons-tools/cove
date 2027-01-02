@@ -41,7 +41,7 @@ func TestProjectsAPI(t *testing.T) {
 	if rec := apiDo(t, h, "GET", "/app/admin/api/projects/acme", nil, &d); rec.Code != 200 || d.Name != "acme" || !d.Renamable || d.Context.Scope != "project" {
 		t.Fatalf("get = %d %+v", rec.Code, d)
 	}
-	if d.Members == nil || d.Rooms == nil || d.Escalation == nil || d.Squawks == nil || d.ChatServices == nil {
+	if d.Members == nil || d.Rooms == nil || d.Escalation == nil || d.Squawks == nil {
 		t.Errorf("nil lists: %+v", d)
 	}
 	if rec := apiDo(t, h, "POST", "/app/admin/api/projects/acme/rename", map[string]string{"name": "acme2"}, &c); rec.Code != 200 || c.Path != "config/projects/acme2" {
@@ -140,7 +140,7 @@ func TestProjectMembersAPI(t *testing.T) {
 	alice, _ := e.Store().LookupName(ident.User, "alice") // the branch's id
 	var d adminui.ProjectDetail
 	apiDo(t, h, "POST", "/app/admin/api/projects/acme/members", map[string]any{"user": "alice", "delivery": "", "add": true}, &d)
-	if len(d.Members) != 1 || d.Members[0].UserID != string(alice) || d.Members[0].DeliverySpec != "" {
+	if len(d.Members) != 1 || d.Members[0].UserID != string(alice) {
 		t.Fatalf("members = %+v", d.Members)
 	}
 	apiDo(t, h, "POST", "/app/admin/api/projects/acme/members", map[string]any{"user": string(alice), "delivery": ""}, &d)

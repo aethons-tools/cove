@@ -1,7 +1,6 @@
 package adminui_test
 
 import (
-	"slices"
 	"strings"
 	"testing"
 
@@ -24,10 +23,10 @@ func getProject(t *testing.T, store jam.Store, name string) adminui.ProjectDetai
 func TestProjectAPIView(t *testing.T) {
 	store := seedProjects(t)
 	d := getProject(t, store, "acme")
-	if d.Roles != 2 || d.Agents != 3 || d.LiveAgents != 1 || d.ChatService != "" || !slices.Equal(d.ChatServices, []string{""}) {
+	if d.Roles != 2 || d.Agents != 3 || d.LiveAgents != 1 {
 		t.Errorf("counts = %+v", d)
 	}
-	if len(d.Members) != 1 || d.Members[0].Name != "alice" || d.Members[0].Handle != "alice-h" || d.Members[0].DeliverySpec != "" || len(d.Members[0].Delivery) != 0 {
+	if len(d.Members) != 1 || d.Members[0].Name != "alice" || d.Members[0].Handle != "alice-h" {
 		t.Errorf("members = %+v", d.Members)
 	}
 	if len(d.Rooms) != 1 || d.Rooms[0] != (adminui.RoomRow{Name: "eng"}) {
