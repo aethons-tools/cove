@@ -63,7 +63,8 @@ type Deps struct {
 	// Live is the open-SSH-connection registry; share both planes' one so an
 	// unshare on either closes the user's connections. nil = a private one.
 	Live *Live
-	// Resume unpauses an idled studio (Supervisor.Resume) and Connected
+	// Resume unpauses an idled studio without restarting its wait timers
+	// (Supervisor.ResumeForCollab) and Connected
 	// reports whether a studio's attach stream is up. With both set, an
 	// allowed cert or tunnel request on an idled studio resumes it and waits
 	// up to WakeWait (DefaultWakeWait when <= 0) for it to reconnect; with

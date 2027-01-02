@@ -1195,6 +1195,33 @@ func TestResumeUnpausesSetsLiveAndWaitingSince(t *testing.T) {
 	}
 }
 
+// A collaboration wake (SSH, preview, cert) unpauses the cove but keeps its
+// WaitingSince, so opening the studio does not restart its wait timers.
+func TestResumeForCollabKeepsWaitingSince(t *testing.T) {
+	f := &fakeLauncher{liveness: LivenessAlive}
+	sup, store, clk := supTestKit(t, f)
+	sup.Raise(context.Background(), RaiseSpec{ActorID: "w1", Role: "guest"})
+	since := time.Unix(900, 0).UTC()
+	sup.patchInstance("w1", func(i *Instance) { i.WaitingSince = since })
+	if err := sup.Idle(context.Background(), "w1"); err != nil {
+		t.Fatal(err)
+	}
+	*clk = clk.Add(5 * time.Minute)
+	if err := sup.ResumeForCollab(context.Background(), "w1"); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.resumed) != 1 || f.resumed[0] != "w1" {
+		t.Fatalf("launcher Unpause not called: %+v", f.resumed)
+	}
+	got, _ := store.GetInstance("w1")
+	if got.Phase != PhaseLive {
+		t.Fatalf("phase = %s, want %s", got.Phase, PhaseLive)
+	}
+	if !got.WaitingSince.Equal(since) {
+		t.Fatalf("WaitingSince = %v, want it kept at %v", got.WaitingSince, since)
+	}
+}
+
 func TestSetEscalationPersists(t *testing.T) {
 	sup, store, _ := supTestKit(t, &fakeLauncher{liveness: LivenessAlive})
 	if err := store.PutInstance(Instance{ActorID: "cove-1", Phase: PhaseLive, Activity: ActivityWaiting}); err != nil {
