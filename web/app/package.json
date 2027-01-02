@@ -15,8 +15,8 @@
   },
   "dependencies": {
     "@excalidraw/excalidraw": "0.18.1",
-    "@fontsource/ibm-plex-mono": "5.3.2",
-    "@fontsource/ibm-plex-sans": "5.3.1",
+    "@fontsource/ibm-plex-mono": "6.0.2",
+    "@fontsource/ibm-plex-sans": "6.0.3",
     "@mantine/core": "9.9.3",
     "@mantine/hooks": "9.9.3",
     "@mantine/notifications": "9.9.3",
