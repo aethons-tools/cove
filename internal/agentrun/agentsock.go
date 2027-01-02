@@ -219,10 +219,30 @@ func (w *Workload) takeSent() bool {
 	return message
 }
 
-// serveAgentSocket listens on path (a stale socket file is replaced), mode
-// 0600, and serves h until stop. An error leaves the session without
-// turn_end and keep (logged by the caller); the turn end still works.
+// ErrAgentSocketLive is serveAgentSocket refusing a path another agent is
+// serving: replacing it would take the live session's turn_end and keep away
+// (COV-530).
+var ErrAgentSocketLive = errors.New("another agent is serving the agent socket")
+
+// AgentSocketLive reports whether an agent answers on the socket at path: a
+// dial succeeds. A missing or stale socket file is not live.
+func AgentSocketLive(path string) bool {
+	conn, err := net.DialTimeout("unix", path, time.Second)
+	if err != nil {
+		return false
+	}
+	conn.Close()
+	return true
+}
+
+// serveAgentSocket listens on path (a stale socket file is replaced; a live
+// one is refused with ErrAgentSocketLive), mode 0600, and serves h until
+// stop. An error leaves the session without turn_end and keep (logged by the
+// caller); the turn end still works.
 func serveAgentSocket(path string, h http.Handler, log *slog.Logger) (stop func(), err error) {
+	if AgentSocketLive(path) {
+		return nil, fmt.Errorf("%w at %s", ErrAgentSocketLive, path)
+	}
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
