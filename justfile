@@ -212,15 +212,22 @@ jam-image *ARGS:
     scripts/build.sh linux/$(go env GOARCH)
     scripts/jam-image.sh {{ARGS}}
 
-# real-ssh integration tests of the ssh argv builders (needs ssh/sshd/ssh-keygen)
+# The ssh argv builders against a real sshd (needs ssh/sshd/ssh-keygen) and the
+# studio agent's attach client over a real TCP socket.
+# dockerless integration tests (sshargs, studioagent)
 integration:
-    go test -tags integration ./internal/sshargs/ -v
+    go test -tags integration ./internal/sshargs/ ./internal/studioagent/ -v
+
+# The base-image provenance gate against real image builds (pulls alpine).
+# integration tests that need a docker daemon (baseimage)
+integration-docker:
+    go test -tags integration ./internal/baseimage/ -v
 
 # jam integration: real-TLS broker round-trip, real-sshd studio SSH end to end
 # (skips without sshd), kit git sources end to end (skips without git), + the
-# jam packages' tagged tests
+# jam packages' tagged tests (the Postgres stores skip without JAM_TEST_POSTGRES_DSN)
 integration-jam:
-    go test -tags integration ./cmd/jam/... ./internal/jam/... ./internal/allocator/...
+    go test -tags integration ./cmd/jam/... ./internal/jam/... ./internal/allocator/... ./internal/intercom/...
 
 # Discord live check: a real Discord REST round-trip through internal/discord
 # (DISCORD_IT_TOKEN + DISCORD_IT_CHANNEL); skips if they are unset.
