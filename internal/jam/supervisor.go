@@ -2150,6 +2150,20 @@ func (s *Supervisor) Idle(ctx context.Context, actorID string) error {
 // (the wake comes on a later tick, so the agent never runs a turn under the
 // stale policy); a failed apply tears the cove down at once and errors.
 func (s *Supervisor) Resume(ctx context.Context, actorID string) error {
+	return s.resume(ctx, actorID, true)
+}
+
+// ResumeForCollab is Resume for a collaboration wake (SSH, preview, cert):
+// it leaves WaitingSince alone, so opening the studio does not restart its
+// wait timers, and records CollabResumedAt, from which wake-on gives the
+// studio its warm window before pausing it again.
+func (s *Supervisor) ResumeForCollab(ctx context.Context, actorID string) error {
+	return s.resume(ctx, actorID, false)
+}
+
+// resume is Resume, resetting WaitingSince to now when resetWait and
+// recording CollabResumedAt otherwise.
+func (s *Supervisor) resume(ctx context.Context, actorID string, resetWait bool) error {
 	inst, ok := s.store.GetInstance(actorID)
 	if !ok || inst.Phase == PhaseGone {
 		return fmt.Errorf("resume: no live instance for %q", actorID)
@@ -2178,7 +2192,11 @@ func (s *Supervisor) Resume(ctx context.Context, actorID string) error {
 	if _, ok := s.patchInstance(actorID, func(i *Instance) {
 		i.Egress, i.EgressFailures = inst.Egress, inst.EgressFailures
 		i.Phase = PhaseLive
-		i.WaitingSince = now
+		if resetWait {
+			i.WaitingSince = now
+		} else {
+			i.CollabResumedAt = now
+		}
 	}); !ok {
 		return fmt.Errorf("resume: record %q failed", actorID)
 	}

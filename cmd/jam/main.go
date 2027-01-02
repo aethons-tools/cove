@@ -2932,8 +2932,9 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		collabDeps := func(principal func(*http.Request) (collab.Principal, string, error)) collabhttp.Deps {
 			return collabhttp.Deps{
 				Store: st, CA: sshCA, Tunnels: tunnels, Log: log, Now: time.Now, Principal: principal, Live: liveConns,
-				// A request on an idled studio resumes it and waits for its stream.
-				Resume: sup.Resume, Connected: rsrv.Connected,
+				// A request on an idled studio resumes it (keeping its wait timers)
+				// and waits for its stream.
+				Resume: sup.ResumeForCollab, Connected: rsrv.Connected,
 				// Previews: what each session exposes, and its URLs (nil = off).
 				Exposures: sup.Exposures, PreviewURL: previewURL,
 				Notify: func(inst jam.Instance, body string) {
