@@ -6,7 +6,6 @@ import (
 	"slices"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/runner"
@@ -18,7 +17,7 @@ func managerLauncher(ops Backend, manager string) *Launcher {
 		JamHost: "jam.example.com", RuntimeAddr: "jam.example.com:443",
 		IdentityFile: "k", KnownHostsDir: "/kh",
 		Inventory: readyInv(),
-		sleep:     func(time.Duration) {},
+		clock:     &fakeClock{},
 	})
 }
 

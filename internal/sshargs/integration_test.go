@@ -131,6 +131,13 @@ func TestRealSSHBaseConnects(t *testing.T) {
 	}
 }
 
+func TestRealSSHProbeConnects(t *testing.T) {
+	tgt := startSSHD(t)
+	if err := exec.Command("ssh", append(Probe(tgt, 10*time.Second), "true")...).Run(); err != nil {
+		t.Fatalf("ssh connect via Probe failed: %v", err)
+	}
+}
+
 func TestRealSSHTOFUWritesKnownHosts(t *testing.T) {
 	tgt := startSSHD(t)
 	if err := exec.Command("ssh", append(Base(tgt), "true")...).Run(); err != nil {
