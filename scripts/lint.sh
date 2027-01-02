@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# lint.sh — go vet + gofmt check + shell/Dockerfile lint.
+# lint.sh — go vet + gofmt check + shell/Dockerfile lint + egress config check.
 #
 # Extracted from the justfile so CI runs exactly these checks without needing
 # `just` installed (see the justfile header); `just lint` delegates here. Keep
 # the logic in this script, not in the recipe or the workflow, so the local loop
 # and CI can never drift apart.
 #
-# The optional linters (shellcheck, hadolint) are not required: a fresh clone
+# The optional linters (shellcheck, hadolint, nft, squid) are not required: a fresh clone
 # can lint without the full tool setup (scripts/setup-test-tools.sh installs
 # them), so a missing one is skipped with a note. That default is a kindness
 # locally and a trap in CI — a gate whose linters are all absent passes without
@@ -73,4 +73,40 @@ fi
 
 if have hadolint; then
   hadolint images/jam-studio-base/Dockerfile images/jam-studio/Dockerfile internal/assemble/hardening/Dockerfile images/jam/Dockerfile images/jam-hub/Dockerfile
+fi
+
+# The sealed egress configs. A semantic error in either fails open silently: the
+# image builds, and the typo surfaces only at the first container boot. Check
+# both here instead (the configs under image-files are what the image ships).
+hardening=internal/assemble/hardening/image-files/etc
+
+# nft -c still hands the ruleset to the kernel for a dry run, which needs
+# CAP_NET_ADMIN. Run it as root, through passwordless sudo (CI), or inside an
+# unprivileged user+network namespace; with none of those available it can't
+# run at all, which counts as a missing tool.
+if have nft; then
+  nft_conf="$hardening/nftables.conf"
+  if [ "$(id -u)" = "0" ]; then
+    nft -c -f "$nft_conf"
+  elif sudo -n true 2>/dev/null; then
+    sudo -n nft -c -f "$nft_conf"
+  elif unshare -rn true 2>/dev/null; then
+    unshare -rn nft -c -f "$nft_conf"
+  elif [ "$STRICT" = "1" ]; then
+    echo "lint: nft -c needs CAP_NET_ADMIN (root, passwordless sudo or unshare), and STRICT=1 requires it" >&2
+    exit 1
+  else
+    echo "lint: nft -c needs CAP_NET_ADMIN (root, passwordless sudo or unshare) (skipping)"
+  fi
+fi
+
+# squid only warns about an ACL file it can't open (the build-generated
+# allow-lists don't exist outside the image), so parsing needs no setup. It
+# logs every line it processes; show that only when the parse fails.
+if have squid; then
+  if ! squid_out="$(squid -k parse -f "$hardening/squid/squid.conf" 2>&1)"; then
+    echo "$squid_out" >&2
+    echo "lint: squid -k parse failed for $hardening/squid/squid.conf" >&2
+    exit 1
+  fi
 fi
