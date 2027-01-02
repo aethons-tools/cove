@@ -2,7 +2,7 @@ import type { ComponentType, ReactNode } from "react";
 import type { DockviewApi } from "dockview-react";
 import { booksPath, conversationPath, sessionPath, statusPath, workPath } from "../paths";
 import { ConversationPart, SessionStatusPart } from "../rail/parts";
-import { ActivityPart, ArtifactsPart, PreviewsPart, ThinkingPart } from "../session/parts";
+import { ActivityPart, ArtifactsPart, PreviewsPart, ThinkingPart, TimelinePart } from "../session/parts";
 import { BooksPart, ItemPart, LogPart, WorkDetailsPart, WorkSpecPart } from "../work/parts";
 import { WorkEditProvider } from "../work/edit";
 import { itemFloat } from "../work/float";
@@ -24,7 +24,7 @@ export const isTabKind = (v: unknown): v is TabKind => typeof v === "string" && 
 
 export const PARTS = [
   "map", "status-lists", "agent-chats",
-  "conversation", "session-status", "activity", "thinking", "previews", "artifacts",
+  "conversation", "session-status", "activity", "thinking", "timeline", "previews", "artifacts",
   "toc", "page", "details",
   "item", "log", "books", "spec",
 ] as const;
@@ -51,6 +51,7 @@ export const PART_DEFS: Record<Part, { title: string; component: ComponentType<P
   "session-status": { title: "Session status", component: SessionStatusPart },
   activity: { title: "Activity", component: ActivityPart },
   thinking: { title: "Thinking", component: ThinkingPart },
+  timeline: { title: "Timeline", component: TimelinePart },
   previews: { title: "Previews", component: PreviewsPart },
   artifacts: { title: "Artifacts", component: ArtifactsPart },
   toc: { title: "Contents", component: TocPart },
@@ -96,13 +97,17 @@ export interface KindDef {
 }
 
 // A session's parts beside its conversation or activity: the session pane's
-// three in one group on its right, and session-status under it.
+// four in one group on its right, and session-status under it. Timeline
+// came later (SESSION_LATER).
 const SESSION_PARTS: Place[] = [
   { part: "thinking", direction: "right", size: 360 },
+  { part: "timeline", of: "thinking", or: "previews", direction: "within" },
   { part: "previews", of: "thinking", direction: "within" },
   { part: "artifacts", of: "thinking", direction: "within" },
   { part: "session-status", direction: "below", size: 200 },
 ];
+
+const SESSION_LATER: Part[] = ["timeline"];
 
 const partsOf = (places: Place[]) => places.map((p) => p.part);
 
@@ -133,6 +138,7 @@ export const KIND_DEFS: Record<TabKind, KindDef> = {
     useName: useConversationName,
     route: (p) => conversationPath(p),
     arrangement: [{ part: "conversation" }, ...SESSION_PARTS],
+    later: SESSION_LATER,
     peek: () => ["conversation"],
   },
   session: {
@@ -141,6 +147,7 @@ export const KIND_DEFS: Record<TabKind, KindDef> = {
     useName: useSessionName,
     route: (p) => sessionPath(p),
     arrangement: [{ part: "activity" }, ...SESSION_PARTS],
+    later: SESSION_LATER,
     peek: () => ["activity", ...partsOf(SESSION_PARTS)],
   },
   book: {

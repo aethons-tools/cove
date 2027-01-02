@@ -17,11 +17,13 @@ import { isTab, PANE_TABS, type PaneTab } from "./layout";
 // come from dock/: kinds.tsx imports the parts, so a value import would be a
 // cycle.
 
-export type SessionPart = "session-status" | "thinking" | "previews" | "artifacts";
-export const SESSION_PARTS: readonly SessionPart[] = ["session-status", "thinking", "previews", "artifacts"];
-// The session pane's three, which open again in one group.
-const PANE_PARTS: readonly string[] = ["thinking", "previews", "artifacts"];
-const TITLE: Record<SessionPart, string> = { "session-status": "Session status", thinking: "Thinking", previews: "Previews", artifacts: "Artifacts" };
+export type SessionPart = "session-status" | "thinking" | "timeline" | "previews" | "artifacts";
+export const SESSION_PARTS: readonly SessionPart[] = ["session-status", "thinking", "timeline", "previews", "artifacts"];
+// The session pane's four, which open again in one group.
+const PANE_PARTS: readonly string[] = ["thinking", "timeline", "previews", "artifacts"];
+const TITLE: Record<SessionPart, string> = {
+  "session-status": "Session status", thinking: "Thinking", timeline: "Timeline", previews: "Previews", artifacts: "Artifacts",
+};
 
 // partOf is the part of a session pane tab (the header's buttons, ?tab=):
 // status is session-status. tabOf is its inverse.
@@ -68,7 +70,7 @@ export function useConversationSession(channel: string): ConversationSession {
 }
 
 // bringForward brings part forward in the inner dock, or opens it again when
-// the person closed it: one of the pane's three with another of them open
+// the person closed it: one of the pane's four with another of them open
 // goes in its group; else beside main, the tab's main part (session-status
 // below it, the others on its right).
 export function bringForward(dock: DockviewApi, part: SessionPart, main: Part): void {

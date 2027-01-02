@@ -14,6 +14,7 @@ import { agents as projectAgents, role } from "../admin/roles/fixtures";
 import { emptyContext } from "../admin/projects/fixtures";
 import type { AppTokensResponse, AskCard, Bootstrap, ChannelRow, LookupResponse, RailResponse, Conversation, MessageRow, ScopeRequest, ScopeResponse, SessionActivity, SessionHead, SessionPane, ThinkingEvent, WorkTree, WorkTreeRow, WorkUnit } from "../api/types";
 import type { EventStream } from "../../build/mockApi";
+import type { TimelineSpan, TimelineView } from "../session/timeline/model";
 import { card } from "../test/card";
 import { draftPage, draftView, kit, kitView } from "../admin/kits/fixtures";
 import type { KitsResponse } from "../admin/api/types";
@@ -446,6 +447,54 @@ const helperEvents: ThinkingEvent[] = [
   ev(209, "10:12:23", { kind: "tool_result", tool: "Edit", toolUseId: "t3", text: "ok", detail: "The file notes/1.14.md has been updated." }),
   ev(210, "10:12:25", { kind: "tool_call", tool: "Bash", toolUseId: "t4", text: "npm run build --prefix notes", detail: "npm run build --prefix notes" }),
 ];
+// helper's timeline (the Timeline tab): the hour to 10:13, three turns with
+// their tool calls, a background build, a subagent, and the marks.
+const tlAt = (hms: string) => `2026-11-10T${hms}Z`;
+const tlSpan = (lane: string, start: string, end: string | null, over: Partial<TimelineSpan> = {}): TimelineSpan =>
+  ({ lane, start: tlAt(start), end: end && tlAt(end), stream, seq: 0, ...over });
+const helperTimeline: TimelineView = {
+  since: tlAt("09:13:00"), until: tlAt("10:13:00"), truncated: false,
+  lanes: [
+    { id: "status", kind: "status", label: "Status", parent: "" },
+    { id: "model", kind: "model", label: "Model", parent: "" },
+    { id: "tool:Bash", kind: "tool", label: "Bash", parent: "" },
+    { id: "tool:Read", kind: "tool", label: "Read", parent: "" },
+    { id: "tool:Edit", kind: "tool", label: "Edit", parent: "" },
+    { id: "bg:b1", kind: "background", label: "npm run watch --prefix notes", parent: "" },
+    { id: "agent:a1", kind: "subagent", label: "Check the changelog for breaking changes", parent: "" },
+    { id: "agent:a1/model", kind: "model", label: "Model", parent: "agent:a1" },
+    { id: "agent:a1/tool:Grep", kind: "tool", label: "Grep", parent: "agent:a1" },
+  ],
+  spans: [
+    tlSpan("status", "09:13:00", "09:21:40", { state: "idle" }),
+    tlSpan("status", "09:21:40", "09:22:05", { state: "starting" }),
+    tlSpan("status", "09:22:05", "09:34:10", { state: "working" }),
+    tlSpan("status", "09:34:10", "09:41:00", { state: "idle-subagent" }),
+    tlSpan("status", "09:41:00", "09:52:30", { state: "idle" }),
+    tlSpan("status", "09:52:30", "09:53:50", { state: "compacting" }),
+    tlSpan("status", "09:53:50", "10:12:04", { state: "idle" }),
+    tlSpan("status", "10:12:04", null, { state: "working" }),
+    tlSpan("model", "09:22:05", "09:23:30"), tlSpan("model", "09:25:00", "09:27:10"), tlSpan("model", "09:30:00", "09:33:40"),
+    tlSpan("model", "10:12:04", "10:12:09"), tlSpan("model", "10:12:11", "10:12:14"), tlSpan("model", "10:12:23", "10:12:25"),
+    tlSpan("tool:Bash", "09:23:30", "09:25:00", { label: "git log --oneline v1.13..main" }),
+    tlSpan("tool:Bash", "09:27:10", "09:27:40", { label: "npm test --prefix notes", error: true }),
+    tlSpan("tool:Bash", "10:12:09", "10:12:11", { label: "gh pr view 61 --json body -q .body" }),
+    tlSpan("tool:Bash", "10:12:25", null, { label: "npm run build --prefix notes" }),
+    tlSpan("tool:Read", "09:27:40", "09:30:00", { label: "CHANGELOG.md" }),
+    tlSpan("tool:Read", "10:12:14", "10:12:14", { label: "docs/upgrade.md" }),
+    tlSpan("tool:Edit", "09:33:40", "09:34:10", { label: "notes/1.14.md" }),
+    tlSpan("tool:Edit", "10:12:22", "10:12:23", { label: "notes/1.14.md" }),
+    tlSpan("bg:b1", "09:24:00", "09:58:00"),
+    tlSpan("agent:a1", "09:30:10", "09:41:00", { label: "Check the changelog for breaking changes" }),
+    tlSpan("agent:a1/model", "09:30:10", "09:33:00"), tlSpan("agent:a1/model", "09:35:00", "09:40:30"),
+    tlSpan("agent:a1/tool:Grep", "09:33:00", "09:35:00", { label: "BREAKING in CHANGELOG.md" }),
+  ],
+  marks: [
+    { at: tlAt("09:21:40"), kind: "wake", label: "squawk" },
+    { at: tlAt("09:52:30"), kind: "command", label: "Compact — pressed by alice" },
+    { at: tlAt("10:12:04"), kind: "wake", label: "squawk, alarm" },
+  ],
+};
 // helper's activity: alice's messages and its answers, in her dm with it
 // and in the ops room, with each turn's thinking folded between.
 const inHome = { id: "chn_helper", kind: "dm", label: "helper" };
@@ -789,6 +838,7 @@ export const mocks: Record<string, unknown> = {
   "GET /app/user/api/sessions/ses_helper/pane/thinking": helperPane("thinking", {
     streams: [{ id: stream, firstAt: "2026-11-10T09:00:00Z", events: 210 }, { id: "9e03d6b1c4a27f50", firstAt: "2026-11-09T15:40:00Z", events: 96 }] }),
   "GET /app/user/session/ses_helper/thinking/events": helperThinking,
+  "GET /app/user/api/sessions/ses_helper/timeline": helperTimeline,
   "GET /app/user/api/sessions/ses_helper/pane/previews": helperPane("previews", { previews: [
     { name: "notes", url: "https://notes--helper.jam-previews.example/", port: 4000, frame: true },
     { name: "api", url: "https://api--helper.jam-previews.example/", port: 8080, frame: true },

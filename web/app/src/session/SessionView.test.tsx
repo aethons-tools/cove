@@ -69,7 +69,7 @@ describe("the session header", () => {
     expect(within(hd).getByText("ctx 84k / 200k · 42%")).toHaveAttribute("title", "context: 84,300 of 200,000 tokens (claude-x)");
     expect(within(hd).getByRole("link", { name: "intercom-spider" })).toHaveAttribute("href", "/app/user/s/ses_1");
     // Studio only with the Studio tab; the rest always.
-    expect(within(hd).getAllByRole("tab").map((b) => b.textContent)).toEqual(["Thinking", "Previews", "Artifacts", "Status"]);
+    expect(within(hd).getAllByRole("tab").map((b) => b.textContent)).toEqual(["Thinking", "Timeline", "Previews", "Artifacts", "Status"]);
   });
 
   it("runs Interrupt at once and confirms the ⋯ menu's ending actions", async () => {
@@ -271,6 +271,20 @@ describe("the session pane", () => {
     const aside = await screen.findByRole("complementary", { name: "Session pane" });
     expect(await within(aside).findByText("Nothing shared here yet.")).toBeInTheDocument();
     expect(saved("ses_1")).toEqual({ tab: "artifacts", place: "below" });
+  });
+
+  it("?tab=timeline opens the Timeline tab, which reads the session's timeline", async () => {
+    serve(head());
+    const asked: string[] = [];
+    server.use(http.get("/app/user/api/sessions/:id/timeline", ({ params }) => {
+      asked.push(params.id as string);
+      return new HttpResponse(null, { status: 204 });
+    }));
+    renderApp(boot, "/app/user/c/chn_s?tab=timeline");
+    const aside = await screen.findByRole("complementary", { name: "Session pane" });
+    expect(await within(aside).findByText(/No events in the last 1 h/)).toBeInTheDocument();
+    expect(asked).toContain("ses_1");
+    expect(screen.getByRole("tab", { name: "Timeline" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("has no Studio tab, and opens a remembered Studio layout closed", async () => {
