@@ -590,13 +590,19 @@ func (e *Engine) tick(ctx context.Context) {
 	defer e.pruneHolds(waiting)
 	insts := e.reg.ListInstances()
 	e.checkNotWaking(insts)
-	defer e.notifyEnded(ctx)
+	// A session raised again under an ended one's id: the old one is gone.
+	e.notifyEnded(ctx, insts)
+	defer func() {
+		if len(e.ended) > 0 {
+			e.notifyEnded(ctx, e.reg.ListInstances()) // a teardown that landed this tick
+		}
+	}()
 	for _, inst := range insts {
 		if e.turnEnd && inst.EndRequested != nil {
 			// Asked to end: never woken again; torn down once its turn is
-			// over, and only once: the supervisor's reconcile loop alone
-			// retries a teardown.
-			if _, begun := e.ended[inst.ActorID]; begun || ending(inst) {
+			// over, and only once: once its teardown is under way, the
+			// supervisor's reconcile loop alone retries it.
+			if ending(inst) {
 				e.markEnded(inst)
 			} else if inst.Activity == jam.ActivityWaiting {
 				e.endSession(ctx, inst)
@@ -982,9 +988,10 @@ func (e *Engine) cacheOf(inst jam.Instance) jam.CachePolicy {
 }
 
 // endSession tears down a Waiting session that asked to end. It is not
-// tried again: a failed teardown leaves the session terminating, for the
-// supervisor's reconcile loop to retry. notifyEnded tells its owner once the
-// teardown lands.
+// tried again once the session is terminating: a failed teardown leaves it
+// so, for the supervisor's reconcile loop to retry (one that fails before
+// that, still live, is tried again next tick). notifyEnded tells its owner
+// once the teardown lands.
 func (e *Engine) endSession(ctx context.Context, inst jam.Instance) {
 	e.log.Info("wakeon: session ended itself", "actor", inst.ActorID, "reason", inst.EndRequested.Reason)
 	e.markEnded(inst)
@@ -1002,19 +1009,19 @@ func (e *Engine) markEnded(inst jam.Instance) {
 	e.ended[inst.ActorID] = inst
 }
 
-// notifyEnded tells the owner of each session in ended that has left the
-// registry — its teardown finished, this tick or since the last — that it
-// ended itself (best-effort, once).
-func (e *Engine) notifyEnded(ctx context.Context) {
+// notifyEnded tells the owner of each session in ended that is no longer in
+// live — its teardown finished, or a new session was raised under its id —
+// that it ended itself (best-effort, once).
+func (e *Engine) notifyEnded(ctx context.Context, live []jam.Instance) {
 	if len(e.ended) == 0 {
 		return
 	}
-	live := map[string]bool{}
-	for _, inst := range e.reg.ListInstances() {
-		live[inst.ActorID] = true
+	raised := make(map[string]time.Time, len(live))
+	for _, inst := range live {
+		raised[inst.ActorID] = inst.RaisedAt
 	}
 	for id, inst := range e.ended {
-		if live[id] {
+		if at, ok := raised[id]; ok && at.Equal(inst.RaisedAt) {
 			continue
 		}
 		delete(e.ended, id)

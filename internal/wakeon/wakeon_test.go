@@ -1331,6 +1331,49 @@ func TestTick_EndRequestedTornDownOnceNotifiedWhenGone(t *testing.T) {
 	}
 }
 
+func TestTick_EndRequestedRaisedAgainUnderSameID(t *testing.T) {
+	// A standing session is raised again under its id: one whose teardown
+	// wake-on began, then the supervisor finished, comes back before the next
+	// tick. The old one is announced, and the new one's own end is torn down.
+	e, _, reap, _, ender := turnEndEngine([]jam.Instance{{ActorID: "a1", Phase: jam.PhaseLive, Activity: jam.ActivityWaiting,
+		Owner: "alice", RaisedAt: time.Unix(1000, 0), WaitingSince: time.Unix(9990, 0),
+		EndRequested: &jam.EndRequest{Reason: "first"}}}, nil, nil)
+	reap.fail = errors.New("manager unreachable")
+	e.tick(context.Background())
+	reap.fail = nil
+	reap.reg.insts = []jam.Instance{{ActorID: "a1", Phase: jam.PhaseLive, Activity: jam.ActivityRunning,
+		Owner: "alice", RaisedAt: time.Unix(2000, 0)}}
+	e.tick(context.Background())
+	if len(reap.down) != 1 || len(ender.ended) != 1 || ender.ended[0] != "a1:first" {
+		t.Fatalf("raised again: teardowns=%v ended=%v; want the old one announced, no teardown", reap.down, ender.ended)
+	}
+	reap.reg.insts[0].Activity, reap.reg.insts[0].WaitingSince = jam.ActivityWaiting, time.Unix(9995, 0)
+	reap.reg.insts[0].EndRequested = &jam.EndRequest{Reason: "second"}
+	e.tick(context.Background())
+	e.tick(context.Background())
+	if len(reap.down) != 2 || len(ender.ended) != 2 || ender.ended[1] != "a1:second" {
+		t.Fatalf("new one ends: teardowns=%v ended=%v; want one more teardown and its notice", reap.down, ender.ended)
+	}
+}
+
+func TestTick_EndRequestedRaisedAgainAlreadyEnding(t *testing.T) {
+	// The new session under the id has asked to end by the first tick that
+	// sees it: both the old one's notice and the new one's teardown happen.
+	e, _, reap, _, ender := turnEndEngine([]jam.Instance{{ActorID: "a1", Phase: jam.PhaseLive, Activity: jam.ActivityWaiting,
+		Owner: "alice", RaisedAt: time.Unix(1000, 0), WaitingSince: time.Unix(9990, 0),
+		EndRequested: &jam.EndRequest{Reason: "first"}}}, nil, nil)
+	reap.fail = errors.New("manager unreachable")
+	e.tick(context.Background())
+	reap.fail = nil
+	reap.reg.insts = []jam.Instance{{ActorID: "a1", Phase: jam.PhaseLive, Activity: jam.ActivityWaiting,
+		Owner: "alice", RaisedAt: time.Unix(2000, 0), WaitingSince: time.Unix(9995, 0),
+		EndRequested: &jam.EndRequest{Reason: "second"}}}
+	e.tick(context.Background())
+	if len(reap.down) != 2 || len(ender.ended) != 2 || ender.ended[0] != "a1:first" || ender.ended[1] != "a1:second" {
+		t.Fatalf("teardowns=%v ended=%v; want both notices and one more teardown", reap.down, ender.ended)
+	}
+}
+
 func TestTick_EndRequestedTerminatingLeftToSupervisor(t *testing.T) {
 	// A session found already terminating (its teardown begun before a Jam
 	// restart, or by the supervisor) is not torn down here, and is announced
@@ -1818,8 +1861,9 @@ func (f *flakyReaper) Teardown(context.Context, string) error {
 	return errors.New("launcher down")
 }
 
-// A teardown that fails is not retried here (the supervisor's reconcile loop
-// retries it), and "blocked" is not re-posted every tick.
+// A teardown that fails before the session is terminating (still live: no one
+// else retries it) is tried again next tick, but must not re-post "blocked"
+// every tick: the block is recorded as the session's report, so it happens once.
 func TestTick_BlockOnceAcrossFailedTeardowns(t *testing.T) {
 	reg := &fakeReg{insts: []jam.Instance{{ActorID: "a1", Unit: "AET-1", Phase: jam.PhaseLive, Activity: jam.ActivityWaiting,
 		WaitingSince: time.Unix(9990, 0), EndRequested: &jam.EndRequest{Reason: "done"}}}}
@@ -1831,8 +1875,8 @@ func TestTick_BlockOnceAcrossFailedTeardowns(t *testing.T) {
 	e.now = func() time.Time { return time.Unix(10000, 0) }
 	e.tick(context.Background())
 	e.tick(context.Background())
-	if reap.tries != 1 || tk.calls != 1 {
-		t.Fatalf("teardown tries=%d block calls=%d; want 1 try, 1 block", reap.tries, tk.calls)
+	if reap.tries != 2 || tk.calls != 1 {
+		t.Fatalf("teardown tries=%d block calls=%d; want 2 tries, 1 block", reap.tries, tk.calls)
 	}
 }
 
