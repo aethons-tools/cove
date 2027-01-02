@@ -298,9 +298,14 @@ func (s *Supervisor) RestartMove(inst Instance) string {
 // recovered at once — its studio torn down and re-raised on the next
 // reconcile pass, resuming its conversation. One recovery would move off its
 // manager (RestartMove) moves, with empty state, even one an upgrade's restart
-// held on its manager.
+// held on its manager. A Restart that lands drops the session's pending
+// upgrade: the new studio runs the current image anyway.
 func (s *Supervisor) Restart(ctx context.Context, actorID string) error {
-	return s.restart(ctx, actorID, false)
+	if err := s.restart(ctx, actorID, false); err != nil {
+		return err
+	}
+	s.DropUpgrade(actorID)
+	return nil
 }
 
 // restartInPlace is the upgrade pass's Restart: it checks the session's
