@@ -140,9 +140,19 @@ func (r *Remote) Teardown(ctx context.Context, inst jam.Instance) error {
 
 // ForceStop asks the manager to kill and remove inst's container at once,
 // keeping its volumes (jam.ForceStopper). A manager too old to know the op
-// answers an error: the teardown stays stuck, and attention says why.
+// answers "unknown op force-stop", which reads as jam.ErrForceStopUnsupported:
+// the supervisor then falls back to a plain teardown.
 func (r *Remote) ForceStop(ctx context.Context, inst jam.Instance) error {
-	return r.do(ctx, wire.OpForceStop, wire.InstanceRequest{Instance: inst}, nil)
+	return r.forceStopErr(r.do(ctx, wire.OpForceStop, wire.InstanceRequest{Instance: inst}, nil))
+}
+
+// forceStopErr reads an older manager's "unknown op force-stop" reply as
+// jam.ErrForceStopUnsupported; a newer manager sends that sentinel's code.
+func (r *Remote) forceStopErr(err error) error {
+	if we, ok := errors.AsType[*wire.Error](err); ok && we.Code == "" && we.Message == "unknown op "+wire.OpForceStop {
+		return fmt.Errorf("manager %s: %w", r.name, jam.ErrForceStopUnsupported)
+	}
+	return err
 }
 
 func (r *Remote) Pause(ctx context.Context, inst jam.Instance) error {

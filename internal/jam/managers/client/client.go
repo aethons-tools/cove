@@ -368,7 +368,7 @@ func (c *conn) serve(ctx context.Context, id uint64, op string, data []byte) {
 	case wire.OpForceStop:
 		fs, ok := l.(jam.ForceStopper)
 		if !ok {
-			c.reply(id, nil, unsupported(op))
+			c.reply(id, nil, jam.ErrForceStopUnsupported)
 			return
 		}
 		var r wire.InstanceRequest

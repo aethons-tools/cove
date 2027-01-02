@@ -3,6 +3,7 @@ package jam
 import (
 	"cmp"
 	"context"
+	"errors"
 	"sync"
 	"time"
 )
@@ -37,20 +38,37 @@ func TeardownStuck(inst Instance, now time.Time) bool {
 	return inst.Phase == PhaseTerminating && !inst.TeardownSince.IsZero() && now.Sub(inst.TeardownSince) > TeardownStuckAfter
 }
 
+// ErrForceStopUnsupported is a force-stop the studio's manager can't do (a
+// manager built before the op): the supervisor falls back to a plain teardown.
+var ErrForceStopUnsupported = errors.New("manager does not support force-stop")
+
 // stopStudio removes inst's studio for a teardown, waiting at most
 // TeardownAttemptTimeout for its manager: a force-stop once the teardown is
 // stuck past TeardownStuckAfter (and the launcher can), a plain launcher
-// teardown before then.
+// teardown before then. A plain attempt's wait also ends when the teardown
+// turns stuck, so the force-stop isn't held back by an attempt in flight.
 func (s *Supervisor) stopStudio(ctx context.Context, inst Instance) error {
-	ctx, cancel := context.WithTimeout(ctx, cmp.Or(s.tearWait, TeardownAttemptTimeout))
-	defer cancel()
-	begun := !inst.TeardownSince.IsZero()
-	if fs, ok := s.launcher.(ForceStopper); ok && begun && s.now().Sub(inst.TeardownSince) >= TeardownStuckAfter {
-		s.warn("teardown stuck: force-stopping the studio", "id", inst.ActorID, "manager", inst.Manager,
-			"since", inst.TeardownSince.UTC().Format(time.RFC3339), "last_err", inst.TeardownError)
-		return fs.ForceStop(ctx, inst)
+	wait := cmp.Or(s.tearWait, TeardownAttemptTimeout)
+	fs, canForce := s.launcher.(ForceStopper)
+	if !inst.TeardownSince.IsZero() && canForce {
+		left := TeardownStuckAfter - s.now().Sub(inst.TeardownSince)
+		if left <= 0 {
+			s.warn("teardown stuck: force-stopping the studio", "id", inst.ActorID, "manager", inst.Manager,
+				"since", inst.TeardownSince.UTC().Format(time.RFC3339), "last_err", inst.TeardownError)
+			fctx, cancel := context.WithTimeout(ctx, wait)
+			defer cancel()
+			err := fs.ForceStop(fctx, inst)
+			if !errors.Is(err, ErrForceStopUnsupported) {
+				return err
+			}
+			s.warn("teardown stuck: the manager can't force-stop; trying a plain teardown", "id", inst.ActorID, "manager", inst.Manager)
+		} else {
+			wait = min(wait, left)
+		}
 	}
-	return s.launcher.Teardown(ctx, inst)
+	tctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	return s.launcher.Teardown(tctx, inst)
 }
 
 // reconcileTeardowns runs a teardown attempt for each of ids beside the

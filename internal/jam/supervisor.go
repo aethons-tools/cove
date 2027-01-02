@@ -2400,8 +2400,8 @@ func (s *Supervisor) Reconcile(ctx context.Context) error {
 				}
 				// Renew our own lease. Only the lease holder re-applies egress, so
 				// two Jams never both exec in.
-				if cur, ok := s.patchInstance(inst.ActorID, func(c *Instance) { c.Lease.Expiry = now.Add(s.ttl) }); ok {
-					s.reconcileEgress(ctx, cur)
+				if cur, ok := s.patchInstance(inst.ActorID, func(c *Instance) { c.Lease.Expiry = now.Add(s.ttl) }); ok && s.reconcileEgress(ctx, cur) {
+					tear = append(tear, inst.ActorID)
 				}
 			}
 			continue // someone else's live lease: not ours to touch
@@ -2485,29 +2485,30 @@ func (s *Supervisor) roleEgress(inst Instance) (*EgressPolicy, bool) {
 // fingerprint; an unavailable manager is retried next pass without counting;
 // any other failure is counted and retried next pass, and the
 // egressMaxFailures-th consecutive one tears the cove down (fail closed — a
-// standing session is raised again under the new policy by its reconciler).
+// standing session is raised again under the new policy by its reconciler):
+// it reports tearDown, and the pass tears it down beside it.
 //
 // The exec can take a while, so the outcome is patched onto a fresh read of the
 // instance rather than written from inst, which would clobber a report or
 // heartbeat that landed meanwhile.
-func (s *Supervisor) reconcileEgress(ctx context.Context, inst Instance) {
+func (s *Supervisor) reconcileEgress(ctx context.Context, inst Instance) (tearDown bool) {
 	want, ok := s.roleEgress(inst)
 	if !ok {
-		return // role gone: leave egress as is (the kit default could be wider)
+		return false // role gone: leave egress as is (the kit default could be wider)
 	}
 	fp := EgressFingerprint(want)
 	if fp == inst.Egress {
 		if inst.EgressFailures != 0 { // the role changed back before a re-apply landed
 			s.patchEgress(inst.ActorID, func(cur *Instance) { cur.EgressFailures = 0 })
 		}
-		return
+		return false
 	}
 	err := s.launcher.ApplyEgress(ctx, inst, want)
 	if err == nil {
 		s.patchEgress(inst.ActorID, func(cur *Instance) { cur.Egress, cur.EgressFailures = fp, 0 })
 		s.logEgressApplied(inst, want)
 		s.recordEgress(inst, want)
-		return
+		return false
 	}
 	if errors.Is(err, ErrManagerUnavailable) {
 		// The manager is away, which says nothing about the policy: the stale
@@ -2515,7 +2516,7 @@ func (s *Supervisor) reconcileEgress(ctx context.Context, inst Instance) {
 		if s.log != nil {
 			s.log.Debug("egress re-apply deferred: manager unavailable", "id", inst.ActorID, "manager", inst.Manager)
 		}
-		return
+		return false
 	}
 	failures := 0
 	counted := s.patchEgress(inst.ActorID, func(cur *Instance) {
@@ -2523,16 +2524,14 @@ func (s *Supervisor) reconcileEgress(ctx context.Context, inst Instance) {
 		failures = cur.EgressFailures
 	})
 	if !counted {
-		return // torn down or paused meanwhile: the exec failing says nothing about the policy
+		return false // torn down or paused meanwhile: the exec failing says nothing about the policy
 	}
 	s.warn("egress re-apply failed", "id", inst.ActorID, "project", inst.Project, "role", inst.Role, "failures", failures, "err", err.Error())
 	if failures < egressMaxFailures {
-		return
+		return false
 	}
 	s.warn("torn down: egress re-apply failed", "id", inst.ActorID, "project", inst.Project, "role", inst.Role, "failures", failures)
-	if tdErr := s.Teardown(ctx, inst.ActorID); tdErr != nil {
-		s.warn("egress teardown failed", "id", inst.ActorID, "err", tdErr.Error())
-	}
+	return true
 }
 
 // patchInstance applies fn to a fresh read of the instance and writes it back,

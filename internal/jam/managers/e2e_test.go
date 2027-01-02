@@ -3,6 +3,7 @@ package managers
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 	"strings"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/managers/client"
+	"github.com/aethons-tools/cove/internal/jam/managers/wire"
 )
 
 // syncBuffer is a goroutine-safe log sink.
@@ -98,6 +100,51 @@ func TestE2EForceStopViaSupervisor(t *testing.T) {
 	}
 	if _, ok := e.store.GetInstance("w1"); ok {
 		t.Fatal("a force-stop must finish the teardown")
+	}
+}
+
+// noForceStop hides a launcher's ForceStop, as on a manager that can't.
+type noForceStop struct{ jam.Launcher }
+
+// A manager whose launcher can't force-stop answers with
+// jam.ErrForceStopUnsupported's code, and the supervisor falls back to a
+// plain teardown.
+func TestE2EForceStopUnsupportedFallsBack(t *testing.T) {
+	e := newE2E(t, nil)
+	l := &testLauncher{loc: "box-7"}
+	runClient(t, e.cc, client.Config{Name: "m1", Token: e.token, Capacity: 2, Launcher: noForceStop{l},
+		Inventory: func(context.Context) ([]jam.ManagedStudio, error) { return nil, nil }})
+	eventually(t, "m1 connected", func() bool { return e.available("m1") })
+
+	inst, _, _, err := e.sup.Raise(context.Background(), jam.RaiseSpec{ActorID: "w1", Role: "guest"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inst.Phase, inst.TeardownSince = jam.PhaseTerminating, e.clock.Add(-jam.TeardownStuckAfter)
+	if err := e.store.PutInstance(inst); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.sup.Teardown(context.Background(), "w1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := l.gotTorn(); len(got) != 1 || got[0] != "w1" {
+		t.Fatalf("torn = %v, want the fallback teardown of w1", got)
+	}
+	if _, ok := e.store.GetInstance("w1"); ok {
+		t.Fatal("the fallback teardown must finish the teardown")
+	}
+}
+
+// An older manager answers a force-stop with "unknown op force-stop" and no
+// code: that reads as jam.ErrForceStopUnsupported too.
+func TestRemoteForceStopUnknownOp(t *testing.T) {
+	r := &Remote{name: "m1"}
+	if err := r.forceStopErr(&wire.Error{Message: "unknown op force-stop"}); !errors.Is(err, jam.ErrForceStopUnsupported) {
+		t.Fatalf("unknown op: %v, want ErrForceStopUnsupported", err)
+	}
+	other := &wire.Error{Message: "docker rm: exit 1"}
+	if err := r.forceStopErr(other); errors.Is(err, jam.ErrForceStopUnsupported) || err != other {
+		t.Fatalf("other error: %v, want it as is", err)
 	}
 }
 

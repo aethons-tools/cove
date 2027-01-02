@@ -3,6 +3,7 @@ package jam
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
@@ -20,6 +21,7 @@ type tearLauncher struct {
 	hang      map[string]bool
 	release   chan struct{}
 	fail      error
+	forceErr  error
 	teardowns map[string]int
 	forced    []string
 }
@@ -48,13 +50,31 @@ func (f *tearLauncher) ForceStop(_ context.Context, inst Instance) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.forced = append(f.forced, inst.ActorID)
-	return nil
+	return f.forceErr
 }
 
 func (f *tearLauncher) calls(id string) (teardowns int, forced []string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.teardowns[id], append([]string(nil), f.forced...)
+}
+
+// releaseTeardowns lets f's hanging teardowns return and waits for the
+// attempts still in flight to finish, so none outlives the test.
+func releaseTeardowns(t *testing.T, sup *Supervisor, f *tearLauncher) {
+	t.Helper()
+	close(f.release)
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		sup.tearMu.Lock()
+		n := len(sup.tearing)
+		sup.tearMu.Unlock()
+		if n == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d teardown attempts still in flight", n)
+		}
+	}
 }
 
 // terminating raises id and marks it terminating, as a Done report does.
@@ -180,9 +200,9 @@ func TestReconcileNotHeldUpByHangingTeardown(t *testing.T) {
 		t.Fatal(err)
 	}
 	clk := time.Unix(1000, 0).UTC()
-	sup := NewSupervisor(store, f, "holder-A", 60*time.Second, 200*time.Millisecond,
+	sup := NewSupervisor(store, f, "holder-A", 60*time.Second, time.Second,
 		func() time.Time { return clk }, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	t.Cleanup(func() { close(f.release) })
+	t.Cleanup(func() { releaseTeardowns(t, sup, f) })
 
 	terminating(t, sup, store, "stuck")
 	terminating(t, sup, store, "done")
@@ -202,7 +222,7 @@ func TestReconcileNotHeldUpByHangingTeardown(t *testing.T) {
 		if err := sup.Reconcile(context.Background()); err != nil {
 			t.Fatal(err)
 		}
-		if d := time.Since(start); d > 2*time.Second {
+		if d := time.Since(start); d > 1500*time.Millisecond {
 			t.Fatalf("pass %d took %v: a hanging teardown held it up", pass, d)
 		}
 	}
@@ -217,5 +237,85 @@ func TestReconcileNotHeldUpByHangingTeardown(t *testing.T) {
 	}
 	if n, _ := f.calls("stuck"); n != 1 {
 		t.Fatalf("stuck teardown attempts = %d, want 1 in flight across both passes", n)
+	}
+}
+
+// A studio whose egress re-apply fails for the last time is torn down beside
+// the pass, not in it: a manager that never answers the teardown doesn't hold
+// up the pass.
+func TestReconcileEgressTeardownNotInline(t *testing.T) {
+	f := newTearLauncher()
+	f.hang["e1"] = true
+	f.egressErr = errors.New("exec failed")
+	sup, store, _ := supTestKit(t, f)
+	sup.reconcile = 200 * time.Millisecond // the pass waits at most 100ms for its teardowns
+	t.Cleanup(func() { releaseTeardowns(t, sup, f) })
+	if _, _, _, err := sup.Raise(context.Background(), RaiseSpec{ActorID: "e1", Role: "guest"}); err != nil {
+		t.Fatal(err)
+	}
+	setRoleEgress(t, store, "guest", &EgressPolicy{Domains: []string{"x.org"}})
+	inst, _ := store.GetInstance("e1")
+	inst.EgressFailures = egressMaxFailures - 1
+	if err := store.PutInstance(inst); err != nil {
+		t.Fatal(err)
+	}
+
+	start := time.Now()
+	if err := sup.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > 10*time.Second {
+		t.Fatalf("pass took %v: the egress teardown ran inline", d)
+	}
+	if n, _ := f.calls("e1"); n != 1 {
+		t.Fatalf("teardown attempts = %d, want 1", n)
+	}
+	if got, ok := store.GetInstance("e1"); !ok || got.Phase != PhaseTerminating {
+		t.Fatalf("e1 = %+v (ok %v), want terminating while its teardown hangs", got, ok)
+	}
+}
+
+// A manager that can't force-stop (built before the op) gets a plain
+// teardown instead, which can still finish the teardown.
+func TestForceStopUnsupportedFallsBackToTeardown(t *testing.T) {
+	f := newTearLauncher()
+	f.forceErr = fmt.Errorf("manager m1: %w", ErrForceStopUnsupported)
+	sup, store, clk := supTestKit(t, f)
+	terminating(t, sup, store, "w1")
+	inst, _ := store.GetInstance("w1")
+	inst.TeardownSince = clk.Add(-TeardownStuckAfter)
+	if err := store.PutInstance(inst); err != nil {
+		t.Fatal(err)
+	}
+	if err := sup.Teardown(context.Background(), "w1"); err != nil {
+		t.Fatal(err)
+	}
+	if n, forced := f.calls("w1"); len(forced) != 1 || n != 1 {
+		t.Fatalf("teardowns = %d, force-stops = %v; want a force-stop, then a plain teardown", n, forced)
+	}
+	if _, ok := store.GetInstance("w1"); ok {
+		t.Fatal("the fallback teardown must finish the teardown")
+	}
+}
+
+// A plain attempt's wait ends when the teardown turns stuck, so the
+// force-stop isn't held back by up to a whole attempt timeout.
+func TestTeardownAttemptEndsWhenStuck(t *testing.T) {
+	f := newTearLauncher()
+	f.hang["w1"] = true
+	sup, store, clk := supTestKit(t, f)
+	t.Cleanup(func() { close(f.release) })
+	terminating(t, sup, store, "w1")
+	inst, _ := store.GetInstance("w1")
+	inst.TeardownSince = clk.Add(-TeardownStuckAfter + 50*time.Millisecond)
+	if err := store.PutInstance(inst); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	if err := sup.Teardown(context.Background(), "w1"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Teardown = %v, want a deadline exceeded", err)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Fatalf("attempt waited %v, want about 50ms: until the teardown turned stuck", d)
 	}
 }

@@ -24,6 +24,7 @@ var sentinels = []struct {
 	{"kit-not-ready", jam.ErrKitNotReady},
 	{"image-not-present", jam.ErrImageNotPresent},
 	{"image-unreadable", jam.ErrImageUnreadable},
+	{"force-stop-unsupported", jam.ErrForceStopUnsupported},
 }
 
 // Is matches the sentinel the Error's code stands for.

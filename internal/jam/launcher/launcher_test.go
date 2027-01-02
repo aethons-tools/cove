@@ -903,7 +903,7 @@ func TestApplyEgressWithoutOpErrors(t *testing.T) {
 }
 
 // ForceStop removes the container at once: no unpause, no log capture, and
-// every volume kept, the docker cache too.
+// its state volumes kept; only the studio's docker cache goes.
 func TestForceStopRemovesContainerOnly(t *testing.T) {
 	ops := &fakeOps{}
 	r := &runner.Fake{}
@@ -920,8 +920,8 @@ func TestForceStopRemovesContainerOnly(t *testing.T) {
 	if ops.unpaused != "" || len(r.Calls) != 0 {
 		t.Fatalf("ForceStop unpaused %q, ran %v; want neither", ops.unpaused, r.Calls)
 	}
-	if len(ops.volsRemoved) != 0 {
-		t.Fatalf("ForceStop removed volumes %v, want none", ops.volsRemoved)
+	if !slices.Equal(ops.volsRemoved, []string{"jam-studio-s1-docker"}) {
+		t.Fatalf("ForceStop removed volumes %v, want only the -docker cache", ops.volsRemoved)
 	}
 }
 
