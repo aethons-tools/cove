@@ -356,12 +356,13 @@ func (c *Colima) GetStatus(name string) (backend.State, error) {
 	if err := c.preflight(); err != nil {
 		return backend.StateAbsent, err
 	}
-	// Only docker's "No such …" is absent: any other inspect failure (daemon
-	// busy, timeout) errors, so a caller never takes it for a missing studio.
+	// Only docker's "No such object/container" is absent: any other inspect
+	// failure (daemon busy, timeout, a socket's "no such file or directory", a
+	// DNS "no such host") errors, so a caller never takes it for a missing studio.
 	var out, stderr bytes.Buffer
 	if err := c.r.RunIO(nil, &out, &stderr, "docker", c.dargs("inspect", "-f", "{{.State.Running}}", name)...); err != nil {
 		msg := strings.TrimSpace(stderr.String())
-		if strings.Contains(strings.ToLower(msg), "no such ") {
+		if low := strings.ToLower(msg); strings.Contains(low, "no such object") || strings.Contains(low, "no such container") {
 			return backend.StateAbsent, nil
 		}
 		if msg != "" {
