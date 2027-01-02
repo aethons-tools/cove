@@ -14,12 +14,13 @@ import (
 )
 
 type fakePersister struct {
-	mu      sync.Mutex
-	saved   map[string]Condition // key+since → latest
-	fail    bool
-	loaded  []Condition
-	pruned  []time.Time
-	saveLog []string // log of save states: "open" or "resolved"
+	mu        sync.Mutex
+	saved     map[string]Condition // key+since → latest
+	fail      bool
+	loaded    []Condition
+	pruned    []time.Time
+	saveLog   []string // log of save states: "open" or "resolved"
+	pruneErrs int      // the next pruneErrs Prune calls fail
 }
 
 func newFake() *fakePersister { return &fakePersister{saved: map[string]Condition{}} }
@@ -44,8 +45,20 @@ func (f *fakePersister) Save(ctx context.Context, c Condition) error {
 }
 
 func (f *fakePersister) Prune(ctx context.Context, before time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.pruned = append(f.pruned, before)
+	if f.pruneErrs > 0 {
+		f.pruneErrs--
+		return errors.New("db down")
+	}
 	return nil
+}
+
+func (f *fakePersister) prunes() []time.Time {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]time.Time(nil), f.pruned...)
 }
 
 type clock struct{ t time.Time }
@@ -216,6 +229,19 @@ func TestTrackerNilSafe(t *testing.T) {
 	tr.Ok("k:a")
 	if tr.IsOpen("k:a") || tr.Open() != nil || tr.Resolved() != nil {
 		t.Fatal("nil tracker returned data")
+	}
+	if err := tr.Flush(context.Background()); err != nil {
+		t.Fatalf("nil Flush: %v", err)
+	}
+	if err := tr.Load(context.Background()); err != nil {
+		t.Fatalf("nil Load: %v", err)
+	}
+	done := make(chan struct{})
+	go func() { tr.Run(context.Background(), time.Millisecond); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("nil Run did not return at once")
 	}
 }
 

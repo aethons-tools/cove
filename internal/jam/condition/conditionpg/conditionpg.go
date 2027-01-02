@@ -90,8 +90,10 @@ func (s *Store) Load(ctx context.Context, resolvedSince time.Time) ([]condition.
 
 // Prune deletes occurrences resolved before resolvedBefore.
 func (s *Store) Prune(ctx context.Context, resolvedBefore time.Time) error {
-	_, err := s.pool.Exec(ctx, `DELETE FROM attention_conditions WHERE resolved_at < $1`, resolvedBefore)
-	return err
+	if _, err := s.pool.Exec(ctx, `DELETE FROM attention_conditions WHERE resolved_at < $1`, resolvedBefore); err != nil {
+		return fmt.Errorf("conditionpg: prune: %w", err)
+	}
+	return nil
 }
 
 // migrate: copied from allocpg (see Step 4 intro), table attention_schema_migrations.

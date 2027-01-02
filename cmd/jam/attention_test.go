@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"io"
 	"log/slog"
-	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -36,9 +35,10 @@ func TestAttentionList(t *testing.T) {
 		t.Fatal("resolved shown without --all")
 	}
 	out.Reset()
-	_ = run([]string{"attention", "list", "--all", "--admin-url", ts.URL}, func(string) string { return "" }, &out, &errb)
+	if code := run([]string{"attention", "list", "--all", "--admin-url", ts.URL}, func(string) string { return "" }, &out, &errb); code != 0 {
+		t.Fatalf("--all exit %d: %s", code, errb.String())
+	}
 	if !strings.Contains(out.String(), "old one") || !strings.Contains(out.String(), "resolved") {
 		t.Fatalf("--all output:\n%s", out.String())
 	}
-	_ = http.StatusOK
 }

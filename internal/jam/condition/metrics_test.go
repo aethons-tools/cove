@@ -37,6 +37,17 @@ func TestMetricsAuth(t *testing.T) {
 	}
 }
 
+// An empty token disables the endpoint: no Authorization header matches it,
+// not even an empty bearer.
+func TestMetricsAuthEmptyToken(t *testing.T) {
+	h := MetricsHandler(New(Options{}), "", nil)
+	for _, auth := range []string{"", "Bearer", "Bearer ", "Bearer x"} {
+		if rec := scrape(h, auth); rec.Code != http.StatusUnauthorized {
+			t.Errorf("auth %q: status %d, want 401", auth, rec.Code)
+		}
+	}
+}
+
 func TestMetricsExposition(t *testing.T) {
 	c := &clock{t: time.Unix(1000, 0)}
 	tr := New(Options{Now: c.now})

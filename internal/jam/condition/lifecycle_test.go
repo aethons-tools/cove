@@ -3,6 +3,7 @@ package condition
 import (
 	"context"
 	"log/slog"
+	"sync"
 	"testing"
 	"time"
 )
@@ -193,5 +194,80 @@ func TestFailValidatesBeforeCounting(t *testing.T) {
 	tr.mu.Unlock()
 	if n != 2 || !tr.IsOpen("k:c") {
 		t.Fatalf("fails[k:c] = %d, open %v; want 2, open", n, tr.IsOpen("k:c"))
+	}
+}
+
+// lineCounter counts log records by message.
+type lineCounter struct {
+	mu sync.Mutex
+	n  map[string]int
+}
+
+func (h *lineCounter) Enabled(context.Context, slog.Level) bool { return true }
+func (h *lineCounter) Handle(_ context.Context, r slog.Record) error {
+	h.mu.Lock()
+	h.n[r.Message]++
+	h.mu.Unlock()
+	return nil
+}
+func (h *lineCounter) WithAttrs([]slog.Attr) slog.Handler { return h }
+func (h *lineCounter) WithGroup(string) slog.Handler      { return h }
+
+func (h *lineCounter) count(msg string) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.n[msg]
+}
+
+// waitFor polls cond until it holds or 5 s pass.
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func TestRunPrunesPersistedHistoryHourly(t *testing.T) {
+	c := &clock{t: time.Unix(1_000_000, 0)} // never advanced while Run reads it
+	p := newFake()
+	tr := New(Options{Persister: p, Log: quiet(), Now: c.now, Retention: time.Hour})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { tr.Run(ctx, time.Millisecond); close(done) }()
+	waitFor(t, "a prune", func() bool { return len(p.prunes()) > 0 })
+	time.Sleep(50 * time.Millisecond) // ~50 more ticks, all within the hour
+	cancel()
+	<-done
+	got := p.prunes()
+	if len(got) != 1 {
+		t.Fatalf("pruned %d times within an hour, want once", len(got))
+	}
+	if want := c.t.Add(-time.Hour); !got[0].Equal(want) {
+		t.Fatalf("pruned before %v, want now - retention = %v", got[0], want)
+	}
+}
+
+func TestRunRetriesFailedPruneAndLogsOncePerStreak(t *testing.T) {
+	c := &clock{t: time.Unix(1_000_000, 0)}
+	p := newFake()
+	p.pruneErrs = 3
+	h := &lineCounter{n: map[string]int{}}
+	tr := New(Options{Persister: p, Log: slog.New(h), Now: c.now})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { tr.Run(ctx, time.Millisecond); close(done) }()
+	waitFor(t, "the prune to succeed", func() bool { return h.count("conditions history pruned again") > 0 })
+	time.Sleep(50 * time.Millisecond) // pruned now: no more tries within the hour
+	cancel()
+	<-done
+	if n := len(p.prunes()); n != 4 {
+		t.Fatalf("Prune called %d times, want 4 (3 failures, then the success)", n)
+	}
+	if n := h.count("conditions history not pruned; retrying"); n != 1 {
+		t.Fatalf("logged the prune failure %d times, want once per streak", n)
 	}
 }
