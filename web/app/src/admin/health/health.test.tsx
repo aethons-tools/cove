@@ -30,6 +30,26 @@ describe("Health", () => {
     expect(screen.getByRole("link", { name: "Channel log" })).toHaveAttribute("href", ADMIN + "health/intercom");
   });
 
+  it("colours each open condition's badge by its severity; resolved ones stay grey", async () => {
+    base();
+    const cond = (key: string, severity: string) => ({ key, severity, summary: `a ${severity} one`, fix: "", detail: "", age: "1m", lasted: "" });
+    server.use(http.get("/app/admin/api/health", () => HttpResponse.json(health({
+      open: [cond("k:c", "critical"), cond("k:w", "warning"), cond("k:i", "info"), cond("k:x", "odd")],
+      resolved: [{ ...cond("k:r", "warning"), summary: "an old warning", lasted: "1h" }],
+    }))));
+    renderAdmin(adminBoot, ADMIN + "health");
+    await screen.findByText("a warning one");
+    // Each badge's colour, from its CSS variables.
+    const colour = (key: string) => document.getElementById(`cond-${key}`)!.querySelector(".mantine-Badge-root")!.getAttribute("style");
+    expect(colour("k:c")).toContain("--mantine-color-red-");
+    expect(colour("k:w")).toContain("--mantine-color-yellow-");
+    expect(colour("k:i")).toContain("--mantine-color-gray-");
+    expect(colour("k:x")).toContain("--mantine-color-gray-"); // an unknown severity
+    const old = screen.getByText("an old warning").parentElement!.querySelector(".mantine-Badge-root")!;
+    expect(old).toHaveTextContent("warning");
+    expect(old.getAttribute("style")).toContain("--mantine-color-gray-");
+  });
+
   it("says when there's nothing", async () => {
     base();
     server.use(http.get("/app/admin/api/health", () => HttpResponse.json(health())));

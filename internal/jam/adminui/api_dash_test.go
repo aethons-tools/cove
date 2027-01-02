@@ -2,6 +2,7 @@ package adminui_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"log/slog"
 	"net/http/httptest"
 	"strings"
@@ -150,6 +151,49 @@ func TestHealthAPI(t *testing.T) {
 	apiDo(t, adminui.Handler(newStore(t), testLogger(), nil, nil, anyCred, nil), "GET", "/app/admin/api/health", nil, &none)
 	if none.Open == nil || none.Resolved == nil || none.Silences != "" {
 		t.Errorf("no tracker = %+v", none)
+	}
+}
+
+// Open conditions come most severe first, each with its own severity (the
+// page colours the badge by it); resolved ones come newest first.
+func TestHealthAPISeverities(t *testing.T) {
+	now := time.Now().Add(-time.Hour) // the handler ages rows by the wall clock
+	conds := condition.New(condition.Options{Now: func() time.Time { return now }})
+	conds.Raise(condition.Condition{Key: "k:info", Severity: condition.Info, Summary: "an info"})
+	conds.Raise(condition.Condition{Key: "k:warn", Severity: condition.Warning, Summary: "a warning", Fix: "do x"})
+	conds.Raise(condition.Condition{Key: "k:crit", Severity: condition.Critical, Summary: "a critical"})
+	for _, k := range []string{"k:old", "k:new"} {
+		conds.Raise(condition.Condition{Key: k, Severity: condition.Warning, Summary: k})
+		now = now.Add(time.Minute)
+		conds.Clear(k)
+	}
+	h := adminui.Handler(newStore(t), testLogger(), nil, nil, anyCred, nil, adminui.WithConditions(conds, ""))
+	rec := apiDo(t, h, "GET", "/app/admin/api/health", nil, nil)
+	if rec.Code != 200 {
+		t.Fatalf("health = %d %s", rec.Code, rec.Body)
+	}
+	var d adminui.Health
+	if err := json.Unmarshal(rec.Body.Bytes(), &d); err != nil {
+		t.Fatal(err)
+	}
+	var sevs []string
+	for _, r := range d.Open {
+		sevs = append(sevs, r.Key+"="+r.Severity)
+	}
+	if got := strings.Join(sevs, " "); got != "k:crit=critical k:warn=warning k:info=info" {
+		t.Errorf("open = %s, want critical, warning, info", got)
+	}
+	if len(d.Resolved) != 2 || d.Resolved[0].Key != "k:new" || d.Resolved[1].Key != "k:old" || d.Resolved[0].Severity != "warning" {
+		t.Errorf("resolved = %+v, want k:new then k:old, warning", d.Resolved)
+	}
+	if d.Silences != "" {
+		t.Errorf("silences = %q, want none without Alertmanager", d.Silences)
+	}
+	// The page reads these names (web/app/src/admin/api/types.ts).
+	for _, want := range []string{`"open":[`, `"resolved":[`, `"silences":""`, `"severity":"warning"`, `"fix":"do x"`, `"age":"`, `"lasted":"`} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("missing %s in %s", want, rec.Body)
+		}
 	}
 }
 

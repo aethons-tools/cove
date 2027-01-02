@@ -262,7 +262,13 @@ func TestWithMetricsRoutesOnlyExactPath(t *testing.T) {
 			t.Errorf("%s → %d, want %d", path, rec.Code, want)
 		}
 	}
-	if withMetrics(next, nil) == nil {
-		t.Fatal("nil metrics must return next")
+	// Without metrics every path, /metrics included, reaches next.
+	h = withMetrics(next, nil)
+	for _, path := range []string{"/metrics", "/metrics/x", "/anthropic/v1/messages"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		if rec.Code != 299 {
+			t.Errorf("nil metrics: %s → %d, want 299 (next)", path, rec.Code)
+		}
 	}
 }
