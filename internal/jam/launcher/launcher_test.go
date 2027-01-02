@@ -1161,3 +1161,27 @@ func TestWaitForSSHNeverAnswersReportsStderr(t *testing.T) {
 		t.Fatalf("error no longer wraps the exit status: %v", err)
 	}
 }
+
+// TestProbeColimaInspectFailureIsUnknown: on the colima backend an inspect
+// failure other than docker's "No such …" is an error, so Probe reads the
+// studio as unknown (not reaped), while "No such container" reads as dead
+// (COV-1305).
+func TestProbeColimaInspectFailureIsUnknown(t *testing.T) {
+	cases := []struct {
+		stderr string
+		want   jam.Liveness
+	}{
+		{"Error response from daemon: i/o timeout\n", jam.LivenessUnknown},
+		{"Error: No such container: x\n", jam.LivenessDead},
+	}
+	for _, c := range cases {
+		f := &runner.Fake{Outputs: []runner.FakeResult{{Stderr: c.stderr, Err: &runner.ExitError{Code: 1}}}}
+		got, err := colimaDraftLauncher(t, f).Probe(context.Background(), jam.Instance{Location: "x"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != c.want {
+			t.Fatalf("inspect stderr %q → %v, want %v", c.stderr, got, c.want)
+		}
+	}
+}
