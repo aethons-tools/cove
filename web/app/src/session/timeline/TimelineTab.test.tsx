@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -68,6 +68,32 @@ describe("the Timeline tab", () => {
     fireEvent.mouseOver(screen.getByLabelText(/^Woken — squawk, alarm/));
     expect(screen.getByRole("tooltip")).toHaveTextContent(/^Woken — squawk, alarm · \d\d:\d\d:\d\d$/);
     fireEvent.mouseLeave(screen.getByRole("group", { name: "Timeline" }));
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  it("takes each bar and mark into the tab order, named by its label, and shows its tooltip on focus", async () => {
+    const user = userEvent.setup();
+    serve(tl());
+    const grid = await screen.findByRole("group", { name: "Timeline" });
+    const stops = within(grid).getAllByRole("img");
+    expect(stops.map((el) => el.className)).toEqual(["tl-bar", "tl-bar", "tl-bar", "tl-bar", "tl-mark"]);
+    expect(within(grid).getByRole("img", { name: /^Bash · 12\.4 s · git fetch origin \(from \d\d:\d\d:\d\d\)$/ })).toBe(stops[1]);
+    expect(within(grid).getByRole("img", { name: /^Woken — squawk, alarm · \d\d:\d\d:\d\d$/ })).toBe(stops[4]);
+    // From the first bar, Tab walks the bars row by row (the subagent's fold
+    // button between), then the mark, then out of the timeline.
+    act(() => stops[0]!.focus());
+    expect(screen.getByRole("tooltip")).toHaveTextContent(/^Working · 20 min 0 s\s*from \d\d:\d\d:\d\d$/);
+    await user.tab();
+    expect(stops[1]).toHaveFocus();
+    expect(screen.getByRole("tooltip")).toHaveTextContent(/Bash · 12\.4 s · git fetch origin\s*from \d\d:\d\d:\d\d/);
+    await user.tab();
+    await user.tab();
+    expect(screen.getByRole("button", { name: /review the diff/ })).toHaveFocus();
+    await user.tab();
+    await user.tab();
+    expect(stops[4]).toHaveFocus();
+    expect(screen.getByRole("tooltip")).toHaveTextContent(/^Woken — squawk, alarm · \d\d:\d\d:\d\d$/);
+    await user.tab();
     expect(screen.queryByRole("tooltip")).toBeNull();
   });
 

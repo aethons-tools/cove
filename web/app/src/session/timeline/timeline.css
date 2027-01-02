@@ -14,6 +14,7 @@
 .tl-mark { position: absolute; top: 0; bottom: 0; width: 7px; margin-left: -3px; pointer-events: auto; }
 .tl-mark::before { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; border-left: 1px solid var(--tl-c); }
 .tl-mark[data-kind="restart"]::before, .tl-mark[data-kind="gap"]::before { border-left: 2px dashed var(--tl-c); left: 2px; }
+.tl-bar:focus-visible, .tl-mark:focus-visible { outline: 2px solid var(--mantine-primary-color-filled); outline-offset: 1px; z-index: 2; }
 .tl-tip { position: absolute; z-index: 3; pointer-events: none; max-width: 360px; padding: 4px 8px; border-radius: 4px; font-size: 12px;
   background: var(--mantine-color-dark-7); color: var(--mantine-color-white); white-space: pre-wrap; word-break: break-word; }
 .tl-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--mantine-color-dimmed); font-size: 11px; }
