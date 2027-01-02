@@ -1,7 +1,9 @@
 package userui
 
 import (
+	"bytes"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -412,4 +414,34 @@ func TestWarnLimiterPerProject(t *testing.T) {
 	if !l.due("prj_a", t0.Add(boardWarnEvery+time.Second)) {
 		t.Fatal("failure after a success: want a warning")
 	}
+}
+
+// mapStatuses logs a project's failing board once per boardWarnEvery, and
+// at once again after a read that succeeds.
+func TestWorkTreeMapStatusWarnsOncePerWindow(t *testing.T) {
+	c, _, _ := unitsEnv(t)
+	proj, _ := c.st.GetProject("proj")
+	board := &fakeBoard{err: errors.New("boom")}
+	c.Deps.Status = &fakeStatus{board: board, ownTeam: "COV"}
+	var logs bytes.Buffer
+	h := newHandler(c.Deps, slog.New(slog.NewTextHandler(&logs, nil)))
+	units := c.Deps.Units.List(jam.UnitFilter{Project: proj.ID})
+	warns := 0
+	poll := func(want int, when string) {
+		t.Helper()
+		h.mapStatuses(t.Context(), units, false)
+		warns += want
+		if got := strings.Count(logs.String(), "status view failed"); got != warns {
+			t.Fatalf("%s: warnings = %d, want %d; logs:\n%s", when, got, warns, logs.String())
+		}
+	}
+	poll(1, "first failure")
+	poll(0, "next poll")
+	h.boardWarns.last[proj.ID] = time.Now().Add(-boardWarnEvery)
+	poll(1, "after boardWarnEvery")
+	poll(0, "next poll")
+	board.err = nil
+	poll(0, "a read that succeeds")
+	board.err = errors.New("boom")
+	poll(1, "failure after a success")
 }
